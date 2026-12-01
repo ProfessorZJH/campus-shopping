@@ -310,14 +310,20 @@ public class CampusRedisHub implements ICampusRedisPort {
         if (productIds == null || productIds.isEmpty()) return;
         List<String> distinct = productIds.stream().filter(Objects::nonNull).distinct().toList();
         if (distinct.isEmpty()) return;
+        Map<String, String> categorySnapshot = categories == null ? Map.of() : Map.copyOf(categories);
+        Map<String, Integer> quantitySnapshot = quantities == null ? Map.of() : Map.copyOf(quantities);
+        afterCommit(() -> updateSalesRank(distinct, categorySnapshot, quantitySnapshot));
+    }
+
+    private void updateSalesRank(List<String> distinct, Map<String, String> categories, Map<String, Integer> quantities) {
         RedisClients redis = redis();
         if (redis != null) {
             try {
                 RScoredSortedSet<String> campusRank = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
                 for (String pid : distinct) {
-                    int qty = Math.max(1, quantities == null ? 1 : quantities.getOrDefault(pid, 1));
+                    int qty = Math.max(1, quantities.getOrDefault(pid, 1));
                     campusRank.addScore(pid, qty);
-                    String cat = categories == null ? null : categories.get(pid);
+                    String cat = categories.get(pid);
                     if (cat != null && !cat.isBlank()) {
                         RScoredSortedSet<String> catRank = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:sales:cat:" + cat, StringCodec.INSTANCE);
                         catRank.addScore(pid, qty);
@@ -338,7 +344,7 @@ public class CampusRedisHub implements ICampusRedisPort {
             }
         }
         for (String pid : distinct) {
-            int qty = Math.max(1, quantities == null ? 1 : quantities.getOrDefault(pid, 1));
+            int qty = Math.max(1, quantities.getOrDefault(pid, 1));
             localSalesRank.merge(pid, (double) qty, Double::sum);
         }
         if (distinct.size() >= 2) {
@@ -474,7 +480,10 @@ public class CampusRedisHub implements ICampusRedisPort {
     public void publishRealtimeEventAfterCommit(String channelKey, Map<String, Object> payload) {
         if (channelKey == null || channelKey.isBlank() || payload == null) return;
         Map<String, Object> safePayload = Map.copyOf(payload);
-        Runnable task = () -> publishRealtimeNow(channelKey, safePayload);
+        afterCommit(() -> publishRealtimeNow(channelKey, safePayload));
+    }
+
+    private void afterCommit(Runnable task) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {

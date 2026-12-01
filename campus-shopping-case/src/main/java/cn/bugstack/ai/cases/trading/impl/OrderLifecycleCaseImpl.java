@@ -131,19 +131,21 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         try {
             if (catalogService != null) {
                 List<String> skuIds = o.getItems().stream().map(OrderItemEntity::skuId).toList();
-                Map<String, String> skuToProduct = catalogService
+                Map<String, SkuOfferVO> offers = catalogService
                     .resolveOffers(skuIds)
                     .stream()
-                    .collect(Collectors.toMap(SkuOfferVO::skuId, SkuOfferVO::productId, (a, b) -> a));
+                    .collect(Collectors.toMap(SkuOfferVO::skuId, offer -> offer, (a, b) -> a));
                 Map<String, Integer> quantities = new LinkedHashMap<>();
+                Map<String, String> categories = new HashMap<>();
                 for (OrderItemEntity item : o.getItems()) {
-                    String pid = skuToProduct.get(item.skuId());
-                    if (pid != null && !pid.isBlank()) {
-                        quantities.merge(pid, item.quantity(), Integer::sum);
+                    SkuOfferVO offer = offers.get(item.skuId());
+                    if (offer != null) {
+                        quantities.merge(offer.productId(), item.quantity(), Integer::sum);
+                        if (offer.categoryCode() != null) categories.put(offer.productId(), offer.categoryCode());
                     }
                 }
                 if (!quantities.isEmpty()) {
-                    redisHub.recordOrderPaid(new ArrayList<>(quantities.keySet()), Map.of(), quantities);
+                    redisHub.recordOrderPaid(List.copyOf(quantities.keySet()), categories, quantities);
                 }
             }
         } catch (RuntimeException ignored) {}

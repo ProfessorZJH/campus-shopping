@@ -86,7 +86,8 @@ public class CatalogRepository implements ICatalogRepository {
                     p.getProductStatus(),
                     p.getSkuStatus(),
                     p.getImageUrl(),
-                    p.getDescription()
+                    p.getDescription(),
+                    p.getCategoryCode()
                 )
             )
             .toList();
@@ -123,6 +124,7 @@ public class CatalogRepository implements ICatalogRepository {
                     .skuStatus(sku.getStatus())
                     .imageUrl(product.getImageUrl())
                     .description(product.getDescription())
+                    .categoryCode(product.getCategoryCode())
                     .build()
             );
         }

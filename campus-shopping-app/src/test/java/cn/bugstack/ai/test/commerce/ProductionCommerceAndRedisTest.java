@@ -55,10 +55,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.redisson.client.codec.StringCodec;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 生产级商业交易、双 Redis 7 支柱、防爬盾牌与流式 AI 导购综合测试。 */
 class ProductionCommerceAndRedisTest {
@@ -96,6 +98,13 @@ class ProductionCommerceAndRedisTest {
                 );
                 try {
                     exerciseHub(redisHub, true);
+                    assertEquals(
+                        3.0,
+                        clients
+                            .cache()
+                            .getScoredSortedSet(clients.namespace() + ":rank:sales:cat:drink", StringCodec.INSTANCE)
+                            .getScore("p-tea")
+                    );
                     AtomicInteger dbLoads = new AtomicInteger();
                     assertNull(
                         displayCache.readWithNullSentinel("missing-product-xyz", 30, new TypeReference<String>() {}, () -> {
@@ -148,7 +157,23 @@ class ProductionCommerceAndRedisTest {
         hub.recordSearchKeyword("中性笔");
         assertEquals("无糖乌龙茶", hub.topHotKeywords(5).get(0));
 
-        hub.recordOrderPaid(List.of("p-tea", "p-bread"), Map.of("p-tea", "drink", "p-bread", "snack"), Map.of("p-tea", 3, "p-bread", 1));
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            hub.recordOrderPaid(List.of("rolled-back"), Map.of("rolled-back", "drink"), Map.of("rolled-back", 10));
+            assertTrue(hub.topSellingProductIds(5).isEmpty());
+            assertEquals(1, TransactionSynchronizationManager.getSynchronizations().size());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertTrue(hub.topSellingProductIds(5).isEmpty());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            hub.recordOrderPaid(List.of("p-tea", "p-bread"), Map.of("p-tea", "drink", "p-bread", "snack"), Map.of("p-tea", 3, "p-bread", 1));
+            assertTrue(hub.topSellingProductIds(5).isEmpty());
+            TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         assertEquals("p-tea", hub.topSellingProductIds(5).get(0));
         assertTrue(hub.coPurchasedProductIds("p-tea", 5).contains("p-bread"));
 
