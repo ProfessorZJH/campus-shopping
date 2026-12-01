@@ -1,5 +1,6 @@
 from browser_transport import track_bindings, close_page, close_browser
 #!/usr/bin/env python3
+import os
 import shutil
 """SDD A/B 修复：使用真实 Vue/Chromium + 明确标识的 HTTP 契约替身。非 Java/MySQL 联调。"""
 import json
@@ -24,7 +25,7 @@ class BackofficeBackend(BackendContractDouble):
   return super().handle(route)
 
 with sync_playwright() as x:
- browser=x.chromium.launch(headless=True,executable_path=shutil.which('chromium'),args=['--no-sandbox'])
+ browser=x.chromium.launch(headless=True,executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'),args=['--no-sandbox'])
  f=BackendContractDouble();f.logged=True
  # 130+ products force a second/third page, search must reach beyond first 100.
  for i in range(135):
@@ -128,7 +129,7 @@ with sync_playwright() as x:
  ]
  p=render(browser,'/merchant/orders',False,(1448,980),back)
  expect(p.locator('.ops-table tbody tr')).to_have_count(2)
- p.locator('.ops-table tbody tr').nth(1).get_by_role('button').click()
+ p.locator('.ops-table tbody tr').nth(1).get_by_role('button',name='#order-two',exact=True).click()
  expect(p.locator('.order-inspector')).to_contain_text('order-two')
  p.get_by_role('button',name='开始备货').click()
  expect(p.get_by_role('button',name='备货完成')).to_be_visible()
