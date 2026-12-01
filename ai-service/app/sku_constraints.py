@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 def normalize(text):
@@ -23,14 +23,18 @@ def offer_values(offer):
     return actual
 
 
-def dimension(value):
+def dimension(value, axes):
+    if value in axes: return axes[value]
     if value.endswith('装'): return 'pack'
     if value.endswith('色'): return 'color'
     if value.endswith('杯'): return 'cup'
     if value.endswith(('号', '型')): return 'size'
     for units, axis in ((r'(?:ml|l)', 'volume'), (r'(?:kg|g)', 'mass'), (r'(?:cm|mm)', 'length'), (r'码', 'size')):
         if re.fullmatch(r'\d+(?:\.\d+)?' + units, value): return axis
-    return 'spec'
+    if value.endswith('糖'): return 'sweetness'
+    if value.endswith('味'): return 'flavor'
+    if value in {'xs', 's', 'm', 'l', 'xl', 'xxl'}: return 'size'
+    return value
 
 
 NEGATIVE = r'不要推荐|不想要|不想选|不想买|不需要|不要选|不推荐|不接受|不喜欢|不要|不选|不买|不用|别推荐|别选|别买|排除|不考虑|不含|不是|拒绝|非'
@@ -40,7 +44,8 @@ MERCHANT_SCOPE = re.compile(r'(?:商户|商家)')
 # 预算上限和主观价格偏好属于价格约束而非SKU规格，不能在“不要超过50元买台灯/不要太贵”中误判为未知规格。
 PRICE_CLAUSE = re.compile(r'^(?:(?:超过|高于|大于|多于|贵于)\s*[\d零〇一二两三四五六七八九十百千万点.]+\s*(?:元|块钱|块)?(?:(?:的|买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来).*)?|(?:太|很|过|偏)?(?:贵|便宜|高价|低价)(?:的.*)?)$')
 SHOPPING_VERB = re.compile(r'^(?:买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来)+')
-QTY_PREFIX = re.compile(r'^[0-9一二两三四五六七八九十]+(?:个|件|份|瓶|盒|包|本|支|杯|袋|斤|条|双|把|台|张|根|套|箱|桶|罐|卷|只|副|对)(?!装)')
+QUANTITY_UNIT=r'(?:[大小](?=[包袋盒瓶杯]))?[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对](?!装|(?:整?[盒箱袋瓶筒]|家庭|组合|独立|便携|分享|补充|旅行|科目)装|筒(?:装|[、，。！？,!?的]|$))'
+QTY_PREFIX = re.compile(r'^[0-9一二两三四五六七八九十]+' + QUANTITY_UNIT)
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,7 @@ class SpecConstraints:
     required: frozenset = frozenset()
     forbidden: frozenset = frozenset()
     ambiguous: bool = False
+    axes: dict = field(default_factory=dict, compare=False)
 
     @property
     def active(self):
@@ -56,7 +62,7 @@ class SpecConstraints:
     def accepts(self, offer):
         actual = offer_values(offer)
         return (not self.ambiguous and self.required <= actual and not self.forbidden & actual
-                and all(any(dimension(v) == dimension(term) for v in actual) for term in self.forbidden))
+                and all(any(dimension(v, self.axes) == dimension(term, self.axes) for v in actual) for term in self.forbidden))
 
 
 def extract(question, vocabulary, titles=()):
@@ -120,19 +126,28 @@ def spec_constraints(question, history, offers, followup):
     titles = [offer['title'] for offer in offers]
     current = extract(question, vocabulary, titles)
     required, forbidden = set(current.required), set(current.forbidden)
-    axes = {dimension(v) for v in required | forbidden}
+    # 已标注的属性轴优先，旧版无标签规格仍按单位、颜色等字面证据判断。
+    labels = {}
+    for offer in offers:
+        entries = list((offer.get('attributes') or {}).items())
+        for part in re.split(r'[,，;；/|、]', normalize(offer.get('specKey', ''))):
+            if ':' in part: entries.append(part.rsplit(':', 1))
+        for name, value in entries:
+            labels.setdefault(normalize(str(value)), set()).add(normalize(str(name)))
+    catalog_axes = {v: next(iter(names)) for v, names in labels.items() if len(names) == 1}
+    axes = {dimension(v, catalog_axes) for v in required | forbidden}
     ambiguous = current.ambiguous
     known_values = {value for offer in offers for value in offer_values(offer)}
     if followup.search(question):
         for previous in reversed([h['content'] for h in history if h['role'] == 'user']):
             inherited = extract(previous, vocabulary, titles)
             inherited_terms = inherited.required | inherited.forbidden
-            new_axes = {dimension(v) for v in inherited_terms} - axes
-            required.update(v for v in inherited.required if dimension(v) in new_axes)
-            forbidden.update(v for v in inherited.forbidden if dimension(v) in new_axes)
+            new_axes = {dimension(v, catalog_axes) for v in inherited_terms} - axes
+            required.update(v for v in inherited.required if dimension(v, catalog_axes) in new_axes)
+            forbidden.update(v for v in inherited.forbidden if dimension(v, catalog_axes) in new_axes)
             if new_axes: ambiguous = ambiguous or inherited.ambiguous
             axes.update(new_axes)
             if not followup.search(previous): break
     # 当前和继承的硬否定条件统一在合并后检查，不能因换选而丢失澄清状态。
     ambiguous = ambiguous or bool(forbidden - known_values)
-    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous)
+    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous, catalog_axes)

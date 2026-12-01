@@ -365,7 +365,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
                           .map(i -> i.title() + "（" + i.specKey() + "）×" + i.quantity())
                           .collect(Collectors.joining("；")) +
                       "。确认后只加入购物车，不会自动下单或付款。";
-                boolean appendKnowledge = !items.isEmpty() && !citations.isEmpty() && !specs.active() && ShoppingAnswerPolicy.hasServiceInquiry(question);
+                boolean appendKnowledge = !items.isEmpty() && !citations.isEmpty() && ShoppingAnswerPolicy.hasServiceInquiry(question);
                 safeText = appendKnowledge ? ShoppingAnswerPolicy.evidenceBrief(citations) + "\n" + recommendationText : recommendationText;
             }
         }

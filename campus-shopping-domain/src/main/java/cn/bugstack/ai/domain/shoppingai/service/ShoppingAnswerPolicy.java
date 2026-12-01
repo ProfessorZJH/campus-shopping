@@ -9,6 +9,9 @@ public final class ShoppingAnswerPolicy {
 
     private static final Pattern TOPIC = Pattern.compile("退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|使用|备货|到货");
     private static final Pattern QUESTION = Pattern.compile("怎么|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|能否|是否|能不能");
+    private static final Pattern SHOPPING_CLAUSE = Pattern.compile(
+        "\\s*(?:(?:请|麻烦|帮我|给我|我想|我要|想要|再)\\s*)*(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|来(?=[一二两三四五六七八九十\\d]))"
+    );
     private static final Pattern SERVICE_INQUIRY = Pattern.compile(
         "几点|时间|怎么|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|在哪|地址|位置|能否|是否|能不能"
     );
@@ -27,7 +30,11 @@ public final class ShoppingAnswerPolicy {
     }
 
     public static boolean knowledgeQuestion(String question) {
-        return TOPIC.matcher(question).find() && QUESTION.matcher(question).find();
+        if (!TOPIC.matcher(question).find() || !QUESTION.matcher(question).find()) return false;
+        for (String clause : question.split("[，,。；;！？!?]|顺便|另外|同时")) {
+            if (SHOPPING_CLAUSE.matcher(clause).lookingAt() && !TOPIC.matcher(clause).find()) return false;
+        }
+        return true;
     }
 
     /** 混合提问（同时选购商品与询问自提/售后规则）时附带已校验知识摘要。 */

@@ -11,10 +11,13 @@ public record ConstraintSet(SkuConstraintPolicy.Constraints specs, Long budgetCe
     private static final String SIMPLE = "一二两三四五六七八九";
     private static final String NUMBER = "[\\d" + DIGITS + "点.]+";
     private static final String CURRENCY = "(?:元|块钱|块)";
-    private static final String UNIT = "[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对]";
-    private static final Pattern FOLLOWUP = Pattern.compile("这个|那个|它|换一个|换一款|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|这些");
+    static final String UNIT =
+        "(?:[大小](?=[包袋盒瓶杯]))?[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对](?!装|(?:整?[盒箱袋瓶筒]|家庭|组合|独立|便携|分享|补充|旅行|科目)装|筒(?:装|[、，。！？,!?的]|$))";
+    static final Pattern FOLLOWUP = Pattern.compile(
+        "这个|那个|它|换一个|换一款|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|这些|这几家|那几家|这家|那家|^[那这][^，。！？,!?]{1,12}的呢"
+    );
     private static final Pattern BUDGET_KEEP = Pattern.compile("预算不变|原预算|按预算|看看预算|看预算|预算内");
-    private static final Pattern QUANTITY = Pattern.compile("(?<![\\d." + DIGITS + "])(\\d+(?:\\.\\d+)?|[" + DIGITS + "]+)\\s*" + UNIT + "(?!装)");
+    private static final Pattern QUANTITY = Pattern.compile("(?<![\\d." + DIGITS + "])(\\d+(?:\\.\\d+)?|[" + DIGITS + "]+)\\s*" + UNIT);
     // 复合口语数词：二三 十、十二 三、一百二三 等区间；完整数词（如一百零二、二十三点五）不得误判。
     private static final String RANGE = "[" + DIGITS + "\\d]+\\s*[到至~-]\\s*[" + DIGITS + "\\d]+";
     private static final String COMPOUND = "[" + SIMPLE + "][" + SIMPLE + "][十百千万]|[百千万][" + SIMPLE + "][" + SIMPLE + "]";
@@ -76,7 +79,7 @@ public record ConstraintSet(SkuConstraintPolicy.Constraints specs, Long budgetCe
         boolean marker = Pattern.compile(
             "预算|不要超过|不超过|最多|不到|低于|少于|上限|" +
                 CURRENCY +
-                "\\s*(?:以内|以下|之内|左右)|(?:\\d+|[" +
+                "\\s*(?:以内|以下|之内|左右|内)|(?:\\d+|[" +
                 DIGITS +
                 "]+)\\s*[到至~-]\\s*(?:\\d+|[" +
                 DIGITS +
@@ -95,7 +98,7 @@ public record ConstraintSet(SkuConstraintPolicy.Constraints specs, Long budgetCe
         for (String expression : new String[] {
             "(?:预算|上限)(?:\\s*(?:是|为|在|控制在|大概|大约))?\\s*(" + NUMBER + ")\\s*" + CURRENCY + "?",
             "(?:不要超过|不超过|最多|不到)\\s*(" + NUMBER + ")\\s*" + CURRENCY,
-            "(" + NUMBER + ")\\s*" + CURRENCY + "\\s*(?:以内|以下|之内|左右)",
+            "(" + NUMBER + ")\\s*" + CURRENCY + "\\s*(?:以内|以下|之内|左右|内)",
         }) {
             var matches = Pattern.compile(expression).matcher(text);
             while (matches.find()) {
@@ -171,7 +174,7 @@ public record ConstraintSet(SkuConstraintPolicy.Constraints specs, Long budgetCe
     private static Intent quantity(String text) {
         text = text.replaceAll("换一个|换一款|还有一个选择", "");
         if (
-            Pattern.compile(UNCERTAIN + UNIT + "(?!装)")
+            Pattern.compile(UNCERTAIN + UNIT)
                 .matcher(text)
                 .find()
         ) return new Intent(null, true, true);

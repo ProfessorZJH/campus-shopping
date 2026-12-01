@@ -3,7 +3,7 @@ from __future__ import annotations
 import json,re,time
 from .retrieval import KnowledgeStore,bm25
 from .ranking import reciprocal_rank_contribution, reciprocal_rank_fusion, stable_top_k
-from .sku_constraints import spec_constraints, SpecConstraints
+from .sku_constraints import QUANTITY_UNIT, spec_constraints, SpecConstraints
 
 class StreamCancelled(Exception):
     """调用方已断开流，停止继续读取供应商输出。"""
@@ -36,13 +36,12 @@ NUMBER=r'[\d零〇一二两三四五六七八九十百千万点.]+'
 DIGITS=r'零〇一二两三四五六七八九十百千万'
 SIMPLE=r'一二两三四五六七八九'
 CURRENCY=r'(?:元|块钱|块)'
-QUANTITY_UNIT=r'[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对]'
 # 复合口语数词：二三 十、十二 三、一百二三 等区间；完整数词（如一百零二、二十三点五）不得误判。
 UNCERTAIN=(r'(?:['+DIGITS+r'\d]*[几多来余]|['+DIGITS+r'\d]+\s*[到至~-]\s*['+DIGITS+r'\d]+'
            r'|['+SIMPLE+r']['+SIMPLE+r'][十百千万]|[百千万]['+SIMPLE+r']['+SIMPLE+r']'
            r'|(?<!['+DIGITS+r'\d])十['+SIMPLE+r']['+SIMPLE+r']'
            r'|(?<!['+DIGITS+r'\d])[零〇一两三四五六七八九]\s*[零〇一两三四五六七八九]+(?!['+DIGITS+r'\d]))\s*')
-FOLLOWUP=re.compile(r'这个|那个|它|换一个|换一款|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|这些')
+FOLLOWUP=re.compile(r'这个|那个|它|换一个|换一款|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|这些|这几家|那几家|这家|那家|^[那这][^，。！？,!?]{1,12}的呢')
 BUDGET_KEEP=re.compile(r'预算不变|原预算|按预算|看看预算|看预算|预算内')
 COMBO_INTENT=re.compile(r'搭配|套餐|组合|配一|再来|加上|和|以及|两样|几样')
 FAKE_EXEC_REASON=re.compile(r'已下单|已付款|已支付|已扣款|已退款|已自动')
@@ -63,9 +62,9 @@ def budget_intent(question: str) -> tuple[int|None,str]:
         (r'(?:预算|上限)(?:\s*(?:是|为|在|控制在|大概|大约))?\s*('+NUMBER+r')\s*'+CURRENCY+r'?', False),
         (r'(?:不要超过|不超过|最多|不到)\s*('+NUMBER+r')\s*'+CURRENCY, False),
         (r'(?:低于|少于)\s*('+NUMBER+r')\s*'+CURRENCY, True),
-        (r'('+NUMBER+r')\s*'+CURRENCY+r'\s*(?:以内|以下|之内|左右)', False),
+        (r'('+NUMBER+r')\s*'+CURRENCY+r'\s*(?:以内|以下|之内|左右|内)', False),
     ]
-    marker=bool(re.search(r'预算|不要超过|不超过|最多|不到|低于|少于|上限|'+CURRENCY+r'\s*(?:以内|以下|之内|左右)|(?:\d+|[零〇一二两三四五六七八九十百千万]+)\s*[到至~-]\s*(?:\d+|[零〇一二两三四五六七八九十百千万]+)\s*'+CURRENCY,question))
+    marker=bool(re.search(r'预算|不要超过|不超过|最多|不到|低于|少于|上限|'+CURRENCY+r'\s*(?:以内|以下|之内|左右|内)|(?:\d+|[零〇一二两三四五六七八九十百千万]+)\s*[到至~-]\s*(?:\d+|[零〇一二两三四五六七八九十百千万]+)\s*'+CURRENCY,question))
     if marker and re.search(UNCERTAIN+CURRENCY,question):return None,'AMBIGUOUS'
     amounts=[]
     for pattern,strict_upper in patterns:
@@ -90,12 +89,12 @@ def budget_intent(question: str) -> tuple[int|None,str]:
 def budget_cent(question: str) -> int|None:
     return budget_intent(question)[0]
 
-QUANTITY_PATTERN=re.compile(r'(?<![\d.零〇一二两三四五六七八九十百千万])(\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)\s*'+QUANTITY_UNIT+r'(?!装)')
+QUANTITY_PATTERN=re.compile(r'(?<![\d.零〇一二两三四五六七八九十百千万])(\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万]+)\s*'+QUANTITY_UNIT)
 
 def quantity_intent(question: str) -> tuple[int|None,str]:
     """区分未指定、明确有效、歧义和超限数量，不从完整数词中间截取。"""
     question=re.sub(r'换一个|换一款|还有一个选择','',question)
-    if re.search(UNCERTAIN+QUANTITY_UNIT+r'(?!装)',question):return None,'AMBIGUOUS'
+    if re.search(UNCERTAIN+QUANTITY_UNIT,question):return None,'AMBIGUOUS'
     matches=QUANTITY_PATTERN.findall(question)
     if not matches:return None,'UNSPECIFIED'
     if len(matches)!=1:return None,'AMBIGUOUS'
@@ -124,7 +123,7 @@ def purchase_constraints(question: str,history: list[dict]) -> tuple[tuple[int|N
     return budget,quantity
 def query_rewrite(question: str,history: list[dict],store: KnowledgeStore) -> str:
     query=question
-    if re.search(r'它|这个|那个|便宜点|便宜一些|更便宜|贵一点|还有别的|换一个|这些',question):
+    if FOLLOWUP.search(question):
         previous=[h['content'] for h in history if h['role']=='user'][-2:]
         if previous:query=' '.join(previous+[question])[-2000:]
         if store.settings.llm_key:
@@ -139,7 +138,7 @@ def query_rewrite(question: str,history: list[dict],store: KnowledgeStore) -> st
 def recall_terms(store: KnowledgeStore, question: str, history: list[dict]) -> dict:
     """生成有上限的商品检索词。LLM只建议召回词，不能决定商业事实。"""
     previous=[h['content'] for h in history if h['role']=='user'][-2:]
-    followup=bool(re.search(r'这个|那个|它|换一个|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的',question) and previous)
+    followup=bool(FOLLOWUP.search(question) and previous)
     context=(' '.join(previous+[question]))[-2000:] if followup else question
     query=context
     # 先执行确定性字面锚点提取；清晰独立问句直接复用结果，避免不必要的首轮阻塞 LLM 调用。
@@ -173,9 +172,15 @@ def recall_terms(store: KnowledgeStore, question: str, history: list[dict]) -> d
         if len(terms)>=8:break
     return {'query':query,'terms':terms}
 
+SERVICE_TOPIC = re.compile(r'退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|使用|备货|到货')
+SHOPPING_CLAUSE = re.compile(r'\s*(?:(?:请|麻烦|帮我|给我|我想|我要|想要|再)\s*)*(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|来(?=[一二两三四五六七八九十\d]))')
+
+
 def knowledge_question(question: str) -> bool:
     """明确服务/操作问答走知识路径；报价命中不是购买意图证据。"""
-    return bool(re.search(r'退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|使用|备货|到货', question)
+    return bool(SERVICE_TOPIC.search(question)
+                and not any(SHOPPING_CLAUSE.match(part) and not SERVICE_TOPIC.search(part)
+                            for part in re.split(r'[，,。；;！？!?]|顺便|另外|同时', question))
                 and re.search(r'怎么|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|能否|是否|能不能', question))
 
 
@@ -300,7 +305,7 @@ def answer(store: KnowledgeStore,question: str,allowed: list[str],offers: list[d
     if not text:
         parts=[]
         visible=[c for c in evidence if c['documentId'] in egress]
-        if visible and (not offers or has_service_inquiry(question)) and not specs.active:
+        if visible and (not offers or has_service_inquiry(question)):
             parts.append('根据当前允许访问的知识资料：')
             for c in visible[:(3 if not offers else 2)]:parts.append('《'+c['title']+'》：'+c['snippet'][:180])
         if recommendations:
