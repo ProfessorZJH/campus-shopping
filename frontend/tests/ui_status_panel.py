@@ -260,8 +260,8 @@ def main():
         page = render(browser, fixture, '/ai', hold_chat=True)
         page.get_by_label('输入问题').fill('导购提交中')
         page.get_by_label('发送问题').click()
-        expect(page.get_by_role('button', name='停止生成', exact=True)).to_be_visible()
-        expect(page.get_by_role('button', name='停止生成', exact=True)).to_be_disabled()
+        expect(page.get_by_role('button', name='停止', exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='停止', exact=True)).to_be_disabled()
         expect(page.get_by_label('输入问题')).to_be_disabled()
         page.evaluate(
             """window.__releaseChat({code:'0000',info:'成功',data:{
