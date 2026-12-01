@@ -642,6 +642,22 @@ class CommerceMySqlIntegrationTest {
         }
     }
 
+    @Test
+    void homeRanksCrossOrderNeighborsAndOnlyAvailableProducts() {
+        var seed = product(6);
+        var neighbor = product(6);
+        var ordinary = product(6);
+        var soldOut = product(0);
+        cart.set(other, item(seed).skuId(), 1);
+        life.pay(other, checkout.checkout(other, merchant.id(), List.of(item(neighbor)), "home-neighbor").orderId());
+        var ranked = catalogSearch.homeRecommendationIds(buyer, List.of(seed.getId()));
+        assertEquals(List.of(neighbor.getId(), ordinary.getId()), ranked);
+        assertEquals(List.of(neighbor.getId()), catalogSearch.hotProductIds());
+        assertEquals(neighbor.getId(), catalogSearch.homeRecommendationIds(null, List.of()).get(0));
+        assertFalse(catalogSearch.homeRecommendationIds(other, List.of()).contains(soldOut.getId()));
+        assertEquals(List.of(ordinary.getId()), catalogSearch.homeRecommendationIds(other, List.of()));
+    }
+
     private ProductAggregate product(int quantity) {
         var p = catalog
             .createProduct(

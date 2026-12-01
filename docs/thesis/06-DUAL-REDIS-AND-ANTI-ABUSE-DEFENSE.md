@@ -96,7 +96,7 @@ flowchart LR
    - **提交后双队列精准驱逐**：在 `OrderLifecycleCaseImpl` 的 `pay`、`cancel`、`expire` 三条终态流转路径中均接入 `OrderDelayCoordinator.cancelOrderExpiryAfterCommit(orderId)`，待事务提交后同步将 `orderId` 从 `RDelayedQueue` 与 `RBlockingDeque` 双重移除，确保已结单或已取消订单不遗留幽灵到期任务，避免平台运维大盘中 `待超时关单` 遥测计数虚高（详见 [07-CHAPTER-04-DETAILED-DESIGN-AND-IMPLEMENTATION.md](07-CHAPTER-04-DETAILED-DESIGN-AND-IMPLEMENTATION.md) 第 4.3 节）。
 3. **实时热销榜、真实热搜词与个性化推荐（`ZSET`）**：
    - 搜索行为实时更新 `ZINCRBY {ns}:rank:hotwords`，订单成交实时更新 `ZINCRBY {ns}:rank:sales:campus` 与同单共现矩阵 `{ns}:rec:copurchase:{productId}`，商品浏览实时记录 `{ns}:footprint:{userId}`；
-   - 结合协同过滤（ItemCF 共现）与用户近期品类偏好，为首页提供“猜你喜欢 / 校园实时热销榜”，为商详页提供“买了又买”，且所有推荐结果返回前均经 Java/MySQL 实时校验上架状态与可用库存。
+   - 足迹参与首页混合推荐，同单共现用于商品详情页的“买了又买”。首页热销榜与归一化 Item-CF 分别从 MySQL 读取有效销量和用户交互投影，具体计算见[首页推荐对照实验](../testing/HOME-RECOMMENDATION-20261201.md)。
 4. **跨实例商家新单实时语音提醒与买家出餐推送（`RTopic` + SSE）**：
    - 支付成功、备餐完成等关键事件在事务提交后通过 Redis 广播至任意挂载了 `SseEmitter` 的 Java 节点，商家工作台无需刷新即可弹出新订单卡片并播放提示音。
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """领域依赖、能力接口、查询读写与表归属门禁。带拒绝样例，不替代编译/真实事务测试。"""
 from pathlib import Path
+from mapper_statement import statement_sql, cte_names
 import argparse
 import datetime
 import json
@@ -16,9 +17,13 @@ OWNERS = {'IAccessDao': 'iam_', 'IUserAccountDao': 'iam_', 'IAiDao': 'ai_',
 # 同库单体的明确只读投影。新增跨域表必须说明业务目的并修改此白名单。
 READS = {
     ('ICatalogQueryDao', 'search'): {'mer_merchant', 'inv_stock_balance', 'trd_order_item', 'trd_order'},
+    ('ICatalogQueryDao', 'hotProductIds'): {'mer_merchant', 'inv_stock_balance', 'trd_order_item', 'trd_order'},
+    ('ICatalogQueryDao', 'homeRecommendationIds'): {'mer_merchant', 'inv_stock_balance', 'trd_cart_item', 'trd_order_item', 'trd_order'},
     ('ICatalogQueryDao', 'count'): {'mer_merchant'},
     ('ICatalogQueryDao', 'recall'): {'mer_merchant'},
     ('ICatalogQueryDao', 'publicByIds'): {'mer_merchant'},
+    # 与 searchManaged 共用 LOW_STOCK 过滤，列表与计数使用相同库存投影。
+    ('ICatalogQueryDao', 'countManaged'): {'inv_stock_balance'},
     ('ICatalogQueryDao', 'searchManaged'): {'inv_stock_balance', 'trd_order_item', 'trd_order'},
     ('ITradingDao', 'ordersByPickupState'): {'ful_pickup_task'},
     ('ITradingDao', 'countOrdersByPickupState'): {'ful_pickup_task'},
@@ -63,7 +68,7 @@ def sql_errors(owner, statement, kind, sql):
         errors.append('query-side-write-or-lock')
     sql = re.sub(r'ON\s+DUPLICATE\s+KEY\s+UPDATE.*', '', sql, flags=re.I|re.S)
     tables = set(re.findall(r'\b(?:FROM|JOIN|UPDATE|INTO)\s+([a-z][a-z_0-9]+)', sql, re.I))
-    for table in tables:
+    for table in tables - cte_names(sql):
         if table == 'recent':  # ai_message 的有界子查询别名。
             continue
         allowed = table.startswith(OWNERS[owner]) or (owner == 'IAccessDao' and table == 'sys_audit')
@@ -115,11 +120,12 @@ def verify(output):
     for path in (ROOT/'campus-shopping-app/src/main/resources/mybatis/mapper').glob('*.xml'):
         mapper = ET.parse(path).getroot()
         owner = mapper.attrib['namespace'].rsplit('.',1)[-1]
+        fragments = {n.attrib['id']: n for n in mapper.findall('sql')}
         for node in mapper:
             if node.tag not in {'select','insert','update','delete'}:
                 continue
             sql_count += 1
-            errors.extend(f'{path.name}#{node.get("id")}: {e}' for e in sql_errors(owner,node.get('id'),node.tag,' '.join(node.itertext())))
+            errors.extend(f'{path.name}#{node.get("id")}: {e}' for e in sql_errors(owner,node.get('id'),node.tag,statement_sql(node, fragments)))
     rejected = rejection_checks()
     report = {'status': 'FAIL' if errors else 'PASS', 'kind':'STATIC_BOUNDARIES_WITH_REJECTION_FIXTURES',
               'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),

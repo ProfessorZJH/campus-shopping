@@ -82,6 +82,7 @@ export default {
   setup() {
     const scope = requestScope();
     const initialScope = requestScope();
+    const discoveryScope = requestScope();
     const openLogin = inject('openConsumerLogin', () => go('/account'));
     const discovery = ref(null);
     const bannerIdx = ref(0);
@@ -241,6 +242,22 @@ export default {
       writeSearchHistory([]);
     }
 
+    Vue.watch(
+      () => store.identityVersion,
+      async () => {
+        discovery.value = null;
+        if (preview) return;
+        const request = discoveryScope.begin();
+        try {
+          const result = await api('/discovery/home', { signal: request.signal });
+          if (request.current()) discovery.value = result;
+        } catch {
+          // 发现服务不可用时，目录仍可搜索与分页。
+        }
+      },
+      { immediate: true },
+    );
+
     onMounted(() => {
       if (!preview && !window.__contractApi) {
         bannerTimer = setInterval(() => {
@@ -260,13 +277,6 @@ export default {
       if (designTheme.searchDraft) {
         search.value = designTheme.searchDraft;
         designTheme.searchDraft = '';
-      }
-      if (!preview) {
-        api('/discovery/home', { signal: initReq.signal })
-          .then((res) => {
-            if (initReq.current() && res) discovery.value = res;
-          })
-          .catch(() => {});
       }
       loadPublic({ signal: initReq.signal }).then(() => {
         if (initReq.current() && !preview && (search.value.trim() || category.value)) {
@@ -562,6 +572,11 @@ export default {
       prevBanner,
       nextBanner,
       triggerBanner,
+      discovery,
+      discoveryPrice: (p) =>
+        Math.min(
+          ...p.skus.filter((s) => s.status === 'ACTIVE' && s.available > 0).map((s) => s.priceCent),
+        ),
       keywords,
       searchHistory,
       clearSearchHistory,
@@ -1105,23 +1120,48 @@ export default {
       </div>
     </section>
 
+    <template v-if="discovery && !search.trim() && !category && !merchant && !priceActive && page === 1 && sort === 'popular'">
+      <section
+        v-for="floor in [{ title: '猜你喜欢', items: discovery.recommendedProducts }, { title: '校园热销榜', items: discovery.hotProducts }].filter(f => f.items?.length)"
+        :key="floor.title"
+        :aria-label="floor.title"
+        class="reco-section"
+      >
+        <h2>{{ floor.title }}</h2>
+        <div :class="['home-product-grid', 'grid-' + consumerMode]">
+          <button
+            v-for="p in floor.items"
+            :key="p.productId"
+            type="button"
+            class="discovery-product"
+            @click="go('/product/' + pathId(p.productId))"
+          >
+            <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
+            <div class="home-product-info">
+              <span>{{ p.title }}</span>
+              <b>{{ money(discoveryPrice(p)) }}</b>
+            </div>
+          </button>
+        </div>
+      </section>
+    </template>
+
     <!-- ==================== 商品流楼层标题 + 排序/价格筛选栏 + 4 套差异化商品卡网格 ==================== -->
     <section class="reco-section">
       <div v-if="consumerMode === 'jd'" class="jd-floor-heading">
         <span class="jd-floor-deco" aria-hidden="true"></span>
-        <h2>为你推荐</h2>
+        <h2>全部商品</h2>
         <span class="jd-floor-deco" aria-hidden="true"></span>
       </div>
       <div v-else-if="consumerMode === 'youpin'" class="yp-floor-heading">
-        <h2>有品推荐</h2>
+        <h2>全部商品</h2>
         <span>严选校园品质好物 · 到店凭码即取</span>
       </div>
 
       <div class="feed-sticky-bar">
         <div class="feed-bar-left">
           <div v-if="consumerMode === 'taobao'" class="tb-feed-title">
-            <h2>猜你喜欢</h2>
-            <span class="tb-feed-pill">个性推荐</span>
+            <h2>商品目录</h2>
           </div>
           <div class="sort-tabs">
             <button type="button" :class="{ active: sort === 'popular' }" @click="sort = 'popular'; page = 1; loadSearch()">最新</button>

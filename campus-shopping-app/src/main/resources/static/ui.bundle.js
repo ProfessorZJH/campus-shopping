@@ -14632,6 +14632,7 @@
     setup() {
       const scope = requestScope();
       const initialScope = requestScope();
+      const discoveryScope = requestScope();
       const openLogin = inject("openConsumerLogin", () => go("/account"));
       const discovery = ref$g(null);
       const bannerIdx = ref$g(0);
@@ -14783,6 +14784,20 @@
         searchHistory.value = [];
         writeSearchHistory([]);
       }
+      Vue.watch(
+        () => store.identityVersion,
+        async () => {
+          discovery.value = null;
+          if (preview) return;
+          const request2 = discoveryScope.begin();
+          try {
+            const result = await api("/discovery/home", { signal: request2.signal });
+            if (request2.current()) discovery.value = result;
+          } catch {
+          }
+        },
+        { immediate: true }
+      );
       onMounted$e(() => {
         if (!preview && !window.__contractApi) {
           bannerTimer = setInterval(() => {
@@ -14802,12 +14817,6 @@
         if (designTheme.searchDraft) {
           search.value = designTheme.searchDraft;
           designTheme.searchDraft = "";
-        }
-        if (!preview) {
-          api("/discovery/home", { signal: initReq.signal }).then((res) => {
-            if (initReq.current() && res) discovery.value = res;
-          }).catch(() => {
-          });
         }
         loadPublic({ signal: initReq.signal }).then(() => {
           if (initReq.current() && !preview && (search.value.trim() || category.value)) {
@@ -15071,6 +15080,10 @@
         prevBanner,
         nextBanner,
         triggerBanner,
+        discovery,
+        discoveryPrice: (p2) => Math.min(
+          ...p2.skus.filter((s) => s.status === "ACTIVE" && s.available > 0).map((s) => s.priceCent)
+        ),
         keywords,
         searchHistory,
         clearSearchHistory,
@@ -16218,6 +16231,77 @@
               2112
               /* STABLE_FRAGMENT, DEV_ROOT_FRAGMENT */
             )),
+            _ctx.discovery && !_ctx.search.trim() && !_ctx.category && !_ctx.merchant && !_ctx.priceActive && _ctx.page === 1 && _ctx.sort === "popular" ? (_openBlock(true), _createElementBlock(
+              _Fragment,
+              { key: 4 },
+              _renderList([{ title: "猜你喜欢", items: _ctx.discovery.recommendedProducts }, { title: "校园热销榜", items: _ctx.discovery.hotProducts }].filter((f) => {
+                var _a2;
+                return (_a2 = f.items) == null ? void 0 : _a2.length;
+              }), (floor) => {
+                return _openBlock(), _createElementBlock("section", {
+                  key: floor.title,
+                  "aria-label": floor.title,
+                  class: "reco-section"
+                }, [
+                  _createElementVNode(
+                    "h2",
+                    null,
+                    _toDisplayString(floor.title),
+                    1
+                    /* TEXT */
+                  ),
+                  _createElementVNode(
+                    "div",
+                    {
+                      class: _normalizeClass(["home-product-grid", "grid-" + _ctx.consumerMode])
+                    },
+                    [
+                      (_openBlock(true), _createElementBlock(
+                        _Fragment,
+                        null,
+                        _renderList(floor.items, (p2) => {
+                          return _openBlock(), _createElementBlock("button", {
+                            key: p2.productId,
+                            type: "button",
+                            class: "discovery-product",
+                            onClick: ($event) => _ctx.go("/product/" + _ctx.pathId(p2.productId))
+                          }, [
+                            _createElementVNode("div", { class: "home-product-photo" }, [
+                              _createVNode2(_component_ProductImage, {
+                                src: p2.imageUrl,
+                                alt: ""
+                              }, null, 8, ["src"])
+                            ]),
+                            _createElementVNode("div", { class: "home-product-info" }, [
+                              _createElementVNode(
+                                "span",
+                                null,
+                                _toDisplayString(p2.title),
+                                1
+                                /* TEXT */
+                              ),
+                              _createElementVNode(
+                                "b",
+                                null,
+                                _toDisplayString(_ctx.money(_ctx.discoveryPrice(p2))),
+                                1
+                                /* TEXT */
+                              )
+                            ])
+                          ], 8, ["onClick"]);
+                        }),
+                        128
+                        /* KEYED_FRAGMENT */
+                      ))
+                    ],
+                    2
+                    /* CLASS */
+                  )
+                ], 8, ["aria-label"]);
+              }),
+              128
+              /* KEYED_FRAGMENT */
+            )) : _createCommentVNode("v-if", true),
             _createElementVNode("section", { class: "reco-section" }, [
               _ctx.consumerMode === "jd" ? (_openBlock(), _createElementBlock("div", {
                 key: 0,
@@ -16227,7 +16311,7 @@
                   class: "jd-floor-deco",
                   "aria-hidden": "true"
                 }),
-                _createElementVNode("h2", null, "为你推荐"),
+                _createElementVNode("h2", null, "全部商品"),
                 _createElementVNode("span", {
                   class: "jd-floor-deco",
                   "aria-hidden": "true"
@@ -16236,7 +16320,7 @@
                 key: 1,
                 class: "yp-floor-heading"
               }, [
-                _createElementVNode("h2", null, "有品推荐"),
+                _createElementVNode("h2", null, "全部商品"),
                 _createElementVNode("span", null, "严选校园品质好物 · 到店凭码即取")
               ])) : _createCommentVNode("v-if", true),
               _createElementVNode("div", { class: "feed-sticky-bar" }, [
@@ -16245,8 +16329,7 @@
                     key: 0,
                     class: "tb-feed-title"
                   }, [
-                    _createElementVNode("h2", null, "猜你喜欢"),
-                    _createElementVNode("span", { class: "tb-feed-pill" }, "个性推荐")
+                    _createElementVNode("h2", null, "商品目录")
                   ])) : _createCommentVNode("v-if", true),
                   _createElementVNode("div", { class: "sort-tabs" }, [
                     _createElementVNode("button", {
@@ -16705,7 +16788,7 @@
               }, 8, ["page", "has-next", "busy", "onPrevious", "onNext"])) : _createCommentVNode("v-if", true)
             ]),
             _ctx.store.cartCount > 0 && !_ctx.selected && !_ctx.preview ? (_openBlock(), _createElementBlock("div", {
-              key: 4,
+              key: 5,
               class: "floating-cart-pill"
             }, [
               _createElementVNode(
@@ -16728,7 +16811,7 @@
               ], 8, ["onClick"])
             ])) : _createCommentVNode("v-if", true),
             _ctx.selected ? _withDirectives((_openBlock(), _createElementBlock("div", {
-              key: 5,
+              key: 6,
               class: "ui-overlay",
               onClick: _withModifiers(($event) => _ctx.selected = null, ["self"])
             }, [

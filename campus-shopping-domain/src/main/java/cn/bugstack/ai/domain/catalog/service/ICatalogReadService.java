@@ -54,6 +54,10 @@ public interface ICatalogReadService {
         return false;
     }
 
+    List<String> hotProductIds();
+
+    List<String> homeRecommendationIds(String userId, List<String> recentIds);
+
     default List<ProductAggregate> publicByIds(List<String> ids) {
         return List.of();
     }

@@ -52,6 +52,16 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
         return fromProducts(dao.recall(terms, limit));
     }
 
+    public List<String> hotProductIds() {
+        return dao.hotProductIds();
+    }
+
+    @Override
+    public List<String> homeRecommendationIds(String userId, List<String> recentIds) {
+        return dao.homeRecommendationIds(userId, recentIds);
+    }
+
+    @Override
     public List<ProductAggregate> publicByIds(List<String> ids) {
         return ids.isEmpty() ? List.of() : fromProducts(dao.publicByIds(ids));
     }

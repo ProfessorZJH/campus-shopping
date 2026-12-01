@@ -21,6 +21,10 @@ public interface ICatalogQueryRepository {
     List<ProductAggregate> searchManaged(String merchant, String q, String category, String status, int offset, int limit);
     List<ProductAggregate> searchManagedSorted(String merchant, String q, String category, String status, int offset, int limit, String sort);
     List<ProductAggregate> recall(List<String> terms, int limit);
+    List<String> hotProductIds();
+
+    List<String> homeRecommendationIds(String userId, List<String> recentIds);
+
     List<ProductAggregate> publicByIds(List<String> ids);
     long count(String merchant, String q, String category, boolean pub, Long minPriceCent, Long maxPriceCent);
     long countManaged(String merchant, String q, String category, String status);

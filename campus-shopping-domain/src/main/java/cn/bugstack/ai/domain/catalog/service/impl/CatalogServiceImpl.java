@@ -365,6 +365,16 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     @Override
+    public List<String> hotProductIds() {
+        return queries.hotProductIds();
+    }
+
+    @Override
+    public List<String> homeRecommendationIds(String userId, List<String> recentIds) {
+        return queries.homeRecommendationIds(userId, recentIds);
+    }
+
+    @Override
     public List<ProductAggregate> publicByIds(List<String> ids) {
         return recallByIds(ids);
     }

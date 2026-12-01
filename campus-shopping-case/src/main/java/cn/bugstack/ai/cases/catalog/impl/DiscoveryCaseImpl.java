@@ -61,42 +61,12 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
     @Transactional(readOnly = true)
     public DiscoveryHomeSnapshot home(String actorOrNull) {
         List<String> hotKeywords = redisHub == null ? List.of() : redisHub.topHotKeywords(10);
-        List<String> hotIds = redisHub == null ? List.of() : redisHub.topSellingProductIds(8);
-        List<ProductReadModel> hotProducts = new ArrayList<>(catalogQuery.publicByIds(hotIds));
-        if (hotProducts.size() < 6) {
-            Set<String> seen = new HashSet<>();
-            hotProducts.forEach(p -> seen.add(p.product().getId()));
-            for (ProductReadModel p : catalogQuery.publicPage(null, "", null, null, null, 1, 8, "SALES_DESC").items()) {
-                if (seen.add(p.product().getId())) hotProducts.add(p);
-                if (hotProducts.size() >= 8) break;
-            }
-        }
+        List<ProductReadModel> hotProducts = catalogQuery.publicByIds(catalogService.hotProductIds());
         List<String> favoriteIds = actorOrNull == null ? List.of() : catalogService.favoriteProductIds(actorOrNull, 100);
         List<String> recentIds = actorOrNull == null || redisHub == null ? List.of() : redisHub.recentFootprintProductIds(actorOrNull, 8);
         List<ProductReadModel> recentProducts = catalogQuery.publicByIds(recentIds);
 
-        Set<String> recIds = new LinkedHashSet<>();
-        if (redisHub != null) {
-            List<String> seeds = new ArrayList<>();
-            seeds.addAll(recentIds.stream().limit(4).toList());
-            seeds.addAll(favoriteIds.stream().limit(4).toList());
-            for (String seed : seeds) {
-                for (String peer : redisHub.coPurchasedProductIds(seed, 4)) {
-                    if (!seeds.contains(peer)) recIds.add(peer);
-                    if (recIds.size() >= 8) break;
-                }
-                if (recIds.size() >= 8) break;
-            }
-        }
-        List<ProductReadModel> recommended = new ArrayList<>(catalogQuery.publicByIds(new ArrayList<>(recIds)));
-        if (recommended.size() < 6) {
-            Set<String> seen = new HashSet<>();
-            recommended.forEach(p -> seen.add(p.product().getId()));
-            for (ProductReadModel p : catalogQuery.publicPage(null, "", null, null, null, 1, 8, "NEWEST").items()) {
-                if (seen.add(p.product().getId())) recommended.add(p);
-                if (recommended.size() >= 8) break;
-            }
-        }
+        List<ProductReadModel> recommended = catalogQuery.publicByIds(catalogService.homeRecommendationIds(actorOrNull, recentIds));
         return new DiscoveryHomeSnapshot(hotKeywords, List.copyOf(hotProducts), List.copyOf(recommended), recentProducts, favoriteIds);
     }
 

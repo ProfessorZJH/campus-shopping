@@ -21,6 +21,10 @@ class SortedBackend(TwoMerchantBackend):
                          'status':'ACTIVE','quoteVersion':0,'available':rank}]})
     def handle(self,route):
         url=urlparse(route.request.url);path=url.path.removeprefix('/api/v1')
+        if path == '/discovery/home':
+            route.fulfill(status=200,json=self.data({'hotKeywords':[], 'recommendedProducts':[self.products[32]],
+                'hotProducts':[self.products[34]], 'recentProducts':[], 'favoriteProductIds':[]}))
+            return
         if route.request.method=='GET' and path in ('/products/page','/merchants/m1/products/page'):
             q=parse_qs(url.query);p=int(q.get('page',['1'])[0]);size=int(q.get('size',['20'])[0]);sort=q.get('sort',['NEWEST'])[0]
             self.queries.append((path,p,size,sort))
@@ -38,8 +42,14 @@ def main():
         browser=p.chromium.launch(headless=True,executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'),args=['--no-sandbox'])
         f=SortedBackend();page=browser_page(browser,'/',f)
         expect(page.locator('.home-product')).to_have_count(20,timeout=12000)
+        recommended=page.get_by_role('region',name='猜你喜欢')
+        hot=page.get_by_role('region',name='校园热销榜')
+        expect(recommended.get_by_role('button')).to_contain_text('全局价序 003')
+        expect(hot.get_by_role('button')).to_contain_text('全局价序 001')
+        checks.append('独立推荐区和热销榜分别渲染接口返回的不同商品')
         page.get_by_role('button',name='价格',exact=True).click()
         expect(page.locator('.home-product').first).to_contain_text('全局价序 001')
+        expect(recommended).to_have_count(0)
         assert f.queries[-1] == ('/products/page',1,20,'PRICE_ASC')
         checks.append('首页价格排序发出 PRICE_ASC 且第一页是全局最便宜商品')
         page.locator('.sdd-pager').get_by_role('button',name='下一页').click()

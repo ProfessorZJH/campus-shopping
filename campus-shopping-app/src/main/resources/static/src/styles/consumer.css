@@ -6411,3 +6411,16 @@
     gap: 14px;
   }
 }
+
+.discovery-product {
+  background: var(--surface, white);
+  color: inherit;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.discovery-product .home-product-info {
+  display: grid;
+  gap: 4px;
+}
