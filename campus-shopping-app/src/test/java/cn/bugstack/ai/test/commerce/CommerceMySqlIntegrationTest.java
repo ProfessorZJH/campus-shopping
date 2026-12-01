@@ -1377,6 +1377,38 @@ class CommerceMySqlIntegrationTest {
         assertThrows(AppException.class, () -> catalogSearch.count(null, "", null, true, 3000L, 2000L));
     }
 
+    @Test
+    void recallCountsEachTokenOnceAcrossActiveSkusBeforeLimit() {
+        var both = product(1);
+        var duplicates = product(1);
+        for (var product : List.of(both, duplicates)) {
+            jdbc.update("UPDATE cat_sku SET spec_key='蓝色细尖' WHERE product_id=?", product.getId());
+        }
+        jdbc.update(
+            "INSERT INTO cat_sku(id,product_id,merchant_id,store_id,spec_key,price_cent,status) VALUES(?,?,?,?,?,100,?)",
+            UUID.randomUUID().toString(),
+            both.getId(),
+            merchant.id(),
+            merchant.storeId(),
+            "粗头单支",
+            "ACTIVE"
+        );
+        for (String spec : List.of("蓝色三支", "蓝色单支", "粗头套装")) {
+            jdbc.update(
+                "INSERT INTO cat_sku(id,product_id,merchant_id,store_id,spec_key,price_cent,status) VALUES(?,?,?,?,?,100,?)",
+                UUID.randomUUID().toString(),
+                duplicates.getId(),
+                merchant.id(),
+                merchant.storeId(),
+                spec,
+                spec.equals("粗头套装") ? "INACTIVE" : "ACTIVE"
+            );
+        }
+        // 分散在不同有效 SKU 的两词都计分，同词多规格不叠加，停用规格不能贡献命中。
+        assertEquals(List.of(both.getId()), catalogSearch.recall(List.of("蓝色", "粗头"), 1).stream().map(ProductAggregate::getId).toList());
+        assertEquals(List.of(both.getId()), catalogSearch.recall(List.of("粗头"), 200).stream().map(ProductAggregate::getId).toList());
+    }
+
     /** 商品超过 100 条时仍可召回老商品；召回只读取公开、已上架、有效 SKU。 */
     @Test
     void aiRecallSearchesWholePublishedCatalogInsteadOfNewestHundred() {

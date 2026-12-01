@@ -63,25 +63,28 @@ SELECT p.* FROM cat_product p JOIN mer_merchant m ON p.merchant_id=m.id WHERE 1=
 SELECT p.* FROM cat_product p
 JOIN mer_merchant m ON m.id=p.merchant_id
 LEFT JOIN cat_category c ON c.code=p.category_code
+<!-- 先按商品汇总有效规格。同一词元只加一次分，不同词元可分别命中不同规格。 -->
+JOIN (
+    SELECT s.product_id,
+    <foreach collection="terms" item="term" separator=" + ">
+        MAX(CASE WHEN LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0 THEN 4 ELSE 0 END)
+    </foreach> AS spec_score
+    FROM cat_sku s WHERE s.status='ACTIVE' GROUP BY s.product_id
+) sku ON sku.product_id=p.id
 WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
-AND EXISTS (SELECT 1 FROM cat_sku active_s WHERE active_s.product_id=p.id AND active_s.status='ACTIVE')
-AND (
+AND (sku.spec_score &gt; 0 OR
  <foreach collection="terms" item="term" separator=" OR ">
-  (LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name))) &gt; 0
-   OR EXISTS (SELECT 1 FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-    AND LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0))
+    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name))) &gt; 0
  </foreach>
 )
-ORDER BY (
+ORDER BY (sku.spec_score +
  <foreach collection="terms" item="term" separator=" + ">
    (CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.title)) &gt; 0 THEN 6 ELSE 0 END
     + CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.description)) &gt; 0 THEN 3 ELSE 0 END
-    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 THEN 1 ELSE 0 END
-    + CASE WHEN EXISTS (SELECT 1 FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-        AND LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0) THEN 4 ELSE 0 END)
+    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 THEN 1 ELSE 0 END)
  </foreach>
 ) DESC,p.created_at DESC,p.id LIMIT #{limit}
-    </select>
+</select>
 <!-- 首页投影仅返回商品编号。下单仍由交易用例按 SKU 重新校验。 -->
 <sql id="sellableHomeCatalog">
 WITH cat_paid AS (

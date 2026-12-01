@@ -462,6 +462,9 @@ def run(args, report):
             cur.execute("ALTER USER 'root'@'localhost' IDENTIFIED BY %s", (password,))
         print('Verifying upgrade, replay, dirty-data rejection and schema equivalence', flush=True)
         migration_checks(connection, report)
+        if args.recall_benchmark:
+            from recall_mysql_benchmark import compare
+            report['recallBenchmark'] = compare(connection, args.recall_benchmark)
         if not args.skip_maven:
             # 当前项目可能有正在运行并锁住 JAR 的进程；复制本次源码到临时构建目录。
             # 不停止已有服务、不清理共享 target，也不把 .env 或本地运行数据带入测试。
@@ -613,6 +616,7 @@ def main():
     parser.add_argument('--http-smoke', action='store_true', help='额外启动隔离 Java/FastAPI 并执行真实 HTTP 与浏览器验收')
     parser.add_argument('--output', type=Path, default=evidence_path('audit-20261029', 'mysql.json'))
     parser.add_argument('--artifact-dir', type=Path, help='隔离已测 JAR/清单的保留目录，默认 var/engineering/verified-build')
+    parser.add_argument('--recall-benchmark', type=Path, help='在独立临时库使用指定的合成目录比较词面召回 SQL')
     parser.add_argument('--evaluation-input', type=Path, help='本次已生成的合成Java评测计划；默认controlled smoke')
     parser.add_argument('--dataset', default='campus-shopping-v1', help='合成Java评测数据集标识或路径，默认 campus-shopping-v1')
     args = parser.parse_args()
