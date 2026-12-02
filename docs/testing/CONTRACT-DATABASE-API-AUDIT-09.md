@@ -27,16 +27,16 @@
 
 | 层级 | 结果及边界 | 证据 |
 |---|---|---|
-| 完整 Maven clean verify | **92 通过，0 失败，0 错误，0 跳过**；含 29 项真实 MySQL 测试（交易 23、RBAC 3、身份 3） | [汇总与逐套件计数](evidence/audit-20261029/mysql.json) |
-| MySQL 8.0.31 升级 | 全新临时实例；旧库经图片/RBAC/本轮迁移后，与新库字段、索引和约束一致；迁移重放两次，历史快照不变，5 类非法写入被拒绝，脏金额会阻止升级 | [数据库证据](evidence/audit-20261029/mysql.json) |
+| 完整 Maven clean verify | **92 通过，0 失败，0 错误，0 跳过**；含 29 项真实 MySQL 测试（交易 23、RBAC 3、身份 3） | 汇总与逐套件计数（`docs/testing/evidence/audit-20261029/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| MySQL 8.0.31 升级 | 全新临时实例；旧库经图片/RBAC/本轮迁移后，与新库字段、索引和约束一致；迁移重放两次，历史快照不变，5 类非法写入被拒绝，脏金额会阻止升级 | 数据库证据（`docs/testing/evidence/audit-20261029/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | HTTP 协议边界 | 6 项 Spring MVC/Security 检查，包含真实 Tomcat 的 Content-Length 和 chunked 两种超限上传；相关纯输入/限流/仓储/网关回归纳入 92 项 | 同上，ApiProtocolIntegrationTest 等套件 |
-| 真实 Spring/MySQL/FastAPI | **173 项检查通过**；包括登录/入驻、权限、库存、单商户下单、模拟支付、自提、退款、并发最后库存、知识发布/撤回、白名单、导购提案及确认幂等；AI 明确为 LOCAL_RETRIEVAL_DEMO | [逐项真实 HTTP 证据](evidence/audit-20261029/full-http.json) |
-| 真实浏览器与真实 Java | **8 项通过**，没有 API 替身；覆盖匿名公开接口、管理员 Session、退出、真实注册、普通用户管理端拒绝、移动端与 JS 错误检查 | [结果](evidence/audit-20261029/frontend-live/results.json)、[管理员现场](evidence/audit-20261029/frontend-live/admin-real.png)、[移动端现场](evidence/audit-20261029/frontend-live/consumer-real-mobile.png) |
-| 前端字段回归 | **4 项通过**，真实 Chromium + Vue 预编译产物；后端为明确接口替身，不计作全栈证明 | [字段与静态产物一致性](evidence/audit-20261029/frontend.json) |
-| JSON Schema | **23 项通过**；组件结构、字段边界、创建/编辑、条件审核、知识范围、失败 data=null 和响应可空字段 | [机器契约样例](evidence/audit-20261029/api-schemas.json) |
-| 静态契约 | 93 条路由、DTO、错误码、分页/COUNT、公开白名单、应用与 Docker DDL、文档一致性校验；发布检查核对源码语法、Mapper 和文档链接 | `scripts/verify-api-contract.py`、[发布静态检查](evidence/static-release.json) |
+| 真实 Spring/MySQL/FastAPI | **173 项检查通过**；包括登录/入驻、权限、库存、单商户下单、模拟支付、自提、退款、并发最后库存、知识发布/撤回、白名单、导购提案及确认幂等；AI 明确为 LOCAL_RETRIEVAL_DEMO | 逐项真实 HTTP 证据（`docs/testing/evidence/audit-20261029/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 真实浏览器与真实 Java | **8 项通过**，没有 API 替身；覆盖匿名公开接口、管理员 Session、退出、真实注册、普通用户管理端拒绝、移动端与 JS 错误检查 | 结果（`docs/testing/evidence/audit-20261029/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`）、管理员现场（`docs/testing/evidence/audit-20261029/frontend-live/admin-real.png`，已归档于 tag `archive/evidence-pre-20261202`）、移动端现场（`docs/testing/evidence/audit-20261029/frontend-live/consumer-real-mobile.png`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 前端字段回归 | **4 项通过**，真实 Chromium + Vue 预编译产物；后端为明确接口替身，不计作全栈证明 | 字段与静态产物一致性（`docs/testing/evidence/audit-20261029/frontend.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| JSON Schema | **23 项通过**；组件结构、字段边界、创建/编辑、条件审核、知识范围、失败 data=null 和响应可空字段 | 机器契约样例（`docs/testing/evidence/audit-20261029/api-schemas.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 静态契约 | 93 条路由、DTO、错误码、分页/COUNT、公开白名单、应用与 Docker DDL、文档一致性校验；发布检查核对源码语法、Mapper 和文档链接 | `scripts/verify-api-contract.py`、发布静态检查（`docs/testing/evidence/static-release.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | Python 检索服务 | 40 项通过；外部服务场景使用测试内显式替身 | 本轮实际运行 `python -B -m pytest -q -p no:cacheprovider` |
-| 纯 Java 规则 | 56 项规则与 5000 步库存序列通过；JDK HTTP 正文 6 项通过；读模型 8 项与 SQL 映射 9 项通过 | [领域规则](evidence/domain-rules.json)、[HTTP 正文](evidence/java-http-body.json)，`scripts/verify-sdd-model.py` |
+| 纯 Java 规则 | 56 项规则与 5000 步库存序列通过；JDK HTTP 正文 6 项通过；读模型 8 项与 SQL 映射 9 项通过 | 领域规则（`docs/testing/evidence/domain-rules.json`，已归档于 tag `archive/evidence-pre-20261202`）、HTTP 正文（`docs/testing/evidence/java-http-body.json`，已归档于 tag `archive/evidence-pre-20261202`），`scripts/verify-sdd-model.py` |
 
 真实 HTTP 的契约校验开关为 `--check-contract`：本轮 **117 份真实响应**逐条通过 OpenAPI 校验，规格 SHA-256 见 `full-http.json.contractValidation`。173 项包含 HTTP 请求和业务断言，不等同于 173 条路由；JSON Schema 23 项是静态样例检查。CI 已增加 Schema 和字段表单门禁，并在真实 HTTP 验收中开启响应校验。
 
@@ -46,9 +46,9 @@
 
 ## 失败证据与复测
 
-- 初次真实 HTTP 在 144 项检查后，于知识文档上传失败；保留 [原始失败](evidence/audit-20261029/full-http-initial-h2c-failure.json)。独立对同一个真实 Uvicorn 发送 HTTP/1.1 与默认 HTTP/2 升级请求，分别得到 200 与 400；修复后完整链路通过。不能用此前单测通过来否定这个联调缺陷。
-- 开发过程中一次原目录 clean 因运行中 JAR 占用失败，改用临时构建副本；新增测试的一次编译错误修正后再执行。保留 [占用失败](evidence/audit-20261029/mysql-initial-locked-jar.json)、[测试编译失败](evidence/audit-20261029/mysql-test-compilation.json)、[网关修复前](evidence/audit-20261029/mysql-before-gateway-fix.json)，最终依据 `mysql.json`。
-- [Java 服务日志](evidence/audit-20261029/java-http.txt)与 [Uvicorn 日志](evidence/audit-20261029/ai-http.txt)记录真实联调；不包含共享密钥或请求正文。证据采用 `.txt`，避免被工程的 `*.log` 忽略规则排除。
+- 初次真实 HTTP 在 144 项检查后，于知识文档上传失败；保留 原始失败（`docs/testing/evidence/audit-20261029/full-http-initial-h2c-failure.json`，已归档于 tag `archive/evidence-pre-20261202`）。独立对同一个真实 Uvicorn 发送 HTTP/1.1 与默认 HTTP/2 升级请求，分别得到 200 与 400；修复后完整链路通过。不能用此前单测通过来否定这个联调缺陷。
+- 开发过程中一次原目录 clean 因运行中 JAR 占用失败，改用临时构建副本；新增测试的一次编译错误修正后再执行。保留 占用失败（`docs/testing/evidence/audit-20261029/mysql-initial-locked-jar.json`，已归档于 tag `archive/evidence-pre-20261202`）、测试编译失败（`docs/testing/evidence/audit-20261029/mysql-test-compilation.json`，已归档于 tag `archive/evidence-pre-20261202`）、网关修复前（`docs/testing/evidence/audit-20261029/mysql-before-gateway-fix.json`，已归档于 tag `archive/evidence-pre-20261202`），最终依据 `mysql.json`。
+- Java 服务日志（`docs/testing/evidence/audit-20261029/java-http.txt`，已归档于 tag `archive/evidence-pre-20261202`）与 Uvicorn 日志（`docs/testing/evidence/audit-20261029/ai-http.txt`，已归档于 tag `archive/evidence-pre-20261202`）记录真实联调；不包含共享密钥或请求正文。证据采用 `.txt`，避免被工程的 `*.log` 忽略规则排除。
 
 ## 升级与剩余边界
 

@@ -10,14 +10,14 @@
 
 | 层级 | 实际结果 | 证据 | 不能推导出的结论 |
 |---|---|---|---|
-| 原始生产纯Java领域类 | 56项规则检查通过，另执行5000步库存随机序列 | [domain-rules.json](evidence/domain-rules.json) | 不等于Spring/MySQL事务已测 |
-| 原始生产HTTP正文订阅器 | 6项真实JDK HTTP检查通过 | [java-http-body.json](evidence/java-http-body.json) | 不等于完整Jackson/Spring网关已联调 |
-| Python FastAPI/SQLite/检索 | 26项pytest通过 | [ai-unit-tests.xml](evidence/ai-unit-tests.xml) | 部分外部依赖使用明确替身，不是真实模型/Qdrant |
-| 真实Uvicorn本机TCP | 6项服务身份、索引和访问边界检查通过 | [ai-http-local.json](evidence/ai-http-local.json) | 没有Java调用链参与 |
-| 真实Vue + Chromium | 20项界面/交互检查通过，无JS未捕获错误 | [前端结果](evidence/frontend-contract/results.json) | fetch使用接口替身，不是真实Java后台 |
+| 原始生产纯Java领域类 | 56项规则检查通过，另执行5000步库存随机序列 | domain-rules.json（`docs/testing/evidence/domain-rules.json`，已归档于 tag `archive/evidence-pre-20261202`） | 不等于Spring/MySQL事务已测 |
+| 原始生产HTTP正文订阅器 | 6项真实JDK HTTP检查通过 | java-http-body.json（`docs/testing/evidence/java-http-body.json`，已归档于 tag `archive/evidence-pre-20261202`） | 不等于完整Jackson/Spring网关已联调 |
+| Python FastAPI/SQLite/检索 | 26项pytest通过 | ai-unit-tests.xml（`docs/testing/evidence/ai-unit-tests.xml`，已归档于 tag `archive/evidence-pre-20261202`） | 部分外部依赖使用明确替身，不是真实模型/Qdrant |
+| 真实Uvicorn本机TCP | 6项服务身份、索引和访问边界检查通过 | ai-http-local.json（`docs/testing/evidence/ai-http-local.json`，已归档于 tag `archive/evidence-pre-20261202`） | 没有Java调用链参与 |
+| 真实Vue + Chromium | 20项界面/交互检查通过，无JS未捕获错误 | 前端结果（`docs/testing/evidence/frontend-contract/results.json`，已归档于 tag `archive/evidence-pre-20261202`） | fetch使用接口替身，不是真实Java后台 |
 | 本地检索小样本 | 8条演示样本实测，详见JSON | [检索评测](evidence/ai-retrieval-evaluation.json) | 不是生产样本，不代表真实Embedding/LLM指标 |
-| 配置生成器 | 5项随机凭据、不泄露、不覆盖与文件权限检查通过 | [配置检查](evidence/env-generator.json) | 未部署Docker |
-| Java语法/接口/Mapper/DDL/POM/文档 | 最新具体数量见静态JSON | [静态结果](evidence/static-release.json) | 不做依赖解析/完整类型检查，不是Maven编译 |
+| 配置生成器 | 5项随机凭据、不泄露、不覆盖与文件权限检查通过 | 配置检查（`docs/testing/evidence/env-generator.json`，已归档于 tag `archive/evidence-pre-20261202`） | 未部署Docker |
+| Java语法/接口/Mapper/DDL/POM/文档 | 最新具体数量见静态JSON | 静态结果（`docs/testing/evidence/static-release.json`，已归档于 tag `archive/evidence-pre-20261202`） | 不做依赖解析/完整类型检查，不是Maven编译 |
 
 Java检查使用当前环境JDK21的`--release 17`目标编译，**不是在真实JDK17运行时执行整个工程**。上述纯Java生产文件未经人工展开Lombok或替换框架后伪装编译。
 

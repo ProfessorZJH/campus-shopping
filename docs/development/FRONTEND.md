@@ -36,6 +36,6 @@ python scripts/build-ui-bundle.py --check
 
 ## 验证边界
 
-- Chromium 契约测试使用明确的 API 替身时只能证明页面行为，不能声称为 Spring/MySQL 端到端。真实后端页面验收使用 `scripts/verify-mysql-isolated.py --http-smoke` 的隔离 MySQL 环境；本地未执行时在交付报告中写明。
-- 静态/CSP 样式加载和键盘焦点检查见 `frontend/tests/ui_shell_bundle.py`；三端设计预览的 320/390/1440px 检查见 `frontend/tests/ui_design_system.py`。DOM 注入式测试通过 `browser_transport.add_campus_styles` 按入口顺序加载样式模块。
+- Chromium 契约测试已按业务域整合为 5 个套组（`suite_consumer_catalog.py`、`suite_orders_aftersale.py`、`suite_guide_and_pagination.py`、`suite_permissions_and_regressions.py`、`suite_shell_and_contracts.py`，共享夹具在 `frontend/tests/ui_harness.py`，均支持 `--case <子用例名>` 单跑）。使用明确的 API 替身时只能证明页面行为，不能声称为 Spring/MySQL 端到端；真实后端页面验收使用 `scripts/verify-mysql-isolated.py --http-smoke` 的隔离 MySQL 环境。
+- 静态/CSP 样式加载、键盘焦点与三端设计预览检查位于 `frontend/tests/suite_shell_and_contracts.py`。DOM 注入式测试通过 `browser_transport.add_campus_styles` 按入口顺序加载样式模块。
 - Maven `clean verify` 会从源码重新构建 UI。全量构建需要隔离 MySQL/Redis 环境，见 [AI 开发流程](AI-WORKFLOW.md) 的测试矩阵。

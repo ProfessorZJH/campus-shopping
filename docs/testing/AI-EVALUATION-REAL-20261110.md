@@ -27,7 +27,7 @@ OpenSpec 当前为 **188/190（98.95%）**。未完成的 2 项全部属于正�
 | 真实 Milvus 临时集合 | `PARTIAL` | smoke split 创建随机 `eval_` 集合，完成真实 Embedding、写入、检索、更新/清理链路；集合由本次运行创建并在结束时删除。组合输入保留 36 条记录，其中 35 条执行、1 条因真实连接错误为 `NOT_RUN`。 |
 | Java/MySQL 事实复验 | `PASS` | 使用隔离 MySQL 数据库和两个专用 Redis 实例，Maven 共 443 个测试，失败 0、错误 0、跳过 0；临时数据库和 Redis 实例均已清理。 |
 | Milvus → Java/MySQL 组合 | `PARTIAL` | 36 条输入全部完成 Java/MySQL 事实复验；Milvus ProductIndex 记录为真实来源，47 次向量操作全部成功；上游仍保留 1 条真实连接错误样本。 |
-| 真实 LLM | `REAL / PARTIAL` | [脱敏汇总证据](evidence/ai-evaluation-v1/real-llm-smoke-20261110.json)：官方 smoke split 的 R-LLM 三次重复全部实际发出，共 36 次真实请求，36 次失败（主要为读取超时，另有 JSON 解析/连接错误）；R-RULE 的 12 条固定对照正常执行。结果证明真实路径已运行，但供应商当前不可用，不能宣称 Tool Calling 或回答质量通过。 |
+| 真实 LLM | `REAL / PARTIAL` | 脱敏汇总证据（`docs/testing/evidence/ai-evaluation-v1/real-llm-smoke-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）：官方 smoke split 的 R-LLM 三次重复全部实际发出，共 36 次真实请求，36 次失败（主要为读取超时，另有 JSON 解析/连接错误）；R-RULE 的 12 条固定对照正常执行。结果证明真实路径已运行，但供应商当前不可用，不能宣称 Tool Calling 或回答质量通过。 |
 | 人工评测 | `PENDING` | 120 条 annotation 仍为 `DRAFT`，reviewer/reviewedAt 未填写；已生成本地 review package，未伪造人工结论。 |
 
 ## 安全与清理

@@ -188,6 +188,16 @@
 - **清理边界**：可删除无引用的废弃草案、重复构建入口、可再生成缓存和本地过程目录；不可删除发布迁移、ADR、数据库基线指纹、历史失败/跳过证据及其引用关系。
 - **后果**：当前导航更短，AI 不会把历史完成项误当待办；代价是历史资料仍占用仓库体积，并有明确“非现行”标识。
 
+## ADR-024：历史技术债收口、证据标签归档与 OpenAPI/Apifox 单源中文契约
+
+- **状态**：Accepted（2026-12-02）
+- **背景**：项目在 34 天高频迭代中累积了多类已完成历史使命的过渡资产：无 Maven 时代的裸 `javac` 校验脚本、与 `frontend/public/images/` 100% 重复的 `frontend/images/`、已废弃的 V1 `legacy.html` 与 `static/assets/*`、两份 3.49 MB `mermaid.min.js` 代码地图快照、零使用的 `archunit-junit5` 依赖、同仓无必要的 Java↔Python 三级 422 降级载荷、27 个按修复批次追加的碎片化 Chromium 脚本以及 18.4 MB 历史原始证据文件；同时现有 `docs/api/openapi.json` 缺少中文接口标题、参数/DTO 字段释义与分包目录，不便于直接导入 Apifox 联调。
+- **决定**：
+  1. **标签归档与资产瘦身**：先在 `main` 基线创建附注标签 `archive/evidence-pre-20261202` 永久保留历史原始证据与 2026-11-12 代码地图快照，再在主干移除 581 份历史证据二进制/JSON（保留 2.2 KB `ai-retrieval-evaluation.json` 供评测回归使用）、删除重复 `frontend/images/`、废弃 V1 `legacy.html`/`static/assets/*`、脚手架样例 `xfg-frame-archetype.sql`、零使用 `archunit-junit5` 及孤儿/已被 Prettier 超集覆盖的脚本。
+  2. **验证与协议收口**：将原 `DomainRulesCheck.java` 与 `HttpBodyCheck.java` 全部断言迁移为标准 JUnit 5 测试（`ProductionDomainRulesTest`、`BoundedHttpBodySubscriberTest`）并纳入快速门禁；移除 `AiGatewayService`/`AiEnginePort` 的 `queryLegacy`、`queryLegacyWithoutExternalScope`、`indexLegacy` 降级方法（保留流式 `/v1/query/stream` 422 退回 `/v1/query` 降级）；将 27 个碎片 `frontend/tests/ui_*.py` 整合为 `ui_harness.py` + 5 个按业务域组织的 `suite_*.py` 套组，断言零删减。
+  3. **Apifox 单源中文 OpenAPI**：新增 `scripts/api_cn_docs.py` 维护 13 个 Java Controller 与 Apifox 中文一级目录（`tags` + `x-apifox-folder`）的 1:1 映射、全量 111 条路由中文摘要/说明及全量参数/77 个 DTO 字段中文注释，由 `scripts/generate-api-contract.py` 统一生成 `docs/api/openapi.json` 并强制覆盖率校验，配套 [Apifox 导入指南](../api/apifox-import.md)。
+- **不变量保持**：所有 22 份已发布 SQL 迁移及校验和、双 Redis、Agent v1.1、核心交易锁序与 AI 读写隔离均保持原样，不破坏历史迁移链与论文答辩口径。
+
 ## 决策维护要求
 
 新 ADR 追加唯一递增编号、日期、状态、背景、选项、结论、后果。若推翻已接受 ADR，不直接篡改历史，应新增替代 ADR 并说明迁移影响和测试证据。

@@ -27,15 +27,15 @@
 
 ## 最终记录
 
-[最终隔离证据](evidence/cart-sku-20261101/isolated.json)为 PASS，testedSourceMatchesCheckout=true，临时数据库已清理。命令入口为 `python scripts/verify-mysql-isolated.py --mysql-bin D:/develop/mysql-8.0.31-winx64/bin --maven mvnw.cmd --http-smoke`；由本地辅助脚本新启临时 Redis 并显式设置 REDIS_TEST_ADDRESS，未读取已有业务配置。
+最终隔离证据（`docs/testing/evidence/cart-sku-20261101/isolated.json`，已归档于 tag `archive/evidence-pre-20261202`）为 PASS，testedSourceMatchesCheckout=true，临时数据库已清理。命令入口为 `python scripts/verify-mysql-isolated.py --mysql-bin D:/develop/mysql-8.0.31-winx64/bin --maven mvnw.cmd --http-smoke`；由本地辅助脚本新启临时 Redis 并显式设置 REDIS_TEST_ADDRESS，未读取已有业务配置。
 
 | 实际检查 | 结果 |
 |---|---|
 | 隔离 MySQL/Redis 下 Wrapper clean verify | 255 项 JUnit，0 失败、0 错误、0 跳过（交易集成 66 项） |
-| 真实 Spring/MySQL/FastAPI HTTP，逐响应核对 OpenAPI | [217 项通过，153 次响应契约校验](evidence/cart-sku-20261101/full-http.json)，AI 为本地检索演示 |
-| Redis 两 Java 实例 HTTP | [9 项通过](evidence/cart-sku-20261101/redis-shared-http.json)，独立随机命名空间 |
-| Chromium 与真实后端 | [12 项通过](evidence/cart-sku-20261101/browser.json)，含新增购物车、首页和 SKU 页面检查，无 API mock |
-| 下架/Checkout 专项 | [10 轮通过](evidence/cart-sku-20261101/lock-diagnostics.json)，EXPLAIN 两表 PRIMARY，新增死锁 0，未发现历史死锁记录 |
+| 真实 Spring/MySQL/FastAPI HTTP，逐响应核对 OpenAPI | 217 项通过，153 次响应契约校验（`docs/testing/evidence/cart-sku-20261101/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`），AI 为本地检索演示 |
+| Redis 两 Java 实例 HTTP | 9 项通过（`docs/testing/evidence/cart-sku-20261101/redis-shared-http.json`，已归档于 tag `archive/evidence-pre-20261202`），独立随机命名空间 |
+| Chromium 与真实后端 | 12 项通过（`docs/testing/evidence/cart-sku-20261101/browser.json`，已归档于 tag `archive/evidence-pre-20261202`），含新增购物车、首页和 SKU 页面检查，无 API mock |
+| 下架/Checkout 专项 | 10 轮通过（`docs/testing/evidence/cart-sku-20261101/lock-diagnostics.json`，已归档于 tag `archive/evidence-pre-20261202`），EXPLAIN 两表 PRIMARY，新增死锁 0，未发现历史死锁记录 |
 | format:check / UI --check / Node tests | 通过；Node 7 项通过 |
 | verify-release / verify-domain / verify-java-readability | 通过；领域脚本 56 项 |
 | generate-api-contract / verify-api-contract / verify-api-schemas / schema_contract --check | 通过，94 条路由，58 项 schema 检查 |

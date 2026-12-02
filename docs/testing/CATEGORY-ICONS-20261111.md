@@ -18,7 +18,7 @@
 - Chromium：1440、390、320 像素视口均显示五个分类，无横向溢出；五类对应五个不同图标，数码映射正确。数码配件点击筛选请求返回 200，再次点击可清除选中，无页面 JavaScript 异常。
 - 截图人工检查：390、320 像素下图标无裁切，标签保持可读。
 
-证据见 [检查结果](evidence/category-icons-20261111/checks.json) 与 [手机页面](evidence/category-icons-20261111/homepage-mobile.png)。
+证据见 检查结果（`docs/testing/evidence/category-icons-20261111/checks.json`，已归档于 tag `archive/evidence-pre-20261202`） 与 手机页面（`docs/testing/evidence/category-icons-20261111/homepage-mobile.png`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 ## 运行范围
 

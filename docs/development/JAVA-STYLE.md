@@ -25,12 +25,13 @@
 ## 可靠性检查
 
 ```bash
-python scripts/verify-java-readability.py
-mvn -B -ntp clean verify
+npm run format:check --prefix frontend
+python scripts/verify-release.py
+./mvnw -B -ntp clean verify
 ```
 
 GitHub Actions 执行格式、领域/DDD、契约、真实 MySQL/Redis、HTTP、浏览器和镜像检查。具体数量与环境以对应提交的 CI/报告为准；自动化通过不代表生产已部署或外部 AI 已验收。
 
 ## 整合后的自动格式化
 
-Java 的 Prettier override 统一为 4 空格、160 列，前端为 2 空格、100 列。运行 `npm run format --prefix frontend`，CI 运行 `format:check`；核心类可读性门禁继续保留。纯排版文件按 Java 语法树核对后单独提交。
+Java 的 Prettier override 统一为 4 空格、160 列，前端为 2 空格、100 列。运行 `npm run format --prefix frontend`，CI 运行 `format:check`（已全仓覆盖并替代早期的 `verify-java-readability.py`）。纯排版文件按 Java 语法树核对后单独提交。

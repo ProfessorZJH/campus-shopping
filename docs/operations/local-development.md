@@ -51,9 +51,8 @@ python scripts/schema_contract.py --check
 python scripts/verify-api-contract.py
 python scripts/verify-api-schemas.py
 python scripts/verify-supply-chain.py
-python scripts/verify-java-readability.py
+python scripts/verify-mapper-scan.py
 python scripts/verify-release.py
-python scripts/verify-domain.py
 ```
 
 Java 全量构建：

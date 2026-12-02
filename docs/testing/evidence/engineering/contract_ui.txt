@@ -1,1 +1,0 @@
-{"checksPassed": 20, "browserErrors": [], "type": "frontend-contract-mock"}

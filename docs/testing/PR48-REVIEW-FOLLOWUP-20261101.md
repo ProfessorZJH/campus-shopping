@@ -20,13 +20,13 @@
 3. 首页首次加载、登录、退出后，商品/分类/商户 GET 计数依次严格为 1/2/3。
 4. 会话 503 及实际 AbortSignal 超时分别作用于公开首页和后台：公开首页可浏览且可登录，后台无私有 GET 并提供重试。测试仅将会话超时计时缩短，不模拟成功响应。
 
-四组回归在旧 bundle 上全部失败，见 [原始复现](evidence/pr48-review-20261101/before.txt)；修复后全部通过，浏览器未捕获异常为 0。这里的浏览器使用明确 HTTP 替身，不能作为真实后端通过的证明。
+四组回归在旧 bundle 上全部失败，见 原始复现（`docs/testing/evidence/pr48-review-20261101/before.txt`，已归档于 tag `archive/evidence-pre-20261202`）；修复后全部通过，浏览器未捕获异常为 0。这里的浏览器使用明确 HTTP 替身，不能作为真实后端通过的证明。
 
 另在 `live_ui.py` 新增两个无 API 替身的真实用例：匿名直接进入 `/admin` 和 `/admin/products`，通过根组件登录后看到原后台标题并保留 URL。这些用例由最新提交的完整 CI 执行，结果以 PR 的最新 HEAD/Actions 为准。
 
 ## 已执行检查与证据
 
-[命令、日志及退出码](evidence/pr48-review-20261101/results.json)均为 PASS：新增审查回归、原整改回归、身份/乱序响应、RBAC、全局排序、分页，以及 8 个 Node 测试、格式检查、UI 构建一致性。测试时源码摘要见 [sources.json](evidence/pr48-review-20261101/sources.json)。静态副本和 bundle 均由构建脚本生成。
+命令、日志及退出码（`docs/testing/evidence/pr48-review-20261101/results.json`，已归档于 tag `archive/evidence-pre-20261202`）均为 PASS：新增审查回归、原整改回归、身份/乱序响应、RBAC、全局排序、分页，以及 8 个 Node 测试、格式检查、UI 构建一致性。测试时源码摘要见 sources.json（`docs/testing/evidence/pr48-review-20261101/sources.json`，已归档于 tag `archive/evidence-pre-20261202`）。静态副本和 bundle 均由构建脚本生成。
 
 另已通过 `verify-release.py` 静态门禁。会话故障用例补充了实际登录：首次扩展断言的 5 秒等待短于第二次 `/auth/me` 的默认 15 秒超时，导致断言失败，摘要见 `login-assertion-before.txt`；仅将该断言等待改为 20 秒，保留真实请求超时后重跑全部四组通过，见 `10.txt`。控制台日志仅规范化行末空白。
 

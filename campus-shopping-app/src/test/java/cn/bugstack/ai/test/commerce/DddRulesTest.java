@@ -115,26 +115,24 @@ class DddRulesTest {
     }
 
     @Test
-    void protocol422RetriesLegacyQueryPayload() {
+    void queryProtocol422FailsFastWithoutLegacyDowngrade() {
         when(gateway.query(any())).thenThrow(new AiGatewayService.RemoteStatusException(422));
-        when(gateway.queryLegacy(any())).thenReturn(answer(List.of(), List.of()));
-        assertDoesNotThrow(() -> port().query(query()));
-        verify(gateway).queryLegacy(any());
-    }
-
-    @Test
-    void versionedIndexNeverFallsBackToLegacyProtocol() {
-        doThrow(new AiGatewayService.RemoteStatusException(422)).when(gateway).index(any());
-        assertEquals("AI0001", assertThrows(AppException.class, () -> port().index("doc", "标题", "正文", 2, false)).getCode());
-        verify(gateway, never()).indexLegacy(any());
-    }
-
-    @Test
-    void persistentQueryProtocolMismatchBecomesUnavailable() {
-        when(gateway.query(any())).thenThrow(new AiGatewayService.RemoteStatusException(422));
-        when(gateway.queryLegacy(any())).thenThrow(new AiGatewayService.RemoteStatusException(422));
-        when(gateway.queryLegacyWithoutExternalScope(any())).thenThrow(new AiGatewayService.RemoteStatusException(422));
         assertEquals("AI0001", assertThrows(AppException.class, () -> port().query(query())).getCode());
+    }
+
+    @Test
+    void indexProtocol422FailsFastWithoutLegacyDowngrade() {
+        doThrow(new AiGatewayService.RemoteStatusException(422)).when(gateway).index(any());
+        assertEquals("AI0001", assertThrows(AppException.class, () -> port().index("doc", "标题", "正文", 1, false)).getCode());
+        assertEquals("AI0001", assertThrows(AppException.class, () -> port().index("doc", "标题", "正文", 2, false)).getCode());
+    }
+
+    @Test
+    void streamProtocol422FallsBackToJsonQuery() {
+        when(gateway.queryStream(any(), any(), any())).thenThrow(new AiGatewayService.RemoteStatusException(422));
+        when(gateway.query(any())).thenReturn(answer(List.of(), List.of()));
+        assertDoesNotThrow(() -> port().queryStream(query(), ms -> {}, null));
+        verify(gateway).query(any());
     }
 
     @Test

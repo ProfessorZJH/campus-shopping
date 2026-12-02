@@ -16,7 +16,7 @@
 | Redis 双实例回归 | PASS；缓存/安全实例隔离、跨实例 Cookie Session、CSRF、登出、限流和单实例故障降级均通过 |
 | 交付物一致性 | PASS；隔离构建 JAR 内 UI 与本次源码构建一致，649 个源码摘要与工作树一致 |
 
-完整结构化证据见 [`legacy-full-redis-final.json`](evidence/legacy-db-upgrade-baseline-final-20261110.json)。其中记录了三份基线的目标指纹、MySQL 版本、443 项 JUnit 汇总、临时数据库清理和源码一致性结果。
+完整结构化证据见 `legacy-full-redis-final.json`（`docs/testing/evidence/legacy-db-upgrade-baseline-final-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）。其中记录了三份基线的目标指纹、MySQL 版本、443 项 JUnit 汇总、临时数据库清理和源码一致性结果。
 
 ## 回放覆盖
 

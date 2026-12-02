@@ -8,17 +8,14 @@ from scripts.evidence import DEFAULT_ROOT, ROOT, evidence_dir, evidence_root, ev
 
 
 WRITERS = [
-    "frontend/tests/contract_ui.py",
     "frontend/tests/live_final_matrix.py",
     "frontend/tests/live_m2_fulfillment.py",
     "frontend/tests/live_shopping.py",
     "frontend/tests/live_ui.py",
-    "frontend/tests/ui_audit_contract.py",
-    "frontend/tests/ui_copy_polish.py",
-    "frontend/tests/ui_remaining.py",
-    "frontend/tests/ui_three_pages.py",
+    "frontend/tests/suite_consumer_catalog.py",
+    "frontend/tests/suite_permissions_and_regressions.py",
+    "frontend/tests/suite_shell_and_contracts.py",
     "scripts/accept-local-shopping.py",
-    "scripts/probe-ddd-review.py",
     "scripts/smoke-agent-v1-1-m1-e2e.py",
     "scripts/smoke-agent-v1-1-m1-milvus-java-fact.py",
     "scripts/smoke-agent-v1-1-m2-http.py",

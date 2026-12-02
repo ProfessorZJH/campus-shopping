@@ -32,5 +32,5 @@
 - `python scripts/verify-release.py`、`python scripts/verify-domain.py`、`python scripts/verify-api-contract.py`、`python scripts/verify-api-schemas.py`、`python scripts/verify-java-readability.py`：通过。
 - `./mvnw.cmd -DskipTests compile`：通过。
 - `./mvnw.cmd test`：267 项，0 失败，0 错误，88 项因缺少真实 MySQL/Redis 环境跳过。
-- [`verify-mysql-isolated.py --skip-maven`](evidence/mysql-data-model-audit-20261102.json)：MySQL 8.0.31 隔离新库、旧库升级、重复迁移、脏数据拒绝和元数据等价性通过，临时实例已清理。
+- `verify-mysql-isolated.py --skip-maven`（`docs/testing/evidence/mysql-data-model-audit-20261102.json`，已归档于 tag `archive/evidence-pre-20261202`）：MySQL 8.0.31 隔离新库、旧库升级、重复迁移、脏数据拒绝和元数据等价性通过，临时实例已清理。
 - 隔离 MySQL 上的完整 Maven `clean verify` 构建成功，276 项测试 0 失败/错误；9 项跳过（Redis 集成 8 项，另有 1 项 MySQL 套件条件测试）。由于仓库脚本要求零跳过，该次完整包装验收以未通过收口，但 MySQL 迁移检查本身已通过。

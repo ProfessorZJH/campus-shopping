@@ -108,24 +108,11 @@ public class AiEnginePort implements IAiEnginePort {
     }
 
     private AiGatewayDTO.Answer queryGatewayWithFallback(AiGatewayDTO.Query request) {
-        AiGatewayDTO.Answer response;
         try {
-            response = gateway.query(request);
+            return gateway.query(request);
         } catch (AiGatewayService.RemoteStatusException rejected) {
-            if (rejected.status() != 422) throw rejected;
-            try {
-                response = gateway.queryLegacy(request);
-            } catch (AiGatewayService.RemoteStatusException legacyRejected) {
-                if (legacyRejected.status() != 422) throw legacyRejected;
-                try {
-                    response = gateway.queryLegacyWithoutExternalScope(request);
-                } catch (AiGatewayService.RemoteStatusException terminalRejected) {
-                    if (terminalRejected.status() != 422) throw terminalRejected;
-                    throw new AppException(ResponseCode.AI_UNAVAILABLE, terminalRejected);
-                }
-            }
+            throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
         }
-        return response;
     }
 
     private AiAnswerVO toAnswer(AiGatewayDTO.Answer response) {
@@ -257,9 +244,7 @@ public class AiEnginePort implements IAiEnginePort {
         try {
             gateway.index(request);
         } catch (AiGatewayService.RemoteStatusException rejected) {
-            if (rejected.status() != 422) throw rejected;
-            if (documentVersion > 1) throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
-            gateway.indexLegacy(request);
+            throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
         }
     }
 

@@ -9,6 +9,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from api_cn_docs import annotate_schemas, controller_folder, ordered_tags, param_doc, route_doc
 from api_contract_rules import merge_request_rules, request_schema
 from api_response_rules import merge_response_rules, success_data, query_enum
 
@@ -167,24 +168,40 @@ def routes():
 
 def openapi(rows,schemas):
     schemas = dict(schemas)
+    annotate_schemas(schemas)
     codes = error_codes()
-    schemas['ResponseCode'] = {'type': 'string', 'enum': [v[1] for v in codes],
+    schemas['ResponseCode'] = {'type': 'string', 'title': '平台业务与协议响应码',
+                              'description': '0000 表示业务成功，其余均为业务或协议失败码（见 docs/api/error-codes.md）。',
+                              'enum': [v[1] for v in codes],
                               'x-enumNames': [v[0] for v in codes], 'x-enumDescriptions': [v[2] for v in codes]}
-    schemas['FailureCode'] = {'type': 'string', 'enum': [v[1] for v in codes if v[1] != '0000']}
-    schemas['ErrorResponse'] = {'type': 'object', 'required': ['code', 'info', 'data'],
-        'properties': {'code': {'$ref': '#/components/schemas/FailureCode'},
-                       'info': {'type': 'string'}, 'data': {'type': 'null'}}}
+    schemas['FailureCode'] = {'type': 'string', 'title': '失败响应业务码',
+                             'description': '非 0000 的全部失败响应业务码集合。',
+                             'enum': [v[1] for v in codes if v[1] != '0000']}
+    schemas['ErrorResponse'] = {'type': 'object', 'title': '统一错误响应信封',
+        'description': '业务失败（HTTP 200 非 0000）或协议/鉴权失败（HTTP 4xx/5xx）的统一 JSON 信封。',
+        'required': ['code', 'info', 'data'],
+        'properties': {'code': {'$ref': '#/components/schemas/FailureCode', 'description': '失败业务码'},
+                       'info': {'type': 'string', 'description': '面向调用方的安全错误提示'},
+                       'data': {'type': 'null', 'description': '失败时恒为 null'}}}
     paths={}
-    for row in rows:
+    present_controllers = set()
+    # 按 Apifox 中文一级目录（01～13）再按路径/方法排序写入 paths，
+    # 确保 Apifox 按首次出现顺序建目录时严格呈 01→13 升序排列。
+    ordered_rows = sorted(rows, key=lambda r: (controller_folder(r['controller'])[0], r['path'], r['method']))
+    for row in ordered_rows:
+        folder, _ = controller_folder(row['controller'])
+        present_controllers.add(row['controller'])
+        summary, description = route_doc(row['method'], row['path'], row['access'], row['csrf'])
         parameters=[];body=None
         for inp in row['inputs']:
             if inp['in']=='body':
-                body={'required':True,'content':{'application/json':{'schema':request_schema(row, inp['type'], java_type_schema(inp['type']))}}}
+                body={'required':True,'description':'JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）',
+                      'content':{'application/json':{'schema':request_schema(row, inp['type'], java_type_schema(inp['type']))}}}
             else:
                 param={'name':inp['name'],'in':inp['in'],'required':inp['required'],'schema':java_type_schema(inp['type'])}
                 if 'default' in inp:
                     val=inp['default'];param['schema']['default']=int(val) if inp['type'] in ('int','Integer') else val
-                if 'description' in inp:param['description']=inp['description']
+                param['description'] = param_doc(inp['name'], inp.get('description'))
                 if inp['name'] == 'page': param['schema'].update(minimum=1, maximum=10000)
                 if inp['name'] == 'size': param['schema'].update(minimum=1, maximum=100)
                 if inp['name'] == 'q': param['schema']['maxLength'] = 100
@@ -197,7 +214,10 @@ def openapi(rows,schemas):
             parameters.append({'name':'X-CSRF-TOKEN','in':'header','required':True,'schema':{'type':'string'},
                                'description':'由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称'})
         data_schema=java_type_schema(row['responseType'])
-        operation={'tags':[row['controller'].removesuffix('Controller.java')],
+        operation={'tags':[folder],
+                   'x-apifox-folder':folder,
+                   'summary':summary,
+                   'description':description,
                    'operationId':row['controller'].removesuffix('.java')+'_'+row['handler'],
                    'x-java-controller':row['controller'],'x-java-method':row['handler'],
                    'x-authorization':row['access'],
@@ -205,8 +225,9 @@ def openapi(rows,schemas):
                    'responses':{
                        '200':{'description':'业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000',
                               'content':{'application/json':{'schema':{'oneOf':[
-                                  {'type':'object','required':['code','info','data'], 'properties':{
-                                      'code':{'const':'0000'},'info':{'type':'string'},
+                                  {'type':'object','title':'成功响应信封','required':['code','info','data'], 'properties':{
+                                      'code':{'const':'0000','description':'业务成功固定返回 0000'},
+                                      'info':{'type':'string','description':'成功提示信息'},
                                       'data':success_data(row,data_schema)}},
                                   {'$ref':'#/components/schemas/ErrorResponse'}]}}}},
                        '401':{'description':'未登录'},'403':{'description':'安全拒绝/CSRF'}},
@@ -230,9 +251,13 @@ def openapi(rows,schemas):
         if body:operation['requestBody']=body
         paths.setdefault(row['path'],{})[row['method'].lower()]=operation
     return {'openapi':'3.1.0', 'info':{'title':'校园智能导购交易平台 HTTP API','version':'1.1.0',
-                                   'description':'路由/类型从 Java 提取；输入约束由 scripts/api_contract_rules.py 显式核对合并。约束针对规范化后的业务输入，Java 长度按 UTF-16 单元；密码另限 UTF-8 72 字节。业务校验/状态流转详见 docs/api/behavior-v1.1.md。'},
-            'servers':[{'url':'/'}], 'paths':paths,
-            'components':{'securitySchemes':{'SessionCookie':{'type':'apiKey','in':'cookie','name':'JSESSIONID'}},
+                                   'description':'路由与类型由 Java Controller/DTO 自动提取，中文分包（13 个 Controller 一级目录）与字段注释由 scripts/api_cn_docs.py 维护，可直接导入 Apifox。输入约束由 scripts/api_contract_rules.py 显式核对合并；非 JSON 独立流式/媒体端点（POST /api/v1/ai/chat/stream、GET /api/v1/events/stream、GET /media/{key}）详见 docs/api/streaming.md 与 docs/api/apifox-import.md。业务校验与状态流转详见 docs/api/behavior-v1.1.md。'},
+            'servers':[{'url':'http://127.0.0.1:8091','description':'本地开发环境（Spring Boot 默认端口）'},
+                       {'url':'/','description':'同源相对路径（打包部署）'}],
+            'tags':ordered_tags(present_controllers),
+            'paths':paths,
+            'components':{'securitySchemes':{'SessionCookie':{'type':'apiKey','in':'cookie','name':'JSESSIONID',
+                                                              'description':'同源 HttpOnly 登录会话 Cookie；先调用 POST /api/v1/auth/login 获取。'}},
                           'schemas':schemas}}
 
 
@@ -252,25 +277,28 @@ def md(rows,schemas):
          '- 金额、数量、版本禁止小数截断；每个正文只接受一个 JSON 值。未知字段继续忽略，附加的身份/角色字段没有授权效力。',
          '- 字段约束描述规范化后的输入，Java 字符长度按 UTF-16 单元；商品创建必填 skus，编辑必填 expectedVersion，退款审核必填 reason。',
          '- 本文件是契约，运行证据另见 docs/testing/CONTRACT-DATABASE-API-AUDIT-09.md。','',
-         f'## 全量路由（共 {len(rows)} 条）','',
-         '| 方法 | 路径 | 请求参数 / 主体 | data 类型 | 访问控制 | 实现类 |','|---|---|---|---|---|---|']
-    for r in rows:
+         f'## 全量路由（共 {len(rows)} 条，按 13 个 Controller 中文模块分包）','',
+         '| 模块分包 | 方法 | 路径 | 接口说明 | 请求参数 / 主体 | data 类型 | 访问控制 | 实现类 |','|---|---|---|---|---|---|---|---|']
+    ordered_rows = sorted(rows, key=lambda r: (controller_folder(r['controller'])[0], r['path'], r['method']))
+    for r in ordered_rows:
         def spec(i):
             suffix='' if i['required'] else '?'
             return f"{i['name']}{suffix}:{i['type']}" if i['in']!='body' else f"body:{i['type']}"
+        folder, _ = controller_folder(r['controller'])
+        summary, _ = route_doc(r['method'], r['path'], r['access'], r['csrf'])
         args='、'.join(spec(i) for i in r['inputs']) or '—'
-        out.append(f"| `{r['method']}` | `{r['path']}` | {args} | `{r['responseType']}` | {r['access']} | `{r['controller']}` |")
+        out.append(f"| {folder} | `{r['method']}` | `{r['path']}` | {summary} | {args} | `{r['responseType']}` | {r['access']} | `{r['controller']}` |")
     out += ['', '## DTO 字段索引','',
-            '以下字段由 API DTO 自动提取；机器约束在 OpenAPI 中，权限与状态语义见 `behavior-v1.1.md`。','']
+            '以下字段由 API DTO 自动提取，中文释义同步写入 `openapi.json` 供 Apifox 直接导入；权限与状态语义见 `behavior-v1.1.md`。','']
     for name, schema in sorted(schemas.items()):
         out.append(f"### `{name}`")
         out.append('')
         out.append('、'.join(f'`{k}`' for k in schema['properties']))
         out.append('')
     out += ['## 执行与持续一致性验证','',
-            '```bash', 'python scripts/generate-api-contract.py --check', 'python scripts/verify-api-contract.py', '```', '',
-            '前端当前请求层是 `frontend/src/services/api.js`，旧版 `static/assets/app.js` 仅供 legacy 参考。',
-            '完整真实浏览器与后端联调命令见 `frontend/tests/live_ui.py` 和 `scripts/smoke-full.py`。','']
+            '```bash', 'python scripts/generate-api-contract.py --check', 'python scripts/verify-api-contract.py', 'python scripts/verify-api-schemas.py', '```', '',
+            'Apifox 导入方法（含 13 个中文分包与 CSRF 前置脚本）见 [Apifox 导入指南](apifox-import.md)。',
+            '前端当前请求层是 `frontend/src/services/api.js`；完整真实浏览器与后端联调命令见 `frontend/tests/live_ui.py` 和 `scripts/smoke-full.py`。','']
     return '\n'.join(out)
 
 

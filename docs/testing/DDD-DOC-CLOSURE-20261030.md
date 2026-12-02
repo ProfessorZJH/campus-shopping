@@ -12,11 +12,11 @@
 
 ## 本轮验证
 
-- [隔离全栈证据](evidence/ddd-doc-final-20261030/mysql.json)：MySQL 8.0.31，新库迁移/重放/校验和与脏数据拒绝通过；Maven Wrapper `clean verify` **185 通过、0 失败、0 错误、0 跳过**。包含 39 项 Commerce MySQL 测试，新覆盖第 101 条列表、1001 个知识库/1001 份文档，以及建单/付款响应组装失败回滚。
-- 同一隔离构建启动真实 Spring/MySQL/FastAPI：**HTTP 173 项、OpenAPI 严格响应 117 份、真实后台 Chromium 8 项通过**，AI 为 LOCAL_RETRIEVAL_DEMO。生成 JAR 中 UI 与本次源码构建逐字节一致。[459 个已测源文件摘要](evidence/ddd-doc-final-20261030/tested-sources.json)在复验结束时与工作树一致，临时数据库已清理。
-- [Python JUnit XML](evidence/ddd-doc-final-20261030/python.xml)：**47 项通过**，含中文预算、模糊数量、多轮约束继承及知识 1000/1001 边界；外部模型为替身。
-- [前端定向回归](evidence/ddd-doc-final-20261030/browser-contract.json)：ui_fix_regression、ui_rbac_regression、ui_list_pagination 均通过；真实 Chromium 的 HTTP 后端为契约替身。新增的两项列表用例验证页面第 101 条可达，已加入 CI current 矩阵。
-- 93 条路由/错误码与生成文档一致、58 项 Schema 检查、DDD 依赖/SQL 白名单、Java 可读性、源码/文档链接、格式、迁移快照、UI 全量生成对比和 3 项跨平台构建单测通过。机器结果见[源码与链接](evidence/ddd-doc-final-20261030/static-release.json)、[DDD 边界](evidence/ddd-doc-final-20261030/boundaries.json)与[Schema](evidence/ddd-doc-final-20261030/api-schemas.json)；它们不代替真实数据库测试。
+- 隔离全栈证据（`docs/testing/evidence/ddd-doc-final-20261030/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）：MySQL 8.0.31，新库迁移/重放/校验和与脏数据拒绝通过；Maven Wrapper `clean verify` **185 通过、0 失败、0 错误、0 跳过**。包含 39 项 Commerce MySQL 测试，新覆盖第 101 条列表、1001 个知识库/1001 份文档，以及建单/付款响应组装失败回滚。
+- 同一隔离构建启动真实 Spring/MySQL/FastAPI：**HTTP 173 项、OpenAPI 严格响应 117 份、真实后台 Chromium 8 项通过**，AI 为 LOCAL_RETRIEVAL_DEMO。生成 JAR 中 UI 与本次源码构建逐字节一致。459 个已测源文件摘要（`docs/testing/evidence/ddd-doc-final-20261030/tested-sources.json`，已归档于 tag `archive/evidence-pre-20261202`）在复验结束时与工作树一致，临时数据库已清理。
+- Python JUnit XML（`docs/testing/evidence/ddd-doc-final-20261030/python.xml`，已归档于 tag `archive/evidence-pre-20261202`）：**47 项通过**，含中文预算、模糊数量、多轮约束继承及知识 1000/1001 边界；外部模型为替身。
+- 前端定向回归（`docs/testing/evidence/ddd-doc-final-20261030/browser-contract.json`，已归档于 tag `archive/evidence-pre-20261202`）：ui_fix_regression、ui_rbac_regression、ui_list_pagination 均通过；真实 Chromium 的 HTTP 后端为契约替身。新增的两项列表用例验证页面第 101 条可达，已加入 CI current 矩阵。
+- 93 条路由/错误码与生成文档一致、58 项 Schema 检查、DDD 依赖/SQL 白名单、Java 可读性、源码/文档链接、格式、迁移快照、UI 全量生成对比和 3 项跨平台构建单测通过。机器结果见源码与链接（`docs/testing/evidence/ddd-doc-final-20261030/static-release.json`，已归档于 tag `archive/evidence-pre-20261202`）、DDD 边界（`docs/testing/evidence/ddd-doc-final-20261030/boundaries.json`，已归档于 tag `archive/evidence-pre-20261202`）与Schema（`docs/testing/evidence/ddd-doc-final-20261030/api-schemas.json`，已归档于 tag `archive/evidence-pre-20261202`）；它们不代替真实数据库测试。
 
 复现主命令：
 

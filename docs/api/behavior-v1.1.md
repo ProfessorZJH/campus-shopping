@@ -124,7 +124,7 @@ OpenAPI 的字段类型从 DTO 提取，`required`、长度、范围和枚举由
 
 ## 6. 前端、CI 与验收证据
 
-- 前端当前 Vue 源码在 `frontend/src/`，同源预编译产物在 `campus-shopping-app/src/main/resources/static/`。旧 `static/assets/app.js` 只作为 legacy 兼容入口。
+- 前端当前 Vue 源码在 `frontend/src/`，同源预编译产物在 `campus-shopping-app/src/main/resources/static/`；Apifox 接口导入与中文分包说明见 [apifox-import.md](apifox-import.md)。
 - 浏览器视觉测试（`?demo=1` 或测试替身）只能证明 UI 和请求构造，不证明 Java/MySQL 实际响应正确。
 - **SDD-04 前端上下文**：消费者登录/退出会使旧请求失效并重新加载公开商品；商户切换和从商户端返回购物端时，旧商户请求不得写回新视图；商户知识库页面在后端主体授权的基础上仅展示当前选中商户的知识库；非 Owner 仅展示有权访问的管理菜单。
 - **退款审批**：商户和平台的同意/驳回都必须提交非空审核说明，前端禁用空白理由的提交控件；服务端始终独立校验。

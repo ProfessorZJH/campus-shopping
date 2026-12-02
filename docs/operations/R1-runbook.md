@@ -55,7 +55,7 @@ python -m app.sqlite_migration $aiDbPath
 python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100
 ```
 
-Java 网关会在旧 Python 对新字段返回 HTTP 422 时重试兼容载荷，因此可先部署 Java；迁移窗口结束后仍应优先升级 Python，并观察 `/ready` 和索引重建结果。兼容载荷不携带文档版本和 SKU 结构化属性，不能替代 Python 升级。
+Java 与 Python 位于同一单仓，应同步构建与发布；`/v1/query` 与 `/v1/index` 遇到 HTTP 422 将快速失败为 `AI0001`，不再静默降级至历史旧载荷（流式 `/v1/query/stream` 在 422 时仍会回退至完整 JSON `/v1/query`）。
 
 首次没有业务商品是正常的：注册经营者→提交入驻→平台审核→商户建商品/补货/上架；生产界面没有自动塞入假的成交数据。完整HTTP脚本可准备一组明确标记的验收数据。
 
@@ -85,8 +85,9 @@ python scripts/smoke-ai-live.py --env-file .env --products --output var/ai-live/
 
 ```bash
 python scripts/verify-release.py
-python scripts/verify-domain.py
-python scripts/verify-http-body.py
+python scripts/verify-api-contract.py
+python scripts/verify-api-schemas.py
+./mvnw -B -ntp test -Dtest=ProductionDomainRulesTest,BoundedHttpBodySubscriberTest,DddRulesTest -Dsurefire.failIfNoSpecifiedTests=false
 cd ai-service
 python -m pip install --require-hashes -r requirements-dev.lock
 python -m pytest -q
@@ -95,7 +96,11 @@ cd ..
 python scripts/smoke-ai-local.py
 python -m pip install playwright==1.58.0
 python -m playwright install chromium
-python frontend/tests/contract_ui.py
+python frontend/tests/suite_consumer_catalog.py
+python frontend/tests/suite_orders_aftersale.py
+python frontend/tests/suite_guide_and_pagination.py
+python frontend/tests/suite_permissions_and_regressions.py
+python frontend/tests/suite_shell_and_contracts.py
 python frontend/tests/live_ui.py
 ```
 

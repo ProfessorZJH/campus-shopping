@@ -102,7 +102,7 @@ def main():
                     form.locator('textarea').fill('无糖乌龙茶，清爽茶饮；真实本地业务和浏览器验收商品。')
                     from PIL import Image
                     image=ROOT/'var/local-live/product.png'
-                    Image.open(ROOT/'frontend/images/category-drinks.webp').convert('RGB').save(image)
+                    Image.open(ROOT/'frontend/public/images/category-drinks.webp').convert('RGB').save(image)
                     upload=response_for(page,'/images','POST',lambda:form.locator('input[type=file]').set_input_files(str(image)))
                     expect(form.get_by_role('button',name='保存商品',exact=True)).to_be_enabled()
                     created=response_for(page,'/products','POST',lambda:form.get_by_role('button',name='保存商品',exact=True).click())

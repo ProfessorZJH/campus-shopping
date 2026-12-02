@@ -119,7 +119,7 @@ prod 启用 `forward-headers-strategy: framework`，而限流直接用包装后�
 |---|---|---|
 | S01 · P1 | [iaccessdao_mapper.xml](../../campus-shopping-app/src/main/resources/mybatis/mapper/iaccessdao_mapper.xml) 的 `members` 查询固定 `LIMIT 100`，接口没有分页。超过 100 名员工时，后续成员可能无法出现在管理列表。它与 R06 的 `memberships` 截断属于同一层的查询完整性问题。 | 在真实 MySQL 写入 101 名成员，验证店员管理查询、角色分配入口和总数；给两条查询统一设计分页或完整读取策略。此列表场景尚未单独复现。 |
 | S02 · P2 | [WorkspaceQueryCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/merchant/impl/WorkspaceQueryCaseImpl.java) 对每个商户单独执行 `access.permissions(actor, id)`。关系数增加时，权限读取次数随之增长；修复 R06 的截断后，影响会更明显。 | 记录不同商户数下的 SQL 次数，再在 Identity 领域提供批量权限查询，并保留当前用户、当前商户的实时复权。 |
-| S03 · P2 | [contract_ui.py](../../frontend/tests/contract_ui.py) 从 `static/assets/app.js` 等旧版资源启动；[full-release.yml](../../.github/workflows/full-release.yml) 把它和新版 UI 契约脚本放在同一个 `run` 块且排在最前。旧版脚本失败会中断后续脚本。 | 将旧版与新版浏览器测试拆成独立步骤或 Job，两者仍保持失败门禁，并各自保存结果与截图。 |
+| S03 · P2 | contract_ui.py（`frontend/tests/contract_ui.py`，已归档于 tag `archive/evidence-pre-20261202`） 从 `static/assets/app.js` 等旧版资源启动；[full-release.yml](../../.github/workflows/full-release.yml) 把它和新版 UI 契约脚本放在同一个 `run` 块且排在最前。旧版脚本失败会中断后续脚本。 | 将旧版与新版浏览器测试拆成独立步骤或 Job，两者仍保持失败门禁，并各自保存结果与截图。 |
 | S04 · P3 | [IOrderLifecycleCase.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/trading/IOrderLifecycleCase.java) 仍有 `prepare(..., boolean ready)`；[AfterSaleServiceImpl.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/trading/service/impl/AfterSaleServiceImpl.java) 仍有 `afterSale(order, boolean lock)`。调用点需靠参数位置理解行为。 | 后续小范围改成语义明确的方法，保持现有 Case 与仓储层级；这是可读性改进，尚无独立故障证据。 |
 
 ## 修复顺序与验收要求
@@ -132,10 +132,10 @@ prod 启用 `forward-headers-strategy: framework`，而限流直接用包装后�
 
 ## 证据、复现与环境清理
 
-- [最终 8 项探针](../testing/evidence/project-review-20261030/probes-final.json)：全部 `REPRODUCED`，MySQL 隔离级别 `REPEATABLE-READ`。
-- [完整构建与联调汇总](../testing/evidence/project-review-20261030/baseline.json)：181 Java、173 HTTP、117 严格响应、8 浏览器；全部使用新建临时数据库。
-- [静态架构门禁](../testing/evidence/project-review-20261030/boundaries.json) · [Schema 检查](../testing/evidence/project-review-20261030/api-schemas.json) · [Python 执行摘要](../testing/evidence/project-review-20261030/python-summary.json)。Python 42 项在接手后的同一提交工作树重新执行通过；Java/MySQL 与探针记录来自原任务的隔离运行，其提交号、源文件快照及结果已核对。
-- [可重复执行的探针](../../scripts/probe-project-review.py)：商品/购物车/提案并发场景采用直接 SQL 事务控制阻塞方，观察 `performance_schema.data_lock_waits` 后提交，再检查真实 Spring HTTP 请求的结果；它们不是两个完整浏览器交易的压力测试。AI 两项直接运行生产 Python 函数，R08 明确使用模型替身。
+- 最终 8 项探针（`docs/testing/evidence/project-review-20261030/probes-final.json`，已归档于 tag `archive/evidence-pre-20261202`）：全部 `REPRODUCED`，MySQL 隔离级别 `REPEATABLE-READ`。
+- 完整构建与联调汇总（`docs/testing/evidence/project-review-20261030/baseline.json`，已归档于 tag `archive/evidence-pre-20261202`）：181 Java、173 HTTP、117 严格响应、8 浏览器；全部使用新建临时数据库。
+- 静态架构门禁（`docs/testing/evidence/project-review-20261030/boundaries.json`，已归档于 tag `archive/evidence-pre-20261202`） · Schema 检查（`docs/testing/evidence/project-review-20261030/api-schemas.json`，已归档于 tag `archive/evidence-pre-20261202`） · Python 执行摘要（`docs/testing/evidence/project-review-20261030/python-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）。Python 42 项在接手后的同一提交工作树重新执行通过；Java/MySQL 与探针记录来自原任务的隔离运行，其提交号、源文件快照及结果已核对。
+- 可重复执行的探针（`scripts/probe-project-review.py`，已归档于 tag `archive/evidence-pre-20261202`）：商品/购物车/提案并发场景采用直接 SQL 事务控制阻塞方，观察 `performance_schema.data_lock_waits` 后提交，再检查真实 Spring HTTP 请求的结果；它们不是两个完整浏览器交易的压力测试。AI 两项直接运行生产 Python 函数，R08 明确使用模型替身。
 
 ```powershell
 python -X utf8 -B scripts/verify-mysql-isolated.py --mysql-bin 'D:\develop\mysql-8.0.31-winx64\bin' --maven .\mvnw.cmd --offline --http-smoke --artifact-dir var/review-20261030/verified-build --output var/review-20261030/mysql.json
@@ -144,6 +144,6 @@ python -X utf8 -B scripts/probe-project-review.py --mysql-bin 'D:\develop\mysql-
 
 路径应按本机调整；浏览器阶段需要可用 Chromium。脚本不读取私有 `.env`，不使用业务数据库或远程 AI/Milvus。没有重新验收 Docker、Qdrant、真实远程模型、生产部署或性能。
 
-首轮探针观察到 8 项现象，但 Windows 上直接结束 MySQL 父进程没有正确清理子进程，目录删除发生文件占用异常，未生成完整 JSON。第二轮保留了[锁等待观测失败记录](../testing/evidence/project-review-20261030/probes-before-barrier-fix.json)；调整为直接使用 performance_schema 锁等待关系后，最终一轮完整复现 8 项，且通过 SQL SHUTDOWN 成功清理该轮临时数据库。
+首轮探针观察到 8 项现象，但 Windows 上直接结束 MySQL 父进程没有正确清理子进程，目录删除发生文件占用异常，未生成完整 JSON。第二轮保留了锁等待观测失败记录（`docs/testing/evidence/project-review-20261030/probes-before-barrier-fix.json`，已归档于 tag `archive/evidence-pre-20261202`）；调整为直接使用 performance_schema 锁等待关系后，最终一轮完整复现 8 项，且通过 SQL SHUTDOWN 成功清理该轮临时数据库。
 
 首轮遗留 MySQL 进程 PID **23588** 已停止。删除其目录 `C:\Windows\Temp\campus-review-probe-jig3bjqg` 的操作被自动审批拒绝，仅返回 **blocked by policy**，该目录仍遗留；没有将其记成清理成功。最终完整轮次及基线轮次的临时数据库均已清理。没有覆盖原工作目录的未提交改动。

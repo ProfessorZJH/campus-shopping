@@ -23,7 +23,7 @@
 
 ## 本地运行证据
 
-证据文件：[agent-v1.1-local.json](evidence/agent-v1.1-local.json)
+证据文件：agent-v1.1-local.json（`docs/testing/evidence/agent-v1.1-local.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 执行命令：
 
@@ -49,7 +49,7 @@ python scripts/smoke-agent-v1-1.py --output docs/testing/evidence/agent-v1.1-loc
 
 ## 私有配置真实运行证据
 
-证据文件：[agent-v1.1-live.json](evidence/agent-v1.1-live.json)、[agent-v1.1-stream-retry.json](evidence/agent-v1.1-stream-retry.json)
+证据文件：agent-v1.1-live.json（`docs/testing/evidence/agent-v1.1-live.json`，已归档于 tag `archive/evidence-pre-20261202`）、agent-v1.1-stream-retry.json（`docs/testing/evidence/agent-v1.1-stream-retry.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 执行命令（配置文件只在进程内读取，未复制到分支或报告）：
 

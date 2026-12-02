@@ -10,7 +10,7 @@ OpenSpec当前21/25：2.1/2.2已完成修复回归；6.5完整验收重开，受
 
 适用阶段由任务和适配器确定：知识K实验计算chunk/document，真实Java/MySQL P实验计算product.fused/SKU池，R实验计算推荐。异常返回FAILED、stages={}也生成适用指标；有gold按0进入宏平均和配对差值，无gold仍N/A，NOT_RUN单独记录。Python未执行的Java商品召回不被伪造为0分。
 
-回归包含K-B/K-D/K-H、P-L/P-D/P-H、R-RULE/R-LLM的空阶段失败，以及实际runner接缝抛超时异常。验证planned/scored/failed/notRun、逐例分母、分类与执行状态分表和配对样本覆盖。受控指标夹具中成功Recall@5=1、失败=0、未运行=N/A，planned=3、scored=2、宏平均=0.5；配对成功→失败差值=-1。[分母证据](evidence/ai-evaluation-review-20261031/empty-stage-denominator.json)
+回归包含K-B/K-D/K-H、P-L/P-D/P-H、R-RULE/R-LLM的空阶段失败，以及实际runner接缝抛超时异常。验证planned/scored/failed/notRun、逐例分母、分类与执行状态分表和配对样本覆盖。受控指标夹具中成功Recall@5=1、失败=0、未运行=N/A，planned=3、scored=2、宏平均=0.5；配对成功→失败差值=-1。分母证据（`docs/testing/evidence/ai-evaluation-review-20261031/empty-stage-denominator.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 ## P1：硬约束与引用门禁
 
@@ -22,13 +22,13 @@ runner与离线重算复用同一判定，覆盖所有constraint.*、constraintP
 
 ## 真实检出的既有导购缺陷
 
-固定数据与gold未修改。dev的case-041～044明确要求“标准装，不要家庭装”，生产R-RULE仍推荐家庭装；scorer2正确报告constraint.attributes/constraintPass失败，退出1。smoke中case-041亦失败；受控LLM重复的违规分别保留，不合成真实LLM效果结论。[原始合成失败摘录](evidence/ai-evaluation-review-20261031/known-hard-violations.json)
+固定数据与gold未修改。dev的case-041～044明确要求“标准装，不要家庭装”，生产R-RULE仍推荐家庭装；scorer2正确报告constraint.attributes/constraintPass失败，退出1。smoke中case-041亦失败；受控LLM重复的违规分别保留，不合成真实LLM效果结论。原始合成失败摘录（`docs/testing/evidence/ai-evaluation-review-20261031/known-hard-violations.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 生产app/engine.py与Java权限/交易实现本轮均未修改。后续issue #14须在真实导购链路处理明确规格/否定，不能由评测器代替过滤、读取gold控制生产或以全部空回答掩盖覆盖率。
 
 ## 实际验证与范围
 
-- 在ai-service执行`python -m pytest -q`：125通过，1条既有python_multipart弃用警告。[执行摘要](evidence/ai-evaluation-review-20261031/python-tests.json)
+- 在ai-service执行`python -m pytest -q`：125通过，1条既有python_multipart弃用警告。执行摘要（`docs/testing/evidence/ai-evaluation-review-20261031/python-tests.json`，已归档于 tag `archive/evidence-pre-20261202`）
 - local dev全组：218行，4例硬违规，退出1/FAILED。
 - local smoke：case-041违规，退出1/FAILED；受控R-RULE/R-LLM smoke共4条违规（1+3次重复），退出1/FAILED。
 - 离线重算local dev仍退出1；前序round7的Java结果以scorer2导入并重算退出0（60行），仅为历史执行结果再评分，本轮未重新启动Java/MySQL。
