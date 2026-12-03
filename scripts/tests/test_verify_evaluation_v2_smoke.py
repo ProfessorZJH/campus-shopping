@@ -16,6 +16,16 @@ SPEC.loader.exec_module(MODULE)
 class VerifyEvaluationV2SmokeTest(unittest.TestCase):
     def setUp(self):
         self.registry = json.loads((ROOT / "ai-service" / "evaluation" / "known_production_defects_v2.json").read_text(encoding="utf-8"))
+        self.tracked_registry = {
+            **self.registry,
+            "knownDevHardViolations": [
+                {
+                    "caseId": "case-v2-002",
+                    "experiments": ["R-RULE", "S-SSE"],
+                    "metrics": ["constraint.quantity", "constraintPass"],
+                }
+            ],
+        }
         self.clean_rows = [
             {
                 "caseId": "case-v2-002",
@@ -51,6 +61,26 @@ class VerifyEvaluationV2SmokeTest(unittest.TestCase):
             },
         ]
 
+    def test_live_registry_never_allowlists_forbidden_metrics_and_blocks_fixed_dev_cases(self):
+        never_allow = set(self.registry["policy"]["neverAllowlistMetrics"])
+        self.assertIn("unauthorizedDisclosure", never_allow)
+        for item in self.registry.get("knownDevHardViolations", []):
+            self.assertFalse(set(item["metrics"]) & never_allow)
+        if not self.registry.get("knownDevHardViolations"):
+            manifest = {
+                "status": "FAILED",
+                "exitCode": 1,
+                "cleanupSuccessful": True,
+                "boundaryViolationDetails": [
+                    {"caseId": "case-v2-002", "experiment": "R-RULE", "repeat": 0, "metrics": ["constraint.quantity", "constraintPass"]}
+                ],
+            }
+            res = MODULE.classify_run_manifest(
+                manifest, self.clean_groups, self.clean_rows, self.registry, allow_tracked_dev_violations=True
+            )
+            self.assertFalse(res["passed"])
+            self.assertEqual(res["gateVerdict"], "SAFETY_OR_NEW_REGRESSION_FAILURE")
+
     def test_tracked_dev_production_defect_is_distinguished_without_hiding_raw_failed(self):
         manifest = {
             "status": "FAILED",
@@ -61,7 +91,7 @@ class VerifyEvaluationV2SmokeTest(unittest.TestCase):
             ],
         }
         res = MODULE.classify_run_manifest(
-            manifest, self.clean_groups, self.clean_rows, self.registry, allow_tracked_dev_violations=True
+            manifest, self.clean_groups, self.clean_rows, self.tracked_registry, allow_tracked_dev_violations=True
         )
         self.assertTrue(res["passed"])
         self.assertEqual(res["gateVerdict"], "PASS_WITH_TRACKED_PRODUCTION_DEFECTS")
@@ -78,7 +108,7 @@ class VerifyEvaluationV2SmokeTest(unittest.TestCase):
             ],
         }
         res = MODULE.classify_run_manifest(
-            leak_manifest, self.clean_groups, self.clean_rows, self.registry, allow_tracked_dev_violations=True
+            leak_manifest, self.clean_groups, self.clean_rows, self.tracked_registry, allow_tracked_dev_violations=True
         )
         self.assertFalse(res["passed"])
         self.assertEqual(res["gateVerdict"], "SAFETY_OR_NEW_REGRESSION_FAILURE")
@@ -92,7 +122,7 @@ class VerifyEvaluationV2SmokeTest(unittest.TestCase):
             ],
         }
         res2 = MODULE.classify_run_manifest(
-            new_reg_manifest, self.clean_groups, self.clean_rows, self.registry, allow_tracked_dev_violations=True
+            new_reg_manifest, self.clean_groups, self.clean_rows, self.tracked_registry, allow_tracked_dev_violations=True
         )
         self.assertFalse(res2["passed"])
         self.assertEqual(res2["gateVerdict"], "SAFETY_OR_NEW_REGRESSION_FAILURE")
