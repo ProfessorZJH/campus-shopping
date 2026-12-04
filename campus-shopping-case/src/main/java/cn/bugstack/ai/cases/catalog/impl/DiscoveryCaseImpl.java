@@ -61,13 +61,38 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
     @Transactional(readOnly = true)
     public DiscoveryHomeSnapshot home(String actorOrNull) {
         List<String> hotKeywords = redisHub == null ? List.of() : redisHub.topHotKeywords(10);
-        List<ProductReadModel> hotProducts = catalogQuery.publicByIds(catalogService.hotProductIds());
+        List<String> hotIds = catalogService.hotProductIds();
         List<String> favoriteIds = actorOrNull == null ? List.of() : catalogService.favoriteProductIds(actorOrNull, 100);
         List<String> recentIds = actorOrNull == null || redisHub == null ? List.of() : redisHub.recentFootprintProductIds(actorOrNull, 8);
-        List<ProductReadModel> recentProducts = catalogQuery.publicByIds(recentIds);
+        List<String> recommendedIds = catalogService.homeRecommendationIds(actorOrNull, recentIds);
 
-        List<ProductReadModel> recommended = catalogQuery.publicByIds(catalogService.homeRecommendationIds(actorOrNull, recentIds));
-        return new DiscoveryHomeSnapshot(hotKeywords, List.copyOf(hotProducts), List.copyOf(recommended), recentProducts, favoriteIds);
+        // 合并去重后一次性批量水化商品、SKU、库存、商户与图片，避免首页重复 3 次批量查库。
+        LinkedHashSet<String> allIds = new LinkedHashSet<>();
+        if (hotIds != null) allIds.addAll(hotIds);
+        if (recentIds != null) allIds.addAll(recentIds);
+        if (recommendedIds != null) allIds.addAll(recommendedIds);
+        Map<String, ProductReadModel> hydrated = new HashMap<>();
+        if (!allIds.isEmpty()) {
+            for (ProductReadModel item : catalogQuery.publicByIds(new ArrayList<>(allIds))) {
+                hydrated.putIfAbsent(item.product().getId(), item);
+            }
+        }
+        List<ProductReadModel> hotProducts = projectOrdered(hotIds, hydrated);
+        List<ProductReadModel> recentProducts = projectOrdered(recentIds, hydrated);
+        List<ProductReadModel> recommended = projectOrdered(recommendedIds, hydrated);
+        return new DiscoveryHomeSnapshot(hotKeywords, hotProducts, recommended, recentProducts, favoriteIds);
+    }
+
+    private List<ProductReadModel> projectOrdered(List<String> ids, Map<String, ProductReadModel> hydrated) {
+        if (ids == null || ids.isEmpty() || hydrated.isEmpty()) return List.of();
+        List<ProductReadModel> out = new ArrayList<>(ids.size());
+        Set<String> seen = new HashSet<>();
+        for (String id : ids) {
+            if (id == null || id.isBlank() || !seen.add(id)) continue;
+            ProductReadModel item = hydrated.get(id);
+            if (item != null) out.add(item);
+        }
+        return List.copyOf(out);
     }
 
     @Override
@@ -85,8 +110,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
                       .toList();
         List<ProductReadModel> boughtTogether = catalogQuery.publicByIds(coIds);
         List<ProductReadModel> sameStoreHot = catalogQuery
-            .publicPage(target.product().getMerchantId(), "", null, null, null, 1, 7, "SALES_DESC")
-            .items()
+            .publicProductsSorted(target.product().getMerchantId(), "", null, null, null, 1, 7, "SALES_DESC")
             .stream()
             .filter(p -> !productId.equals(p.product().getId()))
             .limit(6)

@@ -32,17 +32,60 @@ def verify_mapper(mapper_path):
         assert 's.spec_key' in result and 's.id' in result,name
         return result
 
-    def complete_filter(name):
+    def is_sort_join_choose(node):
+        if node.tag!='choose' or len(node)==0:
+            return False
+        for child in node:
+            if child.tag!='when':
+                return False
+            if not re.fullmatch(r"sort\s*==\s*'[A-Z_]+'",(child.get('test') or '').strip()):
+                return False
+            if any(sub.tag!='if' or len(sub)>0 for sub in child):
+                return False
+            sql=' '.join(''.join(child.itertext()).split())
+            match=re.fullmatch(
+                r'LEFT\s+JOIN\s*\((.+)\)\s+([a-z_][a-z0-9_]*)\s+ON\s+([a-z_][a-z0-9_]*)\.product_id\s*=\s*p\.id',
+                sql,re.IGNORECASE)
+            if not match or match.group(2)!=match.group(3):
+                return False
+            inner=match.group(1).strip()
+            depth=0
+            for ch in inner:
+                if ch=='(':
+                    depth+=1
+                elif ch==')':
+                    depth-=1
+                    if depth<0:
+                        return False
+            if depth!=0:
+                return False
+            if not re.match(r'^SELECT\s+s\.product_id\s*,',inner,re.IGNORECASE):
+                return False
+            if not re.search(r'\bGROUP\s+BY\s+s\.product_id$',inner,re.IGNORECASE):
+                return False
+            if re.search(r'\bUNION\b',inner,re.IGNORECASE):
+                return False
+        return True
+
+    def complete_filter(name,allow_sort=False):
         select=selectors[name]
         head=select.text or ''
         from_clause=re.search(r'\bFROM\b',head,re.IGNORECASE)
-        where=re.search(r'\bWHERE\b',head,re.IGNORECASE)
-        assert from_clause is not None and where is not None and from_clause.start()<where.start(),(name,'无法识别 FROM/WHERE')
-        pieces=[head[from_clause.start():]]
+        start_index=0
+        if allow_sort and len(select)>0 and is_sort_join_choose(select[0]):
+            tail=select[0].tail or ''
+            assert from_clause is not None and re.search(r'\bWHERE\b',head,re.IGNORECASE) is None,(name,'无法识别 FROM/排序连接')
+            assert re.match(r'\s*WHERE\b',tail,re.IGNORECASE),(name,'排序连接后缺少 WHERE')
+            pieces=[head[from_clause.start():],tail]
+            start_index=1
+        else:
+            where=re.search(r'\bWHERE\b',head,re.IGNORECASE)
+            assert from_clause is not None and where is not None and from_clause.start()<where.start(),(name,'无法识别 FROM/WHERE')
+            pieces=[head[from_clause.start():]]
         includes=[]
-        for index,node in enumerate(select):
-            # 排序 choose 不属于过滤；必须是最后一个动态节点。
-            sort=(node.tag=='choose' and len(node)>0 and
+        for index,node in enumerate(select[start_index:],start=start_index):
+            # 排序 choose 不属于过滤；必须是最后一个动态节点，且仅允许出现在列表查询中。
+            sort=(allow_sort and node.tag=='choose' and len(node)>0 and
                   all(child.tag in {'when','otherwise'} and
                       re.match(r'\s*ORDER\s+BY\b',child.text or '',re.IGNORECASE)
                       for child in node))
@@ -61,8 +104,8 @@ def verify_mapper(mapper_path):
         assert len(includes)==1 and includes[0] in fragments,(name,includes)
         return includes[0],''.join(''.join(pieces).split())
 
-    assert complete_filter('search')==complete_filter('count'),'公共商品 SELECT 与 COUNT 的完整过滤不一致'
-    assert complete_filter('searchManaged')==complete_filter('countManaged'),'商户商品 SELECT 与 COUNT 的完整过滤不一致'
+    assert complete_filter('search',allow_sort=True)==complete_filter('count',allow_sort=False),'公共商品 SELECT 与 COUNT 的完整过滤不一致'
+    assert complete_filter('searchManaged',allow_sort=True)==complete_filter('countManaged',allow_sort=False),'商户商品 SELECT 与 COUNT 的完整过滤不一致'
     assert predicate('search')==predicate('count'),'公共商品 SELECT 与 COUNT 的 q 条件不一致'
     assert predicate('searchManaged')==predicate('countManaged'),'商户商品 SELECT 与 COUNT 的 q 条件不一致'
     assert 'm.name' in predicate('search'),'公开搜索未匹配商户名'

@@ -1,5 +1,6 @@
 import { build } from 'vite';
 import vue from '@vitejs/plugin-vue';
+import { transform as esbuildTransform } from 'esbuild';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ await build({
   build: {
     outDir: out,
     emptyOutDir: true,
-    minify: false,
+    minify: 'esbuild',
     lib: {
       entry: resolve(root, 'src/main.js'),
       name: 'CampusUI',
@@ -49,6 +50,15 @@ await build({
 });
 // 快照兼容离线浏览器验收；Spring 构建直接读取 out，源码仅在 frontend/src 编辑。
 await cp(resolve(root, 'src'), resolve(out, 'src'), { recursive: true });
+// 压缩交付态每个样式模块（保留 app.css 模块清单以兼容单运行时契约检查，并配合 preload 并行拉取消除串行瀑布）。
+const stylesRoot = resolve(out, 'src/styles');
+for (const entry of await readdir(stylesRoot)) {
+  if (!entry.endsWith('.css') || entry === 'app.css') continue;
+  const target = resolve(stylesRoot, entry);
+  const rawCss = await readFile(target, 'utf8');
+  const minifiedCss = await esbuildTransform(rawCss, { loader: 'css', minify: true });
+  await writeFile(target, minifiedCss.code, 'utf8');
+}
 await writeFile(resolve(out, 'index.html'), await readFile(resolve(root, 'offline.html')));
 await normalizeGeneratedText(out);
 const inputs = [

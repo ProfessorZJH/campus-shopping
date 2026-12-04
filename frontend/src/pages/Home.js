@@ -17,6 +17,7 @@ import {
   previewGuard,
   notify,
   loadPublic,
+  setFavoriteIds,
   beginPublicSearch,
   publicSearchCurrent,
 } from '../services/store.js';
@@ -184,10 +185,15 @@ export default {
       return m?.imageUrl || m?.image || STORE_PHOTOS[idx % STORE_PHOTOS.length];
     }
 
+    const merchantMap = computed(() => {
+      const map = new Map();
+      store.merchants.forEach((m, idx) => map.set(m.merchantId, { merchant: m, idx }));
+      return map;
+    });
+
     function storePhotoByMerchantId(merchantId) {
-      const idx = store.merchants.findIndex((m) => m.merchantId === merchantId);
-      const m = idx >= 0 ? store.merchants[idx] : null;
-      return storePhoto(m, idx >= 0 ? idx : 0);
+      const entry = merchantMap.value.get(merchantId);
+      return storePhoto(entry ? entry.merchant : null, entry ? entry.idx : 0);
     }
 
     function prevBanner() {
@@ -250,7 +256,12 @@ export default {
         const request = discoveryScope.begin();
         try {
           const result = await api('/discovery/home', { signal: request.signal });
-          if (request.current()) discovery.value = result;
+          if (request.current()) {
+            discovery.value = result;
+            if (store.user && Array.isArray(result?.favoriteProductIds)) {
+              setFavoriteIds(result.favoriteProductIds);
+            }
+          }
         } catch {
           // 发现服务不可用时，目录仍可搜索与分页。
         }
@@ -278,11 +289,13 @@ export default {
         search.value = designTheme.searchDraft;
         designTheme.searchDraft = '';
       }
-      loadPublic({ signal: initReq.signal }).then(() => {
-        if (initReq.current() && !preview && (search.value.trim() || category.value)) {
-          loadSearch();
-        }
-      });
+      if (!preview && (search.value.trim() || category.value)) {
+        // 携带初始搜索词或类目时直接并行拉取基础元数据与筛选商品，跳过无意义的未筛选商品页请求。
+        loadPublic({ signal: initReq.signal, skipProducts: true });
+        loadSearch();
+      } else {
+        loadPublic({ signal: initReq.signal });
+      }
     });
 
     onUnmounted(() => {
@@ -308,7 +321,7 @@ export default {
     const chosen = computed(
       () => selected.value?.skus?.find((s) => s.skuId === chosenSku.value) || skuOf(selected.value),
     );
-    const currentShop = (p) => store.merchants.find((m) => m.merchantId === p.merchantId) || {};
+    const currentShop = (p) => merchantMap.value.get(p?.merchantId)?.merchant || {};
 
     function resolveSortEnum(value) {
       if (value === 'sales') return 'SALES_DESC';

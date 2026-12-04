@@ -56,12 +56,17 @@ final class CandidateResolver {
             if (!ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) throw e;
             log.warn("商品语义召回降级 diagnostic={}", FailureDiagnostics.describe(e));
         }
-        List<String> semanticIds = semanticRanks.stream().map(SemanticProductRankVO::productId).toList();
-        List<ProductCandidateSnapshot> semantic = catalog.candidateRecallByIds(semanticIds);
         Map<String, ProductCandidateSnapshot> byProduct = new HashMap<>();
         lexical.forEach(p -> byProduct.put(p.productId(), p));
-        semantic.forEach(p -> byProduct.put(p.productId(), p));
-        Set<String> semanticProductIds = semantic.stream().map(ProductCandidateSnapshot::productId).collect(Collectors.toSet());
+        List<String> semanticIds = semanticRanks.stream().map(SemanticProductRankVO::productId).toList();
+        // 词面召回已实时校验过 MySQL 上架与商户状态，仅对新增语义候选执行回查；空列表仍经由端口短路返回以保持评测追踪一致。
+        List<String> missingSemanticIds = semanticIds
+            .stream()
+            .filter(id -> !byProduct.containsKey(id))
+            .distinct()
+            .toList();
+        catalog.candidateRecallByIds(missingSemanticIds).forEach(p -> byProduct.put(p.productId(), p));
+        Set<String> semanticProductIds = semanticIds.stream().filter(byProduct::containsKey).collect(Collectors.toSet());
         Map<String, Integer> semanticRankByProduct = new LinkedHashMap<>();
         for (SemanticProductRankVO rank : semanticRanks) semanticRankByProduct.putIfAbsent(rank.productId(), rank.rank());
         List<ProductCandidateSnapshot> products = RecommendationPolicy.fuse(

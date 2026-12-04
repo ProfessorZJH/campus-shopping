@@ -58,6 +58,20 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
     }
 
     @Override
+    public List<ProductReadModel> publicProductsSorted(
+        String merchant,
+        String query,
+        String category,
+        Long minPriceCent,
+        Long maxPriceCent,
+        int page,
+        int size,
+        String sort
+    ) {
+        return views(catalogService.searchSorted(merchant, query, category, true, page, size, sort, minPriceCent, maxPriceCent));
+    }
+
+    @Override
     public ProductPage publicPage(String merchant, String query, String category, Long minPriceCent, Long maxPriceCent, int page, int size, String sort) {
         List<ProductReadModel> items = views(catalogService.searchSorted(merchant, query, category, true, page, size, sort, minPriceCent, maxPriceCent));
         return new ProductPage(items, catalogService.count(merchant, query, category, true, minPriceCent, maxPriceCent));
@@ -66,11 +80,9 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
     @Override
     public ProductReadModel detail(String product) {
         ProductAggregate found = catalogService.findForDisplay(product);
-        require(
-            "PUBLISHED".equals(found.getStatus()) && "ACTIVE".equals(merchantService.find(found.getMerchantId()).status()),
-            ResponseCode.PRODUCT_UNAVAILABLE
-        );
-        return views(List.of(found)).get(0);
+        MerchantVO merchant = merchantService.find(found.getMerchantId());
+        require("PUBLISHED".equals(found.getStatus()) && "ACTIVE".equals(merchant.status()), ResponseCode.PRODUCT_UNAVAILABLE);
+        return views(List.of(found), Map.of(merchant.id(), merchant)).get(0);
     }
 
     @Override
@@ -125,7 +137,7 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
         access.requirePermission(actor, merchant, "stock.read");
         List<StockVO> stocks =
             availableBelow == null ? inventoryService.list(merchant, page, size, query) : inventoryService.list(merchant, page, size, query, availableBelow);
-        Map<String, SkuOfferVO> offers = stockOffers(actor, merchant, stocks.stream().map(StockVO::skuId).toList());
+        Map<String, SkuOfferVO> offers = stockOffers(merchant, stocks.stream().map(StockVO::skuId).toList());
         long total = availableBelow == null ? inventoryService.countStocks(merchant, query) : inventoryService.countStocks(merchant, query, availableBelow);
         return new StockPage(stocks, offers, total);
     }
@@ -163,8 +175,7 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
         return countStockMovements(actor, merchant, "");
     }
 
-    private Map<String, SkuOfferVO> stockOffers(String actor, String merchant, List<String> skuIds) {
-        access.requirePermission(actor, merchant, "stock.read");
+    private Map<String, SkuOfferVO> stockOffers(String merchant, List<String> skuIds) {
         if (skuIds.isEmpty()) return Map.of();
         return catalogService
             .offers(skuIds)
@@ -174,6 +185,10 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
     }
 
     private List<ProductReadModel> views(List<ProductAggregate> products) {
+        return views(products, null);
+    }
+
+    private List<ProductReadModel> views(List<ProductAggregate> products, Map<String, MerchantVO> preloadedMerchants) {
         if (products.isEmpty()) return List.of();
         List<String> skuIds = products
             .stream()
@@ -186,10 +201,13 @@ public class CatalogQueryCaseImpl implements ICatalogQueryCase {
         for (int start = 0; start < skuIds.size(); start += 500) {
             inventoryService.stocks(skuIds.subList(start, Math.min(start + 500, skuIds.size()))).forEach(stock -> stocks.put(stock.skuId(), stock));
         }
-        Map<String, MerchantVO> merchants = merchantService
-            .findAll(products.stream().map(ProductAggregate::getMerchantId).distinct().toList())
-            .stream()
-            .collect(Collectors.toMap(MerchantVO::id, merchant -> merchant));
+        Map<String, MerchantVO> merchants =
+            preloadedMerchants != null
+                ? preloadedMerchants
+                : merchantService
+                      .findAll(products.stream().map(ProductAggregate::getMerchantId).distinct().toList())
+                      .stream()
+                      .collect(Collectors.toMap(MerchantVO::id, merchant -> merchant));
         Map<String, java.util.List<cn.bugstack.ai.domain.catalog.model.valobj.ProductImageVO>> imageMap = images.findAll(
             products.stream().map(ProductAggregate::getId).toList()
         );

@@ -4,7 +4,16 @@ import ConsumerShell from '../components/ConsumerShell.js';
 import AuthDialog from '../components/AuthDialog.js';
 import ProductImage from '../components/ProductImage.js';
 import { api, idempotency, query } from '../services/api.js';
-import { store, go, preview, notify, money, skuOf } from '../services/store.js';
+import {
+  store,
+  go,
+  preview,
+  notify,
+  money,
+  skuOf,
+  setFavoriteIds,
+  updateFavoriteId,
+} from '../services/store.js';
 import { DEMO_APPLICATIONS } from '../services/pages-demo.js';
 import {
   applicationStatusLabel,
@@ -96,6 +105,9 @@ export default {
         pageInfo.value = a;
         invitations.value = i || [];
         favorites.value = Array.isArray(favs) ? favs : [];
+        if (Array.isArray(favs)) {
+          setFavoriteIds(favs.map((item) => item?.productId).filter(Boolean));
+        }
         recentProducts.value = Array.isArray(disc?.recentProducts) ? disc?.recentProducts : [];
         if (w) store.workspace = w;
       } catch (e) {
@@ -118,6 +130,7 @@ export default {
         await api('/products/' + pathId(product.productId) + '/favorite', { method: 'DELETE' });
         if (!current()) return;
         favorites.value = favorites.value.filter((p) => p.productId !== product.productId);
+        updateFavoriteId(product.productId, false);
         notify('已取消收藏');
       } catch (e) {
         if (current()) notify(e.message);

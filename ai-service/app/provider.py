@@ -178,11 +178,12 @@ class _ProviderCore:
         missing: list[tuple[int, str, str | None]] = []
 
         if real_http:
+            cache_keys = [self._embed_cache_key(m_text, input_type) for m_text in prepared]
+            cached_map = self.redis_cache.get_json_many(cache_keys)
             cache_hits = 0
             cache_misses = 0
-            for idx, m_text in enumerate(prepared):
-                cache_key = self._embed_cache_key(m_text, input_type)
-                cached = self.redis_cache.get_json(cache_key)
+            for idx, (m_text, cache_key) in enumerate(zip(prepared, cache_keys)):
+                cached = cached_map.get(cache_key)
                 if _valid_vector(cached):
                     resolved[idx] = cached
                     cache_hits += 1
@@ -198,12 +199,24 @@ class _ProviderCore:
         else:
             missing = [(idx, m_text, None) for idx, m_text in enumerate(prepared)]
 
+        # 同批次重复文本只发送一次远端嵌入，再回填全部索引。
+        unique_order: list[tuple[str, str | None, list[int]]] = []
+        unique_lookup: dict[str, int] = {}
+        for orig_idx, m_text, cache_key in missing:
+            pos = unique_lookup.get(m_text)
+            if pos is None:
+                unique_lookup[m_text] = len(unique_order)
+                unique_order.append((m_text, cache_key, [orig_idx]))
+            else:
+                unique_order[pos][2].append(orig_idx)
+
         self._check_embed_circuit()
+        to_cache: list[tuple[str, list[float]]] = []
         try:
             with self._http_client('embed') as client:
-                for start in range(0, len(missing), 32):
-                    slice_items = missing[start:start + 32]
-                    batch = [item[1] for item in slice_items]
+                for start in range(0, len(unique_order), 32):
+                    slice_items = unique_order[start:start + 32]
+                    batch = [item[0] for item in slice_items]
                     payload = {'model': s.embedding_model, 'input': batch}
                     if s.embedding_model.startswith('nvidia/'):
                         payload.update(input_type=input_type, truncate='END')
@@ -225,16 +238,19 @@ class _ProviderCore:
                     data.sort(key=lambda x: x['index'])
                     if len(data) != len(batch):
                         raise ValueError('向量数量不匹配')
-                    for (orig_idx, _, cache_key), item in zip(slice_items, data):
+                    for (_, cache_key, orig_indices), item in zip(slice_items, data):
                         vector = item['embedding']
                         if not _valid_vector(vector):
                             raise ValueError('非法向量结果')
-                        resolved[orig_idx] = vector
+                        for orig_idx in orig_indices:
+                            resolved[orig_idx] = vector
                         if real_http and cache_key:
-                            self.redis_cache.set_json(cache_key, vector, ttl_seconds=86400)
+                            to_cache.append((cache_key, vector))
         except httpx.HTTPError:
             self._record_embed_failure()
             raise
+        if to_cache:
+            self.redis_cache.set_json_many(to_cache, ttl_seconds=86400)
 
         self._record_embed_success()
         result = [v for v in resolved if v is not None]

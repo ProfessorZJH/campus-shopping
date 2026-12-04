@@ -1,8 +1,10 @@
 package cn.bugstack.ai.config;
 
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.*;
 
 /** 自托管页面和重新编码后的 PNG 图片；不暴露知识原文件或服务器内部路径。 */
@@ -15,6 +17,21 @@ public class WebAssetsConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/media/**").addResourceLocations(directoryUri()).setCachePeriod(86400);
+        // 静态演示图片与非指纹脚本/样式区分缓存策略：图片长缓存，JS/CSS 条件验证（304）确保更新即生效。
+        registry
+            .addResourceHandler("/images/**")
+            .addResourceLocations("classpath:/static/images/")
+            .setCacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic());
+        registry
+            .addResourceHandler("/ui.bundle.js")
+            .addResourceLocations("classpath:/static/")
+            .setCacheControl(CacheControl.noCache().mustRevalidate())
+            .setUseLastModified(true);
+        registry
+            .addResourceHandler("/src/**", "/vendor/**")
+            .addResourceLocations("classpath:/static/src/", "classpath:/static/vendor/")
+            .setCacheControl(CacheControl.noCache().mustRevalidate())
+            .setUseLastModified(true);
     }
 
     private String directoryUri() {
