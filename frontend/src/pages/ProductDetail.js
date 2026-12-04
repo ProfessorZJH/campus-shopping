@@ -3,7 +3,17 @@ import ConsumerShell from '../components/ConsumerShell.js';
 import ProductImage from '../components/ProductImage.js';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api } from '../services/api.js';
-import { store, go, money, preview, notify, skuOf, available } from '../services/store.js';
+import {
+  store,
+  go,
+  money,
+  preview,
+  notify,
+  skuOf,
+  available,
+  setFavoriteIds,
+  updateFavoriteId,
+} from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
 const { ref, computed, onMounted } = Vue;
 
@@ -145,6 +155,10 @@ export default {
                 })
                 .catch(() => {});
             }
+            const hasCachedFavs = store.user && Array.isArray(store.favoriteIds);
+            if (hasCachedFavs) {
+              favorited.value = store.favoriteIds.includes(target);
+            }
             Promise.all([
               api('/products/' + pathId(target) + '/reviews', { signal: request.signal }).catch(
                 () => null,
@@ -152,15 +166,18 @@ export default {
               api('/products/' + pathId(target) + '/recommendations', {
                 signal: request.signal,
               }).catch(() => null),
-              store.user
-                ? api('/discovery/home', { signal: request.signal }).catch(() => null)
+              // 仅在未命中会话收藏缓存时请求轻量 /favorites，避免详情页重复触发整库 /discovery/home 推荐计算。
+              store.user && !hasCachedFavs
+                ? api('/favorites', { signal: request.signal }).catch(() => null)
                 : Promise.resolve(null),
-            ]).then(([rev, rec, disc]) => {
+            ]).then(([rev, rec, favList]) => {
               if (!request.current()) return;
               if (rev) reviewSummary.value = rev;
               if (rec) recommendations.value = rec;
-              if (disc?.favoriteProductIds) {
-                favorited.value = disc.favoriteProductIds.includes(target);
+              if (Array.isArray(favList)) {
+                const ids = favList.map((item) => item?.productId).filter(Boolean);
+                setFavoriteIds(ids);
+                favorited.value = ids.includes(target);
               }
             });
           }
@@ -227,6 +244,7 @@ export default {
         });
         if (!current()) return;
         favorited.value = res?.favorited ?? !was;
+        updateFavoriteId(product.value.productId, favorited.value);
         notify(favorited.value ? '已收藏' : '已取消收藏');
       } catch (e) {
         if (current()) notify(e.message);

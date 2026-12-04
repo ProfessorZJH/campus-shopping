@@ -89,10 +89,13 @@ SELECT COUNT(*) total_orders,COALESCE(SUM(status='PENDING_PAYMENT'),0) pending_c
     </select>
     <select id="statisticsWindow" resultType="cn.bugstack.ai.infrastructure.dao.po.StatisticsWindowPO">
 SELECT COUNT(*) total_orders,
-       COALESCE(SUM(EXISTS(SELECT 1 FROM trd_payment p WHERE p.order_id=o.id AND p.status='SUCCEEDED')),0) paid_orders,
-       COALESCE(SUM(EXISTS(SELECT 1 FROM trd_refund r WHERE r.order_id=o.id)),0) refunded_orders,
+       COUNT(p.order_id) paid_orders,
+       COUNT(r.order_id) refunded_orders,
        COALESCE(SUM(CASE WHEN o.status='COMPLETED' THEN o.total_cent ELSE 0 END),0) completed_amount_cent
-FROM trd_order o WHERE o.created_at &gt;= #{start} AND o.created_at &lt; #{end}
+FROM trd_order o
+LEFT JOIN trd_payment p ON p.order_id=o.id AND p.status='SUCCEEDED'
+LEFT JOIN trd_refund r ON r.order_id=o.id
+WHERE o.created_at &gt;= #{start} AND o.created_at &lt; #{end}
 <if test="merchant != null">AND o.merchant_id=#{merchant}</if>
     </select>
     <select id="statisticsTrend" resultType="cn.bugstack.ai.infrastructure.dao.po.StatisticsTrendPO">

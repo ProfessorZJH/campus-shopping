@@ -21,8 +21,10 @@ import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RAtomicLong;
+import org.redisson.api.RBatch;
 import org.redisson.api.RBucket;
 import org.redisson.api.RScoredSortedSet;
+import org.redisson.api.RScoredSortedSetAsync;
 import org.redisson.api.RScript;
 import org.redisson.api.RTopic;
 import org.redisson.client.codec.StringCodec;
@@ -319,25 +321,28 @@ public class CampusRedisHub implements ICampusRedisPort {
         RedisClients redis = redis();
         if (redis != null) {
             try {
-                RScoredSortedSet<String> campusRank = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
+                // 使用单次 Redis 管线批量更新热销榜与共购矩阵，将 2N + N*(N-1) 次串行 RTT 合并为 1 次。
+                RBatch batch = redis.cache().createBatch();
+                RScoredSortedSetAsync<String> campusRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
                 for (String pid : distinct) {
                     int qty = Math.max(1, quantities.getOrDefault(pid, 1));
-                    campusRank.addScore(pid, qty);
+                    campusRank.addScoreAsync(pid, qty);
                     String cat = categories.get(pid);
                     if (cat != null && !cat.isBlank()) {
-                        RScoredSortedSet<String> catRank = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:sales:cat:" + cat, StringCodec.INSTANCE);
-                        catRank.addScore(pid, qty);
+                        RScoredSortedSetAsync<String> catRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:cat:" + cat, StringCodec.INSTANCE);
+                        catRank.addScoreAsync(pid, qty);
                     }
                 }
                 if (distinct.size() >= 2) {
                     for (int i = 0; i < distinct.size(); i++) {
                         String a = distinct.get(i);
-                        RScoredSortedSet<String> coSet = redis.cache().getScoredSortedSet(redis.namespace() + ":rec:copurchase:" + a, StringCodec.INSTANCE);
+                        RScoredSortedSetAsync<String> coSet = batch.getScoredSortedSet(redis.namespace() + ":rec:copurchase:" + a, StringCodec.INSTANCE);
                         for (int j = 0; j < distinct.size(); j++) {
-                            if (i != j) coSet.addScore(distinct.get(j), 1.0);
+                            if (i != j) coSet.addScoreAsync(distinct.get(j), 1.0);
                         }
                     }
                 }
+                batch.execute();
                 return;
             } catch (RuntimeException error) {
                 log.warn("redis_sales_rank_degraded error={}", error.getClass().getSimpleName());
@@ -383,13 +388,13 @@ public class CampusRedisHub implements ICampusRedisPort {
         RedisClients redis = redis();
         if (redis != null) {
             try {
-                RScoredSortedSet<String> set = redis.cache().getScoredSortedSet(redis.namespace() + ":footprint:" + userId, StringCodec.INSTANCE);
-                set.add((double) now, productId);
-                int size = set.size();
-                if (size > MAX_FOOTPRINTS) {
-                    set.removeRangeByRank(0, size - MAX_FOOTPRINTS - 1);
-                }
-                set.expire(Duration.ofDays(30));
+                // 单次管线完成足迹写入、按排名裁剪至最新 30 条与续期，避免每次商品详情页产生 4 次串行 RTT。
+                RBatch batch = redis.cache().createBatch();
+                RScoredSortedSetAsync<String> set = batch.getScoredSortedSet(redis.namespace() + ":footprint:" + userId, StringCodec.INSTANCE);
+                set.addAsync((double) now, productId);
+                set.removeRangeByRankAsync(0, -(MAX_FOOTPRINTS + 1));
+                set.expireAsync(Duration.ofDays(30));
+                batch.execute();
                 return;
             } catch (RuntimeException error) {
                 log.warn("redis_footprint_degraded error={}", error.getClass().getSimpleName());

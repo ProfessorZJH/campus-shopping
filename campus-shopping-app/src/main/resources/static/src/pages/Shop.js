@@ -73,9 +73,21 @@ export default {
     onUnmounted(() => ++loadVersion);
     watch(page, load);
 
+    const productCards = computed(() =>
+      products.value.map((p) => {
+        const chosenSku = priceSku(p) || skuOf(p);
+        return {
+          product: p,
+          spec: chosenSku?.specKey || '标准装',
+          price: splitPrice(chosenSku?.priceCent),
+        };
+      }),
+    );
+
     return {
       merchant,
       products,
+      productCards,
       error,
       loading,
       page,
@@ -136,19 +148,19 @@ export default {
 
       <div :class="['shop-product-grid', 'grid-' + consumerMode]">
         <button
-          v-for="p in products"
-          :key="p.productId"
+          v-for="card in productCards"
+          :key="card.product.productId"
           :class="['shop-product-card', 'card-' + consumerMode]"
-          @click="go('/product/' + encodeURIComponent(p.productId))"
+          @click="go('/product/' + encodeURIComponent(card.product.productId))"
         >
           <div class="shop-card-photo">
-            <ProductImage :src="p.imageUrl" :alt="p.title" />
+            <ProductImage :src="card.product.imageUrl" :alt="card.product.title" />
           </div>
-          <strong>{{ p.title }}</strong>
-          <small>{{ (priceSku(p) || skuOf(p))?.specKey || '标准装' }}</small>
+          <strong>{{ card.product.title }}</strong>
+          <small>{{ card.spec }}</small>
           <div class="shop-card-bottom">
             <span class="rtl-price">
-              <em class="yen">¥</em><b class="int">{{ splitPrice((priceSku(p) || skuOf(p))?.priceCent).int }}</b><i v-if="splitPrice((priceSku(p) || skuOf(p))?.priceCent).dec" class="dec">{{ splitPrice((priceSku(p) || skuOf(p))?.priceCent).dec }}</i>
+              <em class="yen">¥</em><b class="int">{{ card.price.int }}</b><i v-if="card.price.dec" class="dec">{{ card.price.dec }}</i>
             </span>
             <em class="shop-card-plus">选购</em>
           </div>

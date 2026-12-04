@@ -31,21 +31,7 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
         Long minPriceCent,
         Long maxPriceCent
     ) {
-        List<ProductPO> ps = dao.search(merchant, q, category, publicOnly, offset, limit, "NEWEST", minPriceCent, maxPriceCent);
-        if (ps.isEmpty()) return List.of();
-        List<SkuPO> ss = dao.skus(ps.stream().map(ProductPO::getId).toList());
-        return ps
-            .stream()
-            .map(p ->
-                aggregate(
-                    p,
-                    ss
-                        .stream()
-                        .filter(s -> s.getProductId().equals(p.getId()))
-                        .toList()
-                )
-            )
-            .toList();
+        return fromProducts(dao.search(merchant, q, category, publicOnly, offset, limit, "NEWEST", minPriceCent, maxPriceCent));
     }
 
     public List<ProductAggregate> recall(List<String> terms, int limit) {
@@ -89,17 +75,10 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
     private List<ProductAggregate> fromProducts(List<ProductPO> ps) {
         if (ps.isEmpty()) return List.of();
         List<SkuPO> ss = dao.skus(ps.stream().map(ProductPO::getId).toList());
+        Map<String, List<SkuPO>> skusByProduct = ss.stream().collect(java.util.stream.Collectors.groupingBy(SkuPO::getProductId));
         return ps
             .stream()
-            .map(p ->
-                aggregate(
-                    p,
-                    ss
-                        .stream()
-                        .filter(s -> s.getProductId().equals(p.getId()))
-                        .toList()
-                )
-            )
+            .map(p -> aggregate(p, skusByProduct.getOrDefault(p.getId(), List.of())))
             .toList();
     }
 
@@ -108,21 +87,7 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
     }
 
     public List<ProductAggregate> searchManaged(String merchant, String q, String category, String status, int offset, int limit) {
-        List<ProductPO> ps = dao.searchManaged(merchant, q, category, status, offset, limit, "NEWEST");
-        if (ps.isEmpty()) return List.of();
-        List<SkuPO> ss = dao.skus(ps.stream().map(ProductPO::getId).toList());
-        return ps
-            .stream()
-            .map(p ->
-                aggregate(
-                    p,
-                    ss
-                        .stream()
-                        .filter(s -> s.getProductId().equals(p.getId()))
-                        .toList()
-                )
-            )
-            .toList();
+        return fromProducts(dao.searchManaged(merchant, q, category, status, offset, limit, "NEWEST"));
     }
 
     public long countManaged(String merchant, String q, String category, String status) {

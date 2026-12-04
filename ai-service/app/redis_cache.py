@@ -98,6 +98,8 @@ class RedisCache:
         self._io_lock = threading.Lock()
         self._sock: socket.socket | None = None
         self._reader = None
+        self._down_until: float = 0.0
+        self._failure_cooldown: float = 5.0
 
         self._lru_lock = threading.Lock()
         self._lru: OrderedDict[str, tuple[float | None, str]] = OrderedDict()
@@ -193,6 +195,27 @@ class RedisCache:
                         continue
                     raise
 
+    def _execute_pipeline(self, commands: list[tuple[str | bytes, ...]]) -> list[Any]:
+        if not self.enabled:
+            raise ConnectionError("Redis cache disabled")
+        if not commands:
+            return []
+        wire = b"".join(_encode_command(*cmd) for cmd in commands)
+        with self._io_lock:
+            for attempt in range(2):
+                reused = self._sock is not None and self._reader is not None
+                try:
+                    if not reused:
+                        self._connect_unlocked()
+                    assert self._sock is not None and self._reader is not None
+                    self._sock.sendall(wire)
+                    return [_read_reply(self._reader) for _ in commands]
+                except Exception:
+                    self._close_socket_unlocked()
+                    if reused and attempt == 0:
+                        continue
+                    raise
+
     def _lru_get(self, key: str) -> Any | None:
         now = time.monotonic()
         with self._lru_lock:
@@ -222,18 +245,22 @@ class RedisCache:
             return False
         try:
             reply = self._execute("PING")
-            return reply in ("PONG", b"PONG")
+            ok = reply in ("PONG", b"PONG")
+            self._down_until = 0.0 if ok else (time.monotonic() + self._failure_cooldown)
+            return ok
         except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
             return False
 
     def get_json(self, key: str) -> Any | None:
         cached = self._lru_get(key)
         if cached is not None:
             return cached
-        if not self.enabled:
+        if not self.enabled or time.monotonic() < self._down_until:
             return None
         try:
             raw = self._execute("GET", key)
+            self._down_until = 0.0
             if raw is None:
                 return None
             text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
@@ -241,7 +268,68 @@ class RedisCache:
             self._lru_set(key, text, ttl_seconds=3600)
             return value
         except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
             return None
+
+    def get_json_many(self, keys: list[str]) -> dict[str, Any]:
+        """批量读取：先单锁命中本地 LRU，剩余键通过单次 RESP2 GET 管线批量拉取。"""
+        if not keys:
+            return {}
+        unique_keys = list(dict.fromkeys(keys))
+        now = time.monotonic()
+        raw_hits: dict[str, str] = {}
+        misses: list[str] = []
+        with self._lru_lock:
+            for key in unique_keys:
+                entry = self._lru.get(key)
+                if entry is None:
+                    misses.append(key)
+                    continue
+                expires_at, serialized = entry
+                if expires_at is not None and now >= expires_at:
+                    self._lru.pop(key, None)
+                    misses.append(key)
+                    continue
+                self._lru.move_to_end(key)
+                raw_hits[key] = serialized
+
+        results: dict[str, Any] = {}
+        for key, serialized in raw_hits.items():
+            try:
+                results[key] = json.loads(serialized)
+            except Exception:
+                misses.append(key)
+
+        if not misses or not self.enabled or now < self._down_until:
+            return results
+
+        try:
+            replies = self._execute_pipeline([("GET", k) for k in misses])
+            self._down_until = 0.0
+        except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
+            return results
+
+        fetched_raw: list[tuple[str, str]] = []
+        for key, raw in zip(misses, replies):
+            if raw is None:
+                continue
+            text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            try:
+                results[key] = json.loads(text)
+                fetched_raw.append((key, text))
+            except Exception:
+                continue
+
+        if fetched_raw:
+            expires_at = time.monotonic() + 3600
+            with self._lru_lock:
+                for key, text in fetched_raw:
+                    self._lru[key] = (expires_at, text)
+                    self._lru.move_to_end(key)
+                while len(self._lru) > self.max_items:
+                    self._lru.popitem(last=False)
+        return results
 
     def set_json(self, key: str, val: Any, ttl_seconds: int = 86400) -> bool:
         try:
@@ -249,16 +337,52 @@ class RedisCache:
         except Exception:
             return False
         self._lru_set(key, serialized, ttl_seconds)
-        if not self.enabled:
+        if not self.enabled or time.monotonic() < self._down_until:
             return False
         try:
             if ttl_seconds and ttl_seconds > 0:
                 self._execute("SET", key, serialized, "EX", str(int(ttl_seconds)))
             else:
                 self._execute("SET", key, serialized)
+            self._down_until = 0.0
             return True
         except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
             return False
+
+    def set_json_many(self, items: list[tuple[str, Any]], ttl_seconds: int = 86400) -> int:
+        """批量写入本地 LRU 并通过单次 RESP2 SET 管线写入远端 Redis。"""
+        if not items:
+            return 0
+        encoded: list[tuple[str, str]] = []
+        for key, val in items:
+            try:
+                encoded.append((key, json.dumps(val, ensure_ascii=False, separators=(",", ":"))))
+            except Exception:
+                continue
+        if not encoded:
+            return 0
+        expires_at = (time.monotonic() + ttl_seconds) if (ttl_seconds and ttl_seconds > 0) else None
+        with self._lru_lock:
+            for key, serialized in encoded:
+                self._lru[key] = (expires_at, serialized)
+                self._lru.move_to_end(key)
+            while len(self._lru) > self.max_items:
+                self._lru.popitem(last=False)
+        if not self.enabled or time.monotonic() < self._down_until:
+            return 0
+        ttl_arg = str(int(ttl_seconds)) if (ttl_seconds and ttl_seconds > 0) else None
+        cmds = [
+            ("SET", key, serialized, "EX", ttl_arg) if ttl_arg is not None else ("SET", key, serialized)
+            for key, serialized in encoded
+        ]
+        try:
+            self._execute_pipeline(cmds)
+            self._down_until = 0.0
+            return len(encoded)
+        except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
+            return 0
 
     def close(self) -> None:
         with self._io_lock:

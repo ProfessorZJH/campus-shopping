@@ -11,6 +11,20 @@ import java.util.List;
 /** 商品展示查询：权限、分页及跨域快照由用例编排，HTTP 层只映射响应。 */
 public interface ICatalogQueryCase {
     List<ProductReadModel> publicProducts(String merchant, String query, String category, Long minPriceCent, Long maxPriceCent, int page, int size);
+
+    default List<ProductReadModel> publicProductsSorted(
+        String merchant,
+        String query,
+        String category,
+        Long minPriceCent,
+        Long maxPriceCent,
+        int page,
+        int size,
+        String sort
+    ) {
+        return publicPage(merchant, query, category, minPriceCent, maxPriceCent, page, size, sort).items();
+    }
+
     ProductPage publicPage(String merchant, String query, String category, Long minPriceCent, Long maxPriceCent, int page, int size, String sort);
     ProductReadModel detail(String product);
 

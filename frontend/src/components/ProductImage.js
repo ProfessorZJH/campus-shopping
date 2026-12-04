@@ -24,5 +24,5 @@ export default {
     }
     return { url, handleError };
   },
-  template: `<img :src="url" :alt="alt" :loading="loading" @error="handleError"/>`,
+  template: `<img :src="url" :alt="alt" :loading="loading" decoding="async" @error="handleError"/>`,
 };

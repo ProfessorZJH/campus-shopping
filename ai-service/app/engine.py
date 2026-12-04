@@ -3,7 +3,7 @@ from __future__ import annotations
 import json,re,time
 from .retrieval import KnowledgeStore,bm25
 from .ranking import reciprocal_rank_contribution, reciprocal_rank_fusion, stable_top_k
-from .sku_constraints import QUANTITY_UNIT, spec_constraints, SpecConstraints
+from .sku_constraints import QUANTITY_UNIT, offer_values, spec_constraints, SpecConstraints
 
 class StreamCancelled(Exception):
     """调用方已断开流，停止继续读取供应商输出。"""
@@ -204,11 +204,13 @@ def answer(store: KnowledgeStore,question: str,allowed: list[str],offers: list[d
         return {'answer':'请明确预算金额（元），再为你推荐。','mode':'LOCAL_RETRIEVAL_DEMO','retrievalMode':retrieval_mode,'rewrittenQuery':query,'warning':'预算金额不明确。','citations':evidence,'recommendations':[],'latencyMs':round((time.perf_counter()-started)*1000)}
     if quantity_state in ('AMBIGUOUS','INVALID'):
         return {'answer':'请明确单项购买数量（1 至 99），再为你推荐。','mode':'LOCAL_RETRIEVAL_DEMO','retrievalMode':retrieval_mode,'rewrittenQuery':query,'warning':'购买数量不明确。','citations':evidence,'recommendations':[],'latencyMs':round((time.perf_counter()-started)*1000)}
-    specs=SpecConstraints() if knowledge_only else spec_constraints(question,history,offers,FOLLOWUP)
-    if specs.active and (specs.ambiguous or not any(specs.accepts(o) for o in offers)):
+    precomputed_offer_vals = [] if knowledge_only else [offer_values(o) for o in offers]
+    specs=SpecConstraints() if knowledge_only else spec_constraints(question,history,offers,FOLLOWUP,_precomputed_values=precomputed_offer_vals)
+    accepted_flags = [specs.accepts_values(vals) for vals in precomputed_offer_vals] if not knowledge_only else []
+    if specs.active and (specs.ambiguous or not any(accepted_flags)):
         return {'answer':'无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。','mode':'LOCAL_RETRIEVAL_DEMO','retrievalMode':retrieval_mode,'rewrittenQuery':query,'warning':'规格要求冲突或无法核实。','citations':evidence,'recommendations':[],'latencyMs':round((time.perf_counter()-started)*1000)}
     quantity=requested or 1
-    eligible=[o for o in offers if specs.accepts(o) and o['available']>=quantity and o['priceCent']>0 and (limit is None or o['priceCent']*quantity<=limit)]
+    eligible=[o for o, ok in zip(offers, accepted_flags) if ok and o['available']>=quantity and o['priceCent']>0 and (limit is None or o['priceCent']*quantity<=limit)]
     ranked=bm25(query,[o['title']+' '+o['specKey']+' '+o.get('description','') for o in eligible])
     semantic_rank={sku_id: rank for rank, sku_id in enumerate(semantic_sku_ids or [], 1)}
     # RRF: 当前 Java 排列顺序是融合后的商品次序；语义命中且无词面重合的商品仍可被推荐。
@@ -217,7 +219,7 @@ def answer(store: KnowledgeStore,question: str,allowed: list[str],offers: list[d
     scores=reciprocal_rank_fusion(*rankings)
     for i, rank in semantic:
         scores[i]=scores.get(i,0)+reciprocal_rank_contribution(rank)
-    q_ngrams={query[j:j+k] for k in (3,2) for j in range(max(0,len(query)-k+1)) if re.fullmatch(r'[\u3400-\u9fff]+',query[j:j+k])}
+    q_ngrams={query[j:j+k] for k in (3,2) for j in range(max(0,len(query)-k+1)) if all('\u3400'<=ch<='\u9fff' for ch in query[j:j+k])}
     if q_ngrams:
         for i,o in enumerate(eligible):
             title_text=o.get('title','')

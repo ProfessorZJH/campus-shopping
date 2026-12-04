@@ -38,8 +38,23 @@ public class AccountStatusFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        String method = request.getMethod();
+        String path = RequestPath.applicationPath(request);
         // 账号已停用时仍允许主动退出，CSRF 仍由前置过滤器检查。
-        return "POST".equals(request.getMethod()) && (request.getContextPath() + "/api/v1/auth/logout").equals(request.getRequestURI());
+        if ("POST".equals(method) && "/api/v1/auth/logout".equals(path)) return true;
+        // 公开静态资源本身已放行匿名访问，跳过账号状态回库校验避免单页加载触发数十次 iam_user 查询；所有 /api/v1/** 与页面入口继续实时复验。
+        if (
+            "GET".equals(method) &&
+            ("/ui.bundle.js".equals(path) ||
+                "/favicon.ico".equals(path) ||
+                path.startsWith("/src/") ||
+                path.startsWith("/vendor/") ||
+                path.startsWith("/images/") ||
+                path.startsWith("/media/"))
+        ) {
+            return true;
+        }
+        return false;
     }
 
     @Override

@@ -25,6 +25,7 @@ export const store = reactive({
   proposal: null,
   photo: null,
   reloadId: 0,
+  favoriteIds: null,
   publicPage: { page: 1, size: 20, total: 0, hasNext: false },
   merchantPage: { page: 1, size: 9, total: 0, hasNext: false },
 });
@@ -66,9 +67,22 @@ export function replaceSession(user) {
   store.loading = false;
   store.error = '';
   store.toast = '';
+  store.favoriteIds = null;
   clearTimeout(toastTimer);
   store.merchantPage = { page: 1, size: 9, total: 0, hasNext: false };
   if (user && !preview) warmCsrf();
+}
+export function setFavoriteIds(ids) {
+  store.favoriteIds = Array.isArray(ids) ? [...new Set(ids)] : [];
+}
+export function updateFavoriteId(productId, favorited) {
+  if (!productId) return;
+  const current = Array.isArray(store.favoriteIds) ? store.favoriteIds : [];
+  if (favorited) {
+    if (!current.includes(productId)) store.favoriteIds = [productId, ...current];
+  } else {
+    store.favoriteIds = current.filter((id) => id !== productId);
+  }
 }
 onUnauthorized(() => {
   if (
@@ -128,11 +142,13 @@ export function setRoute() {
   store.route = next;
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
-export async function loadPublic({ signal } = {}) {
-  const stamp = ++publicEpoch,
+export async function loadPublic({ signal, skipProducts = false } = {}) {
+  const stamp = skipProducts ? publicEpoch : ++publicEpoch,
     baseStamp = ++baseEpoch;
-  store.error = '';
-  store.loading = true;
+  if (!skipProducts) {
+    store.error = '';
+    store.loading = true;
+  }
   if (preview) {
     store.products = DEMO_PRODUCTS.filter((p) => p.status === 'PUBLISHED');
     store.merchants = DEMO_MERCHANTS;
@@ -142,7 +158,7 @@ export async function loadPublic({ signal } = {}) {
     return;
   }
   try {
-    const [merchants, categories, products] = await Promise.all([
+    const tasks = [
       api('/merchants/public/page' + query({ page: 1, size: 50 }), { signal }).then((result) => {
         if (baseStamp === baseEpoch) store.merchants = result?.items || [];
         return result;
@@ -151,8 +167,12 @@ export async function loadPublic({ signal } = {}) {
         if (baseStamp === baseEpoch) store.categories = result || [];
         return result;
       }),
-      api('/products/page' + query({ page: 1, size: 20 }), { signal }),
-    ]);
+    ];
+    if (!skipProducts) {
+      tasks.push(api('/products/page' + query({ page: 1, size: 20 }), { signal }));
+    }
+    const [merchants, categories, products] = await Promise.all(tasks);
+    if (skipProducts) return;
     if (!publicSearchCurrent(stamp)) return;
     store.merchants = merchants?.items || [];
     store.categories = categories || [];
@@ -164,12 +184,12 @@ export async function loadPublic({ signal } = {}) {
       hasNext: !!products?.hasNext,
     };
   } catch (err) {
-    if (publicSearchCurrent(stamp)) {
+    if (!skipProducts && publicSearchCurrent(stamp)) {
       store.error = err.message;
       store.products = [];
     }
   } finally {
-    if (publicSearchCurrent(stamp)) store.loading = false;
+    if (!skipProducts && publicSearchCurrent(stamp)) store.loading = false;
   }
 }
 export async function loadMerchant({
