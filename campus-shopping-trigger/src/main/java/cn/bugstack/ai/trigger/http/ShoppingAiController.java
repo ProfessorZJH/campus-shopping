@@ -1,7 +1,9 @@
 package cn.bugstack.ai.trigger.http;
 
 import static cn.bugstack.ai.trigger.http.RequestInputs.*;
+import static cn.bugstack.ai.types.common.Checks.offset;
 import static cn.bugstack.ai.types.common.Checks.require;
+import static cn.bugstack.ai.types.common.Checks.text;
 
 import cn.bugstack.ai.api.IShoppingAiApi;
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
@@ -27,7 +29,6 @@ import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,6 +38,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class ShoppingAiController implements IShoppingAiApi {
 
+    private static final int MAX_ID_LENGTH = 64;
+    private static final int MAX_CHAT_QUESTION_LENGTH = 2000;
+    private static final int MAX_DEBUG_QUESTION_LENGTH = 1000;
+    private static final int MAX_SELECTED_SKUS = 20;
+
     @Resource
     private IShoppingAiCase shopping;
 
@@ -45,9 +51,13 @@ public class ShoppingAiController implements IShoppingAiApi {
     @PostMapping("/ai/chat")
     public Response<ChatResponseDTO> chat(@RequestBody ChatRequestDTO request, Principal principal) {
         return execute(() -> {
+            String currentActor = cleanActor(principal);
             required(request);
-            var result = shopping.chat(actor(principal), request.getConversationId(), request.getQuestion());
+            String conversationId = optionalId(request.getConversationId(), "会话编号");
+            String question = cleanPrompt(request.getQuestion(), "问题", MAX_CHAT_QUESTION_LENGTH);
+            var result = shopping.chat(currentActor, conversationId, question);
             var answer = result.answer();
+            var citations = answer.citations() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : answer.citations();
             return ChatResponseDTO.builder()
                 .conversationId(result.conversationId())
                 .answer(answer.answer())
@@ -55,8 +65,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .retrievalMode(answer.retrievalMode())
                 .warning(answer.warning())
                 .citations(
-                    answer
-                        .citations()
+                    citations
                         .stream()
                         .map(c -> CitationResponseDTO.builder().documentId(c.documentId()).title(c.title()).snippet(c.snippet()).build())
                         .toList()
@@ -72,8 +81,11 @@ public class ShoppingAiController implements IShoppingAiApi {
     @PostMapping("/ai/debug/retrieval")
     public Response<KnowledgeDebugResponseDTO> debugRetrieval(@RequestBody KnowledgeDebugRequestDTO request, Principal principal) {
         return execute(() -> {
+            String currentActor = cleanActor(principal);
             required(request);
-            var result = shopping.debugRetrieval(actor(principal), request.getQuestion(), Boolean.TRUE.equals(request.getAnswerPreview()));
+            String question = cleanPrompt(request.getQuestion(), "问题", MAX_DEBUG_QUESTION_LENGTH);
+            var result = shopping.debugRetrieval(currentActor, question, Boolean.TRUE.equals(request.getAnswerPreview()));
+            var hits = result.hits() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : result.hits();
             return KnowledgeDebugResponseDTO.builder()
                 .query(result.query())
                 .retrievalMode(result.retrievalMode())
@@ -82,9 +94,9 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .warning(result.warning())
                 .latencyMs(result.latencyMs())
                 .hits(
-                    java.util.stream.IntStream.range(0, result.hits().size())
+                    java.util.stream.IntStream.range(0, hits.size())
                         .mapToObj(i -> {
-                            var c = result.hits().get(i);
+                            var c = hits.get(i);
                             return KnowledgeDebugHitResponseDTO.builder()
                                 .documentId(c.documentId())
                                 .title(c.title())
@@ -103,6 +115,7 @@ public class ShoppingAiController implements IShoppingAiApi {
     }
 
     private String scoreType(String retrievalMode) {
+        if (retrievalMode == null) return "UNKNOWN";
         return switch (retrievalMode) {
             case "REMOTE_EMBEDDING", "BM25_DEGRADED", "LOCAL_CHAR_NGRAM_DEMO" -> "RRF";
             default -> "UNKNOWN";
@@ -118,8 +131,10 @@ public class ShoppingAiController implements IShoppingAiApi {
         Principal principal
     ) {
         return execute(() -> {
+            String currentActor = cleanActor(principal);
+            offset(page, size);
             return shopping
-                .conversations(actor(principal), page, size)
+                .conversations(currentActor, page, size)
                 .stream()
                 .map(c ->
                     ConversationResponseDTO.builder()
@@ -139,25 +154,27 @@ public class ShoppingAiController implements IShoppingAiApi {
     @GetMapping("/ai/conversations/{conversationId}/messages")
     public Response<List<MessageResponseDTO>> history(@PathVariable("conversationId") String conversationId, Principal principal) {
         return execute(() -> {
+            String currentActor = cleanActor(principal);
+            String cleanConversationId = requiredId(conversationId, "会话编号");
             return shopping
-                .history(actor(principal), conversationId)
+                .history(currentActor, cleanConversationId)
                 .stream()
-                .map(m ->
-                    MessageResponseDTO.builder()
+                .map(m -> {
+                    var citations = m.citations() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : m.citations();
+                    return MessageResponseDTO.builder()
                         .id(m.id())
                         .role(m.role())
                         .content(m.content())
                         .createdAt(m.createdAt())
                         .citations(
-                            m
-                                .citations()
+                            citations
                                 .stream()
                                 .map(c -> CitationResponseDTO.builder().documentId(c.documentId()).title(c.title()).snippet(c.snippet()).build())
                                 .toList()
                         )
                         .citationStatus(citationStatus(m))
-                        .build()
-                )
+                        .build();
+                })
                 .toList();
         });
     }
@@ -166,17 +183,18 @@ public class ShoppingAiController implements IShoppingAiApi {
     @Override
     @GetMapping("/ai/conversations/{conversationId}/turn/status")
     public Response<ConversationTurnStatusResponseDTO> turnStatus(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> turnStatus(shopping.turnStatus(actor(principal), conversationId)));
+        return execute(() -> turnStatus(shopping.turnStatus(cleanActor(principal), requiredId(conversationId, "会话编号"))));
     }
 
     /** 请求取消当前轮次；下游尚未结束时仍返回 CANCEL_REQUESTED。 */
     @Override
     @PostMapping("/ai/conversations/{conversationId}/turn/cancel")
     public Response<ConversationTurnStatusResponseDTO> cancelTurn(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> turnStatus(shopping.requestTurnCancel(actor(principal), conversationId)));
+        return execute(() -> turnStatus(shopping.requestTurnCancel(cleanActor(principal), requiredId(conversationId, "会话编号"))));
     }
 
     private ConversationTurnStatusResponseDTO turnStatus(cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO status) {
+        require(status != null, ResponseCode.NOT_FOUND);
         return ConversationTurnStatusResponseDTO.builder()
             .conversationId(status.conversationId())
             .status(status.status())
@@ -196,7 +214,9 @@ public class ShoppingAiController implements IShoppingAiApi {
     @GetMapping("/ai/conversations/{conversationId}/proposals")
     public Response<List<ProposalResponseDTO>> proposals(@PathVariable("conversationId") String conversationId, Principal principal) {
         return execute(() -> {
-            return shopping.proposalViews(actor(principal), conversationId).stream().map(this::proposal).toList();
+            String currentActor = cleanActor(principal);
+            String cleanConversationId = requiredId(conversationId, "会话编号");
+            return shopping.proposalViews(currentActor, cleanConversationId).stream().map(this::proposal).toList();
         });
     }
 
@@ -209,7 +229,10 @@ public class ShoppingAiController implements IShoppingAiApi {
         Principal principal
     ) {
         return execute(() -> {
-            return proposal(shopping.confirm(actor(principal), proposalId, required(request).getSelectedSkuIds()));
+            String currentActor = cleanActor(principal);
+            String cleanProposalId = requiredId(proposalId, "提案编号");
+            List<String> selectedSkuIds = cleanSkuIds(required(request).getSelectedSkuIds());
+            return proposal(shopping.confirm(currentActor, cleanProposalId, selectedSkuIds));
         });
     }
 
@@ -218,9 +241,58 @@ public class ShoppingAiController implements IShoppingAiApi {
     @PostMapping("/ai/proposals/{proposalId}/reject")
     public Response<Void> reject(@PathVariable("proposalId") String proposalId, Principal principal) {
         return execute(() -> {
-            shopping.reject(actor(principal), proposalId);
+            String currentActor = cleanActor(principal);
+            String cleanProposalId = requiredId(proposalId, "提案编号");
+            shopping.reject(currentActor, cleanProposalId);
             return null;
         });
+    }
+
+    private static String cleanActor(Principal principal) {
+        String current = actor(principal);
+        require(!current.isBlank(), ResponseCode.AUTH_UNAUTHENTICATED);
+        require(!hasAnyControlChar(current), ResponseCode.ILLEGAL_PARAMETER);
+        return text(current, "用户编号", MAX_ID_LENGTH);
+    }
+
+    private static String requiredId(String value, String field) {
+        require(value != null && !hasAnyControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, MAX_ID_LENGTH);
+    }
+
+    private static String optionalId(String value, String field) {
+        if (value == null || value.isEmpty()) return null;
+        return requiredId(value, field);
+    }
+
+    private static String cleanPrompt(String value, String field, int maxLength) {
+        require(value != null && !hasDisallowedControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, maxLength);
+    }
+
+    private static List<String> cleanSkuIds(List<String> raw) {
+        require(raw != null && !raw.isEmpty() && raw.size() <= MAX_SELECTED_SKUS, ResponseCode.ILLEGAL_PARAMETER);
+        TreeSet<String> sorted = new TreeSet<>();
+        for (String sku : raw) {
+            String cleanSku = requiredId(sku, "SKU");
+            require(sorted.add(cleanSku), ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return List.copyOf(sorted);
+    }
+
+    private static boolean hasAnyControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasDisallowedControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (Character.isISOControl(ch) && ch != '\n' && ch != '\r' && ch != '\t') return true;
+        }
+        return false;
     }
 
     private ProposalResponseDTO proposal(ProposalVO p) {
