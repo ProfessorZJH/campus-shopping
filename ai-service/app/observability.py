@@ -246,7 +246,7 @@ def record_embedding_cache(hits: int = 0, misses: int = 0):
 
 def embedding_cache_hits() -> int:
     with lock:
-        return int(counts.get("embedding.cache_hits", 0))
+        return _safe_nonneg_int(counts.get("embedding.cache_hits", 0))
 
 
 def record_retrieval_cache(hits: int = 0, misses: int = 0) -> None:
@@ -256,7 +256,10 @@ def record_retrieval_cache(hits: int = 0, misses: int = 0) -> None:
 
 def retrieval_cache_stats() -> dict[str, int]:
     with lock:
-        return {"hits": int(counts.get("retrieval.cache_hits", 0)), "misses": int(counts.get("retrieval.cache_misses", 0))}
+        return {
+            "hits": _safe_nonneg_int(counts.get("retrieval.cache_hits", 0)),
+            "misses": _safe_nonneg_int(counts.get("retrieval.cache_misses", 0)),
+        }
 
 
 def record_stage_timings(
@@ -336,7 +339,10 @@ def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> st
 def _normalize_lease_ttl(lease_ttl_seconds: Any) -> int:
     if isinstance(lease_ttl_seconds, bool) or not isinstance(lease_ttl_seconds, (int, float)):
         return 120
-    val = float(lease_ttl_seconds)
+    try:
+        val = float(lease_ttl_seconds)
+    except OverflowError:
+        return _MAX_LEASE_TTL_SECONDS if lease_ttl_seconds > 0 else _MIN_LEASE_TTL_SECONDS
     if not math.isfinite(val):
         return _MAX_LEASE_TTL_SECONDS if val > 0 else _MIN_LEASE_TTL_SECONDS
     return int(max(_MIN_LEASE_TTL_SECONDS, min(_MAX_LEASE_TTL_SECONDS, val)))
@@ -530,6 +536,7 @@ class RequestContext:
         tid, sid, flags, outbound_tp = parse_or_create_traceparent(_decode_single_ascii(tp_headers))
 
         req_tok, tid_tok, sid_tok, flg_tok = request_id.set(identifier), trace_id.set(tid), span_id.set(sid), trace_flags.set(flags)
+        scope["_campus_request_context"] = (identifier, tid, sid, flags, outbound_tp)
         response_status = 500
 
         async def response(message):
@@ -540,7 +547,7 @@ class RequestContext:
                     response_status = raw_code
                 existing = [(k, v) for k, v in message.get("headers", []) if k.lower() not in (b"x-request-id", b"traceparent")]
                 existing.extend([(b"x-request-id", identifier.encode("ascii")), (b"traceparent", outbound_tp.encode("ascii"))])
-                message["headers"] = existing
+                message = {**message, "headers": existing}
             await send(message)
 
         try:

@@ -627,3 +627,428 @@ def test_metrics_and_readiness_headers_and_lifespan_graceful_shutdown(tmp_path, 
     # Even though runtime_bridge.close raised, ALL remaining resources were still cleanly closed and zero secret logged.
     assert closed == ["runtime_bridge", "products.client", "executor:wait=False", "store"]
     assert "sk-live-SHUTDOWNSECRET" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# 3. Adversarial Review Regression Tests (Track 5F)
+# ---------------------------------------------------------------------------
+
+
+def test_request_body_limit_blocks_cl_te_smuggling_crlf_huge_int_head_and_enforces_strict_asgi():
+    """验证 CL+TE 走私拦截、畸形/超大 Content-Length 防护、分块流式提前截断与严格 ASGI 状态机协议。"""
+    downstream_called = 0
+
+    async def ok_app(scope, receive, send):
+        nonlocal downstream_called
+        downstream_called += 1
+        msg = await receive()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": msg.get("body", b""), "more_body": False})
+
+    mw = RequestBodyLimit(ok_app, limit=1024)
+
+    async def run_strict_asgi(
+        headers: list[tuple[bytes, bytes]],
+        chunks: list[bytes] | None = None,
+        *,
+        method: str = "POST",
+    ) -> tuple[list[dict[str, Any]], int]:
+        state = "init"
+        sent: list[dict[str, Any]] = []
+        recv_calls = 0
+        payload_chunks = chunks if chunks is not None else [b""]
+
+        async def _recv():
+            nonlocal recv_calls
+            idx = recv_calls
+            recv_calls += 1
+            if idx < len(payload_chunks):
+                return {"type": "http.request", "body": payload_chunks[idx], "more_body": idx + 1 < len(payload_chunks)}
+            return {"type": "http.disconnect"}
+
+        async def _send(msg: dict[str, Any]):
+            nonlocal state
+            mtype = msg.get("type")
+            if state == "init":
+                if mtype != "http.response.start":
+                    raise RuntimeError(f"Expected ASGI message 'http.response.start', but got {mtype!r}")
+                state = "started"
+            elif state == "started":
+                if mtype != "http.response.body":
+                    raise RuntimeError(f"Expected ASGI message 'http.response.body', but got {mtype!r}")
+                if not msg.get("more_body", False):
+                    state = "done"
+            else:
+                raise RuntimeError(f"Unexpected ASGI message after completion: {mtype!r}")
+            sent.append(msg)
+
+        await mw({"type": "http", "method": method, "headers": headers}, _recv, _send)
+        assert state == "done", f"ASGI response incomplete: state={state}"
+        return sent, recv_calls
+
+    # 1) CL + TE request smuggling -> immediate 400 without reading body.
+    sent_smuggle, reads_smuggle = asyncio.run(
+        run_strict_asgi([(b"content-length", b"10"), (b"transfer-encoding", b"chunked")], chunks=[b"0123456789"])
+    )
+    assert sent_smuggle[0]["status"] == 400 and reads_smuggle == 0
+
+    # 2) Malformed Content-Length (CRLF, VT, plus sign, duplicate identical) & malformed Transfer-Encoding -> 400.
+    for bad_hdrs in (
+        [(b"content-length", b"10\r\n")],
+        [(b"content-length", b"\x0b10")],
+        [(b"content-length", b"+10")],
+        [(b"content-length", b"10"), (b"content-length", b"10")],
+        [(b"transfer-encoding", b"chunked\r\n")],
+        [(b"transfer-encoding", b"   ")],
+        [(b"transfer-encoding", b"chunked\xff")],
+    ):
+        sent_bad, reads_bad = asyncio.run(run_strict_asgi(bad_hdrs))
+        assert sent_bad[0]["status"] == 400 and reads_bad == 0
+
+    # 3) Huge 5000-digit Content-Length -> clean 413 without Python 3.11 int() 4300-digit ValueError DoS.
+    sent_huge, reads_huge = asyncio.run(run_strict_asgi([(b"content-length", b"9" * 5000)]))
+    assert sent_huge[0]["status"] == 413 and reads_huge == 0
+
+    # 4) Chunked Transfer-Encoding WITHOUT Content-Length stops reading BEFORE buffering the entire stream.
+    sent_chunked, reads_chunked = asyncio.run(
+        run_strict_asgi(
+            [(b"transfer-encoding", b"chunked")],
+            chunks=[b"a" * 600, b"b" * 600, b"c" * 600, b"d" * 600],
+        )
+    )
+    assert sent_chunked[0]["status"] == 413
+    assert reads_chunked == 2  # Stopped on 2nd chunk; chunks 3 & 4 never read or buffered.
+    hdrs_chunked = dict(sent_chunked[0]["headers"])
+    assert int(hdrs_chunked[b"content-length"]) == len(sent_chunked[1]["body"])
+    assert sent_chunked[1]["more_body"] is False
+    assert downstream_called == 0
+
+    # 5) HEAD request rejection emits empty body with Content-Length header.
+    sent_head, _ = asyncio.run(run_strict_asgi([(b"content-length", b"999999")], method="HEAD"))
+    assert sent_head[0]["status"] == 413
+    assert sent_head[1]["body"] == b"" and sent_head[1]["more_body"] is False
+
+    # 6) Valid chunked request within limit succeeds and replays complete body.
+    sent_ok, reads_ok = asyncio.run(
+        run_strict_asgi([(b"transfer-encoding", b"chunked")], chunks=[b"hello ", b"world"])
+    )
+    assert sent_ok[0]["status"] == 200
+    assert sent_ok[1]["body"] == b"hello world"
+    assert reads_ok == 2 and downstream_called == 1
+
+
+def test_verify_service_key_fail_closed_and_runtime_turn_header_hardening(tmp_path):
+    """验证空/畸形服务端密钥 fail-closed，以及 /internal/v1/agent/runtime/turn 的重复头、no-store 与 traceparent 隔离。"""
+    import hashlib
+    from app.runtime_bridge import RuntimeBridgeRequest, RuntimeScope, RuntimeToolDefinition, capability_signature
+
+    # Empty, whitespace-only, control-char, surrogate, or None configured secrets ALWAYS fail closed.
+    for bad_expected in ("", "   ", KEY + "\r\n", KEY + "\ud800", None):
+        assert _verify_service_key(bad_expected if isinstance(bad_expected, str) else "", bad_expected) is False  # type: ignore[arg-type]
+        assert _verify_service_key(KEY, bad_expected) is False  # type: ignore[arg-type]
+
+    class StubModel:
+        def complete(self, **kwargs):
+            return {"choices": [{"message": {"content": "导购回复正常"}}], "usage": {"total_tokens": 12}}
+
+        def close(self):
+            pass
+
+    app = create_app(Settings(KEY, str(tmp_path / "rt.db")))
+    app.state.runtime_bridge.model = StubModel()
+
+    req = RuntimeBridgeRequest(
+        runId="run-w5-adv-1",
+        requestId="req-w5-adv-12345678",
+        phase="START",
+        question="推荐一款无糖茶饮",
+        scope=RuntimeScope(
+            userId="u1",
+            identityKind="consumer",
+            conversationId="c1",
+            turnToken="tok-1",
+            turnExpiresAt=4102444800.0,
+        ),
+        allowedTools=[RuntimeToolDefinition(name="search_products", readOnly=True)],
+    )
+    payload_bytes = json.dumps(req.model_dump(by_alias=True, exclude_none=True)).encode("utf-8")
+    cap = "cap-w5-secret"
+    sig = capability_signature(KEY, req.runId, req.requestId, req.scope.turnExpiresAt)
+    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
+
+    async def send_runtime_raw(headers: list[tuple[bytes, bytes]]) -> tuple[int, dict[bytes, bytes], dict[str, Any]]:
+        status = 0
+        out_headers: dict[bytes, bytes] = {}
+        chunks: list[bytes] = []
+        sent_body = False
+
+        async def _recv():
+            nonlocal sent_body
+            if not sent_body:
+                sent_body = True
+                return {"type": "http.request", "body": payload_bytes, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def _send(msg):
+            nonlocal status
+            if msg["type"] == "http.response.start":
+                status = msg["status"]
+                out_headers.update(dict(msg["headers"]))
+            elif msg["type"] == "http.response.body":
+                chunks.append(msg.get("body", b""))
+
+        await app(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/internal/v1/agent/runtime/turn",
+                "raw_path": b"/internal/v1/agent/runtime/turn",
+                "query_string": b"",
+                "headers": headers,
+                "client": ("127.0.0.1", 12345),
+                "server": ("testserver", 80),
+            },
+            _recv,
+            _send,
+        )
+        return status, out_headers, json.loads(b"".join(chunks).decode("utf-8"))
+
+    base_headers = [
+        (b"content-type", b"application/json"),
+        (b"x-service-key", KEY.encode("ascii")),
+        (b"x-agent-capability", cap.encode("ascii")),
+        (b"x-agent-capability-signature", sig.encode("ascii")),
+        (b"x-agent-capability-digest", dig.encode("ascii")),
+        (b"x-request-id", req.requestId.encode("ascii")),
+    ]
+
+    # 1) Valid request propagates traceparent child span, X-Request-ID, and enforces no-store on 200.
+    st_ok, hdrs_ok, body_ok = asyncio.run(send_runtime_raw(base_headers + [(b"traceparent", VALID_TP.encode("ascii"))]))
+    assert st_ok == 200
+    assert body_ok["status"] == "FINAL"
+    assert body_ok["answer"] == "导购回复正常"
+    assert hdrs_ok[b"cache-control"] == b"no-store"
+    assert hdrs_ok[b"x-content-type-options"] == b"nosniff"
+    assert hdrs_ok[b"x-request-id"].decode("ascii") == req.requestId
+    tp_out = hdrs_ok[b"traceparent"].decode("ascii")
+    assert tp_out.startswith(f"00-{VALID_TID}-") and tp_out != VALID_TP
+
+    # 2) CRLF traceparent on runtime/turn is stripped & minted cleanly without injecting headers.
+    st_crlf, hdrs_crlf, _ = asyncio.run(
+        send_runtime_raw(base_headers + [(b"traceparent", (VALID_TP + "\r\nX-Evil: 1").encode("ascii"))])
+    )
+    assert st_crlf == 200
+    assert not hdrs_crlf[b"traceparent"].decode("ascii").startswith(f"00-{VALID_TID}-")
+    assert b"x-evil" not in hdrs_crlf
+
+    # 3) Duplicate X-Request-ID -> 422 REQUEST_ID_INVALID; duplicate capability headers -> 401 AUTH_INVALID.
+    st_dup_rid, _, body_dup_rid = asyncio.run(
+        send_runtime_raw(base_headers + [(b"x-request-id", b"req-other-12345678")])
+    )
+    assert st_dup_rid == 422 and body_dup_rid == {"errorCode": "REQUEST_ID_INVALID"}
+
+    st_dup_cap, _, body_dup_cap = asyncio.run(
+        send_runtime_raw(base_headers + [(b"x-agent-capability", b"cap-other")])
+    )
+    assert st_dup_cap == 401 and body_dup_cap == {"errorCode": "AUTH_INVALID"}
+    app.state.store.close()
+
+
+def test_500_correlation_redaction_bypasses_and_sse_surrogates(tmp_path, monkeypatch, caplog):
+    """验证 500 异常保留真实链路头与日志关联、JSON/Basic/Quoted 脱敏无绕过，以及 SSE 孤立代理项防护。"""
+    # 1) JSON-encoded credentials, Basic auth, Cookie, and quoted multi-word prompts are fully redacted.
+    tricky = (
+        '{"x-service-key": "JsonSvcSecret111", "password": "JsonPass222", "prompt": "PRIVATE MULTI WORD PROMPT"} '
+        "Authorization: Basic dXNlcjpzdXBlcnNlY3JldA== "
+        "Cookie: session=CookieSecret333 "
+        'prompt="QUOTED PRIVATE PROMPT 444"'
+    )
+    redacted = prom_mod.redact_sensitive_text(tricky)
+    for leaked in (
+        "JsonSvcSecret111",
+        "JsonPass222",
+        "PRIVATE MULTI WORD PROMPT",
+        "dXNlcjpzdXBlcnNlY3JldA==",
+        "CookieSecret333",
+        "QUOTED PRIVATE PROMPT 444",
+    ):
+        assert leaked not in redacted
+
+    # Forward-slash Windows paths, UNC paths, .py stack frames, and HTML upstream error bodies degrade to fallback.
+    for leak_msg in (
+        "Error in C:/Users/dev/secret_app/main.py:42",
+        r"Read failed on \\internal-fs\secrets\prod.env",
+        'File "app/engine.py", line 88, in answer',
+        "<html><body>502 Bad Gateway downstream</body></html>",
+        '{"x-service-key": "SecretKey999"}',
+        "Authorization: Basic dXNlcjpwYXNz",
+    ):
+        assert main_mod._sanitize_client_message(leak_msg, fallback="SAFE_FALLBACK") == "SAFE_FALLBACK"
+
+    app = create_app(Settings(KEY, str(tmp_path / "adv-err.db")))
+    with TestClient(app, headers={"X-Service-Key": KEY}, raise_server_exceptions=False) as client:
+        # 2) Unhandled 500 retains real X-Request-ID & child traceparent in BOTH HTTP response AND logs.
+        def boom():
+            raise RuntimeError("C:/internal/crash.py Authorization: Basic dXNlcjpwYXNz")
+
+        monkeypatch.setattr(main_mod, "diagnostics", boom)
+        req_id_500 = "req-500-trace-98765432"
+        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+            r500 = client.get(
+                "/v1/diagnostics",
+                headers={"X-Request-ID": req_id_500, "traceparent": VALID_TP},
+            )
+        assert r500.status_code == 500
+        assert r500.json() == {"detail": "服务内部错误"}
+        assert r500.headers["x-request-id"] == req_id_500
+        assert r500.headers["traceparent"].startswith(f"00-{VALID_TID}-")
+        assert r500.headers["traceparent"] != VALID_TP
+        assert f"request_id={req_id_500}" in caplog.text
+        assert f"trace_id={VALID_TID}" in caplog.text
+        assert "dXNlcjpwYXNz" not in caplog.text
+
+        # 3) 422 validation error sanitizes attacker-supplied secret JSON keys inside loc.
+        r422 = client.post(
+            "/v1/query",
+            json={
+                "question": "正常问题",
+                "allowedDocumentIds": [],
+                "offers": [],
+                "Authorization: Bearer sk-live-KeyInFieldName": "val",
+            },
+        )
+        assert r422.status_code == 422
+        assert "sk-live-KeyInFieldName" not in r422.text
+
+        # 4) SSE payload with unpaired Unicode surrogate degrades cleanly to failed event without mid-stream crash.
+        def surrogate_answer(*args, **kwargs):
+            return {"answer": "bad\ud800surrogate"}
+
+        monkeypatch.setattr(main_mod, "answer", surrogate_answer)
+        r_sse = client.post(
+            "/v1/query/stream",
+            json={"question": "测试孤立代理项", "allowedDocumentIds": [], "offers": []},
+        )
+        assert r_sse.status_code == 200
+        evts = _parse_sse(r_sse.text)
+        assert evts[0][0] == "started"
+        assert evts[-1] == ("failed", {"errorCode": "AI_UNAVAILABLE"})
+
+
+def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerror(tmp_path, monkeypatch, caplog):
+    """验证 lifespan 支持异步 aclose/close、超时不挂起、且 shutdown 内部 TypeError 不会触发阻塞重试。"""
+    monkeypatch.setattr(main_mod, "_LIFESPAN_CLOSE_TIMEOUT_SECONDS", 0.05)
+    app = create_app(Settings(KEY, str(tmp_path / "life-async.db")))
+    events: list[str] = []
+
+    class AsyncAcloseClient:
+        async def aclose(self):
+            await asyncio.sleep(0)
+            events.append("async_aclose")
+
+    class HangingAsyncRedis:
+        async def close(self):
+            events.append("hanging_started")
+            await asyncio.sleep(10.0)
+            events.append("hanging_finished")
+
+    class TypeErrorBodyExecutor:
+        def __init__(self):
+            self.calls: list[Any] = []
+
+        def shutdown(self, wait=True):
+            self.calls.append(wait)
+            raise TypeError("internal body bug sk-live-EXECSECRET")
+
+    exec_mock = TypeErrorBodyExecutor()
+    app.state.products._client = AsyncAcloseClient()
+    app.state.gate.redis_cache = HangingAsyncRedis()
+    app.state.executor = exec_mock
+
+    orig_store_close = app.state.store.close
+
+    async def async_store_close():
+        events.append("async_store_close")
+        orig_store_close()
+
+    app.state.store.close = async_store_close
+
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        with TestClient(app, headers={"X-Service-Key": KEY}) as client:
+            assert client.get("/health").status_code == 200
+
+    assert events == ["async_aclose", "hanging_started", "async_store_close"]
+    assert exec_mock.calls == [False]  # Never retried with blocking wait=True.
+    assert "sk-live-EXECSECRET" not in caplog.text
+
+
+def test_prometheus_edge_cases_neg_zero_overflow_c1_nel_monotonic_hist_and_cap_bypass(isolated_observability):
+    """验证 -0.0、超大整数溢出、C1 NEL 控制符、直方图单调性、NaN distributed 与基数上限防绕过。"""
+    # 1) C1 NEL (\x85) escaped in labels and stripped in HELP; backslash escaped in HELP.
+    esc_nel = prom_mod._prom_escape("line1\x85line2")
+    assert "\x85" not in esc_nel and "\\x85" in esc_nel
+    assert prom_mod._prom_escape_help("help\\path\x85next") == "help\\\\path next"
+
+    # 2) -0.0 canonicalized to 0.0 / 0.00; huge int (10**400) never raises OverflowError.
+    huge = 10**400
+    assert prom_mod.format_prometheus_sample("campus_ai_z", -0.0, precision=2) == "campus_ai_z 0.00"
+    assert prom_mod.format_prometheus_sample("campus_ai_z", -0.0) == "campus_ai_z 0.0"
+    assert prom_mod._safe_nonneg_int(huge) == huge
+    assert prom_mod._safe_nonneg_float(huge) == 0.0
+    assert prom_mod._coerce_finite_nonnegative_ms(huge) == prom_mod._MAX_LATENCY_MS
+    assert prom_mod._nearest_rank_percentile([-0.0, huge, True, float("nan")], 0.5) == 0.0
+    assert obs._normalize_lease_ttl(huge) == obs._MAX_LEASE_TTL_SECONDS
+
+    # 3) Invalid metric_type rejected; poisoned non-monotonic histogram buckets clamped monotonically.
+    with pytest.raises(ValueError):
+        prom_mod.render_summary_quantiles("campus_ai_q", "h", "op", {}, metric_type="gauge\n# TYPE evil counter")
+
+    hist_lines = prom_mod.render_histogram_family(
+        "campus_ai_hist",
+        "desc\\x",
+        ("retrievalMs",),
+        (1.0, 5.0, float("nan"), True),  # type: ignore[arg-type]
+        {"retrievalMs": {1.0: 5, 5.0: 2}},
+        {"retrievalMs": -0.0},
+        {"retrievalMs": 3},
+    )
+    hist_text = "\n".join(hist_lines)
+    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="1"} 5' in hist_text
+    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="5"} 5' in hist_text
+    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="+Inf"} 5' in hist_text
+    assert 'campus_ai_hist_count{stage="retrievalMs"} 5' in hist_text
+    assert "-0.0" not in hist_text and "nan" not in hist_text.lower()
+
+    # 4) gate_snapshot distributed=NaN or "false" MUST render 0 (not truthy 1).
+    for bad_dist in (float("nan"), "false", "1", 2):
+        out = prom_mod.render_prometheus_exposition(
+            raw_counts={},
+            lat_copy={},
+            hist_buckets_copy={s: {le: 0 for le in prom_mod._STAGE_HISTOGRAM_BUCKETS_MS} for s in prom_mod._STAGE_NAMES},
+            hist_count_copy={s: 0 for s in prom_mod._STAGE_NAMES},
+            hist_sum_copy={s: 0.0 for s in prom_mod._STAGE_NAMES},
+            route_counts_copy={},
+            route_lat_copy={},
+            err_reasons_copy={},
+            gate_snapshot={"capacity": True, "active": False, "rejected": True, "distributed": bad_dist},
+        )
+        assert "campus_ai_execution_gate_distributed 0\n" in out
+        assert "campus_ai_execution_gate_capacity 0\n" in out
+
+    # 5) Cardinality cap cannot be bypassed via pre-populated counts; tracked error-only ops stay tracked.
+    obs.record_error_reason("tracked_err_only_op", "TimeoutError")
+    for i in range(obs._MAX_TRACKED_OPERATIONS + 20):
+        obs.counts[f"preseeded_op_{i}.calls"] = 1
+        obs.record_latency(f"preseeded_op_{i}", 1.0)
+    assert obs.record_error_reason("tracked_err_only_op", "ValueError")[0] == "tracked_err_only_op"
+    with obs.lock:
+        assert len(obs._tracked_non_core_ops) <= obs._MAX_TRACKED_OPERATIONS
+
+    # 6) Secrets in unknown route paths or custom stages are redacted and never leak into /metrics.
+    norm_rt = obs.normalize_route_label("/v1/probe/sk-live-RouteSecret999/detail")
+    assert "sk-live-RouteSecret999" not in norm_rt
+    assert obs.normalize_stage_label("sk-live-StageSecret999") == "other"
+

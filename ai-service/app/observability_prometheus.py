@@ -81,16 +81,17 @@ _STAGE_HISTOGRAM_BUCKETS_MS = (
 
 _PROM_METRIC_NAME_RE = re.compile(r"^[a-zA-Z_:][a-zA-Z0-9_:]*$")
 _PROM_LABEL_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
-_PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n\r\x00-\x1f\x7f\u2028\u2029])')
-_CONTROL_OR_SURROGATE_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff\u2028\u2029]")
+_PROM_VALID_TYPES = frozenset({"counter", "gauge", "summary", "histogram", "untyped"})
+_PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n\r\x00-\x1f\x7f-\x9f\u2028\u2029])')
+_CONTROL_OR_SURROGATE_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u2028\u2029]")
 _URL_CREDENTIAL_RE = re.compile(r"(?i)([a-z][a-z0-9+.-]*://)([^/\s@]+)@")
 _QUERY_CREDENTIAL_RE = re.compile(
     r"(?i)([?&](?:[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|key|auth|sig|signature|credential))=)([^&#\s]+)"
 )
 _SK_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9._-]{4,}")
 _SECRET_ASSIGN_RE = re.compile(
-    r"(?i)(?:([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|authorization|credential|prompt))\s*([=:])\s*\S+"
-    r"|\b(password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|x-service-key|authorization|bearer|credential|prompt)\s+\S+)"
+    r"""(?i)(?:["']?([A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|authorization|credential|cookie|prompt))["']?\s*([=:])\s*(?:(?:bearer|basic|token|apikey|api-key|digest)\s+)?(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|[^\s,;}\]]+)"""
+    r"""|\b(password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|x-service-key|authorization|bearer|credential|cookie|prompt)\s+(?:(?:bearer|basic|token|apikey|api-key|digest)\s+)?(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|\S+))"""
 )
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+\S+")
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,64}$")
@@ -120,18 +121,28 @@ def _strip_surrogates(text: str) -> str:
 
 
 def _coerce_finite_nonnegative_ms(value: Any) -> float | None:
-    """将耗时规整为 [0.0, _MAX_LATENCY_MS] 有限非负毫秒；拒绝 bool/NaN/Inf/负数。"""
+    """将耗时规整为 [0.0, _MAX_LATENCY_MS] 有限非负毫秒；拒绝 bool/NaN/Inf/负数并归零 -0.0。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
+    if isinstance(value, int):
+        if value < 0:
+            return None
+        if value > _MAX_LATENCY_MS:
+            return _MAX_LATENCY_MS
+        return float(value)
     fval = float(value)
     if not math.isfinite(fval) or fval < 0.0:
         return None
+    if fval == 0.0:
+        return 0.0
     return min(_MAX_LATENCY_MS, fval)
 
 
 def _safe_nonneg_int(value: Any, default: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
+    if isinstance(value, int):
+        return value if value >= 0 else default
     fval = float(value)
     if not math.isfinite(fval) or fval < 0.0:
         return default
@@ -139,28 +150,42 @@ def _safe_nonneg_int(value: Any, default: int = 0) -> int:
 
 
 def _safe_nonneg_float(value: Any, default: float = 0.0, *, max_value: float | None = None) -> float:
-    """将指标浮点值规整为有限非负数；拒绝 bool/NaN/±Inf/负数。"""
+    """将指标浮点值规整为有限非负数；拒绝 bool/NaN/±Inf/负数/超大整数溢出并归零 -0.0。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    fval = float(value)
+    try:
+        fval = float(value)
+    except OverflowError:
+        return max_value if (max_value is not None and value > 0) else default
     if not math.isfinite(fval) or fval < 0.0:
         return default
+    if fval == 0.0:
+        return 0.0
     if max_value is not None and fval > max_value:
         return max_value
     return fval
 
 
 def _nearest_rank_percentile(samples: list[float], percentile: float) -> float:
-    finite = [
-        float(x)
-        for x in samples
-        if not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(float(x)) and float(x) >= 0.0
-    ]
+    if isinstance(percentile, bool) or not isinstance(percentile, (int, float)) or not math.isfinite(float(percentile)):
+        return 0.0
+    p = max(0.0, min(1.0, float(percentile)))
+    finite: list[float] = []
+    for x in samples:
+        if isinstance(x, bool) or not isinstance(x, (int, float)):
+            continue
+        try:
+            fx = float(x)
+        except OverflowError:
+            continue
+        if math.isfinite(fx) and fx >= 0.0:
+            finite.append(0.0 if fx == 0.0 else fx)
     if not finite:
         return 0.0
     ordered = sorted(finite)
-    idx = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
-    return round(ordered[idx], 2)
+    idx = max(0, min(len(ordered) - 1, math.ceil(p * len(ordered)) - 1))
+    val = round(ordered[idx], 2)
+    return 0.0 if val == 0.0 else val
 
 
 def redact_sensitive_text(value: Any, *, max_len: int | None = None) -> str:
@@ -253,7 +278,7 @@ def _prom_escape(value: Any) -> str:
 
 def _prom_escape_help(text: Any) -> str:
     cleaned = _CONTROL_OR_SURROGATE_RE.sub(" ", _strip_surrogates(str(text)))
-    return re.sub(r"\s+", " ", cleaned).strip()
+    return re.sub(r"\s+", " ", cleaned).strip().replace("\\", "\\\\")
 
 
 def _sanitize_operation_name(operation: Any) -> str:
@@ -307,8 +332,7 @@ def resolve_operation_label(
     op = _sanitize_operation_name(operation)
     if op in _CORE_OPERATIONS:
         return op
-    if op in latency_samples or f"{op}.calls" in counts or f"{op}.failures" in counts:
-        tracked_non_core_ops.add(op)
+    if op in tracked_non_core_ops:
         return op
     if len(tracked_non_core_ops) >= _MAX_TRACKED_OPERATIONS:
         sync_tracked_non_core_ops(tracked_non_core_ops, counts, latency_samples, error_reason_counts)
@@ -319,7 +343,7 @@ def resolve_operation_label(
 
 
 def normalize_route_label(route: Any) -> str:
-    """将 HTTP 路由规整为低基数标签，折叠路径参数与未知高基数路径。"""
+    """将 HTTP 路由规整为低基数标签，折叠路径参数、敏感令牌与未知高基数路径。"""
     if not isinstance(route, str):
         return _OVERFLOW_LABEL
     cleaned = _CONTROL_OR_SURROGATE_RE.sub("", _strip_surrogates(route)).strip()
@@ -340,7 +364,13 @@ def normalize_route_label(route: Any) -> str:
         return "/v1/index/:id"
     norm_parts = [parts[0]]
     for seg in parts[1:6]:
-        if _DYNAMIC_SEGMENT_RE.fullmatch(seg):
+        if (
+            _SK_TOKEN_RE.search(seg)
+            or _SECRET_ASSIGN_RE.search(seg)
+            or _BEARER_RE.search(seg)
+        ):
+            norm_parts.append(":param")
+        elif _DYNAMIC_SEGMENT_RE.fullmatch(seg):
             norm_parts.append(":id")
         elif _SAFE_REASON_RE.fullmatch(seg):
             norm_parts.append(seg)
@@ -357,7 +387,15 @@ def normalize_stage_label_bounded(stage: Any, tracked_stage_labels: set[str]) ->
     cleaned = _CONTROL_OR_SURROGATE_RE.sub("", _strip_surrogates(stage)).strip()
     if cleaned in _STAGE_NAMES:
         return cleaned
-    if not cleaned or len(cleaned) > _MAX_LABEL_LEN or not _SAFE_REASON_RE.fullmatch(cleaned):
+    if (
+        not cleaned
+        or cleaned == _OVERFLOW_LABEL
+        or len(cleaned) > _MAX_LABEL_LEN
+        or _SK_TOKEN_RE.search(cleaned)
+        or _SECRET_ASSIGN_RE.search(cleaned)
+        or _BEARER_RE.search(cleaned)
+        or not _SAFE_REASON_RE.fullmatch(cleaned)
+    ):
         return _OVERFLOW_LABEL
     if cleaned in tracked_stage_labels:
         return cleaned
@@ -390,7 +428,7 @@ def normalize_error_reason(error_or_reason: Any) -> str:
 
 
 def resolve_bounded_route(norm_route: str, tracked_routes: set[str]) -> str:
-    if norm_route in _KNOWN_STATIC_ROUTES or norm_route == "/v1/index/:id":
+    if norm_route in _KNOWN_STATIC_ROUTES or norm_route in ("/v1/index/:id", _OVERFLOW_LABEL):
         return norm_route
     if norm_route in tracked_routes:
         return norm_route
@@ -450,6 +488,8 @@ def render_summary_quantiles(
 ) -> list[str]:
     safe_name = validate_metric_name(metric_name)
     safe_label = validate_label_name(label_name)
+    if metric_type not in _PROM_VALID_TYPES:
+        raise ValueError("invalid prometheus metric type")
     lines = [
         f"# HELP {safe_name} {_prom_escape_help(help_text)}",
         f"# TYPE {safe_name} {metric_type}",
@@ -479,15 +519,22 @@ def render_histogram_family(
     ]
     for stage in stage_names:
         esc_stage = _prom_escape(stage)
-        stage_buckets = hist_buckets[stage]
+        stage_buckets = hist_buckets.get(stage, {})
+        running = 0
         for le in buckets_ms:
-            le_str = str(int(le)) if le.is_integer() else str(le)
+            if isinstance(le, bool) or not isinstance(le, (int, float)):
+                continue
+            le_float = float(le)
+            if not math.isfinite(le_float) or le_float < 0.0:
+                continue
+            le_str = str(int(le_float)) if le_float.is_integer() else str(le_float)
+            running = max(running, _safe_nonneg_int(stage_buckets.get(le, 0)))
             lines.append(
-                f'{safe_name}_bucket{{stage="{esc_stage}",le="{le_str}"}} {_safe_nonneg_int(stage_buckets[le])}'
+                f'{safe_name}_bucket{{stage="{esc_stage}",le="{le_str}"}} {running}'
             )
-        total_cnt = _safe_nonneg_int(hist_count[stage])
+        total_cnt = max(running, _safe_nonneg_int(hist_count.get(stage, 0)))
         lines.append(f'{safe_name}_bucket{{stage="{esc_stage}",le="+Inf"}} {total_cnt}')
-        safe_sum = _safe_nonneg_float(hist_sum[stage])
+        safe_sum = _safe_nonneg_float(hist_sum.get(stage, 0.0))
         lines.append(f'{safe_name}_sum{{stage="{esc_stage}"}} {safe_sum:.3f}')
         lines.append(f'{safe_name}_count{{stage="{esc_stage}"}} {total_cnt}')
     return lines
@@ -504,9 +551,9 @@ def build_stage_timings_snapshot(
         buf = latency_samples.get(f"stage.{stage}")
         vals = list(buf) if buf else []
         result[stage] = {
-            "count": int(hist_count[stage]),
-            "sumMs": round(_safe_nonneg_float(hist_sum[stage]), 3),
-            "buckets": {str(le): int(cnt) for le, cnt in hist_buckets[stage].items()},
+            "count": _safe_nonneg_int(hist_count.get(stage, 0)),
+            "sumMs": round(_safe_nonneg_float(hist_sum.get(stage, 0.0)), 3),
+            "buckets": {str(le): _safe_nonneg_int(cnt) for le, cnt in hist_buckets.get(stage, {}).items()},
             "p50Ms": _nearest_rank_percentile(vals, 0.50) if vals else 0.0,
             "p95Ms": _nearest_rank_percentile(vals, 0.95) if vals else 0.0,
             "p99Ms": _nearest_rank_percentile(vals, 0.99) if vals else 0.0,
@@ -650,11 +697,13 @@ def render_prometheus_exposition(
     )
 
     if isinstance(gate_snapshot, dict):
+        raw_dist = gate_snapshot.get("distributed")
+        dist_val = 1 if (raw_dist is True or (not isinstance(raw_dist, bool) and isinstance(raw_dist, int) and raw_dist == 1)) else 0
         for metric_name, help_text, metric_type, val in (
             ("campus_ai_execution_gate_capacity", "Configured max concurrent execution permits.", "gauge", gate_snapshot.get("capacity", 0)),
             ("campus_ai_execution_gate_active", "Currently active in-flight executions.", "gauge", gate_snapshot.get("active", 0)),
             ("campus_ai_execution_gate_rejected_total", "Total requests rejected due to capacity limit.", "counter", gate_snapshot.get("rejected", 0)),
-            ("campus_ai_execution_gate_distributed", "Whether Redis distributed gate is active (1=yes, 0=local).", "gauge", 1 if gate_snapshot.get("distributed") else 0),
+            ("campus_ai_execution_gate_distributed", "Whether Redis distributed gate is active (1=yes, 0=local).", "gauge", dist_val),
         ):
             lines.append(f"# HELP {metric_name} {help_text}")
             lines.append(f"# TYPE {metric_name} {metric_type}")

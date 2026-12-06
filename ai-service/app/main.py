@@ -6,6 +6,7 @@ import base64
 from contextlib import asynccontextmanager
 import contextvars
 import hmac
+import inspect
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 from typing import Annotated, Any
+import uuid
 
 import anyio
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -30,14 +32,20 @@ from .observability import (
     diagnostics,
     embedding_cache_hits,
     failure,
+    parse_or_create_traceparent,
     redact_sensitive_text,
     render_prometheus_metrics,
+    request_id as obs_request_id,
+    span_id as obs_span_id,
+    trace_flags as obs_trace_flags,
+    trace_id as obs_trace_id,
 )
 from .product_index import ProductIndex
 from .retrieval import KnowledgeStore
 from .runtime_bridge import RuntimeBridge, RuntimeBridgeError, RuntimeBridgeRequest
 
 _DEFAULT_BODY_LIMIT_BYTES = 4_000_000
+_LIFESPAN_CLOSE_TIMEOUT_SECONDS = 5.0
 _NO_STORE_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -53,8 +61,24 @@ _NO_STORE_RAW_HEADERS = [
     (b"x-content-type-options", b"nosniff"),
 ]
 _SAFE_SSE_EVENT_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,32}$")
+_SAFE_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$")
+_FORBIDDEN_HTTP_EXC_HEADERS = frozenset(
+    {
+        "cache-control",
+        "x-content-type-options",
+        "x-request-id",
+        "traceparent",
+        "x-service-key",
+        "authorization",
+        "set-cookie",
+    }
+)
+_ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _INTERNAL_PATH_OR_TRACE_RE = re.compile(
-    r"(?:Traceback \(most recent call last\)|File \"[^\"]+\"|[A-Za-z]:\\[^\s\"']+|(?<![A-Za-z0-9])/(?:usr|var|etc|home|opt|app|tmp|srv|root|proc)/[^\s\"']+)"
+    r"(?i)(?:Traceback \(most recent call last\)|File \"[^\"]+\"|line \d+, in [^\s]+|"
+    r"[A-Za-z]:[/\\][^\s\"']+|\\\\[A-Za-z0-9_.-]+\\[^\s\"']+|"
+    r"(?<![A-Za-z0-9])/(?:usr|var|etc|home|opt|app|tmp|srv|root|proc|mnt|users|data|run|lib|bin)/[^\s\"']+|"
+    r"[^\s\"']+\.py(?::\d+)?|<!doctype|<html\b)"
 )
 _URL_SCHEME_RE = re.compile(r"(?i)[a-z][a-z0-9+.-]*://")
 
@@ -64,16 +88,22 @@ def _has_control_or_non_ascii(value: str) -> bool:
 
 
 def _verify_service_key(supplied: str | None, expected: str) -> bool:
-    """常量时间校验内部共享密钥，拒绝空白填充、控制字符、非 ASCII 与空密钥，绝不回显或记录密钥值。"""
-    expected_bytes = expected.encode("utf-8") if isinstance(expected, str) and expected else b""
+    """常量时间校验内部共享密钥，拒绝空白填充、控制字符、非 ASCII 与空/畸形配置密钥，绝不回显或记录密钥值。"""
+    expected_valid = (
+        isinstance(expected, str)
+        and bool(expected)
+        and expected == expected.strip()
+        and not _has_control_or_non_ascii(expected)
+    )
+    expected_bytes = expected.encode("utf-8") if expected_valid else b""
     if isinstance(supplied, str):
-        supplied_bytes = supplied.encode("utf-8", errors="ignore")
+        supplied_bytes = supplied.encode("utf-8", errors="replace")
         valid_shape = bool(supplied) and supplied == supplied.strip() and not _has_control_or_non_ascii(supplied)
     else:
         supplied_bytes = b""
         valid_shape = False
     matched = hmac.compare_digest(supplied_bytes, expected_bytes)
-    return bool(expected_bytes and valid_shape and matched)
+    return bool(expected_valid and valid_shape and matched)
 
 
 def _extract_single_header(request: Request, header_name: str, fallback: str | None = None) -> tuple[bool, str | None]:
@@ -97,31 +127,57 @@ def _sanitize_client_message(message: Any, *, fallback: str = "请求无效", ma
     return cleaned
 
 
-def _safe_close(name: str, resource: Any) -> None:
+def _accepts_wait_kwarg(fn: Any) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == "wait" and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+async def _safe_close(name: str, resource: Any, *, timeout: float | None = None) -> None:
+    """安全关闭同步或异步资源（aclose/close/shutdown），对异步清理加超时保护，不吞异常日志也不阻断其余资源清理。"""
     if resource is None:
+        return
+    effective_timeout = _LIFESPAN_CLOSE_TIMEOUT_SECONDS if timeout is None else timeout
+    aclose_fn = getattr(resource, "aclose", None)
+    if callable(aclose_fn):
+        try:
+            result = aclose_fn()
+            if inspect.isawaitable(result):
+                await asyncio.wait_for(result, timeout=effective_timeout)
+        except Exception as error:
+            failure(f"lifespan.{name}", error)
         return
     close_fn = getattr(resource, "close", None)
     if callable(close_fn):
         try:
-            close_fn()
+            result = close_fn()
+            if inspect.isawaitable(result):
+                await asyncio.wait_for(result, timeout=effective_timeout)
         except Exception as error:
             failure(f"lifespan.{name}", error)
         return
     shutdown_fn = getattr(resource, "shutdown", None)
     if callable(shutdown_fn):
         try:
-            shutdown_fn(wait=False)
-        except TypeError:
-            try:
-                shutdown_fn()
-            except Exception as error:
-                failure(f"lifespan.{name}", error)
+            result = shutdown_fn(wait=False) if _accepts_wait_kwarg(shutdown_fn) else shutdown_fn()
+            if inspect.isawaitable(result):
+                await asyncio.wait_for(result, timeout=effective_timeout)
         except Exception as error:
             failure(f"lifespan.{name}", error)
 
 
 class RequestBodyLimit:
-    """同时限制有 Content-Length 和分块传输的请求，先校请求头再逐块限流，防止超大载荷耗尽内存。"""
+    """同时限制有 Content-Length 和分块传输的请求，拦截 CL+TE 走私与畸形头并逐块限流，防止超大载荷耗尽内存。"""
 
     def __init__(self, app, limit: int):
         if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
@@ -129,35 +185,60 @@ class RequestBodyLimit:
         self.app = app
         self.limit = limit
 
-    async def _send_json_error(self, send, status: int, detail: str) -> None:
+    async def _send_json_error(self, send, status: int, detail: str, *, head_only: bool = False) -> None:
         payload = json.dumps({"detail": detail}, ensure_ascii=False).encode("utf-8")
-        await send({"type": "http.response.start", "status": status, "headers": list(_NO_STORE_RAW_HEADERS)})
-        await send({"type": "http.response.body", "body": payload})
+        headers = list(_NO_STORE_RAW_HEADERS) + [(b"content-length", str(len(payload)).encode("ascii"))]
+        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send({"type": "http.response.body", "body": b"" if head_only else payload, "more_body": False})
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
-        cl_values: list[int] = []
+        head_only = str(scope.get("method", "")).upper() == "HEAD"
+        cl_norm_values: list[str] = []
+        has_transfer_encoding = False
         for raw_name, raw_val in scope.get("headers", []):
-            if raw_name.lower() == b"content-length":
+            low_name = raw_name.lower()
+            if low_name == b"transfer-encoding":
                 try:
-                    text = raw_val.decode("ascii").strip()
+                    te_raw = raw_val.decode("ascii")
                 except UnicodeDecodeError:
-                    await self._send_json_error(send, 400, "请求长度头无效")
+                    await self._send_json_error(send, 400, "传输编码头无效", head_only=head_only)
                     return
-                if not text or not text.isdigit():
-                    await self._send_json_error(send, 400, "请求长度头无效")
+                if _has_control_or_non_ascii(te_raw) or not te_raw.strip(" "):
+                    await self._send_json_error(send, 400, "传输编码头无效", head_only=head_only)
                     return
-                cl_values.append(int(text))
-        if len(cl_values) > 1 and len(set(cl_values)) > 1:
-            await self._send_json_error(send, 400, "请求长度头冲突")
+                has_transfer_encoding = True
+            elif low_name == b"content-length":
+                try:
+                    cl_raw = raw_val.decode("ascii")
+                except UnicodeDecodeError:
+                    await self._send_json_error(send, 400, "请求长度头无效", head_only=head_only)
+                    return
+                if _has_control_or_non_ascii(cl_raw):
+                    await self._send_json_error(send, 400, "请求长度头无效", head_only=head_only)
+                    return
+                text = cl_raw.strip(" ")
+                if not text or not _ASCII_DIGITS_RE.fullmatch(text):
+                    await self._send_json_error(send, 400, "请求长度头无效", head_only=head_only)
+                    return
+                cl_norm_values.append(text.lstrip("0") or "0")
+
+        if has_transfer_encoding and cl_norm_values:
+            await self._send_json_error(send, 400, "请求头存在传输编码与长度冲突", head_only=head_only)
             return
-        if cl_values and cl_values[0] > self.limit:
-            await self._send_json_error(send, 413, "请求体超过允许大小")
+        if len(cl_norm_values) > 1:
+            await self._send_json_error(send, 400, "请求长度头冲突", head_only=head_only)
             return
+        if cl_norm_values:
+            norm_cl = cl_norm_values[0]
+            if len(norm_cl) > 18 or int(norm_cl) > self.limit:
+                await self._send_json_error(send, 413, "请求体超过允许大小", head_only=head_only)
+                return
 
         body = bytearray()
+        single_chunk: bytes | None = None
         while True:
             message = await receive()
             msg_type = message.get("type")
@@ -165,21 +246,27 @@ class RequestBodyLimit:
                 return
             if msg_type != "http.request":
                 continue
-            part = message.get("body", b"")
+            part = message.get("body") or b""
             if len(part) > self.limit - len(body):
-                await self._send_json_error(send, 413, "请求体超过允许大小")
+                body.clear()
+                await self._send_json_error(send, 413, "请求体超过允许大小", head_only=head_only)
                 return
+            more_body = bool(message.get("more_body", False))
+            if not body and not more_body:
+                single_chunk = bytes(part)
+                break
             body.extend(part)
-            if not message.get("more_body", False):
+            if not more_body:
                 break
 
+        final_body = single_chunk if single_chunk is not None else bytes(body)
         delivered = False
 
         async def replay():
             nonlocal delivered
             if not delivered:
                 delivered = True
-                return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return {"type": "http.request", "body": final_body, "more_body": False}
             return await receive()
 
         await self.app(scope, replay, send)
@@ -293,19 +380,23 @@ def create_app(settings: Settings | None = None):
         try:
             yield
         finally:
-            _safe_close("runtime_bridge", getattr(app.state, "runtime_bridge", None))
-            products_ref = getattr(app.state, "products", None)
-            _safe_close("products", products_ref)
-            if products_ref is not None:
-                _safe_close("products.client", getattr(products_ref, "_client", None))
-            gate_ref = getattr(app.state, "gate", None)
-            store_ref = getattr(app.state, "store", None)
-            store_redis = getattr(getattr(store_ref, "provider", None), "redis_cache", None)
-            gate_redis = getattr(gate_ref, "redis_cache", None)
-            if gate_redis is not None and gate_redis is not store_redis:
-                _safe_close("gate.redis_cache", gate_redis)
-            _safe_close("executor", getattr(app.state, "executor", None))
-            _safe_close("store", store_ref)
+            with anyio.CancelScope(shield=True):
+                await _safe_close("runtime_bridge", getattr(app.state, "runtime_bridge", None))
+                products_ref = getattr(app.state, "products", None)
+                has_products_closer = products_ref is not None and (
+                    callable(getattr(products_ref, "aclose", None)) or callable(getattr(products_ref, "close", None))
+                )
+                await _safe_close("products", products_ref)
+                if products_ref is not None and not has_products_closer:
+                    await _safe_close("products.client", getattr(products_ref, "_client", None))
+                gate_ref = getattr(app.state, "gate", None)
+                store_ref = getattr(app.state, "store", None)
+                store_redis = getattr(getattr(store_ref, "provider", None), "redis_cache", None)
+                gate_redis = getattr(gate_ref, "redis_cache", None)
+                if gate_redis is not None and gate_redis is not store_redis:
+                    await _safe_close("gate.redis_cache", gate_redis)
+                await _safe_close("executor", getattr(app.state, "executor", None))
+                await _safe_close("store", store_ref)
 
     app = FastAPI(
         title="校园导购检索服务",
@@ -324,11 +415,16 @@ def create_app(settings: Settings | None = None):
     async def handle_validation_error(_request: Request, exc: RequestValidationError):
         sanitized_errors = []
         for err in exc.errors()[:20]:
-            loc = [seg for seg in err.get("loc", ()) if isinstance(seg, (str, int))]
+            loc: list[str | int] = []
+            for seg in err.get("loc", ()):
+                if isinstance(seg, int) and not isinstance(seg, bool):
+                    loc.append(seg)
+                elif isinstance(seg, str):
+                    loc.append(_sanitize_client_message(seg, fallback="field", max_len=64))
             sanitized_errors.append(
                 {
                     "loc": loc,
-                    "type": str(err.get("type", "value_error"))[:64],
+                    "type": _sanitize_client_message(str(err.get("type", "value_error")), fallback="value_error", max_len=64),
                     "msg": _sanitize_client_message(err.get("msg", "请求参数校验失败"), fallback="请求参数校验失败"),
                 }
             )
@@ -340,14 +436,39 @@ def create_app(settings: Settings | None = None):
         headers = dict(_NO_STORE_HEADERS)
         if exc.headers:
             for k, v in exc.headers.items():
-                if isinstance(k, str) and isinstance(v, str) and not _has_control_or_non_ascii(k) and not _has_control_or_non_ascii(v):
+                if (
+                    isinstance(k, str)
+                    and isinstance(v, str)
+                    and _SAFE_HEADER_NAME_RE.fullmatch(k)
+                    and k.lower() not in _FORBIDDEN_HTTP_EXC_HEADERS
+                    and not _has_control_or_non_ascii(v)
+                ):
                     headers[k] = v
         return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=headers)
 
     @app.exception_handler(Exception)
-    async def handle_unexpected_exception(_request: Request, exc: Exception):
-        failure("http.unhandled", exc)
-        return JSONResponse(status_code=500, content={"detail": "服务内部错误"}, headers=_NO_STORE_HEADERS)
+    async def handle_unexpected_exception(request: Request, exc: Exception):
+        saved_ctx = request.scope.get("_campus_request_context")
+        if isinstance(saved_ctx, tuple) and len(saved_ctx) == 5:
+            rid, tid, sid, flg, outbound_tp = saved_ctx
+        else:
+            rid = uuid.uuid4().hex
+            tid, sid, flg, outbound_tp = parse_or_create_traceparent(None)
+        req_tok = obs_request_id.set(rid)
+        tid_tok = obs_trace_id.set(tid)
+        sid_tok = obs_span_id.set(sid)
+        flg_tok = obs_trace_flags.set(flg)
+        try:
+            failure("http.unhandled", exc)
+        finally:
+            obs_request_id.reset(req_tok)
+            obs_trace_id.reset(tid_tok)
+            obs_span_id.reset(sid_tok)
+            obs_trace_flags.reset(flg_tok)
+        headers = dict(_NO_STORE_HEADERS)
+        headers["X-Request-ID"] = rid
+        headers["traceparent"] = outbound_tp
+        return JSONResponse(status_code=500, content={"detail": "服务内部错误"}, headers=headers)
 
     def authorized(request: Request, x_service_key: Annotated[str | None, Header()] = None):
         single, raw_key = _extract_single_header(request, "x-service-key", x_service_key)
@@ -425,18 +546,27 @@ def create_app(settings: Settings | None = None):
         single, raw_key = _extract_single_header(http_request, "x-service-key", x_service_key)
         if not single or not _verify_service_key(raw_key, settings.api_key):
             return JSONResponse(status_code=401, content={"errorCode": "AUTH_INVALID"}, headers=_NO_STORE_HEADERS)
-        if not x_request_id or _has_control_or_non_ascii(x_request_id) or x_request_id != request.requestId:
+        single_cap, raw_cap = _extract_single_header(http_request, "x-agent-capability", x_agent_capability)
+        single_sig, raw_sig = _extract_single_header(
+            http_request, "x-agent-capability-signature", x_agent_capability_signature
+        )
+        single_dig, raw_dig = _extract_single_header(http_request, "x-agent-capability-digest", x_agent_capability_digest)
+        if not (single_cap and single_sig and single_dig):
+            return JSONResponse(status_code=401, content={"errorCode": "AUTH_INVALID"}, headers=_NO_STORE_HEADERS)
+        single_rid, raw_rid = _extract_single_header(http_request, "x-request-id", x_request_id)
+        if not single_rid or not raw_rid or _has_control_or_non_ascii(raw_rid) or raw_rid != request.requestId:
             return JSONResponse(status_code=422, content={"errorCode": "REQUEST_ID_INVALID"}, headers=_NO_STORE_HEADERS)
         if not gate.acquire(blocking=False):
             return JSONResponse(status_code=429, content={"errorCode": "RUNTIME_BUSY"}, headers=_NO_STORE_HEADERS)
         try:
-            return app.state.runtime_bridge.turn(
+            body = app.state.runtime_bridge.turn(
                 request,
                 service_key=raw_key or "",
-                capability=x_agent_capability,
-                signature=x_agent_capability_signature,
-                capability_digest=x_agent_capability_digest,
+                capability=raw_cap,
+                signature=raw_sig,
+                capability_digest=raw_dig,
             ).model_dump(by_alias=True, exclude_none=True)
+            return JSONResponse(content=body, headers=_NO_STORE_HEADERS)
         except RuntimeBridgeError as error:
             return JSONResponse(status_code=error.status, content={"errorCode": error.code}, headers=_NO_STORE_HEADERS)
         except Exception as error:
@@ -469,7 +599,7 @@ def create_app(settings: Settings | None = None):
 
     @app.delete("/v1/index/{document_id}", dependencies=[Depends(authorized)])
     def delete(document_id: str):
-        if len(document_id) > 64 or _has_control_or_non_ascii(document_id):
+        if not document_id.strip() or len(document_id) > 64 or _has_control_or_non_ascii(document_id):
             raise HTTPException(400, "编号无效")
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "索引服务繁忙")
@@ -570,6 +700,8 @@ def create_app(settings: Settings | None = None):
             safe_name = name if isinstance(name, str) and _SAFE_SSE_EVENT_RE.fullmatch(name) else "failed"
             try:
                 encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                encoded = encoded.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+                encoded.encode("utf-8")
             except Exception as error:
                 failure("query.stream.serialize", error)
                 safe_name = "failed"
