@@ -75,17 +75,17 @@ class ShoppingEvaluationMySqlTest {
             .forEach(c -> cases.put(c.path("caseId").asText(), c));
 
         AtomicReference<JsonNode> current = new AtomicReference<>();
-        List<List<String>> lexical = new ArrayList<>(),
-            verified = new ArrayList<>(),
-            sampled = new ArrayList<>();
-        List<List<ProductCandidateSnapshot>> lexicalSnaps = new ArrayList<>(),
-            verifiedSnaps = new ArrayList<>();
-        List<Double> lexicalMs = new ArrayList<>(),
-            javaSemanticMs = new ArrayList<>(),
-            productRevalMs = new ArrayList<>(),
-            offerRevalMs = new ArrayList<>(),
-            stockRevalMs = new ArrayList<>();
-        List<Boolean> lexicalExecutedFlag = new ArrayList<>();
+        List<List<String>> lexical = Collections.synchronizedList(new ArrayList<>()),
+            verified = Collections.synchronizedList(new ArrayList<>()),
+            sampled = Collections.synchronizedList(new ArrayList<>());
+        List<List<ProductCandidateSnapshot>> lexicalSnaps = Collections.synchronizedList(new ArrayList<>()),
+            verifiedSnaps = Collections.synchronizedList(new ArrayList<>());
+        List<Double> lexicalMs = Collections.synchronizedList(new ArrayList<>()),
+            javaSemanticMs = Collections.synchronizedList(new ArrayList<>()),
+            productRevalMs = Collections.synchronizedList(new ArrayList<>()),
+            offerRevalMs = Collections.synchronizedList(new ArrayList<>()),
+            stockRevalMs = Collections.synchronizedList(new ArrayList<>());
+        List<Boolean> lexicalExecutedFlag = Collections.synchronizedList(new ArrayList<>());
 
         doAnswer(call -> {
             String exp = current.get().path("experiment").asText();
@@ -98,27 +98,27 @@ class ShoppingEvaluationMySqlTest {
             }
             long t0 = System.nanoTime();
             @SuppressWarnings("unchecked")
-            List<ProductAggregate> actual = (List<ProductAggregate>) call.callRealMethod();
+            List<ProductCandidateSnapshot> actual = (List<ProductCandidateSnapshot>) call.callRealMethod();
             lexicalMs.add((System.nanoTime() - t0) / 1_000_000.0);
             lexicalExecutedFlag.add(true);
-            lexical.add(actual.stream().map(ProductAggregate::getId).toList());
-            lexicalSnaps.add(actual.stream().map(ProductCandidateSnapshot::from).toList());
+            lexical.add(actual.stream().map(ProductCandidateSnapshot::productId).toList());
+            lexicalSnaps.add(actual);
             return actual;
         })
             .when(catalog)
-            .recall(anyList(), anyInt());
+            .candidateRecall(anyList(), anyInt());
 
         doAnswer(call -> {
             long t0 = System.nanoTime();
             @SuppressWarnings("unchecked")
-            List<ProductAggregate> actual = (List<ProductAggregate>) call.callRealMethod();
+            List<ProductCandidateSnapshot> actual = (List<ProductCandidateSnapshot>) call.callRealMethod();
             productRevalMs.add((System.nanoTime() - t0) / 1_000_000.0);
-            verified.add(actual.stream().map(ProductAggregate::getId).toList());
-            verifiedSnaps.add(actual.stream().map(ProductCandidateSnapshot::from).toList());
+            verified.add(actual.stream().map(ProductCandidateSnapshot::productId).toList());
+            verifiedSnaps.add(actual);
             return actual;
         })
             .when(catalog)
-            .recallByIds(anyList());
+            .candidateRecallByIds(anyList());
 
         doAnswer(call -> {
             sampled.add(List.copyOf(call.getArgument(0)));
