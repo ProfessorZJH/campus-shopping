@@ -3,7 +3,6 @@ package cn.bugstack.ai.domain.trading.service.impl;
 import static cn.bugstack.ai.types.common.Checks.*;
 
 import cn.bugstack.ai.domain.trading.adapter.repository.IOrderRepository;
-import cn.bugstack.ai.domain.trading.model.aggregate.AfterSaleAggregate;
 import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
 import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.*;
@@ -20,6 +19,9 @@ import org.springframework.transaction.annotation.*;
 @Service
 public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrderExpiryCoordinator {
 
+    private static final int MAX_BATCH_ORDER_IDS = 1000;
+    private static final Set<String> VALID_PICKUP_STATES = Set.of("WAIT_PREP", "PREPARING", "READY", "COMPLETED", "CANCELED");
+
     private final IOrderRepository repository;
     private final Clock clock;
 
@@ -34,8 +36,14 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
         String cleanKey = cleanId(key, "幂等键", 64);
         String cleanFingerprint = cleanId(fingerprint, "请求指纹", 64);
         CheckoutRequestVO r = repository.begin(cleanUser, cleanKey, cleanFingerprint);
-        require(cleanFingerprint.equals(r.fingerprint()), ResponseCode.REQUEST_CONFLICT);
-        return r.orderId();
+        require(
+            r != null &&
+                cleanFingerprint.equals(r.fingerprint()) &&
+                (r.userId() == null || cleanUser.equals(r.userId())) &&
+                (r.requestKey() == null || cleanKey.equals(r.requestKey())),
+            ResponseCode.REQUEST_CONFLICT
+        );
+        return r.orderId() == null ? null : cleanId(r.orderId(), "订单编号", 64);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -125,12 +133,29 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     }
 
     public List<OrderAggregate> orders(String buyer, String merchant, String status, int page, int size, String q) {
-        return repository.orders(buyer, merchant, OrderStatusEnumVO.filter(status), offset(page, size), size, optional(q, 100));
+        List<OrderAggregate> rows = repository.orders(
+            cleanNullableId(buyer, 64),
+            cleanNullableId(merchant, 64),
+            cleanStatusFilter(status),
+            offset(page, size),
+            size,
+            cleanOptional(q, 100)
+        );
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public List<OrderAggregate> orders(String buyer, String merchant, String status, int page, int size, String q, Instant since) {
-        return repository.orders(buyer, merchant, OrderStatusEnumVO.filter(status), offset(page, size), size, optional(q, 100), since);
+        List<OrderAggregate> rows = repository.orders(
+            cleanNullableId(buyer, 64),
+            cleanNullableId(merchant, 64),
+            cleanStatusFilter(status),
+            offset(page, size),
+            size,
+            cleanOptional(q, 100),
+            since
+        );
+        return rows == null ? List.of() : rows;
     }
 
     public long countOrders(String buyer, String merchant, String status) {
@@ -138,38 +163,54 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     }
 
     public long countOrders(String buyer, String merchant, String status, String q) {
-        return repository.countOrders(buyer, merchant, OrderStatusEnumVO.filter(status), optional(q, 100));
+        return repository.countOrders(cleanNullableId(buyer, 64), cleanNullableId(merchant, 64), cleanStatusFilter(status), cleanOptional(q, 100));
     }
 
     @Override
     public long countOrders(String buyer, String merchant, String status, String q, Instant since) {
-        return repository.countOrders(buyer, merchant, OrderStatusEnumVO.filter(status), optional(q, 100), since);
+        return repository.countOrders(cleanNullableId(buyer, 64), cleanNullableId(merchant, 64), cleanStatusFilter(status), cleanOptional(q, 100), since);
     }
 
     @Override
     public List<OrderAggregate> ordersByPickupState(String buyer, String merchant, String status, int page, int size, String q, String pickupState) {
-        String requiredMerchant = text(merchant, "商户编号", 64);
-        return repository.ordersByPickupState(
-            buyer,
+        String requiredMerchant = cleanId(merchant, "商户编号", 64);
+        List<OrderAggregate> rows = repository.ordersByPickupState(
+            cleanNullableId(buyer, 64),
             requiredMerchant,
-            OrderStatusEnumVO.filter(status),
+            cleanStatusFilter(status),
             offset(page, size),
             size,
-            optional(q, 100),
+            cleanOptional(q, 100),
             pickupStateFilter(pickupState)
         );
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public long countOrdersByPickupState(String buyer, String merchant, String status, String q, String pickupState) {
-        String requiredMerchant = text(merchant, "商户编号", 64);
-        return repository.countOrdersByPickupState(buyer, requiredMerchant, OrderStatusEnumVO.filter(status), optional(q, 100), pickupStateFilter(pickupState));
+        String requiredMerchant = cleanId(merchant, "商户编号", 64);
+        return repository.countOrdersByPickupState(
+            cleanNullableId(buyer, 64),
+            requiredMerchant,
+            cleanStatusFilter(status),
+            cleanOptional(q, 100),
+            pickupStateFilter(pickupState)
+        );
+    }
+
+    private String cleanStatusFilter(String status) {
+        if (status != null) {
+            require(!hasControlChar(status) && status.length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return OrderStatusEnumVO.filter(status);
     }
 
     private String pickupStateFilter(String value) {
-        if (value == null || value.isBlank()) return "";
-        String state = value.trim().toUpperCase(Locale.ROOT);
-        require(Set.of("WAIT_PREP", "PREPARING", "READY", "COMPLETED", "CANCELED").contains(state), ResponseCode.ILLEGAL_PARAMETER);
+        if (value == null) return "";
+        require(!hasControlChar(value) && value.length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
+        if (value.isBlank()) return "";
+        String state = value.strip().toUpperCase(Locale.ROOT);
+        require(VALID_PICKUP_STATES.contains(state), ResponseCode.ILLEGAL_PARAMETER);
         return state;
     }
 
@@ -189,12 +230,14 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     }
 
     public List<String> expired() {
-        return repository.expired(clock.instant());
+        List<String> rows = repository.expired(clock.instant());
+        return rows == null ? List.of() : rows;
     }
 
     public List<String> expiredAfter(String after, int limit) {
-        cn.bugstack.ai.types.common.Checks.require(limit >= 1 && limit <= 100, cn.bugstack.ai.types.enums.ResponseCode.ILLEGAL_PARAMETER);
-        return repository.expiredAfter(clock.instant(), after == null ? "" : after, limit);
+        require(limit >= 1 && limit <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        List<String> rows = repository.expiredAfter(clock.instant(), cleanOptional(after, 64), limit);
+        return rows == null ? List.of() : rows;
     }
 
     public Instant oldestExpired() {
@@ -203,21 +246,49 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Override
     public boolean coordinateExpiryScan(Runnable task) {
+        require(task != null, ResponseCode.ILLEGAL_PARAMETER);
         return repository.coordinateExpiryScan(task);
     }
 
     public TradingStatsVO statistics(String merchant) {
-        return repository.statistics(merchant);
+        return repository.statistics(cleanNullableId(merchant, 64));
     }
 
     public OperationsStatisticsVO operationsStatistics(String merchant, Instant start, Instant end, Instant asOf, String timezone) {
-        return repository.operationsStatistics(merchant, start, end, asOf, timezone);
+        String cleanMerchant = cleanNullableId(merchant, 64);
+        require(start == null || end == null || !start.isAfter(end), ResponseCode.ILLEGAL_PARAMETER);
+        String cleanTimezone = timezone == null ? null : cleanId(timezone, "时区", 64);
+        return repository.operationsStatistics(cleanMerchant, start, end, asOf, cleanTimezone);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void insertReview(OrderReviewVO review) {
-        repository.insertReview(review);
+        require(review != null, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanReviewId = cleanId(review.id(), "评价编号", 64);
+        String cleanOrderId = cleanId(review.orderId(), "订单编号", 64);
+        String cleanProductId = cleanId(review.productId(), "商品编号", 64);
+        String cleanMerchantId = cleanId(review.merchantId(), "商户编号", 64);
+        String cleanBuyerId = cleanId(review.buyerId(), "买家编号", 64);
+        String cleanBuyerName = cleanOptional(review.buyerName(), 64);
+        require(review.rating() >= 1 && review.rating() <= 5, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanTags = cleanOptional(review.tags(), 200);
+        String cleanContent = cleanId(review.content(), "评价内容", 500);
+        require(review.createdAt() != null, ResponseCode.ILLEGAL_PARAMETER);
+        repository.insertReview(
+            new OrderReviewVO(
+                cleanReviewId,
+                cleanOrderId,
+                cleanProductId,
+                cleanMerchantId,
+                cleanBuyerId,
+                cleanBuyerName,
+                review.rating(),
+                cleanTags,
+                cleanContent,
+                review.createdAt()
+            )
+        );
     }
 
     @Override
@@ -227,17 +298,38 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Override
     public List<OrderReviewVO> reviewsByProduct(String productId, int limit) {
-        return repository.reviewsByProduct(text(productId, "商品编号", 64), limit);
+        List<OrderReviewVO> rows = repository.reviewsByProduct(cleanId(productId, "商品编号", 64), Math.max(1, Math.min(limit, 100)));
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public Set<String> reviewedOrderIds(List<String> orderIds) {
-        return repository.reviewedOrderIds(orderIds);
+        require(orderIds != null && orderIds.size() <= MAX_BATCH_ORDER_IDS, ResponseCode.ILLEGAL_PARAMETER);
+        if (orderIds.isEmpty()) return Set.of();
+        List<String> cleaned = new ArrayList<>(orderIds.size());
+        for (String orderId : orderIds) {
+            cleaned.add(cleanId(orderId, "订单编号", 64));
+        }
+        Set<String> rows = repository.reviewedOrderIds(cleaned.stream().distinct().toList());
+        return rows == null ? Set.of() : Set.copyOf(rows);
     }
 
     private static String cleanId(String value, String field, int max) {
-        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        require(value != null && !hasControlChar(value) && value.length() <= max, ResponseCode.ILLEGAL_PARAMETER);
         return text(value, field, max);
+    }
+
+    private static String cleanNullableId(String value, int max) {
+        if (value == null) return null;
+        require(!hasControlChar(value) && value.length() <= max, ResponseCode.ILLEGAL_PARAMETER);
+        String stripped = value.strip();
+        return stripped.isEmpty() ? null : stripped;
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
     }
 
     private static boolean hasControlChar(String value) {

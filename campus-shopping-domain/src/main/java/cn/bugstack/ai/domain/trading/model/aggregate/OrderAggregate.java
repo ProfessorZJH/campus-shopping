@@ -6,13 +6,34 @@ import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderStatusEnumVO;
 import cn.bugstack.ai.domain.trading.model.valobj.PickupSlotPolicy;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import java.time.Instant;
 import java.util.*;
 
 /**
- * 订单聚合：金额和状态在服务端维护，外部不能任意 setStatus。
+ * 订单聚合：金额、明细与状态转移矩阵均在服务端强约束，终态不可逆且外部不能任意 setStatus。
  */
 public final class OrderAggregate {
+
+    public static final int MAX_ITEM_COUNT = 20;
+    public static final int MAX_ITEM_QUANTITY = 99;
+    public static final long MIN_UNIT_PRICE_CENT = 1L;
+    /** 单价上限 100 万元（分），结合最大单品件数与最大明细数防止金额溢出。 */
+    public static final long MAX_UNIT_PRICE_CENT = 100_000_000L;
+    private static final Set<String> SUPPORTED_PAYMENT_CHANNELS = Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD");
+    /** 显式有向状态转移表：终态（COMPLETED/CANCELED/REFUNDED）出边为空，绝不允许逆向迁移。 */
+    private static final Map<OrderStatusEnumVO, Set<OrderStatusEnumVO>> ALLOWED_TRANSITIONS = Map.of(
+        OrderStatusEnumVO.PENDING_PAYMENT,
+        Set.of(OrderStatusEnumVO.PAID, OrderStatusEnumVO.CANCELED),
+        OrderStatusEnumVO.PAID,
+        Set.of(OrderStatusEnumVO.COMPLETED, OrderStatusEnumVO.REFUNDED),
+        OrderStatusEnumVO.COMPLETED,
+        Set.of(),
+        OrderStatusEnumVO.CANCELED,
+        Set.of(),
+        OrderStatusEnumVO.REFUNDED,
+        Set.of()
+    );
 
     private final String id, buyerId, merchantId, storeId, pickupStoreName, pickupLocation, buyerRemark, pickupSlot;
     private String paymentChannel, paymentTradeNo;
@@ -74,40 +95,74 @@ public final class OrderAggregate {
         this.pickupLocation = cleanOptional(pickupLocation, 200);
         this.buyerRemark = cleanOptional(buyerRemark, 200);
         this.pickupSlot = PickupSlotPolicy.normalize(pickupSlot);
-        this.paymentChannel = cleanOptional(paymentChannel, 24);
+        this.paymentChannel = cleanStoredPaymentChannel(paymentChannel);
         this.paymentTradeNo = cleanOptional(paymentTradeNo, 64);
-        require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
+        require(items != null && !items.isEmpty() && items.size() <= MAX_ITEM_COUNT, ResponseCode.ILLEGAL_PARAMETER);
         Set<String> seen = new HashSet<>();
         List<OrderItemEntity> normalizedItems = new ArrayList<>(items.size());
-        long total = 0;
+        long total = 0L;
         for (OrderItemEntity item : items) {
             require(item != null, ResponseCode.ILLEGAL_PARAMETER);
             String cleanSkuId = cleanId(item.skuId(), "SKU", 64);
-            require(
-                seen.add(cleanSkuId) && item.quantity() > 0 && item.quantity() <= 99 && item.unitPriceCent() > 0 && item.unitPriceCent() <= 100000000L,
-                ResponseCode.ILLEGAL_PARAMETER
-            );
+            require(seen.add(cleanSkuId), ResponseCode.ILLEGAL_PARAMETER);
+            String cleanTitle = cleanId(item.title(), "商品名称", 100);
+            String cleanSpecKey = cleanId(item.specKey(), "规格", 100);
+            String cleanImageUrl = cleanOptional(item.imageUrl(), 255);
+            long lineTotal = exactLineTotalCent(item.unitPriceCent(), item.quantity());
+            total = exactAddCent(total, lineTotal);
             normalizedItems.add(
-                cleanSkuId.equals(item.skuId())
+                cleanSkuId.equals(item.skuId()) &&
+                    cleanTitle.equals(item.title()) &&
+                    cleanSpecKey.equals(item.specKey()) &&
+                    cleanImageUrl.equals(item.imageUrl())
                     ? item
-                    : new OrderItemEntity(cleanSkuId, item.title(), item.specKey(), item.unitPriceCent(), item.quantity(), item.imageUrl())
+                    : new OrderItemEntity(cleanSkuId, cleanTitle, cleanSpecKey, item.unitPriceCent(), item.quantity(), cleanImageUrl)
             );
-            total = Math.addExact(total, Math.multiplyExact(item.unitPriceCent(), (long) item.quantity()));
         }
-        require(total > 0, ResponseCode.ILLEGAL_PARAMETER);
+        require(total > 0L, ResponseCode.ILLEGAL_PARAMETER);
         this.items = List.copyOf(normalizedItems);
         this.totalCent = total;
         this.status = OrderStatusEnumVO.fromCode(status);
-        this.deadline = Objects.requireNonNull(deadline);
-        this.createdAt = Objects.requireNonNull(createdAt);
+        require(deadline != null && createdAt != null, ResponseCode.ILLEGAL_PARAMETER);
+        this.deadline = deadline;
+        this.createdAt = createdAt;
+    }
+
+    /** 精确计算单行成交金额（分），拒绝非正/越界单价、非正/超限件数与任何整数溢出。 */
+    public static long exactLineTotalCent(long unitPriceCent, int quantity) {
+        require(
+            unitPriceCent >= MIN_UNIT_PRICE_CENT && unitPriceCent <= MAX_UNIT_PRICE_CENT && quantity > 0 && quantity <= MAX_ITEM_QUANTITY,
+            ResponseCode.ILLEGAL_PARAMETER
+        );
+        return exactMultiplyCent(unitPriceCent, (long) quantity);
+    }
+
+    /** 精确乘法，捕获算术溢出并统一映射为 ILLEGAL_PARAMETER，绝不发生静默回绕。 */
+    public static long exactMultiplyCent(long unitPriceCent, long quantity) {
+        require(unitPriceCent > 0L && quantity > 0L, ResponseCode.ILLEGAL_PARAMETER);
+        try {
+            return Math.multiplyExact(unitPriceCent, quantity);
+        } catch (ArithmeticException ex) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, ex);
+        }
+    }
+
+    /** 精确累加金额（分），捕获算术溢出并统一映射为 ILLEGAL_PARAMETER。 */
+    public static long exactAddCent(long leftCent, long rightCent) {
+        require(leftCent >= 0L && rightCent >= 0L, ResponseCode.ILLEGAL_PARAMETER);
+        try {
+            return Math.addExact(leftCent, rightCent);
+        } catch (ArithmeticException ex) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, ex);
+        }
     }
 
     public void requireBuyer(String actor) {
-        require(actor != null && buyerId.equals(actor), ResponseCode.AUTH_FORBIDDEN);
+        require(actor != null && !hasControlChar(actor) && buyerId.equals(actor), ResponseCode.AUTH_FORBIDDEN);
     }
 
     public void requireMerchant(String merchant) {
-        require(merchant != null && merchantId.equals(merchant), ResponseCode.AUTH_FORBIDDEN);
+        require(merchant != null && !hasControlChar(merchant) && merchantId.equals(merchant), ResponseCode.AUTH_FORBIDDEN);
     }
 
     /** 备货与签发自提凭证仅允许在已支付未终态订单上执行。 */
@@ -138,13 +193,14 @@ public final class OrderAggregate {
     }
 
     public boolean pay(Instant now, String channel, String tradeNo) {
-        Objects.requireNonNull(now, "当前时间不能为空");
-        require(channel == null || !hasControlChar(channel), ResponseCode.ILLEGAL_PARAMETER);
+        require(now != null, ResponseCode.ILLEGAL_PARAMETER);
+        require(channel == null || (!hasControlChar(channel) && channel.length() <= 24), ResponseCode.ILLEGAL_PARAMETER);
         String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.strip().toUpperCase(Locale.ROOT);
-        require(Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD").contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
+        require(SUPPORTED_PAYMENT_CHANNELS.contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
         String cleanTradeNo = cleanOptional(tradeNo, 64);
+        // 已支付/已完成幂等重放只返回 false，严禁改写原支付渠道或流水号。
         if (status == OrderStatusEnumVO.PAID || status == OrderStatusEnumVO.COMPLETED) return false;
-        require(status == OrderStatusEnumVO.PENDING_PAYMENT, ResponseCode.ORDER_STATE_INVALID);
+        require(canTransitionTo(OrderStatusEnumVO.PAID), ResponseCode.ORDER_STATE_INVALID);
         require(now.isBefore(deadline), ResponseCode.ORDER_EXPIRED);
         this.paymentChannel = normalizedChannel;
         this.paymentTradeNo = cleanTradeNo;
@@ -154,30 +210,44 @@ public final class OrderAggregate {
 
     public boolean cancel() {
         if (status == OrderStatusEnumVO.CANCELED) return false;
-        require(status == OrderStatusEnumVO.PENDING_PAYMENT, ResponseCode.ORDER_STATE_INVALID);
+        require(canTransitionTo(OrderStatusEnumVO.CANCELED), ResponseCode.ORDER_STATE_INVALID);
         status = OrderStatusEnumVO.CANCELED;
         return true;
     }
 
     public boolean expire(Instant now) {
-        Objects.requireNonNull(now, "当前时间不能为空");
-        if (status != OrderStatusEnumVO.PENDING_PAYMENT || now.isBefore(deadline)) return false;
+        require(now != null, ResponseCode.ILLEGAL_PARAMETER);
+        if (!canTransitionTo(OrderStatusEnumVO.CANCELED) || now.isBefore(deadline)) return false;
         status = OrderStatusEnumVO.CANCELED;
         return true;
     }
 
     public void complete() {
-        require(status == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
+        require(canTransitionTo(OrderStatusEnumVO.COMPLETED), ResponseCode.ORDER_STATE_INVALID);
         status = OrderStatusEnumVO.COMPLETED;
     }
 
     public void refund() {
-        require(status == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
+        require(canTransitionTo(OrderStatusEnumVO.REFUNDED), ResponseCode.ORDER_STATE_INVALID);
         status = OrderStatusEnumVO.REFUNDED;
     }
 
+    /** 判定当前状态是否允许直接迁移到目标状态；终态对任意目标均返回 false。 */
+    public boolean canTransitionTo(OrderStatusEnumVO target) {
+        return target != null && ALLOWED_TRANSITIONS.getOrDefault(status, Set.of()).contains(target);
+    }
+
+    private static String cleanStoredPaymentChannel(String channel) {
+        if (channel == null) return "";
+        require(!hasControlChar(channel) && channel.length() <= 24, ResponseCode.ILLEGAL_PARAMETER);
+        if (channel.isBlank()) return "";
+        String normalized = channel.strip().toUpperCase(Locale.ROOT);
+        require(SUPPORTED_PAYMENT_CHANNELS.contains(normalized), ResponseCode.ILLEGAL_PARAMETER);
+        return normalized;
+    }
+
     private static String cleanId(String value, String field, int max) {
-        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        require(value != null && !hasControlChar(value) && value.length() <= max, ResponseCode.ILLEGAL_PARAMETER);
         return text(value, field, max);
     }
 
@@ -255,7 +325,7 @@ public final class OrderAggregate {
     }
 
     public boolean isTerminal() {
-        return status == OrderStatusEnumVO.COMPLETED || status == OrderStatusEnumVO.CANCELED || status == OrderStatusEnumVO.REFUNDED;
+        return ALLOWED_TRANSITIONS.getOrDefault(status, Set.of()).isEmpty();
     }
 
     public void requirePaidForRefund() {
