@@ -10,6 +10,7 @@ import cn.bugstack.ai.cases.agent.model.RunAgentCommand;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAgentRuntimePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAgentRunRepository;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentCompareOffersRequestVO;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentOrderStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentPickupReadinessRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRunVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeCommandVO;
@@ -23,6 +24,7 @@ import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolRegistry;
 import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import java.math.BigInteger;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -43,9 +45,12 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
     public static final int MAX_TOOL_CALLS_PER_ROUND = 8;
     public static final int MAX_TOTAL_TOOL_CALLS = 12;
     public static final int MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
+    public static final int MAX_ROUND_TOOL_ARGUMENTS_BYTES = 64 * 1024;
     public static final int MAX_TOOL_RESULT_BYTES = 128 * 1024;
     public static final int MAX_ROUND_TOOL_RESULTS_BYTES = 256 * 1024;
     private static final int MAX_PAYLOAD_DEPTH = 16;
+
+    private record ValidatedToolCall(AgentRuntimeToolCallVO call, AgentToolInvocationCommand command) {}
 
     private final IAgentRunCase runs;
     private final IAgentRunRepository repository;
@@ -114,12 +119,13 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
                 require(calls != null && !calls.isEmpty(), ResponseCode.AI_UNAVAILABLE);
                 require(calls.size() <= MAX_TOOL_CALLS_PER_ROUND, ResponseCode.REQUEST_TOO_LARGE);
                 require(totalToolCalls + calls.size() <= MAX_TOTAL_TOOL_CALLS, ResponseCode.REQUEST_TOO_LARGE);
-                List<AgentRuntimeToolResultVO> toolResults = invokeTools(command, current, calls, seenCallIds);
-                totalToolCalls += calls.size();
                 if (rounds == MAX_ROUNDS) {
+                    // 已达最大轮次上限，不再执行无法继续回传给模型的工具调用。
                     failRun(command, "ROUND_TRIP_LIMIT");
                     return new AgentRuntimeReceipt(current.id(), AgentRuntimeStatusVO.FAILED, null, "DEGRADED", "ROUND_TRIP_LIMIT", rounds, result);
                 }
+                List<AgentRuntimeToolResultVO> toolResults = invokeTools(command, current, calls, seenCallIds);
+                totalToolCalls += calls.size();
                 current = loadUsableRun(command);
                 result = runtime.run(
                     new AgentRuntimeCommandVO(
@@ -148,10 +154,10 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
 
     private void validateCommandFields(RunAgentCommand command) {
         require(isSafeCorrelationId(command.actor(), 64), ResponseCode.ILLEGAL_PARAMETER);
-        require(isSafeCorrelationId(command.runId(), 64), ResponseCode.ILLEGAL_PARAMETER);
+        require(isSafeCanonicalCorrelationId(command.runId(), 64), ResponseCode.ILLEGAL_PARAMETER);
         require(isSafeCorrelationId(command.capabilityToken(), 200), ResponseCode.ILLEGAL_PARAMETER);
         if (command.requestId() != null) {
-            require(isSafeCorrelationId(command.requestId(), 128), ResponseCode.ILLEGAL_PARAMETER);
+            require(isSafeCanonicalCorrelationId(command.requestId(), 128), ResponseCode.ILLEGAL_PARAMETER);
         }
         require(command.question() != null && command.question().indexOf('\0') < 0, ResponseCode.ILLEGAL_PARAMETER);
     }
@@ -175,32 +181,45 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
         Set<String> seenCallIds
     ) {
         require(calls != null && !calls.isEmpty(), ResponseCode.AI_UNAVAILABLE);
-        List<AgentRuntimeToolResultVO> results = new ArrayList<>(calls.size());
-        long roundResultBytes = 0L;
+        // 两阶段执行：先对整批工具调用做白名单、契约、重复 callId 与参数大小预检，任何一项非法则整批零执行。
+        List<ValidatedToolCall> validated = new ArrayList<>(calls.size());
+        Set<String> batchCallIds = new HashSet<>(calls.size());
+        long roundArgumentBytes = 0L;
         for (AgentRuntimeToolCallVO call : calls) {
-            // 每次工具调用前复核会话租约期限，超时立即中止后续工具调用。
-            require(!currentRun.scope().expired(clock), ResponseCode.STATE_CONFLICT);
             require(call != null, ResponseCode.AI_UNAVAILABLE);
-            require(isSafeCorrelationId(call.callId(), 128), ResponseCode.ILLEGAL_PARAMETER);
+            require(isSafeCanonicalCorrelationId(call.callId(), 128), ResponseCode.ILLEGAL_PARAMETER);
             require(isSafeCorrelationId(call.name(), 64), ResponseCode.ILLEGAL_PARAMETER);
             require(AgentToolRegistry.contains(call.name()), ResponseCode.ILLEGAL_PARAMETER);
             require(currentRun.allowedTools().contains(call.name()), ResponseCode.AUTH_FORBIDDEN);
-            require(seenCallIds.add(call.callId()), ResponseCode.REQUEST_CONFLICT);
+            require(!seenCallIds.contains(call.callId()) && batchCallIds.add(call.callId()), ResponseCode.REQUEST_CONFLICT);
             Map<String, Object> arguments = call.arguments();
             require(arguments != null, ResponseCode.ILLEGAL_PARAMETER);
-            require(estimateJsonBytes(arguments, 0, 0L, MAX_TOOL_ARGUMENT_BYTES) <= MAX_TOOL_ARGUMENT_BYTES, ResponseCode.REQUEST_TOO_LARGE);
+            long argumentBytes = estimateJsonBytes(arguments, 0, 0L, MAX_TOOL_ARGUMENT_BYTES);
+            require(argumentBytes <= MAX_TOOL_ARGUMENT_BYTES, ResponseCode.REQUEST_TOO_LARGE);
+            roundArgumentBytes += argumentBytes;
+            require(roundArgumentBytes <= MAX_ROUND_TOOL_ARGUMENTS_BYTES, ResponseCode.REQUEST_TOO_LARGE);
             String invocationKey = "runtime-" + Fingerprints.sha256(command.runId() + "|" + call.callId()).substring(0, 60);
             AgentToolInvocationCommand invocation = invocationCommand(command, call.name(), invocationKey, arguments);
-            AgentToolInvocationResultVO result = AgentToolRegistry.SEARCH_PRODUCTS.equals(call.name())
-                ? new AgentToolInvocationResultVO(tools.invoke(invocation))
-                : tools.invokeResult(invocation);
+            validated.add(new ValidatedToolCall(call, invocation));
+        }
+
+        List<AgentRuntimeToolResultVO> results = new ArrayList<>(validated.size());
+        long roundResultBytes = 0L;
+        for (ValidatedToolCall entry : validated) {
+            // 每次工具调用前后复核会话租约期限，超时立即中止后续工具调用。
+            require(!currentRun.scope().expired(clock), ResponseCode.STATE_CONFLICT);
+            seenCallIds.add(entry.call().callId());
+            AgentToolInvocationResultVO result = AgentToolRegistry.SEARCH_PRODUCTS.equals(entry.call().name())
+                ? new AgentToolInvocationResultVO(tools.invoke(entry.command()))
+                : tools.invokeResult(entry.command());
             require(result != null, ResponseCode.AI_UNAVAILABLE);
+            require(!currentRun.scope().expired(clock), ResponseCode.STATE_CONFLICT);
             Map<String, Object> payload = result.runtimePayload();
             long payloadBytes = estimateJsonBytes(payload, 0, 0L, MAX_TOOL_RESULT_BYTES);
             require(payloadBytes <= MAX_TOOL_RESULT_BYTES, ResponseCode.REQUEST_TOO_LARGE);
             roundResultBytes += payloadBytes;
             require(roundResultBytes <= MAX_ROUND_TOOL_RESULTS_BYTES, ResponseCode.REQUEST_TOO_LARGE);
-            results.add(new AgentRuntimeToolResultVO(call.callId(), call.name(), payload, null));
+            results.add(new AgentRuntimeToolResultVO(entry.call().callId(), entry.call().name(), payload, null));
         }
         return List.copyOf(results);
     }
@@ -283,7 +302,8 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
         Object value = arguments.get(key);
         if (value == null) return null;
         require(value instanceof String text && !containsControlChars(text) && text.length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
-        return ((String) value).strip();
+        String filtered = AgentOrderStateVO.filter((String) value);
+        return filtered.isEmpty() ? null : filtered;
     }
 
     private AgentRuntimeReceipt receipt(AgentRuntimeResultVO result, int rounds) {
@@ -338,14 +358,17 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
         return List.copyOf(result);
     }
 
+    private static boolean isSafeCanonicalCorrelationId(String value, int maxLength) {
+        return isSafeCorrelationId(value, maxLength) && value.indexOf('|') < 0;
+    }
+
     private static boolean isSafeCorrelationId(String value, int maxLength) {
-        return value != null && !value.isBlank() && value.length() <= maxLength && !containsControlChars(value);
+        return value != null && !value.isBlank() && value.length() <= maxLength && value.equals(value.strip()) && !containsControlChars(value);
     }
 
     private static boolean containsControlChars(String value) {
         for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (ch < 0x20 || ch == 0x7f) return true;
+            if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
     }
@@ -382,7 +405,11 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
         long total = current;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
-            if (ch <= 0x7f) {
+            if (ch == '"' || ch == '\\' || ch == '\b' || ch == '\f' || ch == '\n' || ch == '\r' || ch == '\t') {
+                total += 2L;
+            } else if (ch < 0x20) {
+                total += 6L;
+            } else if (ch <= 0x7f) {
                 total += 1L;
             } else if (ch <= 0x7ff) {
                 total += 2L;
@@ -400,10 +427,19 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
     private int integer(Map<String, Object> arguments, String key, int min, int max, int defaultValue) {
         Object value = arguments.get(key);
         if (value == null) return defaultValue;
-        require(value instanceof Number && !(value instanceof Float) && !(value instanceof Double), ResponseCode.ILLEGAL_PARAMETER);
-        Number number = (Number) value;
-        int result = number.intValue();
-        require(result >= min && result <= max && number.longValue() == result, ResponseCode.ILLEGAL_PARAMETER);
-        return result;
+        if (value instanceof Integer || value instanceof Short || value instanceof Byte) {
+            int result = ((Number) value).intValue();
+            require(result >= min && result <= max, ResponseCode.ILLEGAL_PARAMETER);
+            return result;
+        }
+        if (value instanceof Long longValue) {
+            require(longValue >= min && longValue <= max, ResponseCode.ILLEGAL_PARAMETER);
+            return longValue.intValue();
+        }
+        if (value instanceof BigInteger bigInt) {
+            require(bigInt.compareTo(BigInteger.valueOf(min)) >= 0 && bigInt.compareTo(BigInteger.valueOf(max)) <= 0, ResponseCode.ILLEGAL_PARAMETER);
+            return bigInt.intValueExact();
+        }
+        throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
     }
 }

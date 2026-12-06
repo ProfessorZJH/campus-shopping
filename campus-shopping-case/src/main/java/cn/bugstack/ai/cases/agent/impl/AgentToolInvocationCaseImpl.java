@@ -15,6 +15,7 @@ import cn.bugstack.ai.domain.catalog.service.ICatalogCandidateQuery;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
+import cn.bugstack.ai.domain.merchant.model.valobj.MerchantStatusEnumVO;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAgentRunRepository;
@@ -156,6 +157,7 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         require(repository.claimInvocation(invocation), ResponseCode.STATE_CONFLICT);
         try {
             AgentToolResultVO result = searchProducts(normalized);
+            require(!run.scope().expired(clock), ResponseCode.STATE_CONFLICT);
             enforceResultByteCap(new AgentToolInvocationResultVO(result).runtimePayload());
             require(repository.completeInvocation(run.id(), invocationKey, inputFingerprint, result, clock.instant()), ResponseCode.STATE_CONFLICT);
             return result;
@@ -171,13 +173,13 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
     @Override
     public AgentToolInvocationResultVO invokeResult(AgentToolInvocationCommand command) {
         require(command != null, ResponseCode.ILLEGAL_PARAMETER);
-        if (AgentToolRegistry.SEARCH_PRODUCTS.equals(command.toolName())) return new AgentToolInvocationResultVO(invoke(command));
+        String toolName = requireCleanIdentifier(command.toolName(), "tool", 64);
+        if (AgentToolRegistry.SEARCH_PRODUCTS.equals(toolName)) return new AgentToolInvocationResultVO(invoke(command));
         String actor = requireCleanIdentifier(command.actor(), "actor", 64);
         accounts.requireActive(actor);
         String runId = requireCleanIdentifier(command.runId(), "Run", 64);
         String capabilityToken = requireCleanIdentifier(command.capabilityToken(), "capability", 200);
         String invocationKey = requireCleanIdentifier(command.invocationKey(), "invocationKey", 100);
-        String toolName = requireCleanIdentifier(command.toolName(), "tool", 64);
         require(AgentToolRegistry.contains(toolName), ResponseCode.ILLEGAL_PARAMETER);
         require(AgentToolRegistry.CONSUMER_READ_ONLY_TOOLS.contains(toolName), ResponseCode.ILLEGAL_PARAMETER);
         require(AgentToolRegistry.enabled(toolName, consumerReadOnlyEnabled), ResponseCode.ILLEGAL_PARAMETER);
@@ -213,8 +215,9 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         );
         require(repository.claimInvocation(invocation), ResponseCode.STATE_CONFLICT);
         try {
-            AgentToolInvocationResultVO result = dispatchConsumer(run, command);
+            AgentToolInvocationResultVO result = dispatchConsumer(run, toolName, command);
             require(result != null, ResponseCode.AI_UNAVAILABLE);
+            require(!run.scope().expired(clock), ResponseCode.STATE_CONFLICT);
             enforceResultByteCap(result.runtimePayload());
             require(repository.completeInvocationEnvelope(run.id(), invocationKey, inputFingerprint, result, clock.instant()), ResponseCode.STATE_CONFLICT);
             return result;
@@ -274,9 +277,11 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         bytes = addStringBytes(bytes, command.orderId(), MAX_TOOL_ARGUMENT_BYTES);
         for (String id : command.productIds()) {
             bytes = addStringBytes(bytes + 3L, id, MAX_TOOL_ARGUMENT_BYTES);
+            if (bytes > MAX_TOOL_ARGUMENT_BYTES) break;
         }
         for (String id : command.skuIds()) {
             bytes = addStringBytes(bytes + 3L, id, MAX_TOOL_ARGUMENT_BYTES);
+            if (bytes > MAX_TOOL_ARGUMENT_BYTES) break;
         }
         require(bytes <= MAX_TOOL_ARGUMENT_BYTES, ResponseCode.REQUEST_TOO_LARGE);
     }
@@ -318,7 +323,11 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         long total = current;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
-            if (ch <= 0x7f) {
+            if (ch == '"' || ch == '\\' || ch == '\b' || ch == '\f' || ch == '\n' || ch == '\r' || ch == '\t') {
+                total += 2L;
+            } else if (ch < 0x20) {
+                total += 6L;
+            } else if (ch <= 0x7f) {
                 total += 1L;
             } else if (ch <= 0x7ff) {
                 total += 2L;
@@ -340,8 +349,7 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
 
     private static boolean containsControlChars(String value) {
         for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (ch < 0x20 || ch == 0x7f) return true;
+            if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
     }
@@ -373,22 +381,22 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         return Fingerprints.of(parts.toArray());
     }
 
-    private AgentToolInvocationResultVO dispatchConsumer(AgentRunVO run, AgentToolInvocationCommand command) {
+    private AgentToolInvocationResultVO dispatchConsumer(AgentRunVO run, String toolName, AgentToolInvocationCommand command) {
         require(consumerReadTools != null, ResponseCode.AI_UNAVAILABLE);
-        if (AgentToolRegistry.KNOWLEDGE_QA.equals(command.toolName())) {
+        if (AgentToolRegistry.KNOWLEDGE_QA.equals(toolName)) {
             return AgentToolInvocationResultVO.knowledge(consumerReadTools.knowledgeQa(run.userId(), new AgentKnowledgeQaRequestVO(command.query())));
         }
-        if (AgentToolRegistry.GET_MY_ORDERS.equals(command.toolName())) {
+        if (AgentToolRegistry.GET_MY_ORDERS.equals(toolName)) {
             return AgentToolInvocationResultVO.orders(
                 consumerReadTools.myOrders(run.userId(), new AgentMyOrdersRequestVO(command.state(), command.page(), command.size()))
             );
         }
-        if (AgentToolRegistry.CHECK_PICKUP_READINESS.equals(command.toolName())) {
+        if (AgentToolRegistry.CHECK_PICKUP_READINESS.equals(toolName)) {
             return AgentToolInvocationResultVO.pickupReadiness(
                 consumerReadTools.checkPickupReadiness(run.userId(), new AgentPickupReadinessRequestVO(command.orderId(), command.limit()))
             );
         }
-        require(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS.equals(command.toolName()), ResponseCode.ILLEGAL_PARAMETER);
+        require(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS.equals(toolName), ResponseCode.ILLEGAL_PARAMETER);
         return AgentToolInvocationResultVO.compareOffers(
             consumerReadTools.comparePublicProductOffers(run.userId(), new AgentCompareOffersRequestVO(command.productIds(), command.skuIds()))
         );
@@ -442,7 +450,7 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
             List<MerchantVO> found = merchants.findAll(batch);
             if (found == null) continue;
             for (MerchantVO merchant : found) {
-                if (merchant != null && "ACTIVE".equals(merchant.status())) {
+                if (merchant != null && merchant.state() == MerchantStatusEnumVO.ACTIVE) {
                     activeMerchants.putIfAbsent(merchant.id(), merchant);
                 }
             }
@@ -463,7 +471,12 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         }
 
         Map<String, Integer> order = new LinkedHashMap<>();
-        for (int i = 0; i < snapshots.size(); i++) order.putIfAbsent(snapshots.get(i).productId(), i);
+        for (int i = 0; i < snapshots.size(); i++) {
+            ProductCandidateSnapshot snapshot = snapshots.get(i);
+            if (snapshot != null && snapshot.productId() != null) {
+                order.putIfAbsent(snapshot.productId(), i);
+            }
+        }
         List<AgentProductCandidateVO> candidates = byProduct
             .entrySet()
             .stream()

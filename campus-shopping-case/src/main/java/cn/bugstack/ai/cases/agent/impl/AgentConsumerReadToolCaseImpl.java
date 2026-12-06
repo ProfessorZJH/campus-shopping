@@ -62,6 +62,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase {
 
+    private static final int MAX_CANDIDATE_SKUS = 300;
+
     private final IUserAccountService accounts;
     private final IKnowledgeCase knowledge;
     private final IAiEnginePort engine;
@@ -113,14 +115,15 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         long started = System.nanoTime();
 
         // 消费者只读知识问答严格限定在 PUBLIC 可见范围，避免双角色用户的商户/平台内部文档进入消费者工具输出。
-        List<KnowledgeScopeVO> readable = knowledge
-            .readableScope(user)
+        List<KnowledgeScopeVO> initialScope = knowledge.readableScope(user);
+        List<KnowledgeScopeVO> readable = (initialScope == null ? List.<KnowledgeScopeVO>of() : initialScope)
             .stream()
-            .filter(document -> "PUBLIC".equals(document.visibility()))
+            .filter(document -> document != null && "PUBLIC".equals(document.visibility()))
             .toList();
         require(!readable.isEmpty(), ResponseCode.KNOWLEDGE_NOT_READY);
         String fingerprint = scope(readable);
         AiRecallVO recall = engine.recall(request.question(), List.of());
+        require(recall != null, ResponseCode.AI_UNAVAILABLE);
         List<String> allowed = readable.stream().map(KnowledgeScopeVO::id).toList();
         List<String> external = readable
             .stream()
@@ -131,10 +134,11 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         AiAnswerVO answer = engine.query(query);
         require(answer != null, ResponseCode.AI_UNAVAILABLE);
 
-        List<KnowledgeScopeVO> current = knowledge
-            .readableScope(user)
+        accounts.requireActive(user);
+        List<KnowledgeScopeVO> postScope = knowledge.readableScope(user);
+        List<KnowledgeScopeVO> current = (postScope == null ? List.<KnowledgeScopeVO>of() : postScope)
             .stream()
-            .filter(document -> "PUBLIC".equals(document.visibility()))
+            .filter(document -> document != null && "PUBLIC".equals(document.visibility()))
             .toList();
         require(fingerprint.equals(scope(current)), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> verified = evidence.verifyOutput(user, answer.citations() == null ? List.of() : answer.citations(), current);
@@ -247,9 +251,9 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         Set<String> requestedSkus = Set.copyOf(normalizedSkus);
         LinkedHashSet<String> resolvedSkuIds = new LinkedHashSet<>();
 
-        // 先保留显式请求的 SKU（至多 5 个），再展开商品下的有效 SKU，避免单个多规格商品挤掉显式 SKU。
+        // 先保留显式请求的 SKU（至多 5 个），再在单次查询上限（300）内展开商品下的有效 SKU，避免陈旧/无货 SKU 挤掉其他商品或显式 SKU。
         for (String skuId : normalizedSkus) {
-            if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
+            if (resolvedSkuIds.size() >= MAX_CANDIDATE_SKUS) break;
             resolvedSkuIds.add(skuId);
         }
         if (!normalizedProducts.isEmpty()) {
@@ -259,7 +263,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
                     if (snapshot == null || snapshot.productId() == null || !requestedProducts.contains(snapshot.productId())) continue;
                     if (snapshot.activeSkuIds() == null) continue;
                     for (String skuId : snapshot.activeSkuIds()) {
-                        if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
+                        if (resolvedSkuIds.size() >= MAX_CANDIDATE_SKUS) break;
                         String cleanSku = cleanOptionalIdentifier(skuId, AgentCompareOffersRequestVO.MAX_ID_LENGTH);
                         if (cleanSku != null) {
                             resolvedSkuIds.add(cleanSku);
@@ -387,7 +391,8 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         String pickupStatus = mapPickupStatus(rawOrderStatus, pickup);
         String storeName = order.pickupStoreName() == null || order.pickupStoreName().isBlank() ? order.merchantName() : order.pickupStoreName().strip();
         String location = order.pickupLocation() == null ? "" : order.pickupLocation().strip();
-        String queueCode = isTerminalClosedOrderStatus(rawOrderStatus) ? "" : sanitizeQueueCode(pickup == null ? null : pickup.pickupCode());
+        String queueCode =
+            "CANCELED".equals(pickupStatus) || "NOT_READY".equals(pickupStatus) ? "" : sanitizeQueueCode(pickup == null ? null : pickup.pickupCode());
         return new AgentPickupReadinessItemVO(
             order.orderId(),
             normalizedOrderStatus,
@@ -470,8 +475,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
     private static boolean containsControlChars(String value) {
         for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (ch < 0x20 || ch == 0x7f) return true;
+            if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
     }

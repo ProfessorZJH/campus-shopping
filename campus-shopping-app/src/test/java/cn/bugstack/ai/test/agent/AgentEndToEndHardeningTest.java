@@ -42,9 +42,12 @@ import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAgentRuntimePort;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAgentRunRepository;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentCompareOffersRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentCompareOffersResultVO;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentKnowledgeQaRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentMyOrdersResultVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentOrderItemSummaryVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentOrderSummaryVO;
@@ -62,6 +65,9 @@ import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolInvocationResultVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolInvocationVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolRegistry;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolResultVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
@@ -74,8 +80,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -88,6 +101,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -96,6 +111,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -826,6 +842,451 @@ class AgentEndToEndHardeningTest {
         assertEquals(AgentRuntimeStatusVO.FINAL, recovered.status());
         assertEquals(3, hits.get());
         assertEquals(DownstreamCircuitBreaker.State.CLOSED, gw.circuitBreakerSnapshot().state());
+    }
+
+    @Test
+    void consumerToolsSuppressQueueCodeOnUnpaidOrCanceledPickupExpandPastStaleSkusAndRecheckAccountAfterAi() {
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        IOrderQueryCase orders = mock(IOrderQueryCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+
+        // 1. 未支付订单或已取消自提记录，即使存在陈旧排队号也不得透出 queueCode 或 READY。
+        OrderReadModel unpaidWithStalePickup = rawOrderReadModel(
+            "order-unpaid",
+            "buyer-1",
+            "PENDING_PAYMENT",
+            new PickupVO("pick-u", "order-unpaid", "merchant-1", "store-1", "buyer-1", "READY", null, NOW.plusSeconds(600), "U888", null)
+        );
+        OrderReadModel paidWithCanceledPickup = rawOrderReadModel(
+            "order-canceled-pick",
+            "buyer-1",
+            "PAID",
+            new PickupVO("pick-c", "order-canceled-pick", "merchant-1", "store-1", "buyer-1", "CANCELED", null, NOW.plusSeconds(600), "C888", null)
+        );
+        when(orders.detail("buyer-1", "order-unpaid")).thenReturn(unpaidWithStalePickup);
+        when(orders.detail("buyer-1", "order-canceled-pick")).thenReturn(paidWithCanceledPickup);
+
+        AgentConsumerReadToolCaseImpl consumer = consumerCase(accounts, orders, catalog, inventory, merchants);
+        var unpaidResult = consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO("order-unpaid", 5)).items().get(0);
+        assertEquals("NOT_READY", unpaidResult.pickupStatus());
+        assertFalse(unpaidResult.readyForPickup());
+        assertEquals("", unpaidResult.pickupQueueCode());
+
+        var canceledPickupResult = consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO("order-canceled-pick", 5)).items().get(0);
+        assertEquals("CANCELED", canceledPickupResult.pickupStatus());
+        assertFalse(canceledPickupResult.readyForPickup());
+        assertEquals("", canceledPickupResult.pickupQueueCode());
+
+        // 2. 商品1 存在 60 个已下架/无货陈旧 SKU 时，不应挤掉商品2 的在售有效 SKU。
+        List<String> staleSkus = new ArrayList<>();
+        for (int i = 0; i < 60; i++) staleSkus.add("sku-stale-" + i);
+        when(catalog.candidateRecallByIds(List.of("prod-stale", "prod-live"))).thenReturn(
+            List.of(new ProductCandidateSnapshot("prod-stale", staleSkus), new ProductCandidateSnapshot("prod-live", List.of("sku-live-1")))
+        );
+        when(catalog.availableOffers(anyList())).thenReturn(
+            List.of(offer("sku-live-1", "prod-live", "m-live", "s-live", "在售水杯", "500ml", 2900, 1, "PUBLISHED", "ACTIVE"))
+        );
+        when(inventory.stocks(List.of("sku-live-1"))).thenReturn(List.of(new StockVO("m-live", "s-live", "sku-live-1", 5, 0, 1)));
+        when(merchants.findAll(List.of("m-live"))).thenReturn(List.of(merchant("m-live", "校园百货", "ACTIVE", "s-live", "南区店", "南区1F")));
+
+        AgentCompareOffersResultVO compareResult = consumer.comparePublicProductOffers(
+            "buyer-1",
+            AgentCompareOffersRequestVO.byProducts(List.of("prod-stale", "prod-live"))
+        );
+        assertEquals(1, compareResult.offers().size());
+        assertEquals("sku-live-1", compareResult.offers().get(0).skuId());
+
+        // 3. knowledgeQa 远程 AI 调用期间账号被停用，返回前复核必须阻断。
+        IUserAccountService midCallAccounts = mock(IUserAccountService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+        KnowledgeScopeVO pubDoc = new KnowledgeScopeVO("doc-pub", "校园问答", "PUBLIC", "base-1", null);
+        when(knowledge.readableScope("buyer-mid")).thenReturn(List.of(pubDoc), List.of(pubDoc));
+        when(engine.recall("配送规则", List.of())).thenReturn(new AiRecallVO("配送规则", List.of("配送")));
+        when(engine.query(any())).thenAnswer(inv -> {
+            doThrow(new AppException(ResponseCode.AUTH_ACCOUNT_DISABLED)).when(midCallAccounts).requireActive("buyer-mid");
+            return new AiAnswerVO("回答内容", "LOCAL_RETRIEVAL_DEMO", "LOCAL", "配送规则", null, List.of(), List.of(), 5);
+        });
+        AgentConsumerReadToolCaseImpl qaCase = new AgentConsumerReadToolCaseImpl(
+            midCallAccounts,
+            knowledge,
+            engine,
+            new KnowledgeEgressPolicy("", ""),
+            orders,
+            catalog,
+            inventory,
+            merchants
+        );
+        AppException midDisabled = assertThrows(AppException.class, () -> qaCase.knowledgeQa("buyer-mid", new AgentKnowledgeQaRequestVO("配送规则")));
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), midDisabled.getCode());
+    }
+
+    @Test
+    void toolInvocationBlocksJsonEscapeByteBypassMidExecutionLeaseExpiryAndWhitespaceToolMismatch() {
+        MutableClock mutableClock = new MutableClock(NOW);
+        IAgentRunRepository repository = mock(IAgentRunRepository.class);
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        IAgentConsumerReadToolCase consumer = mock(IAgentConsumerReadToolCase.class);
+        AgentRunVO ownerRun = runWith(
+            "run-inv-adv",
+            "buyer-owner",
+            Set.of(AgentToolRegistry.SEARCH_PRODUCTS, AgentToolRegistry.GET_MY_ORDERS),
+            NOW.plusSeconds(30)
+        );
+        when(repository.find("run-inv-adv")).thenReturn(ownerRun);
+        when(repository.activeTurnExpiry("buyer-owner", "conversation", "turn-token")).thenReturn(NOW.plusSeconds(30));
+        when(repository.claimInvocation(any())).thenReturn(true);
+        when(repository.completeInvocationEnvelope(eq("run-inv-adv"), anyString(), anyString(), any(), any())).thenReturn(true);
+
+        AgentRunCaseImpl runs = new AgentRunCaseImpl(repository, accounts, mock(IAccessService.class), mutableClock, true);
+        AgentToolInvocationCaseImpl tools = new AgentToolInvocationCaseImpl(
+            repository,
+            runs,
+            mock(ICatalogCandidateQuery.class),
+            mock(IInventoryService.class),
+            mock(IMerchantService.class),
+            accounts,
+            mutableClock,
+            consumer,
+            true
+        );
+
+        // 1. JSON 转义膨胀绕过（10000 个双引号实际序列化 > 20 KB > 16 KB 上限）必须在认领前被 REQUEST_TOO_LARGE 阻断。
+        String escapedBomb = "\"".repeat(10_000);
+        AppException escapedErr = assertThrows(AppException.class, () ->
+            tools.invoke(
+                new AgentToolInvocationCommand("buyer-owner", "run-inv-adv", CAPABILITY, "inv-esc", AgentToolRegistry.SEARCH_PRODUCTS, escapedBomb, 5, null)
+            )
+        );
+        assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), escapedErr.getCode());
+        verify(repository, never()).claimInvocation(any());
+
+        // 2. 工具名带首尾空白时应与清洗后的工具名一致路由，不会出现认领后派发失败。
+        AgentMyOrdersResultVO emptyOrders = new AgentMyOrdersResultVO(AgentToolRegistry.GET_MY_ORDERS, "1.0", true, "PAID", 1, 5, 0, List.of());
+        when(consumer.myOrders(eq("buyer-owner"), any())).thenReturn(emptyOrders);
+        AgentToolInvocationResultVO paddedResult = tools.invokeResult(
+            new AgentToolInvocationCommand("buyer-owner", "run-inv-adv", CAPABILITY, "inv-pad", " get_my_orders ", null, 0, null, "PAID", 1, 5)
+        );
+        assertEquals(AgentToolRegistry.GET_MY_ORDERS, paddedResult.tool());
+
+        // 3. 工具执行期间租约过期 -> 禁止落库 COMPLETED，触发 failInvocation 并返回 STATE_CONFLICT。
+        when(consumer.myOrders(eq("buyer-owner"), any())).thenAnswer(inv -> {
+            mutableClock.advance(Duration.ofSeconds(35));
+            return emptyOrders;
+        });
+        AppException expiredMidCall = assertThrows(AppException.class, () ->
+            tools.invokeResult(AgentToolInvocationCommand.orders("buyer-owner", "run-inv-adv", CAPABILITY, "inv-mid-exp", "PAID", 1, 5))
+        );
+        assertEquals(ResponseCode.STATE_CONFLICT.getCode(), expiredMidCall.getCode());
+        verify(repository).failInvocation(eq("run-inv-adv"), eq("inv-mid-exp"), anyString(), eq(ResponseCode.STATE_CONFLICT.getCode()), any());
+    }
+
+    @Test
+    void runtimeCaseEnforcesAtomicBatchValidationExactIntegersPipeRejectionAndTerminalRoundZeroToolExec() {
+        IAgentRunRepository repository = mock(IAgentRunRepository.class);
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        AgentRunVO created = runWith(
+            "run-rt-adv",
+            "buyer-owner",
+            Set.of(AgentToolRegistry.SEARCH_PRODUCTS, AgentToolRegistry.GET_MY_ORDERS),
+            NOW.plusSeconds(600)
+        );
+        AgentRunVO running = created.running(NOW.plusSeconds(1));
+        when(repository.activeTurnExpiry("buyer-owner", "conversation", "turn-token")).thenReturn(NOW.plusSeconds(600));
+        when(repository.update(any(), any())).thenReturn(true);
+
+        AgentRunCaseImpl runs = new AgentRunCaseImpl(repository, accounts, mock(IAccessService.class), fixedClock, true);
+        IAgentToolInvocationCase tools = mock(IAgentToolInvocationCase.class);
+        IAgentRuntimePort runtimeUnused = mock(IAgentRuntimePort.class);
+
+        // 1. runId / requestId 含管道符或首尾空白在 start Run 前即拒绝。
+        AgentRuntimeCaseImpl guardCase = new AgentRuntimeCaseImpl(runs, repository, tools, runtimeUnused, fixedClock);
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () -> guardCase.run(new RunAgentCommand("buyer-owner", "run|pipe", CAPABILITY, "找茶", "req-1"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () -> guardCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "找茶", "req|pipe"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () -> guardCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "找茶", " req-pad "))).getCode()
+        );
+        verify(runtimeUnused, never()).run(any());
+
+        // 2. 混合批次 [合法调用, 越权/非法调用] 采用两阶段原子预检：第一个合法调用也绝不执行。
+        when(repository.find("run-rt-adv")).thenReturn(created, created, running, running);
+        IAgentRuntimePort runtimeMixedBatch = mock(IAgentRuntimePort.class);
+        when(runtimeMixedBatch.run(any())).thenReturn(
+            new AgentRuntimeResultVO(
+                "run-rt-adv",
+                "req-mixed",
+                AgentRuntimeStatusVO.TOOL_CALLS,
+                "cont-m",
+                List.of(
+                    new AgentRuntimeToolCallVO("call-ok", AgentToolRegistry.SEARCH_PRODUCTS, Map.of("query", "茶", "limit", 5)),
+                    new AgentRuntimeToolCallVO("call-bad", AgentToolRegistry.CHECK_PICKUP_READINESS, Map.of("orderId", "o-1"))
+                ),
+                null,
+                "STUB",
+                Map.of(),
+                5,
+                null
+            )
+        );
+        AgentRuntimeCaseImpl mixedCase = new AgentRuntimeCaseImpl(runs, repository, tools, runtimeMixedBatch, fixedClock);
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> mixedCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "找茶", "req-mixed"))).getCode()
+        );
+        verify(tools, never()).invoke(any());
+        verify(tools, never()).invokeResult(any());
+
+        // 3. BigDecimal 小数、溢出 BigInteger、非法订单状态均在进入工具层前拒绝。
+        for (Map<String, Object> badArgs : List.of(
+            Map.<String, Object>of("query", "茶", "limit", new BigDecimal("1.5")),
+            Map.<String, Object>of("query", "茶", "limit", BigInteger.ONE.shiftLeft(64).add(BigInteger.ONE))
+        )) {
+            when(repository.find("run-rt-adv")).thenReturn(created, created, running, running);
+            IAgentRuntimePort runtimeBadInt = mock(IAgentRuntimePort.class);
+            when(runtimeBadInt.run(any())).thenReturn(
+                new AgentRuntimeResultVO(
+                    "run-rt-adv",
+                    "req-bad-int",
+                    AgentRuntimeStatusVO.TOOL_CALLS,
+                    "cont-i",
+                    List.of(new AgentRuntimeToolCallVO("call-int", AgentToolRegistry.SEARCH_PRODUCTS, badArgs)),
+                    null,
+                    "STUB",
+                    Map.of(),
+                    5,
+                    null
+                )
+            );
+            AgentRuntimeCaseImpl badIntCase = new AgentRuntimeCaseImpl(runs, repository, tools, runtimeBadInt, fixedClock);
+            assertEquals(
+                ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                assertThrows(AppException.class, () ->
+                    badIntCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "找茶", "req-bad-int"))
+                ).getCode()
+            );
+        }
+        when(repository.find("run-rt-adv")).thenReturn(created, created, running, running);
+        IAgentRuntimePort runtimeBadState = mock(IAgentRuntimePort.class);
+        when(runtimeBadState.run(any())).thenReturn(
+            new AgentRuntimeResultVO(
+                "run-rt-adv",
+                "req-bad-state",
+                AgentRuntimeStatusVO.TOOL_CALLS,
+                "cont-s",
+                List.of(new AgentRuntimeToolCallVO("call-s", AgentToolRegistry.GET_MY_ORDERS, Map.of("state", "DROP_TABLE", "page", 1, "size", 5))),
+                null,
+                "STUB",
+                Map.of(),
+                5,
+                null
+            )
+        );
+        AgentRuntimeCaseImpl badStateCase = new AgentRuntimeCaseImpl(runs, repository, tools, runtimeBadState, fixedClock);
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () ->
+                badStateCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "查订单", "req-bad-state"))
+            ).getCode()
+        );
+        verify(tools, never()).invoke(any());
+        verify(tools, never()).invokeResult(any());
+
+        // 4. 第 4 轮（MAX_ROUNDS）仍返回 TOOL_CALLS 时直接以 ROUND_TRIP_LIMIT 终止，不执行无法回传的第 4 轮工具。
+        AtomicInteger callSeq = new AtomicInteger();
+        when(repository.find("run-rt-adv")).thenReturn(created, created, running, running, running, running, running, running, running, running, running);
+        IAgentRuntimePort runtimeLoop = mock(IAgentRuntimePort.class);
+        when(runtimeLoop.run(any())).thenAnswer(inv ->
+            new AgentRuntimeResultVO(
+                "run-rt-adv",
+                "req-loop",
+                AgentRuntimeStatusVO.TOOL_CALLS,
+                "cont-loop",
+                List.of(
+                    new AgentRuntimeToolCallVO("call-loop-" + callSeq.incrementAndGet(), AgentToolRegistry.SEARCH_PRODUCTS, Map.of("query", "茶", "limit", 5))
+                ),
+                null,
+                "STUB",
+                Map.of(),
+                5,
+                null
+            )
+        );
+        when(tools.invoke(any())).thenReturn(new AgentToolResultVO(AgentToolRegistry.SEARCH_PRODUCTS, "1.0", true, List.of()));
+        AgentRuntimeCaseImpl loopCase = new AgentRuntimeCaseImpl(runs, repository, tools, runtimeLoop, fixedClock);
+        var limitReceipt = loopCase.run(new RunAgentCommand("buyer-owner", "run-rt-adv", CAPABILITY, "找茶", "req-loop"));
+        assertEquals(AgentRuntimeStatusVO.FAILED, limitReceipt.status());
+        assertEquals("ROUND_TRIP_LIMIT", limitReceipt.errorCode());
+        assertEquals(4, limitReceipt.rounds());
+        verify(tools, times(3)).invoke(any());
+    }
+
+    @Test
+    void gatewayImmediatelyDiscardsTarpit503PreservesBreakerOnLocalAdmissionFailureAndRejectsMalformedConfigOrDuplicateCalls() throws Exception {
+        // 1. 下游 503 声明 10 MB 响应体但完全不发正文（tarpit）：网关立即取消订阅并在一次重试后毫秒级恢复。
+        AtomicInteger tarpitConnections = new AtomicInteger();
+        ExecutorService executor = Executors.newCachedThreadPool();
+        try (ServerSocket socketServer = new ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))) {
+            String okBody = finalBody("run-tarpit", "req-tarpit");
+            byte[] okBytes = okBody.getBytes(StandardCharsets.UTF_8);
+            executor.submit(() -> {
+                for (int i = 0; i < 2; i++) {
+                    try {
+                        Socket accepted = socketServer.accept();
+                        int n = tarpitConnections.incrementAndGet();
+                        executor.submit(() -> {
+                            try (Socket socket = accepted) {
+                                drainHttpHeaders(socket.getInputStream());
+                                OutputStream out = socket.getOutputStream();
+                                if (n == 1) {
+                                    String headers = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 10485760\r\n\r\n";
+                                    out.write(headers.getBytes(StandardCharsets.US_ASCII));
+                                    out.flush();
+                                    try {
+                                        Thread.sleep(5000L);
+                                    } catch (InterruptedException ignored) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    return;
+                                }
+                                String okHeaders =
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + okBytes.length + "\r\nConnection: close\r\n\r\n";
+                                out.write(okHeaders.getBytes(StandardCharsets.US_ASCII));
+                                out.write(okBytes);
+                                out.flush();
+                            } catch (IOException ignored) {
+                                // 客户端立即丢弃取消后的预期写中断。
+                            }
+                        });
+                    } catch (IOException ignored) {
+                        break;
+                    }
+                }
+            });
+
+            long startNanos = System.nanoTime();
+            AgentRuntimeGateway gw = new AgentRuntimeGateway(
+                mapper,
+                "http://127.0.0.1:" + socketServer.getLocalPort(),
+                SERVICE_KEY,
+                true,
+                2,
+                null,
+                new DownstreamCircuitBreaker("agent-runtime-tarpit")
+            );
+            AgentRuntimeResultVO recovered = gw.run(runtimeCommand("run-tarpit", "req-tarpit", CAPABILITY));
+            long elapsedMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
+            assertEquals(AgentRuntimeStatusVO.FINAL, recovered.status());
+            assertEquals(2, tarpitConnections.get());
+            assertTrue(elapsedMs < 1500L, "tarpit 503 应立即丢弃而非阻塞等待正文，实际耗时 ms=" + elapsedMs);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // 2. 本地/共享并发准入拒绝不得污染下游熔断器故障计数。
+        IAiResourceRepository saturatedRepo = mock(IAiResourceRepository.class);
+        when(saturatedRepo.acquire()).thenThrow(new AppException(ResponseCode.AI_UNAVAILABLE));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<IAiResourceRepository> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(saturatedRepo);
+        DownstreamCircuitBreaker localBreaker = new DownstreamCircuitBreaker(
+            "agent-runtime-local-adm",
+            1,
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(10),
+            Duration.ofSeconds(10),
+            fixedClock
+        );
+        AgentRuntimeGateway admGw = new AgentRuntimeGateway(mapper, "http://127.0.0.1:1", SERVICE_KEY, true, 5, provider, localBreaker);
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () -> admGw.run(runtimeCommand("run-adm", "req-adm", CAPABILITY))).getCode()
+        );
+        assertEquals(DownstreamCircuitBreaker.State.CLOSED, admGw.circuitBreakerSnapshot().state());
+        assertEquals(0, admGw.circuitBreakerSnapshot().recentFailures());
+
+        // 3. 空白 24 空格 serviceKey、非法 baseUrl、含非 ASCII 或前后空格的头字段均快速失败为 AppException 且不污染熔断器。
+        DownstreamCircuitBreaker cfgBreaker = new DownstreamCircuitBreaker("agent-runtime-cfg");
+        AgentRuntimeGateway blankKeyGw = new AgentRuntimeGateway(mapper, "http://127.0.0.1:1", " ".repeat(32), true, 5, null, cfgBreaker);
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () -> blankKeyGw.run(runtimeCommand("run-cfg", "req-cfg", CAPABILITY))).getCode()
+        );
+        AgentRuntimeGateway badSchemeGw = new AgentRuntimeGateway(mapper, "file:///etc/passwd", SERVICE_KEY, true, 5, null, cfgBreaker);
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () -> badSchemeGw.run(runtimeCommand("run-cfg", "req-cfg", CAPABILITY))).getCode()
+        );
+        AgentRuntimeGateway cleanGw = new AgentRuntimeGateway(mapper, "http://127.0.0.1:1", SERVICE_KEY, true, 5, null, cfgBreaker);
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () -> cleanGw.run(runtimeCommand("run-cfg", " req-pad ", CAPABILITY))).getCode()
+        );
+        assertEquals(
+            ResponseCode.ILLEGAL_PARAMETER.getCode(),
+            assertThrows(AppException.class, () -> cleanGw.run(runtimeCommand("run-cfg", "req-中文", CAPABILITY))).getCode()
+        );
+        assertEquals(0, cfgBreaker.snapshot().recentFailures());
+
+        // 4. 下游 200 返回重复 callId 或含控制字符 evidenceStatus 必须在网关层直接拒绝为 AI_UNAVAILABLE。
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger mode = new AtomicInteger();
+        server.createContext("/internal/v1/agent/runtime/turn", exchange -> {
+            if (mode.incrementAndGet() == 1) {
+                respond(
+                    exchange,
+                    200,
+                    "{\"protocolVersion\":\"1.0\",\"runId\":\"run-dup\",\"requestId\":\"req-dup\",\"status\":\"TOOL_CALLS\"," +
+                        "\"continuationId\":\"cont-1\",\"toolCalls\":[" +
+                        "{\"callId\":\"dup-1\",\"name\":\"search_products\",\"arguments\":{\"query\":\"茶\",\"limit\":5}}," +
+                        "{\"callId\":\"dup-1\",\"name\":\"search_products\",\"arguments\":{\"query\":\"笔\",\"limit\":5}}" +
+                        "],\"evidenceStatus\":\"STUB\",\"usage\":{},\"durationMs\":5}"
+                );
+                return;
+            }
+            respond(
+                exchange,
+                200,
+                "{\"protocolVersion\":\"1.0\",\"runId\":\"run-ev\",\"requestId\":\"req-ev\",\"status\":\"FINAL\"," +
+                    "\"answer\":\"ok\",\"evidenceStatus\":\"STUB\\r\\nBAD\",\"usage\":{},\"durationMs\":5}"
+            );
+        });
+        server.start();
+
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () ->
+                gateway(5, new DownstreamCircuitBreaker("agent-runtime-dup")).run(runtimeCommand("run-dup", "req-dup", CAPABILITY))
+            ).getCode()
+        );
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () ->
+                gateway(5, new DownstreamCircuitBreaker("agent-runtime-ev")).run(runtimeCommand("run-ev", "req-ev", CAPABILITY))
+            ).getCode()
+        );
+    }
+
+    private static void drainHttpHeaders(InputStream input) throws IOException {
+        int matched = 0;
+        byte[] delimiter = { '\r', '\n', '\r', '\n' };
+        int value;
+        while ((value = input.read()) != -1) {
+            if (value == delimiter[matched]) {
+                matched++;
+                if (matched == delimiter.length) return;
+            } else {
+                matched = value == delimiter[0] ? 1 : 0;
+            }
+        }
     }
 
     private AgentConsumerReadToolCaseImpl consumerCase(
