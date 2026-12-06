@@ -1194,21 +1194,29 @@ def build_browser_orders_expectations(
     expected_order_id: str | None = None,
 ) -> dict[str, Any]:
     """Canonical DOM selectors and expected labels aligned with Orders.js, OrderDetailCard.vue, and OrderTimelineDrawer.vue."""
-    short_no = format_short_order_id(expected_order_id)
+    raw_order_id = (expected_order_id or "").strip()
+    short_no = format_short_order_id(raw_order_id)
+    encoded_order_id = urllib.parse.quote(raw_order_id, safe="-_.!~*'()") if raw_order_id else ""
     return {
         "listRoute": "/#/orders",
+        "detailRouteSuffix": f"#/orders/{encoded_order_id}" if encoded_order_id else "",
         "tabsSelector": ".order-tabs.tmall-order-tabs",
+        "activeTabSelector": ".order-tabs.tmall-order-tabs button.active",
+        "expectedDefaultTabText": "全部",
         "gridSelector": ".orders-grid",
         "cardSelector": ".orders-grid .consumer-order-card",
         "statusSelector": ".order-card-head b",
         "shortNoSelector": ".order-short-no",
+        "cardActionSelector": ".order-cta-pill",
         "expectedStatusText": "已完成",
+        "expectedCardActionText": "查看详情",
         "expectedProductTitle": expected_product_title,
         "expectedShortNo": f"#{short_no}" if short_no else "",
         "detailHeroSelector": "section.pickup-hero.complete",
         "detailHeroHeadingSelector": "section.pickup-hero.complete h1",
         "detailLineSelector": ".order-detail-line",
         "reviewedPillSelector": ".reviewed-done-pill",
+        "expectedReviewedText": "已评价",
     }
 
 
@@ -1306,18 +1314,24 @@ def run_browser_smoke(
                 if not reply_text:
                     raise AssertionError("Chromium AI 导购页未渲染非空助手回答")
 
-                # 5. 跳转买家订单页（/#/orders），核验真实 MySQL 已完成订单列表渲染并点击进入订单详情页核验商品明细与已评价徽标
+                # 5. 跳转买家订单页（/#/orders），核验默认“全部”页签渲染真实 MySQL 已完成订单列表，并点击卡片跳转详情页核验商品明细与已评价徽标
                 orders_spec = build_browser_orders_expectations(
                     expected_product_title=expected_product_title,
                     expected_order_id=expected_order_id,
                 )
                 page.goto(base_url + orders_spec["listRoute"], wait_until="domcontentloaded", timeout=30_000)
                 expect(page.locator(orders_spec["tabsSelector"])).to_be_visible(timeout=15_000)
+                expect(page.locator(orders_spec["activeTabSelector"])).to_have_text(
+                    orders_spec["expectedDefaultTabText"], timeout=15_000
+                )
                 expect(page.locator(orders_spec["gridSelector"])).to_be_visible(timeout=15_000)
                 order_card = page.locator(orders_spec["cardSelector"]).filter(has_text=expected_product_title)
                 expect(order_card.first).to_be_visible(timeout=15_000)
                 expect(order_card.first.locator(orders_spec["statusSelector"])).to_have_text(
                     orders_spec["expectedStatusText"], timeout=15_000
+                )
+                expect(order_card.first.locator(orders_spec["cardActionSelector"])).to_have_text(
+                    orders_spec["expectedCardActionText"], timeout=15_000
                 )
                 if orders_spec["expectedShortNo"]:
                     expect(order_card.first.locator(orders_spec["shortNoSelector"])).to_have_text(
@@ -1325,6 +1339,10 @@ def run_browser_smoke(
                     )
 
                 order_card.first.click()
+                if orders_spec["detailRouteSuffix"]:
+                    expect(page).to_have_url(
+                        re.compile(re.escape(orders_spec["detailRouteSuffix"]) + r"$"), timeout=15_000
+                    )
                 expect(page.locator(orders_spec["detailHeroSelector"])).to_be_visible(timeout=15_000)
                 expect(page.locator(orders_spec["detailHeroHeadingSelector"])).to_have_text(
                     orders_spec["expectedStatusText"], timeout=15_000
@@ -1332,7 +1350,9 @@ def run_browser_smoke(
                 expect(
                     page.locator(orders_spec["detailLineSelector"]).filter(has_text=expected_product_title).first
                 ).to_be_visible(timeout=15_000)
-                expect(page.locator(orders_spec["reviewedPillSelector"])).to_be_visible(timeout=15_000)
+                reviewed_pill = page.locator(orders_spec["reviewedPillSelector"])
+                expect(reviewed_pill).to_be_visible(timeout=15_000)
+                expect(reviewed_pill).to_contain_text(orders_spec["expectedReviewedText"], timeout=15_000)
 
                 if console_errors or page_errors or server_errors:
                     raise AssertionError(

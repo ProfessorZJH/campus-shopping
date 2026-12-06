@@ -3,6 +3,7 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.bugstack.ai.domain.identity.service.IAccessService;
+import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CatchTree;
@@ -61,6 +62,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -95,6 +97,8 @@ class ArchitectureFitnessTest {
     private static final String BASE_PACKAGE = "cn.bugstack.ai";
     private static final String BASE_PATH = "cn/bugstack/ai";
     private static final int MAX_PRODUCTION_JAVA_LINES = 950;
+    private static final Pattern V_HTML_DIRECTIVE_PATTERN = Pattern.compile("(?<![A-Za-z0-9_-])v-html(?![A-Za-z0-9_-])", Pattern.CASE_INSENSITIVE);
+    private static final Set<String> FRONTEND_TEMPLATE_SOURCE_EXTENSIONS = Set.of(".vue", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".html", ".htm");
     private static final List<String> PRODUCTION_JAVA_MODULES = List.of(
         "campus-shopping-types",
         "campus-shopping-api",
@@ -139,6 +143,7 @@ class ArchitectureFitnessTest {
     private static Path repoRoot;
     private static List<Class<?>> productionClasses;
     private static Map<String, ParsedSourceClass> sourceClassesByFqn;
+    private static Map<String, ParsedCompilationUnit> sourceUnitsByFqn;
     private static List<ParsedCompilationUnit> productionUnits;
 
     @BeforeAll
@@ -147,9 +152,11 @@ class ArchitectureFitnessTest {
         productionClasses = scanProductionClasses();
         productionUnits = parseProductionSources(repoRoot);
         sourceClassesByFqn = new LinkedHashMap<>();
+        sourceUnitsByFqn = new LinkedHashMap<>();
         for (ParsedCompilationUnit parsed : productionUnits) {
             for (ParsedSourceClass cls : parsed.classes()) {
                 sourceClassesByFqn.put(cls.fqn(), cls);
+                sourceUnitsByFqn.put(cls.fqn(), parsed);
             }
         }
         assertTrue(productionClasses.size() >= 250, "生产类路径扫描数量异常偏低: " + productionClasses.size());
@@ -566,7 +573,7 @@ class ArchitectureFitnessTest {
             for (Path javaFile : moduleJavaFiles) {
                 scannedFiles++;
                 int lineCount = Files.readAllLines(javaFile, StandardCharsets.UTF_8).size();
-                if (lineCount > MAX_PRODUCTION_JAVA_LINES) {
+                if (!isWithinProductionLineBudget(lineCount)) {
                     String rel = repoRoot.relativize(javaFile).toString().replace('\\', '/');
                     violations.add(rel + " 达到 " + lineCount + " 行，超出单文件上限 " + MAX_PRODUCTION_JAVA_LINES + " 行");
                 }
@@ -576,6 +583,10 @@ class ArchitectureFitnessTest {
         assertEquals(new LinkedHashSet<>(PRODUCTION_JAVA_MODULES), coveredModules, "应完整覆盖七个生产 Java 模块");
         assertTrue(scannedFiles >= 400, "生产 Java 源码扫描数量异常偏低: " + scannedFiles);
         assertTrue(violations.isEmpty(), () -> "检测到上帝类行数回退（上限 " + MAX_PRODUCTION_JAVA_LINES + " 行）:\n" + String.join("\n", violations));
+
+        // 边界阈值自检：等于上限允许，超出一行即拦截
+        assertTrue(isWithinProductionLineBudget(MAX_PRODUCTION_JAVA_LINES), "恰好等于上限的行数应放行");
+        assertFalse(isWithinProductionLineBudget(MAX_PRODUCTION_JAVA_LINES + 1), "超出上限 1 行必须被拦截");
     }
 
     @Test
@@ -585,9 +596,13 @@ class ArchitectureFitnessTest {
 
         List<Path> frontendFiles;
         try (var walk = Files.walk(frontendSrc)) {
-            frontendFiles = walk.filter(Files::isRegularFile).sorted(Comparator.comparing(Path::toString)).toList();
+            frontendFiles = walk
+                .filter(Files::isRegularFile)
+                .filter(ArchitectureFitnessTest::isFrontendTemplateOrScriptFile)
+                .sorted(Comparator.comparing(Path::toString))
+                .toList();
         }
-        assertTrue(frontendFiles.size() >= 50, "frontend/src 源码文件数异常偏低: " + frontendFiles.size());
+        assertTrue(frontendFiles.size() >= 50, "frontend/src 模板与脚本源码文件数异常偏低: " + frontendFiles.size());
 
         List<String> violations = new ArrayList<>();
         for (Path file : frontendFiles) {
@@ -599,44 +614,73 @@ class ArchitectureFitnessTest {
         }
         assertTrue(violations.isEmpty(), () -> "frontend/src 严禁使用 v-html 以防 DOM XSS:\n" + String.join("\n", violations));
 
-        // 反向与抗误报自检
-        assertTrue(containsVHtmlDirective("<div v-html=\"userInput\"></div>"), "应准确捕获标准 v-html 指令");
+        // 反向与抗误报自检：覆盖 v-html= / v-html 空格 / :v-html / v-bind:v-html / 多行 HTML / JS 模板字面量，并排除相似标识符误报
+        assertTrue(containsVHtmlDirective("<div v-html=\"userInput\"></div>"), "应准确捕获标准 v-html= 指令");
         assertTrue(containsVHtmlDirective("<div V-HTML=\"payload\"></div>"), "应准确捕获大写 V-HTML 变体");
+        assertTrue(containsVHtmlDirective("<div v-html = \"payload\"></div>"), "应准确捕获等号前带空格的 v-html 指令");
+        assertTrue(containsVHtmlDirective("<div v-html ></div>"), "应准确捕获无等号 v-html 空格形式");
+        assertTrue(containsVHtmlDirective("<div :v-html=\"payload\"></div>"), "应准确捕获 :v-html 绑定变体");
+        assertTrue(containsVHtmlDirective("<div v-bind:v-html=\"payload\"></div>"), "应准确捕获 v-bind:v-html 绑定变体");
+        assertTrue(containsVHtmlDirective("<section\n  class=\"card\"\n  v-html=\"rawHtml\"\n></section>"), "应准确捕获多行 HTML 模板中的 v-html");
+        assertTrue(containsVHtmlDirective("export default { template: `<div class=\"x\"\n  v-html=\"msg\"></div>` };"), "应准确捕获 JS 模板字面量中的 v-html");
         assertFalse(containsVHtmlDirective("<div>{{ safeText }}</div>"), "安全插值模板不应误报");
+        assertFalse(containsVHtmlDirective("<div class=\"nav-html\"></div>"), "包含 nav-html 子串的类名不应误报");
+        assertFalse(containsVHtmlDirective("<div data-v-html=\"safe\"></div>"), "自定义 data-v-html 属性不应误报");
+        assertFalse(containsVHtmlDirective("<div class=\"v-html-safe\"></div>"), "v-html-safe 样式类名不应误报");
+        assertFalse(containsVHtmlDirective("const label = 'csv-html-export';"), "普通字符串 csv-html-export 不应误报");
     }
 
     @Test
     void aiGatewaysAndTransportCollaboratorsNeverDeclareTransactional() throws Exception {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
         List<String> violations = new ArrayList<>();
         for (String fqn : NON_TRANSACTIONAL_AI_GATEWAY_CLASSES) {
-            Class<?> target = Class.forName(fqn);
-            if (hasAnyTransactionalAnnotation(target)) {
-                violations.add(fqn + " 类级别声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
-            }
-            for (Method method : target.getDeclaredMethods()) {
-                if (!method.isSynthetic() && hasAnyTransactionalAnnotation(method)) {
-                    violations.add(fqn + "#" + method.getName() + " 声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
-                }
-            }
+            Class<?> target = Class.forName(fqn, false, loader);
+            collectReflectionTransactionalViolations(target, violations);
 
-            ParsedSourceClass sourceClass = sourceClassesByFqn.get(fqn);
-            assertNotNull(sourceClass, "未找到 AI 网关/传输协作者源码 AST: " + fqn);
-            for (MethodTree methodTree : sourceClass.methods()) {
-                for (Tree annotation : methodTree.getModifiers().getAnnotations()) {
-                    if (annotation.toString().contains("Transactional")) {
-                        violations.add(fqn + "#" + methodTree.getName() + " 源码声明了 " + annotation);
-                    }
-                }
-            }
+            ParsedCompilationUnit sourceUnit = sourceUnitsByFqn.get(fqn);
+            assertNotNull(sourceUnit, "未找到 AI 网关/传输协作者源码 AST: " + fqn);
+            violations.addAll(findSourceTransactionalAnnotations(sourceUnit));
         }
         assertTrue(violations.isEmpty(), () -> "AI 网关与传输协作者禁止声明任何 @Transactional:\n" + String.join("\n", violations));
+
+        // 反向与抗误报 AST 自检：验证类级、构造器、方法（含全限定 Spring/Jakarta）与嵌套类声明均会被捕获，且普通注解属性不误报
+        ParsedCompilationUnit dirtyUnit = parseInlineJava(
+            "DirtyAiGateway.java",
+            """
+            package cn.bugstack.ai.infrastructure.gateway;
+
+            @Transactional
+            @SuppressWarnings("nonTransactional")
+            class DirtyAiGateway {
+                @Transactional
+                DirtyAiGateway() {}
+
+                @org.springframework.transaction.annotation.Transactional
+                void callSpringTx() {}
+
+                @jakarta.transaction.Transactional
+                void callJakartaTx() {}
+
+                @Deprecated
+                void safeMethod() {}
+
+                static class NestedTransport {
+                    @Transactional
+                    void nestedTx() {}
+                }
+            }
+            """
+        );
+        assertEquals(5, findSourceTransactionalAnnotations(dirtyUnit).size(), "应精确捕获类级、构造器、方法与嵌套类全部 5 处 @Transactional 违规");
     }
 
     @Test
     void wave3To5DecomposedCollaboratorsRemainPackagePrivate() throws Exception {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
         List<String> violations = new ArrayList<>();
         for (String fqn : PACKAGE_PRIVATE_COLLABORATOR_CLASSES) {
-            Class<?> collaborator = Class.forName(fqn);
+            Class<?> collaborator = Class.forName(fqn, false, loader);
             int mods = collaborator.getModifiers();
             if (collaborator.isInterface() || collaborator.isMemberClass()) {
                 violations.add(fqn + " 应为顶层包级私有协作者实现类");
@@ -646,7 +690,7 @@ class ArchitectureFitnessTest {
             }
         }
         for (String fqn : NARROW_PUBLIC_FACADE_CLASSES) {
-            Class<?> facade = Class.forName(fqn);
+            Class<?> facade = Class.forName(fqn, false, loader);
             if (!Modifier.isPublic(facade.getModifiers())) {
                 violations.add(fqn + " 窄门面类必须保持 public 可见性");
             }
@@ -654,18 +698,95 @@ class ArchitectureFitnessTest {
         assertTrue(violations.isEmpty(), () -> "Wave 3–5 拆解协作者封装卫生违规:\n" + String.join("\n", violations));
     }
 
+    private static boolean isWithinProductionLineBudget(int lineCount) {
+        return lineCount <= MAX_PRODUCTION_JAVA_LINES;
+    }
+
+    private static boolean isFrontendTemplateOrScriptFile(Path file) {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        for (String ext : FRONTEND_TEMPLATE_SOURCE_EXTENSIONS) {
+            if (name.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean containsVHtmlDirective(String content) {
-        return content != null && content.toLowerCase(Locale.ROOT).contains("v-html");
+        return content != null && V_HTML_DIRECTIVE_PATTERN.matcher(content).find();
+    }
+
+    private static void collectReflectionTransactionalViolations(Class<?> target, List<String> violations) {
+        String fqn = target.getName();
+        if (hasAnyTransactionalAnnotation(target)) {
+            violations.add(fqn + " 类级别声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
+        }
+        for (Constructor<?> ctor : target.getDeclaredConstructors()) {
+            if (!ctor.isSynthetic() && hasAnyTransactionalAnnotation(ctor)) {
+                violations.add(fqn + "#<init> 声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
+            }
+        }
+        for (Method method : target.getDeclaredMethods()) {
+            if (!method.isSynthetic() && hasAnyTransactionalAnnotation(method)) {
+                violations.add(fqn + "#" + method.getName() + " 声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
+            }
+        }
+        for (Class<?> nested : target.getDeclaredClasses()) {
+            collectReflectionTransactionalViolations(nested, violations);
+        }
+    }
+
+    private static List<String> findSourceTransactionalAnnotations(ParsedCompilationUnit unit) {
+        List<String> hits = new ArrayList<>();
+        new TreeScanner<Void, String>() {
+            @Override
+            public Void visitClass(ClassTree node, String enclosingOwner) {
+                String simple = node.getSimpleName().toString();
+                String owner = enclosingOwner == null || enclosingOwner.isEmpty() ? simple : enclosingOwner + "$" + simple;
+                for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
+                    if (isTransactionalAnnotationType(annotation)) {
+                        hits.add(unit.relativePath() + " (" + owner + ") 源码类级别声明了 " + annotation);
+                    }
+                }
+                return super.visitClass(node, owner);
+            }
+
+            @Override
+            public Void visitMethod(MethodTree node, String enclosingOwner) {
+                String owner = enclosingOwner == null || enclosingOwner.isEmpty() ? unit.relativePath() : enclosingOwner;
+                for (AnnotationTree annotation : node.getModifiers().getAnnotations()) {
+                    if (isTransactionalAnnotationType(annotation)) {
+                        hits.add(unit.relativePath() + " (" + owner + "#" + node.getName() + ") 源码声明了 " + annotation);
+                    }
+                }
+                return super.visitMethod(node, enclosingOwner);
+            }
+        }.scan(unit.tree(), "");
+        return hits;
+    }
+
+    private static boolean isTransactionalAnnotationType(AnnotationTree annotation) {
+        String typeName = annotation.getAnnotationType().toString();
+        return "Transactional".equals(typeName) || typeName.endsWith(".Transactional");
     }
 
     private static boolean hasAnyTransactionalAnnotation(AnnotatedElement element) {
         if (AnnotatedElementUtils.findMergedAnnotation(element, Transactional.class) != null) {
             return true;
         }
+        return hasTransactionalMetaAnnotation(element, new HashSet<>());
+    }
+
+    private static boolean hasTransactionalMetaAnnotation(AnnotatedElement element, Set<Class<? extends Annotation>> visited) {
         for (Annotation annotation : element.getAnnotations()) {
-            String name = annotation.annotationType().getSimpleName();
-            if ("Transactional".equals(name)) {
+            Class<? extends Annotation> annotationType = annotation.annotationType();
+            if ("Transactional".equals(annotationType.getSimpleName())) {
                 return true;
+            }
+            if (visited.add(annotationType) && !annotationType.getName().startsWith("java.lang.annotation.")) {
+                if (hasTransactionalMetaAnnotation(annotationType, visited)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -1230,9 +1351,13 @@ class ArchitectureFitnessTest {
     }
 
     private static Path resolveRepoRoot() {
-        Path current = Path.of("").toAbsolutePath();
+        Path current = Path.of("").toAbsolutePath().normalize();
         while (current != null) {
-            if (Files.isRegularFile(current.resolve("pom.xml")) && Files.isDirectory(current.resolve("campus-shopping-domain"))) {
+            if (
+                Files.isRegularFile(current.resolve("pom.xml")) &&
+                Files.isDirectory(current.resolve("campus-shopping-domain")) &&
+                Files.isDirectory(current.resolve("frontend").resolve("src"))
+            ) {
                 return current;
             }
             current = current.getParent();

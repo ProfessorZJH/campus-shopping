@@ -523,20 +523,31 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
             expected_order_id="ord1234567890abcdef",
         )
         self.assertEqual(spec["listRoute"], "/#/orders")
+        self.assertEqual(spec["detailRouteSuffix"], "#/orders/ord1234567890abcdef")
+        self.assertEqual(spec["expectedDefaultTabText"], "全部")
         self.assertEqual(spec["expectedStatusText"], "已完成")
+        self.assertEqual(spec["expectedCardActionText"], "查看详情")
+        self.assertEqual(spec["expectedReviewedText"], "已评价")
         self.assertEqual(spec["expectedShortNo"], "#ORD12345")
 
         orders_js = (REPO_ROOT / "frontend" / "src" / "pages" / "Orders.js").read_text(encoding="utf-8")
         order_card_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderDetailCard.vue").read_text(encoding="utf-8")
         timeline_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderTimelineDrawer.vue").read_text(encoding="utf-8")
 
+        self.assertIn("tab = ref('ALL')", orders_js)
+        self.assertIn("['ALL', '全部']", orders_js)
         self.assertIn("order-tabs tmall-order-tabs", orders_js)
         self.assertIn("orders-grid", orders_js)
+        self.assertIn("@open=\"(oid) => go('/orders/' + pathId(oid))\"", orders_js)
         self.assertIn("consumer-order-card", order_card_vue)
+        self.assertIn("emit('open', order.orderId)", order_card_vue)
         self.assertIn("order-card-head", order_card_vue)
         self.assertIn("order-short-no", order_card_vue)
+        self.assertIn("order-cta-pill", order_card_vue)
+        self.assertIn("return '查看详情'", order_card_vue)
         self.assertIn("order-detail-line", order_card_vue)
         self.assertIn("reviewed-done-pill", order_card_vue)
+        self.assertIn("已评价", order_card_vue)
         self.assertIn("pickup-hero", timeline_vue)
         self.assertIn("complete: detail.status === 'COMPLETED'", timeline_vue)
 
@@ -558,6 +569,13 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
 
                 def to_have_text(self, text, timeout=None):
                     events.append(f"text:{self.target.selector}={text}")
+
+                def to_contain_text(self, text, timeout=None):
+                    events.append(f"contain:{self.target.selector}={text}")
+
+                def to_have_url(self, pattern, timeout=None):
+                    pat = pattern.pattern if hasattr(pattern, "pattern") else str(pattern)
+                    events.append(f"url:{pat}")
 
             class FakeLocator:
                 def __init__(self, selector, page):
@@ -677,9 +695,13 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         self.assertTrue(summary["orderDetailVerified"])
         self.assertEqual(summary["completedOrderShortNo"], "#ORD12345")
         self.assertIn("goto:http://127.0.0.1:59999/#/orders", events)
+        self.assertIn("text:.order-tabs.tmall-order-tabs button.active=全部", events)
+        self.assertIn("text:.orders-grid .consumer-order-card[text=冰萃乌龙]:first .order-cta-pill=查看详情", events)
         self.assertIn("click:.orders-grid .consumer-order-card[text=冰萃乌龙]:first", events)
+        self.assertTrue(any(ev.startswith("url:") and "ord1234567890abcdef" in ev for ev in events), events)
         self.assertIn("visible:section.pickup-hero.complete", events)
         self.assertIn("visible:.reviewed-done-pill", events)
+        self.assertIn("contain:.reviewed-done-pill=已评价", events)
         self.assertIn("browser:close", events)
 
         # Post-login 500 must fail AND redact buyer password from error message
