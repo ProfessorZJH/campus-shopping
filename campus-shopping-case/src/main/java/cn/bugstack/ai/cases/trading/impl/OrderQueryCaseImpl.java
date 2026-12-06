@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 每页固定批量加载，权限检查先于批量明细读取；同事务保持一致读快照。 */
@@ -61,6 +62,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     private final Clock clock;
     private final Object statsCacheLock = new Object();
     private final LinkedHashMap<OperationsStatsCacheKey, CachedOperationsStats> operationsStatsCache;
+    private long statsInvalidationVersion;
 
     public OrderQueryCaseImpl(
         IOrderQueryService orders,
@@ -217,28 +219,39 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
                 return cached;
             }
         }
+        long expectedInvalidationVersion = currentStatsInvalidationVersion();
 
         // 在锁外执行聚合 SQL，避免阻塞其他商户或平台的缓存读写。
         OperationsStatisticsVO fresh = orders.operationsStatistics(merchant, start, end, now, STATISTICS_ZONE.getId());
         if (fresh != null) {
-            storeCachedOperationsStats(cacheKey, fresh, now);
+            storeCachedOperationsStats(cacheKey, fresh, now, expectedInvalidationVersion);
         }
         return fresh;
     }
 
     /** 清空全部经营统计只读快照缓存。 */
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void invalidateOperationsStatistics() {
         synchronized (statsCacheLock) {
+            statsInvalidationVersion++;
             operationsStatsCache.clear();
         }
     }
 
     /** 按平台（merchantOrNull == null）或指定商户作用域清空经营统计缓存。 */
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void invalidateOperationsStatistics(String merchantOrNull) {
         String scopeType = merchantOrNull == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
         String scopeId = merchantOrNull == null ? SCOPE_PLATFORM : merchantOrNull;
         synchronized (statsCacheLock) {
+            statsInvalidationVersion++;
             operationsStatsCache.keySet().removeIf(key -> scopeType.equals(key.scopeType()) && scopeId.equals(key.scopeId()));
+        }
+    }
+
+    private long currentStatsInvalidationVersion() {
+        synchronized (statsCacheLock) {
+            return statsInvalidationVersion;
         }
     }
 
@@ -256,8 +269,11 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         }
     }
 
-    private void storeCachedOperationsStats(OperationsStatsCacheKey key, OperationsStatisticsVO snapshot, Instant now) {
+    private void storeCachedOperationsStats(OperationsStatsCacheKey key, OperationsStatisticsVO snapshot, Instant now, long expectedInvalidationVersion) {
         synchronized (statsCacheLock) {
+            if (statsInvalidationVersion != expectedInvalidationVersion) {
+                return;
+            }
             operationsStatsCache.put(key, new CachedOperationsStats(snapshot, now.plus(OPERATIONS_STATS_CACHE_TTL)));
         }
     }

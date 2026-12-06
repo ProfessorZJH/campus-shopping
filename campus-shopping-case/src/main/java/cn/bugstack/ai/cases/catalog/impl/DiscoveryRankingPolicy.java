@@ -186,6 +186,7 @@ public class DiscoveryRankingPolicy {
     private final Object storeCacheLock = new Object();
     private final LinkedHashMap<String, TtlIdsEntry> sameStoreHotCache;
 
+    private long invalidationVersion;
     private volatile TtlIdsEntry hotIdsEntry;
     private volatile TtlIdsEntry anonymousHomeIdsEntry;
 
@@ -207,6 +208,13 @@ public class DiscoveryRankingPolicy {
         return Clock.system(CAMPUS_ZONE);
     }
 
+    /** 读取当前缓存失效代数，用于避免回源期间被显式失效后又回填旧投影。 */
+    public long currentInvalidationVersion() {
+        synchronized (storeCacheLock) {
+            return invalidationVersion;
+        }
+    }
+
     /** 读取或加载全站公开热销商品编号投影（15s 短 TTL）。 */
     public List<String> getOrLoadHotProductIds(Supplier<List<String>> loader) {
         Objects.requireNonNull(loader);
@@ -215,11 +223,12 @@ public class DiscoveryRankingPolicy {
         if (cached != null && now.isBefore(cached.expiresAt())) {
             return cached.ids();
         }
+        long expectedVersion = currentInvalidationVersion();
         List<String> loaded = sanitizeIds(loader.get(), MAX_HOME_SECTION_SIZE);
-        if (!loaded.isEmpty()) {
-            hotIdsEntry = new TtlIdsEntry(loaded, now.plus(HOT_IDS_TTL));
-        } else {
-            hotIdsEntry = null;
+        synchronized (storeCacheLock) {
+            if (invalidationVersion == expectedVersion) {
+                hotIdsEntry = loaded.isEmpty() ? null : new TtlIdsEntry(loaded, now.plus(HOT_IDS_TTL));
+            }
         }
         return loaded;
     }
@@ -232,11 +241,12 @@ public class DiscoveryRankingPolicy {
         if (cached != null && now.isBefore(cached.expiresAt())) {
             return cached.ids();
         }
+        long expectedVersion = currentInvalidationVersion();
         List<String> loaded = sanitizeIds(loader.get(), MAX_HOME_SECTION_SIZE);
-        if (!loaded.isEmpty()) {
-            anonymousHomeIdsEntry = new TtlIdsEntry(loaded, now.plus(ANONYMOUS_HOME_IDS_TTL));
-        } else {
-            anonymousHomeIdsEntry = null;
+        synchronized (storeCacheLock) {
+            if (invalidationVersion == expectedVersion) {
+                anonymousHomeIdsEntry = loaded.isEmpty() ? null : new TtlIdsEntry(loaded, now.plus(ANONYMOUS_HOME_IDS_TTL));
+            }
         }
         return loaded;
     }
@@ -262,12 +272,20 @@ public class DiscoveryRankingPolicy {
 
     /** 写入指定商户的同店热销编号投影；空列表不写入以免冷启动阶段锁死空态。 */
     public void putSameStoreHotIds(String merchantId, List<String> productIds) {
+        putSameStoreHotIds(merchantId, productIds, currentInvalidationVersion());
+    }
+
+    /** 仅当失效代数未变化时写入指定商户的同店热销编号投影，避免回源期间发生显式失效后被旧结果覆盖。 */
+    public void putSameStoreHotIds(String merchantId, List<String> productIds, long expectedInvalidationVersion) {
         if (merchantId == null || merchantId.isBlank()) {
             return;
         }
         List<String> sanitized = sanitizeIds(productIds, MAX_BLENDED_HOT_CANDIDATES);
         Instant now = clock.instant();
         synchronized (storeCacheLock) {
+            if (invalidationVersion != expectedInvalidationVersion) {
+                return;
+            }
             if (sanitized.isEmpty()) {
                 sameStoreHotCache.remove(merchantId);
                 return;
@@ -278,9 +296,10 @@ public class DiscoveryRankingPolicy {
 
     /** 显式清空全部发现页公开投影缓存。 */
     public void invalidateDiscoveryProjections() {
-        hotIdsEntry = null;
-        anonymousHomeIdsEntry = null;
         synchronized (storeCacheLock) {
+            invalidationVersion++;
+            hotIdsEntry = null;
+            anonymousHomeIdsEntry = null;
             sameStoreHotCache.clear();
         }
     }
@@ -398,7 +417,7 @@ public class DiscoveryRankingPolicy {
 
     /** 计算商品在指定校园时段下的确定性亲和度加分（主匹配 +0.26、次匹配 +0.08、无匹配 0）。 */
     public static double daypartAffinity(ProductReadModel item, CampusDaypart daypart) {
-        if (item == null || daypart == null || daypart == CampusDaypart.OFF_PEAK) {
+        if (item == null || item.product() == null || daypart == null || daypart == CampusDaypart.OFF_PEAK) {
             return 0.0d;
         }
         ProductSnapshot product = item.product();

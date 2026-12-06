@@ -170,6 +170,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         }
 
         // 未命中同店热销投影时执行销量排序回源，仅缓存可售商品编号（20s TTL），后续请求均经 publicByIds 实时复验。
+        long expectedInvalidationVersion = rankingPolicy.currentInvalidationVersion();
         List<ProductReadModel> freshStoreRows = safeList(catalogQuery.publicProductsSorted(merchantId, "", null, null, null, 1, 7, "SALES_DESC"));
         List<String> sellableStoreIds = freshStoreRows
             .stream()
@@ -177,7 +178,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
             .map(item -> item.product().getId())
             .distinct()
             .toList();
-        rankingPolicy.putSameStoreHotIds(merchantId, sellableStoreIds);
+        rankingPolicy.putSameStoreHotIds(merchantId, sellableStoreIds, expectedInvalidationVersion);
 
         List<ProductReadModel> boughtTogether = coIds.isEmpty()
             ? List.of()

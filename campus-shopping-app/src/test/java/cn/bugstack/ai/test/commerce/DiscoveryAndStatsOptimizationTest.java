@@ -32,6 +32,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -609,5 +610,128 @@ class DiscoveryAndStatsOptimizationTest {
                 assertNotNull(ctx.getBean(OrderQueryCaseImpl.class));
             }
         }
+    }
+
+    @Test
+    void sameStoreHotProjectionEnforcesBounded256LruCapacity() {
+        var clock = new MutableClock(Instant.parse("2026-12-06T08:00:00Z"), ZoneOffset.UTC);
+        var policy = new DiscoveryRankingPolicy(clock);
+
+        for (int i = 0; i < 256; i++) {
+            policy.putSameStoreHotIds("m-" + i, List.of("p-" + i));
+        }
+        assertEquals(List.of("p-0"), policy.getCachedSameStoreHotIds("m-0").orElseThrow());
+
+        // 再写入 256 个新商户，m-0 必须被 LRU 淘汰，确保缓存严格有界。
+        for (int i = 256; i < 512; i++) {
+            policy.putSameStoreHotIds("m-" + i, List.of("p-" + i));
+        }
+        assertTrue(policy.getCachedSameStoreHotIds("m-0").isEmpty());
+        assertEquals(List.of("p-511"), policy.getCachedSameStoreHotIds("m-511").orElseThrow());
+    }
+
+    @Test
+    void invalidationDuringInFlightLoadNeverResurrectsStaleDiscoveryOrStatsCache() {
+        var catalogRead = mock(ICatalogReadService.class);
+        var catalogQuery = mock(ICatalogQueryCase.class);
+        var accounts = mock(IUserAccountService.class);
+        var access = mock(IAccessService.class);
+        var clock = new MutableClock(ZonedDateTime.of(2026, 12, 6, 10, 45, 0, 0, SHANGHAI).toInstant(), ZoneOffset.UTC);
+
+        var pOld = sellable("p-old", "m1", "旧商品", "描述", "daily");
+        var pNew = sellable("p-new", "m1", "新商品", "描述", "daily");
+        var discovery = new DiscoveryCaseImpl(catalogRead, catalogQuery, accounts, access, clock);
+
+        var hotLoads = new AtomicInteger();
+        when(catalogRead.hotProductIds()).thenAnswer(inv -> {
+            if (hotLoads.incrementAndGet() == 1) {
+                discovery.invalidateDiscoveryProjections();
+                return List.of("p-old");
+            }
+            return List.of("p-new");
+        });
+        var anonLoads = new AtomicInteger();
+        when(catalogRead.homeRecommendationIds(null, List.of())).thenAnswer(inv -> {
+            if (anonLoads.incrementAndGet() == 1) {
+                discovery.invalidateDiscoveryProjections();
+                return List.of("p-old");
+            }
+            return List.of("p-new");
+        });
+        when(catalogQuery.publicByIds(List.of("p-old"))).thenReturn(List.of(pOld));
+        when(catalogQuery.publicByIds(List.of("p-new"))).thenReturn(List.of(pNew));
+
+        // 第一次回源期间触发失效：返回当次快照，但绝不写入旧缓存；第二次调用必须重新回源拿到 p-new。
+        assertEquals(
+            List.of("p-old"),
+            discovery
+                .home(null)
+                .hotProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
+        assertEquals(
+            List.of("p-new"),
+            discovery
+                .home(null)
+                .hotProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
+        verify(catalogRead, times(2)).hotProductIds();
+        verify(catalogRead, times(2)).homeRecommendationIds(null, List.of());
+
+        // 同店热销回源期间触发失效，同样不得将旧列表写入同店缓存。
+        when(catalogQuery.detail("p-old")).thenReturn(pOld);
+        var storeLoads = new AtomicInteger();
+        when(catalogQuery.publicProductsSorted("m1", "", null, null, null, 1, 7, "SALES_DESC")).thenAnswer(inv -> {
+            if (storeLoads.incrementAndGet() == 1) {
+                discovery.invalidateDiscoveryProjections();
+                return List.of(pOld);
+            }
+            return List.of(pOld, pNew);
+        });
+        assertTrue(discovery.recommendations("p-old").sameStoreHot().isEmpty());
+        assertEquals(
+            List.of("p-new"),
+            discovery
+                .recommendations("p-old")
+                .sameStoreHot()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
+        verify(catalogQuery, times(2)).publicProductsSorted("m1", "", null, null, null, 1, 7, "SALES_DESC");
+
+        // 经营统计回源期间触发失效，不得回填旧统计快照。
+        var orders = mock(IOrderQueryService.class);
+        Instant end = clock.instant();
+        Instant start = end.atZone(SHANGHAI).minusDays(7).toInstant();
+        var staleStats = stats(start, end, 1, 100);
+        var freshStats = stats(start, end, 9, 900);
+        var query = new OrderQueryCaseImpl(
+            orders,
+            mock(IAfterSaleQueryService.class),
+            mock(IFulfillmentService.class),
+            mock(IOrderEventService.class),
+            mock(IMerchantService.class),
+            access,
+            accounts,
+            clock
+        );
+        var statsLoads = new AtomicInteger();
+        when(orders.operationsStatistics(eq("m1"), any(), any(), any(), eq("Asia/Shanghai"))).thenAnswer(inv -> {
+            if (statsLoads.incrementAndGet() == 1) {
+                query.invalidateOperationsStatistics("m1");
+                return staleStats;
+            }
+            return freshStats;
+        });
+
+        assertEquals(1, query.operationsStatistics("u1", "m1", 7, null).totalOrders());
+        assertEquals(9, query.operationsStatistics("u1", "m1", 7, null).totalOrders());
+        verify(orders, times(2)).operationsStatistics(eq("m1"), any(), any(), any(), eq("Asia/Shanghai"));
     }
 }
