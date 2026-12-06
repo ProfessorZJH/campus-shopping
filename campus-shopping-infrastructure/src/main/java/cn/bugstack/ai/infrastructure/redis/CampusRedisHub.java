@@ -329,6 +329,13 @@ public class CampusRedisHub implements ICampusRedisPort {
     }
 
     private RedisClients redis() {
-        return clients == null ? null : clients.getIfAvailable();
+        if (clients == null) return null;
+        try {
+            return clients.getIfAvailable();
+        } catch (RuntimeException error) {
+            degradedRedisFallbacks.incrementAndGet();
+            log.debug("redis_clients_provider_degraded error={}", error.getClass().getSimpleName());
+            return null;
+        }
     }
 }

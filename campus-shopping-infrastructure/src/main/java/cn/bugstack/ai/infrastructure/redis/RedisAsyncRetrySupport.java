@@ -55,7 +55,11 @@ final class RedisAsyncRetrySupport {
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        task.run();
+                        try {
+                            task.run();
+                        } catch (RuntimeException error) {
+                            log.warn("redis_after_commit_task_failed error={}", error.getClass().getSimpleName());
+                        }
                     }
                 }
             );
@@ -134,8 +138,8 @@ final class RedisAsyncRetrySupport {
         long base = Math.max(1L, initialDelayMsSupplier.getAsLong());
         long cap = Math.max(base, MAX_BACKOFF_DELAY_MS);
         int shift = Math.min(Math.max(attempt - 1, 0), 10);
-        long candidate = base << shift;
-        return candidate <= 0L ? cap : Math.min(candidate, cap);
+        long factor = 1L << shift;
+        return base > cap / factor ? cap : base * factor;
     }
 
     private void scheduleRetryAttempt(String operation, BooleanSupplier action, int attempt) {

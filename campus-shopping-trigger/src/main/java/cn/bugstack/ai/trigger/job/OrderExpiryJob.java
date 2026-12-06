@@ -10,7 +10,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
@@ -188,7 +187,7 @@ public class OrderExpiryJob {
             return updated;
         }
         if (failureBackoffs.size() >= MAX_BACKOFF_ENTRIES) {
-            evictStaleOrEldestExpired(now);
+            evictStaleEntries(now);
         }
         // 容量仍满说明已有 512 条当轮/冷却期内活跃毒单被追踪；不驱逐活跃项以避免全量抖动导致活锁。
         if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
@@ -207,36 +206,15 @@ public class OrderExpiryJob {
 
     /**
      * 退避表受 512 条上限约束：
-     * 1) 优先清理超过陈旧宽限窗口（nextRetryAt + 300s）的过期项；
-     * 2) 若仍满载，仅按最老轮次/最早到期/最早失败顺序驱逐 1 条旧轮次已到期项，
-     *    避免一次性清空整表引发其余毒单失去退避历史与全表抖动活锁。
+     * 优先清理超过陈旧宽限窗口（nextRetryAt + 300s）的过期项；活跃或刚完成上一轮扫描的毒单不被链式驱逐，
+     * 已解决/消失的条目在完整本地扫描结束时由 {@link #pruneResolvedBackoffEntries(long)} 即时回收。
      */
-    private void evictStaleOrEldestExpired(Instant now) {
+    private void evictStaleEntries(Instant now) {
         int beforeStale = failureBackoffs.size();
         failureBackoffs.entrySet().removeIf(entry -> now.isAfter(entry.getValue().nextRetryAt().plusSeconds(MAX_BACKOFF_SECONDS)));
         int removedStale = beforeStale - failureBackoffs.size();
         if (removedStale > 0) {
             evictedBackoffCount.addAndGet(removedStale);
-        }
-        if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
-            return;
-        }
-        long activeSweep = sweepGeneration;
-        String eldestKey = null;
-        FailureBackoff eldest = null;
-        for (Map.Entry<String, FailureBackoff> entry : failureBackoffs.entrySet()) {
-            FailureBackoff candidate = entry.getValue();
-            // 仅淘汰早于上一轮完整扫描（lastSeenSweep < activeSweep - 1）且冷却已到期的最老条目，
-            // 避免字典序靠前的新毒单在当轮刚开始时把上一轮活跃的 512 条毒单链式挤出引发活锁。
-            if (candidate.lastSeenSweep() < activeSweep - 1 && !now.isBefore(candidate.nextRetryAt())) {
-                if (eldest == null || isOlder(candidate, eldest)) {
-                    eldest = candidate;
-                    eldestKey = entry.getKey();
-                }
-            }
-        }
-        if (eldestKey != null && failureBackoffs.remove(eldestKey, eldest)) {
-            evictedBackoffCount.incrementAndGet();
         }
     }
 
@@ -247,14 +225,6 @@ public class OrderExpiryJob {
         if (removed > 0) {
             evictedBackoffCount.addAndGet(removed);
         }
-    }
-
-    private static boolean isOlder(FailureBackoff candidate, FailureBackoff currentEldest) {
-        int sweepCmp = Long.compare(candidate.lastSeenSweep(), currentEldest.lastSeenSweep());
-        if (sweepCmp != 0) return sweepCmp < 0;
-        int retryCmp = candidate.nextRetryAt().compareTo(currentEldest.nextRetryAt());
-        if (retryCmp != 0) return retryCmp < 0;
-        return candidate.lastFailedAt().isBefore(currentEldest.lastFailedAt());
     }
 
     private String loadExpiryCursorSafe() {

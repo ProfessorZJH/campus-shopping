@@ -147,8 +147,8 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         long safeInitial = Math.max(1L, initialMs);
         long safeMax = Math.max(safeInitial, maxMs);
         int shift = Math.min(Math.max(consecutiveErrors - 1, 0), 5);
-        long candidate = safeInitial << shift;
-        return candidate <= 0L ? safeMax : Math.min(candidate, safeMax);
+        long factor = 1L << shift;
+        return safeInitial > safeMax / factor ? safeMax : safeInitial * factor;
     }
 
     @PostConstruct
@@ -184,8 +184,8 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                 startedWorker = new Thread(this::pollLoop, workerThreadName);
                 startedWorker.setDaemon(true);
                 worker = startedWorker;
+                startedWorker.start();
             }
-            startedWorker.start();
         } catch (RuntimeException error) {
             redisFailures.incrementAndGet();
             running.set(false);
@@ -353,10 +353,10 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         synchronized (queueLock) {
             if (stopped.get()) return null;
             if (delayedQueue != null) return delayedQueue;
-            RedisClients redis = clients == null ? null : clients.getIfAvailable();
-            if (redis == null) return null;
             RDelayedQueue<String> created = null;
             try {
+                RedisClients redis = clients == null ? null : clients.getIfAvailable();
+                if (redis == null) return null;
                 String key = redis.namespace() + ":delay:order-expire";
                 RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
                 created = redis.cache().getDelayedQueue(deque);

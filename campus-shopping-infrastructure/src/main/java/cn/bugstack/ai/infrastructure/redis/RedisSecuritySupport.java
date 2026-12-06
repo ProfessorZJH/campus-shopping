@@ -128,7 +128,8 @@ final class RedisSecuritySupport {
             }
         }
         long now = clock.millis();
-        putBoundedExpiring(localPins, pinsLock, merchantId + ":" + pinHash, new LocalEntry<>(payload, now + effectiveTtl * 1000L), now, LocalEntry::expiresAt);
+        long expiresAt = effectiveTtl > (Long.MAX_VALUE - now) / 1000L ? Long.MAX_VALUE : now + effectiveTtl * 1000L;
+        putBoundedExpiring(localPins, pinsLock, merchantId + ":" + pinHash, new LocalEntry<>(payload, expiresAt), now, LocalEntry::expiresAt);
     }
 
     String peekOrConsumePickupPin(String merchantId, String pinCode, boolean consume) {
@@ -152,8 +153,13 @@ final class RedisSecuritySupport {
         }
         String localKey = merchantId + ":" + pinHash;
         LocalEntry<String> entry = consume ? localPins.remove(localKey) : localPins.get(localKey);
-        if (entry == null || entry.expiresAt <= clock.millis()) {
-            localPins.remove(localKey);
+        if (entry == null) {
+            return null;
+        }
+        if (entry.expiresAt <= clock.millis()) {
+            if (!consume) {
+                localPins.remove(localKey, entry);
+            }
             return null;
         }
         return entry.value;
@@ -180,7 +186,7 @@ final class RedisSecuritySupport {
         if (until != null && until > clock.millis()) {
             throw new AppException(ResponseCode.AUTH_RATE_LIMITED.getCode(), "核销码连续错误次数过多，请3分钟后再试");
         }
-        if (until != null) localPinLocks.remove(subject);
+        if (until != null) localPinLocks.remove(subject, until);
     }
 
     void recordPinFailure(String merchantId, String actor) {
@@ -225,7 +231,7 @@ final class RedisSecuritySupport {
         }
         Long until = localIpBans.get(subject);
         if (until != null && until > clock.millis()) return true;
-        if (until != null) localIpBans.remove(subject);
+        if (until != null) localIpBans.remove(subject, until);
         return false;
     }
 

@@ -56,6 +56,7 @@ import org.redisson.api.RedissonClient;
 import org.redisson.api.listener.MessageListener;
 import org.redisson.client.codec.StringCodec;
 import org.redisson.client.protocol.ScoredEntry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -866,6 +867,207 @@ class RedisHubAndDelayResilienceTest {
         job.closeExpired();
         assertEquals(4L, job.expiredCount(), "恢复毒单应成功关单");
         assertEquals(0, job.backoffTrackedCount(), "成功关闭与外部消失的毒单必须在完整扫描后全部回收，零孤儿残留");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void campusRedisHubRealtimeSelfHealsTopicAfterOutageSanitizesArraysAndHandlesThrowingProvider() throws Exception {
+        // 1) 订阅时 Redis 暂不可用，随后 Redis 恢复且存在远端订阅方（receivers=1）：不得丢失本地投递，且自动补挂 RTopic 监听。
+        RedissonClient security = mock(RedissonClient.class);
+        RedissonClient cache = mock(RedissonClient.class);
+        RTopic topic = mock(RTopic.class);
+        when(cache.getTopic("cs:test:heal:topic:rt", StringCodec.INSTANCE)).thenReturn(topic);
+        AtomicInteger addAttempts = new AtomicInteger();
+        AtomicReference<MessageListener<String>> activeListener = new AtomicReference<>();
+        when(topic.addListener(eq(String.class), any(MessageListener.class))).thenAnswer(inv -> {
+            if (addAttempts.incrementAndGet() == 1) {
+                throw new IllegalStateException("redis-down-at-subscribe");
+            }
+            activeListener.set(inv.getArgument(1));
+            return 77;
+        });
+        when(topic.publish(anyString())).thenAnswer(inv -> {
+            MessageListener<String> listener = activeListener.get();
+            if (listener != null) {
+                listener.onMessage("cs:test:heal:topic:rt", inv.getArgument(0));
+            }
+            return 1L;
+        });
+
+        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test:heal"));
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), mapper, null, clock);
+
+        List<Map<String, Object>> received = new CopyOnWriteArrayList<>();
+        try (AutoCloseable ignored = hub.subscribeRealtimeEvents((ch, payload) -> received.add(payload))) {
+            assertNull(activeListener.get(), "首次订阅失败时尚未挂接 RTopic");
+
+            Map<String, Object> nestedItem = new LinkedHashMap<>();
+            nestedItem.put("name", "抹茶拿铁");
+            nestedItem.put("secretKey", "ARR_SECRET");
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("type", "ORDER_PAID");
+            payload.put("seq", 1);
+            payload.put("extras", new Object[] { nestedItem });
+
+            hub.publishRealtimeEventAfterCommit("user:u-heal", payload);
+            assertEquals(1, received.size(), "远端存在订阅方但本实例尚未挂接 RTopic 时不得漏投本地订阅方");
+            assertNotNull(activeListener.get(), "发布恢复成功后应自动自愈补挂 RTopic 监听");
+            List<Map<String, Object>> extras = (List<Map<String, Object>>) received.get(0).get("extras");
+            assertEquals("抹茶拿铁", extras.get(0).get("name"));
+            assertFalse(extras.get(0).containsKey("secretKey"), "数组内嵌套 Map 的敏感键也必须脱敏");
+
+            // 后续发布通过已自愈的 RTopic 精准投递 1 次，无重复。
+            hub.publishRealtimeEventAfterCommit("user:u-heal", Map.of("type", "ORDER_READY", "seq", 2));
+            assertEquals(2, received.size());
+            assertEquals(2, received.get(1).get("seq"));
+        } finally {
+            hub.shutdown();
+        }
+        verify(topic, times(1)).removeListener(77);
+
+        // 2) ObjectProvider.getIfAvailable 抛出异常与超大 TTL（Long.MAX_VALUE）均安全降级且不溢出。
+        ObjectProvider<RedisClients> throwingProvider = mock(ObjectProvider.class);
+        when(throwingProvider.getIfAvailable()).thenThrow(new IllegalStateException("context-closing"));
+        CampusRedisHub providerFailHub = new CampusRedisHub(throwingProvider, mapper, null, clock);
+        try {
+            providerFailHub.storePickupPin("m-ttl", "888888", "ord-max-ttl", "tok-max", Long.MAX_VALUE);
+            assertEquals("ord-max-ttl|tok-max", providerFailHub.peekOrConsumePickupPin("m-ttl", "888888", false), "超大 TTL 不得溢出为立即过期");
+            assertEquals("ord-max-ttl|tok-max", providerFailHub.peekOrConsumePickupPin("m-ttl", "888888", true));
+
+            TransactionSynchronizationManager.initSynchronization();
+            providerFailHub.publishRealtimeEventAfterCommit("user:u-prov", Map.of("type", "PING"));
+            for (TransactionSynchronization sync : new ArrayList<>(TransactionSynchronizationManager.getSynchronizations())) {
+                assertDoesNotThrow(sync::afterCommit);
+            }
+            assertTrue(providerFailHub.degradedRedisFallbacks() >= 1L);
+        } finally {
+            providerFailHub.shutdown();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void orderDelayCoordinatorHandlesStartStopRaceAndThrowingClientsProvider() throws Exception {
+        // 1) ObjectProvider 抛异常时 offerNow / cancelNow 必须降级计数且绝不向外抛异常。
+        ObjectProvider<RedisClients> throwingProvider = mock(ObjectProvider.class);
+        when(throwingProvider.getIfAvailable()).thenThrow(new IllegalStateException("spring-context-closing"));
+        DefaultListableBeanFactory emptyBeans = new DefaultListableBeanFactory();
+        OrderDelayCoordinator degraded = new OrderDelayCoordinator(
+            throwingProvider,
+            emptyBeans.getBeanProvider(IOrderExpiryHandler.class),
+            emptyBeans.getBeanProvider(ICampusRedisPort.class)
+        );
+        assertDoesNotThrow(() -> degraded.offerNow("ord-prov-1", 60));
+        assertDoesNotThrow(() -> degraded.cancelNow("ord-prov-1"));
+        assertEquals(1L, degraded.offerDegradedCount());
+        assertEquals(2L, degraded.redisFailures());
+
+        // 2) start() 与 stop() 并发竞态下绝不泄漏存活 worker 线程或未销毁的 RDelayedQueue。
+        RedissonClient security = mock(RedissonClient.class);
+        RedissonClient cache = mock(RedissonClient.class);
+        RBlockingDeque<String> deque = mock(RBlockingDeque.class);
+        AtomicInteger created = new AtomicInteger();
+        AtomicInteger destroyed = new AtomicInteger();
+        when(cache.<String>getBlockingDeque("cs:test:startstop:delay:order-expire", StringCodec.INSTANCE)).thenReturn(deque);
+        when(deque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
+            Thread.sleep(50);
+            return null;
+        });
+        when(cache.getDelayedQueue(deque)).thenAnswer(inv -> {
+            created.incrementAndGet();
+            RDelayedQueue<String> q = mock(RDelayedQueue.class);
+            doAnswer(d -> {
+                destroyed.incrementAndGet();
+                return null;
+            })
+                .when(q)
+                .destroy();
+            return q;
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 10; round++) {
+                DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+                beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test:startstop"));
+                OrderDelayCoordinator coord = new OrderDelayCoordinator(
+                    beans.getBeanProvider(RedisClients.class),
+                    beans.getBeanProvider(IOrderExpiryHandler.class),
+                    beans.getBeanProvider(ICampusRedisPort.class)
+                );
+                CountDownLatch gate = new CountDownLatch(1);
+                Future<?> fStart = pool.submit(() -> {
+                    try {
+                        gate.await(5, TimeUnit.SECONDS);
+                        coord.start();
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                Future<?> fStop = pool.submit(() -> {
+                    try {
+                        gate.await(5, TimeUnit.SECONDS);
+                        coord.stop();
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                gate.countDown();
+                fStart.get(5, TimeUnit.SECONDS);
+                fStop.get(5, TimeUnit.SECONDS);
+                coord.stop();
+                assertFalse(coord.isRunning());
+                assertFalse(isThreadAlive(coord.workerThreadName()), "并发 start/stop 后绝不得遗留存活 worker 线程");
+            }
+            assertEquals(created.get(), destroyed.get(), "每个已创建的 RDelayedQueue 都必须完整销毁");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void orderExpiryJobReclaimsExternallyDisappearedPoisonOrderInNextFullSweep() {
+        var trading = mock(IOrderQueryService.class);
+        var lifecycle = mock(IOrderLifecycleCase.class);
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-06T15:00:00Z"));
+        var job = new OrderExpiryJob();
+        ReflectionTestUtils.setField(job, "trading", trading);
+        ReflectionTestUtils.setField(job, "lifecycle", lifecycle);
+        ReflectionTestUtils.setField(job, "clock", clock);
+
+        List<String> overdue = new ArrayList<>();
+        for (int i = 0; i < 512; i++) {
+            overdue.add(String.format("p%04d", i));
+        }
+        when(trading.expiredAfter(anyString(), eq(100))).thenAnswer(inv -> {
+            String after = inv.getArgument(0);
+            return overdue
+                .stream()
+                .filter(id -> id.compareTo(after) > 0)
+                .limit(100)
+                .toList();
+        });
+        doThrow(new IllegalStateException("persistent-poison")).when(lifecycle).expire(anyString());
+
+        // 满载 512 笔毒单。
+        job.closeExpired();
+        assertEquals(512, job.backoffTrackedCount());
+
+        // p0001 在外部被支付/取消而从数据库逾期列表中消失，且新毒单 p9999 出现：无需等待 300s 宽限期，本轮完整扫描结束后即回收孤儿槽位。
+        overdue.remove("p0001");
+        overdue.add("p9999");
+        Collections.sort(overdue);
+        clock.advance(Duration.ofSeconds(15));
+        job.closeExpired();
+        assertEquals(1L, job.evictedBackoffCount(), "外部消失的毒单应在当轮完整扫描结束时立即回收");
+        assertEquals(511, job.backoffTrackedCount());
+
+        // 下一轮 p9999 立即占用空出的槽位。
+        clock.advance(Duration.ofSeconds(15));
+        job.closeExpired();
+        assertEquals(512, job.backoffTrackedCount(), "回收孤儿槽位后第 513 笔毒单应顺利进入退避表");
     }
 
     private static boolean isThreadAlive(String threadName) {

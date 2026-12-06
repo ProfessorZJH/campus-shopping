@@ -35,7 +35,7 @@ final class RedisRealtimeBrokerSupport {
     private final RedisAsyncRetrySupport retrySupport;
     private final AtomicLong degradedRedisFallbacks;
 
-    private final CopyOnWriteArrayList<BiConsumer<String, Map<String, Object>>> localListeners = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<ListenerRegistration> localListeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     private final Object topicLock = new Object();
     private final AtomicInteger topicListenerId = new AtomicInteger(-1);
@@ -91,16 +91,17 @@ final class RedisRealtimeBrokerSupport {
         if (shuttingDown.get()) {
             return () -> {};
         }
-        localListeners.add(listener);
+        ListenerRegistration registration = new ListenerRegistration(listener);
+        localListeners.add(registration);
         if (shuttingDown.get()) {
-            localListeners.remove(listener);
+            localListeners.remove(registration);
             return () -> {};
         }
         ensureTopicSubscribed();
         AtomicBoolean closed = new AtomicBoolean(false);
         return () -> {
             if (closed.compareAndSet(false, true)) {
-                localListeners.remove(listener);
+                localListeners.remove(registration);
             }
         };
     }
@@ -133,6 +134,12 @@ final class RedisRealtimeBrokerSupport {
         if (redis != null) {
             try {
                 long receivers = publishToRedis(redis, channelKey, payload);
+                if (!localListeners.isEmpty() && topicListenerId.get() < 0) {
+                    // 此前订阅阶段 Redis 暂不可用导致未挂接 RTopic；既然发布已恢复，先本地保底投递再自愈订阅。
+                    dispatchLocal(channelKey, payload);
+                    ensureTopicSubscribed();
+                    return;
+                }
                 if (receivers > 0 || topicListenerId.get() >= 0) return;
             } catch (Exception error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -213,9 +220,9 @@ final class RedisRealtimeBrokerSupport {
     }
 
     private void dispatchLocal(String channelKey, Map<String, Object> payload) {
-        for (BiConsumer<String, Map<String, Object>> listener : localListeners) {
+        for (ListenerRegistration registration : localListeners) {
             try {
-                listener.accept(channelKey, payload);
+                registration.listener.accept(channelKey, payload);
             } catch (RuntimeException error) {
                 listenerFailures.incrementAndGet();
                 log.debug("redis_realtime_listener_failed error={}", error.getClass().getSimpleName());
@@ -268,6 +275,17 @@ final class RedisRealtimeBrokerSupport {
             }
             return Collections.unmodifiableList(copied);
         }
+        if (value instanceof Object[] array) {
+            if (depth > MAX_SANITIZE_DEPTH) {
+                modified[0] = true;
+                return List.of();
+            }
+            List<Object> copied = new ArrayList<>(array.length);
+            for (Object item : array) {
+                copied.add(sanitizeValue(item, depth + 1, modified));
+            }
+            return Collections.unmodifiableList(copied);
+        }
         return value;
     }
 
@@ -286,4 +304,13 @@ final class RedisRealtimeBrokerSupport {
     }
 
     private record SanitizeOutcome(Map<String, Object> payload, boolean sanitized) {}
+
+    private static final class ListenerRegistration {
+
+        private final BiConsumer<String, Map<String, Object>> listener;
+
+        private ListenerRegistration(BiConsumer<String, Map<String, Object>> listener) {
+            this.listener = listener;
+        }
+    }
 }
