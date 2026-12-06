@@ -68,6 +68,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -758,6 +759,153 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             ResponseCode.ILLEGAL_PARAMETER.getCode(),
             assertThrows(AppException.class, () -> useCase.addFavorite("u-1", "p-active\n")).getCode()
         );
+    }
+
+    @Test
+    void productVectorSyncResetsInProgressOnErrorBreaksStalledInvalidCursorAndPreservesInterruptsOnStop() {
+        // 1) drainDirty 与 refresh 即使抛出 Error，也必须在 finally 中释放互斥标记且绝不推进 lastSuccess
+        var catalog = mock(ICatalogService.class);
+        var ai = mock(IAiEnginePort.class);
+        var resources = mockResources();
+        var job = new ProductVectorSyncJob(catalog, ai);
+        ReflectionTestUtils.setField(job, "resources", resources);
+
+        when(catalog.recallByIds(List.of("p-err"))).thenReturn(List.of(aggregate("p-err", "m-1", "PUBLISHED", 100L, "ACTIVE")));
+        doThrow(new AssertionError("fatal_drain_error")).when(ai).indexProducts(anyList());
+        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-err", "PRODUCT_UPDATED"));
+        assertThrows(AssertionError.class, job::drainDirty);
+        assertNull(job.lastSuccess());
+        assertEquals(0, job.overlapSkips());
+
+        // Error 后互斥锁已释放，后续增量同步可正常执行并成功推进
+        reset(ai);
+        when(catalog.recallByIds(List.of("p-recover"))).thenReturn(List.of(aggregate("p-recover", "m-1", "PUBLISHED", 100L, "ACTIVE")));
+        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-recover", "PRODUCT_UPDATED"));
+        job.drainDirty();
+        Instant afterDrainSuccess = job.lastSuccess();
+        assertNotNull(afterDrainSuccess);
+        assertEquals(0, job.overlapSkips());
+
+        when(catalog.scanIdsAfter("", 40)).thenThrow(new AssertionError("fatal_refresh_error"));
+        assertThrows(AssertionError.class, job::refresh);
+        assertEquals(afterDrainSuccess, job.lastSuccess());
+
+        reset(catalog);
+        when(catalog.scanIdsAfter("", 40)).thenReturn(List.of("p-recover"));
+        when(catalog.recallByIds(List.of("p-recover"))).thenReturn(List.of(aggregate("p-recover", "m-1", "PUBLISHED", 100L, "ACTIVE")));
+        job.refresh();
+        assertEquals(0, job.overlapSkips());
+
+        // 2) 全量扫描整页（40 条）均为非法控制字符导致 nextCursor 为空时，必须立即中断防空转 100 页且不推进 lastSuccess
+        var stallCatalog = mock(ICatalogService.class);
+        var stallAi = mock(IAiEnginePort.class);
+        var stallJob = new ProductVectorSyncJob(stallCatalog, stallAi);
+        ReflectionTestUtils.setField(stallJob, "resources", mockResources());
+        List<String> invalidFullPage = IntStream.range(0, 40).mapToObj(i -> "bad\r\nid-" + i).toList();
+        when(stallCatalog.scanIdsAfter("", 40)).thenReturn(invalidFullPage);
+        stallJob.refresh();
+        verify(stallCatalog, times(1)).scanIdsAfter("", 40);
+        verifyNoInteractions(stallAi);
+        assertNull(stallJob.lastSuccess());
+
+        // 3) @PreDestroy stop() 绝不吞掉当前线程中断标志
+        Thread.currentThread().interrupt();
+        try {
+            stallJob.stop();
+            assertTrue(stallJob.isStopping());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            assertTrue(Thread.interrupted());
+        }
+    }
+
+    @Test
+    void discoveryRankingAndSpringWiringHandleNullTieBreakValuesNullSkuIdsMerchantDeduplicationAndContextStartup() {
+        // 1) tieBreakOrder 含显式 null 值及 Integer.MIN_VALUE / Integer.MAX_VALUE 时仍保持确定性且不抛 NPE / 比较器异常
+        Map<String, Double> scores = new LinkedHashMap<>();
+        scores.put("p-null-order", 0.5d);
+        scores.put("p-min-order", 0.5d);
+        scores.put("p-max-order", 0.5d);
+        scores.put("p-nan", Double.NaN);
+        scores.put("p-posinf", Double.POSITIVE_INFINITY);
+        scores.put("p-neginf", Double.NEGATIVE_INFINITY);
+        scores.put("p-zero", -0.0d);
+        scores.put("p-huge", Double.MAX_VALUE);
+
+        Map<String, Integer> tieBreakOrder = new HashMap<>();
+        tieBreakOrder.put("p-null-order", null);
+        tieBreakOrder.put("p-min-order", Integer.MIN_VALUE);
+        tieBreakOrder.put("p-max-order", Integer.MAX_VALUE);
+
+        List<String> ranked = DiscoveryRankingPolicy.rankIdsByScores(scores, tieBreakOrder, 20);
+        assertEquals("p-huge", ranked.get(0));
+        assertEquals("p-min-order", ranked.get(1));
+        assertEquals(List.of("p-max-order", "p-null-order"), ranked.subList(2, 4));
+
+        // 2) 空白 sku.id() 被安全拒绝，零库存商品可公开展示但不可售，Long.MAX_VALUE 价格/库存安全通过
+        var blankSkuIdSnapshot = new ProductSnapshot(
+            "p-blank-sku",
+            "m-1",
+            "store-1",
+            "空白SKU编号",
+            "描述",
+            "drink",
+            "",
+            "PUBLISHED",
+            0,
+            List.of(new ProductSkuEntity("   ", "默认", 500L, "ACTIVE", 0))
+        );
+        var blankSkuModel = new ProductReadModel(blankSkuIdSnapshot, "门店", Map.of("   ", 10L), List.of());
+        assertFalse(DiscoveryRankingPolicy.isSellable(blankSkuModel));
+        assertFalse(DiscoveryRankingPolicy.isPubliclyVisible(blankSkuModel));
+
+        var soldOutModel = readModel("p-sold-out", "m-1", "已售罄公开商品", "PUBLISHED", 500L, "ACTIVE", 0L);
+        assertFalse(DiscoveryRankingPolicy.isSellable(soldOutModel));
+        assertTrue(DiscoveryRankingPolicy.isPubliclyVisible(soldOutModel));
+
+        var maxLongModel = rawReadModel("p-max-long", "m-1", "极大值安全商品", "PUBLISHED", Long.MAX_VALUE, "ACTIVE", Long.MAX_VALUE);
+        assertTrue(DiscoveryRankingPolicy.isSellable(maxLongModel));
+        assertTrue(DiscoveryRankingPolicy.isPubliclyVisible(maxLongModel));
+
+        // 3) 多件同商户商品在商户活跃态复验前必须去重 merchantId，且带空白的 ID 不会漏匹配
+        var catalogRead = mock(ICatalogReadService.class);
+        var catalogQuery = mock(ICatalogQueryCase.class);
+        var discoveryAccounts = mock(IUserAccountService.class);
+        var discoveryAccess = mock(IAccessService.class);
+        var discoveryMerchants = mock(IMerchantService.class);
+        when(catalogRead.hotProductIds()).thenReturn(List.of("p-1", "p-2", "p-3"));
+        when(catalogRead.homeRecommendationIds(isNull(), anyList())).thenReturn(List.of());
+        when(catalogQuery.publicByIds(anyList())).thenReturn(
+            List.of(
+                readModel("p-1", "m-dup", "商品1", "PUBLISHED", 500L, "ACTIVE", 5L),
+                readModel("p-2", "m-dup", "商品2", "PUBLISHED", 600L, "ACTIVE", 5L),
+                readModel("p-3", "m-dup", "商品3", "PUBLISHED", 700L, "ACTIVE", 5L)
+            )
+        );
+        when(discoveryMerchants.findAll(List.of("m-dup"))).thenReturn(List.of(activeMerchant("m-dup")));
+
+        var useCase = new DiscoveryCaseImpl(catalogRead, catalogQuery, discoveryAccounts, discoveryAccess);
+        ReflectionTestUtils.setField(useCase, "merchants", discoveryMerchants);
+        var homeSnap = useCase.home(null);
+        assertEquals(3, homeSnap.hotProducts().size());
+        verify(discoveryMerchants, times(1)).findAll(List.of("m-dup"));
+
+        // 4) Spring 容器无论是否注册 Clock Bean，均能唯一无歧义地完成 DiscoveryCaseImpl 构造注入
+        for (boolean registerClock : List.of(false, true)) {
+            try (var ctx = new AnnotationConfigApplicationContext()) {
+                ctx.registerBean(ICatalogReadService.class, () -> mock(ICatalogReadService.class));
+                ctx.registerBean(ICatalogQueryCase.class, () -> mock(ICatalogQueryCase.class));
+                ctx.registerBean(IUserAccountService.class, () -> mock(IUserAccountService.class));
+                ctx.registerBean(IAccessService.class, () -> mock(IAccessService.class));
+                ctx.registerBean(IMerchantService.class, () -> mock(IMerchantService.class));
+                if (registerClock) {
+                    ctx.registerBean(Clock.class, () -> Clock.fixed(Instant.parse("2026-12-06T01:00:00Z"), ZoneOffset.UTC));
+                }
+                ctx.register(DiscoveryCaseImpl.class);
+                ctx.refresh();
+                assertNotNull(ctx.getBean(DiscoveryCaseImpl.class));
+            }
+        }
     }
 
     private static Principal principal(String user) {

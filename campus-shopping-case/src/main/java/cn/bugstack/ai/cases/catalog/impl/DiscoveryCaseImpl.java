@@ -192,7 +192,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         String normalizedProductId = requireSafeId(productId);
         ProductReadModel target = catalogQuery.detail(normalizedProductId);
         requirePublicTargetAvailable(target);
-        String merchantId = target.product().getMerchantId();
+        String merchantId = target.product().getMerchantId().strip();
         List<String> coIds = DiscoveryRankingPolicy.sanitizeIds(
             readOptionalList(() -> redisHub == null ? List.of() : redisHub.coPurchasedProductIds(normalizedProductId, CO_PURCHASE_FETCH_LIMIT), "co_purchased"),
             CO_PURCHASE_FETCH_LIMIT
@@ -261,8 +261,9 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
     private void requirePublicTargetAvailable(ProductReadModel target) {
         require(DiscoveryRankingPolicy.isPubliclyVisible(target), ResponseCode.PRODUCT_UNAVAILABLE);
         if (merchants != null) {
-            Set<String> active = loadActiveMerchantIds(List.of(target.product().getMerchantId()));
-            require(active.contains(target.product().getMerchantId()), ResponseCode.PRODUCT_UNAVAILABLE);
+            String merchantId = target.product().getMerchantId().strip();
+            Set<String> active = loadActiveMerchantIds(List.of(merchantId));
+            require(active.contains(merchantId), ResponseCode.PRODUCT_UNAVAILABLE);
         }
     }
 
@@ -288,7 +289,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         List<ProductReadModel> activeMerchantRows = filterActiveMerchantRows(visibleRows);
         Map<String, ProductReadModel> hydrated = new HashMap<>(activeMerchantRows.size() * 2);
         for (ProductReadModel item : activeMerchantRows) {
-            hydrated.putIfAbsent(item.product().getId(), item);
+            hydrated.putIfAbsent(item.product().getId().strip(), item);
         }
         return hydrated;
     }
@@ -304,7 +305,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         List<String> merchantIds = rows
             .stream()
             .filter(item -> item != null && item.product() != null && DiscoveryRankingPolicy.isSafeIdentifier(item.product().getMerchantId()))
-            .map(item -> item.product().getMerchantId())
+            .map(item -> item.product().getMerchantId().strip())
             .distinct()
             .toList();
         if (merchantIds.isEmpty()) {
@@ -313,7 +314,13 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         Set<String> activeMerchants = loadActiveMerchantIds(merchantIds);
         return rows
             .stream()
-            .filter(item -> item != null && item.product() != null && activeMerchants.contains(item.product().getMerchantId()))
+            .filter(
+                item ->
+                    item != null &&
+                    item.product() != null &&
+                    DiscoveryRankingPolicy.isSafeIdentifier(item.product().getMerchantId()) &&
+                    activeMerchants.contains(item.product().getMerchantId().strip())
+            )
             .toList();
     }
 

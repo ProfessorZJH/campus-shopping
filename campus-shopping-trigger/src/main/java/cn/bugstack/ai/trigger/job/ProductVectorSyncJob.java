@@ -253,7 +253,12 @@ public class ProductVectorSyncJob {
                 }
                 scanned += ids.size();
                 String nextCursor = lastCursorId(boundedRaw);
-                if (!nextCursor.isEmpty()) {
+                if (nextCursor.isEmpty()) {
+                    if (!reachedEnd) {
+                        log.warn("product_vector_sync_cursor_stalled scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
+                        return;
+                    }
+                } else {
                     if (nextCursor.equals(cursor) && !reachedEnd) {
                         log.warn("product_vector_sync_cursor_stalled scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
                         return;

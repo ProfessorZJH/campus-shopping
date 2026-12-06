@@ -373,7 +373,10 @@ public class DiscoveryRankingPolicy {
             .sorted(
                 Comparator.comparingDouble((Map.Entry<String, Double> e) -> sanitizeFiniteNonNegative(e.getValue()))
                     .reversed()
-                    .thenComparingInt(e -> safeOrder.getOrDefault(e.getKey(), Integer.MAX_VALUE))
+                    .thenComparingInt(e -> {
+                        Integer order = safeOrder.get(e.getKey());
+                        return order == null ? Integer.MAX_VALUE : order;
+                    })
                     .thenComparing(Map.Entry::getKey)
             )
             .limit(boundedLimit)
@@ -519,7 +522,7 @@ public class DiscoveryRankingPolicy {
             return false;
         }
         for (ProductSkuEntity sku : skus) {
-            if (sku != null && sku.state() == SkuStatusEnumVO.ACTIVE && sku.priceCent() > 0L) {
+            if (sku != null && sku.id() != null && !sku.id().isBlank() && sku.state() == SkuStatusEnumVO.ACTIVE && sku.priceCent() > 0L) {
                 Long available = availableBySku.get(sku.id());
                 if (available != null && available > 0L) {
                     return true;
@@ -547,7 +550,7 @@ public class DiscoveryRankingPolicy {
             return false;
         }
         for (ProductSkuEntity sku : skus) {
-            if (sku != null && sku.state() == SkuStatusEnumVO.ACTIVE && sku.priceCent() > 0L) {
+            if (sku != null && sku.id() != null && !sku.id().isBlank() && sku.state() == SkuStatusEnumVO.ACTIVE && sku.priceCent() > 0L) {
                 Long available = availableBySku == null ? 0L : availableBySku.get(sku.id());
                 if (available == null || available >= 0L) {
                     return true;
