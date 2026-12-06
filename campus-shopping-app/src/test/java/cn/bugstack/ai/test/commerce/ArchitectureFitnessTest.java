@@ -730,9 +730,7 @@ class ArchitectureFitnessTest {
         for (CallSite call : calls) {
             if (
                 "actor".equals(call.methodName()) &&
-                (call.qualifier() == null ||
-                    "RequestInputs".equals(call.qualifier()) ||
-                    "cn.bugstack.ai.trigger.http.RequestInputs".equals(call.qualifier()))
+                (call.qualifier() == null || "RequestInputs".equals(call.qualifier()) || "cn.bugstack.ai.trigger.http.RequestInputs".equals(call.qualifier()))
             ) {
                 return true;
             }
@@ -929,10 +927,7 @@ class ArchitectureFitnessTest {
                 int currentDepth = conditionalDepth;
                 for (StatementTree statement : node.getStatements()) {
                     scan(statement, currentDepth);
-                    if (
-                        (statement instanceof IfTree || statement instanceof SwitchTree) &&
-                        containsReturnStatement(statement)
-                    ) {
+                    if ((statement instanceof IfTree || statement instanceof SwitchTree) && containsReturnStatement(statement)) {
                         currentDepth++;
                     }
                 }
@@ -1041,10 +1036,7 @@ class ArchitectureFitnessTest {
                         } else if (node.getArguments().size() == 1) {
                             String arg = node.getArguments().get(0).toString();
                             if (
-                                "System.out".equals(arg) ||
-                                "java.lang.System.out".equals(arg) ||
-                                "System.err".equals(arg) ||
-                                "java.lang.System.err".equals(arg)
+                                "System.out".equals(arg) || "java.lang.System.out".equals(arg) || "System.err".equals(arg) || "java.lang.System.err".equals(arg)
                             ) {
                                 hits.add(unit.relativePath() + ": 禁止调用 " + receiver + ".printStackTrace(" + arg + ")");
                             }

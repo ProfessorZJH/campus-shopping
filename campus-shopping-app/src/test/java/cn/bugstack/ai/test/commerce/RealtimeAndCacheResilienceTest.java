@@ -704,7 +704,10 @@ class RealtimeAndCacheResilienceTest {
                 created.add(f.get(5, TimeUnit.SECONDS));
             }
             assertEquals(1, endpoint.activeConnectionCount(), "高并发单用户上限驱逐后应严格仅存 1 条活跃连接");
-            List<RecordingSseEmitter> survivors = created.stream().filter(e -> !e.completed.get()).toList();
+            List<RecordingSseEmitter> survivors = created
+                .stream()
+                .filter(e -> !e.completed.get())
+                .toList();
             assertEquals(1, survivors.size());
 
             // 存活连接必须稳定收到后续实时推送（不能因并发 computeIfAbsent/computeIfPresent 丢失频道订阅）。
@@ -712,22 +715,28 @@ class RealtimeAndCacheResilienceTest {
                 "user:race-user",
                 Map.of("type", "ORDER_READY", "orderId", "ord-survivor", "items", List.of(Map.of("name", "拿铁", "secretToken", "HIDDEN")))
             );
-            assertTrue(survivors.get(0).events.stream().anyMatch(e -> e.contains("ord-survivor") && e.contains("拿铁")));
-            assertTrue(survivors.get(0).events.stream().noneMatch(e -> e.contains("HIDDEN")), "嵌套列表中的敏感字段也必须过滤");
+            assertTrue(
+                survivors
+                    .get(0)
+                    .events.stream()
+                    .anyMatch(e -> e.contains("ord-survivor") && e.contains("拿铁"))
+            );
+            assertTrue(
+                survivors
+                    .get(0)
+                    .events.stream()
+                    .noneMatch(e -> e.contains("HIDDEN")),
+                "嵌套列表中的敏感字段也必须过滤"
+            );
         } finally {
             endpoint.stop();
             pool.shutdownNow();
         }
 
         // 验证 start() 订阅失败时不泄漏心跳调度线程。
-        cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort failingHub = mock(
-            cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort.class
-        );
+        cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort failingHub = mock(cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort.class);
         when(failingHub.subscribeRealtimeEvents(any())).thenThrow(new IllegalStateException("redis down"));
-        assertThrows(
-            IllegalStateException.class,
-            () -> new RealtimeEventEndpoint(failingHub, null, clock, 50L, 5, 64, 1024, 300_000L, 5_000L)
-        );
+        assertThrows(IllegalStateException.class, () -> new RealtimeEventEndpoint(failingHub, null, clock, 50L, 5, 64, 1024, 300_000L, 5_000L));
         boolean leakedHeartbeat = Thread.getAllStackTraces()
             .keySet()
             .stream()
