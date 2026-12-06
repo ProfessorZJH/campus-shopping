@@ -576,13 +576,163 @@ class RealtimeAndCacheResilienceTest {
             executor.shutdownNow();
         }
 
-        // 场景 2：单飞领队抛出业务/数据库异常时必须清理在途句柄且后续调用可立即恢复。
-        assertThrows(IllegalStateException.class, () ->
-            cache.read("flaky-key", 60, stringType, () -> {
-                throw new IllegalStateException("db temporary error");
-            })
+        // 场景 2：单飞领队抛出业务/数据库异常时必须先摘除在途句柄再唤醒等待方，保证等待方立刻重试也不会命中已失败 Future。
+        CountDownLatch failEntered = new CountDownLatch(1);
+        CountDownLatch failRelease = new CountDownLatch(1);
+        AtomicInteger attempts = new AtomicInteger();
+        ExecutorService retryPool = Executors.newFixedThreadPool(2);
+        try {
+            Future<String> leader = retryPool.submit(() ->
+                cache.read("flaky-key", 60, stringType, () -> {
+                    attempts.incrementAndGet();
+                    failEntered.countDown();
+                    try {
+                        assertTrue(failRelease.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IllegalStateException("db temporary error");
+                })
+            );
+            assertTrue(failEntered.await(5, TimeUnit.SECONDS));
+            Future<String> waiterWithImmediateRetry = retryPool.submit(() -> {
+                try {
+                    return cache.read("flaky-key", 60, stringType, () -> "should-join-leader");
+                } catch (IllegalStateException expected) {
+                    // 等待方被异常唤醒后立即重试，此时旧失败句柄必须已从 inFlight 移除。
+                    return cache.read("flaky-key", 60, stringType, () -> "recovered-immediately");
+                }
+            });
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (cache.coalescedWaiters() < 1 && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            failRelease.countDown();
+            ExecutionException leaderEx = assertThrows(ExecutionException.class, () -> leader.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, leaderEx.getCause());
+            assertEquals("recovered-immediately", waiterWithImmediateRetry.get(5, TimeUnit.SECONDS));
+            assertEquals(1, attempts.get());
+        } finally {
+            failRelease.countDown();
+            retryPool.shutdownNow();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void displayCachePreventsStaleL1FillWhenEvictRacesWithL2ReadAndHealsCorruptL2UnderLock() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CountDownLatch l2ReadStarted = new CountDownLatch(1);
+        CountDownLatch l2ReadRelease = new CountDownLatch(1);
+        AtomicBoolean blockFirstL2Read = new AtomicBoolean(true);
+        Map<String, String> fakeRedis = new ConcurrentHashMap<>();
+        fakeRedis.put("cs:test:race:display:v1:k-l2", "\"stale-v1\"");
+
+        RedissonClient cacheClient = mock(RedissonClient.class);
+        when(cacheClient.<String>getBucket(anyString(), eq(StringCodec.INSTANCE))).thenAnswer(inv -> {
+            String fullKey = inv.getArgument(0);
+            RBucket<String> bucket = mock(RBucket.class);
+            when(bucket.get()).thenAnswer(g -> {
+                if (fullKey.endsWith(":k-l2") && blockFirstL2Read.compareAndSet(true, false)) {
+                    l2ReadStarted.countDown();
+                    assertTrue(l2ReadRelease.await(5, TimeUnit.SECONDS));
+                    return "\"stale-v1\"";
+                }
+                return fakeRedis.get(fullKey);
+            });
+            when(bucket.setIfAbsent(anyString(), any(Duration.class))).thenAnswer(s -> fakeRedis.putIfAbsent(fullKey, s.getArgument(0)) == null);
+            when(bucket.delete()).thenAnswer(d -> fakeRedis.remove(fullKey) != null);
+            when(bucket.compareAndSet(any(), any())).thenAnswer(c -> {
+                String expected = c.getArgument(0);
+                String next = c.getArgument(1);
+                if (next == null) return fakeRedis.remove(fullKey, expected);
+                return fakeRedis.replace(fullKey, expected, next);
+            });
+            return bucket;
+        });
+        RLock lock = mock(RLock.class);
+        when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(true);
+        when(lock.isHeldByCurrentThread()).thenReturn(true);
+        when(cacheClient.getLock(anyString())).thenReturn(lock);
+
+        RedisClients clients = new RedisClients(mock(RedissonClient.class), cacheClient, "cs:test:race");
+        DisplayCache cache = new DisplayCache(providerOf(clients), mapper, clock, 5_000L, 64);
+        TypeReference<String> stringType = new TypeReference<>() {};
+
+        // 场景 1：L2 读取期间并发触发 evictAfterCommit，旧 L2 返回值绝不能回填进 L1。
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<String> l2Reader = executor.submit(() -> cache.read("k-l2", 60, stringType, () -> "unexpected"));
+            assertTrue(l2ReadStarted.await(5, TimeUnit.SECONDS));
+            cache.evictAfterCommit("k-l2");
+            l2ReadRelease.countDown();
+            assertEquals("stale-v1", l2Reader.get(5, TimeUnit.SECONDS));
+            assertEquals("fresh-v2", cache.read("k-l2", 60, stringType, () -> "fresh-v2"), "L2 读期间已驱逐，旧值不得写入 L1");
+        } finally {
+            l2ReadRelease.countDown();
+            executor.shutdownNow();
+        }
+
+        // 场景 2：readWithNullSentinel 抢锁后二次读取到损坏 JSON，必须 CAS 清理并成功回写健康值。
+        String corruptKey = "cs:test:race:display:v1:k-corrupt";
+        fakeRedis.put(corruptKey, "{broken-json");
+        assertEquals("healed", cache.readWithNullSentinel("k-corrupt", 60, stringType, () -> "healed"));
+        assertEquals("\"healed\"", fakeRedis.get(corruptKey));
+    }
+
+    @Test
+    void realtimeEndpointConcurrentEvictionAndStartFailureRemainLeakFreeAndDeliverToSurvivor() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        List<RecordingSseEmitter> emitters = new CopyOnWriteArrayList<>();
+        RealtimeEventEndpoint endpoint = newEndpoint(hub, null, clock, 60_000L, 1, 64, 1024, 300_000L, 5_000L, emitters);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            CountDownLatch startGate = new CountDownLatch(1);
+            List<Future<RecordingSseEmitter>> futures = new ArrayList<>();
+            for (int i = 0; i < 24; i++) {
+                futures.add(
+                    pool.submit(() -> {
+                        assertTrue(startGate.await(5, TimeUnit.SECONDS));
+                        return (RecordingSseEmitter) endpoint.stream(principal("race-user"));
+                    })
+                );
+            }
+            startGate.countDown();
+            List<RecordingSseEmitter> created = new ArrayList<>();
+            for (Future<RecordingSseEmitter> f : futures) {
+                created.add(f.get(5, TimeUnit.SECONDS));
+            }
+            assertEquals(1, endpoint.activeConnectionCount(), "高并发单用户上限驱逐后应严格仅存 1 条活跃连接");
+            List<RecordingSseEmitter> survivors = created.stream().filter(e -> !e.completed.get()).toList();
+            assertEquals(1, survivors.size());
+
+            // 存活连接必须稳定收到后续实时推送（不能因并发 computeIfAbsent/computeIfPresent 丢失频道订阅）。
+            hub.publishRealtimeEventAfterCommit(
+                "user:race-user",
+                Map.of("type", "ORDER_READY", "orderId", "ord-survivor", "items", List.of(Map.of("name", "拿铁", "secretToken", "HIDDEN")))
+            );
+            assertTrue(survivors.get(0).events.stream().anyMatch(e -> e.contains("ord-survivor") && e.contains("拿铁")));
+            assertTrue(survivors.get(0).events.stream().noneMatch(e -> e.contains("HIDDEN")), "嵌套列表中的敏感字段也必须过滤");
+        } finally {
+            endpoint.stop();
+            pool.shutdownNow();
+        }
+
+        // 验证 start() 订阅失败时不泄漏心跳调度线程。
+        cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort failingHub = mock(
+            cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort.class
         );
-        assertEquals("recovered", cache.read("flaky-key", 60, stringType, () -> "recovered"));
+        when(failingHub.subscribeRealtimeEvents(any())).thenThrow(new IllegalStateException("redis down"));
+        assertThrows(
+            IllegalStateException.class,
+            () -> new RealtimeEventEndpoint(failingHub, null, clock, 50L, 5, 64, 1024, 300_000L, 5_000L)
+        );
+        boolean leakedHeartbeat = Thread.getAllStackTraces()
+            .keySet()
+            .stream()
+            .anyMatch(t -> "realtime-sse-heartbeat".equals(t.getName()) && t.isAlive());
+        assertFalse(leakedHeartbeat, "start() 失败时绝不能泄漏 realtime-sse-heartbeat 线程");
     }
 
     private CampusRedisHub newLocalHub() {

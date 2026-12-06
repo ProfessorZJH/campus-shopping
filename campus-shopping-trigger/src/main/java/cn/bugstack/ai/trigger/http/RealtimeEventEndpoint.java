@@ -153,15 +153,23 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
                 return;
             }
             stopped.set(false);
-            long interval = Math.max(20L, heartbeatIntervalMs);
-            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "realtime-sse-heartbeat");
-                thread.setDaemon(true);
-                return thread;
-            });
-            scheduler.scheduleWithFixedDelay(this::sendHeartbeats, interval, interval, TimeUnit.MILLISECONDS);
-            this.heartbeatScheduler = scheduler;
             ensureHubSubscribedLocked();
+            long interval = Math.max(20L, heartbeatIntervalMs);
+            ScheduledExecutorService scheduler = this.heartbeatScheduler;
+            if (scheduler == null || scheduler.isShutdown()) {
+                scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "realtime-sse-heartbeat");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+                try {
+                    scheduler.scheduleWithFixedDelay(this::sendHeartbeats, interval, interval, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException error) {
+                    scheduler.shutdownNow();
+                    throw error;
+                }
+                this.heartbeatScheduler = scheduler;
+            }
             accepting.set(true);
             running.set(true);
         }
@@ -169,41 +177,39 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
 
     @Override
     public void stop() {
-        ScheduledExecutorService scheduler;
-        AutoCloseable subscription;
         synchronized (lifecycleLock) {
             accepting.set(false);
             stopped.set(true);
-            scheduler = this.heartbeatScheduler;
+            ScheduledExecutorService scheduler = this.heartbeatScheduler;
             this.heartbeatScheduler = null;
-            subscription = this.hubSubscription;
+            AutoCloseable subscription = this.hubSubscription;
             this.hubSubscription = null;
             if (!running.get() && scheduler == null && subscription == null && activeConnections.isEmpty()) {
                 return;
             }
-        }
-        try {
-            if (subscription != null) {
-                try {
-                    subscription.close();
-                } catch (Exception ignored) {}
-            }
-            if (scheduler != null) {
-                scheduler.shutdownNow();
-                try {
-                    scheduler.awaitTermination(2L, TimeUnit.SECONDS);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
+            try {
+                if (subscription != null) {
+                    try {
+                        subscription.close();
+                    } catch (Exception ignored) {}
                 }
+                if (scheduler != null) {
+                    scheduler.shutdownNow();
+                    try {
+                        scheduler.awaitTermination(2L, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                for (ClientConnection conn : List.copyOf(activeConnections)) {
+                    closeConnection(conn, true);
+                }
+                activeConnections.clear();
+                userConnections.clear();
+                channelSubscribers.clear();
+            } finally {
+                running.set(false);
             }
-            for (ClientConnection conn : List.copyOf(activeConnections)) {
-                closeConnection(conn, true);
-            }
-            activeConnections.clear();
-            userConnections.clear();
-            channelSubscribers.clear();
-        } finally {
-            running.set(false);
         }
     }
 
@@ -298,17 +304,16 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
                 return emitter;
             }
             evicted = registerConnection(conn);
-            if (!accepting.get()) {
+            if (!accepting.get() || conn.closed.get()) {
                 closeConnection(conn, true);
-                return emitter;
-            }
-            if (!sendConnectedLocked(conn)) {
+            } else if (!sendConnectedLocked(conn)) {
                 closeConnection(conn, true);
             } else if (sinceEventId != null) {
-                List<BufferedEvent> replayEvents = collectReplayEvents(channels, sinceEventId);
-                for (BufferedEvent event : replayEvents) {
+                ReplaySnapshot snapshot = collectReplayEvents(channels, sinceEventId);
+                conn.replayHighWaterMark = snapshot.maxEventId();
+                for (BufferedEvent event : snapshot.events()) {
                     if (conn.closed.get()) break;
-                    if (event.id() <= conn.lastDeliveredEventId) continue;
+                    if (!conn.channels.contains(event.channelKey())) continue;
                     if (!sendBufferedEventLocked(conn, event)) {
                         closeConnection(conn, true);
                         break;
@@ -363,9 +368,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
         if (channelKey == null || channelKey.isBlank() || rawPayload == null) return;
         Map<String, Object> safePayload = sanitizePayload(rawPayload);
         String eventName = String.valueOf(safePayload.getOrDefault("type", "event"));
-        long eventId = eventIdGenerator.incrementAndGet();
-        BufferedEvent event = new BufferedEvent(eventId, channelKey, eventName, safePayload, clock.millis());
-        appendToRingBuffer(event);
+        BufferedEvent event = recordAndBufferEvent(channelKey, eventName, safePayload);
 
         CopyOnWriteArraySet<ClientConnection> subscribers = channelSubscribers.get(channelKey);
         if (subscribers == null || subscribers.isEmpty()) return;
@@ -388,7 +391,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             boolean failed = false;
             synchronized (conn.sendLock) {
                 if (conn.closed.get() || !conn.channels.contains(channelKey)) continue;
-                if (event.id() <= conn.lastDeliveredEventId) continue;
+                if (event.id() <= conn.replayHighWaterMark) continue;
                 failed = !sendBufferedEventLocked(conn, event);
             }
             if (failed) {
@@ -400,6 +403,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
     private void sendHeartbeats() {
         if (!accepting.get()) return;
         for (ClientConnection conn : List.copyOf(activeConnections)) {
+            if (!accepting.get() || Thread.currentThread().isInterrupted()) break;
             if (conn.closed.get()) continue;
             try {
                 // 周期心跳顺带清理已过期且被撤权的商户频道订阅。
@@ -455,8 +459,11 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             synchronized (membershipCacheLock) {
                 cached = membershipCache.get(conn.userId);
             }
-            if (cached != null && now - cached.checkedAtMillis() < ttl) {
-                return cached.activeMerchantIds().contains(merchantId) ? MembershipCheckResult.ACTIVE : MembershipCheckResult.REVOKED;
+            if (cached != null) {
+                long elapsed = now - cached.checkedAtMillis();
+                if (elapsed >= 0L && elapsed < ttl) {
+                    return cached.activeMerchantIds().contains(merchantId) ? MembershipCheckResult.ACTIVE : MembershipCheckResult.REVOKED;
+                }
             }
         }
         Set<String> fresh = queryActiveMerchants(conn.userId);
@@ -507,8 +514,22 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
     private List<ClientConnection> registerConnection(ClientConnection conn) {
         int cap = Math.max(1, maxConnectionsPerUser);
         List<ClientConnection> evicted = new ArrayList<>();
+        // 先在桶锁内原子登记频道订阅，再纳入活跃表与单用户队列，杜绝并发关闭/驱逐导致的漏订或僵尸订阅残留。
+        for (String channel : conn.channels) {
+            channelSubscribers.compute(channel, (k, set) -> {
+                if (conn.closed.get()) return set;
+                CopyOnWriteArraySet<ClientConnection> target = set == null ? new CopyOnWriteArraySet<>() : set;
+                target.add(conn);
+                return target;
+            });
+        }
+        if (conn.closed.get()) {
+            removeFromRegistries(conn);
+            return evicted;
+        }
         activeConnections.add(conn);
         userConnections.compute(conn.userId, (uid, deque) -> {
+            if (conn.closed.get()) return deque;
             Deque<ClientConnection> target = deque == null ? new ArrayDeque<>() : deque;
             while (target.size() >= cap) {
                 ClientConnection oldest = target.pollFirst();
@@ -519,14 +540,24 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             target.addLast(conn);
             return target;
         });
-        for (String channel : conn.channels) {
-            channelSubscribers.computeIfAbsent(channel, k -> new CopyOnWriteArraySet<>()).add(conn);
+        if (conn.closed.get()) {
+            removeFromRegistries(conn);
         }
         return evicted;
     }
 
     private boolean closeConnection(ClientConnection conn, boolean completeEmitter) {
         if (!conn.closed.compareAndSet(false, true)) return false;
+        removeFromRegistries(conn);
+        if (completeEmitter) {
+            synchronized (conn.sendLock) {
+                completeQuietly(conn.emitter);
+            }
+        }
+        return true;
+    }
+
+    private void removeFromRegistries(ClientConnection conn) {
         activeConnections.remove(conn);
         userConnections.computeIfPresent(conn.userId, (uid, deque) -> {
             deque.remove(conn);
@@ -538,12 +569,6 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
                 return set.isEmpty() ? null : set;
             });
         }
-        if (completeEmitter) {
-            synchronized (conn.sendLock) {
-                completeQuietly(conn.emitter);
-            }
-        }
-        return true;
     }
 
     private boolean sendConnectedLocked(ClientConnection conn) {
@@ -563,7 +588,6 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
     private boolean sendBufferedEventLocked(ClientConnection conn, BufferedEvent event) {
         try {
             conn.emitter.send(SseEmitter.event().id(String.valueOf(event.id())).name(event.eventName()).data(event.payload()));
-            conn.lastDeliveredEventId = event.id();
             return true;
         } catch (Exception error) {
             log.debug("realtime_sse_event_send_failed diagnostic={}", FailureDiagnostics.describe(error));
@@ -571,13 +595,16 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
         }
     }
 
-    private void appendToRingBuffer(BufferedEvent event) {
+    private BufferedEvent recordAndBufferEvent(String channelKey, String eventName, Map<String, Object> safePayload) {
         int perChannelCap = Math.max(1, ringBufferPerChannel);
         int channelCap = Math.max(1, maxBufferedChannels);
         long ttlMs = Math.max(1_000L, ringBufferTtlMs);
-        long now = event.timestampMs();
         synchronized (bufferLock) {
-            ArrayDeque<BufferedEvent> deque = channelBuffers.computeIfAbsent(event.channelKey(), k -> new ArrayDeque<>(Math.min(perChannelCap, 64)));
+            // 在 bufferLock 内原子分配单调 eventId 并入队，保证重放高水位与实时推送严格可线性化。
+            long eventId = eventIdGenerator.incrementAndGet();
+            long now = clock.millis();
+            BufferedEvent event = new BufferedEvent(eventId, channelKey, eventName, safePayload, now);
+            ArrayDeque<BufferedEvent> deque = channelBuffers.computeIfAbsent(channelKey, k -> new ArrayDeque<>(Math.min(perChannelCap, 64)));
             pruneExpiredLocked(deque, now, ttlMs);
             deque.addLast(event);
             while (deque.size() > perChannelCap) {
@@ -589,14 +616,17 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
                 iterator.next();
                 iterator.remove();
             }
+            return event;
         }
     }
 
-    private List<BufferedEvent> collectReplayEvents(Set<String> authorizedChannels, long sinceEventId) {
+    private ReplaySnapshot collectReplayEvents(Set<String> authorizedChannels, long sinceEventId) {
         long now = clock.millis();
         long ttlMs = Math.max(1_000L, ringBufferTtlMs);
         List<BufferedEvent> replay = new ArrayList<>();
+        long maxEventId;
         synchronized (bufferLock) {
+            maxEventId = eventIdGenerator.get();
             for (String channel : authorizedChannels) {
                 ArrayDeque<BufferedEvent> deque = channelBuffers.get(channel);
                 if (deque == null) continue;
@@ -613,7 +643,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             }
         }
         replay.sort(Comparator.comparingLong(BufferedEvent::id));
-        return replay;
+        return new ReplaySnapshot(maxEventId, replay);
     }
 
     private static void pruneExpiredLocked(ArrayDeque<BufferedEvent> deque, long nowMs, long ttlMs) {
@@ -634,13 +664,24 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             if (rawKey == null) return;
             String key = rawKey.toString();
             if (isSensitiveKey(key)) return;
-            if (value instanceof Map<?, ?> nested) {
-                copy.put(key, sanitizeMap(nested, depth + 1));
-            } else {
-                copy.put(key, value);
-            }
+            copy.put(key, sanitizeValue(value, depth + 1));
         });
         return Collections.unmodifiableMap(copy);
+    }
+
+    private static Object sanitizeValue(Object value, int depth) {
+        if (value == null || depth > 4) return value;
+        if (value instanceof Map<?, ?> nested) {
+            return sanitizeMap(nested, depth);
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copied = new ArrayList<>(list.size());
+            for (Object item : list) {
+                copied.add(sanitizeValue(item, depth + 1));
+            }
+            return Collections.unmodifiableList(copied);
+        }
+        return value;
     }
 
     private static boolean isSensitiveKey(String key) {
@@ -682,6 +723,8 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
 
     private record BufferedEvent(long id, String channelKey, String eventName, Map<String, Object> payload, long timestampMs) {}
 
+    private record ReplaySnapshot(long maxEventId, List<BufferedEvent> events) {}
+
     private record MembershipCacheEntry(Set<String> activeMerchantIds, long checkedAtMillis) {}
 
     private static final class ClientConnection {
@@ -691,7 +734,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
         final Set<String> channels;
         final Object sendLock = new Object();
         final AtomicBoolean closed = new AtomicBoolean(false);
-        long lastDeliveredEventId = 0L;
+        long replayHighWaterMark = 0L;
 
         ClientConnection(String userId, SseEmitter emitter, Set<String> channels) {
             this.userId = userId;

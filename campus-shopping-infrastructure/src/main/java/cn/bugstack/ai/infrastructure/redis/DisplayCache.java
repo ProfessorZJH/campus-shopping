@@ -42,6 +42,7 @@ public class DisplayCache {
     private static final int DEFAULT_MAX_IN_FLIGHT_KEYS = 512;
     private static final long DEFAULT_SINGLE_FLIGHT_TIMEOUT_MS = 5_000L;
     private static final long NULL_SENTINEL_L2_TTL_SECONDS = 15L;
+    private static final int EVICT_EPOCH_STRIPES = 256;
 
     private final ObjectProvider<RedisClients> clients;
     private final ObjectMapper mapper;
@@ -61,6 +62,7 @@ public class DisplayCache {
         }
     };
     private final ConcurrentHashMap<String, FlightHandle> inFlight = new ConcurrentHashMap<>();
+    private final AtomicLong[] evictEpochs = createEvictEpochs();
 
     private final AtomicLong l1Hits = new AtomicLong();
     private final AtomicLong l2Hits = new AtomicLong();
@@ -94,18 +96,24 @@ public class DisplayCache {
     }
 
     public void evictAfterCommit(String key) {
+        if (key == null) return;
         Runnable action = () -> {
             invalidateLocal(key);
-            RedisClients redis = clients == null ? null : clients.getIfAvailable();
-            if (redis != null) {
-                try {
-                    redis
-                        .cache()
-                        .getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE)
-                        .delete();
-                } catch (RuntimeException error) {
-                    diagnostic();
+            try {
+                RedisClients redis = clients == null ? null : clients.getIfAvailable();
+                if (redis != null) {
+                    try {
+                        redis
+                            .cache()
+                            .getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE)
+                            .delete();
+                    } catch (RuntimeException error) {
+                        diagnostic();
+                    }
                 }
+            } finally {
+                // 删除 L2 后再次清理本机 L1 并推进失效纪元，关闭 L2 删除往返期间旧值回填 L1 的竞态窗口。
+                invalidateLocal(key);
             }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -125,6 +133,7 @@ public class DisplayCache {
     /** 立即清理本机 L1 缓存与空哨兵，并标记该键在途单飞结果不得回填。 */
     public void invalidateLocal(String key) {
         if (key == null) return;
+        evictEpochs[stripeIndex(key)].incrementAndGet();
         synchronized (l1Lock) {
             l1Cache.remove(key);
         }
@@ -134,6 +143,9 @@ public class DisplayCache {
 
     /** 清空本机全部 L1 缓存，并阻止当前所有在途单飞结果回填旧值。 */
     public void clearLocal() {
+        for (AtomicLong epoch : evictEpochs) {
+            epoch.incrementAndGet();
+        }
         synchronized (l1Lock) {
             l1Cache.clear();
         }
@@ -192,6 +204,7 @@ public class DisplayCache {
         RedisClients redis = clients == null ? null : clients.getIfAvailable();
         boolean redisAvailable = redis != null;
         if (redisAvailable) {
+            long epochBeforeL2 = evictEpoch(key);
             RBucket<String> bucket = redis.cache().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE);
             String data = null;
             try {
@@ -203,7 +216,9 @@ public class DisplayCache {
             if (redisAvailable && data != null) {
                 if (NULL_SENTINEL.equals(data)) {
                     if (allowNullSentinel) {
-                        putL1NullSentinel(key);
+                        if (evictEpoch(key) == epochBeforeL2) {
+                            putL1NullSentinel(key);
+                        }
                         l2Hits.incrementAndGet();
                         return null;
                     }
@@ -211,7 +226,9 @@ public class DisplayCache {
                     try {
                         T cached = mapper.readValue(data, type);
                         if (cached != null) {
-                            putL1Json(key, data, seconds);
+                            if (evictEpoch(key) == epochBeforeL2) {
+                                putL1Json(key, data, seconds);
+                            }
                             l2Hits.incrementAndGet();
                             return cached;
                         }
@@ -267,6 +284,7 @@ public class DisplayCache {
             if (refreshed != null) {
                 if (refreshed.nullSentinel() && allowNullSentinel) {
                     l1Hits.incrementAndGet();
+                    inFlight.remove(flightKey, handle);
                     handle.future.complete(FlightResult.ofNullSentinel());
                     return null;
                 }
@@ -274,15 +292,19 @@ public class DisplayCache {
                     T cached = deserializeL1(key, refreshed, type);
                     if (cached != null) {
                         l1Hits.incrementAndGet();
+                        inFlight.remove(flightKey, handle);
                         handle.future.complete(FlightResult.ofJson(refreshed.payloadJson(), cached));
                         return cached;
                     }
                 }
             }
             FlightResult result = loadAndPopulate(key, seconds, type, loader, allowNullSentinel, redis, redisAvailable, handle);
+            // 先摘除在途单飞句柄再唤醒等待方，杜绝重试或新请求读到已完成/已失败的旧 Future。
+            inFlight.remove(flightKey, handle);
             handle.future.complete(result);
             return unpackResult(result, type);
         } catch (Throwable error) {
+            inFlight.remove(flightKey, handle);
             handle.future.completeExceptionally(error);
             throw error;
         } finally {
@@ -300,6 +322,7 @@ public class DisplayCache {
         boolean redisAvailable,
         FlightHandle handle
     ) {
+        long epochBeforeLoad = evictEpoch(key);
         RBucket<String> bucket = redisAvailable && redis != null ? redis.cache().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE) : null;
         org.redisson.api.RLock lock = null;
         boolean locked = false;
@@ -310,7 +333,7 @@ public class DisplayCache {
                 if (locked) {
                     String second = bucket.get();
                     if (NULL_SENTINEL.equals(second)) {
-                        if (!isInvalidated(handle)) putL1NullSentinel(key);
+                        if (!isInvalidated(handle, key, epochBeforeLoad)) putL1NullSentinel(key);
                         l2Hits.incrementAndGet();
                         return FlightResult.ofNullSentinel();
                     }
@@ -318,12 +341,18 @@ public class DisplayCache {
                         try {
                             T cached = mapper.readValue(second, type);
                             if (cached != null) {
-                                if (!isInvalidated(handle)) putL1Json(key, second, seconds);
+                                if (!isInvalidated(handle, key, epochBeforeLoad)) putL1Json(key, second, seconds);
                                 l2Hits.incrementAndGet();
                                 return FlightResult.ofJson(second, cached);
                             }
                         } catch (JsonProcessingException ignored) {
                             diagnostic();
+                        }
+                        try {
+                            bucket.compareAndSet(second, null);
+                        } catch (RuntimeException error) {
+                            diagnostic();
+                            bucket = null;
                         }
                     }
                 }
@@ -340,10 +369,10 @@ public class DisplayCache {
             if (value == null) {
                 if (allowNullSentinel) {
                     boolean writeL1 = true;
-                    if (bucket != null && !isInvalidated(handle)) {
+                    if (bucket != null && !isInvalidated(handle, key, epochBeforeLoad)) {
                         writeL1 = writeL2IfAbsent(bucket, NULL_SENTINEL, Duration.ofSeconds(NULL_SENTINEL_L2_TTL_SECONDS));
                     }
-                    if (writeL1 && !isInvalidated(handle)) {
+                    if (writeL1 && !isInvalidated(handle, key, epochBeforeLoad)) {
                         putL1NullSentinel(key);
                     }
                     return FlightResult.ofNullSentinel();
@@ -357,12 +386,12 @@ public class DisplayCache {
                 diagnostic();
                 return FlightResult.ofRawOnly(value);
             }
-            if (!isInvalidated(handle)) {
+            if (!isInvalidated(handle, key, epochBeforeLoad)) {
                 boolean writeL1 = true;
                 if (bucket != null) {
                     writeL1 = writeL2IfAbsent(bucket, json, l2Duration(seconds));
                 }
-                if (writeL1 && !isInvalidated(handle)) {
+                if (writeL1 && !isInvalidated(handle, key, epochBeforeLoad)) {
                     putL1Json(key, json, seconds);
                 }
             }
@@ -507,8 +536,25 @@ public class DisplayCache {
         }
     }
 
-    private boolean isInvalidated(FlightHandle handle) {
-        return handle != null && handle.invalidated.get();
+    private boolean isInvalidated(FlightHandle handle, String key, long epochBeforeLoad) {
+        return (handle != null && handle.invalidated.get()) || evictEpoch(key) != epochBeforeLoad;
+    }
+
+    private long evictEpoch(String key) {
+        return evictEpochs[stripeIndex(key)].get();
+    }
+
+    private static int stripeIndex(String key) {
+        int hash = key.hashCode();
+        return (hash ^ (hash >>> 16)) & (EVICT_EPOCH_STRIPES - 1);
+    }
+
+    private static AtomicLong[] createEvictEpochs() {
+        AtomicLong[] stripes = new AtomicLong[EVICT_EPOCH_STRIPES];
+        for (int i = 0; i < EVICT_EPOCH_STRIPES; i++) {
+            stripes[i] = new AtomicLong();
+        }
+        return stripes;
     }
 
     private void diagnostic() {
