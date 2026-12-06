@@ -19,9 +19,9 @@ import {
   invalidateMerchantSearch,
   hasPermission,
 } from '../services/store.js';
-const { ref, computed, watch, onMounted } = Vue;
+const { ref, computed, watch, onMounted, onUnmounted } = Vue;
 
-function yuanToCent(value) {
+export function yuanToCent(value) {
   const v = String(value).trim();
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(v)) throw new Error('请输入正确金额（最多两位小数）');
   const [a, b = ''] = v.split('.');
@@ -31,13 +31,81 @@ function yuanToCent(value) {
   return cent;
 }
 
-const activeSkuCount = (p) => (p?.skus || []).filter((s) => s.status === 'ACTIVE').length;
-const skuStatusReason = (p, s) =>
+export const activeSkuCount = (p) => (p?.skus || []).filter((s) => s.status === 'ACTIVE').length;
+export const skuStatusReason = (p, s) =>
   p?.status === 'PUBLISHED' && s.status === 'ACTIVE' && activeSkuCount(p) <= 1
     ? '已上架商品须保留至少一个有效规格'
     : '';
-const publishReason = (p) =>
+export const publishReason = (p) =>
   p?.status !== 'PUBLISHED' && !activeSkuCount(p) ? '请先启用至少一个规格再上架' : '';
+
+export function createEmptyMerchantContextState(defaultCategoryCode = 'food') {
+  return {
+    selectedId: '',
+    selectedSkuId: '',
+    drawerTab: 'stock',
+    adjustment: 1,
+    pendingReplenishKey: '',
+    pendingReplenishPayload: '',
+    saving: false,
+    modal: '',
+    activePriceSku: null,
+    newPrice: '',
+    skuForm: { specKey: '', price: '' },
+    info: {
+      title: '',
+      description: '',
+      categoryCode: defaultCategoryCode,
+      imageUrl: '',
+      imageUrls: [],
+    },
+    form: {
+      title: '',
+      description: '',
+      categoryCode: defaultCategoryCode,
+      imageUrl: '',
+      imageUrls: [],
+      skus: [{ specKey: '默认规格', price: '' }],
+    },
+    createImageUploading: false,
+    editImageUploading: false,
+    createImageInvalid: false,
+    editImageInvalid: false,
+  };
+}
+
+export function shouldResetMerchantContext(prev, next) {
+  if (!prev || !next) return false;
+  if (prev.identityVersion !== next.identityVersion) return true;
+  if (prev.actorId && prev.actorId !== next.actorId) return true;
+  if (prev.merchantId && prev.merchantId !== next.merchantId) return true;
+  return false;
+}
+
+export function isMerchantRequestCurrent(snapshot, current) {
+  if (!snapshot || !current) return false;
+  if (!snapshot.alive) return false;
+  if (snapshot.epoch !== current.epoch) return false;
+  if (snapshot.actorId !== current.actorId) return false;
+  if (snapshot.merchantId && snapshot.merchantId !== current.merchantId) return false;
+  return true;
+}
+
+export function buildReplenishIdempotencyState({
+  actorId = '',
+  merchantId = '',
+  skuId = '',
+  quantity = 0,
+  prevKey = '',
+  prevPayload = '',
+  nextIdempotencyKey = idempotency,
+}) {
+  const payload = `${actorId}:${merchantId}:${skuId}:${quantity}`;
+  if (prevKey && prevPayload === payload) {
+    return { key: prevKey, payload };
+  }
+  return { key: nextIdempotencyKey(), payload };
+}
 
 export default {
   name: 'Merchant',
@@ -138,6 +206,43 @@ export default {
       drawerTab.value = 'stock';
     }
 
+    let loadEpoch = 0;
+    let mutationEpoch = 0;
+    let resettingPage = false;
+
+    const defaultCategoryCode = () => store.categories.find((c) => c.active)?.code || 'food';
+
+    function clearContextState() {
+      scope.begin();
+      ++loadEpoch;
+      ++mutationEpoch;
+      const clean = createEmptyMerchantContextState(defaultCategoryCode());
+      selectedId.value = clean.selectedId;
+      selectedSkuId.value = clean.selectedSkuId;
+      drawerTab.value = clean.drawerTab;
+      adjustment.value = clean.adjustment;
+      pendingReplenishKey.value = clean.pendingReplenishKey;
+      pendingReplenishPayload.value = clean.pendingReplenishPayload;
+      saving.value = clean.saving;
+      modal.value = clean.modal;
+      activePriceSku.value = clean.activePriceSku;
+      newPrice.value = clean.newPrice;
+      skuForm.value = clean.skuForm;
+      info.value = clean.info;
+      form.value = clean.form;
+      createImageUploading.value = clean.createImageUploading;
+      editImageUploading.value = clean.editImageUploading;
+      createImageInvalid.value = clean.createImageInvalid;
+      editImageInvalid.value = clean.editImageInvalid;
+      resettingPage = true;
+      search.value = '';
+      category.value = '';
+      status.value = '';
+      sort.value = 'NEWEST';
+      page.value = 1;
+      resettingPage = false;
+    }
+
     watch(
       selected,
       (p, previous) => {
@@ -159,6 +264,9 @@ export default {
                 ? [p.imageUrl]
                 : [],
           };
+        } else {
+          selectedSkuId.value = '';
+          info.value = createEmptyMerchantContextState(defaultCategoryCode()).info;
         }
       },
       { immediate: true },
@@ -166,27 +274,62 @@ export default {
 
     function refreshPage() {
       if (preview) return Promise.resolve();
+      const request = scope.begin();
+      const stamp = ++loadEpoch;
+      const targetMid = store.merchantId;
+      const actor = store.user?.userId || '';
       return loadMerchant({
-        signal: scope.begin().signal,
+        signal: request.signal,
         page: page.value,
         size: 9,
         q: search.value,
         category: category.value,
         status: status.value === 'low' ? 'LOW_STOCK' : status.value,
         sort: sort.value,
+      }).then((result) => {
+        if (
+          !isMerchantRequestCurrent(
+            { alive: request.current(), epoch: stamp, merchantId: targetMid, actorId: actor },
+            { epoch: loadEpoch, merchantId: store.merchantId, actorId: store.user?.userId || '' },
+          )
+        ) {
+          return null;
+        }
+        return result;
       });
     }
 
     onMounted(refreshPage);
+    onUnmounted(() => {
+      ++loadEpoch;
+      ++mutationEpoch;
+    });
 
-    let resettingPage = false;
+    watch(
+      [() => store.identityVersion, () => store.merchantId, () => store.user?.userId || ''],
+      ([nextVer, nextMid, nextActor], [prevVer, prevMid, prevActor]) => {
+        if (
+          !shouldResetMerchantContext(
+            { identityVersion: prevVer, merchantId: prevMid, actorId: prevActor },
+            { identityVersion: nextVer, merchantId: nextMid, actorId: nextActor },
+          )
+        ) {
+          return;
+        }
+        if (!preview) invalidateMerchantSearch();
+        clearContextState();
+        if (!preview && (nextMid || nextActor)) {
+          refreshPage();
+        }
+      },
+    );
+
     watch(
       [page, search, category, status, sort],
       (next, previous) => {
         if (resettingPage) return;
         if (!preview) {
           invalidateMerchantSearch();
-          scope.begin();
           store.loading = true;
         }
         const filterChanged = next.slice(1).some((v, i) => v !== previous[i + 1]);
@@ -217,7 +360,6 @@ export default {
       if (!changed) return;
       if (!preview) {
         invalidateMerchantSearch();
-        scope.begin();
         store.loading = true;
       }
       refreshPage();
@@ -256,6 +398,19 @@ export default {
       if (form.value.skus.length > 1) form.value.skus.splice(index, 1);
     }
 
+    function beginMutationGuard() {
+      const current = scope.capture();
+      const mutStamp = ++mutationEpoch;
+      const targetMid = store.merchantId;
+      const actor = store.user?.userId || '';
+      const stillCurrent = () =>
+        isMerchantRequestCurrent(
+          { alive: current(), epoch: mutStamp, merchantId: targetMid, actorId: actor },
+          { epoch: mutationEpoch, merchantId: store.merchantId, actorId: store.user?.userId || '' },
+        );
+      return { mutStamp, targetMid, actor, stillCurrent };
+    }
+
     async function create() {
       if (previewGuard() || saving.value || createImageUploading.value) return;
       if (createImageInvalid.value) {
@@ -281,26 +436,29 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const body = {
+        title: f.title.trim(),
+        description: f.description.trim(),
+        categoryCode: f.categoryCode,
+        imageUrl: f.imageUrl || '',
+        imageUrls: [...f.imageUrls],
+        skus,
+      };
       saving.value = true;
       try {
-        await api('/merchants/' + encodeURIComponent(store.merchantId) + '/products', {
+        await api('/merchants/' + encodeURIComponent(targetMid) + '/products', {
           method: 'POST',
-          body: {
-            title: f.title.trim(),
-            description: f.description.trim(),
-            categoryCode: f.categoryCode,
-            imageUrl: f.imageUrl || '',
-            imageUrls: f.imageUrls,
-            skus,
-          },
+          body,
         });
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('商品已创建（草稿）');
+        if (stillCurrent()) notify('商品已创建（草稿）');
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -322,24 +480,29 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus',
           { method: 'POST', body: { specKey, priceCent } },
         );
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('规格已新增');
-        drawerTab.value = 'sku';
+        if (stillCurrent()) {
+          notify('规格已新增');
+          drawerTab.value = 'sku';
+        }
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -349,27 +512,32 @@ export default {
         return;
       }
       if (previewGuard() || saving.value || !owned.value || !selected.value) return;
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const expectedVersion = selected.value.version;
+      const nextActive = sku.status !== 'ACTIVE';
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus/' +
             encodeURIComponent(sku.skuId) +
             '/status',
           {
             method: 'PUT',
-            body: { active: sku.status !== 'ACTIVE', expectedVersion: selected.value.version },
+            body: { active: nextActive, expectedVersion },
           },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify('规格状态已更新');
+        if (stillCurrent()) notify('规格状态已更新');
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -379,22 +547,25 @@ export default {
         return;
       }
       if (previewGuard() || saving.value || !owned.value) return;
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const wasPublished = p.status === 'PUBLISHED';
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
             encodeURIComponent(p.productId) +
             '/publish',
-          { method: 'POST', body: { published: p.status !== 'PUBLISHED' } },
+          { method: 'POST', body: { published: !wasPublished } },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify(p.status === 'PUBLISHED' ? '已下架' : '已上架');
+        if (stillCurrent()) notify(wasPublished ? '已下架' : '已上架');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -406,30 +577,38 @@ export default {
         notify('补货数量必须为1~1000000');
         return;
       }
-      const fingerprint = store.merchantId + ':' + selectedSku.value.skuId + ':' + n;
-      if (fingerprint !== pendingReplenishPayload.value) {
-        pendingReplenishKey.value = idempotency();
-        pendingReplenishPayload.value = fingerprint;
-      }
+      const { mutStamp, targetMid, actor, stillCurrent } = beginMutationGuard();
+      const skuId = selectedSku.value.skuId;
+      const idem = buildReplenishIdempotencyState({
+        actorId: actor,
+        merchantId: targetMid,
+        skuId,
+        quantity: n,
+        prevKey: pendingReplenishKey.value,
+        prevPayload: pendingReplenishPayload.value,
+      });
+      pendingReplenishKey.value = idem.key;
+      pendingReplenishPayload.value = idem.payload;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/stocks/' +
-            encodeURIComponent(selectedSku.value.skuId) +
+            encodeURIComponent(skuId) +
             '/replenish',
-          { method: 'POST', body: { quantity: n }, key: pendingReplenishKey.value },
+          { method: 'POST', body: { quantity: n }, key: idem.key },
         );
+        if (!stillCurrent()) return;
         pendingReplenishKey.value = '';
         pendingReplenishPayload.value = '';
         adjustment.value = 1;
         await refreshPage();
-        notify('补货完成');
+        if (stillCurrent()) notify('补货完成');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -450,31 +629,35 @@ export default {
         notify('商品名称不能为空');
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const body = {
+        title: info.value.title.trim(),
+        description: info.value.description.trim(),
+        categoryCode: info.value.categoryCode,
+        imageUrl: info.value.imageUrl || '',
+        imageUrls: [...info.value.imageUrls],
+        expectedVersion: selected.value.version,
+      };
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId),
+            encodeURIComponent(productId),
           {
             method: 'PUT',
-            body: {
-              title: info.value.title.trim(),
-              description: info.value.description.trim(),
-              categoryCode: info.value.categoryCode,
-              imageUrl: info.value.imageUrl || '',
-              imageUrls: info.value.imageUrls,
-              expectedVersion: selected.value.version,
-            },
+            body,
           },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify('商品信息已更新');
+        if (stillCurrent()) notify('商品信息已更新');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -494,25 +677,30 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const skuId = activePriceSku.value.skuId;
+      const expectedVersion = selected.value.version;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus/' +
-            encodeURIComponent(activePriceSku.value.skuId) +
+            encodeURIComponent(skuId) +
             '/price',
-          { method: 'PUT', body: { priceCent: cent, expectedVersion: selected.value.version } },
+          { method: 'PUT', body: { priceCent: cent, expectedVersion } },
         );
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('售价已更新');
+        if (stillCurrent()) notify('售价已更新');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
 
@@ -638,6 +826,6 @@ export default {
     <div v-if="modal==='create'" v-modal="() => modal=''" class="ui-overlay" @click.self="modal=''">
       <MerchantCreateForm v-model:form="form" :categories="store.categories" :merchant-id="store.merchantId" :preview="preview" :owned="owned" :saving="saving" :image-uploading="createImageUploading" :image-invalid="createImageInvalid" @close="modal=''" @submit="create" @add-sku="addCreateSku" @remove-sku="removeCreateSku" @image-busy="createImageUploading=$event" @image-invalid="createImageInvalid=$event"/>
     </div>
-    <AuthDialog v-if="loginOpen" @close="loginOpen=false" @success="refreshPage" />
+    <AuthDialog v-if="loginOpen" @close="loginOpen=false" />
   </BackofficeShell>`,
 };
