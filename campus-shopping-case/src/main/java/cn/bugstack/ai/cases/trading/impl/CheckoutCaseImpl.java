@@ -90,9 +90,9 @@ public class CheckoutCaseImpl implements ICheckoutCase {
     @Transactional(rollbackFor = Exception.class)
     public OrderReadModel checkout(String buyer, String merchant, List<CheckoutItemEntity> items, String requestKey, String buyerRemark, String pickupSlot) {
         accounts.requireActive(buyer);
-        String key = text(requestKey, "下单幂等键", 64);
-        String cleanMerchant = text(merchant, "商户编号", 36);
-        String cleanRemark = optional(buyerRemark, 200);
+        String key = cleanRequired(requestKey, "下单幂等键", 64);
+        String cleanMerchant = cleanRequired(merchant, "商户编号", 36);
+        String cleanRemark = cleanOptional(buyerRemark, 200);
         String cleanSlot = PickupSlotPolicy.normalize(pickupSlot);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
         // 统一校验去空白、拒绝重复 SKU，并按 skuId 严格升序排列，保证指纹、报价锁与库存锁顺序一致。
@@ -102,7 +102,7 @@ public class CheckoutCaseImpl implements ICheckoutCase {
                 i != null && i.quantity() > 0 && i.quantity() <= 99 && i.expectedPriceCent() > 0 && i.expectedVersion() >= 0,
                 ResponseCode.ILLEGAL_PARAMETER
             );
-            String skuId = text(i.skuId(), "SKU", 64);
+            String skuId = cleanRequired(i.skuId(), "SKU", 64);
             CheckoutItemEntity normalized = new CheckoutItemEntity(skuId, i.quantity(), i.expectedPriceCent(), i.expectedVersion());
             require(canonicalItems.putIfAbsent(skuId, normalized) == null, ResponseCode.ILLEGAL_PARAMETER);
         }
@@ -166,5 +166,23 @@ public class CheckoutCaseImpl implements ICheckoutCase {
             delayScheduler.scheduleOrderExpiryAfterCommit(orderId, minutes * 60L);
         }
         return query.view(order);
+    }
+
+    private static String cleanRequired(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

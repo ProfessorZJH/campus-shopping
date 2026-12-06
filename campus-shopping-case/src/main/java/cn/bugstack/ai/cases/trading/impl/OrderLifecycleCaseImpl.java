@@ -101,6 +101,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
+        require(channel == null || !hasControlChar(channel), ResponseCode.ILLEGAL_PARAMETER);
         String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
         String tradeNo = generateTradeNo(normalizedChannel, clock.instant());
         if (o.pay(clock.instant(), normalizedChannel, tradeNo)) {
@@ -206,8 +207,8 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     private void prepare(String actor, String merchant, String id, boolean ready) {
         access.requirePermission(actor, merchant, "order.prepare");
         OrderAggregate o = trading.orderForUpdate(id);
-        require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
+        o.requireMerchant(merchant);
+        o.requirePaidForFulfillment();
         boolean changed = ready ? fulfillment.markReady(id) : fulfillment.startPreparing(id);
         if (changed) {
             events.record(id, null, ready ? "READY" : "PREPARING", actor, "MERCHANT", "");
@@ -230,7 +231,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
+        o.requirePaidForFulfillment();
         requireNoPendingRefund(id);
         PickupTokenVO issued = fulfillment.issue(id);
         if (redisHub != null && issued != null && issued.pinCode() != null && !issued.pinCode().isBlank()) {
@@ -243,8 +244,8 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public OrderReadModel verifyPickup(String actor, String merchant, String id, String token) {
         access.requirePermission(actor, merchant, "pickup.verify");
         OrderAggregate o = trading.orderForUpdate(id);
-        require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
-        require(o.state() == OrderStatusEnumVO.PAID || o.state() == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
+        o.requireMerchant(merchant);
+        o.requirePickupVerifiable();
         requireNoPendingRefund(id);
         boolean changed;
         try {
@@ -278,13 +279,20 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     @Transactional(rollbackFor = Exception.class)
     public OrderReadModel quickVerifyPickup(String actor, String merchant, String code) {
         access.requirePermission(actor, merchant, "pickup.verify");
-        String input = text(code, "核销码", 200);
+        String input = cleanRequired(code, "核销码", 200);
         if (redisHub != null) redisHub.checkPinBruteForce(merchant, actor);
         String orderId = null;
         String verifyToken = input;
         if (input.startsWith("CS1|")) {
             String[] parts = input.split("\\|", 3);
-            if (parts.length == 3 && !parts[1].isBlank() && !parts[2].isBlank()) {
+            if (
+                parts.length == 3 &&
+                !parts[1].isBlank() &&
+                parts[1].length() <= 64 &&
+                parts[1].equals(parts[1].strip()) &&
+                !parts[2].isBlank() &&
+                parts[2].equals(parts[2].strip())
+            ) {
                 orderId = parts[1];
                 verifyToken = parts[2];
             }
@@ -333,6 +341,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public AfterSaleVO requestRefund(String buyer, String id, String reason, String evidenceImageUrl) {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
+        o.requireBuyer(buyer);
         AfterSaleVO existing = afterSales.afterSaleForUpdate(id);
         AfterSaleVO result = afterSales.requestAfterSale(o, buyer, reason, evidenceImageUrl);
         // 仅在首次创建售后申请时写入时间线，避免幂等重试触发重复事件写入。
@@ -347,11 +356,11 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public List<OrderReviewVO> submitOrderReview(String buyer, String orderId, int rating, String tags, String content) {
         UserAccountAggregate account = accounts.requireActive(buyer);
         require(rating >= 1 && rating <= 5, ResponseCode.ILLEGAL_PARAMETER);
-        String cleanTags = optional(tags, 200);
-        String cleanContent = text(content, "评价内容", 500);
+        String cleanTags = cleanOptional(tags, 200);
+        String cleanContent = cleanRequired(content, "评价内容", 500);
         OrderAggregate o = trading.orderForUpdate(orderId);
         o.requireBuyer(buyer);
-        require(o.state() == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
+        o.requireCompletedForReview();
         require(!trading.hasOrderReviews(orderId), ResponseCode.STATE_CONFLICT);
         String displayName = account != null && account.getDisplayName() != null && !account.getDisplayName().isBlank() ? account.getDisplayName() : "校园买家";
         List<String> skuIds = o.getItems().stream().map(OrderItemEntity::skuId).toList();
@@ -389,6 +398,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public void appeal(String buyer, String id) {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
+        o.requireBuyer(buyer);
         AfterSaleVO before = afterSales.afterSaleForUpdate(id);
         if (before != null && before.state() != AfterSaleStatusEnumVO.DISPUTED) {
             long disputeRounds = events
@@ -436,16 +446,16 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
 
     private void decideRefund(String actor, String merchant, String id, boolean approved, String reason, boolean platform) {
         OrderAggregate o = trading.orderForUpdate(id);
-        if (!platform) require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
+        if (!platform) o.requireMerchant(merchant);
         AfterSaleVO a = afterSales.afterSaleForUpdate(id);
         require(a != null, ResponseCode.NOT_FOUND);
+        String cleanReason = cleanRequired(reason, "审核意见", 500);
         if (a.state() == AfterSaleStatusEnumVO.APPROVED && o.state() == OrderStatusEnumVO.REFUNDED && approved) return;
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.REFUND_STATE_INVALID);
+        o.requirePaidForRefund();
         AfterSaleAggregate review = new AfterSaleAggregate(a);
         if (platform) review.requirePlatformReview();
         else review.requireMerchantReview();
         if (approved) {
-            String cleanReason = text(reason, "审核意见", 500);
             afterSales.approveAfterSale(id, cleanReason);
             fulfillment.cancel(id);
             inventory.release(id);
@@ -455,12 +465,29 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             events.record(id, a.id(), platform ? "PLATFORM_APPROVED" : "MERCHANT_APPROVED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
             events.record(id, a.id(), "REFUND_COMPLETED", actor, "SYSTEM", "");
             access.audit(actor, "REFUND_APPROVED", id, o.getMerchantId(), cleanReason);
-        } else if (!afterSales.rejectAfterSale(id, reason)) {
+        } else if (!afterSales.rejectAfterSale(id, cleanReason)) {
             return;
         } else {
-            String cleanReason = text(reason, "审核意见", 500);
             events.record(id, a.id(), platform ? "PLATFORM_REJECTED" : "MERCHANT_REJECTED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
             access.audit(actor, "REFUND_REJECTED", id, o.getMerchantId(), cleanReason);
         }
+    }
+
+    private static String cleanRequired(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

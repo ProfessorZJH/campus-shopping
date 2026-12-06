@@ -50,7 +50,22 @@ public final class PickupAggregate {
 
     public void issue(String token, String pinCode, Instant expiresAt) {
         require(status == PickupStatusEnumVO.READY, ResponseCode.PICKUP_NOT_READY);
-        require(token != null && !token.isBlank() && expiresAt != null, ResponseCode.ILLEGAL_PARAMETER);
+        require(
+            token != null &&
+                !token.isBlank() &&
+                token.length() <= 128 &&
+                !hasControlChar(token) &&
+                token.equals(token.strip()) &&
+                token.indexOf('|') < 0 &&
+                expiresAt != null,
+            ResponseCode.ILLEGAL_PARAMETER
+        );
+        if (pinCode != null) {
+            require(!hasControlChar(pinCode), ResponseCode.ILLEGAL_PARAMETER);
+            if (!pinCode.isBlank()) {
+                require(pinCode.matches("\\d{6}"), ResponseCode.ILLEGAL_PARAMETER);
+            }
+        }
         credentialHash = Fingerprints.sha256(token);
         pinHash = pinCode == null || pinCode.isBlank() ? null : Fingerprints.sha256(pinCode);
         this.expiresAt = expiresAt;
@@ -58,7 +73,10 @@ public final class PickupAggregate {
 
     public boolean verify(String input, Instant now) {
         Objects.requireNonNull(now, "当前时间不能为空");
-        require(input != null && !input.isBlank() && input.length() <= 200 && credentialHash != null, ResponseCode.PICKUP_INVALID);
+        require(
+            input != null && !input.isBlank() && input.length() <= 200 && !hasControlChar(input) && credentialHash != null,
+            ResponseCode.PICKUP_INVALID
+        );
         String candidate = input.trim();
         boolean matched = false;
         String qrPrefix = "CS1|" + original.orderId() + "|";
@@ -76,6 +94,13 @@ public final class PickupAggregate {
         require(expiresAt != null && now.isBefore(expiresAt), ResponseCode.PICKUP_INVALID);
         status = PickupStatusEnumVO.COMPLETED;
         return true;
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static boolean constantTimeHashEquals(String expectedHash, String raw) {

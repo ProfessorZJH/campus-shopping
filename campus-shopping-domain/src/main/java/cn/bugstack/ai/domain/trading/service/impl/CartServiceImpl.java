@@ -28,7 +28,7 @@ public class CartServiceImpl implements ICartService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public CartItemVO cartItemForUpdate(String user, String sku) {
-        return repository.cartItem(user, sku);
+        return repository.cartItem(cleanId(user, "用户编号", 64), cleanId(sku, "SKU", 64));
     }
 
     public List<CartItemVO> cart(String user) {
@@ -37,49 +37,70 @@ public class CartServiceImpl implements ICartService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void setCart(String user, String merchant, String sku, int quantity) {
-        repository.lockCart(user);
+        String cleanUser = cleanId(user, "用户编号", 64);
+        String cleanMerchant = cleanId(merchant, "商户编号", 64);
+        String cleanSku = cleanId(sku, "SKU", 64);
+        repository.lockCart(cleanUser);
         require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
-        CartItemVO old = repository.cartItem(user, sku);
-        require(old != null || repository.cartSizeForUpdate(user) < 100, ResponseCode.CART_LINE_LIMIT);
-        repository.setCart(user, merchant, sku, quantity);
+        CartItemVO old = repository.cartItem(cleanUser, cleanSku);
+        require(old != null || repository.cartSizeForUpdate(cleanUser) < 100, ResponseCode.CART_LINE_LIMIT);
+        repository.setCart(cleanUser, cleanMerchant, cleanSku, quantity);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public int addCart(String user, String merchant, String sku, int quantity) {
-        repository.lockCart(user);
+        String cleanUser = cleanId(user, "用户编号", 64);
+        String cleanMerchant = cleanId(merchant, "商户编号", 64);
+        String cleanSku = cleanId(sku, "SKU", 64);
+        repository.lockCart(cleanUser);
         require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
-        CartItemVO old = repository.cartItem(user, sku);
-        int total = quantity + (old == null ? 0 : old.quantity());
+        CartItemVO old = repository.cartItem(cleanUser, cleanSku);
+        int total = Math.addExact(quantity, old == null ? 0 : old.quantity());
         require(total <= 99, ResponseCode.CART_QUANTITY_LIMIT);
-        require(old != null || repository.cartSizeForUpdate(user) < 100, ResponseCode.CART_LINE_LIMIT);
-        repository.setCart(user, merchant, sku, total);
+        require(old != null || repository.cartSizeForUpdate(cleanUser) < 100, ResponseCode.CART_LINE_LIMIT);
+        repository.setCart(cleanUser, cleanMerchant, cleanSku, total);
         return total;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void deleteCart(String user, String sku) {
-        repository.lockCart(user);
-        repository.deleteCart(user, text(sku, "SKU", 64));
+        String cleanUser = cleanId(user, "用户编号", 64);
+        String cleanSku = cleanId(sku, "SKU", 64);
+        repository.lockCart(cleanUser);
+        repository.deleteCart(cleanUser, cleanSku);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void consumeCart(String user, List<OrderItemEntity> items) {
-        repository.lockCart(user);
+        String cleanUser = cleanId(user, "用户编号", 64);
+        repository.lockCart(cleanUser);
         if (items == null || items.isEmpty()) return;
         // 按 skuId 升序合并扣减量并守住单 SKU 1..99 上界，消除重复 SKU 或乱序列表带来的行锁顺序漂移。
         require(items.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
         Map<String, Integer> deductions = new TreeMap<>();
         for (OrderItemEntity item : items) {
             require(item != null && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
-            String skuId = text(item.skuId(), "SKU", 64);
+            String skuId = cleanId(item.skuId(), "SKU", 64);
             int merged = deductions.merge(skuId, item.quantity(), Integer::sum);
             require(merged <= 99, ResponseCode.ILLEGAL_PARAMETER);
         }
         for (Map.Entry<String, Integer> entry : deductions.entrySet()) {
-            CartItemVO old = repository.cartItem(user, entry.getKey());
+            CartItemVO old = repository.cartItem(cleanUser, entry.getKey());
             if (old == null) continue;
-            if (old.quantity() <= entry.getValue()) repository.deleteCart(user, entry.getKey());
-            else repository.setCart(user, old.merchantId(), entry.getKey(), old.quantity() - entry.getValue());
+            if (old.quantity() <= entry.getValue()) repository.deleteCart(cleanUser, entry.getKey());
+            else repository.setCart(cleanUser, old.merchantId(), entry.getKey(), old.quantity() - entry.getValue());
         }
+    }
+
+    private static String cleanId(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }
