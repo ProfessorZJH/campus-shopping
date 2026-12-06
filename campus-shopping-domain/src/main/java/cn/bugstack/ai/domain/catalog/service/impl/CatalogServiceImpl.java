@@ -22,7 +22,12 @@ import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -56,24 +61,30 @@ public class CatalogServiceImpl implements ICatalogService {
 
     public List<ProductAggregate> recall(List<String> terms, int limit) {
         validateRecallTerms(terms, limit);
-        return terms.isEmpty() ? search(null, "", null, true, 1, 30) : queries.recall(terms, limit);
+        List<ProductAggregate> rows = terms.isEmpty() ? search(null, "", null, true, 1, 30) : queries.recall(terms, limit);
+        return rows == null ? List.of() : rows;
     }
 
     public List<ProductAggregate> recallByIds(List<String> ids) {
         List<String> cleaned = cleanRecallIds(ids);
-        return cleaned.isEmpty() ? List.of() : queries.publicByIds(cleaned);
+        if (cleaned.isEmpty()) return List.of();
+        List<ProductAggregate> rows = queries.publicByIds(cleaned);
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public List<ProductCandidateSnapshot> candidateRecall(List<String> terms, int limit) {
         validateRecallTerms(terms, limit);
-        return queries.recallCandidates(terms, limit);
+        List<ProductCandidateSnapshot> rows = queries.recallCandidates(terms, limit);
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public List<ProductCandidateSnapshot> candidateRecallByIds(List<String> ids) {
         List<String> cleaned = cleanRecallIds(ids);
-        return cleaned.isEmpty() ? List.of() : queries.publicCandidatesByIds(cleaned);
+        if (cleaned.isEmpty()) return List.of();
+        List<ProductCandidateSnapshot> rows = queries.publicCandidatesByIds(cleaned);
+        return rows == null ? List.of() : rows;
     }
 
     private void validateRecallTerms(List<String> terms, int limit) {
@@ -148,7 +159,9 @@ public class CatalogServiceImpl implements ICatalogService {
         p.addSku(new ProductSkuEntity(UUID.randomUUID().toString(), spec, price, SkuStatusEnumVO.ACTIVE.getCode(), 0));
         repository.save(p);
         // 已持有商品及规格锁；写响应必须取得当前聚合和递增后的版本。
-        return repository.find(p.getId(), true);
+        ProductAggregate reloaded = repository.find(p.getId(), true);
+        require(reloaded != null, ResponseCode.NOT_FOUND);
+        return reloaded;
     }
 
     public void changeSkuStatus(String merchant, String id, String sku, boolean active, long expectedVersion) {
@@ -163,16 +176,26 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public void edit(String merchant, String id, String title, String desc, String category, String image, List<String> imageUrls, long expected) {
-        // 先锁定商品并校验商户归属，再校验类目、相册与次级字段，避免越权方探测次级校验结果。
+        // 先锁定商品并校验商户归属，再校验类目、次级输入与乐观锁版本，避免越权探测及版本冲突时误锁图片表。
         ProductAggregate p = owned(merchant, id);
         String cleanCategory = cleanText(category, "类别", 32);
         validCategory(cleanCategory);
+        require(expected >= 0, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanTitle = cleanText(title, "商品名称", 100);
+        String cleanDesc = cleanOptional(desc, 5000);
+        if (image != null) require(!hasControlChar(image), ResponseCode.ILLEGAL_PARAMETER);
+        List<String> explicitAlbum = imageUrls == null ? null : checkedImages(imageUrls, null);
+        List<String> legacyRequested = imageUrls == null && image != null ? checkedImages(null, image) : null;
+        require(expected == p.getVersion(), ResponseCode.STATE_CONFLICT);
         boolean hadImages = !p.getImageUrl().isEmpty();
         // null 表示本次未提供图片变更，保持现有相册；空列表表示显式清空。
-        List<String> album = resolveAlbum(p.getId(), p.getImageUrl(), imageUrls, image);
-        p.changeInfo(title, desc, cleanCategory, album == null ? p.getImageUrl() : album.isEmpty() ? "" : album.get(0), expected);
+        List<String> album = resolveAlbum(p.getId(), p.getImageUrl(), explicitAlbum, legacyRequested);
+        String nextCover = album == null ? p.getImageUrl() : album.isEmpty() ? "" : album.get(0);
+        p.changeInfo(cleanTitle, cleanDesc, cleanCategory, nextCover, expected);
         repository.save(p);
         if (album == null) return;
+        // 保证商品主图与相册首图严格一致，杜绝封面漂移。
+        require(p.getImageUrl().equals(album.isEmpty() ? "" : album.get(0)), ResponseCode.STATE_CONFLICT);
         // 商品行已锁定；原本无图时不做空范围删除，避免不同商品的间隙锁互相阻塞。
         if (hadImages) images.replace(p.getId(), p.getMerchantId(), album);
         else if (!album.isEmpty()) images.insertInitial(p.getId(), p.getMerchantId(), album);
@@ -184,18 +207,25 @@ public class CatalogServiceImpl implements ICatalogService {
      * 与当前主图相同视为不改相册；已有副图升主图时移到首位并保留其余图片，新地址则替换首图、
      * 只保留原副图，两种情况都不重复且不超过 8 张。
      */
-    private List<String> resolveAlbum(String productId, String currentMain, List<String> imageUrls, String legacy) {
-        if (legacy != null) require(!hasControlChar(legacy), ResponseCode.ILLEGAL_PARAMETER);
-        if (imageUrls != null) return checkedImages(imageUrls, null);
-        if (legacy == null) return null;
-        List<String> requested = checkedImages(null, legacy);
-        if (requested.isEmpty()) return List.of();
-        String promoted = requested.get(0);
+    private List<String> resolveAlbum(String productId, String currentMain, List<String> explicitAlbum, List<String> legacyRequested) {
+        if (explicitAlbum != null) return explicitAlbum;
+        if (legacyRequested == null) return null;
+        if (legacyRequested.isEmpty()) return List.of();
+        String promoted = legacyRequested.get(0);
         if (promoted.equals(currentMain)) return null;
         // 原本无主图时没有相册可保留，不读空范围图片，直接沿用新建图片的窄能力。
-        if (currentMain.isEmpty()) return requested;
-        // 已持商品锁，用当前读取得相册顺序；旧客户端只给主图，不能因此丢掉副图。
-        List<String> current = images.findAllForUpdate(productId).stream().map(ProductImageVO::url).toList();
+        if (currentMain.isEmpty()) return legacyRequested;
+        // 已持商品锁，用当前读取得相册顺序；旧客户端只给主图，不能因此丢掉副图，同时过滤异常空值/重复引用。
+        List<ProductImageVO> lockedRows = images.findAllForUpdate(productId);
+        LinkedHashSet<String> deduplicated = new LinkedHashSet<>();
+        if (lockedRows != null) {
+            for (ProductImageVO row : lockedRows) {
+                if (row != null && ProductImageRef.accepts(row.url())) {
+                    deduplicated.add(row.url());
+                }
+            }
+        }
+        List<String> current = List.copyOf(deduplicated);
         List<String> album = new ArrayList<>();
         album.add(promoted);
         if (current.contains(promoted)) {
@@ -231,7 +261,7 @@ public class CatalogServiceImpl implements ICatalogService {
 
     public List<ProductAggregate> search(String merchant, String q, String category, boolean pub, int page, int size, Long minPriceCent, Long maxPriceCent) {
         checkedPriceRange(minPriceCent, maxPriceCent);
-        return queries.search(
+        List<ProductAggregate> rows = queries.search(
             cleanNullable(merchant, 64),
             cleanOptional(q, 100),
             cleanNullable(category, 32),
@@ -241,11 +271,13 @@ public class CatalogServiceImpl implements ICatalogService {
             minPriceCent,
             maxPriceCent
         );
+        return rows == null ? List.of() : rows;
     }
 
     public List<String> scanIdsAfter(String after, int limit) {
         require(limit >= 1 && limit <= 100, ResponseCode.ILLEGAL_PARAMETER);
-        return queries.scanIdsAfter(cleanOptional(after, 64), limit);
+        List<String> rows = queries.scanIdsAfter(cleanOptional(after, 64), limit);
+        return rows == null ? List.of() : rows;
     }
 
     private String checkedSort(String sort) {
@@ -270,7 +302,7 @@ public class CatalogServiceImpl implements ICatalogService {
         Long maxPriceCent
     ) {
         checkedPriceRange(minPriceCent, maxPriceCent);
-        return queries.searchSorted(
+        List<ProductAggregate> rows = queries.searchSorted(
             cleanNullable(merchant, 64),
             cleanOptional(q, 100),
             cleanNullable(category, 32),
@@ -281,10 +313,11 @@ public class CatalogServiceImpl implements ICatalogService {
             minPriceCent,
             maxPriceCent
         );
+        return rows == null ? List.of() : rows;
     }
 
     public List<ProductAggregate> searchManagedSorted(String merchant, String q, String cat, String status, int page, int size, String sort) {
-        return queries.searchManagedSorted(
+        List<ProductAggregate> rows = queries.searchManagedSorted(
             cleanNullable(merchant, 64),
             cleanOptional(q, 100),
             cleanNullable(cat, 32),
@@ -293,6 +326,7 @@ public class CatalogServiceImpl implements ICatalogService {
             size,
             checkedSort(sort)
         );
+        return rows == null ? List.of() : rows;
     }
 
     public long count(String merchant, String q, String category, boolean pub) {
@@ -314,7 +348,7 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<ProductAggregate> searchManaged(String merchant, String q, String category, String status, int page, int size) {
-        return queries.searchManaged(
+        List<ProductAggregate> rows = queries.searchManaged(
             cleanNullable(merchant, 64),
             cleanOptional(q, 100),
             cleanNullable(category, 32),
@@ -322,6 +356,7 @@ public class CatalogServiceImpl implements ICatalogService {
             Checks.offset(page, size),
             size
         );
+        return rows == null ? List.of() : rows;
     }
 
     /** LOW_STOCK 是查询条件，不能作为商品的持久化状态。 */
@@ -335,14 +370,15 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<SkuOfferVO> availableOffers(List<String> ids) {
-        List<String> unique = canonicalSkuIds(ids, 300);
-        return unique.isEmpty()
-            ? List.of()
-            : repository
-                  .offers(unique, false)
-                  .stream()
-                  .filter(o -> "PUBLISHED".equals(o.productStatus()) && "ACTIVE".equals(o.skuStatus()))
-                  .toList();
+        List<String> unique = canonicalSkuIds(ids, 300, false);
+        if (unique.isEmpty()) return List.of();
+        List<SkuOfferVO> offers = repository.offers(unique, false);
+        if (offers == null || offers.isEmpty()) return List.of();
+        return offers
+            .stream()
+            .filter(o -> o != null && o.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && o.skuStatusEnum() == SkuStatusEnumVO.ACTIVE)
+            .sorted(Comparator.comparing(SkuOfferVO::skuId, Comparator.nullsLast(Comparator.naturalOrder())))
+            .toList();
     }
 
     @Override
@@ -353,8 +389,10 @@ public class CatalogServiceImpl implements ICatalogService {
     /** 历史提案只需要恢复仍存在的 SKU 关联，不能因单个失效 SKU 让整批读取失败。 */
     @Override
     public List<SkuOfferVO> resolveOffers(List<String> ids) {
-        List<String> unique = canonicalSkuIds(ids, 1000);
-        return unique.isEmpty() ? List.of() : repository.offers(unique, false);
+        List<String> unique = canonicalSkuIds(ids, 1000, false);
+        if (unique.isEmpty()) return List.of();
+        List<SkuOfferVO> offers = repository.offers(unique, false);
+        return offers == null ? List.of() : offers.stream().filter(Objects::nonNull).toList();
     }
 
     @Override
@@ -374,25 +412,47 @@ public class CatalogServiceImpl implements ICatalogService {
         return loadOffers(ids, false, true);
     }
 
+    /** 批量加载 SKU 报价；加锁读必须提供非空列表并严格按 skuId 升序加锁与返回，杜绝死锁与脏报价混入。 */
     private List<SkuOfferVO> loadOffers(List<String> ids, boolean sale, boolean lock) {
-        List<String> unique = canonicalSkuIds(ids, 1000);
+        List<String> unique = canonicalSkuIds(ids, 1000, lock);
+        if (unique.isEmpty()) return List.of();
         List<SkuOfferVO> offers = repository.offers(unique, lock);
-        require(offers.size() == unique.size(), ResponseCode.PRODUCT_UNAVAILABLE);
-        if (sale) for (SkuOfferVO o : offers)
-            require(o.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && o.skuStatusEnum() == SkuStatusEnumVO.ACTIVE, ResponseCode.PRODUCT_UNAVAILABLE);
-        return offers;
+        require(offers != null && offers.size() == unique.size(), ResponseCode.PRODUCT_UNAVAILABLE);
+        Set<String> expectedIds = Set.copyOf(unique);
+        Set<String> seenIds = new HashSet<>(unique.size());
+        List<SkuOfferVO> verified = new ArrayList<>(offers.size());
+        for (SkuOfferVO o : offers) {
+            require(o != null && o.skuId() != null && expectedIds.contains(o.skuId()) && seenIds.add(o.skuId()), ResponseCode.PRODUCT_UNAVAILABLE);
+            if (sale) {
+                require(
+                    o.productStatusEnum() == ProductStatusEnumVO.PUBLISHED &&
+                        o.skuStatusEnum() == SkuStatusEnumVO.ACTIVE &&
+                        o.priceCent() >= ProductAggregate.MIN_PRICE_CENT &&
+                        o.priceCent() <= ProductAggregate.MAX_PRICE_CENT &&
+                        o.version() >= 0,
+                    ResponseCode.PRODUCT_UNAVAILABLE
+                );
+            }
+            verified.add(o);
+        }
+        verified.sort(Comparator.comparing(SkuOfferVO::skuId));
+        return List.copyOf(verified);
     }
 
-    private List<String> canonicalSkuIds(List<String> ids, int maxSize) {
+    private List<String> canonicalSkuIds(List<String> ids, int maxSize, boolean requireNonEmpty) {
         require(ids != null && ids.size() <= maxSize, ResponseCode.ILLEGAL_PARAMETER);
-        if (ids.isEmpty()) return List.of();
+        if (ids.isEmpty()) {
+            require(!requireNonEmpty, ResponseCode.ILLEGAL_PARAMETER);
+            return List.of();
+        }
         List<String> cleaned = new ArrayList<>(ids.size());
         for (String id : ids) cleaned.add(cleanText(id, "SKU", 64));
         return cleaned.stream().distinct().sorted().toList();
     }
 
     public List<CategoryVO> categories() {
-        return repository.displayCategories();
+        List<CategoryVO> rows = repository.displayCategories();
+        return rows == null ? List.of() : rows;
     }
 
     @Override
@@ -407,7 +467,8 @@ public class CatalogServiceImpl implements ICatalogService {
 
     @Override
     public List<String> favoriteProductIds(String userId, int limit) {
-        return repository.favoriteProductIds(cleanText(userId, "用户编号", 64), Math.max(1, Math.min(limit, 100)));
+        List<String> rows = repository.favoriteProductIds(cleanText(userId, "用户编号", 64), Math.max(1, Math.min(limit, 100)));
+        return rows == null ? List.of() : rows;
     }
 
     @Override
@@ -417,14 +478,16 @@ public class CatalogServiceImpl implements ICatalogService {
 
     @Override
     public List<String> hotProductIds() {
-        return queries.hotProductIds();
+        List<String> rows = queries.hotProductIds();
+        return rows == null ? List.of() : rows;
     }
 
     @Override
     public List<String> homeRecommendationIds(String userId, List<String> recentIds) {
         String cleanUser = cleanNullable(userId, 64);
         List<String> cleanRecent = recentIds == null ? null : cleanRecallIds(recentIds);
-        return queries.homeRecommendationIds(cleanUser, cleanRecent);
+        List<String> rows = queries.homeRecommendationIds(cleanUser, cleanRecent);
+        return rows == null ? List.of() : rows;
     }
 
     @Override
@@ -438,13 +501,8 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     private void validCategory(String code) {
-        require(
-            repository
-                .categories()
-                .stream()
-                .anyMatch(c -> c.active() && c.code().equals(code)),
-            ResponseCode.ILLEGAL_PARAMETER
-        );
+        List<CategoryVO> categories = repository.categories();
+        require(categories != null && categories.stream().anyMatch(c -> c != null && c.active() && code.equals(c.code())), ResponseCode.ILLEGAL_PARAMETER);
     }
 
     public void category(String code, String name, boolean active) {
@@ -465,17 +523,19 @@ public class CatalogServiceImpl implements ICatalogService {
         if (values == null) {
             requested = legacy == null || legacy.isBlank() ? List.of() : List.of(legacy);
         } else {
-            requested = values;
+            requested = new ArrayList<>(values);
         }
         require(requested.size() <= 8, ResponseCode.ILLEGAL_PARAMETER);
-        require(requested.stream().allMatch(ProductImageRef::accepts), ResponseCode.ILLEGAL_PARAMETER);
-        require(requested.stream().distinct().count() == requested.size(), ResponseCode.ILLEGAL_PARAMETER);
+        Set<String> seen = new HashSet<>(requested.size());
+        for (String url : requested) {
+            require(ProductImageRef.accepts(url) && seen.add(url), ResponseCode.ILLEGAL_PARAMETER);
+        }
         // URL 只作为客户端引用；适配器还要核验对象存在，不能伪造 /media 地址写入图片表。
         return List.copyOf(requested);
     }
 
     private static String cleanText(String value, String field, int max) {
-        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        require(value != null && !hasControlChar(value) && value.length() <= max, ResponseCode.ILLEGAL_PARAMETER);
         return Checks.text(value, field, max);
     }
 
