@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERIFY_ROOT = (ROOT / "var" / "verify").resolve()
 DEFAULT_OUTPUT = VERIFY_ROOT / "live-fullstack-report.json"
 
-FORBIDDEN_FIXED_PORTS: frozenset[int] = frozenset({3306, 8001, 8080, 8091})
+FORBIDDEN_FIXED_PORTS: frozenset[int] = frozenset({3306, 6379, 6380, 8001, 8080, 8091, 8100})
 W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 ZERO_TRACE_ID = "0" * 32
 ZERO_SPAN_ID = "0" * 16
@@ -67,14 +67,19 @@ SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "secret",
     "servicekey",
     "service_key",
+    "x-service-key",
+    "x_service_key",
     "apikey",
     "api_key",
     "authorization",
     "cookie",
+    "csrf",
+    "jsessionid",
+    "credential",
     "mysql_pwd",
 )
 SECRET_PATTERN_RE = re.compile(
-    r"(?:Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9_\-]{8,})",
+    r"(?:Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9_\-]{8,}|JSESSIONID=[A-Za-z0-9._\-]+|X-Service-Key\s*[:=]\s*\S+|MYSQL_PWD=\S+)",
     re.IGNORECASE,
 )
 
@@ -104,6 +109,29 @@ EXTERNAL_AI_AND_REDIS_ENV_KEYS: tuple[str, ...] = (
     "QINIU_SECRET_KEY",
     "QINIU_BUCKET",
     "QINIU_DOWNLOAD_DOMAIN",
+    "QINIU_REGION",
+    "AI_EGRESS_BASE_IDS",
+    "AI_EGRESS_MERCHANT_IDS",
+)
+
+HOST_ENV_KEYS_TO_STRIP: tuple[str, ...] = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "QDRANT_COLLECTION",
+    "MILVUS_TRANSPORT",
+    "MILVUS_PRODUCT_COLLECTION",
+    "LLM_TIMEOUT_SECONDS",
+    "AI_TRUSTED_HTTP_HOSTS",
+    "SPRING_PROFILES_ACTIVE",
+    "SPRING_APPLICATION_JSON",
+    "CAMPUS_DATABASE_VALIDATE_SCHEMA",
+    "QINIU_PRIVATE_BUCKET",
+    "QINIU_PUBLIC_HTTP_DOWNLOAD",
+    "MYSQL_PWD",
 )
 
 SUBPROCESS_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -159,8 +187,12 @@ def resolve_safe_output(
     for allowed_root in allowed_roots:
         try:
             candidate.relative_to(allowed_root)
+            if candidate == allowed_root:
+                raise ValueError(f"输出路径必须为具体文件而非目录根: {candidate}")
             return candidate
-        except ValueError:
+        except ValueError as err:
+            if "必须为具体文件" in str(err):
+                raise
             continue
     raise ValueError(
         f"输出路径仅允许位于 var/verify/（或系统临时目录）下，禁止写入仓库跟踪目录: {candidate}"
@@ -198,10 +230,12 @@ def redact_secrets(payload: Any, secret_values: list[str] | tuple[str, ...]) -> 
 
 
 def assert_no_secrets_leaked(serialized: str, secret_values: list[str] | tuple[str, ...]) -> None:
-    """Fail-closed guard verifying no ephemeral secret appears anywhere in serialized output."""
+    """Fail-closed guard verifying no ephemeral secret or secret token pattern appears anywhere in serialized output."""
     for secret in secret_values:
         if secret and len(secret) >= 6 and secret in serialized:
             raise AssertionError("安全门禁阻断：检测到临时凭据或密钥即将写入报告，已中止落盘")
+    if SECRET_PATTERN_RE.search(serialized):
+        raise AssertionError("安全门禁阻断：检测到敏感凭据模式即将写入报告，已中止落盘")
 
 
 # ---------------------------------------------------------------------------
@@ -373,8 +407,9 @@ def verify_migration_manifest_consistency(repo_root: Path = ROOT) -> dict[str, A
 
 
 def detect_mysql_bin(explicit: Path | str | None = None) -> Path:
-    """Resolve MySQL bin directory containing mysqld and mysql client."""
+    """Resolve MySQL bin directory containing mysqld and (on Windows) mysql client."""
     exe = "mysqld.exe" if os.name == "nt" else "mysqld"
+    cli_exe = "mysql.exe" if os.name == "nt" else "mysql"
     candidates: list[Path] = []
     if explicit:
         candidates.append(Path(explicit))
@@ -395,9 +430,9 @@ def detect_mysql_bin(explicit: Path | str | None = None) -> Path:
         candidates.extend([Path("/usr/sbin"), Path("/usr/bin"), Path("/usr/local/mysql/bin")])
     for directory in candidates:
         resolved = directory.resolve()
-        if (resolved / exe).is_file():
+        if (resolved / exe).is_file() and ((resolved / cli_exe).is_file() or shutil.which(cli_exe)):
             return resolved
-    raise FileNotFoundError(f"未检测到 {exe}，请通过 --mysql-bin 显式指定 MySQL bin 目录")
+    raise FileNotFoundError(f"未检测到 {exe} 与 {cli_exe}，请通过 --mysql-bin 显式指定 MySQL bin 目录")
 
 
 def detect_jar_path(explicit: Path | str | None = None, repo_root: Path = ROOT) -> Path:
@@ -463,7 +498,12 @@ def build_process_specs(
         raise ValueError("MySQL、FastAPI 与 Java 端口必须互不相同")
 
     mysqld_exe = mysql_bin / ("mysqld.exe" if os.name == "nt" else "mysqld")
-    mysql_cli_exe = mysql_bin / ("mysql.exe" if os.name == "nt" else "mysql")
+    cli_name = "mysql.exe" if os.name == "nt" else "mysql"
+    mysql_cli_exe = mysql_bin / cli_name
+    if os.name != "nt" and not mysql_cli_exe.is_file():
+        which_cli = shutil.which(cli_name)
+        if which_cli:
+            mysql_cli_exe = Path(which_cli)
     mysql_data_dir = workspace / "mysql-data"
     mysql_err_log = workspace / "mysql.log"
     ai_data_dir = workspace / "ai-data"
@@ -488,8 +528,12 @@ def build_process_specs(
     ]
 
     clean_env = dict(os.environ if base_env is None else base_env)
+    for key in HOST_ENV_KEYS_TO_STRIP:
+        clean_env.pop(key, None)
     for key in EXTERNAL_AI_AND_REDIS_ENV_KEYS:
         clean_env[key] = ""
+    clean_env["NO_PROXY"] = "127.0.0.1,localhost"
+    clean_env["no_proxy"] = "127.0.0.1,localhost"
 
     ai_env = clean_env.copy()
     ai_env.update(
@@ -530,6 +574,9 @@ def build_process_specs(
             "AI_SERVICE_URL": f"http://127.0.0.1:{ai_port}",
             "AI_SERVICE_KEY": ai_service_key,
             "AI_PRODUCT_VECTOR_SYNC_ENABLED": "false",
+            "AI_AGENT_RUNTIME_ENABLED": "false",
+            "AI_AGENT_CONSUMER_READONLY_ENABLED": "false",
+            "IMAGE_PROVIDER": "LOCAL",
             "BOOTSTRAP_ADMIN": "true",
             "ADMIN_USERNAME": admin_username,
             "ADMIN_PASSWORD": admin_password,
@@ -547,6 +594,10 @@ def build_process_specs(
         str(jar_path),
         "--spring.profiles.active=dev",
         f"--server.port={java_port}",
+        "--spring.sql.init.mode=never",
+        "--campus.database.validate-schema=true",
+        "--campus.jobs.enabled=false",
+        "--campus.security.rate-limit-enabled=false",
     ]
 
     return {
@@ -579,10 +630,38 @@ def build_process_specs(
 
 
 def terminate_process_tree(process: subprocess.Popen[Any] | None, *, wait_timeout: float = 12.0) -> None:
-    """Guarantee process tree termination on Windows and POSIX."""
+    """Guarantee entire process tree termination on Windows (including venv launcher children) and POSIX."""
     if process is None:
         return
     if process.poll() is not None:
+        return
+    if os.name == "nt":
+        # Windows 上 venv/Scripts/python.exe 会拉起底层 python.exe 子进程，仅调用 terminate() 会孤立子进程。
+        # 先使用 taskkill /T /F 整树终止，再回退 terminate()/kill() 并等待句柄完全释放。
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=SUBPROCESS_FLAGS,
+                timeout=10,
+                check=False,
+            )
+        except Exception:
+            pass
+        try:
+            process.wait(timeout=wait_timeout)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
         return
     try:
         process.terminate()
@@ -599,21 +678,8 @@ def terminate_process_tree(process: subprocess.Popen[Any] | None, *, wait_timeou
         pass
     try:
         process.wait(timeout=5.0)
-        return
     except subprocess.TimeoutExpired:
         pass
-    if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=SUBPROCESS_FLAGS,
-                timeout=10,
-                check=False,
-            )
-        except Exception:
-            pass
 
 
 def remove_temp_workspace(workspace: Path, *, temp_parent: Path, prefix: str = "campus-live-fullstack-") -> None:
@@ -644,15 +710,18 @@ def _run_mysql_cli(
     sql_input: str,
     database: str | None = None,
     timeout: float = 60.0,
+    extra_secrets: list[str] | tuple[str, ...] = (),
 ) -> str:
-    """Execute SQL via official mysql CLI with password strictly in MYSQL_PWD env (never argv)."""
+    """Execute SQL via official mysql CLI with --no-defaults and password strictly in MYSQL_PWD env (never argv)."""
     cmd = [
         str(mysql_cli_exe),
+        "--no-defaults",
         "--protocol=TCP",
         "--host=127.0.0.1",
         f"--port={port}",
         "--user=root",
         "--default-character-set=utf8mb4",
+        "--get-server-public-key",
         "--batch",
         "--raw",
         "--skip-column-names",
@@ -660,7 +729,12 @@ def _run_mysql_cli(
     if database:
         cmd.append(database)
     env = os.environ.copy()
-    env["MYSQL_PWD"] = password
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        env.pop(key, None)
+    if password:
+        env["MYSQL_PWD"] = password
+    else:
+        env.pop("MYSQL_PWD", None)
     completed = subprocess.run(
         cmd,
         input=sql_input.encode("utf-8"),
@@ -672,7 +746,8 @@ def _run_mysql_cli(
         check=False,
     )
     if completed.returncode != 0:
-        stderr_text = completed.stderr.decode("utf-8", errors="replace").strip()
+        secrets_to_hide = [s for s in (password, *extra_secrets) if s]
+        stderr_text = redact_text(completed.stderr.decode("utf-8", errors="replace").strip(), secrets_to_hide)
         raise RuntimeError(f"MySQL CLI 执行失败 (rc={completed.returncode}): {stderr_text[-800:]}")
     return completed.stdout.decode("utf-8", errors="replace")
 
@@ -731,11 +806,18 @@ def wait_for_bootstrap_admin(
     *,
     port: int,
     mysql_password: str,
+    java_process: subprocess.Popen[Any] | None = None,
+    java_log_file: Path | None = None,
     timeout: float = 20.0,
 ) -> None:
     """Wait until Spring Boot AdminBootstrap ApplicationRunner commits iam_platform_role."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if java_process is not None and java_process.poll() is not None:
+            tail = ""
+            if java_log_file and java_log_file.is_file():
+                tail = java_log_file.read_text("utf-8", errors="replace")[-1800:]
+            raise RuntimeError(f"Spring Boot JVM 在 AdminBootstrap 完成前退出 (rc={java_process.returncode}): {tail}")
         try:
             out = _run_mysql_cli(
                 mysql_cli_exe,
@@ -771,6 +853,7 @@ def initialize_isolated_mysql_schema(
             f"CREATE DATABASE IF NOT EXISTS `{LIVE_DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"
         ),
         timeout=30.0,
+        extra_secrets=(mysql_password,),
     )
     schema_sql = (repo_root / "campus-shopping-app" / "src" / "main" / "resources" / "schema.sql").read_text("utf-8")
     _run_mysql_cli(
@@ -929,7 +1012,13 @@ class LiveHttpClient:
             idempotency_key=idempotency_key,
             traceparent=traceparent,
         )
-        parsed = json.loads(raw.decode("utf-8"))
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as err:
+            snippet = raw.decode("utf-8", errors="replace")[:240]
+            raise AssertionError(
+                f"{method} {path} expected JSON (HTTP {expected_status}), got HTTP {status}: {snippet!r}"
+            ) from err
         if status != expected_status:
             raise AssertionError(
                 f"{method} {path} expected HTTP {expected_status}, got {status} (code={parsed.get('code')})"
@@ -1028,9 +1117,16 @@ def run_perf_benchmark_subprocess(
     ]
     if perf_output is not None:
         cmd.extend(["--output", str(perf_output)])
+    perf_env = os.environ.copy()
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        perf_env.pop(key, None)
+    perf_env["NO_PROXY"] = "127.0.0.1,localhost"
+    perf_env["no_proxy"] = "127.0.0.1,localhost"
+    perf_env["PYTHONUTF8"] = "1"
     completed = subprocess.run(
         cmd,
         cwd=ROOT,
+        env=perf_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         creationflags=SUBPROCESS_FLAGS,
@@ -1064,9 +1160,9 @@ def run_browser_smoke(
     buyer_password: str,
     expected_product_title: str,
 ) -> dict[str, Any]:
-    """Optional real headless Chromium smoke check via Playwright (text-only summary, zero screenshots)."""
+    """Optional real headless Chromium smoke check via Playwright against real Vue SPA DOM selectors (zero screenshots)."""
     try:
-        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+        from playwright.sync_api import expect, sync_playwright  # type: ignore[import-not-found]
     except ImportError as exc:
         raise RuntimeError(
             "启用了 --with-browser 但当前 Python 环境未安装 playwright；请安装 playwright 或关闭 --with-browser"
@@ -1074,94 +1170,76 @@ def run_browser_smoke(
 
     console_errors: list[str] = []
     page_errors: list[str] = []
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        try:
-            context = browser.new_context(viewport={"width": 1280, "height": 800})
-            page = context.new_page()
-            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
-            page.on("pageerror", lambda err: page_errors.append(str(err)))
+    launch_kwargs: dict[str, Any] = {"headless": True, "args": ["--no-sandbox"]}
+    chromium_path = os.getenv("CHROMIUM_PATH", "").strip() or shutil.which("chromium")
+    if chromium_path:
+        launch_kwargs["executable_path"] = chromium_path
 
-            page.goto(base_url + "/", wait_until="networkidle", timeout=30_000)
-            app_html_len = page.locator("#app").inner_html().strip()
-            if not app_html_len:
-                raise AssertionError("Chromium 加载首页后 #app 为空")
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(**launch_kwargs)
+            try:
+                context = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN")
+                page = context.new_page()
+                page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+                page.on("pageerror", lambda err: page_errors.append(str(err)))
 
-            csrf_payload = page.evaluate(
-                """async () => {
-                    const res = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
-                    return await res.json();
-                }"""
-            )
-            csrf_header = csrf_payload["data"]["headerName"]
-            csrf_token = csrf_payload["data"]["token"]
+                # 1. 加载首页 SPA（使用 domcontentloaded + 显式 DOM 断言，避免后台长连接卡死 networkidle）
+                page.goto(base_url + "/#/", wait_until="domcontentloaded", timeout=30_000)
+                expect(page.locator(".consumer-shell")).to_be_visible(timeout=15_000)
+                expect(page.locator(".header-login")).to_be_visible(timeout=15_000)
 
-            login_result = page.evaluate(
-                """async ({ username, password, csrfHeader, csrfToken }) => {
-                    const res = await fetch('/api/v1/auth/login', {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: { 'Content-Type': 'application/json', [csrfHeader]: csrfToken },
-                        body: JSON.stringify({ username, password }),
-                    });
-                    return await res.json();
-                }""",
-                {
-                    "username": buyer_username,
-                    "password": buyer_password,
-                    "csrfHeader": csrf_header,
-                    "csrfToken": csrf_token,
-                },
-            )
-            if login_result.get("code") != "0000":
-                raise AssertionError(f"Chromium 会话登录失败: code={login_result.get('code')}")
+                # 2. 通过真实 AuthDialog 登录并验证顶栏切换为已登录态（.account-pill）
+                page.locator(".header-login").click()
+                dialog = page.locator("form.login-dialog")
+                expect(dialog).to_be_visible(timeout=10_000)
+                dialog.locator("#login-name").fill(buyer_username)
+                dialog.locator("#login-password").fill(buyer_password)
+                dialog.locator('button[type="submit"]').click()
+                expect(dialog).to_have_count(0, timeout=15_000)
+                expect(page.locator(".account-pill")).to_be_visible(timeout=15_000)
 
-            page.reload(wait_until="networkidle", timeout=30_000)
-            body_text = page.locator("body").inner_text()
-            product_visible = expected_product_title in body_text
+                # 3. 核验真实首页目录商品卡渲染本次新建上架商品
+                product_card = page.locator(".home-product").filter(has_text=expected_product_title)
+                expect(product_card.first).to_be_visible(timeout=15_000)
 
-            csrf_after = page.evaluate(
-                """async () => {
-                    const res = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
-                    return await res.json();
-                }"""
-            )
-            sse_text = page.evaluate(
-                """async ({ question, csrfHeader, csrfToken }) => {
-                    const res = await fetch('/api/v1/ai/chat/stream', {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'text/event-stream',
-                            [csrfHeader]: csrfToken,
-                        },
-                        body: JSON.stringify({ question }),
-                    });
-                    return { status: res.status, text: await res.text() };
-                }""",
-                {
-                    "question": f"推荐{expected_product_title}",
-                    "csrfHeader": csrf_after["data"]["headerName"],
-                    "csrfToken": csrf_after["data"]["token"],
-                },
-            )
-            if sse_text["status"] != 200 or "event:completed" not in sse_text["text"].replace(" ", ""):
-                raise AssertionError(f"Chromium AI SSE 流校验失败: status={sse_text['status']}")
+                # 4. 跳转 AI 导购页（/#/ai），经真实输入框发起流式问答并核验助手回答渲染且零报错
+                page.goto(base_url + "/#/ai", wait_until="domcontentloaded", timeout=30_000)
+                expect(page.locator(".chat-thread")).to_be_visible(timeout=15_000)
+                page.get_by_label("输入问题").fill(f"预算20元以内推荐{expected_product_title}")
+                with page.expect_response(
+                    lambda resp: "/api/v1/ai/chat/stream" in resp.url and resp.request.method == "POST",
+                    timeout=30_000,
+                ) as stream_resp:
+                    page.get_by_label("发送问题").click()
+                if stream_resp.value.status != 200:
+                    raise AssertionError(f"Chromium AI 导购 SSE 请求返回异常状态: HTTP {stream_resp.value.status}")
+                expect(page.locator(".typing-bubble")).to_have_count(0, timeout=30_000)
+                expect(page.locator(".inline-error")).to_have_count(0)
+                assistant_bubbles = page.locator(".chat-row.is-assistant .chat-bubble:not(.chat-streaming-bubble)")
+                expect(assistant_bubbles.first).to_be_visible(timeout=15_000)
+                reply_text = assistant_bubbles.last.inner_text().strip()
+                if not reply_text:
+                    raise AssertionError("Chromium AI 导购页未渲染非空助手回答")
 
-            if console_errors or page_errors:
-                raise AssertionError(
-                    f"Chromium 检测到未捕获错误: consoleErrors={console_errors}, pageErrors={page_errors}"
-                )
-            return {
-                "status": "PASS",
-                "consoleErrors": 0,
-                "pageErrors": 0,
-                "productRendered": product_visible,
-                "sseCompleted": True,
-            }
-        finally:
-            browser.close()
+                if console_errors or page_errors:
+                    raise AssertionError(
+                        f"Chromium 检测到未捕获错误: consoleErrors={console_errors}, pageErrors={page_errors}"
+                    )
+                return {
+                    "status": "PASS",
+                    "consoleErrors": 0,
+                    "pageErrors": 0,
+                    "loginVerified": True,
+                    "productRendered": True,
+                    "sseCompleted": True,
+                    "guideReplyLength": len(reply_text),
+                }
+            finally:
+                browser.close()
+    except Exception as exc:
+        safe_msg = redact_text(str(exc), [buyer_password])
+        raise type(exc)(safe_msg) from None
 
 
 def run_e2e_flows(
@@ -1334,12 +1412,15 @@ def run_e2e_flows(
         raise AssertionError(f"已上架商品 {product_id} 未出现在 GET /api/v1/products 实时目录")
     home_res, _ = buyer.request_json("GET", "/api/v1/discovery/home")
     home_data = home_res["data"]
+    for required_list_key in ("hotKeywords", "hotProducts", "recommendedProducts", "recentProducts", "favoriteProductIds"):
+        if not isinstance(home_data.get(required_list_key), list):
+            raise AssertionError(f"GET /api/v1/discovery/home 缺少契约列表字段 {required_list_key}: keys={list(home_data.keys())}")
     visible_on_home = any(
         _contains_field(home_data.get(section), "productId", product_id)
-        for section in ("recommendedProducts", "latestProducts", "hotProducts")
+        for section in ("recommendedProducts", "hotProducts")
     )
     if not visible_on_home:
-        raise AssertionError(f"已上架商品 {product_id} 未出现在 GET /api/v1/discovery/home")
+        raise AssertionError(f"已上架商品 {product_id} 未出现在 GET /api/v1/discovery/home (recommendedProducts/hotProducts)")
     record(
         "merchant_admission_catalog_replenish_publish",
         {
@@ -1354,7 +1435,7 @@ def run_e2e_flows(
     sse_trace_id, sse_parent_span, sse_tp = mint_traceparent()
     sse_status, sse_headers, _, sse_frames = buyer.post_sse(
         "/api/v1/ai/chat/stream",
-        {"question": f"预算20元以内推荐一款{product_title}，自习提神低糖"},
+        {"question": f"预算20元以内推荐一款{product_title}，自习提神"},
         traceparent=sse_tp,
     )
     if sse_status != 200:
@@ -1369,6 +1450,9 @@ def run_e2e_flows(
         raise AssertionError(f"SSE traceparent 透传失败: got={sse_headers.get('traceparent')!r}")
 
     event_names = [frame["event"] for frame in sse_frames]
+    if "failed" in event_names:
+        failed_frame = next(frame for frame in sse_frames if frame["event"] == "failed")
+        raise AssertionError(f"AI SSE 流返回 failed 事件: {failed_frame.get('data')}")
     for required_event in ("started", "delta", "completed"):
         if required_event not in event_names:
             raise AssertionError(f"AI SSE 流缺少必需事件 {required_event}: actual={event_names}")
@@ -1431,25 +1515,28 @@ def run_e2e_flows(
     if order_res["data"].get("status") != "PENDING_PAYMENT" or order_res["data"].get("totalCent") != 2400:
         raise AssertionError(f"建单状态或总价异常: {order_res['data']}")
 
-    pay_res, _ = buyer.request_json("POST", f"/api/v1/orders/{order_id}/pay?channel=WECHAT_PAY", body={})
-    if pay_res["data"].get("status") != "PAID":
-        raise AssertionError(f"模拟支付后状态非 PAID: {pay_res['data']}")
+    pay_res, _ = buyer.request_json("POST", f"/api/v1/orders/{order_id}/pay?channel=WECHAT_PAY", body=None)
+    if pay_res["data"].get("status") != "PAID" or (pay_res["data"].get("pickup") or {}).get("status") != "WAIT_PREP":
+        raise AssertionError(f"模拟支付后状态或备货状态异常: {pay_res['data']}")
 
-    owner.request_json("POST", f"/api/v1/merchants/{merchant_id}/orders/{order_id}/prepare", body={})
-    owner.request_json("POST", f"/api/v1/merchants/{merchant_id}/orders/{order_id}/ready", body={})
+    owner.request_json("POST", f"/api/v1/merchants/{merchant_id}/orders/{order_id}/prepare", body=None)
+    owner.request_json("POST", f"/api/v1/merchants/{merchant_id}/orders/{order_id}/ready", body=None)
 
-    pickup_res, _ = buyer.request_json("POST", f"/api/v1/orders/{order_id}/pickup-token", body={})
+    pickup_res, _ = buyer.request_json("POST", f"/api/v1/orders/{order_id}/pickup-token", body=None)
     pin_code = str(pickup_res["data"].get("pinCode") or "")
+    qr_payload = str(pickup_res["data"].get("qrPayload") or "")
     if not PIN_CODE_RE.fullmatch(pin_code):
         raise AssertionError(f"自提短码必须为 6 位数字，实际={pin_code!r}")
+    if not qr_payload.startswith(f"CS1|{order_id}|"):
+        raise AssertionError(f"自提扫码载荷前缀非法，实际={qr_payload!r}")
 
     verify_res, _ = owner.request_json(
         "POST",
         f"/api/v1/merchants/{merchant_id}/pickups/quick-verify",
         body={"token": pin_code},
     )
-    if verify_res["data"].get("status") != "COMPLETED":
-        raise AssertionError(f"快捷核销后订单状态非 COMPLETED: {verify_res['data']}")
+    if verify_res["data"].get("status") != "COMPLETED" or (verify_res["data"].get("pickup") or {}).get("status") != "COMPLETED":
+        raise AssertionError(f"快捷核销后订单或履约状态非 COMPLETED: {verify_res['data']}")
 
     review_submit, _ = buyer.request_json(
         "POST",
@@ -1490,7 +1577,15 @@ def run_e2e_flows(
         },
     )
 
-    # 6. Admin Prometheus 0.0.4 Metrics Endpoint
+    # 6. Admin Prometheus 0.0.4 Metrics Endpoint (incl. non-admin 403 fail-closed guard)
+    denied_prom_status, _, _ = buyer.request_raw(
+        "GET",
+        "/api/v1/admin/observability/metrics",
+        headers={"Accept": "text/plain"},
+    )
+    if denied_prom_status != 403:
+        raise AssertionError(f"普通买家访问 /api/v1/admin/observability/metrics 期望 HTTP 403，实际 {denied_prom_status}")
+
     prom_status, prom_headers, prom_raw = admin.request_raw(
         "GET",
         "/api/v1/admin/observability/metrics",
@@ -1501,7 +1596,10 @@ def run_e2e_flows(
     prom_ct = prom_headers.get("content-type", "").lower()
     if "text/plain" not in prom_ct:
         raise AssertionError(f"Prometheus Content-Type 异常: {prom_ct!r}")
+    if "no-store" not in prom_headers.get("cache-control", "").lower():
+        raise AssertionError(f"Prometheus 响应缺少 Cache-Control: no-store，实际={prom_headers.get('cache-control')!r}")
     prom_summary = validate_prometheus_text(prom_raw.decode("utf-8"))
+    prom_summary["nonAdminRejected403"] = True
     record("admin_prometheus_metrics_0_0_4", prom_summary)
 
     # 7. Optional Performance Benchmark (--with-perf)
@@ -1685,7 +1783,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 self._send_json(
                     200,
                     "0000",
-                    {"headerName": "X-CSRF-TOKEN", "parameterName": "_csrf", "token": sess["csrf"]},
+                    {"headerName": "X-CSRF-TOKEN", "token": sess["csrf"]},
                     set_sid=set_sid,
                 )
                 return
@@ -1708,7 +1806,13 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 self._send_json(
                     200,
                     "0000",
-                    {"recommendedProducts": published, "latestProducts": published, "hotProducts": published},
+                    {
+                        "hotKeywords": [],
+                        "hotProducts": published,
+                        "recommendedProducts": published,
+                        "recentProducts": [],
+                        "favoriteProductIds": [],
+                    },
                     set_sid=set_sid,
                 )
                 return
@@ -1747,7 +1851,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 self._send_json(
                     200,
                     "0000",
-                    {"userId": user["userId"], "username": username, "displayName": user["displayName"]},
+                    {"userId": user["userId"]},
                     set_sid=set_sid,
                 )
                 return
@@ -1767,7 +1871,12 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 self._send_json(
                     200,
                     "0000",
-                    {"userId": user["userId"], "username": username, "displayName": user["displayName"]},
+                    {
+                        "userId": user["userId"],
+                        "username": username,
+                        "displayName": user["displayName"],
+                        "status": "ACTIVE",
+                    },
                     set_sid=rotated_sid,
                 )
                 return
@@ -1781,7 +1890,12 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 self._send_json(
                     200,
                     "0000",
-                    {"userId": user["userId"], "platformAdmin": bool(user.get("platformAdmin")), "memberships": []},
+                    {
+                        "platformAdmin": bool(user.get("platformAdmin")),
+                        "merchantPermissions": {},
+                        "memberships": [],
+                        "merchants": [],
+                    },
                 )
                 return
 
@@ -1826,7 +1940,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                     state.categories.append(
                         {"code": body["code"], "name": body["name"], "active": bool(body.get("active", True))}
                     )
-                self._send_json(200, "0000", body)
+                self._send_json(200, "0000", None)
                 return
 
             m_prod_create = re.fullmatch(r"/api/v1/merchants/([^/]+)/products", path)
@@ -1842,6 +1956,8 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                             "skuId": sku_id,
                             "specKey": raw_sku["specKey"],
                             "priceCent": int(raw_sku["priceCent"]),
+                            "quoteVersion": 0,
+                            "status": "ACTIVE",
                             "available": 0,
                         }
                         skus.append(sku_obj)
@@ -1852,8 +1968,10 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                         "title": body["title"],
                         "description": body.get("description", ""),
                         "categoryCode": body["categoryCode"],
+                        "imageUrl": body.get("imageUrl", ""),
+                        "images": [],
                         "status": "DRAFT",
-                        "version": 1,
+                        "version": 0,
                         "skus": skus,
                     }
                     state.products[pid] = prod
@@ -1872,7 +1990,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                     for sku in prod["skus"]:
                         if sku["skuId"] == sku_id:
                             sku["available"] = stock["available"]
-                self._send_json(200, "0000", stock)
+                self._send_json(200, "0000", None)
                 return
 
             m_publish = re.fullmatch(r"/api/v1/merchants/([^/]+)/products/([^/]+)/publish", path)
@@ -1883,7 +2001,9 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                     prod = state.products[pid]
                     prod["status"] = "PUBLISHED" if body.get("published") else "DRAFT"
                     prod["version"] += 1
-                self._send_json(200, "0000", prod)
+                    for sku in prod["skus"]:
+                        sku["quoteVersion"] = prod["version"]
+                self._send_json(200, "0000", None)
                 return
 
             if method == "POST" and path == "/api/v1/ai/chat/stream":
@@ -1910,11 +2030,11 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                             "conversationId": conv_id,
                             "answer": full_answer,
                             "mode": "LOCAL_RETRIEVAL_DEMO",
-                            "retrievalMode": "LOCAL_BM25",
+                            "retrievalMode": "LOCAL_CHAR_NGRAM_DEMO",
+                            "warning": "",
                             "citations": [],
                             "proposal": None,
                             "latencyMs": 12,
-                            "questionEcho": len(str(body.get("question", ""))),
                         },
                         "errorCode": None,
                     },
@@ -1934,7 +2054,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                     user_cart = state.carts.setdefault(user["userId"], {})
                     sku_id = body["skuId"]
                     user_cart[sku_id] = user_cart.get(sku_id, 0) + int(body["quantity"])
-                self._send_json(200, "0000", {"skuId": body["skuId"], "quantity": user_cart[body["skuId"]]})
+                self._send_json(200, "0000", None)
                 return
 
             if method == "GET" and path == "/api/v1/cart":
@@ -1979,7 +2099,7 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 with state.lock:
                     order = state.orders[oid]
                     order["pickup"]["status"] = "PREPARING" if action == "prepare" else "READY"
-                self._send_json(200, "0000", order)
+                self._send_json(200, "0000", None)
                 return
 
             m_token = re.fullmatch(r"/api/v1/orders/([^/]+)/pickup-token", path)
@@ -1988,7 +2108,17 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
                 pin = f"{secrets.randbelow(900000) + 100000:06d}"
                 with state.lock:
                     state.pickups_by_pin[pin] = oid
-                self._send_json(200, "0000", {"pinCode": pin, "qrPayload": f"CS1|{oid}|{pin}", "token": pin})
+                self._send_json(
+                    200,
+                    "0000",
+                    {
+                        "pinCode": pin,
+                        "pickupCode": "A001",
+                        "qrPayload": f"CS1|{oid}|{pin}",
+                        "token": pin,
+                        "expiresAt": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
                 return
 
             m_qverify = re.fullmatch(r"/api/v1/merchants/([^/]+)/pickups/quick-verify", path)
@@ -2006,8 +2136,19 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
             if method == "POST" and m_rev:
                 oid = m_rev.group(1)
                 body = self._read_json()
-                review = {"orderId": oid, "rating": int(body["rating"]), "content": body.get("content", "")}
                 with state.lock:
+                    order = state.orders.get(oid, {})
+                    first_sku = (order.get("items") or [{}])[0].get("skuId")
+                    prod_id = state.stocks.get(first_sku, {}).get("productId", "")
+                    review = {
+                        "id": "rev-" + uuid.uuid4().hex[:8],
+                        "productId": prod_id,
+                        "buyerDisplayName": user["displayName"],
+                        "rating": int(body["rating"]),
+                        "tags": str(body.get("tags") or ""),
+                        "content": str(body.get("content") or ""),
+                        "createdAt": datetime.now(timezone.utc).isoformat(),
+                    }
                     state.reviews.setdefault(oid, []).append(review)
                 self._send_json(200, "0000", [review])
                 return
@@ -2058,19 +2199,29 @@ def start_loopback_stub_server(admin_username: str, admin_password: str) -> tupl
 
             if method == "GET" and path == "/api/v1/admin/observability/metrics":
                 if not user.get("platformAdmin"):
-                    self._send_bytes(403, "text/plain; charset=utf-8", b"")
+                    self._send_bytes(
+                        403,
+                        "text/plain; charset=utf-8",
+                        b"",
+                        extra_headers={"Cache-Control": "no-store"},
+                    )
                     return
                 with state.lock:
                     total_reqs = state.request_count
                 prom = (
-                    "# HELP campus_http_requests_total Total HTTP requests observed\n"
+                    "# HELP campus_http_requests_total Total HTTP requests partitioned by method, normalized route, and status class.\n"
                     "# TYPE campus_http_requests_total counter\n"
-                    f'campus_http_requests_total{{route="/api/v1/products",status="2xx"}} {total_reqs}\n'
-                    "# HELP campus_live_orchestrator_up Live orchestrator target status\n"
-                    "# TYPE campus_live_orchestrator_up gauge\n"
-                    "campus_live_orchestrator_up 1\n"
+                    f'campus_http_requests_total{{method="GET",route="/api/v1/products",status_class="2xx"}} {total_reqs}\n'
+                    "# HELP campus_uptime_seconds Application JVM uptime in seconds.\n"
+                    "# TYPE campus_uptime_seconds gauge\n"
+                    "campus_uptime_seconds 1\n"
                 ).encode("utf-8")
-                self._send_bytes(200, "text/plain; version=0.0.4; charset=utf-8", prom)
+                self._send_bytes(
+                    200,
+                    "text/plain; version=0.0.4; charset=utf-8",
+                    prom,
+                    extra_headers={"Cache-Control": "no-store"},
+                )
                 return
 
             self._send_json(404, "G0001", None, info="Route not found")
@@ -2181,7 +2332,7 @@ def run_self_test(
     try:
         stub_port = int(server.server_address[1])
         base_url = f"http://127.0.0.1:{stub_port}"
-        perf_out = target_path.parent / "live-fullstack-self-test-perf.json"
+        perf_out = target_path.with_name(f"{target_path.stem}-perf.json")
         flow_result = run_e2e_flows(
             base_url=base_url,
             admin_username=admin_user,
@@ -2193,6 +2344,9 @@ def run_self_test(
             perf_output=perf_out,
             ephemeral_secrets=ephemeral_secrets,
         )
+    except Exception as exc:
+        safe_msg = redact_text(str(exc), ephemeral_secrets)
+        raise type(exc)(safe_msg) from None
     finally:
         server.shutdown()
         server.server_close()
@@ -2285,14 +2439,17 @@ def run_live(
         mysql_log_path = Path(specs["mysql"]["logFile"])
 
         # Step 1: Initialize & start brand-new temporary MySQL 8 instance
-        subprocess.run(
+        init_res = subprocess.run(
             specs["mysql"]["initCmd"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=SUBPROCESS_FLAGS,
             timeout=90,
-            check=True,
+            check=False,
         )
+        if init_res.returncode != 0:
+            tail = mysql_log_path.read_text("utf-8", errors="replace")[-1800:] if mysql_log_path.is_file() else ""
+            raise RuntimeError(f"MySQL --initialize-insecure 失败 (rc={init_res.returncode}): {tail}")
         mysql_proc = subprocess.Popen(
             specs["mysql"]["startCmd"],
             stdout=subprocess.DEVNULL,
@@ -2357,11 +2514,13 @@ def run_live(
             mysql_cli_exe,
             port=mysql_port,
             mysql_password=mysql_password,
+            java_process=java_proc,
+            java_log_file=java_log_path,
             timeout=20.0,
         )
 
         # Step 4: Execute real end-to-end business, AI SSE, observability, perf & optional browser flows
-        perf_out = target_path.parent / "live-fullstack-perf.json"
+        perf_out = target_path.with_name(f"{target_path.stem}-perf.json")
         flow_result = run_e2e_flows(
             base_url=specs["java"]["baseUrl"],
             admin_username=admin_username,
@@ -2387,17 +2546,23 @@ def run_live(
         terminate_process_tree(java_proc)
         terminate_process_tree(ai_proc)
         if mysql_proc is not None and mysql_proc.poll() is None:
+            for candidate_pwd in (mysql_password, ""):
+                try:
+                    _run_mysql_cli(
+                        Path(specs["mysql"]["cliExe"]),
+                        port=mysql_port,
+                        password=candidate_pwd,
+                        sql_input="SHUTDOWN;\n",
+                        timeout=10.0,
+                        extra_secrets=(mysql_password,),
+                    )
+                    break
+                except Exception:
+                    continue
             try:
-                _run_mysql_cli(
-                    Path(specs["mysql"]["cliExe"]),
-                    port=mysql_port,
-                    password=mysql_password,
-                    sql_input="SHUTDOWN;\n",
-                    timeout=10.0,
-                )
-            except Exception:
-                pass
-            terminate_process_tree(mysql_proc, wait_timeout=15.0)
+                mysql_proc.wait(timeout=15.0)
+            except subprocess.TimeoutExpired:
+                terminate_process_tree(mysql_proc, wait_timeout=10.0)
         for fh in open_logs:
             try:
                 fh.close()

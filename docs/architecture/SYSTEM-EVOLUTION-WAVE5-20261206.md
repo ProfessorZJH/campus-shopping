@@ -18,15 +18,15 @@
 
 ## 2. Track 5H：隔离三进程全栈实时编排架构
 
-[verify-live-fullstack.py](../../scripts/verify-live-fullstack.py) 采用纯 Python 3.11+ 标准库实现（零顶层第三方依赖），严格遵守 [AGENTS.md](../../AGENTS.md) 的安全与隔离底线：永不读取 `.env`、永不触碰既有数据库或固定生产端口（`3306`/`8001`/`8080`/`8091`）、每轮生成随机临时凭据并在 JSON 报告落盘前执行强制脱敏与防泄露断言，输出路径严格锁定在 `var/verify/`（或测试临时目录）内。
+[verify-live-fullstack.py](../../scripts/verify-live-fullstack.py) 采用纯 Python 3.11+ 标准库实现（零顶层第三方依赖），严格遵守 [AGENTS.md](../../AGENTS.md) 的安全与隔离底线：永不读取 `.env`、永不触碰既有数据库或固定生产端口（`3306`/`6379`/`6380`/`8001`/`8080`/`8091`/`8100`）、清空宿主代理与外部 AI/Redis/Qiniu 变量、每轮生成随机临时凭据并在 JSON 报告落盘前执行强制脱敏与防泄露断言，输出路径严格锁定在 `var/verify/`（或测试临时目录）内的具体文件。
 
 ```mermaid
 flowchart TB
     subgraph Orchestrator["Wave 5 Track 5H 编排器 (scripts/verify-live-fullstack.py · 纯 stdlib)"]
-        PortAlloc["ephemeral 127.0.0.1:0 端口分配 (禁止 3306/8001/8080/8091)"]
+        PortAlloc["ephemeral 127.0.0.1:0 端口分配 (禁止 3306/6379/6380/8001/8080/8091/8100)"]
         SecretMgr["每轮随机临时凭据 + 强制脱敏与泄露阻断门禁"]
         HttpClient["LiveHttpClient (CookieJar + CSRF 轮换 + W3C traceparent + SSE 帧解析)"]
-        Teardown["try/finally 逆序停机 (Java -> FastAPI -> MySQL) + Windows taskkill 兜底 + 临时目录销毁"]
+        Teardown["try/finally 逆序停机 (Java -> FastAPI -> MySQL SHUTDOWN) + Windows taskkill /T /F 整树清理 + 临时目录销毁"]
     end
 
     subgraph ProcMySQL["进程 1：隔离 MySQL 8 (127.0.0.1:&lt;mysql_port&gt;)"]
@@ -47,7 +47,7 @@ flowchart TB
 
     subgraph Addons["可选联动验收模块"]
         PerfGate["benchmark-wave3-perf.py --live (P50/P95/P99 + RPS + SLO)"]
-        BrowserProbe["Playwright 无头 Chromium 冒烟 (0 console/pageerror · 纯文本摘要)"]
+        BrowserProbe["Playwright 无头 Chromium 真实 DOM 冒烟 (登录弹窗 + .home-product + /#/ai 流式问答 · 0 console/pageerror · 零截图)"]
     end
 
     PortAlloc --> InitDb

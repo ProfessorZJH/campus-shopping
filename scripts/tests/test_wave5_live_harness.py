@@ -113,6 +113,8 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         for port in ports:
             self.assertGreater(port, 0)
             self.assertNotIn(port, harness.FORBIDDEN_FIXED_PORTS)
+        for must_block in (3306, 6379, 6380, 8001, 8080, 8091, 8100):
+            self.assertIn(must_block, harness.FORBIDDEN_FIXED_PORTS)
 
         with self.assertRaises(ValueError):
             harness.build_process_specs(
@@ -159,6 +161,8 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
             REPO_ROOT / "docs" / "testing" / "evidence" / "live.json",
             REPO_ROOT / "scripts" / "live.json",
             REPO_ROOT / "campus-shopping-app" / "report.json",
+            REPO_ROOT / "var" / "verify",
+            Path(tempfile.gettempdir()),
             Path("../outside-live-report.json"),
         ):
             with self.subTest(forbidden=str(forbidden)):
@@ -176,7 +180,11 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
             "adminPassword": admin_pass,
             "aiServiceKey": ai_key,
             "mysql_pwd": mysql_pass,
-            "diagnostic": f"failed auth header Bearer abcdef1234567890 key={ai_key} pwd={admin_pass}",
+            "csrfToken": "csrf_should_be_redacted",
+            "diagnostic": (
+                f"failed auth header Bearer abcdef1234567890 key={ai_key} pwd={admin_pass} "
+                f"JSESSIONID=S1234567890abcdef X-Service-Key: raw_key_header MYSQL_PWD=raw_pwd"
+            ),
             "nested": [{"note": f"sk-live9876543210 {mysql_pass}"}],
         }
         redacted = harness.redact_secrets(dirty_report, secrets_list)
@@ -185,15 +193,21 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         self.assertEqual(redacted["adminPassword"], "[REDACTED]")
         self.assertEqual(redacted["aiServiceKey"], "[REDACTED]")
         self.assertEqual(redacted["mysql_pwd"], "[REDACTED]")
+        self.assertEqual(redacted["csrfToken"], "[REDACTED]")
         self.assertNotIn(admin_pass, serialized)
         self.assertNotIn(ai_key, serialized)
         self.assertNotIn(mysql_pass, serialized)
         self.assertNotIn("sk-live9876543210", serialized)
         self.assertNotIn("abcdef1234567890", serialized)
+        self.assertNotIn("S1234567890abcdef", serialized)
+        self.assertNotIn("raw_key_header", serialized)
+        self.assertNotIn("raw_pwd", serialized)
         harness.assert_no_secrets_leaked(serialized, secrets_list)
 
         with self.assertRaises(AssertionError):
             harness.assert_no_secrets_leaked(f"leak:{ai_key}", secrets_list)
+        with self.assertRaises(AssertionError):
+            harness.assert_no_secrets_leaked("header JSESSIONID=deadbeef1234", secrets_list)
 
     def test_sse_frame_parser_handles_mixed_line_endings_utf8_and_comments(self):
         raw_sse = (
@@ -257,6 +271,13 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
             self.assertEqual(status, 403)
             self.assertEqual(json.loads(raw.decode("utf-8"))["code"], "A0005")
 
+            # Public discovery/home uses real DiscoveryHomeResponseDTO keys (no phantom latestProducts)
+            home_payload, _ = client.request_json("GET", "/api/v1/discovery/home")
+            self.assertEqual(
+                set(home_payload["data"].keys()),
+                {"hotKeywords", "hotProducts", "recommendedProducts", "recentProducts", "favoriteProductIds"},
+            )
+
             # Full E2E flow with perf disabled completes cleanly and redacts all secrets
             ephemeral_secrets = [admin_pass]
             flow = harness.run_e2e_flows(
@@ -270,6 +291,8 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
                 ephemeral_secrets=ephemeral_secrets,
             )
             self.assertEqual(len(flow["checks"]), 7)
+            prom_check = next(c for c in flow["checks"] if c["name"] == "admin_prometheus_metrics_0_0_4")
+            self.assertTrue(prom_check["detail"]["nonAdminRejected403"])
             serialized = json.dumps(harness.redact_secrets(flow, ephemeral_secrets), ensure_ascii=False)
             harness.assert_no_secrets_leaked(serialized, ephemeral_secrets)
         finally:
@@ -291,6 +314,13 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
             "PATH": os.environ.get("PATH", ""),
             "LLM_API_KEY": "sk-must-be-cleared-from-host",
             "QDRANT_URL": "https://qdrant.example.invalid",
+            "LLM_TIMEOUT_SECONDS": "999",
+            "MILVUS_TRANSPORT": "bogus",
+            "IMAGE_PROVIDER": "QINIU",
+            "SPRING_PROFILES_ACTIVE": "prod",
+            "CAMPUS_DATABASE_VALIDATE_SCHEMA": "false",
+            "HTTP_PROXY": "http://proxy.invalid:8080",
+            "HTTPS_PROXY": "http://proxy.invalid:8080",
             "REDIS_ENABLED": "true",
         }
         specs = harness.build_process_specs(
@@ -312,13 +342,85 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         self.assertIn("app.main:create_app", specs["ai"]["cmd"])
         self.assertEqual(specs["ai"]["env"]["LLM_API_KEY"], "")
         self.assertEqual(specs["ai"]["env"]["QDRANT_URL"], "")
+        self.assertNotIn("LLM_TIMEOUT_SECONDS", specs["ai"]["env"])
+        self.assertNotIn("MILVUS_TRANSPORT", specs["ai"]["env"])
+        self.assertNotIn("HTTP_PROXY", specs["ai"]["env"])
+        self.assertNotIn("HTTPS_PROXY", specs["java"]["env"])
+        self.assertEqual(specs["ai"]["env"]["NO_PROXY"], "127.0.0.1,localhost")
         self.assertEqual(specs["ai"]["env"]["AI_SERVICE_KEY"], ai_key)
         self.assertEqual(specs["java"]["env"]["AI_SERVICE_URL"], f"http://127.0.0.1:{ports[1]}")
         self.assertEqual(specs["java"]["env"]["AI_SERVICE_KEY"], ai_key)
         self.assertEqual(specs["java"]["env"]["REDIS_ENABLED"], "false")
         self.assertEqual(specs["java"]["env"]["DB_INIT_MODE"], "never")
         self.assertEqual(specs["java"]["env"]["BOOTSTRAP_ADMIN"], "true")
+        self.assertEqual(specs["java"]["env"]["IMAGE_PROVIDER"], "LOCAL")
+        self.assertEqual(specs["java"]["env"]["AI_AGENT_RUNTIME_ENABLED"], "false")
+        self.assertNotIn("SPRING_PROFILES_ACTIVE", specs["java"]["env"])
+        self.assertNotIn("CAMPUS_DATABASE_VALIDATE_SCHEMA", specs["java"]["env"])
+        self.assertIn("--campus.database.validate-schema=true", specs["java"]["cmd"])
+        self.assertIn("--campus.jobs.enabled=false", specs["java"]["cmd"])
+        self.assertIn("--campus.security.rate-limit-enabled=false", specs["java"]["cmd"])
         self.assertIn(f":{ports[0]}/{harness.LIVE_DB_NAME}", specs["java"]["env"]["DB_URL"])
+
+    def test_mysql_cli_flags_isolation_and_secret_redaction_on_error(self):
+        secret_pwd = "MySqlErrSecret_" + secrets.token_urlsafe(12)
+        captured_cmd: list[str] = []
+        captured_env: dict[str, str] = {}
+
+        def fake_run(cmd, *, input, stdout, stderr, env, creationflags, timeout, check):
+            captured_cmd.extend(cmd)
+            captured_env.update(env)
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout=b"",
+                stderr=f"ERROR 1064 near '{secret_pwd}'".encode("utf-8"),
+            )
+
+        with patch.object(harness.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(RuntimeError) as ctx:
+                harness._run_mysql_cli(
+                    Path("C:/mysql/bin/mysql.exe"),
+                    port=44306,
+                    password=secret_pwd,
+                    sql_input="SELECT 1;\n",
+                )
+        self.assertEqual(captured_cmd[1], "--no-defaults")
+        self.assertIn("--get-server-public-key", captured_cmd)
+        self.assertNotIn(secret_pwd, " ".join(captured_cmd))
+        self.assertEqual(captured_env.get("MYSQL_PWD"), secret_pwd)
+        self.assertNotIn(secret_pwd, str(ctx.exception))
+        self.assertIn("[REDACTED]", str(ctx.exception))
+
+    def test_windows_process_tree_termination_uses_taskkill_immediately(self):
+        class FakeProc:
+            pid = 99999
+
+            def __init__(self):
+                self.waited = False
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.waited = True
+                return 0
+
+            def terminate(self):
+                raise AssertionError("On Windows, taskkill /T /F should run before plain terminate()")
+
+        proc = FakeProc()
+        recorded_cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            recorded_cmds.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch.object(harness.os, "name", "nt"), patch.object(harness.subprocess, "run", side_effect=fake_run):
+            harness.terminate_process_tree(proc)
+
+        self.assertEqual(recorded_cmds, [["taskkill", "/PID", "99999", "/T", "/F"]])
+        self.assertTrue(proc.waited)
 
     def test_remove_temp_workspace_guards_against_non_owned_directories(self):
         temp_parent = Path(tempfile.gettempdir()).resolve()
