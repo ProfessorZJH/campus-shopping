@@ -1,133 +1,403 @@
 package cn.bugstack.ai.infrastructure.redis;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RBucket;
 import org.redisson.client.codec.StringCodec;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.*;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 仅显式展示投影可调用；JSON 类型由调用者固定，缓存故障不覆盖数据库提交结果。 */
+/**
+ * 仅显式展示投影可调用；采用进程内微 TTL L1（JSON 快照隔离防可变污染）+ Redis L2 + 进程内有界单飞合流，
+ * 缓存故障自动降级且绝不覆盖数据库提交结果。
+ */
 @Slf4j
 @Component
 public class DisplayCache {
 
+    private static final String KEY_PREFIX = ":display:v1:";
+    private static final String LOCK_PREFIX = ":sf:v1:";
+    private static final String NULL_SENTINEL = "__NULL__";
+    private static final long DEFAULT_L1_TTL_MS = 5_000L;
+    private static final int DEFAULT_L1_MAX_ENTRIES = 512;
+    private static final int DEFAULT_MAX_IN_FLIGHT_KEYS = 512;
+    private static final long DEFAULT_SINGLE_FLIGHT_TIMEOUT_MS = 5_000L;
+    private static final long NULL_SENTINEL_L2_TTL_SECONDS = 15L;
+    private static final int EVICT_EPOCH_STRIPES = 256;
+
     private final ObjectProvider<RedisClients> clients;
     private final ObjectMapper mapper;
+    private final Clock clock;
+
+    @Value("${campus.cache.l1.ttl-ms:5000}")
+    private volatile long l1TtlMs = DEFAULT_L1_TTL_MS;
+
+    @Value("${campus.cache.l1.max-entries:512}")
+    private volatile int l1MaxEntries = DEFAULT_L1_MAX_ENTRIES;
+
+    private final Object l1Lock = new Object();
+    private final Map<String, L1Entry> l1Cache = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, L1Entry> eldest) {
+            return size() > Math.max(1, l1MaxEntries);
+        }
+    };
+    private final ConcurrentHashMap<String, FlightHandle> inFlight = new ConcurrentHashMap<>();
+    private final AtomicLong[] evictEpochs = createEvictEpochs();
+
+    private final AtomicLong l1Hits = new AtomicLong();
+    private final AtomicLong l2Hits = new AtomicLong();
+    private final AtomicLong misses = new AtomicLong();
+    private final AtomicLong coalescedWaiters = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
 
+    @Autowired
     public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper) {
+        this(clients, mapper, Clock.systemUTC(), DEFAULT_L1_TTL_MS, DEFAULT_L1_MAX_ENTRIES);
+    }
+
+    /** 便于测试注入受控时钟与自定义 L1 微 TTL / 容量上限。 */
+    public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper, Clock clock, long l1TtlMs, int l1MaxEntries) {
         this.clients = clients;
         this.mapper = mapper;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.l1TtlMs = Math.max(0L, l1TtlMs);
+        this.l1MaxEntries = Math.max(1, l1MaxEntries);
     }
 
     public <T> T read(String key, int seconds, TypeReference<T> type, Supplier<T> loader) {
-        RedisClients redis = clients.getIfAvailable();
-        if (redis == null) return loader.get();
-        var bucket = redis.cache().<String>getBucket(redis.namespace() + ":display:v1:" + key, StringCodec.INSTANCE);
-        String data;
-        try {
-            data = bucket.get();
-        } catch (RuntimeException error) {
-            diagnostic();
-            return loader.get();
-        }
-        if (data != null) {
-            try {
-                T cached = mapper.readValue(data, type);
-                if (cached != null) return cached;
-            } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
-                // 损坏内容可自愈；只删除本次读到的值，保留其他请求已修复的内容。
-            }
-            diagnostic();
-            try {
-                bucket.compareAndSet(data, null);
-            } catch (RuntimeException error) {
-                diagnostic();
-                return loader.get();
-            }
-        }
-        T value = loader.get();
-        if (value != null) try {
-            bucket.setIfAbsent(mapper.writeValueAsString(value), Duration.ofSeconds(seconds + ThreadLocalRandom.current().nextInt(Math.max(1, seconds / 5))));
-        } catch (Exception error) {
-            diagnostic();
-        }
-        return value;
+        return readInternal(key, seconds, type, loader, false);
     }
 
     /**
-     * 带空值哨兵与短单飞锁的展示读取：防止缓存穿透（缺失 ID 写入 15s 空哨兵）和热点击穿（Redisson 短 tryLock）。
+     * 带空值哨兵与双层单飞保护的展示读取：防止缓存穿透（缺失 ID 写入 15s 空哨兵）和热点击穿（进程内单飞 + Redisson 短 tryLock）。
      */
     public <T> T readWithNullSentinel(String key, int seconds, TypeReference<T> type, Supplier<T> loader) {
-        RedisClients redis = clients.getIfAvailable();
-        if (redis == null) return loader.get();
-        String fullKey = redis.namespace() + ":display:v1:" + key;
-        var bucket = redis.cache().<String>getBucket(fullKey, StringCodec.INSTANCE);
-        String data;
-        try {
-            data = bucket.get();
-        } catch (RuntimeException error) {
-            diagnostic();
-            return loader.get();
-        }
-        if ("__NULL__".equals(data)) return null;
-        if (data != null) {
+        return readInternal(key, seconds, type, loader, true);
+    }
+
+    public void evictAfterCommit(String key) {
+        if (key == null) return;
+        Runnable action = () -> {
+            invalidateLocal(key);
             try {
-                T cached = mapper.readValue(data, type);
-                if (cached != null) return cached;
-            } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
-                diagnostic();
-                try {
-                    bucket.compareAndSet(data, null);
-                } catch (RuntimeException ignored) {
-                    diagnostic();
-                }
-            }
-        }
-        var lock = redis.cache().getLock(redis.namespace() + ":sf:v1:" + key);
-        boolean locked = false;
-        try {
-            locked = lock.tryLock(150, 3000, java.util.concurrent.TimeUnit.MILLISECONDS);
-            if (locked) {
-                String second = bucket.get();
-                if ("__NULL__".equals(second)) return null;
-                if (second != null) {
+                RedisClients redis = clients == null ? null : clients.getIfAvailable();
+                if (redis != null) {
                     try {
-                        T cached = mapper.readValue(second, type);
-                        if (cached != null) return cached;
-                    } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                        redis
+                            .cache()
+                            .getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE)
+                            .delete();
+                    } catch (RuntimeException error) {
                         diagnostic();
                     }
                 }
+            } finally {
+                // 删除 L2 后再次清理本机 L1 并推进失效纪元，关闭 L2 删除往返期间旧值回填 L1 的竞态窗口。
+                invalidateLocal(key);
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } catch (RuntimeException error) {
-            diagnostic();
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        action.run();
+                    }
+                }
+            );
+        } else {
+            action.run();
+        }
+    }
+
+    /** 立即清理本机 L1 缓存与空哨兵，并标记该键在途单飞结果不得回填。 */
+    public void invalidateLocal(String key) {
+        if (key == null) return;
+        evictEpochs[stripeIndex(key)].incrementAndGet();
+        synchronized (l1Lock) {
+            l1Cache.remove(key);
+        }
+        markInFlightInvalidated("R:" + key);
+        markInFlightInvalidated("N:" + key);
+    }
+
+    /** 清空本机全部 L1 缓存，并阻止当前所有在途单飞结果回填旧值。 */
+    public void clearLocal() {
+        for (AtomicLong epoch : evictEpochs) {
+            epoch.incrementAndGet();
+        }
+        synchronized (l1Lock) {
+            l1Cache.clear();
+        }
+        for (FlightHandle handle : inFlight.values()) {
+            handle.invalidated.set(true);
+        }
+    }
+
+    public long l1Hits() {
+        return l1Hits.get();
+    }
+
+    public long l2Hits() {
+        return l2Hits.get();
+    }
+
+    public long misses() {
+        return misses.get();
+    }
+
+    public long coalescedWaiters() {
+        return coalescedWaiters.get();
+    }
+
+    public long failures() {
+        return failures.get();
+    }
+
+    public int l1Size() {
+        synchronized (l1Lock) {
+            return l1Cache.size();
+        }
+    }
+
+    private <T> T readInternal(String key, int seconds, TypeReference<T> type, Supplier<T> loader, boolean allowNullSentinel) {
+        if (key == null) return loader.get();
+
+        // 1. 优先命中进程内微 TTL L1（零 Redis RTT；每次反序列化 JSON 快照防止调用方修改污染共享缓存）。
+        L1Entry l1 = getFreshL1(key);
+        if (l1 != null) {
+            if (l1.nullSentinel()) {
+                if (allowNullSentinel) {
+                    l1Hits.incrementAndGet();
+                    return null;
+                }
+            } else {
+                T cached = deserializeL1(key, l1, type);
+                if (cached != null) {
+                    l1Hits.incrementAndGet();
+                    return cached;
+                }
+            }
+        }
+
+        // 2. L1 未命中时查 L2 Redis；命中后回填 L1；损坏 JSON 仅 CAS 删除本次读到的旧值实现自愈。
+        RedisClients redis = clients == null ? null : clients.getIfAvailable();
+        boolean redisAvailable = redis != null;
+        if (redisAvailable) {
+            long epochBeforeL2 = evictEpoch(key);
+            RBucket<String> bucket = redis.cache().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE);
+            String data = null;
+            try {
+                data = bucket.get();
+            } catch (RuntimeException error) {
+                diagnostic();
+                redisAvailable = false;
+            }
+            if (redisAvailable && data != null) {
+                if (NULL_SENTINEL.equals(data)) {
+                    if (allowNullSentinel) {
+                        if (evictEpoch(key) == epochBeforeL2) {
+                            putL1NullSentinel(key);
+                        }
+                        l2Hits.incrementAndGet();
+                        return null;
+                    }
+                } else {
+                    try {
+                        T cached = mapper.readValue(data, type);
+                        if (cached != null) {
+                            if (evictEpoch(key) == epochBeforeL2) {
+                                putL1Json(key, data, seconds);
+                            }
+                            l2Hits.incrementAndGet();
+                            return cached;
+                        }
+                    } catch (JsonProcessingException error) {
+                        // 损坏内容可自愈；只删除本次读到的值，保留其他请求已修复的内容。
+                    }
+                    diagnostic();
+                    try {
+                        bucket.compareAndSet(data, null);
+                    } catch (RuntimeException error) {
+                        diagnostic();
+                        redisAvailable = false;
+                    }
+                }
+            }
+        }
+
+        // 3. L2 未命中或 Redis 不可用/降级时启用有界进程内单飞合流，避免并发冷启动击穿数据库。
+        String flightKey = (allowNullSentinel ? "N:" : "R:") + key;
+        FlightHandle existing = inFlight.get(flightKey);
+        FlightHandle owned = null;
+        if (existing == null && inFlight.size() < DEFAULT_MAX_IN_FLIGHT_KEYS) {
+            FlightHandle candidate = new FlightHandle();
+            existing = inFlight.putIfAbsent(flightKey, candidate);
+            if (existing == null) {
+                owned = candidate;
+            }
+        }
+        if (owned != null) {
+            return executeAsLeader(key, flightKey, owned, seconds, type, loader, allowNullSentinel, redis, redisAvailable);
+        }
+        if (existing != null) {
+            return awaitFlight(existing, type, loader);
+        }
+        FlightResult direct = loadAndPopulate(key, seconds, type, loader, allowNullSentinel, redis, redisAvailable, null);
+        return unpackResult(direct, type);
+    }
+
+    private <T> T executeAsLeader(
+        String key,
+        String flightKey,
+        FlightHandle handle,
+        int seconds,
+        TypeReference<T> type,
+        Supplier<T> loader,
+        boolean allowNullSentinel,
+        RedisClients redis,
+        boolean redisAvailable
+    ) {
+        try {
+            // 抢占单飞领队后复查一次 L1，防止紧邻前一次回填刚完成时重复回源。
+            L1Entry refreshed = getFreshL1(key);
+            if (refreshed != null) {
+                if (refreshed.nullSentinel() && allowNullSentinel) {
+                    l1Hits.incrementAndGet();
+                    inFlight.remove(flightKey, handle);
+                    handle.future.complete(FlightResult.ofNullSentinel());
+                    return null;
+                }
+                if (!refreshed.nullSentinel()) {
+                    T cached = deserializeL1(key, refreshed, type);
+                    if (cached != null) {
+                        l1Hits.incrementAndGet();
+                        inFlight.remove(flightKey, handle);
+                        handle.future.complete(FlightResult.ofJson(refreshed.payloadJson(), cached));
+                        return cached;
+                    }
+                }
+            }
+            FlightResult result = loadAndPopulate(key, seconds, type, loader, allowNullSentinel, redis, redisAvailable, handle);
+            // 先摘除在途单飞句柄再唤醒等待方，杜绝重试或新请求读到已完成/已失败的旧 Future。
+            inFlight.remove(flightKey, handle);
+            handle.future.complete(result);
+            return unpackResult(result, type);
+        } catch (Throwable error) {
+            inFlight.remove(flightKey, handle);
+            handle.future.completeExceptionally(error);
+            throw error;
+        } finally {
+            inFlight.remove(flightKey, handle);
+        }
+    }
+
+    private <T> FlightResult loadAndPopulate(
+        String key,
+        int seconds,
+        TypeReference<T> type,
+        Supplier<T> loader,
+        boolean allowNullSentinel,
+        RedisClients redis,
+        boolean redisAvailable,
+        FlightHandle handle
+    ) {
+        long epochBeforeLoad = evictEpoch(key);
+        RBucket<String> bucket = redisAvailable && redis != null ? redis.cache().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE) : null;
+        org.redisson.api.RLock lock = null;
+        boolean locked = false;
+        if (allowNullSentinel && bucket != null) {
+            try {
+                lock = redis.cache().getLock(redis.namespace() + LOCK_PREFIX + key);
+                locked = lock != null && lock.tryLock(150, 3000, TimeUnit.MILLISECONDS);
+                if (locked) {
+                    String second = bucket.get();
+                    if (NULL_SENTINEL.equals(second)) {
+                        if (!isInvalidated(handle, key, epochBeforeLoad)) putL1NullSentinel(key);
+                        l2Hits.incrementAndGet();
+                        return FlightResult.ofNullSentinel();
+                    }
+                    if (second != null) {
+                        try {
+                            T cached = mapper.readValue(second, type);
+                            if (cached != null) {
+                                if (!isInvalidated(handle, key, epochBeforeLoad)) putL1Json(key, second, seconds);
+                                l2Hits.incrementAndGet();
+                                return FlightResult.ofJson(second, cached);
+                            }
+                        } catch (JsonProcessingException ignored) {
+                            diagnostic();
+                        }
+                        try {
+                            bucket.compareAndSet(second, null);
+                        } catch (RuntimeException error) {
+                            diagnostic();
+                            bucket = null;
+                        }
+                    }
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException error) {
+                diagnostic();
+                bucket = null;
+            }
         }
         try {
+            misses.incrementAndGet();
             T value = loader.get();
-            try {
-                if (value == null) {
-                    bucket.setIfAbsent("__NULL__", Duration.ofSeconds(15));
-                } else {
-                    bucket.setIfAbsent(
-                        mapper.writeValueAsString(value),
-                        Duration.ofSeconds(seconds + ThreadLocalRandom.current().nextInt(Math.max(1, seconds / 5)))
-                    );
+            if (value == null) {
+                if (allowNullSentinel) {
+                    boolean writeL1 = true;
+                    if (bucket != null && !isInvalidated(handle, key, epochBeforeLoad)) {
+                        writeL1 = writeL2IfAbsent(bucket, NULL_SENTINEL, Duration.ofSeconds(NULL_SENTINEL_L2_TTL_SECONDS));
+                    }
+                    if (writeL1 && !isInvalidated(handle, key, epochBeforeLoad)) {
+                        putL1NullSentinel(key);
+                    }
+                    return FlightResult.ofNullSentinel();
                 }
-            } catch (Exception error) {
-                diagnostic();
+                return FlightResult.ofEmpty();
             }
-            return value;
+            String json;
+            try {
+                json = mapper.writeValueAsString(value);
+            } catch (JsonProcessingException error) {
+                diagnostic();
+                return FlightResult.ofRawOnly(value);
+            }
+            if (!isInvalidated(handle, key, epochBeforeLoad)) {
+                boolean writeL1 = true;
+                if (bucket != null) {
+                    writeL1 = writeL2IfAbsent(bucket, json, l2Duration(seconds));
+                }
+                if (writeL1 && !isInvalidated(handle, key, epochBeforeLoad)) {
+                    putL1Json(key, json, seconds);
+                }
+            }
+            return FlightResult.ofJson(json, value);
         } finally {
-            if (locked) {
+            if (locked && lock != null) {
                 try {
                     if (lock.isHeldByCurrentThread()) lock.unlock();
                 } catch (RuntimeException ignored) {
@@ -137,35 +407,188 @@ public class DisplayCache {
         }
     }
 
-    public void evictAfterCommit(String key) {
-        Runnable action = () -> {
-            RedisClients redis = clients.getIfAvailable();
-            if (redis != null) try {
-                redis
-                    .cache()
-                    .getBucket(redis.namespace() + ":display:v1:" + key)
-                    .delete();
-            } catch (RuntimeException error) {
-                diagnostic();
-            }
-        };
-        if (TransactionSynchronizationManager.isSynchronizationActive()) TransactionSynchronizationManager.registerSynchronization(
-            new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    action.run();
-                }
-            }
-        );
-        else action.run();
+    private boolean writeL2IfAbsent(RBucket<String> bucket, String payload, Duration ttl) {
+        try {
+            boolean won = bucket.setIfAbsent(payload, ttl);
+            if (won) return true;
+            // 若 L2 已被其他并发写入者抢先写入新值，不把落败的旧值写进 L1，防止 L1/L2 分裂。
+            return bucket.get() == null;
+        } catch (RuntimeException error) {
+            diagnostic();
+            return true;
+        }
     }
 
-    public long failures() {
-        return failures.get();
+    private Duration l2Duration(int seconds) {
+        int base = Math.max(1, seconds);
+        int jitter = ThreadLocalRandom.current().nextInt(Math.max(1, base / 5));
+        return Duration.ofSeconds(base + jitter);
+    }
+
+    private <T> T awaitFlight(FlightHandle existing, TypeReference<T> type, Supplier<T> loader) {
+        coalescedWaiters.incrementAndGet();
+        try {
+            FlightResult result = existing.future.get(DEFAULT_SINGLE_FLIGHT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (result.nullSentinel()) return null;
+            if (result.json() != null) {
+                try {
+                    return mapper.readValue(result.json(), type);
+                } catch (JsonProcessingException error) {
+                    diagnostic();
+                    return loader.get();
+                }
+            }
+            @SuppressWarnings("unchecked")
+            T raw = (T) result.rawValue();
+            return raw;
+        } catch (ExecutionException error) {
+            Throwable cause = error.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error err) throw err;
+            throw new IllegalStateException(cause);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return loader.get();
+        } catch (TimeoutException timeout) {
+            diagnostic();
+            return loader.get();
+        }
+    }
+
+    private <T> T unpackResult(FlightResult result, TypeReference<T> type) {
+        if (result.nullSentinel()) return null;
+        if (result.json() != null) {
+            try {
+                // 领队同样返回基于 JSON 快照的独立副本，避免调用方修改影响共享源对象。
+                return mapper.readValue(result.json(), type);
+            } catch (JsonProcessingException error) {
+                diagnostic();
+            }
+        }
+        @SuppressWarnings("unchecked")
+        T raw = (T) result.rawValue();
+        return raw;
+    }
+
+    private L1Entry getFreshL1(String key) {
+        if (l1TtlMs <= 0L) return null;
+        long now = clock.millis();
+        synchronized (l1Lock) {
+            L1Entry entry = l1Cache.get(key);
+            if (entry == null) return null;
+            if (entry.isExpired(now)) {
+                l1Cache.remove(key);
+                return null;
+            }
+            return entry;
+        }
+    }
+
+    private <T> T deserializeL1(String key, L1Entry entry, TypeReference<T> type) {
+        try {
+            return mapper.readValue(entry.payloadJson(), type);
+        } catch (JsonProcessingException error) {
+            diagnostic();
+            synchronized (l1Lock) {
+                if (l1Cache.get(key) == entry) {
+                    l1Cache.remove(key);
+                }
+            }
+            return null;
+        }
+    }
+
+    private void putL1Json(String key, String json, int seconds) {
+        long ttlMs = effectiveL1TtlMs(seconds);
+        if (ttlMs <= 0L || json == null) return;
+        putL1Entry(key, new L1Entry(json, false, clock.millis() + ttlMs));
+    }
+
+    private void putL1NullSentinel(String key) {
+        long ttlMs = Math.min(Math.max(0L, l1TtlMs), NULL_SENTINEL_L2_TTL_SECONDS * 1000L);
+        if (ttlMs <= 0L) return;
+        putL1Entry(key, new L1Entry(null, true, clock.millis() + ttlMs));
+    }
+
+    private void putL1Entry(String key, L1Entry entry) {
+        int maxEntries = Math.max(1, l1MaxEntries);
+        synchronized (l1Lock) {
+            l1Cache.put(key, entry);
+            while (l1Cache.size() > maxEntries) {
+                var iterator = l1Cache.entrySet().iterator();
+                if (!iterator.hasNext()) break;
+                iterator.next();
+                iterator.remove();
+            }
+        }
+    }
+
+    private long effectiveL1TtlMs(int seconds) {
+        long configured = Math.max(0L, l1TtlMs);
+        if (configured == 0L || seconds <= 0) return 0L;
+        return Math.min(configured, (long) seconds * 1000L);
+    }
+
+    private void markInFlightInvalidated(String flightKey) {
+        FlightHandle handle = inFlight.get(flightKey);
+        if (handle != null) {
+            handle.invalidated.set(true);
+        }
+    }
+
+    private boolean isInvalidated(FlightHandle handle, String key, long epochBeforeLoad) {
+        return (handle != null && handle.invalidated.get()) || evictEpoch(key) != epochBeforeLoad;
+    }
+
+    private long evictEpoch(String key) {
+        return evictEpochs[stripeIndex(key)].get();
+    }
+
+    private static int stripeIndex(String key) {
+        int hash = key.hashCode();
+        return (hash ^ (hash >>> 16)) & (EVICT_EPOCH_STRIPES - 1);
+    }
+
+    private static AtomicLong[] createEvictEpochs() {
+        AtomicLong[] stripes = new AtomicLong[EVICT_EPOCH_STRIPES];
+        for (int i = 0; i < EVICT_EPOCH_STRIPES; i++) {
+            stripes[i] = new AtomicLong();
+        }
+        return stripes;
     }
 
     private void diagnostic() {
         long count = failures.incrementAndGet();
         if (count == 1 || count % 100 == 0) log.warn("display_cache_degraded failure_total={}", count);
+    }
+
+    private record L1Entry(String payloadJson, boolean nullSentinel, long expiresAtMillis) {
+        boolean isExpired(long nowMillis) {
+            return nowMillis >= expiresAtMillis;
+        }
+    }
+
+    private static final class FlightHandle {
+
+        final CompletableFuture<FlightResult> future = new CompletableFuture<>();
+        final AtomicBoolean invalidated = new AtomicBoolean(false);
+    }
+
+    private record FlightResult(String json, boolean nullSentinel, Object rawValue) {
+        static FlightResult ofJson(String json, Object rawValue) {
+            return new FlightResult(json, false, rawValue);
+        }
+
+        static FlightResult ofNullSentinel() {
+            return new FlightResult(null, true, null);
+        }
+
+        static FlightResult ofEmpty() {
+            return new FlightResult(null, false, null);
+        }
+
+        static FlightResult ofRawOnly(Object rawValue) {
+            return new FlightResult(null, false, rawValue);
+        }
     }
 }
