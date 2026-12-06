@@ -147,10 +147,7 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             ResponseCode.AUTH_FORBIDDEN.getCode(),
             assertThrows(AppException.class, () -> knowledgeCase.document("owner-a", platformDoc.id())).getCode()
         );
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            assertThrows(AppException.class, () -> knowledgeCase.index("owner-a", platformDoc.id())).getCode()
-        );
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), assertThrows(AppException.class, () -> knowledgeCase.index("owner-a", platformDoc.id())).getCode());
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
             assertThrows(AppException.class, () -> knowledgeCase.publish("owner-a", platformDoc.id())).getCode()
@@ -176,10 +173,30 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         // 非管理员在 managedBases 与 readableScope 中完全不可见 PLATFORM_INTERNAL；管理员可见
         when(access.memberships("owner-a")).thenReturn(List.of(new MembershipVO("merchant-a", "owner-a", "OWNER", "ACTIVE")));
         when(access.workspacePermissions(eq("owner-a"), anyList())).thenReturn(Map.of("merchant-a", Set.of("knowledge.read")));
-        assertTrue(knowledgeCase.managedBases("owner-a").stream().noneMatch(b -> b.id().equals(platformBase.id())));
-        assertTrue(knowledgeCase.readableScope("owner-a").stream().noneMatch(s -> s.id().equals(platformDoc.id())));
-        assertTrue(knowledgeCase.managedBases("admin-1").stream().anyMatch(b -> b.id().equals(platformBase.id())));
-        assertTrue(knowledgeCase.readableScope("admin-1").stream().anyMatch(s -> s.id().equals(platformDoc.id())));
+        assertTrue(
+            knowledgeCase
+                .managedBases("owner-a")
+                .stream()
+                .noneMatch(b -> b.id().equals(platformBase.id()))
+        );
+        assertTrue(
+            knowledgeCase
+                .readableScope("owner-a")
+                .stream()
+                .noneMatch(s -> s.id().equals(platformDoc.id()))
+        );
+        assertTrue(
+            knowledgeCase
+                .managedBases("admin-1")
+                .stream()
+                .anyMatch(b -> b.id().equals(platformBase.id()))
+        );
+        assertTrue(
+            knowledgeCase
+                .readableScope("admin-1")
+                .stream()
+                .anyMatch(s -> s.id().equals(platformDoc.id()))
+        );
     }
 
     @Test
@@ -203,14 +220,8 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .build();
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), malformedReq, principal("owner-b")).getCode());
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), null, principal("owner-b")).getCode());
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b")).getCode()
-        );
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b")).getCode()
-        );
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b")).getCode());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b")).getCode());
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.publish(pendingDoc.id(), principal("owner-b")).getCode());
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.withdraw(pendingDoc.id(), principal("owner-b")).getCode());
 
@@ -317,10 +328,7 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
                     knowledgeCase.upload("owner-a", base.id(), null, bad, "ok.txt", "text/plain", "有效正文".getBytes(StandardCharsets.UTF_8))
                 ).getCode()
             );
-            assertEquals(
-                ResponseCode.ILLEGAL_PARAMETER.getCode(),
-                assertThrows(AppException.class, () -> knowledgeCase.document("owner-a", bad)).getCode()
-            );
+            assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), assertThrows(AppException.class, () -> knowledgeCase.document("owner-a", bad)).getCode());
             assertEquals(
                 ResponseCode.ILLEGAL_PARAMETER.getCode(),
                 assertThrows(AppException.class, () -> knowledgeCase.citationDocuments("owner-a", List.of(bad))).getCode()
@@ -345,8 +353,9 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         byte[] fakePdf = "PK\003\004fake-zip-as-pdf".getBytes(StandardCharsets.UTF_8);
         assertEquals(
             ResponseCode.UPLOAD_INVALID.getCode(),
-            assertThrows(AppException.class, () -> knowledgeCase.upload("owner-a", base.id(), null, "伪造PDF", "fake.pdf", "application/pdf", fakePdf))
-                .getCode()
+            assertThrows(AppException.class, () ->
+                knowledgeCase.upload("owner-a", base.id(), null, "伪造PDF", "fake.pdf", "application/pdf", fakePdf)
+            ).getCode()
         );
         verifyNoInteractions(engine);
 
@@ -417,14 +426,25 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             assertEquals(2, job.pendingDirtyCount());
 
             // 2) 全量扫描第 1 页成功、第 2 页失败 -> 严禁更新 lastSuccess 且游标停留在第 1 页末尾
-            List<String> page1 = IntStream.range(0, 40).mapToObj(i -> String.format("p%04d", i)).toList();
+            List<String> page1 = IntStream.range(0, 40)
+                .mapToObj(i -> String.format("p%04d", i))
+                .toList();
             List<String> page2 = List.of("p0040");
             when(catalog.scanIdsAfter("", 40)).thenReturn(page1);
             when(catalog.scanIdsAfter("p0039", 40)).thenReturn(page2);
-            when(catalog.recallByIds(page1)).thenReturn(page1.stream().map(id -> aggregate(id, "m-1", "PUBLISHED", 100L, "ACTIVE")).toList());
+            when(catalog.recallByIds(page1)).thenReturn(
+                page1
+                    .stream()
+                    .map(id -> aggregate(id, "m-1", "PUBLISHED", 100L, "ACTIVE"))
+                    .toList()
+            );
             when(catalog.recallByIds(page2)).thenReturn(List.of(aggregate("p0040", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-            doNothing().when(ai).indexProducts(argThat(items -> items.size() == 40));
-            doThrow(new IllegalStateException("Bearer TOP_SECRET_KEY page2 body")).when(ai).indexProducts(argThat(items -> items.size() == 1));
+            doNothing()
+                .when(ai)
+                .indexProducts(argThat(items -> items.size() == 40));
+            doThrow(new IllegalStateException("Bearer TOP_SECRET_KEY page2 body"))
+                .when(ai)
+                .indexProducts(argThat(items -> items.size() == 1));
 
             job.refresh();
             assertEquals(baselineSuccess, job.lastSuccess());
@@ -511,7 +531,9 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         var capJob = new ProductVectorSyncJob(capCatalog, capAi);
         ReflectionTestUtils.setField(capJob, "resources", capResources);
 
-        List<String> oversized = IntStream.range(0, 95).mapToObj(i -> String.format("p%04d", i)).toList();
+        List<String> oversized = IntStream.range(0, 95)
+            .mapToObj(i -> String.format("p%04d", i))
+            .toList();
         when(capCatalog.scanIdsAfter("", 40)).thenReturn(oversized);
         when(capCatalog.scanIdsAfter("p0039", 40)).thenReturn(List.of("p0040", "bad\r\nid", "p-unpub"));
         when(capCatalog.recallByIds(anyList())).thenAnswer(inv -> {
@@ -656,7 +678,13 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             List.of(zeroPrice, negativePrice, negativeStock, ctrlId, inactiveSku, unpublished, valid),
             Integer.MAX_VALUE
         );
-        assertEquals(List.of("p-valid"), reranked.stream().map(m -> m.product().getId()).toList());
+        assertEquals(
+            List.of("p-valid"),
+            reranked
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
     }
 
     @Test
@@ -692,9 +720,7 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         when(redis.topHotKeywords(10)).thenReturn(List.of("拿铁", "bad\r\nkw", "拿铁"));
         when(redis.topSellingProductIds(8)).thenReturn(List.of("p-suspended-m", "p-active"));
         when(redis.recentFootprintProductIds("u-1", 8)).thenReturn(List.of("p-active", "p-suspended-m"));
-        when(catalogQuery.publicByIds(anyList())).thenReturn(
-            List.of(activeGood, suspendedMerchantProd, missingMerchantProd, unpublishedProd, inactiveSkuProd)
-        );
+        when(catalogQuery.publicByIds(anyList())).thenReturn(List.of(activeGood, suspendedMerchantProd, missingMerchantProd, unpublishedProd, inactiveSkuProd));
 
         var useCase = new DiscoveryCaseImpl(catalogRead, catalogQuery, discoveryAccounts, discoveryAccess, clock);
         ReflectionTestUtils.setField(useCase, "redisHub", redis);
@@ -702,20 +728,44 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
 
         var homeSnap = useCase.home("u-1");
         assertEquals(List.of("拿铁"), homeSnap.hotKeywords());
-        assertEquals(List.of("p-active"), homeSnap.hotProducts().stream().map(m -> m.product().getId()).toList());
-        assertEquals(List.of("p-active"), homeSnap.recommendedProducts().stream().map(m -> m.product().getId()).toList());
-        assertEquals(List.of("p-active"), homeSnap.recentProducts().stream().map(m -> m.product().getId()).toList());
+        assertEquals(
+            List.of("p-active"),
+            homeSnap
+                .hotProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
+        assertEquals(
+            List.of("p-active"),
+            homeSnap
+                .recommendedProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
+        assertEquals(
+            List.of("p-active"),
+            homeSnap
+                .recentProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
 
         // favorites 同样严禁透出停业商户 / UNPUBLISHED / 停用 SKU
         var favs = useCase.favorites("u-1");
-        assertEquals(List.of("p-active"), favs.stream().map(m -> m.product().getId()).toList());
+        assertEquals(
+            List.of("p-active"),
+            favs
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
 
         // recommendations 拒绝停业商户目标商品，并过滤同店热销中的停业/下架/停用规格商品
         when(catalogQuery.detail("p-suspended-m")).thenReturn(suspendedMerchantProd);
-        assertEquals(
-            ResponseCode.PRODUCT_UNAVAILABLE.getCode(),
-            assertThrows(AppException.class, () -> useCase.recommendations("p-suspended-m")).getCode()
-        );
+        assertEquals(ResponseCode.PRODUCT_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> useCase.recommendations("p-suspended-m")).getCode());
 
         var siblingActive = readModel("p-active-2", "m-active", "同店活跃商品", "PUBLISHED", 900L, "ACTIVE", 8L);
         when(catalogQuery.detail("p-active")).thenReturn(activeGood);
@@ -725,7 +775,14 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         );
         var recSnap = useCase.recommendations("p-active");
         assertTrue(recSnap.boughtTogether().isEmpty());
-        assertEquals(List.of("p-active-2"), recSnap.sameStoreHot().stream().map(m -> m.product().getId()).toList());
+        assertEquals(
+            List.of("p-active-2"),
+            recSnap
+                .sameStoreHot()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
 
         // Redis 与热榜查询异常时，首页主流程优雅降级而非 500 崩溃
         when(redis.topHotKeywords(10)).thenThrow(new IllegalStateException("redis timeout"));
@@ -740,25 +797,23 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         assertTrue(degraded.hotKeywords().isEmpty());
         assertTrue(degraded.hotProducts().isEmpty());
         assertTrue(degraded.recentProducts().isEmpty());
-        assertEquals(List.of("p-active"), degraded.recommendedProducts().stream().map(m -> m.product().getId()).toList());
+        assertEquals(
+            List.of("p-active"),
+            degraded
+                .recommendedProducts()
+                .stream()
+                .map(m -> m.product().getId())
+                .toList()
+        );
 
         var telemetry = useCase.redisTelemetry("admin-1");
         assertEquals("unavailable", telemetry.namespace());
         assertFalse(telemetry.cacheConnected());
 
         // 控制字符输入被 ILLEGAL_PARAMETER 拦截
-        assertEquals(
-            ResponseCode.ILLEGAL_PARAMETER.getCode(),
-            assertThrows(AppException.class, () -> useCase.home("u-1\r\n")).getCode()
-        );
-        assertEquals(
-            ResponseCode.ILLEGAL_PARAMETER.getCode(),
-            assertThrows(AppException.class, () -> useCase.recommendations("p-active\0")).getCode()
-        );
-        assertEquals(
-            ResponseCode.ILLEGAL_PARAMETER.getCode(),
-            assertThrows(AppException.class, () -> useCase.addFavorite("u-1", "p-active\n")).getCode()
-        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), assertThrows(AppException.class, () -> useCase.home("u-1\r\n")).getCode());
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), assertThrows(AppException.class, () -> useCase.recommendations("p-active\0")).getCode());
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), assertThrows(AppException.class, () -> useCase.addFavorite("u-1", "p-active\n")).getCode());
     }
 
     @Test
@@ -801,7 +856,9 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         var stallAi = mock(IAiEnginePort.class);
         var stallJob = new ProductVectorSyncJob(stallCatalog, stallAi);
         ReflectionTestUtils.setField(stallJob, "resources", mockResources());
-        List<String> invalidFullPage = IntStream.range(0, 40).mapToObj(i -> "bad\r\nid-" + i).toList();
+        List<String> invalidFullPage = IntStream.range(0, 40)
+            .mapToObj(i -> "bad\r\nid-" + i)
+            .toList();
         when(stallCatalog.scanIdsAfter("", 40)).thenReturn(invalidFullPage);
         stallJob.refresh();
         verify(stallCatalog, times(1)).scanIdsAfter("", 40);
@@ -1073,7 +1130,11 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
 
         @Override
         public long countDocuments(String base) {
-            return docs.values().stream().filter(d -> d.baseId.equals(base)).count();
+            return docs
+                .values()
+                .stream()
+                .filter(d -> d.baseId.equals(base))
+                .count();
         }
 
         @Override

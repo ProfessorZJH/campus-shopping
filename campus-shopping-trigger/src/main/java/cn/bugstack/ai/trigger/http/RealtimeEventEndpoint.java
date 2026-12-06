@@ -43,29 +43,40 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
 
     @Autowired(required = false)
     private ICampusRedisPort redisHub;
+
     @Autowired(required = false)
     private IWorkspaceQueryCase workspaceQuery;
+
     @Autowired(required = false)
     private ObjectMapper objectMapper;
 
     @Value("${campus.realtime.heartbeat-interval-ms:25000}")
     private volatile long heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
+
     @Value("${campus.realtime.max-connections-per-user:5}")
     private volatile int maxConnectionsPerUser = RealtimeSubscriptionRegistry.DEFAULT_MAX_CONNECTIONS_PER_USER;
+
     @Value("${campus.realtime.max-global-connections:1024}")
     private volatile int maxGlobalConnections = RealtimeSubscriptionRegistry.DEFAULT_MAX_GLOBAL_CONNECTIONS;
+
     @Value("${campus.realtime.ring-buffer-per-channel:64}")
     private volatile int ringBufferPerChannel = RealtimeSubscriptionRegistry.DEFAULT_RING_BUFFER_PER_CHANNEL;
+
     @Value("${campus.realtime.max-buffered-channels:1024}")
     private volatile int maxBufferedChannels = RealtimeSubscriptionRegistry.DEFAULT_MAX_BUFFERED_CHANNELS;
+
     @Value("${campus.realtime.ring-buffer-ttl-ms:300000}")
     private volatile long ringBufferTtlMs = RealtimeSubscriptionRegistry.DEFAULT_RING_BUFFER_TTL_MS;
+
     @Value("${campus.realtime.membership-recheck-ttl-ms:5000}")
     private volatile long membershipRecheckTtlMs = RealtimeSubscriptionRegistry.DEFAULT_MEMBERSHIP_RECHECK_TTL_MS;
+
     @Value("${campus.realtime.max-payload-bytes:65536}")
     private volatile int maxPayloadBytes = RealtimeEventFrameWriter.DEFAULT_MAX_PAYLOAD_BYTES;
+
     @Value("${campus.realtime.send-timeout-ms:2000}")
     private volatile long sendTimeoutMs = RealtimeEventFrameWriter.DEFAULT_SEND_TIMEOUT_MS;
+
     @Value("${campus.realtime.retry-ms:3000}")
     private volatile long retryMs = RealtimeEventFrameWriter.DEFAULT_RETRY_MS;
 
@@ -88,29 +99,60 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
     private RealtimeEventEndpoint(Clock clock) {
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.registry = new RealtimeSubscriptionRegistry(
-            this.clock, () -> workspaceQuery, () -> maxConnectionsPerUser, () -> maxGlobalConnections,
-            () -> ringBufferPerChannel, () -> maxBufferedChannels, () -> ringBufferTtlMs, () -> membershipRecheckTtlMs
+            this.clock,
+            () -> workspaceQuery,
+            () -> maxConnectionsPerUser,
+            () -> maxGlobalConnections,
+            () -> ringBufferPerChannel,
+            () -> maxBufferedChannels,
+            () -> ringBufferTtlMs,
+            () -> membershipRecheckTtlMs
         );
         this.frameWriter = new RealtimeEventFrameWriter(instanceSeq, () -> objectMapper, () -> maxPayloadBytes, () -> sendTimeoutMs, () -> retryMs);
     }
 
     /** 便于测试注入受控依赖、时钟与限流/重放/心跳参数的兼容构造器。 */
     public RealtimeEventEndpoint(
-        ICampusRedisPort redisHub, IWorkspaceQueryCase workspaceQuery, Clock clock, long heartbeatIntervalMs,
-        int maxConnectionsPerUser, int ringBufferPerChannel, int maxBufferedChannels, long ringBufferTtlMs, long membershipRecheckTtlMs
+        ICampusRedisPort redisHub,
+        IWorkspaceQueryCase workspaceQuery,
+        Clock clock,
+        long heartbeatIntervalMs,
+        int maxConnectionsPerUser,
+        int ringBufferPerChannel,
+        int maxBufferedChannels,
+        long ringBufferTtlMs,
+        long membershipRecheckTtlMs
     ) {
         this(
-            redisHub, workspaceQuery, clock, heartbeatIntervalMs, maxConnectionsPerUser,
-            RealtimeSubscriptionRegistry.DEFAULT_MAX_GLOBAL_CONNECTIONS, ringBufferPerChannel, maxBufferedChannels,
-            ringBufferTtlMs, membershipRecheckTtlMs, RealtimeEventFrameWriter.DEFAULT_MAX_PAYLOAD_BYTES, RealtimeEventFrameWriter.DEFAULT_SEND_TIMEOUT_MS
+            redisHub,
+            workspaceQuery,
+            clock,
+            heartbeatIntervalMs,
+            maxConnectionsPerUser,
+            RealtimeSubscriptionRegistry.DEFAULT_MAX_GLOBAL_CONNECTIONS,
+            ringBufferPerChannel,
+            maxBufferedChannels,
+            ringBufferTtlMs,
+            membershipRecheckTtlMs,
+            RealtimeEventFrameWriter.DEFAULT_MAX_PAYLOAD_BYTES,
+            RealtimeEventFrameWriter.DEFAULT_SEND_TIMEOUT_MS
         );
     }
 
     /** 扩展测试与显式装配构造器：支持受控配置全局连接上限、负载字节上限与慢连接隔离超时。 */
     public RealtimeEventEndpoint(
-        ICampusRedisPort redisHub, IWorkspaceQueryCase workspaceQuery, Clock clock, long heartbeatIntervalMs,
-        int maxConnectionsPerUser, int maxGlobalConnections, int ringBufferPerChannel, int maxBufferedChannels,
-        long ringBufferTtlMs, long membershipRecheckTtlMs, int maxPayloadBytes, long sendTimeoutMs
+        ICampusRedisPort redisHub,
+        IWorkspaceQueryCase workspaceQuery,
+        Clock clock,
+        long heartbeatIntervalMs,
+        int maxConnectionsPerUser,
+        int maxGlobalConnections,
+        int ringBufferPerChannel,
+        int maxBufferedChannels,
+        long ringBufferTtlMs,
+        long membershipRecheckTtlMs,
+        int maxPayloadBytes,
+        long sendTimeoutMs
     ) {
         this(clock);
         this.redisHub = redisHub;

@@ -103,7 +103,7 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         return state
             .bases()
             .stream()
-            .filter(b -> (b.merchantId() == null || "PLATFORM_INTERNAL".equals(b.visibility())) ? admin : managed.contains(b.merchantId()))
+            .filter(b -> b.merchantId() == null || "PLATFORM_INTERNAL".equals(b.visibility()) ? admin : managed.contains(b.merchantId()))
             .toList();
     }
 

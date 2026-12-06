@@ -120,11 +120,7 @@ public class ObservabilityController implements IObservabilityApi {
             return ApiResponses.success(action.get());
         } catch (AppException e) {
             ControllerFailures.record(log, e);
-            return Response.<T>builder()
-                .code(e.getCode())
-                .info(ObservabilityMetricsRegistry.sanitizeText(e.getInfo()))
-                .data(null)
-                .build();
+            return Response.<T>builder().code(e.getCode()).info(ObservabilityMetricsRegistry.sanitizeText(e.getInfo())).data(null).build();
         } catch (Exception e) {
             ControllerFailures.unexpected(log, e);
             return ApiResponses.unexpected();

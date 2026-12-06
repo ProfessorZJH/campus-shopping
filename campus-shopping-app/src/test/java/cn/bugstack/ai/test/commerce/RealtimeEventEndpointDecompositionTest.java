@@ -115,8 +115,14 @@ class RealtimeEventEndpointDecompositionTest {
             assertEquals(maxGlobal, endpoint.activeConnectionCount(), "最终活跃连接数应严格等于全局上限");
             assertEquals(callers - maxGlobal, endpoint.rejectedConnectionCount(), "超额建流应全部被原子拒绝");
 
-            long admitted = results.stream().filter(e -> !e.completed.get()).count();
-            long rejected = results.stream().filter(e -> e.completed.get()).count();
+            long admitted = results
+                .stream()
+                .filter(e -> !e.completed.get())
+                .count();
+            long rejected = results
+                .stream()
+                .filter(e -> e.completed.get())
+                .count();
             assertEquals(maxGlobal, admitted);
             assertEquals(callers - maxGlobal, rejected);
             assertTrue(
@@ -168,7 +174,10 @@ class RealtimeEventEndpointDecompositionTest {
             assertFalse(u2b.completed.get(), "tenant-1 并发建流风暴绝不能驱逐 tenant-2 的活跃连接");
             assertTrue(u1a.completed.get());
             assertTrue(u1b.completed.get());
-            long u1Alive = u1StormEmitters.stream().filter(e -> !e.completed.get()).count();
+            long u1Alive = u1StormEmitters
+                .stream()
+                .filter(e -> !e.completed.get())
+                .count();
             assertEquals(2L, u1Alive, "tenant-1 并发建流后应严格保留 2 条活跃连接");
 
             hub.publishRealtimeEventAfterCommit("user:tenant-1", Map.of("type", "ORDER_READY", "orderId", "ord-after-storm"));
@@ -216,9 +225,33 @@ class RealtimeEventEndpointDecompositionTest {
                 assertFalse(frame.contains("event:HACKED"), "注入的伪造 event:HACKED 帧必须被彻底阻断");
             }
             assertTrue(live.events.get(1).contains("event:ORDER_PAID\n"), "首个 CR/LF 前的合法事件名应完整保留");
-            assertEquals(1L, live.events.get(1).lines().filter(l -> l.startsWith("event:")).count(), "单条 SSE 帧只能包含一行 event:");
-            assertEquals(1L, live.events.get(1).lines().filter(l -> l.startsWith("id:")).count(), "单条 SSE 帧只能包含一行 id:");
-            assertEquals(1L, live.events.get(1).lines().filter(l -> l.startsWith("data:")).count(), "单条 SSE 帧只能包含一行 data:");
+            assertEquals(
+                1L,
+                live.events
+                    .get(1)
+                    .lines()
+                    .filter(l -> l.startsWith("event:"))
+                    .count(),
+                "单条 SSE 帧只能包含一行 event:"
+            );
+            assertEquals(
+                1L,
+                live.events
+                    .get(1)
+                    .lines()
+                    .filter(l -> l.startsWith("id:"))
+                    .count(),
+                "单条 SSE 帧只能包含一行 id:"
+            );
+            assertEquals(
+                1L,
+                live.events
+                    .get(1)
+                    .lines()
+                    .filter(l -> l.startsWith("data:"))
+                    .count(),
+                "单条 SSE 帧只能包含一行 data:"
+            );
             JsonNode injectedData = parseEventDataJson(live.events.get(1));
             assertEquals("ORDER_PAID", injectedData.get("type").asText(), "JSON 负载中的 type 字段也应与清洗后的 event 名保持一致");
             assertEquals("ord-crlf-1", injectedData.get("orderId").asText());
@@ -265,20 +298,7 @@ class RealtimeEventEndpointDecompositionTest {
         CountDownLatch healthyReceivedFirst = new CountDownLatch(1);
         AtomicInteger createdIndex = new AtomicInteger();
 
-        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(
-            hub,
-            workspace,
-            clock,
-            60_000L,
-            5,
-            64,
-            64,
-            1024,
-            300_000L,
-            5_000L,
-            65_536,
-            150L
-        ) {
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, workspace, clock, 60_000L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 150L) {
             @Override
             protected SseEmitter createEmitter(long timeoutMs) {
                 int idx = createdIndex.incrementAndGet();
@@ -392,20 +412,7 @@ class RealtimeEventEndpointDecompositionTest {
         CountDownLatch healthyHeartbeatReceived = new CountDownLatch(1);
         AtomicInteger createdIndex = new AtomicInteger();
 
-        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(
-            hub,
-            null,
-            clock,
-            40L,
-            5,
-            64,
-            64,
-            1024,
-            300_000L,
-            5_000L,
-            65_536,
-            120L
-        ) {
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, null, clock, 40L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 120L) {
             @Override
             protected SseEmitter createEmitter(long timeoutMs) {
                 int idx = createdIndex.incrementAndGet();
@@ -554,20 +561,7 @@ class RealtimeEventEndpointDecompositionTest {
         MutableClock clock = new MutableClock(BASE_TIME);
         CampusRedisHub hub = newLocalHub();
         int maxPayloadBytes = 512;
-        RealtimeEventEndpoint endpoint = newRecordingEndpoint(
-            hub,
-            null,
-            clock,
-            60_000L,
-            5,
-            64,
-            64,
-            1024,
-            300_000L,
-            5_000L,
-            maxPayloadBytes,
-            1_000L
-        );
+        RealtimeEventEndpoint endpoint = newRecordingEndpoint(hub, null, clock, 60_000L, 5, 64, 64, 1024, 300_000L, 5_000L, maxPayloadBytes, 1_000L);
         try {
             RecordingSseEmitter buyer = (RecordingSseEmitter) endpoint.stream(principal("u-bound"));
 
@@ -640,7 +634,10 @@ class RealtimeEventEndpointDecompositionTest {
             assertFalse(ep1.isAccepting());
             assertEquals(0, ep1.activeConnectionCount());
             assertTrue(c1.completed.get());
-            assertTrue(aliveThreadsWithPrefixes(ep1.heartbeatThreadName(), "realtime-sse-fanout-" + ep1Seq + "-").isEmpty(), "ep1 停机后不得残留心跳或扇出线程");
+            assertTrue(
+                aliveThreadsWithPrefixes(ep1.heartbeatThreadName(), "realtime-sse-fanout-" + ep1Seq + "-").isEmpty(),
+                "ep1 停机后不得残留心跳或扇出线程"
+            );
 
             RecordingSseEmitter lateConn = (RecordingSseEmitter) ep1.stream(principal("late-after-stop"));
             assertTrue(lateConn.completed.get());
@@ -657,7 +654,10 @@ class RealtimeEventEndpointDecompositionTest {
             assertEquals(0, ep2.activeConnectionCount());
             assertTrue(c2.completed.get());
             assertEquals(0, hub.telemetry().activeRealtimeSubscribers(), "两实例全部销毁后 Hub 共享订阅数应清零");
-            assertTrue(aliveThreadsWithPrefixes(ep2.heartbeatThreadName(), "realtime-sse-fanout-" + ep2Seq + "-").isEmpty(), "ep2 销毁后不得残留心跳或扇出线程");
+            assertTrue(
+                aliveThreadsWithPrefixes(ep2.heartbeatThreadName(), "realtime-sse-fanout-" + ep2Seq + "-").isEmpty(),
+                "ep2 销毁后不得残留心跳或扇出线程"
+            );
         } finally {
             ep1.stop();
             ep2.stop();
@@ -667,9 +667,8 @@ class RealtimeEventEndpointDecompositionTest {
         Set<Long> beforeThreads = aliveRealtimeThreadIds();
         ICampusRedisPort failingHub = mock(ICampusRedisPort.class);
         when(failingHub.subscribeRealtimeEvents(any())).thenThrow(new IllegalStateException("redis unreachable"));
-        assertThrows(
-            IllegalStateException.class,
-            () -> new RealtimeEventEndpoint(failingHub, null, clock, 40L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 500L)
+        assertThrows(IllegalStateException.class, () ->
+            new RealtimeEventEndpoint(failingHub, null, clock, 40L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 500L)
         );
         Set<Long> leaked = aliveRealtimeThreadIds();
         leaked.removeAll(beforeThreads);
@@ -721,20 +720,7 @@ class RealtimeEventEndpointDecompositionTest {
         CountDownLatch releaseBlocker = new CountDownLatch(1);
         AtomicInteger createdIndex = new AtomicInteger();
 
-        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(
-            hub,
-            workspace,
-            clock,
-            60_000L,
-            5,
-            64,
-            64,
-            1024,
-            300_000L,
-            5_000L,
-            65_536,
-            150L
-        ) {
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, workspace, clock, 60_000L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 150L) {
             @Override
             protected SseEmitter createEmitter(long timeoutMs) {
                 int idx = createdIndex.incrementAndGet();
@@ -798,7 +784,10 @@ class RealtimeEventEndpointDecompositionTest {
             assertTrue(overflow1.completed.get(), "扇出队列满载被拒的连接 1 应被干净驱逐并完成");
             assertTrue(overflow2.completed.get(), "扇出队列满载被拒的连接 2 应被干净驱逐并完成");
             // 排队的健康订阅者在慢连接被超时中断后或未受异常中断，验证端点未崩溃且计数严格准确（不重复计数）。
-            long aliveAfter = List.of(blocker, queuedHealthy, overflow1, overflow2).stream().filter(e -> !e.completed.get()).count();
+            long aliveAfter = List.of(blocker, queuedHealthy, overflow1, overflow2)
+                .stream()
+                .filter(e -> !e.completed.get())
+                .count();
             assertEquals((int) aliveAfter, endpoint.activeConnectionCount(), "活跃连接数应与实际存活连接严格一致");
             assertEquals(4L - aliveAfter, endpoint.slowOrFailedEvictionCount(), "驱逐计数应与实际被驱逐连接数严格一致（无重复计数）");
 

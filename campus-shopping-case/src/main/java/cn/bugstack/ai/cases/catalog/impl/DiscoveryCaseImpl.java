@@ -148,9 +148,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
                 : DiscoveryRankingPolicy.sanitizeIds(
                       readOptionalList(
                           () ->
-                              redisHub == null
-                                  ? List.of()
-                                  : redisHub.recentFootprintProductIds(normalizedActor, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE),
+                              redisHub == null ? List.of() : redisHub.recentFootprintProductIds(normalizedActor, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE),
                           "recent_footprints"
                       ),
                       DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE
@@ -279,10 +277,7 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         if (rows == null || rows.isEmpty()) {
             return Map.of();
         }
-        List<ProductReadModel> visibleRows = rows
-            .stream()
-            .filter(DiscoveryRankingPolicy::isPubliclyVisible)
-            .toList();
+        List<ProductReadModel> visibleRows = rows.stream().filter(DiscoveryRankingPolicy::isPubliclyVisible).toList();
         if (visibleRows.isEmpty()) {
             return Map.of();
         }

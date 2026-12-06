@@ -280,7 +280,9 @@ final class RealtimeEventFrameWriter {
             while (lineStart <= normalized.length()) {
                 int nl = normalized.indexOf('\n', lineStart);
                 String line = nl < 0 ? normalized.substring(lineStart) : normalized.substring(lineStart, nl);
-                sb.append("data:").append(stripControlChars(line, Math.max(line.length(), 1))).append('\n');
+                sb.append("data:")
+                    .append(stripControlChars(line, Math.max(line.length(), 1)))
+                    .append('\n');
                 if (nl < 0) break;
                 lineStart = nl + 1;
             }
@@ -365,11 +367,7 @@ final class RealtimeEventFrameWriter {
                     return;
                 }
                 boolean shutdown = RealtimeSubscriptionRegistry.REASON_ENDPOINT_STOPPED.equals(reason);
-                sendStatusAndCompleteLocked(
-                    conn,
-                    shutdown ? "shutdown" : "rejected",
-                    Map.of("status", shutdown ? "SHUTDOWN" : "REJECTED", "reason", reason)
-                );
+                sendStatusAndCompleteLocked(conn, shutdown ? "shutdown" : "rejected", Map.of("status", shutdown ? "SHUTDOWN" : "REJECTED", "reason", reason));
                 return;
             }
             evicted = outcome.evicted();
@@ -397,12 +395,7 @@ final class RealtimeEventFrameWriter {
     }
 
     /** 过滤、脱敏、有界序列化并入环缓冲单条总线事件，再向当前已授权租户订阅者并发隔离扇出。 */
-    void dispatchHubEvent(
-        String channelKey,
-        Map<String, Object> rawPayload,
-        RealtimeSubscriptionRegistry registry,
-        Predicate<ClientConnection> onEvict
-    ) {
+    void dispatchHubEvent(String channelKey, Map<String, Object> rawPayload, RealtimeSubscriptionRegistry registry, Predicate<ClientConnection> onEvict) {
         if (channelKey == null || channelKey.isBlank() || rawPayload == null) return;
         if (RealtimeSubscriptionRegistry.classifyChannel(channelKey).kind() == ChannelKind.UNKNOWN) return;
         Map<String, Object> safePayload = sanitizePayload(rawPayload);
@@ -457,12 +450,7 @@ final class RealtimeEventFrameWriter {
      * 并发隔离扇出单条事件：每名订阅者在独立有界任务中写入并共享统一超时截止线，
      * 慢客户端、抛错客户端或队列满载被拒连接会被安全驱逐，绝不阻塞或中断同频道其他健康订阅者。
      */
-    void fanOut(
-        List<ClientConnection> targets,
-        BufferedEvent event,
-        RealtimeSubscriptionRegistry registry,
-        Predicate<ClientConnection> onEvict
-    ) {
+    void fanOut(List<ClientConnection> targets, BufferedEvent event, RealtimeSubscriptionRegistry registry, Predicate<ClientConnection> onEvict) {
         if (targets == null || targets.isEmpty()) return;
         ThreadPoolExecutor pool = this.fanoutExecutor;
         if (pool == null || pool.isShutdown()) return;
@@ -508,12 +496,7 @@ final class RealtimeEventFrameWriter {
     }
 
     /** 并发发送保活心跳注释并自动驱逐超时或已断链的死连接，防止单个慢连接拖垮心跳周期。 */
-    void sendHeartbeats(
-        List<ClientConnection> targets,
-        RealtimeSubscriptionRegistry registry,
-        BooleanSupplier accepting,
-        Predicate<ClientConnection> onEvict
-    ) {
+    void sendHeartbeats(List<ClientConnection> targets, RealtimeSubscriptionRegistry registry, BooleanSupplier accepting, Predicate<ClientConnection> onEvict) {
         if (targets == null || targets.isEmpty() || !accepting.getAsBoolean()) return;
         ThreadPoolExecutor pool = this.fanoutExecutor;
         if (pool == null || pool.isShutdown()) return;
@@ -654,12 +637,7 @@ final class RealtimeEventFrameWriter {
         }
     }
 
-    private void awaitAndEvictSlowOrFailed(
-        List<DeliveryAttempt> attempts,
-        long deadlineNanos,
-        long timeoutMs,
-        Predicate<ClientConnection> onEvict
-    ) {
+    private void awaitAndEvictSlowOrFailed(List<DeliveryAttempt> attempts, long deadlineNanos, long timeoutMs, Predicate<ClientConnection> onEvict) {
         for (int i = 0; i < attempts.size(); i++) {
             DeliveryAttempt attempt = attempts.get(i);
             long remainingNanos = Math.max(0L, deadlineNanos - System.nanoTime());
@@ -699,13 +677,7 @@ final class RealtimeEventFrameWriter {
         return SseEmitter.event().id(safeId).name(safeEvent).data(safeData, TEXT_PLAIN_UTF8);
     }
 
-    private String buildBoundedTruncatedJson(
-        ObjectMapper mapper,
-        String safeEventName,
-        Map<String, Object> safePayload,
-        int originalBytes,
-        int maxBytes
-    ) {
+    private String buildBoundedTruncatedJson(ObjectMapper mapper, String safeEventName, Map<String, Object> safePayload, int originalBytes, int maxBytes) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("type", safeEventName);
         if (safePayload != null) {

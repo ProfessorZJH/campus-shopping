@@ -117,15 +117,7 @@ public class KnowledgeController implements IKnowledgeApi {
             // 先解析合法 Base64 字节但不提前抛 UPLOAD_INVALID，确保用例内权限复核严格先于文件载荷校验。
             byte[] decodedBytes = decodeUploadBytesForAuthFirst(request.getBase64());
             return document(
-                knowledge.upload(
-                    actor,
-                    baseId,
-                    request.getRootId(),
-                    request.getTitle(),
-                    request.getFilename(),
-                    request.getContentType(),
-                    decodedBytes
-                ),
+                knowledge.upload(actor, baseId, request.getRootId(), request.getTitle(), request.getFilename(), request.getContentType(), decodedBytes),
                 false
             );
         });

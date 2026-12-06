@@ -358,7 +358,8 @@ class DisplayCacheAndObservabilityHardeningTest {
         assertEquals("val\\\\q\\\"ln\\ncr\\rnulc1sepok", escaped);
 
         // 2. 凭据/令牌/密码/JWT 脱敏，包括路径段脱敏与标签值脱敏。
-        String secretText = "Authorization: Bearer secretTok999 sk-live99887766 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig password=myPass123 {\"token\":\"tokVal\"}";
+        String secretText =
+            "Authorization: Bearer secretTok999 sk-live99887766 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig password=myPass123 {\"token\":\"tokVal\"}";
         String redacted = ObservabilityMetricsRegistry.redactSensitive(secretText);
         assertFalse(redacted.contains("secretTok999"));
         assertFalse(redacted.contains("live99887766"));
@@ -409,7 +410,13 @@ class DisplayCacheAndObservabilityHardeningTest {
         assertEquals(5L, snap.customCounters().get("valid_events"));
         assertTrue(snap.customCounters().containsKey("__other__"), "超限自定义计数器必须确定性折叠到 __other__");
         assertEquals(100L - 62L + 2L, snap.customCounters().get("__other__"), "1 个 valid_events + 62 个正常桶，其余 38 个 + 2 敏感计数折叠至 __other__");
-        assertTrue(snap.customCounters().keySet().stream().noneMatch(k -> k.contains("secret12345678")));
+        assertTrue(
+            snap
+                .customCounters()
+                .keySet()
+                .stream()
+                .noneMatch(k -> k.contains("secret12345678"))
+        );
 
         // 5. Prometheus 渲染文本不含任何 raw CR、NaN、Infinity 或负值。
         String prom = registry.renderPrometheus();
@@ -514,11 +521,13 @@ class DisplayCacheAndObservabilityHardeningTest {
         ObservabilityMetricsEndpoint brokenEndpoint = new ObservabilityMetricsEndpoint(null, uncalled);
         MockMvc brokenMvc = MockMvcBuilders.standaloneSetup(brokenController, brokenEndpoint).build();
 
-        brokenMvc.perform(get("/api/v1/admin/observability/snapshot").principal(admin))
+        brokenMvc
+            .perform(get("/api/v1/admin/observability/snapshot").principal(admin))
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
-        brokenMvc.perform(get("/api/v1/admin/observability/metrics").principal(admin))
+        brokenMvc
+            .perform(get("/api/v1/admin/observability/metrics").principal(admin))
             .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(content().string(""));

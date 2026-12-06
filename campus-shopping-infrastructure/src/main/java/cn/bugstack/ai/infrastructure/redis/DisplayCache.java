@@ -405,14 +405,7 @@ public class DisplayCache {
                 if (allowNullSentinel) {
                     boolean writeL1 = !isInvalidated(handle, key, epochBeforeLoad);
                     if (writeL1 && bucket != null) {
-                        writeL1 = writeL2IfAbsent(
-                            bucket,
-                            NULL_SENTINEL,
-                            Duration.ofSeconds(NULL_SENTINEL_L2_TTL_SECONDS),
-                            handle,
-                            key,
-                            epochBeforeLoad
-                        );
+                        writeL1 = writeL2IfAbsent(bucket, NULL_SENTINEL, Duration.ofSeconds(NULL_SENTINEL_L2_TTL_SECONDS), handle, key, epochBeforeLoad);
                     }
                     if (writeL1) {
                         putL1NullSentinelIfEpochMatches(key, handle, epochBeforeLoad);
@@ -453,14 +446,7 @@ public class DisplayCache {
         }
     }
 
-    private boolean writeL2IfAbsent(
-        RBucket<String> bucket,
-        String payload,
-        Duration ttl,
-        FlightHandle handle,
-        String key,
-        long epochBeforeLoad
-    ) {
+    private boolean writeL2IfAbsent(RBucket<String> bucket, String payload, Duration ttl, FlightHandle handle, String key, long epochBeforeLoad) {
         try {
             boolean won = bucket.setIfAbsent(payload, ttl);
             if (won) {

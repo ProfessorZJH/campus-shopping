@@ -298,7 +298,8 @@ final class RealtimeSubscriptionRegistry {
                         revokeAdminAccess(conn);
                     }
                 }
-                case UNKNOWN -> {}
+                case UNKNOWN -> {
+                }
             }
         }
         return authorized;

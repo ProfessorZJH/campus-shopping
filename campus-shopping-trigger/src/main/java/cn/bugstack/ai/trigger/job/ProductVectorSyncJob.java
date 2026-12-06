@@ -308,17 +308,16 @@ public class ProductVectorSyncJob {
             List<String> chunk = sanitized.subList(start, Math.min(start + BATCH_SIZE, sanitized.size()));
             HashSet<String> chunkSet = new HashSet<>(chunk);
             var recalled = catalog.recallByIds(chunk);
-            var active = recalled == null
-                ? List.<cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate>of()
-                : recalled
-                      .stream()
-                      .filter(product ->
-                          product != null &&
-                          product.getId() != null &&
-                          "PUBLISHED".equals(product.getStatus()) &&
-                          chunkSet.contains(product.getId())
-                      )
-                      .toList();
+            var active =
+                recalled == null
+                    ? List.<cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate>of()
+                    : recalled
+                          .stream()
+                          .filter(
+                              product ->
+                                  product != null && product.getId() != null && "PUBLISHED".equals(product.getStatus()) && chunkSet.contains(product.getId())
+                          )
+                          .toList();
             var liveIds = new HashSet<>(
                 active
                     .stream()
@@ -333,13 +332,14 @@ public class ProductVectorSyncJob {
                 .stream()
                 .map(product -> {
                     var skus = product.getSkus();
-                    List<String> activeSpecs = skus == null
-                        ? List.of()
-                        : skus
-                              .stream()
-                              .filter(sku -> sku != null && "ACTIVE".equals(sku.status()) && sku.specKey() != null)
-                              .map(sku -> sku.specKey())
-                              .toList();
+                    List<String> activeSpecs =
+                        skus == null
+                            ? List.of()
+                            : skus
+                                  .stream()
+                                  .filter(sku -> sku != null && "ACTIVE".equals(sku.status()) && sku.specKey() != null)
+                                  .map(sku -> sku.specKey())
+                                  .toList();
                     return new ProductIndexVO(
                         product.getId(),
                         product.getMerchantId(),
