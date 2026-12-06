@@ -8,9 +8,14 @@ import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeToolCallVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentToolRegistry;
 import cn.bugstack.ai.infrastructure.gateway.dto.AgentRuntimeDTO;
+import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.URI;
@@ -23,9 +28,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -62,7 +69,22 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     private static final int MAX_TOOL_CALLS_PER_TURN = 8;
     /** M2 Python Runtime contract; consumer tools remain gated until both sides are released together. */
     private static final Set<String> EXECUTABLE_BRIDGE_TOOLS = Set.of(AgentToolRegistry.SEARCH_PRODUCTS);
+    /** 禁止把 AI Runtime 端点配置到云元数据或链路本地地址，防止配置漂移导致 SSRF。 */
+    private static final Set<String> FORBIDDEN_METADATA_HOSTS = Set.of(
+        "metadata",
+        "metadata.goog",
+        "metadata.google.internal",
+        "metadata.tencentyun.com",
+        "metadata.azure.com",
+        "metadata.aliyuncs.com",
+        "metadata.oraclecloud.com",
+        "metadata.digitalocean.com",
+        "metadata.packet.net",
+        "instance-data",
+        "instance-data.ec2.internal"
+    );
     private final ObjectMapper mapper;
+    private final ObjectReader strictResultReader;
     private final HttpClient client;
     private final String baseUrl;
     private final String serviceKey;
@@ -97,6 +119,18 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         DownstreamCircuitBreaker circuitBreaker
     ) {
         this.mapper = mapper;
+        this.strictResultReader =
+            mapper == null
+                ? null
+                : mapper
+                      .readerFor(AgentRuntimeDTO.Result.class)
+                      .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                      .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                      .without(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
+                      .without(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+                      .without(JsonReadFeature.ALLOW_YAML_COMMENTS)
+                      .without(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+                      .without(JsonReadFeature.ALLOW_UNQUOTED_FIELD_NAMES);
         this.baseUrl = baseUrl;
         this.serviceKey = serviceKey;
         this.enabled = enabled;
@@ -119,7 +153,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     public AgentRuntimeResultVO run(AgentRuntimeCommandVO command) {
         if (command == null) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         URI endpoint = resolveEndpointUri(baseUrl);
-        if (!enabled || endpoint == null || !isSafeHeaderValue(serviceKey, 512) || serviceKey.length() < 24) {
+        if (!enabled || mapper == null || strictResultReader == null || endpoint == null || !isSafeHeaderValue(serviceKey, 512) || serviceKey.length() < 24) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         // 在构造任何 HTTP 请求头、签名前或写日志前严格拒绝 CR/LF/NUL/控制字符、非可见 ASCII 和规范串分隔符。
@@ -147,9 +181,19 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         if (!Double.isFinite(expires) || expires <= 0.0) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
-        String signature = AgentRuntimeSignature.hmacSha256(serviceKey, command.runId(), requestId, expires);
-        if (!AgentRuntimeSignature.verify(serviceKey, command.runId(), requestId, expires, signature)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        long started = System.nanoTime();
+        String signature;
+        String digest;
+        try {
+            signature = AgentRuntimeSignature.hmacSha256(serviceKey, command.runId(), requestId, expires);
+            if (!AgentRuntimeSignature.verify(serviceKey, command.runId(), requestId, expires, signature)) {
+                throw unavailable("SignatureVerificationFailed", requestId, started, null);
+            }
+            digest = capabilityDigest(command.capabilityToken());
+        } catch (AppException error) {
+            throw error;
+        } catch (RuntimeException error) {
+            throw unavailable(error.getClass().getSimpleName(), requestId, started, error);
         }
         AgentRuntimeDTO.Command payload = new AgentRuntimeDTO.Command(
             PROTOCOL,
@@ -179,7 +223,6 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 .map(item -> new AgentRuntimeDTO.ToolResult(item.callId(), item.name(), item.result(), item.errorCode()))
                 .toList()
         );
-        long started = System.nanoTime();
         long deadlineNanos = started + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         String traceparent = validTraceparent(MDC.get(TRACEPARENT_HEADER));
         DownstreamCircuitBreaker.Permit breakerPermit = circuitBreaker.tryAcquire();
@@ -195,33 +238,33 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
             // 本地/共享并发准入拒绝不属于下游健康故障，中性释放熔断凭证避免误熔断健康下游。
             circuitBreaker.releaseNeutral(breakerPermit);
             if (error instanceof AppException app) throw app;
-            throw unavailable(error.getClass().getSimpleName(), requestId, started);
+            throw unavailable(error.getClass().getSimpleName(), requestId, started, error);
         }
         AtomicBoolean neutralClientFailure = new AtomicBoolean(false);
         try (IAiResourceRepository.Permit ignoredPermit = resourcePermit) {
-            // 预先构造唯一请求对象，保证瞬态重试时 X-Request-ID、traceparent、签名和正文完全一致。
-            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(endpoint)
-                .timeout(Duration.ofSeconds(timeoutSeconds))
-                .header("Content-Type", "application/json")
-                .header("X-Service-Key", serviceKey)
-                .header("X-Agent-Capability", command.capabilityToken())
-                .header("X-Agent-Capability-Digest", capabilityDigest(command.capabilityToken()))
-                .header("X-Agent-Capability-Signature", signature)
-                .header("X-Request-ID", requestId);
-            if (traceparent != null) {
-                requestBuilder.header(TRACEPARENT_HEADER, traceparent);
-            }
-            HttpRequest request = requestBuilder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
-
-            HttpResponse<byte[]> response = sendWithBoundedRetry(request, requestId, started, deadlineNanos, neutralClientFailure);
-            AgentRuntimeDTO.Result dto = mapper.readValue(response.body(), AgentRuntimeDTO.Result.class);
+            // 预先序列化请求体并固化全部签名与请求头，保证瞬态重试时 X-Request-ID、traceparent、签名和正文完全一致，
+            // 同时每次尝试按剩余截止预算收紧底层 HttpRequest 超时。
+            byte[] requestBody = mapper.writeValueAsBytes(payload);
+            HttpResponse<byte[]> response = sendWithBoundedRetry(
+                endpoint,
+                requestBody,
+                command.capabilityToken(),
+                digest,
+                signature,
+                requestId,
+                traceparent,
+                started,
+                deadlineNanos,
+                neutralClientFailure
+            );
+            AgentRuntimeDTO.Result dto = parseStrictResult(response.body());
             AgentRuntimeResultVO result = toDomain(dto, command);
             circuitBreaker.recordSuccess(breakerPermit, (System.nanoTime() - started) / 1_000_000L);
             return result;
         } catch (InterruptedException error) {
             circuitBreaker.releaseNeutral(breakerPermit);
             Thread.currentThread().interrupt();
-            throw unavailable("interrupted", requestId, started);
+            throw unavailable("interrupted", requestId, started, null);
         } catch (Exception error) {
             if (neutralClientFailure.get()) {
                 circuitBreaker.releaseNeutral(breakerPermit);
@@ -229,15 +272,20 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 circuitBreaker.recordFailure(breakerPermit);
             }
             if (error instanceof AppException app) throw app;
-            throw unavailable(error.getClass().getSimpleName(), requestId, started);
+            throw unavailable(error.getClass().getSimpleName(), requestId, started, error);
         } finally {
             circuitBreaker.releaseNeutral(breakerPermit);
         }
     }
 
     private HttpResponse<byte[]> sendWithBoundedRetry(
-        HttpRequest request,
+        URI endpoint,
+        byte[] requestBody,
+        String capabilityToken,
+        String capabilityDigest,
+        String signature,
         String requestId,
+        String traceparent,
         long started,
         long deadlineNanos,
         AtomicBoolean neutralClientFailure
@@ -245,19 +293,34 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         for (int attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
             long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
             if (remainingMillis <= 0) {
-                throw unavailable("TimeoutException", requestId, started);
+                throw unavailable("TimeoutException", requestId, started, null);
             }
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(endpoint)
+                .timeout(Duration.ofMillis(Math.max(1L, remainingMillis)))
+                .header("Content-Type", "application/json")
+                .header("X-Service-Key", serviceKey)
+                .header("X-Agent-Capability", capabilityToken)
+                .header("X-Agent-Capability-Digest", capabilityDigest)
+                .header("X-Agent-Capability-Signature", signature)
+                .header("X-Request-ID", requestId);
+            if (traceparent != null) {
+                requestBuilder.header(TRACEPARENT_HEADER, traceparent);
+            }
+            HttpRequest request = requestBuilder.POST(HttpRequest.BodyPublishers.ofByteArray(requestBody)).build();
             AtomicInteger observedStatus = new AtomicInteger(0);
             CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(request, responseInfo -> {
                 int status = responseInfo.statusCode();
                 observedStatus.set(status);
-                // 所有非 2xx 响应体立即零缓存丢弃并取消订阅，避免下游错误正文放大内存、泄露敏感信息或拖慢重试预算。
+                // 所有非 2xx 响应体（含 3xx 重定向与 4xx/5xx 错误）立即零缓存丢弃并取消订阅，
+                // 避免下游正文放大内存、泄露敏感信息或拖慢重试预算。
                 if (status / 100 != 2) {
-                    return new ImmediateDiscardingBodySubscriber();
+                    return new TerminalBodySubscriber(null);
                 }
-                long declaredLength = responseInfo.headers().firstValueAsLong("Content-Length").orElse(-1L);
-                if (declaredLength > MAX_RESPONSE_BYTES) {
-                    return new RejectingBodySubscriber("AI 响应超过允许大小");
+                if (!hasAcceptableJsonContentType(responseInfo.headers().allValues("Content-Type"))) {
+                    return new TerminalBodySubscriber("AI 响应内容类型非法");
+                }
+                if (!hasValidDeclaredContentLength(responseInfo.headers().allValues("Content-Length"))) {
+                    return new TerminalBodySubscriber("AI 响应超过允许大小");
                 }
                 return new BoundedHttpBodySubscriber(MAX_RESPONSE_BYTES);
             });
@@ -277,13 +340,13 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 ) {
                     continue;
                 }
-                throw unavailable("http_" + status, requestId, started);
+                throw unavailable("http_" + status, requestId, started, null);
             } catch (InterruptedException error) {
                 future.cancel(true);
                 throw error;
             } catch (TimeoutException error) {
                 future.cancel(true);
-                throw unavailable("TimeoutException", requestId, started);
+                throw unavailable("TimeoutException", requestId, started, null);
             } catch (ExecutionException error) {
                 Throwable cause = error.getCause() == null ? error : error.getCause();
                 int status = observedStatus.get();
@@ -291,6 +354,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                     neutralClientFailure.set(true);
                 }
                 // 仅在尚未收到响应体前的传输异常，或明确 502/503/504 网关异常时允许至多一次短退避重试。
+                // 已收到 2xx 响应头后的流中断/超限失败绝不重试。
                 if (
                     attempt < MAX_TRANSIENT_RETRIES &&
                     isRetryableTransportFailure(cause, status) &&
@@ -299,10 +363,52 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                     continue;
                 }
                 if (cause instanceof AppException app) throw app;
-                throw unavailable(cause.getClass().getSimpleName(), requestId, started);
+                throw unavailable(cause.getClass().getSimpleName(), requestId, started, cause);
             }
         }
         throw new AppException(ResponseCode.AI_UNAVAILABLE);
+    }
+
+    private AgentRuntimeDTO.Result parseStrictResult(byte[] body) throws IOException {
+        if (body == null || body.length == 0 || body.length > MAX_RESPONSE_BYTES) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        AgentRuntimeDTO.Result dto = strictResultReader.readValue(body);
+        if (dto == null) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return dto;
+    }
+
+    private static boolean hasAcceptableJsonContentType(List<String> headerValues) {
+        if (headerValues == null || headerValues.isEmpty()) return true;
+        for (String raw : headerValues) {
+            if (raw == null || raw.isBlank() || containsControlChars(raw)) return false;
+            int semicolon = raw.indexOf(';');
+            String mediaType = (semicolon >= 0 ? raw.substring(0, semicolon) : raw).strip().toLowerCase(Locale.ROOT);
+            boolean jsonType =
+                "application/json".equals(mediaType) ||
+                (mediaType.startsWith("application/") && mediaType.endsWith("+json") && mediaType.length() > "application/+json".length());
+            if (!jsonType) return false;
+        }
+        return true;
+    }
+
+    private static boolean hasValidDeclaredContentLength(List<String> headerValues) {
+        if (headerValues == null || headerValues.isEmpty()) return true;
+        long expected = -1L;
+        for (String raw : headerValues) {
+            if (raw == null || raw.isBlank() || containsControlChars(raw)) return false;
+            long parsed;
+            try {
+                parsed = Long.parseLong(raw.strip());
+            } catch (NumberFormatException error) {
+                return false;
+            }
+            if (parsed < 0L || parsed > MAX_RESPONSE_BYTES || (expected >= 0L && expected != parsed)) return false;
+            expected = parsed;
+        }
+        return true;
     }
 
     private static boolean isRetryableStatus(int status) {
@@ -409,20 +515,28 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         if (status != AgentRuntimeStatusVO.TOOL_CALLS && dto.toolCalls() != null && !dto.toolCalls().isEmpty()) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
-        if (dto.continuationId() != null && !isSafeHeaderValue(dto.continuationId(), 128)) {
+        if (
+            (dto.continuationId() != null && !isSafeHeaderValue(dto.continuationId(), 128)) ||
+            (dto.errorCode() != null && !isSafeHeaderValue(dto.errorCode(), 64)) ||
+            (dto.evidenceStatus() != null && !isSafeHeaderValue(dto.evidenceStatus(), 64)) ||
+            (dto.answer() != null && dto.answer().indexOf('\0') >= 0) ||
+            dto.durationMs() < 0L ||
+            (dto.toolCalls() != null && dto.toolCalls().size() > MAX_TOOL_CALLS_PER_TURN)
+        ) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
-        if (dto.errorCode() != null && !isSafeHeaderValue(dto.errorCode(), 64)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.evidenceStatus() != null && !isSafeHeaderValue(dto.evidenceStatus(), 64)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.answer() != null && dto.answer().indexOf('\0') >= 0) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.toolCalls() != null && dto.toolCalls().size() > MAX_TOOL_CALLS_PER_TURN) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        if (dto.usage() != null) {
+            for (Map.Entry<String, Integer> entry : dto.usage().entrySet()) {
+                if (
+                    entry.getKey() == null ||
+                    entry.getKey().isBlank() ||
+                    containsControlChars(entry.getKey()) ||
+                    entry.getValue() == null ||
+                    entry.getValue() < 0
+                ) {
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
+            }
         }
         Set<String> seenCallIds = new HashSet<>();
         List<AgentRuntimeToolCallVO> calls =
@@ -462,6 +576,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     private void validateSearchArguments(Map<String, Object> arguments) {
         if (
             arguments == null ||
+            containsNonFiniteNumber(arguments) ||
             arguments
                 .keySet()
                 .stream()
@@ -501,29 +616,177 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         return false;
     }
 
-    private AppException unavailable(String type, String requestId, long started) {
-        log.warn(
-            "agent_runtime_failed request_id={} exception_type={} duration_ms={}",
-            safeLogToken(requestId),
-            type,
-            (System.nanoTime() - started) / 1_000_000
-        );
+    private static boolean containsNonFiniteNumber(Object value) {
+        if (value instanceof Double d) return !Double.isFinite(d);
+        if (value instanceof Float f) return !Float.isFinite(f);
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (containsNonFiniteNumber(entry.getValue())) return true;
+            }
+        } else if (value instanceof Collection<?> items) {
+            for (Object item : items) {
+                if (containsNonFiniteNumber(item)) return true;
+            }
+        }
+        return false;
+    }
+
+    private AppException unavailable(String type, String requestId, long started, Throwable failure) {
+        if (failure != null) {
+            log.warn(
+                "agent_runtime_failed request_id={} exception_type={} duration_ms={} diag={}",
+                safeLogToken(requestId),
+                type,
+                (System.nanoTime() - started) / 1_000_000,
+                FailureDiagnostics.describe(failure)
+            );
+        } else {
+            log.warn(
+                "agent_runtime_failed request_id={} exception_type={} duration_ms={}",
+                safeLogToken(requestId),
+                type,
+                (System.nanoTime() - started) / 1_000_000
+            );
+        }
         return new AppException(ResponseCode.AI_UNAVAILABLE);
     }
 
     private static URI resolveEndpointUri(String rawBaseUrl) {
         if (rawBaseUrl == null || rawBaseUrl.isBlank() || containsControlChars(rawBaseUrl)) return null;
-        String normalized = rawBaseUrl.strip().replaceAll("/+$", "");
+        String stripped = rawBaseUrl.strip();
+        for (int i = 0; i < stripped.length(); i++) {
+            if (Character.isWhitespace(stripped.charAt(i))) return null;
+        }
+        String normalized = stripped.replaceAll("/+$", "");
         try {
+            URI base = URI.create(normalized);
+            String scheme = base.getScheme();
+            String host = base.getHost();
+            if (
+                (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) ||
+                host == null ||
+                host.isBlank() ||
+                base.getRawUserInfo() != null ||
+                base.getRawQuery() != null ||
+                base.getRawFragment() != null ||
+                base.getPort() == 0 ||
+                base.getPort() > 65535 ||
+                isForbiddenMetadataHost(host)
+            ) {
+                return null;
+            }
             URI uri = URI.create(normalized + "/internal/v1/agent/runtime/turn");
-            String scheme = uri.getScheme();
-            if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) || uri.getHost() == null || uri.getHost().isBlank()) {
+            if (uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
                 return null;
             }
             return uri;
         } catch (IllegalArgumentException error) {
             return null;
         }
+    }
+
+    private static boolean isForbiddenMetadataHost(String rawHost) {
+        String host = rawHost.toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        int zoneIndex = host.indexOf('%');
+        if (zoneIndex >= 0) host = host.substring(0, zoneIndex);
+        while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        if (host.isEmpty()) return true;
+        for (String forbidden : FORBIDDEN_METADATA_HOSTS) {
+            if (host.equals(forbidden) || host.endsWith("." + forbidden)) return true;
+        }
+        if (host.indexOf(':') >= 0) {
+            return isForbiddenIpv6(host, false) || isForbiddenIpv6(host, true);
+        }
+        // 拦截十进制/十六进制/八进制/前导零十进制与短格式混淆后的云元数据地址（169.254.0.0/16 与 100.100.100.200）。
+        Long octalFirst = parseObfuscatedIpv4(host, true);
+        if (octalFirst != null && isMetadataIpv4(octalFirst)) return true;
+        Long decimalFallback = parseObfuscatedIpv4(host, false);
+        return decimalFallback != null && isMetadataIpv4(decimalFallback);
+    }
+
+    private static boolean isForbiddenIpv6(String host, boolean octalLeadingZero) {
+        int[] h = parseIpv6Hextets(host, octalLeadingZero);
+        if (h == null) return !octalLeadingZero && parseIpv6Hextets(host, true) == null;
+        if ((h[0] & 0xFFC0) == 0xFE80) return true;
+        if (h[0] == 0xFD00 && h[1] == 0x0EC2 && h[2] == 0 && h[3] == 0 && h[4] == 0 && h[5] == 0 && h[6] == 0 && h[7] == 0x0254) return true;
+        boolean ipv4Embedded =
+            (h[0] == 0 && h[1] == 0 && h[2] == 0 && h[3] == 0 && ((h[4] == 0 && (h[5] == 0 || h[5] == 0xFFFF)) || (h[4] == 0xFFFF && h[5] == 0))) ||
+            (h[0] == 0x0064 && h[1] == 0xFF9B && h[2] <= 1 && h[3] == 0 && h[4] == 0 && h[5] == 0);
+        return ipv4Embedded && isMetadataIpv4(((long) h[6] << 16) | h[7]);
+    }
+
+    private static boolean isMetadataIpv4(long value) {
+        return (value & 0xFFFF0000L) == 0xA9FE0000L || value == 0x646464C8L;
+    }
+
+    private static int[] parseIpv6Hextets(String raw, boolean octalLeadingZero) {
+        int lastColon = raw.lastIndexOf(':');
+        String tail = raw.substring(lastColon + 1);
+        if (tail.indexOf('.') >= 0) {
+            Long v4 = parseObfuscatedIpv4(tail, octalLeadingZero);
+            if (v4 == null) return null;
+            raw = raw.substring(0, lastColon + 1) + Long.toHexString((v4 >>> 16) & 0xFFFFL) + ":" + Long.toHexString(v4 & 0xFFFFL);
+        }
+        int dc = raw.indexOf("::");
+        if (dc >= 0 && raw.indexOf("::", dc + 2) >= 0) return null;
+        int[] hextets = new int[8];
+        if (dc < 0) {
+            String[] groups = raw.split(":", -1);
+            return groups.length == 8 && parseHextetGroups(groups, hextets, 0) ? hextets : null;
+        }
+        String leftPart = raw.substring(0, dc);
+        String rightPart = raw.substring(dc + 2);
+        String[] left = leftPart.isEmpty() ? new String[0] : leftPart.split(":", -1);
+        String[] right = rightPart.isEmpty() ? new String[0] : rightPart.split(":", -1);
+        if (left.length + right.length >= 8) return null;
+        return parseHextetGroups(left, hextets, 0) && parseHextetGroups(right, hextets, 8 - right.length) ? hextets : null;
+    }
+
+    private static boolean parseHextetGroups(String[] groups, int[] target, int offset) {
+        for (int i = 0; i < groups.length; i++) {
+            String g = groups[i];
+            if (g.isEmpty() || g.length() > 4 || !isLowerHexRange(g, 0, g.length())) return false;
+            target[offset + i] = Integer.parseInt(g, 16);
+        }
+        return true;
+    }
+
+    private static Long parseObfuscatedIpv4(String host, boolean octalLeadingZero) {
+        String[] parts = host.split("\\.", -1);
+        if (parts.length < 1 || parts.length > 4) return null;
+        long[] nums = new long[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            if (part.isEmpty()) return null;
+            try {
+                if (part.startsWith("0x")) {
+                    if (part.length() <= 2) return null;
+                    nums[i] = Long.parseLong(part.substring(2), 16);
+                } else if (octalLeadingZero && part.length() > 1 && part.startsWith("0")) {
+                    nums[i] = Long.parseLong(part.substring(1), 8);
+                } else {
+                    nums[i] = Long.parseLong(part, 10);
+                }
+            } catch (NumberFormatException error) {
+                return null;
+            }
+            if (nums[i] < 0) return null;
+        }
+        return switch (parts.length) {
+            case 1 -> nums[0] <= 0xFFFFFFFFL ? nums[0] : null;
+            case 2 -> nums[0] <= 0xFFL && nums[1] <= 0xFFFFFFL ? (nums[0] << 24) | nums[1] : null;
+            case 3 -> nums[0] <= 0xFFL && nums[1] <= 0xFFL && nums[2] <= 0xFFFFL ? (nums[0] << 24) | (nums[1] << 16) | nums[2] : null;
+            case 4 -> nums[0] <= 0xFFL && nums[1] <= 0xFFL && nums[2] <= 0xFFL && nums[3] <= 0xFFL
+                ? (nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3]
+                : null;
+            default -> null;
+        };
+    }
+
+    @Override
+    public String toString() {
+        return "AgentRuntimeGateway{enabled=" + enabled + ", timeoutSeconds=" + timeoutSeconds + "}";
     }
 
     private static boolean isSafeCanonicalHeaderToken(String value, int maxLength) {
@@ -559,11 +822,16 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         return clean.toString();
     }
 
-    /** 非 2xx 响应体的零缓存立即丢弃订阅器；订阅瞬间完成空字节并取消下游流，零保留下游正文且杜绝慢响应拖垮重试预算。 */
-    private static final class ImmediateDiscardingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+    /** 非 2xx 丢弃或 2xx 非法头快速拒绝的零缓存终止订阅器：订阅瞬间完成并取消下游流，避免正文放大内存或拖慢重试预算。 */
+    private static final class TerminalBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
 
         private static final byte[] EMPTY = new byte[0];
+        private final String rejectReason;
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+
+        private TerminalBodySubscriber(String rejectReason) {
+            this.rejectReason = rejectReason;
+        }
 
         @Override
         public CompletionStage<byte[]> getBody() {
@@ -572,7 +840,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
-            result.complete(EMPTY);
+            finish();
             subscription.cancel();
         }
 
@@ -585,47 +853,18 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
         @Override
         public void onError(Throwable failure) {
-            result.complete(EMPTY);
+            if (rejectReason == null) result.complete(EMPTY);
+            else result.completeExceptionally(failure);
         }
 
         @Override
         public void onComplete() {
-            result.complete(EMPTY);
-        }
-    }
-
-    /** 2xx 响应声明的 Content-Length 超过上限时，在读取任何字节前直接失败并取消订阅。 */
-    private static final class RejectingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
-
-        private final String reason;
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-
-        private RejectingBodySubscriber(String reason) {
-            this.reason = reason;
+            finish();
         }
 
-        @Override
-        public CompletionStage<byte[]> getBody() {
-            return result;
-        }
-
-        @Override
-        public void onSubscribe(Flow.Subscription subscription) {
-            result.completeExceptionally(new IOException(reason));
-            subscription.cancel();
-        }
-
-        @Override
-        public void onNext(List<ByteBuffer> item) {}
-
-        @Override
-        public void onError(Throwable throwable) {
-            result.completeExceptionally(throwable);
-        }
-
-        @Override
-        public void onComplete() {
-            result.completeExceptionally(new IOException(reason));
+        private void finish() {
+            if (rejectReason == null) result.complete(EMPTY);
+            else result.completeExceptionally(new IOException(rejectReason));
         }
     }
 }
