@@ -321,6 +321,28 @@ class AgentV11DeepHardeningTest {
         );
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), crossPickup.getCode());
 
+        // 已取消/已退款订单即便存在陈旧 READY 自提记录，也不得误报为 readyForPickup=true。
+        OrderReadModel canceledWithStalePickup = orderReadModel(
+            "order-canceled",
+            "buyer-1",
+            "CANCELED",
+            "一食堂自提点",
+            "南门一楼",
+            new PickupVO("pick-stale", "order-canceled", "merchant-1", "store-1", "buyer-1", "READY", null, null, "C001", null)
+        );
+        when(orders.detail("buyer-1", "order-canceled")).thenReturn(canceledWithStalePickup);
+        AgentPickupReadinessResultVO canceledResult = consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO("order-canceled", 5));
+        assertEquals("CANCELED", canceledResult.items().get(0).pickupStatus());
+        assertFalse(canceledResult.items().get(0).readyForPickup());
+
+        // 单笔查询返回与请求不匹配的订单号时必须阻断。
+        OrderReadModel mismatchedOrderId = orderReadModel("order-other", "buyer-1", "PAID", "一食堂自提点", "南门一楼", null);
+        when(orders.detail("buyer-1", "order-expected")).thenReturn(mismatchedOrderId);
+        assertEquals(
+            ResponseCode.STATE_CONFLICT.getCode(),
+            assertThrows(AppException.class, () -> consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO("order-expected", 5))).getCode()
+        );
+
         // 非法入参校验：空串、超长 orderId、越界 limit 均被拒绝。
         assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), assertThrows(AppException.class, () -> new AgentPickupReadinessRequestVO("   ")).getCode());
         assertEquals(
@@ -451,6 +473,22 @@ class AgentV11DeepHardeningTest {
             ResponseCode.ILLEGAL_PARAMETER.getCode(),
             assertThrows(AppException.class, () -> AgentCompareOffersRequestVO.bySkus(List.of("s".repeat(65)))).getCode()
         );
+
+        // 商品展开达到 MAX_OFFERS 上限时，显式传入的 skuIds 仍优先保留，不得被静默裁掉。
+        List<String> fiftyProductSkus = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) fiftyProductSkus.add("prod-sku-" + i);
+        when(catalog.candidateRecallByIds(List.of("prod-many"))).thenReturn(List.of(new ProductCandidateSnapshot("prod-many", fiftyProductSkus)));
+        when(catalog.availableOffers(anyList())).thenReturn(
+            List.of(offer("sku-explicit", "prod-explicit", "m-1", "s-1", "显式指定商品", "默认", 990, 1, "PUBLISHED", "ACTIVE"))
+        );
+        when(inventory.stocks(List.of("sku-explicit"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-explicit", 5, 0, 1)));
+        when(merchants.findAll(List.of("m-1"))).thenReturn(List.of(merchant("m-1", "校园优选", "ACTIVE", "s-1", "东区店", "东区1F")));
+        AgentCompareOffersResultVO preserved = consumer.comparePublicProductOffers(
+            "buyer-1",
+            new AgentCompareOffersRequestVO(List.of("prod-many"), List.of("sku-explicit"))
+        );
+        assertEquals(1, preserved.offers().size());
+        assertEquals("sku-explicit", preserved.offers().get(0).skuId());
     }
 
     @Test
@@ -690,13 +728,16 @@ class AgentV11DeepHardeningTest {
         assertEquals(VALID_TRACEPARENT, receivedTraceparent.get());
         assertEquals("req-trace", receivedRequestId.get());
 
-        // 非法或带注入字符的 traceparent 不应透传，也不得影响主链路。
+        // 非法或带注入字符（含尾部换行/控制字符）的 traceparent 不应透传，也不得影响主链路。
         for (String bad : List.of(
             "invalid-traceparent",
             "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
             "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
             VALID_TRACEPARENT.toUpperCase(Locale.ROOT),
-            VALID_TRACEPARENT + "\r\nX-Injected: bad"
+            VALID_TRACEPARENT + "\r\nX-Injected: bad",
+            VALID_TRACEPARENT + "\r\n",
+            "\n" + VALID_TRACEPARENT,
+            VALID_TRACEPARENT + "\0"
         )) {
             receivedTraceparent.set("SENTINEL");
             MDC.put("traceparent", bad);
@@ -885,13 +926,15 @@ class AgentV11DeepHardeningTest {
         assertFalse(AgentRuntimeSignature.constantTimeEquals(null, valid));
         assertFalse(AgentRuntimeSignature.constantTimeEquals(valid, null));
 
-        // 规范串分隔符/换行注入与非有限时间戳在签名前即拒绝。
+        // 规范串分隔符/换行/控制字符注入与非有限时间戳在签名前即拒绝。
         assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.canonical("run|1", "req-1", expires));
         assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.canonical("run-1", "req\n1", expires));
+        assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.canonical("run\t1", "req-1", expires));
         assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.canonical("run-1", "req-1", Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.canonical("run-1", "req-1", -1.0));
         assertThrows(IllegalArgumentException.class, () -> AgentRuntimeSignature.hmacSha256(" ", "run-1", "req-1", expires));
         assertFalse(AgentRuntimeSignature.verify(SERVICE_KEY, "run|1", "req-1", expires, valid));
+        assertFalse(AgentRuntimeSignature.verify(SERVICE_KEY, "run\t1", "req-1", expires, valid));
         assertFalse(AgentRuntimeSignature.verify(SERVICE_KEY, "run-1", "req-1", Double.POSITIVE_INFINITY, valid));
     }
 

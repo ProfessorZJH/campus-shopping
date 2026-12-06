@@ -185,6 +185,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         if (request.orderId() != null) {
             OrderReadModel order = orders.detail(user, request.orderId());
             require(order != null, ResponseCode.NOT_FOUND);
+            require(request.orderId().equals(order.orderId()), ResponseCode.STATE_CONFLICT);
             return new AgentPickupReadinessResultVO(
                 AgentPickupReadinessRequestVO.TOOL,
                 AgentPickupReadinessRequestVO.VERSION,
@@ -223,6 +224,11 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         Set<String> requestedSkus = Set.copyOf(request.skuIds());
         LinkedHashSet<String> resolvedSkuIds = new LinkedHashSet<>();
 
+        // 先保留显式请求的 SKU（至多 5 个），再展开商品下的有效 SKU，避免单个多规格商品挤掉显式 SKU。
+        for (String skuId : request.skuIds()) {
+            if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
+            resolvedSkuIds.add(skuId);
+        }
         if (!request.productIds().isEmpty()) {
             List<ProductCandidateSnapshot> snapshots = catalog.candidateRecallByIds(request.productIds());
             if (snapshots != null) {
@@ -236,10 +242,6 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
                     }
                 }
             }
-        }
-        for (String skuId : request.skuIds()) {
-            if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
-            resolvedSkuIds.add(skuId);
         }
         if (resolvedSkuIds.isEmpty()) {
             return emptyComparison(request);
@@ -267,17 +269,19 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         }
 
         List<String> eligibleSkuIds = eligibleOffers.stream().map(SkuOfferVO::skuId).distinct().toList();
-        Map<String, StockVO> stocks = inventory
-            .stocks(eligibleSkuIds)
+        List<StockVO> stockList = inventory.stocks(eligibleSkuIds);
+        Map<String, StockVO> stocks = (stockList == null ? List.<StockVO>of() : stockList)
             .stream()
             .filter(java.util.Objects::nonNull)
             .collect(Collectors.toMap(StockVO::skuId, Function.identity(), (left, right) -> left));
 
-        List<String> merchantIds = eligibleOffers.stream().map(SkuOfferVO::merchantId).distinct().toList();
+        List<String> merchantIds = eligibleOffers.stream().map(SkuOfferVO::merchantId).filter(java.util.Objects::nonNull).distinct().toList();
         Map<String, MerchantVO> activeMerchants = new LinkedHashMap<>();
         for (int from = 0; from < merchantIds.size(); from += 100) {
             List<String> batch = merchantIds.subList(from, Math.min(merchantIds.size(), from + 100));
-            for (MerchantVO merchant : merchants.findAll(batch)) {
+            List<MerchantVO> foundMerchants = merchants.findAll(batch);
+            if (foundMerchants == null) continue;
+            for (MerchantVO merchant : foundMerchants) {
                 if (merchant != null && merchant.state() == MerchantStatusEnumVO.ACTIVE) {
                     activeMerchants.putIfAbsent(merchant.id(), merchant);
                 }
@@ -286,6 +290,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
         Map<String, AgentCompareOfferItemVO> verifiedBySku = new LinkedHashMap<>();
         for (SkuOfferVO offer : eligibleOffers) {
+            if (offer.merchantId() == null || offer.storeId() == null) continue;
             MerchantVO merchant = activeMerchants.get(offer.merchantId());
             if (merchant == null) continue;
             StockVO stock = stocks.get(offer.skuId());
@@ -367,17 +372,17 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
     }
 
     private String mapPickupStatus(String orderStatus, PickupVO pickup) {
+        // 订单主状态优先裁决终态与未支付态，避免异常或陈旧自提记录误报为 READY。
+        if ("COMPLETED".equals(orderStatus)) return "PICKED_UP";
+        if ("CANCELED".equals(orderStatus) || "REFUNDED".equals(orderStatus)) return "CANCELED";
+        if (!"PAID".equals(orderStatus)) return "NOT_READY";
         if (pickup != null) {
             PickupStatusEnumVO state = pickup.state();
             if (state == PickupStatusEnumVO.READY) return "READY";
             if (state == PickupStatusEnumVO.COMPLETED) return "PICKED_UP";
             if (state == PickupStatusEnumVO.CANCELED) return "CANCELED";
-            return "PREPARING";
         }
-        if ("COMPLETED".equals(orderStatus)) return "PICKED_UP";
-        if ("CANCELED".equals(orderStatus) || "REFUNDED".equals(orderStatus)) return "CANCELED";
-        if ("PAID".equals(orderStatus)) return "PREPARING";
-        return "NOT_READY";
+        return "PREPARING";
     }
 
     private AgentCompareOffersResultVO emptyComparison(AgentCompareOffersRequestVO request) {

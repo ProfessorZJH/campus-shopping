@@ -82,8 +82,8 @@ public final class AgentRuntimeSignature {
         if (value == null || value.isBlank()) return false;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
-            // 禁止分隔符和控制字符进入规范串，避免不同 runId/requestId 拼接后产生碰撞。
-            if (ch == '|' || ch == '\r' || ch == '\n' || ch == '\0') return false;
+            // 禁止分隔符和任意 ASCII 控制字符进入规范串，避免不同 runId/requestId 拼接后产生碰撞或注入。
+            if (ch == '|' || ch < 0x20 || ch == 0x7f) return false;
         }
         return true;
     }

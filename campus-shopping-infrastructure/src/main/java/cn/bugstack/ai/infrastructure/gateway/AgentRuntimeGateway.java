@@ -172,8 +172,8 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
             CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(request, responseInfo -> {
                 int status = responseInfo.statusCode();
                 observedStatus.set(status);
-                // 502/503/504 响应体无需解析，直接丢弃以免读取下游错误正文或放大内存占用。
-                return isRetryableStatus(status) ? HttpResponse.BodySubscribers.replacing(new byte[0]) : new BoundedHttpBodySubscriber(1_000_000);
+                // 所有非 2xx 响应体无需解析，直接丢弃以免读取下游错误正文或放大内存占用。
+                return status / 100 == 2 ? new BoundedHttpBodySubscriber(1_000_000) : HttpResponse.BodySubscribers.replacing(new byte[0]);
             });
             try {
                 HttpResponse<byte[]> response = future.get(remainingMillis, TimeUnit.MILLISECONDS);
@@ -188,7 +188,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 ) {
                     continue;
                 }
-                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                throw unavailable("http_" + status, requestId, started);
             } catch (InterruptedException error) {
                 future.cancel(true);
                 throw error;
@@ -219,8 +219,17 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
     private static boolean isRetryableTransportFailure(Throwable cause, int observedStatus) {
         if (!(cause instanceof IOException)) return false;
-        if (cause instanceof HttpTimeoutException && !(cause instanceof HttpConnectTimeoutException)) return false;
+        if (hasNonConnectTimeout(cause)) return false;
         return observedStatus == 0 || isRetryableStatus(observedStatus);
+    }
+
+    private static boolean hasNonConnectTimeout(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof HttpTimeoutException && !(current instanceof HttpConnectTimeoutException)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean sleepBackoffIfBudgetAllows(long deadlineNanos, String requestId, int attempt, String reason) throws InterruptedException {
@@ -237,6 +246,11 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     /** 校验 W3C Trace Context Level 1 的 traceparent 头，拒绝非标准值及潜在头注入字符。 */
     private static String validTraceparent(String raw) {
         if (raw == null) return null;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            // 任何控制字符（含 CR/LF/NUL）在裁剪前直接拒绝，杜绝尾部换行走私。
+            if (ch < 0x20 || ch == 0x7f) return null;
+        }
         String candidate = raw.strip();
         if (candidate.length() != TRACEPARENT_LENGTH) return null;
         if (candidate.charAt(2) != '-' || candidate.charAt(35) != '-' || candidate.charAt(52) != '-') return null;
