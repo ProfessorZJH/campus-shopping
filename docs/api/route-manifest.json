@@ -136,6 +136,23 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/admin/governance/overview",
+      "controller": "PlatformGovernanceController.java",
+      "handler": "overview",
+      "responseType": "PlatformGovernanceOverviewResponseDTO",
+      "inputs": [
+        {
+          "in": "query",
+          "name": "days",
+          "type": "Integer",
+          "required": false
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/admin/merchant-applications",
       "controller": "MerchantApplicationController.java",
       "handler": "pending",
