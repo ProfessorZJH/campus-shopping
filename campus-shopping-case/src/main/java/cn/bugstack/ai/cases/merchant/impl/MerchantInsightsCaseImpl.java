@@ -29,9 +29,11 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -92,6 +94,7 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
 
     @Override
     public MerchantInsightsSnapshot insights(String actor, String merchantId, int days) {
+        Checks.require(actor != null && !actor.isBlank(), ResponseCode.AUTH_UNAUTHENTICATED);
         String cleanMerchantId = Checks.text(merchantId, "商户编号", 64);
         // 权限复验严格使用路径中的 merchantId，且先于商户存在性读取，避免越权探测。
         if (access.isAdmin(actor)) {
@@ -112,15 +115,15 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
         long refundedOrders = stats == null ? 0L : stats.refundedOrders();
         long completedAmountCent = stats == null ? 0L : stats.completedAmountCent();
         long completedOrders =
-            stats == null
+            stats == null || stats.statuses() == null
                 ? 0L
                 : stats
                       .statuses()
                       .stream()
-                      .filter(s -> OrderStatusEnumVO.COMPLETED.getCode().equals(s.status()))
+                      .filter(s -> s != null && OrderStatusEnumVO.COMPLETED.getCode().equals(s.status()))
                       .mapToLong(OperationsStatisticsVO.Status::orderCount)
                       .sum();
-        Double refundRate = paidOrders == 0L ? null : round4((double) refundedOrders / (double) paidOrders);
+        Double refundRate = paidOrders <= 0L ? null : round4((double) refundedOrders / (double) paidOrders);
 
         // 2. 实时履约与未完结售后积压计数
         long pendingPickupCount =
@@ -139,7 +142,7 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
 
         // 3. 在售商品激活 SKU、实时可售库存与窗口期实销速率
         List<ActiveSkuRef> activeSkus = loadActiveSkus(cleanMerchantId);
-        Map<String, Long> availableBySku = loadAvailableStock(activeSkus);
+        Map<String, Long> availableBySku = loadAvailableStock(cleanMerchantId, activeSkus);
         Map<String, Long> recentSoldBySku = activeSkus.isEmpty() ? Map.of() : loadRecentSoldBySku(cleanMerchantId, windowStart, generatedAt);
 
         int zeroStockSkuCount = 0;
@@ -231,7 +234,7 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
 
         return new MerchantInsightsSnapshot(
             merchant.id(),
-            merchant.name(),
+            merchant.name() == null ? "" : merchant.name(),
             days,
             generatedAt,
             healthStatus,
@@ -254,13 +257,21 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
 
     private List<ActiveSkuRef> loadActiveSkus(String merchantId) {
         List<ActiveSkuRef> activeSkus = new ArrayList<>();
+        Set<String> seenSkuIds = new HashSet<>();
         for (int page = 1; page <= MAX_SCAN_PAGES; page++) {
             List<ProductAggregate> products = catalog.searchManaged(merchantId, "", null, ProductStatusEnumVO.PUBLISHED.getCode(), page, PAGE_SIZE);
             if (products == null || products.isEmpty()) break;
             for (ProductAggregate product : products) {
-                if (product == null || product.state() != ProductStatusEnumVO.PUBLISHED) continue;
+                if (
+                    product == null ||
+                    product.state() != ProductStatusEnumVO.PUBLISHED ||
+                    !merchantId.equals(product.getMerchantId()) ||
+                    product.getSkus() == null
+                ) {
+                    continue;
+                }
                 for (ProductSkuEntity sku : product.getSkus()) {
-                    if (sku != null && sku.state() == SkuStatusEnumVO.ACTIVE) {
+                    if (sku != null && sku.id() != null && !sku.id().isBlank() && sku.state() == SkuStatusEnumVO.ACTIVE && seenSkuIds.add(sku.id())) {
                         activeSkus.add(new ActiveSkuRef(sku.id(), product.getId(), product.getTitle(), sku.specKey()));
                     }
                 }
@@ -270,7 +281,7 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
         return activeSkus;
     }
 
-    private Map<String, Long> loadAvailableStock(List<ActiveSkuRef> activeSkus) {
+    private Map<String, Long> loadAvailableStock(String merchantId, List<ActiveSkuRef> activeSkus) {
         if (activeSkus.isEmpty()) return Map.of();
         List<String> skuIds = activeSkus.stream().map(ActiveSkuRef::skuId).distinct().toList();
         Map<String, Long> availableBySku = new HashMap<>(skuIds.size() * 2);
@@ -279,7 +290,7 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
             List<StockVO> stocks = inventory.stocks(batchIds);
             if (stocks == null) continue;
             for (StockVO stock : stocks) {
-                if (stock != null && stock.skuId() != null) {
+                if (stock != null && stock.skuId() != null && merchantId.equals(stock.merchantId())) {
                     availableBySku.put(stock.skuId(), Math.max(0L, stock.onHand() - stock.reserved()));
                 }
             }
@@ -289,17 +300,25 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
 
     private Map<String, Long> loadRecentSoldBySku(String merchantId, Instant windowStart, Instant generatedAt) {
         Map<String, Long> soldBySku = new HashMap<>();
+        Set<String> seenOrderIds = new HashSet<>();
         for (int page = 1; page <= MAX_SCAN_PAGES; page++) {
             List<OrderAggregate> batch = orders.orders(null, merchantId, null, page, PAGE_SIZE, "", windowStart);
             if (batch == null || batch.isEmpty()) break;
             for (OrderAggregate order : batch) {
-                if (order == null) continue;
+                if (order == null || !merchantId.equals(order.getMerchantId())) continue;
+                if (order.getId() != null && !seenOrderIds.add(order.getId())) continue;
                 OrderStatusEnumVO state = order.state();
                 // 仅统计已支付或已完成的真实需求，排除未支付、已取消与已退款订单。
                 if (state != OrderStatusEnumVO.PAID && state != OrderStatusEnumVO.COMPLETED) continue;
-                if (order.getCreatedAt().isBefore(windowStart) || order.getCreatedAt().isAfter(generatedAt)) continue;
-                for (OrderItemEntity item : order.getItems()) {
-                    soldBySku.merge(item.skuId(), (long) item.quantity(), Long::sum);
+                // 与 operationsStatistics SQL 严格对齐半开时间窗口 [windowStart, generatedAt)。
+                Instant createdAt = order.getCreatedAt();
+                if (createdAt == null || createdAt.isBefore(windowStart) || !createdAt.isBefore(generatedAt)) continue;
+                List<OrderItemEntity> items = order.getItems();
+                if (items == null) continue;
+                for (OrderItemEntity item : items) {
+                    if (item != null && item.skuId() != null && item.quantity() > 0) {
+                        soldBySku.merge(item.skuId(), (long) item.quantity(), Long::sum);
+                    }
                 }
             }
             if (batch.size() < PAGE_SIZE) break;

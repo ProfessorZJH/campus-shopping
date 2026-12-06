@@ -28,6 +28,7 @@ import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.OperationsStatisticsVO;
 import cn.bugstack.ai.domain.trading.service.IAfterSaleQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
+import cn.bugstack.ai.trigger.http.ApiProtocolExceptionResolver;
 import cn.bugstack.ai.trigger.http.MerchantInsightsController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -123,6 +124,9 @@ class MerchantInsightsCaseTest {
         when(roleRepo.customPermissions("m-target", "ANALYST")).thenReturn(Set.of("order.read", "dashboard.read"));
         // 5. 默认 CLERK（不具备 dashboard.read）
         when(accessRepo.member("plain-clerk", "m-target", false)).thenReturn(new MembershipVO("m-target", "plain-clerk", "CLERK", "ACTIVE"));
+        // 5b. 定制角色店员（仅有 order.read，无 dashboard.read）
+        when(accessRepo.member("order-only-clerk", "m-target", false)).thenReturn(new MembershipVO("m-target", "order-only-clerk", "ORDER_ONLY", "ACTIVE"));
+        when(roleRepo.customPermissions("m-target", "ORDER_ONLY")).thenReturn(Set.of("order.read", "product.read"));
         // 6. 已撤销店员
         when(accessRepo.member("revoked-clerk", "m-target", false)).thenReturn(new MembershipVO("m-target", "revoked-clerk", "OWNER", "REVOKED"));
         // 7. 跨商户店主（仅在 m-other 有效，在 m-target 无成员关系）
@@ -136,17 +140,26 @@ class MerchantInsightsCaseTest {
         assertEquals("m-target", useCase.insights("owner-1", "m-target", 7).merchantId());
         assertEquals("m-target", useCase.insights("analyst-clerk", "m-target", 7).merchantId());
 
+        // 空/空白调用方 -> AUTH_UNAUTHENTICATED (A0004)，且不触发任何仓储读取
+        clearInvocations(accessRepo, merchants, catalog, inventory, orders, afterSales);
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), assertThrows(AppException.class, () -> useCase.insights(null, "m-target", 7)).getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), assertThrows(AppException.class, () -> useCase.insights("   ", "m-target", 7)).getCode());
+        verifyNoInteractions(accessRepo, merchants, catalog, inventory, orders, afterSales);
+
         // 停用管理员 -> A0003
         assertEquals(
             ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(),
             assertThrows(AppException.class, () -> useCase.insights("admin-disabled", "m-target", 7)).getCode()
         );
 
-        // 拒绝：无 dashboard.read 的默认店员 / 已撤销成员 / 跨商户用户 / 非成员 -> AUTH_FORBIDDEN (A0006)
-        for (String deniedActor : List.of("plain-clerk", "revoked-clerk", "other-owner", "stranger-u")) {
+        // 拒绝：无 dashboard.read 的默认店员 / 无 dashboard.read 定制店员 / 已撤销成员 / 跨商户用户 / 非成员 -> AUTH_FORBIDDEN (A0006)
+        for (String deniedActor : List.of("plain-clerk", "order-only-clerk", "revoked-clerk", "other-owner", "stranger-u")) {
             clearInvocations(merchants, catalog, inventory, orders, afterSales);
             AppException ex = assertThrows(AppException.class, () -> useCase.insights(deniedActor, "m-target", 7), "应拒绝未授权调用方：" + deniedActor);
             assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), ex.getCode(), "错误码应为 AUTH_FORBIDDEN(A0006)：" + deniedActor);
+            // 即使同时携带非法 days 参数，也必须先返回权限拒绝而非参数错误
+            AppException invalidDaysEx = assertThrows(AppException.class, () -> useCase.insights(deniedActor, "m-target", 999));
+            assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), invalidDaysEx.getCode());
             verifyNoInteractions(merchants, catalog, inventory, orders, afterSales);
         }
     }
@@ -435,6 +448,58 @@ class MerchantInsightsCaseTest {
     }
 
     @Test
+    void enforcesHalfOpenTimeWindowAndDefensiveTenantAndNullGuards() {
+        IAccessService access = mock(IAccessService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+        ICatalogReadService catalog = mock(ICatalogReadService.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IOrderQueryService orders = mock(IOrderQueryService.class);
+        IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
+
+        when(merchants.find("m-1")).thenReturn(activeMerchant("m-1", "边界测试店"));
+        Instant windowStart = FIXED_NOW.atZone(java.time.ZoneId.of("Asia/Shanghai")).minusDays(7).toInstant();
+        // stats 返回 null 时不应 NPE，且 refundRate 保持 null
+        when(orders.operationsStatistics("m-1", windowStart, FIXED_NOW, FIXED_NOW, "Asia/Shanghai")).thenReturn(null);
+        when(orders.countOrdersByPickupState(isNull(), eq("m-1"), eq("PAID"), eq(""), anyString())).thenReturn(0L);
+        when(afterSales.countAfterSales(isNull(), eq("m-1"), anyString())).thenReturn(0L);
+
+        ProductAggregate ownProduct = publishedProduct("p-1", "m-1", "矿泉水", List.of(new ProductSkuEntity("sku-1", "550ml", 200, "ACTIVE", 0)));
+        ProductAggregate alienProduct = publishedProduct("p-alien", "m-other", "他店商品", List.of(new ProductSkuEntity("sku-alien", "1L", 500, "ACTIVE", 0)));
+        // 含重复商品与跨商户脏数据，验证去重与商户纵深隔离
+        when(catalog.searchManaged("m-1", "", null, "PUBLISHED", 1, 100)).thenReturn(List.of(ownProduct, ownProduct, alienProduct));
+        // 含他店同名 SKU 脏库存行，验证只采信 m-1 自身库存
+        when(inventory.stocks(anyList())).thenReturn(
+            List.of(new StockVO("m-1", "store-1", "sku-1", 10, 0, 0), new StockVO("m-other", "store-2", "sku-1", 999, 0, 0))
+        );
+
+        OrderAggregate atWindowStart = order("o-start", "m-1", "PAID", windowStart, List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 14)));
+        OrderAggregate atExactEnd = order("o-end", "m-1", "COMPLETED", FIXED_NOW, List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 70)));
+        OrderAggregate alienOrder = order(
+            "o-alien",
+            "m-other",
+            "COMPLETED",
+            FIXED_NOW.minusSeconds(60),
+            List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 50))
+        );
+        when(orders.orders(null, "m-1", null, 1, 100, "", windowStart)).thenReturn(List.of(atWindowStart, atWindowStart, atExactEnd, alienOrder));
+
+        MerchantInsightsCaseImpl useCase = new MerchantInsightsCaseImpl(access, merchants, catalog, inventory, orders, afterSales, FIXED_CLOCK);
+        MerchantInsightsSnapshot snap = useCase.insights("owner-1", "m-1", 7);
+
+        assertNull(snap.refundRate());
+        assertEquals(1, snap.activeSkuCount());
+        assertEquals(0, snap.zeroStockSkuCount());
+        assertEquals(1, snap.lowStockSkuCount());
+        assertEquals(1, snap.restockAlerts().size());
+        MerchantInsightsSnapshot.RestockAlert alert = snap.restockAlerts().get(0);
+        assertEquals("sku-1", alert.skuId());
+        assertEquals(10L, alert.available());
+        // 仅计入 [windowStart, generatedAt) 内去重后的本商户订单：o-start(14)，排除 o-end(createdAt==generatedAt) 与 o-alien
+        assertEquals(14L, alert.recentSoldQuantity());
+        assertEquals(5.0, alert.estimatedDaysOfCover(), 1e-6);
+    }
+
+    @Test
     void controllerHttpContractMatchesApiResponseRulesAndHandlesErrors() throws Exception {
         IMerchantInsightsCase insightsCase = mock(IMerchantInsightsCase.class);
         MerchantInsightsController controller = new MerchantInsightsController();
@@ -443,7 +508,10 @@ class MerchantInsightsCaseTest {
         ObjectMapper mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).build();
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
+            .build();
 
         MerchantInsightsSnapshot snapshot = new MerchantInsightsSnapshot(
             "m-1",
@@ -544,6 +612,13 @@ class MerchantInsightsCaseTest {
             .perform(get("/api/v1/merchants/m-1/insights"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty());
+
+        // 非整数 days 查询参数 -> HTTP 400 + 0002, data=null
+        mockMvc
+            .perform(get("/api/v1/merchants/m-1/insights").param("days", "abc").principal(owner))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
     }
 }
