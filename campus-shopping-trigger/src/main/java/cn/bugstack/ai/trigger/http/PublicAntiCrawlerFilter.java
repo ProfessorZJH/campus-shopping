@@ -45,7 +45,6 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     private final boolean enabled;
     private final IRequestQuotaRepository quotas;
     private final ICampusRedisPort redisHub;
-    private final int maxLocalEntries;
     private final LongSupplier clockMillis;
     private final BoundedWindowStore localBrowseWindows;
     private final BoundedWindowStore localViolations;
@@ -70,7 +69,6 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
         this.enabled = enabled;
         this.quotas = quotas;
         this.redisHub = redisHub;
-        this.maxLocalEntries = maxLocalEntries;
         this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis");
         this.localBrowseWindows = new BoundedWindowStore(maxLocalEntries);
         this.localViolations = new BoundedWindowStore(maxLocalEntries);
@@ -133,10 +131,9 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
         }
 
         if (retry > 0) {
-            boolean allowHubPropagation = !redisDegraded && localViolations.size() < maxLocalEntries;
             long violationWindowRetry = localViolations.acquire("public-browse-violation", ip, BAN_VIOLATION_THRESHOLD - 1, BAN_WINDOW_SECONDS, now);
             long localBan = violationWindowRetry > 0 ? localBans.putDeadline(ip, BAN_DURATION_SECONDS, now) : 0L;
-            long hubBan = allowHubPropagation ? recordHubViolationSafely(ip) : 0L;
+            long hubBan = !redisDegraded ? recordHubViolationSafely(ip) : 0L;
             long effectiveBan = Math.max(localBan, hubBan);
             writeRateLimited(mapper, response, effectiveBan > 0 ? effectiveBan : retry);
             return;
@@ -214,7 +211,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
 
     /**
      * 严格容量上限的本地计数窗口存储：
-     * 容量满时优先清理已过期窗口；若全为活跃键则按最早写入顺序淘汰最旧条目，保证内存上限恒定且单次操作均摊 O(1)。
+     * 容量满时优先清理已过期窗口；若全为活跃键则按最近最少使用（LRU）顺序淘汰冷条目，保证内存上限恒定且持续高频源不被冷流量挤出。
      */
     static final class BoundedWindowStore {
 
@@ -224,7 +221,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
 
         BoundedWindowStore(int maxEntries) {
             this.maxEntries = maxEntries;
-            this.entries = new LinkedHashMap<>(Math.min(maxEntries, 256), 0.75f, false);
+            this.entries = new LinkedHashMap<>(Math.min(maxEntries, 256), 0.75f, true);
         }
 
         synchronized long acquire(String policy, String subject, int permits, int windowSeconds, long nowMillis) {

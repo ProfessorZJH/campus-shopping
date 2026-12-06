@@ -1,7 +1,11 @@
 package cn.bugstack.ai.test.commerce;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -9,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import cn.bugstack.ai.config.ProductionSecurityGuard;
 import cn.bugstack.ai.config.SessionSecurityConfig;
+import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.adapter.repository.IRequestQuotaRepository;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.infrastructure.adapter.repository.RequestQuotaRepository;
@@ -113,7 +118,22 @@ class SecurityHardeningRegressionTest {
         assertThrows(IllegalStateException.class, () ->
             ProductionSecurityGuard.validate(strongProdEnv().withProperty("server.servlet.session.cookie.secure", "false"))
         );
-        assertThrows(IllegalStateException.class, () -> ProductionSecurityGuard.validate(strongProdEnv().withProperty("SESSION_COOKIE_SECURE", "false")));
+        for (String falseLike : List.of("false", "0", "no", "off")) {
+            assertThrows(IllegalStateException.class, () ->
+                ProductionSecurityGuard.validate(strongProdEnv().withProperty("SESSION_COOKIE_SECURE", falseLike))
+            );
+        }
+
+        IllegalStateException malformedDbUrlEx = assertThrows(IllegalStateException.class, () ->
+            ProductionSecurityGuard.validate(
+                strongProdEnv().withProperty(
+                    "spring.datasource.url",
+                    "jdbc:mysql://mysql:3306/campus_shopping?sslMode=VERIFY_IDENTITY&trustCertificateKeyStorePassword=Top%ZZSecret99"
+                )
+            )
+        );
+        assertFalse(malformedDbUrlEx.getMessage().contains("Top%ZZSecret99"));
+        assertFalse(malformedDbUrlEx.getMessage().contains("ZZ"));
 
         List<String> weakPasswords = List.of(
             "",
@@ -149,6 +169,7 @@ class SecurityHardeningRegressionTest {
             "https://*.ai.example.com",
             "http://0.0.0.0:8100",
             "http://[::]:8100",
+            "http://[::0]:8100",
             "http://svc_user:TopSecretUrlPwd99@ai:8100"
         )) {
             IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
@@ -161,8 +182,13 @@ class SecurityHardeningRegressionTest {
         assertDoesNotThrow(() -> ProductionSecurityGuard.validate(strongProdEnv().withProperty("campus.ai.url", "http://127.0.0.1:8100")));
         assertDoesNotThrow(() -> ProductionSecurityGuard.validate(strongProdEnv().withProperty("campus.ai.url", "http://ai:8100")));
 
-        // 开启严格 TLS 后：拒绝非回环明文 HTTP，放行回环 HTTP 与外部 HTTPS
-        for (String plainExternal : List.of("http://ai.external.example.com:8100", "http://203.0.113.25:8100", "http://ai:8100")) {
+        // 开启严格 TLS 后：拒绝非回环明文 HTTP（含非法伪回环段），放行回环 HTTP 与外部 HTTPS
+        for (String plainExternal : List.of(
+            "http://ai.external.example.com:8100",
+            "http://203.0.113.25:8100",
+            "http://ai:8100",
+            "http://127.999.0.1:8100"
+        )) {
             assertThrows(IllegalStateException.class, () ->
                 ProductionSecurityGuard.validate(
                     strongProdEnv().withProperty("campus.security.require-tls-ai", "true").withProperty("campus.ai.url", plainExternal)
@@ -421,6 +447,56 @@ class SecurityHardeningRegressionTest {
         crawlerFilter.doFilter(burstOver, recoveredRes, okChain);
         assertEquals(200, recoveredRes.getStatus());
         assertTrue(crawlerFilter.localBrowseWindowCount() <= maxEntries);
+    }
+
+    @Test
+    void publicAntiCrawlerFilterKeepsPropagatingToHealthyHubAndProtectsHotAttackerUnderLruEviction() throws Exception {
+        AtomicLong clockMillis = new AtomicLong(1_700_000_000_000L);
+        int smallCap = 4;
+        FilterChain okChain = (req, res) -> ((MockHttpServletResponse) res).setStatus(200);
+
+        // 1) 当安全 Redis 正常时，即使 localViolations 已达到容量上限，仍须持续向 redisHub 上报违例以维护集群 Penalty-Box
+        ICampusRedisPort healthyHub = mock(ICampusRedisPort.class);
+        when(healthyHub.isIpBanned(anyString())).thenReturn(false);
+        when(healthyHub.recordRateViolationAndMaybeBan(anyString())).thenReturn(0L);
+        IRequestQuotaRepository alwaysOverQuota = (policy, subject, permits, seconds) -> 30L;
+        PublicAntiCrawlerFilter healthyFilter = new PublicAntiCrawlerFilter(mapper, true, alwaysOverQuota, healthyHub, smallCap, clockMillis::get);
+
+        for (int i = 0; i < smallCap + 3; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/products");
+            req.setRemoteAddr("198.51.100." + (i + 1));
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            healthyFilter.doFilter(req, res, okChain);
+            assertEquals(429, res.getStatus());
+        }
+        assertEquals(smallCap, healthyFilter.localViolationCount());
+        verify(healthyHub, times(smallCap + 3)).recordRateViolationAndMaybeBan(anyString());
+
+        // 2) Redis 降级时，LRU 淘汰应优先淘汰冷流量 IP，持续高频攻击源不得被 1 次性冷 IP 洪泛挤出窗口
+        IRequestQuotaRepository brokenQuotas = (policy, subject, permits, seconds) -> {
+            throw new IllegalStateException("redis-down");
+        };
+        PublicAntiCrawlerFilter degradedFilter = new PublicAntiCrawlerFilter(mapper, true, brokenQuotas, null, smallCap, clockMillis::get);
+        String hotScraper = "203.0.113.250";
+        for (int i = 0; i < 600; i++) {
+            MockHttpServletRequest scraperReq = new MockHttpServletRequest("GET", "/api/v1/products");
+            scraperReq.setRemoteAddr(hotScraper);
+            MockHttpServletResponse scraperRes = new MockHttpServletResponse();
+            degradedFilter.doFilter(scraperReq, scraperRes, okChain);
+            assertEquals(200, scraperRes.getStatus());
+
+            // 持续穿插大量 1 次性冷 IP，总数远超 smallCap
+            MockHttpServletRequest coldReq = new MockHttpServletRequest("GET", "/api/v1/products");
+            coldReq.setRemoteAddr("10.1." + (i / 250) + "." + (i % 250));
+            degradedFilter.doFilter(coldReq, new MockHttpServletResponse(), okChain);
+            assertTrue(degradedFilter.localBrowseWindowCount() <= smallCap);
+        }
+        MockHttpServletRequest overReq = new MockHttpServletRequest("GET", "/api/v1/products");
+        overReq.setRemoteAddr(hotScraper);
+        MockHttpServletResponse overRes = new MockHttpServletResponse();
+        degradedFilter.doFilter(overReq, overRes, okChain);
+        assertEquals(429, overRes.getStatus(), "持续高频抓取源在 LRU 淘汰下不得被冷 IP 挤出而重置配额");
+        assertNotNull(overRes.getHeader("Retry-After"));
     }
 
     @Configuration

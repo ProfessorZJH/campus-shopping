@@ -82,7 +82,7 @@ public class ProductionSecurityGuard {
         String rawCookieSecure = environment.getProperty("SESSION_COOKIE_SECURE");
         boolean fallbackCookieSecure = rawCookieSecure != null && Boolean.parseBoolean(rawCookieSecure.trim());
         boolean cookieSecure = environment.getProperty("server.servlet.session.cookie.secure", Boolean.class, fallbackCookieSecure);
-        if (!cookieSecure || (rawCookieSecure != null && "false".equalsIgnoreCase(rawCookieSecure.trim()))) {
+        if (!cookieSecure || isExplicitFalse(rawCookieSecure)) {
             throw new IllegalStateException("生产环境必须启用 Secure Cookie");
         }
 
@@ -95,8 +95,14 @@ public class ProductionSecurityGuard {
         for (String pair : url.substring(query + 1).split("&")) {
             String[] parts = pair.split("=", 2);
             if (parts.length != 2) throw new IllegalStateException("生产数据库连接属性无效");
-            String key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
-            String value = URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
+            String key;
+            String value;
+            try {
+                key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+                value = URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException error) {
+                throw new IllegalStateException("生产数据库连接属性无效");
+            }
             if (properties.putIfAbsent(key, value) != null) throw new IllegalStateException("生产数据库连接属性不可重复");
         }
         if (!"VERIFY_IDENTITY".equalsIgnoreCase(properties.get("sslmode")) || "true".equalsIgnoreCase(properties.get("allowpublickeyretrieval"))) {
@@ -167,7 +173,7 @@ public class ProductionSecurityGuard {
             throw new IllegalStateException("生产 AI_SERVICE_URL 必须指定明确主机名");
         }
         String normalizedHost = stripIpv6Brackets(host).toLowerCase(Locale.ROOT);
-        if ("0.0.0.0".equals(normalizedHost) || "::".equals(normalizedHost) || "0:0:0:0:0:0:0:0".equals(normalizedHost)) {
+        if ("0.0.0.0".equals(normalizedHost) || isUnspecifiedIpv6(normalizedHost)) {
             throw new IllegalStateException("生产 AI_SERVICE_URL 禁止使用未指定绑定地址");
         }
         if (requireTlsAi && !"https".equalsIgnoreCase(scheme) && !isLoopbackHost(normalizedHost)) {
@@ -175,13 +181,32 @@ public class ProductionSecurityGuard {
         }
     }
 
+    private static boolean isUnspecifiedIpv6(String normalizedHost) {
+        return normalizedHost.contains(":") && normalizedHost.matches("[0:]+");
+    }
+
     private static boolean isLoopbackHost(String normalizedHost) {
-        return (
-            "localhost".equals(normalizedHost) ||
-            "::1".equals(normalizedHost) ||
-            "0:0:0:0:0:0:0:1".equals(normalizedHost) ||
-            normalizedHost.matches("127(?:\\.\\d{1,3}){3}")
-        );
+        if ("localhost".equals(normalizedHost) || "::1".equals(normalizedHost) || "0:0:0:0:0:0:0:1".equals(normalizedHost)) {
+            return true;
+        }
+        String[] octets = normalizedHost.split("\\.", -1);
+        if (octets.length != 4 || !"127".equals(octets[0])) {
+            return false;
+        }
+        for (int i = 1; i < 4; i++) {
+            if (!octets[i].matches("\\d{1,3}") || Integer.parseInt(octets[i]) > 255) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isExplicitFalse(String rawValue) {
+        if (rawValue == null) {
+            return false;
+        }
+        String normalized = rawValue.trim().toLowerCase(Locale.ROOT);
+        return "false".equals(normalized) || "0".equals(normalized) || "no".equals(normalized) || "off".equals(normalized);
     }
 
     private static String stripIpv6Brackets(String host) {

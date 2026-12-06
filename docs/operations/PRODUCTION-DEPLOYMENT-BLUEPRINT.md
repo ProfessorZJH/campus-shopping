@@ -80,7 +80,11 @@ server {
     # HSTS 仅在 HTTPS 入口声明
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
 
-    # 清洗所有外部可伪造转发头：强制用真实 TCP 对端覆盖，并清空 RFC 7239 Forwarded 头
+    # 清洗所有外部可伪造转发头：强制用真实 TCP 对端覆盖，并清空 RFC 7239 Forwarded 头。
+    # 注意：Nginx 中一旦子 location 定义任意 proxy_set_header 就会整体覆盖 server 级继承，
+    # 因此将 Connection "" 统一保留在 server 级，确保所有 location 均完整继承清洗规则。
+    proxy_http_version 1.1;
+    proxy_set_header Connection        "";
     proxy_set_header Host              $host;
     proxy_set_header X-Real-IP         $remote_addr;
     proxy_set_header X-Forwarded-For   $remote_addr;
@@ -92,13 +96,13 @@ server {
     # AI 流式问答与实时通知 SSE 专用无缓冲通道
     location ~ ^/api/v1/(ai/chat/stream|events/stream|realtime/events)$ {
         proxy_pass http://campus_java_backend;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
 
         proxy_buffering off;
         proxy_cache off;
         gzip off;
         chunked_transfer_encoding on;
+        # 子 location 定义 add_header 会覆盖 server 级 add_header，必须显式重申 HSTS
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
         add_header X-Accel-Buffering "no" always;
 
         # 覆盖 RealtimeEventEndpoint 300s 与 AiStreamEndpoint 120s 超时窗口
@@ -109,8 +113,6 @@ server {
 
     location / {
         proxy_pass http://campus_java_backend;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
         proxy_connect_timeout 5s;
         proxy_send_timeout    30s;
         proxy_read_timeout    65s;
@@ -243,7 +245,7 @@ Java 与单实例 `ai-service` 通过 `AI_SERVICE_KEY`（至少 24 位高熵密�
 - [ ] **阶段 1 · Expand（兼容扩展）**：仅新增可空列、带默认值的扩展列、新表或并发友好索引（避免重命名列、修改列类型或新增非空无默认值约束）；在隔离副本库验证 `python scripts/schema_contract.py --check` 与 `python scripts/migrate-database.py` 耗时及元数据锁（MDL）影响。
 - [ ] **阶段 2 · 维护窗口显式迁移与双写/兼容发布**：
   1. 完成目标库全量快照与前置脏数据核查（见 [数据库迁移说明](../database/migrations/README.md)）；若涉及会话租约（`turn_token`/`turn_expires_at`）或信号量协议变更，先排空旧实例在途请求，**严禁混跑两套租约语义的实例**；
-  2. 使用 `campus_migrator` 执行 `python scripts/migrate-database.py --host <HOST> --port 3306 --database campus_shopping` 及 `--check`；
+  2. 使用 `campus_migrator` 执行 `python scripts/migrate-database.py --host <HOST> --port 3306 --database campus_shopping --ssl-ca /etc/campus/tls/mysql-ca.pem --ssl-verify-identity` 及 `--check`；
   3. 滚动部署兼容新旧结构的新版 Java 实例，通过 `SchemaVersionGuard` 启动核验并观察核心交易指标。
 - [ ] **阶段 3 · Backfill（幂等小批回填）**：若需补齐历史行数据，通过幂等分批任务在短事务内推进，禁止长事务锁表或修改历史成交快照金额。
 - [ ] **阶段 4 · Contract（安全收缩）**：确认旧版代码已无回滚需求且全量流量稳定运行至少一个完整发布周期后，再以独立的新迁移版本号移除废弃列或旧索引。
