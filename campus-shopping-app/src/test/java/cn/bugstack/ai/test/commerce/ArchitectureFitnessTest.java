@@ -3,16 +3,29 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.bugstack.ai.domain.identity.service.IAccessService;
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.IfTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SwitchExpressionTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 import java.io.IOException;
@@ -56,6 +69,7 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -171,7 +185,8 @@ class ArchitectureFitnessTest {
             if (!controller.isAnnotationPresent(RestController.class)) {
                 violations.add(controller.getName() + " 缺少 @RestController");
             }
-            List<Class<?>> matchingApis = Arrays.stream(controller.getInterfaces())
+            List<Class<?>> matchingApis = getAllInterfaces(controller)
+                .stream()
                 .filter(iface -> "cn.bugstack.ai.api".equals(iface.getPackageName()))
                 .filter(iface -> iface.isInterface() && iface.getSimpleName().matches("^I[A-Z].*Api$"))
                 .toList();
@@ -262,6 +277,13 @@ class ArchitectureFitnessTest {
                     checkForbiddenDomainType(domainClass.getName() + "#" + field.getName(), field.getType(), violations);
                 }
             }
+            for (Constructor<?> ctor : domainClass.getDeclaredConstructors()) {
+                if (!ctor.isSynthetic()) {
+                    for (Class<?> paramType : ctor.getParameterTypes()) {
+                        checkForbiddenDomainType(domainClass.getName() + " 构造参数", paramType, violations);
+                    }
+                }
+            }
             for (Method method : domainClass.getDeclaredMethods()) {
                 if (!method.isSynthetic()) {
                     checkForbiddenDomainType(domainClass.getName() + "#" + method.getName(), method.getReturnType(), violations);
@@ -287,25 +309,40 @@ class ArchitectureFitnessTest {
 
         Set<String> shoppingAiLongEntrypoints = Set.of("debugRetrieval", "chat", "chatStream");
         List<Method> checkedShoppingAiMethods = Arrays.stream(shoppingAiCase.getDeclaredMethods())
-            .filter(m -> Modifier.isPublic(m.getModifiers()) && shoppingAiLongEntrypoints.contains(m.getName()))
+            .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic() && shoppingAiLongEntrypoints.contains(m.getName()))
             .toList();
-        assertTrue(checkedShoppingAiMethods.size() >= 6, "ShoppingAiCaseImpl AI 入口方法数量异常: " + checkedShoppingAiMethods.size());
+        Set<String> observedShoppingAiNames = checkedShoppingAiMethods.stream().map(Method::getName).collect(Collectors.toSet());
+        assertEquals(shoppingAiLongEntrypoints, observedShoppingAiNames, "ShoppingAiCaseImpl 应覆盖全部长耗时 AI 入口方法");
         for (Method method : checkedShoppingAiMethods) {
             verifyMethodNeverOpensTransaction(shoppingAiCase, method, violations);
         }
 
         Set<String> knowledgeLongEntrypoints = Set.of("upload", "index");
         List<Method> checkedKnowledgeMethods = Arrays.stream(knowledgeCase.getDeclaredMethods())
-            .filter(m -> Modifier.isPublic(m.getModifiers()) && knowledgeLongEntrypoints.contains(m.getName()))
+            .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic() && knowledgeLongEntrypoints.contains(m.getName()))
             .toList();
-        assertEquals(2, checkedKnowledgeMethods.size(), "KnowledgeCaseImpl 应包含 upload 与 index 两个远程 AI 入口");
+        Set<String> observedKnowledgeNames = checkedKnowledgeMethods.stream().map(Method::getName).collect(Collectors.toSet());
+        assertEquals(knowledgeLongEntrypoints, observedKnowledgeNames, "KnowledgeCaseImpl 应包含 upload 与 index 两个远程 AI 入口");
         for (Method method : checkedKnowledgeMethods) {
             verifyMethodNeverOpensTransaction(knowledgeCase, method, violations);
         }
 
-        // AST 级穷举校验：ShoppingAiCaseImpl 与 KnowledgeCaseImpl 中任何直接或间接调用 engine.* (IAiEnginePort) 的方法均不得开启事务
-        verifyEngineCallersNeverTransactional(shoppingAiCase, violations);
-        verifyEngineCallersNeverTransactional(knowledgeCase, violations);
+        // AST 级穷举校验：所有持有 IAiEnginePort 的 Case 实现类中，直接或间接调用 engine.* 的方法均不得开启事务
+        List<Class<?>> aiEngineCaseClasses = productionClasses
+            .stream()
+            .filter(c -> c.getName().startsWith("cn.bugstack.ai.cases."))
+            .filter(c -> !c.isInterface() && !Modifier.isAbstract(c.getModifiers()) && !c.isMemberClass() && !c.isSynthetic())
+            .filter(c -> !findAiEngineFields(c).isEmpty())
+            .toList();
+        assertTrue(
+            aiEngineCaseClasses.containsAll(List.of(shoppingAiCase, knowledgeCase)),
+            "IAiEnginePort Case 扫描未覆盖 ShoppingAiCaseImpl / KnowledgeCaseImpl: " + aiEngineCaseClasses
+        );
+        for (Class<?> caseClass : aiEngineCaseClasses) {
+            verifyClassLevelNotTransactionOpening(caseClass, violations);
+            boolean requireDirectCalls = caseClass.equals(shoppingAiCase) || caseClass.equals(knowledgeCase);
+            verifyEngineCallersNeverTransactional(caseClass, requireDirectCalls, violations);
+        }
 
         assertTrue(violations.isEmpty(), () -> "AI 长耗时入口存在持锁/持事务风险:\n" + String.join("\n", violations));
     }
@@ -336,9 +373,7 @@ class ArchitectureFitnessTest {
                 continue;
             }
             for (MethodTree tree : matchingTrees) {
-                Set<CallSite> calls = collectCallSites(tree);
-                boolean extractsTrustedActor = calls.stream().anyMatch(c -> c.qualifier() == null && "actor".equals(c.methodName()));
-                if (!extractsTrustedActor) {
+                if (!callsTrustedActorExtraction(controllerSource, tree, new HashSet<>())) {
                     violations.add(endpoint.describe() + " 未调用 RequestInputs.actor(principal) 提取可信身份");
                 }
                 if (!isAdminGuardedMethod(endpoint.owner(), controllerSource, tree, implementationsByInterface, new HashSet<>())) {
@@ -348,7 +383,7 @@ class ArchitectureFitnessTest {
         }
         assertTrue(violations.isEmpty(), () -> "/api/v1/admin/** 管理员鉴权门禁失败:\n" + String.join("\n", violations));
 
-        // 反向自检：验证分析器能够准确拦截委派给非管理员查询方法（如 OrderQueryCase#mine）的伪造 /admin 端点
+        // 反向与抗误报自检：拦截未鉴权及早返回绕过的伪造 /admin 端点，同时允许合法多协作者及非静态导入 RequestInputs.actor
         ParsedCompilationUnit syntheticUnsafeUnit = parseInlineJava(
             "cn/bugstack/ai/trigger/http/SyntheticUnsafeAdminController.java",
             """
@@ -367,8 +402,70 @@ class ArchitectureFitnessTest {
         MethodTree unsafeMethod = unsafeSource.methodsByName("leakedAdminOrders", 1).get(0);
         Map<String, Class<?>> syntheticFields = Map.of("query", Class.forName("cn.bugstack.ai.cases.trading.IOrderQueryCase"));
         assertFalse(
-            isAdminGuardedMethodWithFields(unsafeSource, syntheticFields, unsafeMethod, implementationsByInterface, new HashSet<>()),
+            isAdminGuardedMethodWithFields(Object.class, unsafeSource, syntheticFields, unsafeMethod, implementationsByInterface, new HashSet<>()),
             "鉴权分析器反向自检失败：未拦截缺少 requireAdmin 的伪造管理员端点"
+        );
+
+        ParsedCompilationUnit syntheticBypassUnit = parseInlineJava(
+            "cn/bugstack/ai/trigger/http/SyntheticEarlyReturnBypassAdminController.java",
+            """
+            package cn.bugstack.ai.trigger.http;
+            import cn.bugstack.ai.cases.identity.IAuditQueryCase;
+            import cn.bugstack.ai.cases.trading.IOrderQueryCase;
+            import java.security.Principal;
+            public class SyntheticEarlyReturnBypassAdminController {
+                private IAuditQueryCase auditQuery;
+                private IOrderQueryCase query;
+                public Object bypass(boolean fastPath, Principal principal) {
+                    String actor = RequestInputs.actor(principal);
+                    if (fastPath) {
+                        return query.mine(actor, null, 1, 20);
+                    }
+                    return auditQuery.adminAuditLogs(actor, null, null, null, null, null, null, 20);
+                }
+            }
+            """
+        );
+        ParsedSourceClass bypassSource = syntheticBypassUnit.classes().get(0);
+        MethodTree bypassMethod = bypassSource.methodsByName("bypass", 2).get(0);
+        Map<String, Class<?>> multiCaseFields = Map.of(
+            "auditQuery",
+            Class.forName("cn.bugstack.ai.cases.identity.IAuditQueryCase"),
+            "query",
+            Class.forName("cn.bugstack.ai.cases.trading.IOrderQueryCase")
+        );
+        assertFalse(
+            isAdminGuardedMethodWithFields(Object.class, bypassSource, multiCaseFields, bypassMethod, implementationsByInterface, new HashSet<>()),
+            "鉴权分析器反向自检失败：未拦截早返回绕过 requireAdmin 的伪造管理员端点"
+        );
+
+        ParsedCompilationUnit syntheticSafeMultiUnit = parseInlineJava(
+            "cn/bugstack/ai/trigger/http/SyntheticSafeMultiCaseAdminController.java",
+            """
+            package cn.bugstack.ai.trigger.http;
+            import cn.bugstack.ai.cases.identity.IAuditQueryCase;
+            import cn.bugstack.ai.cases.trading.IOrderQueryCase;
+            import java.security.Principal;
+            public class SyntheticSafeMultiCaseAdminController {
+                private IAuditQueryCase auditQuery;
+                private IOrderQueryCase query;
+                public Object guardedMulti(Principal principal) {
+                    String actor = RequestInputs.actor(principal);
+                    Object audit = this.auditQuery.adminAuditLogs(actor, null, null, null, null, null, null, 20);
+                    return query.mine(actor, null, 1, 20) != null ? audit : null;
+                }
+            }
+            """
+        );
+        ParsedSourceClass safeMultiSource = syntheticSafeMultiUnit.classes().get(0);
+        MethodTree safeMultiMethod = safeMultiSource.methodsByName("guardedMulti", 1).get(0);
+        assertTrue(
+            callsTrustedActorExtraction(safeMultiSource, safeMultiMethod, new HashSet<>()),
+            "抗误报自检失败：非静态导入 RequestInputs.actor(principal) 应被识别"
+        );
+        assertTrue(
+            isAdminGuardedMethodWithFields(Object.class, safeMultiSource, multiCaseFields, safeMultiMethod, implementationsByInterface, new HashSet<>()),
+            "抗误报自检失败：无条件先调用管理员鉴权 Case 后再读其他 Case 不应误报"
         );
     }
 
@@ -404,12 +501,13 @@ class ArchitectureFitnessTest {
                     System.out.println("leak");
                     System.err.print("err");
                     ex.printStackTrace();
+                    ex.printStackTrace(System.err);
                     Consumer<String> ref = System.out::println;
                 }
             }
             """
         );
-        assertEquals(4, findForbiddenConsoleOrStackTraceUsages(dirtyUnit).size(), "应精确捕获全部 4 处违规输出与堆栈打印");
+        assertEquals(5, findForbiddenConsoleOrStackTraceUsages(dirtyUnit).size(), "应精确捕获全部 5 处违规输出与堆栈打印");
     }
 
     private static void checkForbiddenDomainType(String location, Class<?> rawType, List<String> violations) {
@@ -434,29 +532,34 @@ class ArchitectureFitnessTest {
     }
 
     private static void verifyClassLevelNotTransactionOpening(Class<?> targetClass, List<String> violations) {
-        Transactional classTx = targetClass.getAnnotation(Transactional.class);
+        Transactional classTx = AnnotatedElementUtils.findMergedAnnotation(targetClass, Transactional.class);
         if (classTx != null && classTx.propagation() != Propagation.NEVER) {
             violations.add(targetClass.getName() + " 类级别声明了开启事务的 @Transactional(" + classTx.propagation() + ")");
         }
     }
 
     private static void verifyMethodNeverOpensTransaction(Class<?> owner, Method method, List<String> violations) {
-        Transactional tx = method.getAnnotation(Transactional.class);
+        Transactional tx = AnnotatedElementUtils.findMergedAnnotation(method, Transactional.class);
         if (tx != null && tx.propagation() != Propagation.NEVER) {
             violations.add(owner.getName() + "#" + method.getName() + " 声明了非 NEVER 的 @Transactional(" + tx.propagation() + ")");
         }
     }
 
-    private static void verifyEngineCallersNeverTransactional(Class<?> caseClass, List<String> violations) {
+    private static Set<String> findAiEngineFields(Class<?> targetClass) {
+        Set<String> engineFields = new HashSet<>();
+        for (Map.Entry<String, Class<?>> entry : collectAllFields(targetClass).entrySet()) {
+            if ("cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort".equals(entry.getValue().getName())) {
+                engineFields.add(entry.getKey());
+            }
+        }
+        return engineFields;
+    }
+
+    private static void verifyEngineCallersNeverTransactional(Class<?> caseClass, boolean requireDirectCalls, List<String> violations) {
         ParsedSourceClass parsed = sourceClassesByFqn.get(caseClass.getName());
         assertNotNull(parsed, "缺少源码 AST: " + caseClass.getName());
 
-        Set<String> engineFields = new HashSet<>();
-        for (Field field : caseClass.getDeclaredFields()) {
-            if ("cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort".equals(field.getType().getName())) {
-                engineFields.add(field.getName());
-            }
-        }
+        Set<String> engineFields = findAiEngineFields(caseClass);
         assertFalse(engineFields.isEmpty(), caseClass.getSimpleName() + " 未找到 IAiEnginePort 字段");
 
         Set<String> methodsCallingEngine = new HashSet<>();
@@ -464,14 +567,20 @@ class ArchitectureFitnessTest {
         for (MethodTree methodTree : parsed.methods()) {
             String methodName = methodTree.getName().toString();
             for (CallSite call : collectCallSites(methodTree)) {
-                if (call.qualifier() != null && engineFields.contains(call.qualifier())) {
+                String normalizedQualifier = stripThisPrefix(call.qualifier());
+                if (normalizedQualifier != null && engineFields.contains(normalizedQualifier)) {
                     methodsCallingEngine.add(methodName);
                 } else if (call.qualifier() == null || "this".equals(call.qualifier())) {
                     intraClassCallers.computeIfAbsent(call.methodName(), k -> new HashSet<>()).add(methodName);
                 }
             }
         }
-        assertFalse(methodsCallingEngine.isEmpty(), caseClass.getSimpleName() + " 未扫描到任何 engine.* 调用点");
+        if (requireDirectCalls) {
+            assertFalse(methodsCallingEngine.isEmpty(), caseClass.getSimpleName() + " 未扫描到任何 engine.* 调用点");
+        }
+        if (methodsCallingEngine.isEmpty()) {
+            return;
+        }
 
         Deque<String> queue = new ArrayDeque<>(methodsCallingEngine);
         Set<String> transitiveAiMethods = new HashSet<>(methodsCallingEngine);
@@ -485,7 +594,7 @@ class ArchitectureFitnessTest {
         }
 
         for (Method method : caseClass.getDeclaredMethods()) {
-            if (transitiveAiMethods.contains(method.getName())) {
+            if (!method.isSynthetic() && transitiveAiMethods.contains(method.getName())) {
                 verifyMethodNeverOpensTransaction(caseClass, method, violations);
             }
         }
@@ -612,6 +721,55 @@ class ArchitectureFitnessTest {
         return joined.isEmpty() ? "/" : joined;
     }
 
+    private static boolean callsTrustedActorExtraction(ParsedSourceClass ownerSource, MethodTree methodTree, Set<String> visited) {
+        String visitKey = ownerSource.fqn() + "#" + methodTree.getName() + "/" + methodTree.getParameters().size();
+        if (!visited.add(visitKey)) {
+            return false;
+        }
+        Set<CallSite> calls = collectCallSites(methodTree);
+        for (CallSite call : calls) {
+            if (
+                "actor".equals(call.methodName()) &&
+                (call.qualifier() == null ||
+                    "RequestInputs".equals(call.qualifier()) ||
+                    "cn.bugstack.ai.trigger.http.RequestInputs".equals(call.qualifier()))
+            ) {
+                return true;
+            }
+        }
+        for (CallSite call : calls) {
+            if (call.qualifier() == null || "this".equals(call.qualifier())) {
+                for (MethodTree helper : ownerSource.methodsByName(call.methodName(), call.argCount())) {
+                    if (callsTrustedActorExtraction(ownerSource, helper, new HashSet<>(visited))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, Class<?>> collectAllFields(Class<?> ownerClass) {
+        Map<String, Class<?>> fieldTypes = new HashMap<>();
+        Class<?> current = ownerClass;
+        while (current != null && current != Object.class) {
+            for (Field field : current.getDeclaredFields()) {
+                if (!field.isSynthetic()) {
+                    fieldTypes.putIfAbsent(field.getName(), field.getType());
+                }
+            }
+            current = current.getSuperclass();
+        }
+        return fieldTypes;
+    }
+
+    private static String stripThisPrefix(String qualifier) {
+        if (qualifier == null) {
+            return null;
+        }
+        return qualifier.startsWith("this.") ? qualifier.substring("this.".length()) : qualifier;
+    }
+
     private static boolean isAdminGuardedMethod(
         Class<?> ownerClass,
         ParsedSourceClass ownerSource,
@@ -619,16 +777,11 @@ class ArchitectureFitnessTest {
         Map<Class<?>, List<Class<?>>> implementationsByInterface,
         Set<String> visited
     ) {
-        Map<String, Class<?>> fieldTypes = new HashMap<>();
-        for (Field field : ownerClass.getDeclaredFields()) {
-            if (!field.isSynthetic()) {
-                fieldTypes.put(field.getName(), field.getType());
-            }
-        }
-        return isAdminGuardedMethodWithFields(ownerSource, fieldTypes, methodTree, implementationsByInterface, visited);
+        return isAdminGuardedMethodWithFields(ownerClass, ownerSource, collectAllFields(ownerClass), methodTree, implementationsByInterface, visited);
     }
 
     private static boolean isAdminGuardedMethodWithFields(
+        Class<?> ownerClass,
         ParsedSourceClass ownerSource,
         Map<String, Class<?>> fieldTypes,
         MethodTree methodTree,
@@ -645,11 +798,12 @@ class ArchitectureFitnessTest {
         for (CallSite call : calls) {
             if ("requireAdmin".equals(call.methodName())) {
                 if (call.qualifier() == null || "this".equals(call.qualifier())) {
-                    if ("cn.bugstack.ai.domain.identity.service.impl.AccessServiceImpl".equals(ownerSource.fqn())) {
+                    if (IAccessService.class.isAssignableFrom(ownerClass)) {
                         return true;
                     }
                 } else {
-                    Class<?> targetType = fieldTypes.get(call.qualifier());
+                    String fieldName = stripThisPrefix(call.qualifier());
+                    Class<?> targetType = fieldTypes.get(fieldName);
                     if (targetType != null && IAccessService.class.isAssignableFrom(targetType)) {
                         return true;
                     }
@@ -664,7 +818,9 @@ class ArchitectureFitnessTest {
                 if (!helpers.isEmpty()) {
                     boolean allHelpersGuarded = helpers
                         .stream()
-                        .allMatch(h -> isAdminGuardedMethodWithFields(ownerSource, fieldTypes, h, implementationsByInterface, new HashSet<>(visited)));
+                        .allMatch(h ->
+                            isAdminGuardedMethodWithFields(ownerClass, ownerSource, fieldTypes, h, implementationsByInterface, new HashSet<>(visited))
+                        );
                     if (allHelpersGuarded) {
                         return true;
                     }
@@ -672,13 +828,19 @@ class ArchitectureFitnessTest {
             }
         }
 
-        // 3. 委派给 Case 或 IAccessService 方法：所有被调用的 Case/Access 协作者方法均必须到达 requireAdmin
+        // 3. 委派给 Case / Domain Service / IAccessService 方法：
+        // 若存在无条件执行的协作者调用到达 requireAdmin，即证明所有路径均先经过管理员校验；
+        // 否则（例如 if/else 分支分别委派不同动作），要求所有被委派的协作者分支均到达 requireAdmin。
         List<CallSite> delegatedCalls = calls
             .stream()
-            .filter(c -> c.qualifier() != null && fieldTypes.containsKey(c.qualifier()))
+            .filter(c -> c.qualifier() != null && fieldTypes.containsKey(stripThisPrefix(c.qualifier())))
             .filter(c -> {
-                Class<?> depType = fieldTypes.get(c.qualifier());
-                return IAccessService.class.isAssignableFrom(depType) || depType.getName().startsWith("cn.bugstack.ai.cases.");
+                Class<?> depType = fieldTypes.get(stripThisPrefix(c.qualifier()));
+                return (
+                    IAccessService.class.isAssignableFrom(depType) ||
+                    depType.getName().startsWith("cn.bugstack.ai.cases.") ||
+                    depType.getName().startsWith("cn.bugstack.ai.domain.")
+                );
             })
             .toList();
         if (delegatedCalls.isEmpty()) {
@@ -686,45 +848,172 @@ class ArchitectureFitnessTest {
         }
 
         for (CallSite delegated : delegatedCalls) {
-            Class<?> depType = fieldTypes.get(delegated.qualifier());
-            List<Class<?>> impls = depType.isInterface() ? implementationsByInterface.getOrDefault(depType, List.of()) : List.of(depType);
-            if (impls.isEmpty()) {
+            if (!delegated.conditional() && isDelegatedCallGuarded(delegated, fieldTypes, implementationsByInterface, visited)) {
+                return true;
+            }
+        }
+
+        for (CallSite delegated : delegatedCalls) {
+            if (!isDelegatedCallGuarded(delegated, fieldTypes, implementationsByInterface, visited)) {
                 return false;
             }
-            for (Class<?> impl : impls) {
-                ParsedSourceClass implSource = sourceClassesByFqn.get(impl.getName());
-                if (implSource == null) {
+        }
+        return true;
+    }
+
+    private static boolean isDelegatedCallGuarded(
+        CallSite delegated,
+        Map<String, Class<?>> fieldTypes,
+        Map<Class<?>, List<Class<?>>> implementationsByInterface,
+        Set<String> visited
+    ) {
+        Class<?> depType = fieldTypes.get(stripThisPrefix(delegated.qualifier()));
+        List<Class<?>> impls = depType.isInterface() ? implementationsByInterface.getOrDefault(depType, List.of()) : List.of(depType);
+        if (impls.isEmpty()) {
+            return false;
+        }
+        for (Class<?> impl : impls) {
+            ParsedSourceClass implSource = sourceClassesByFqn.get(impl.getName());
+            if (implSource == null) {
+                return false;
+            }
+            List<MethodTree> targetMethods = implSource.methodsByName(delegated.methodName(), delegated.argCount());
+            if (targetMethods.isEmpty()) {
+                return false;
+            }
+            for (MethodTree targetTree : targetMethods) {
+                if (!isAdminGuardedMethod(impl, implSource, targetTree, implementationsByInterface, new HashSet<>(visited))) {
                     return false;
-                }
-                List<MethodTree> targetMethods = implSource.methodsByName(delegated.methodName(), delegated.argCount());
-                if (targetMethods.isEmpty()) {
-                    return false;
-                }
-                for (MethodTree targetTree : targetMethods) {
-                    if (!isAdminGuardedMethod(impl, implSource, targetTree, implementationsByInterface, new HashSet<>(visited))) {
-                        return false;
-                    }
                 }
             }
         }
         return true;
     }
 
+    private static boolean containsReturnStatement(Tree node) {
+        if (node == null) {
+            return false;
+        }
+        Boolean found = new TreeScanner<Boolean, Void>() {
+            @Override
+            public Boolean visitReturn(ReturnTree returnTree, Void unused) {
+                return Boolean.TRUE;
+            }
+
+            @Override
+            public Boolean reduce(Boolean r1, Boolean r2) {
+                return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2);
+            }
+        }.scan(node, null);
+        return Boolean.TRUE.equals(found);
+    }
+
     private static Set<CallSite> collectCallSites(MethodTree methodTree) {
         Set<CallSite> sites = new LinkedHashSet<>();
-        new TreeScanner<Void, Void>() {
+        new TreeScanner<Void, Integer>() {
             @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+            public Void visitMethodInvocation(MethodInvocationTree node, Integer conditionalDepth) {
                 ExpressionTree select = node.getMethodSelect();
                 int argCount = node.getArguments().size();
+                boolean conditional = conditionalDepth > 0;
                 if (select instanceof MemberSelectTree memberSelect) {
-                    sites.add(new CallSite(memberSelect.getExpression().toString(), memberSelect.getIdentifier().toString(), argCount));
+                    sites.add(new CallSite(memberSelect.getExpression().toString(), memberSelect.getIdentifier().toString(), argCount, conditional));
                 } else {
-                    sites.add(new CallSite(null, select.toString(), argCount));
+                    sites.add(new CallSite(null, select.toString(), argCount, conditional));
                 }
-                return super.visitMethodInvocation(node, unused);
+                return super.visitMethodInvocation(node, conditionalDepth);
             }
-        }.scan(methodTree.getBody(), null);
+
+            @Override
+            public Void visitBlock(BlockTree node, Integer conditionalDepth) {
+                int currentDepth = conditionalDepth;
+                for (StatementTree statement : node.getStatements()) {
+                    scan(statement, currentDepth);
+                    if (
+                        (statement instanceof IfTree || statement instanceof SwitchTree) &&
+                        containsReturnStatement(statement)
+                    ) {
+                        currentDepth++;
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            public Void visitIf(IfTree node, Integer conditionalDepth) {
+                scan(node.getCondition(), conditionalDepth);
+                scan(node.getThenStatement(), conditionalDepth + 1);
+                scan(node.getElseStatement(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitConditionalExpression(ConditionalExpressionTree node, Integer conditionalDepth) {
+                scan(node.getCondition(), conditionalDepth);
+                scan(node.getTrueExpression(), conditionalDepth + 1);
+                scan(node.getFalseExpression(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitSwitch(SwitchTree node, Integer conditionalDepth) {
+                scan(node.getExpression(), conditionalDepth);
+                scan(node.getCases(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitSwitchExpression(SwitchExpressionTree node, Integer conditionalDepth) {
+                scan(node.getExpression(), conditionalDepth);
+                scan(node.getCases(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitCatch(CatchTree node, Integer conditionalDepth) {
+                return super.visitCatch(node, conditionalDepth + 1);
+            }
+
+            @Override
+            public Void visitForLoop(ForLoopTree node, Integer conditionalDepth) {
+                scan(node.getInitializer(), conditionalDepth);
+                scan(node.getCondition(), conditionalDepth);
+                scan(node.getUpdate(), conditionalDepth + 1);
+                scan(node.getStatement(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitEnhancedForLoop(EnhancedForLoopTree node, Integer conditionalDepth) {
+                scan(node.getExpression(), conditionalDepth);
+                scan(node.getStatement(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitWhileLoop(WhileLoopTree node, Integer conditionalDepth) {
+                scan(node.getCondition(), conditionalDepth);
+                scan(node.getStatement(), conditionalDepth + 1);
+                return null;
+            }
+
+            @Override
+            public Void visitDoWhileLoop(DoWhileLoopTree node, Integer conditionalDepth) {
+                scan(node.getStatement(), conditionalDepth);
+                scan(node.getCondition(), conditionalDepth);
+                return null;
+            }
+
+            @Override
+            public Void visitBinary(BinaryTree node, Integer conditionalDepth) {
+                if (node.getKind() == Tree.Kind.CONDITIONAL_AND || node.getKind() == Tree.Kind.CONDITIONAL_OR) {
+                    scan(node.getLeftOperand(), conditionalDepth);
+                    scan(node.getRightOperand(), conditionalDepth + 1);
+                    return null;
+                }
+                return super.visitBinary(node, conditionalDepth);
+            }
+        }.scan(methodTree.getBody(), 0);
         return sites;
     }
 
@@ -746,8 +1035,20 @@ class ArchitectureFitnessTest {
                     ) {
                         hits.add(unit.relativePath() + ": 禁止调用 " + receiver + "." + method + "(...)");
                     }
-                    if ("printStackTrace".equals(method) && node.getArguments().isEmpty()) {
-                        hits.add(unit.relativePath() + ": 禁止调用 " + receiver + ".printStackTrace()");
+                    if ("printStackTrace".equals(method)) {
+                        if (node.getArguments().isEmpty()) {
+                            hits.add(unit.relativePath() + ": 禁止调用 " + receiver + ".printStackTrace()");
+                        } else if (node.getArguments().size() == 1) {
+                            String arg = node.getArguments().get(0).toString();
+                            if (
+                                "System.out".equals(arg) ||
+                                "java.lang.System.out".equals(arg) ||
+                                "System.err".equals(arg) ||
+                                "java.lang.System.err".equals(arg)
+                            ) {
+                                hits.add(unit.relativePath() + ": 禁止调用 " + receiver + ".printStackTrace(" + arg + ")");
+                            }
+                        }
                     }
                 }
                 return super.visitMethodInvocation(node, unused);
@@ -947,7 +1248,7 @@ class ArchitectureFitnessTest {
         }
     }
 
-    private record CallSite(String qualifier, String methodName, int argCount) {}
+    private record CallSite(String qualifier, String methodName, int argCount, boolean conditional) {}
 
     private record ParsedCompilationUnit(String relativePath, CompilationUnitTree tree, List<ParsedSourceClass> classes) {}
 

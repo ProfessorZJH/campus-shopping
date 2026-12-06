@@ -256,9 +256,9 @@ class BenchmarkLoadChaosGateSelfTest(unittest.TestCase):
         self.assertFalse(breached["passed"])
         self.assertEqual(len(breached["violations"]), 4)
 
-    def test_run_self_test_passes_without_leaving_tracked_dirty_files(self):
-        before_tracked = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+    def test_run_self_test_passes_without_leaving_dirty_files(self):
+        before_status = subprocess.check_output(
+            ["git", "status", "--porcelain"],
             cwd=REPO_ROOT,
             text=True,
             encoding="utf-8",
@@ -276,13 +276,13 @@ class BenchmarkLoadChaosGateSelfTest(unittest.TestCase):
         self.assertFalse(payload["chaosBreachDetectionRun"]["slo"]["passed"])
         self.assertGreaterEqual(len(payload["chaosBreachDetectionRun"]["slo"]["violations"]), 1)
 
-        after_tracked = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+        after_status = subprocess.check_output(
+            ["git", "status", "--porcelain"],
             cwd=REPO_ROOT,
             text=True,
             encoding="utf-8",
         )
-        self.assertEqual(before_tracked, after_tracked)
+        self.assertEqual(before_status, after_status)
 
 
 class SupplyChainGateSelfTest(unittest.TestCase):

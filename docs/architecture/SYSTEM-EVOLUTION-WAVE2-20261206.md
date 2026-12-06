@@ -120,7 +120,7 @@ sequenceDiagram
 ### 2.4 事件驱动增量向量同步与后台任务韧性
 
 - **事务后增量同步 + 周期全量兜底**：目录写操作提交后发布 [ProductCatalogChangedEvent.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/catalog/model/ProductCatalogChangedEvent.java)；[ProductVectorSyncJob.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/job/ProductVectorSyncJob.java) 通过 `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` 将变更入队至有界去重脏集合（上限 `2048`），每 `3s` 批量重查 MySQL 当前上架/商户状态后推送或删除向量索引。单品连续失败超 `3` 次或队列溢出时自动置位 `fullSweepRequested` 交由周期全量游标任务兜底；**任何同步失败绝不更新 `lastSuccess`**。
-- **超时关单防活锁**：[OrderExpiryJob.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/job/OrderExpiryJob.java) 与 [OrderDelayCoordinator.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/OrderDelayCoordinator.java) 配合处理待支付超时释放，内置 `512` 上限毒单指数退避与 `SmartLifecycle` 平滑排空。
+- **超时关单防活锁**：[OrderExpiryJob.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/job/OrderExpiryJob.java) 与 [OrderDelayCoordinator.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/OrderDelayCoordinator.java) 配合处理待支付超时释放，内置 `512` 上限毒单指数退避，并由 `OrderDelayCoordinator` 通过 `@PreDestroy` 在停机时中断工作线程并销毁延迟队列。
 - **下游滑动窗口熔断**：[DownstreamCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/DownstreamCircuitBreaker.java) 为 [AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java) 等外部 I/O 提供纯 Java 滑动窗口熔断保护，且将本地限流背压与远端故障严格区分。
 
 ### 2.5 W3C `traceparent` 全链路可观测性与只读审计治理
