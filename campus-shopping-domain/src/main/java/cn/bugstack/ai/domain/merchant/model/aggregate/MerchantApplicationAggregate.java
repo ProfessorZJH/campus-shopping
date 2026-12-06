@@ -63,15 +63,31 @@ public final class MerchantApplicationAggregate {
     }
 
     public void requireComplete() {
+        if (details == null) {
+            throw new AppException(ResponseCode.MERCHANT_PROFILE_INCOMPLETE);
+        }
+        // 先拦截控制字符，再判定老记录缺失/空白资料，避免控制字符被伪装为资料不完整。
         if (
-            details == null ||
-            details.category() == null ||
-            details.contactName() == null ||
-            details.contactPhone() == null ||
-            details.storeName() == null ||
-            details.location() == null
-        ) throw new AppException(ResponseCode.MERCHANT_PROFILE_INCOMPLETE);
-        submitDetailed(applicationId, applicantUserId, details);
+            hasControlIfPresent(details.name()) ||
+            hasControlIfPresent(details.category()) ||
+            hasControlIfPresent(details.contactName()) ||
+            hasControlIfPresent(details.contactPhone()) ||
+            hasControlIfPresent(details.storeName()) ||
+            hasControlIfPresent(details.location())
+        ) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        if (
+            isMissing(details.name()) ||
+            isMissing(details.category()) ||
+            isMissing(details.contactName()) ||
+            isMissing(details.contactPhone()) ||
+            isMissing(details.storeName()) ||
+            isMissing(details.location())
+        ) {
+            throw new AppException(ResponseCode.MERCHANT_PROFILE_INCOMPLETE);
+        }
+        this.details = submitDetailed(applicationId, applicantUserId, details).details;
     }
 
     public void attachMerchant(String merchantId) {
@@ -149,6 +165,14 @@ public final class MerchantApplicationAggregate {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), name + "长度不能超过 " + limit);
         }
         return result;
+    }
+
+    private static boolean hasControlIfPresent(String value) {
+        return value != null && hasControlChar(value);
+    }
+
+    private static boolean isMissing(String value) {
+        return value == null || value.isBlank();
     }
 
     private static boolean hasControlChar(String value) {

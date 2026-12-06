@@ -19,6 +19,7 @@ import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
@@ -66,8 +67,15 @@ public class RoleController implements IRoleApi {
         return exec(() -> {
             String actor = trustedActor(principal);
             String scopedMerchantId = cleanMerchantId(merchantId);
-            RoleRequestDTO body = required(request);
-            return view(roleService.saveRole(actor, scopedMerchantId, null, body.getName(), body.getPermissions()));
+            return view(
+                roleService.saveRole(
+                    actor,
+                    scopedMerchantId,
+                    null,
+                    request == null ? null : request.getName(),
+                    request == null ? null : request.getPermissions()
+                )
+            );
         });
     }
 
@@ -82,8 +90,15 @@ public class RoleController implements IRoleApi {
         return exec(() -> {
             String actor = trustedActor(principal);
             String scopedMerchantId = cleanMerchantId(merchantId);
-            RoleRequestDTO body = required(request);
-            return view(roleService.saveRole(actor, scopedMerchantId, code == null ? "" : code, body.getName(), body.getPermissions()));
+            return view(
+                roleService.saveRole(
+                    actor,
+                    scopedMerchantId,
+                    code == null ? "" : code,
+                    request == null ? null : request.getName(),
+                    request == null ? null : request.getPermissions()
+                )
+            );
         });
     }
 
@@ -109,30 +124,30 @@ public class RoleController implements IRoleApi {
         return exec(() -> {
             String actor = trustedActor(principal);
             String scopedMerchantId = cleanMerchantId(merchantId);
-            RoleAssignmentRequestDTO body = required(request);
-            roleService.assignRole(actor, scopedMerchantId, userId, body.getRoleCode());
+            roleService.assignRole(actor, scopedMerchantId, userId, request == null ? null : request.getRoleCode());
             return null;
         });
     }
 
     private RoleResponseDTO view(MerchantRoleVO role) {
-        return RoleResponseDTO.builder()
-            .code(role.code())
-            .name(role.name())
-            .permissions(role.permissions() == null ? Set.of() : Set.copyOf(role.permissions()))
-            .builtin(role.builtin())
-            .build();
+        Set<String> safePermissions =
+            role.permissions() == null ? Set.of() : role.permissions().stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+        return RoleResponseDTO.builder().code(role.code()).name(role.name()).permissions(safePermissions).builtin(role.builtin()).build();
     }
 
     private static String trustedActor(Principal principal) {
         String actor = actor(principal);
         require(!actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
-        return actor;
+        String normalized = actor.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        return normalized;
     }
 
     private static String cleanMerchantId(String merchantId) {
         require(merchantId != null && !merchantId.isBlank() && !hasControlChar(merchantId), ResponseCode.AUTH_FORBIDDEN);
-        return merchantId.strip();
+        String normalized = merchantId.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_FORBIDDEN);
+        return normalized;
     }
 
     private static boolean hasControlChar(String value) {

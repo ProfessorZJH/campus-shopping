@@ -54,14 +54,16 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
         String reviewerId = requireText(reviewer, "审核人 ID", 64);
         MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
         Checks.require(!a.getApplicantUserId().equals(reviewerId), ResponseCode.MERCHANT_SELF_REVIEW_FORBIDDEN);
         if (a.getStatus() == MerchantApplicationStatusEnumVO.APPROVED) {
             String openedMerchantId = a.getOpenedMerchantId();
-            Checks.require(openedMerchantId != null && !openedMerchantId.isBlank(), ResponseCode.STATE_CONFLICT);
-            MerchantVO existing = merchants.find(openedMerchantId, false);
+            Checks.require(openedMerchantId != null && !hasControlChar(openedMerchantId) && !openedMerchantId.isBlank(), ResponseCode.STATE_CONFLICT);
+            String normalizedMerchantId = openedMerchantId.strip();
+            MerchantVO existing = merchants.find(normalizedMerchantId, false);
             Checks.require(
                 existing != null &&
-                    openedMerchantId.equals(existing.id()) &&
+                    normalizedMerchantId.equals(existing.id()) &&
                     (existing.applicationId() == null || a.getApplicationId().equals(existing.applicationId())),
                 ResponseCode.STATE_CONFLICT
             );
@@ -95,9 +97,11 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
     public void reject(String id, String reviewer, String reason) {
         String applicationId = requireText(id, "申请 ID", 64);
         String reviewerId = requireText(reviewer, "审核人 ID", 64);
+        String cleanReason = requireText(reason, "驳回原因", 500);
         MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
-        a.reject(reviewerId, reason);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
+        a.reject(reviewerId, cleanReason);
         repository.saveReview(a);
     }
 
@@ -150,6 +154,7 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
         String applicationId = requireText(id, "申请 ID", 64);
         MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
         return a.getApplicantUserId();
     }
 

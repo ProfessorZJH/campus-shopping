@@ -6,6 +6,7 @@ import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.cases.merchant.model.WorkspaceSnapshot;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipStatusEnumVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
+import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
@@ -34,11 +35,11 @@ public class WorkspaceQueryCaseImpl implements IWorkspaceQueryCase {
 
     @Override
     public WorkspaceSnapshot workspace(String actor) {
-        require(actor != null && !actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
-        List<MembershipVO> rawMemberships = access.memberships(actor);
-        List<MembershipVO> activeMemberships = normalizeActiveMemberships(actor, rawMemberships);
+        String normalizedActor = requireActor(actor);
+        List<MembershipVO> rawMemberships = access.memberships(normalizedActor);
+        List<MembershipVO> activeMemberships = normalizeActiveMemberships(normalizedActor, rawMemberships);
         if (activeMemberships.isEmpty()) {
-            return new WorkspaceSnapshot(access.isAdmin(actor), List.of(), Map.of(), List.of());
+            return new WorkspaceSnapshot(access.isAdmin(normalizedActor), List.of(), Map.of(), List.of());
         }
         List<String> merchantIds = activeMemberships.stream().map(MembershipVO::merchantId).toList();
         // 商户领域查询单批限制 100 条，用户同时加入更多商户时依然完整返回。
@@ -64,8 +65,15 @@ public class WorkspaceQueryCaseImpl implements IWorkspaceQueryCase {
                 return merchant;
             })
             .toList();
-        Map<String, Set<String>> permissions = sanitizePermissions(access.workspacePermissions(actor, activeMemberships), Set.copyOf(merchantIds));
-        return new WorkspaceSnapshot(access.isAdmin(actor), activeMemberships, permissions, orderedMerchants);
+        Map<String, Set<String>> permissions = sanitizePermissions(access.workspacePermissions(normalizedActor, activeMemberships), activeMemberships);
+        return new WorkspaceSnapshot(access.isAdmin(normalizedActor), activeMemberships, permissions, orderedMerchants);
+    }
+
+    private static String requireActor(String actor) {
+        require(actor != null && !actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
+        String normalized = actor.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        return normalized;
     }
 
     private static List<MembershipVO> normalizeActiveMemberships(String actor, List<MembershipVO> raw) {
@@ -86,34 +94,42 @@ public class WorkspaceQueryCaseImpl implements IWorkspaceQueryCase {
                 continue;
             }
             String merchantId = item.merchantId().strip();
-            MembershipVO normalized = merchantId.equals(item.merchantId())
-                ? item
-                : new MembershipVO(merchantId, item.userId(), item.role().strip(), item.status());
+            String role = item.role().strip();
+            MembershipVO normalized =
+                merchantId.equals(item.merchantId()) && role.equals(item.role()) ? item : new MembershipVO(merchantId, item.userId(), role, item.status());
             byMerchant.putIfAbsent(merchantId, normalized);
         }
         return List.copyOf(byMerchant.values());
     }
 
-    private static Map<String, Set<String>> sanitizePermissions(Map<String, Set<String>> raw, Set<String> activeMerchantIds) {
-        if (raw == null || raw.isEmpty() || activeMerchantIds.isEmpty()) return Map.of();
-        Map<String, Set<String>> result = new LinkedHashMap<>();
+    private static Map<String, Set<String>> sanitizePermissions(Map<String, Set<String>> raw, List<MembershipVO> activeMemberships) {
+        if (raw == null || raw.isEmpty() || activeMemberships.isEmpty()) return Map.of();
+        Map<String, String> roleByMerchant = new HashMap<>();
+        for (MembershipVO membership : activeMemberships) {
+            roleByMerchant.put(membership.merchantId(), membership.role());
+        }
+        Map<String, Set<String>> merged = new LinkedHashMap<>();
         for (Map.Entry<String, Set<String>> entry : raw.entrySet()) {
             String rawKey = entry.getKey();
             if (rawKey == null || rawKey.isBlank() || hasControlChar(rawKey)) continue;
             String merchantId = rawKey.strip();
-            if (!activeMerchantIds.contains(merchantId)) continue;
+            String role = roleByMerchant.get(merchantId);
+            if (role == null) continue;
+            boolean owner = "OWNER".equals(role);
+            Set<String> bucket = merged.computeIfAbsent(merchantId, ignored -> new HashSet<>());
             Set<String> rawPerms = entry.getValue();
-            if (rawPerms == null || rawPerms.isEmpty()) {
-                result.put(merchantId, Set.of());
-                continue;
-            }
-            Set<String> cleanPerms = new HashSet<>();
+            if (rawPerms == null || rawPerms.isEmpty()) continue;
             for (String perm : rawPerms) {
-                if (perm != null && !perm.isBlank() && !hasControlChar(perm)) {
-                    cleanPerms.add(perm.strip());
+                if (perm == null || perm.isBlank() || hasControlChar(perm)) continue;
+                String code = perm.strip();
+                if (owner ? MerchantPermissions.LABELS.containsKey(code) : MerchantPermissions.isGrantable(code)) {
+                    bucket.add(code);
                 }
             }
-            result.put(merchantId, Set.copyOf(cleanPerms));
+        }
+        Map<String, Set<String>> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : merged.entrySet()) {
+            result.put(entry.getKey(), Set.copyOf(entry.getValue()));
         }
         return Map.copyOf(result);
     }

@@ -38,7 +38,7 @@ public class MerchantServiceImpl implements IMerchantService {
         String merchantId = cleanText(id, "商户ID", 64);
         var m = repository.publicDisplay(merchantId);
         Checks.require(m != null, ResponseCode.NOT_FOUND);
-        Checks.require("ACTIVE".equals(m.status()), ResponseCode.MERCHANT_SUSPENDED);
+        Checks.require(m.state() == MerchantStatusEnumVO.ACTIVE, ResponseCode.MERCHANT_SUSPENDED);
         return m;
     }
 

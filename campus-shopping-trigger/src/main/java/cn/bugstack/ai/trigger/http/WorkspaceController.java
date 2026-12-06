@@ -12,6 +12,7 @@ import cn.bugstack.ai.api.dto.WorkspaceResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.domain.identity.model.valobj.InvitationVO;
+import cn.bugstack.ai.domain.identity.model.valobj.MembershipStatusEnumVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -20,6 +21,7 @@ import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
@@ -40,14 +42,48 @@ public class WorkspaceController implements IWorkspaceApi {
     @GetMapping("/workspace")
     public Response<WorkspaceResponseDTO> workspace(Principal principal) {
         return execute(() -> {
-            var snapshot = workspaceQuery.workspace(trustedActor(principal));
-            List<MembershipVO> safeMemberships = snapshot == null || snapshot.memberships() == null
-                ? List.of()
-                : snapshot.memberships().stream().filter(Objects::nonNull).toList();
-            var safeMerchants = snapshot == null || snapshot.merchants() == null
-                ? List.<MerchantResponseDTO>of()
-                : snapshot.merchants().stream().filter(Objects::nonNull).map(ApiViews::merchant).toList();
-            Map<String, Set<String>> safePermissions = snapshot == null || snapshot.merchantPermissions() == null ? Map.of() : snapshot.merchantPermissions();
+            String actor = trustedActor(principal);
+            var snapshot = workspaceQuery.workspace(actor);
+            List<MembershipVO> safeMemberships =
+                snapshot == null || snapshot.memberships() == null
+                    ? List.of()
+                    : snapshot
+                          .memberships()
+                          .stream()
+                          .filter(
+                              item ->
+                                  item != null &&
+                                  actor.equals(item.userId()) &&
+                                  item.state() == MembershipStatusEnumVO.ACTIVE &&
+                                  item.merchantId() != null &&
+                                  !item.merchantId().isBlank() &&
+                                  !hasControlChar(item.merchantId()) &&
+                                  item.role() != null &&
+                                  !item.role().isBlank() &&
+                                  !hasControlChar(item.role())
+                          )
+                          .toList();
+            Set<String> activeMerchantIds = safeMemberships
+                .stream()
+                .map(item -> item.merchantId().strip())
+                .collect(Collectors.toSet());
+            var safeMerchants =
+                snapshot == null || snapshot.merchants() == null || activeMerchantIds.isEmpty()
+                    ? List.<MerchantResponseDTO>of()
+                    : snapshot
+                          .merchants()
+                          .stream()
+                          .filter(
+                              item ->
+                                  item != null &&
+                                  item.id() != null &&
+                                  !item.id().isBlank() &&
+                                  !hasControlChar(item.id()) &&
+                                  activeMerchantIds.contains(item.id().strip())
+                          )
+                          .map(ApiViews::merchant)
+                          .toList();
+            Map<String, Set<String>> safePermissions = sanitizePermissions(snapshot == null ? null : snapshot.merchantPermissions(), activeMerchantIds);
             return WorkspaceResponseDTO.builder()
                 .platformAdmin(snapshot != null && snapshot.platformAdmin())
                 .merchantPermissions(safePermissions)
@@ -85,7 +121,11 @@ public class WorkspaceController implements IWorkspaceApi {
         return execute(() -> {
             String actor = trustedActor(principal);
             String scopedMerchantId = cleanMerchantId(merchantId);
-            return ApiViews.invitation(access.invite(actor, scopedMerchantId, required(request).getUsername()));
+            if (request == null || (request.getUsername() != null && hasControlChar(request.getUsername()))) {
+                access.requireMember(actor, scopedMerchantId, true);
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            return ApiViews.invitation(access.invite(actor, scopedMerchantId, request.getUsername()));
         });
     }
 
@@ -114,7 +154,9 @@ public class WorkspaceController implements IWorkspaceApi {
     @PostMapping("/invitations/{id}/accept")
     public Response<Void> accept(@PathVariable("id") String id, Principal principal) {
         return execute(() -> {
-            access.accept(trustedActor(principal), id);
+            String actor = trustedActor(principal);
+            require(id == null || !hasControlChar(id), ResponseCode.ILLEGAL_PARAMETER);
+            access.accept(actor, id == null ? null : id.strip());
             return null;
         });
     }
@@ -126,20 +168,52 @@ public class WorkspaceController implements IWorkspaceApi {
         return execute(() -> {
             String actor = trustedActor(principal);
             String scopedMerchantId = cleanMerchantId(merchantId);
-            access.revoke(actor, scopedMerchantId, userId);
+            if (userId != null && hasControlChar(userId)) {
+                access.requireMember(actor, scopedMerchantId, true);
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            access.revoke(actor, scopedMerchantId, userId == null ? null : userId.strip());
             return null;
         });
+    }
+
+    private static Map<String, Set<String>> sanitizePermissions(Map<String, Set<String>> raw, Set<String> activeMerchantIds) {
+        if (raw == null || raw.isEmpty() || activeMerchantIds.isEmpty()) return Map.of();
+        Map<String, Set<String>> merged = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : raw.entrySet()) {
+            String rawKey = entry.getKey();
+            if (rawKey == null || rawKey.isBlank() || hasControlChar(rawKey)) continue;
+            String merchantId = rawKey.strip();
+            if (!activeMerchantIds.contains(merchantId)) continue;
+            Set<String> bucket = merged.computeIfAbsent(merchantId, ignored -> new HashSet<>());
+            Set<String> perms = entry.getValue();
+            if (perms == null || perms.isEmpty()) continue;
+            for (String perm : perms) {
+                if (perm != null && !perm.isBlank() && !hasControlChar(perm)) {
+                    bucket.add(perm.strip());
+                }
+            }
+        }
+        Map<String, Set<String>> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : merged.entrySet()) {
+            result.put(entry.getKey(), Set.copyOf(entry.getValue()));
+        }
+        return Map.copyOf(result);
     }
 
     private static String trustedActor(Principal principal) {
         String actor = actor(principal);
         require(!actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
-        return actor;
+        String normalized = actor.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        return normalized;
     }
 
     private static String cleanMerchantId(String merchantId) {
         require(merchantId != null && !merchantId.isBlank() && !hasControlChar(merchantId), ResponseCode.AUTH_FORBIDDEN);
-        return merchantId.strip();
+        String normalized = merchantId.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_FORBIDDEN);
+        return normalized;
     }
 
     private static boolean hasControlChar(String value) {

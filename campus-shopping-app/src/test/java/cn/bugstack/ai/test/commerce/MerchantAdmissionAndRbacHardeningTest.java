@@ -78,59 +78,31 @@ class MerchantAdmissionAndRbacHardeningTest {
         var service = new MerchantApplicationServiceImpl(repo, merchants);
 
         for (String bad : CONTROL_SAMPLES) {
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity(bad, "stationery", "张三", "13800000000", "一号店", "东门")
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed("a1", "u1", new AdmissionCommandEntity(bad, "stationery", "张三", "13800000000", "一号店", "东门"))
             );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity("校园店", bad, "张三", "13800000000", "一号店", "东门")
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed("a1", "u1", new AdmissionCommandEntity("校园店", bad, "张三", "13800000000", "一号店", "东门"))
             );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity("校园店", "stationery", bad, "13800000000", "一号店", "东门")
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed(
+                    "a1",
+                    "u1",
+                    new AdmissionCommandEntity("校园店", "stationery", bad, "13800000000", "一号店", "东门")
+                )
             );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity("校园店", "stationery", "张三", bad, "一号店", "东门")
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed("a1", "u1", new AdmissionCommandEntity("校园店", "stationery", "张三", bad, "一号店", "东门"))
             );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity("校园店", "stationery", "张三", "13800000000", bad, "东门")
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed("a1", "u1", new AdmissionCommandEntity("校园店", "stationery", "张三", "13800000000", bad, "东门"))
             );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () ->
-                    MerchantApplicationAggregate.submitDetailed(
-                        "a1",
-                        "u1",
-                        new AdmissionCommandEntity("校园店", "stationery", "张三", "13800000000", "一号店", bad)
-                    )
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+                MerchantApplicationAggregate.submitDetailed(
+                    "a1",
+                    "u1",
+                    new AdmissionCommandEntity("校园店", "stationery", "张三", "13800000000", "一号店", bad)
+                )
             );
             assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.submitDetailed("u1", validAdmission(), bad));
         }
@@ -147,30 +119,12 @@ class MerchantAdmissionAndRbacHardeningTest {
         var merchantService = new MerchantServiceImpl(merchantRepo, images);
 
         for (String bad : CONTROL_SAMPLES) {
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", bad, "门店", "东门", "简介", "09:00-18:00", "/media/a.png")
-            );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", "店名", bad, "东门", "简介", "09:00-18:00", "/media/a.png")
-            );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", "店名", "门店", bad, "简介", "09:00-18:00", "/media/a.png")
-            );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", "店名", "门店", "东门", bad, "09:00-18:00", "/media/a.png")
-            );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", "店名", "门店", "东门", "简介", bad, "/media/a.png")
-            );
-            assertCode(
-                ResponseCode.ILLEGAL_PARAMETER,
-                () -> merchantService.updateProfile("m1", "店名", "门店", "东门", "简介", "09:00-18:00", bad)
-            );
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", bad, "门店", "东门", "简介", "09:00-18:00", "/media/a.png"));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", "店名", bad, "东门", "简介", "09:00-18:00", "/media/a.png"));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", "店名", "门店", bad, "简介", "09:00-18:00", "/media/a.png"));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", "店名", "门店", "东门", bad, "09:00-18:00", "/media/a.png"));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", "店名", "门店", "东门", "简介", bad, "/media/a.png"));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> merchantService.updateProfile("m1", "店名", "门店", "东门", "简介", "09:00-18:00", bad));
         }
         verifyNoInteractions(merchantRepo, images);
 
@@ -180,14 +134,16 @@ class MerchantAdmissionAndRbacHardeningTest {
         var admission = new MerchantAdmissionCaseImpl(appService, merchantService, access);
 
         for (String bad : CONTROL_SAMPLES) {
-            MerchantApplicationAggregate pending = MerchantApplicationAggregate.submitDetailed("app-1", "applicant", validAdmission());
-            when(appRepo.lock("app-1")).thenReturn(pending);
             assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.reject("admin", "app-1", bad));
             assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.setActive("admin", "m1", false, bad));
         }
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.reject("admin", "app-1", "   "));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.reject("admin", "app-1", "x".repeat(501)));
         assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.setActive("admin", "m1", false, "   "));
         assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> admission.setActive("admin", "m1", false, "x".repeat(501)));
+        verify(appRepo, never()).lock(anyString());
         verify(appRepo, never()).saveReview(any());
+        verify(merchantRepo, never()).find(anyString(), anyBoolean());
         verify(merchantRepo, never()).setStatus(anyString(), anyString());
         verify(access, never()).audit(anyString(), anyString(), anyString(), any(), anyString());
     }
@@ -249,14 +205,8 @@ class MerchantAdmissionAndRbacHardeningTest {
         when(appRepo.findByApplicantAndRequestKey("u1", "idem-1")).thenReturn(Optional.of(existing));
         MerchantApplicationAggregate dup = appService.submitDetailed(" u1 ", validAdmission(), " idem-1 ");
         assertEquals("app-dup", dup.getApplicationId());
-        assertCode(
-            ResponseCode.MERCHANT_REQUEST_CONFLICT,
-            () ->
-                appService.submitDetailed(
-                    "u1",
-                    new AdmissionCommandEntity("另一家店", "stationery", "张三", "13800000000", "图书馆一层店", "图书馆东门"),
-                    "idem-1"
-                )
+        assertCode(ResponseCode.MERCHANT_REQUEST_CONFLICT, () ->
+            appService.submitDetailed("u1", new AdmissionCommandEntity("另一家店", "stationery", "张三", "13800000000", "图书馆一层店", "图书馆东门"), "idem-1")
         );
     }
 
@@ -500,14 +450,7 @@ class MerchantAdmissionAndRbacHardeningTest {
         when(access.isAdmin("u1")).thenReturn(false);
         when(merchants.findAll(List.of("m1"))).thenReturn(List.of(merchant("m1", "a1", "ACTIVE")));
         when(access.workspacePermissions(eq("u1"), anyList())).thenReturn(
-            Map.of(
-                " m1 ",
-                Set.of("product.read"),
-                "m-revoked",
-                Set.of("product.write", "order.prepare", "store.manage"),
-                "m-other-user",
-                Set.of("role.manage")
-            )
+            Map.of(" m1 ", Set.of("product.read"), "m-revoked", Set.of("product.write", "order.prepare", "store.manage"), "m-other-user", Set.of("role.manage"))
         );
 
         WorkspaceSnapshot snap = query.workspace("u1");
@@ -530,7 +473,9 @@ class MerchantAdmissionAndRbacHardeningTest {
 
         // 未登录 / 空白主体拦截
         mvc.perform(get("/api/v1/workspace")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
-        mvc.perform(get("/api/v1/invitations").principal(() -> "  ")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+        mvc.perform(get("/api/v1/invitations").principal(() -> "  "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("A0004"));
 
         // 空快照安全序列化
         when(workspaceQuery.workspace("u1")).thenReturn(new WorkspaceSnapshot(false, null, null, null));
@@ -550,11 +495,7 @@ class MerchantAdmissionAndRbacHardeningTest {
 
         Instant exp = Instant.parse("2026-12-10T00:00:00Z");
         when(access.invitations("u1", 1, 100)).thenReturn(
-            Arrays.asList(
-                null,
-                new InvitationVO("inv-mine", "m1", "u1", "PENDING", exp),
-                new InvitationVO("inv-foreign", "m2", "u2", "PENDING", exp)
-            )
+            Arrays.asList(null, new InvitationVO("inv-mine", "m1", "u1", "PENDING", exp), new InvitationVO("inv-foreign", "m2", "u2", "PENDING", exp))
         );
         mvc.perform(get("/api/v1/invitations").principal(() -> "u1"))
             .andExpect(status().isOk())
@@ -572,5 +513,256 @@ class MerchantAdmissionAndRbacHardeningTest {
             .andExpect(jsonPath("$.code").value("0000"))
             .andExpect(jsonPath("$.data.length()").value(1))
             .andExpect(jsonPath("$.data[0].merchantId").value("m1"));
+    }
+
+    // ----------------------------------------------------------------
+    // 4. 对抗审查补充回归：筛选控制字符、老记录完整性、鉴权前置、空格绕过与脏权限隔离
+    // ----------------------------------------------------------------
+
+    @Test
+    void admissionStatusFilterAndLegacyCompletenessRejectControlCharsAndIncompleteDetails() {
+        var repo = mock(IMerchantApplicationRepository.class);
+        var merchants = mock(IMerchantRepository.class);
+        var service = new MerchantApplicationServiceImpl(repo, merchants);
+
+        // 状态筛选必须在 .strip() 前拦截所有控制字符（包含纯 \r\n、\t 及包裹合法状态的 \tAPPROVED\r\n）
+        for (String badState : List.of("\r\n", "\t", "\tAPPROVED\r\n", "\u0085SUBMITTED", "REJECTED\0", "APPROVED\u009f")) {
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> MerchantApplicationStatusEnumVO.filter(badState));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.list(null, badState, 1, 20));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.list(null, badState, 1, 20, ""));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.count(null, badState));
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.count(null, badState, ""));
+        }
+        // 合法空白与空格包裹状态仍按既有契约兼容
+        assertEquals("", MerchantApplicationStatusEnumVO.filter("   "));
+        assertEquals("APPROVED", MerchantApplicationStatusEnumVO.filter(" APPROVED "));
+
+        // reject 必须在加锁前拦截非法驳回原因
+        for (String badReason : List.of("\r\n", "原因\0", "   ", "r".repeat(501))) {
+            assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.reject("app-1", "admin-1", badReason));
+        }
+        verifyNoInteractions(repo, merchants);
+
+        // 老记录字段缺失或空白返回 M0005；含控制字符返回 0002；首尾空格在 requireComplete 后规范化
+        MerchantApplicationAggregate blankCategory = MerchantApplicationAggregate.restoreDetailed(
+            "app-legacy-1",
+            "student-1",
+            "老店",
+            MerchantApplicationStatusEnumVO.SUBMITTED,
+            null,
+            null,
+            new AdmissionCommandEntity("老店", "   ", "张三", "13800000000", "一号店", "东门"),
+            null,
+            0L
+        );
+        assertCode(ResponseCode.MERCHANT_PROFILE_INCOMPLETE, blankCategory::requireComplete);
+
+        MerchantApplicationAggregate nullNameDetails = MerchantApplicationAggregate.restoreDetailed(
+            "app-legacy-2",
+            "student-1",
+            "老店",
+            MerchantApplicationStatusEnumVO.SUBMITTED,
+            null,
+            null,
+            new AdmissionCommandEntity(null, "stationery", "张三", "13800000000", "一号店", "东门"),
+            null,
+            0L
+        );
+        assertCode(ResponseCode.MERCHANT_PROFILE_INCOMPLETE, nullNameDetails::requireComplete);
+
+        MerchantApplicationAggregate controlField = MerchantApplicationAggregate.restoreDetailed(
+            "app-legacy-3",
+            "student-1",
+            "老店",
+            MerchantApplicationStatusEnumVO.SUBMITTED,
+            null,
+            null,
+            new AdmissionCommandEntity("老店", "stationery\r\n", "张三", "13800000000", "一号店", "东门"),
+            null,
+            0L
+        );
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, controlField::requireComplete);
+
+        MerchantApplicationAggregate padded = MerchantApplicationAggregate.restoreDetailed(
+            "app-legacy-4",
+            "student-1",
+            " 老店 ",
+            MerchantApplicationStatusEnumVO.SUBMITTED,
+            null,
+            null,
+            new AdmissionCommandEntity(" 老店 ", " stationery ", " 张三 ", " 13800000000 ", " 一号店 ", " 东门 "),
+            null,
+            0L
+        );
+        padded.requireComplete();
+        assertEquals("老店", padded.getDetails().name());
+        assertEquals("stationery", padded.getDetails().category());
+        assertEquals("一号店", padded.getDetails().storeName());
+    }
+
+    @Test
+    void storeProfileAndImageEndpointsEnforceStoreManageBeforeBodyOrBase64Decoding() throws Exception {
+        var admission = mock(IMerchantAdmissionCase.class);
+        var access = mock(IAccessService.class);
+        var controller = new MerchantApplicationController();
+        ReflectionTestUtils.setField(controller, "admission", admission);
+        ReflectionTestUtils.setField(controller, "access", access);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("clerk", "m1", "store.manage");
+
+        // 无 store.manage 权限的调用方携带非法 Base64 或空请求体，必须先被拦截为 A0006（不触发解码或 AI0004/0002）
+        mvc.perform(
+            post("/api/v1/merchants/ m1 /store/images")
+                .principal(() -> "clerk")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"base64\":\"!!!invalid-base64!!!\"}")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("A0006"));
+        assertEquals("A0006", controller.updateProfile(" m1 ", null, () -> "clerk").getCode());
+        assertEquals("A0006", controller.storeImage(" m1 ", null, () -> "clerk").getCode());
+        verifyNoInteractions(admission);
+
+        // Case 入口在参数校验前先执行 requireAdmin / requirePermission，且控制字符 actor 返回 A0004
+        var appService = mock(IMerchantApplicationService.class);
+        var merchantService = mock(IMerchantService.class);
+        var caseAccess = mock(IAccessService.class);
+        doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(caseAccess).requireAdmin("buyer");
+        doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(caseAccess).requirePermission("clerk", "m1", "store.manage");
+        var admissionCase = new MerchantAdmissionCaseImpl(appService, merchantService, caseAccess);
+
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.approve("buyer", "\r\n"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.reject("buyer", "\r\n", ""));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.setActive("buyer", "\r\n", false, ""));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.updateProfile("clerk", " m1 ", "", "", ""));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.uploadStoreImage("clerk", " m1 ", null));
+        assertCode(ResponseCode.AUTH_UNAUTHENTICATED, () -> admissionCase.approve("admin\r\n", "app-1"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> admissionCase.updateProfile("owner", "m1\r\n", "店名", "门店", "东门"));
+        verifyNoInteractions(appService, merchantService);
+    }
+
+    @Test
+    void rbacBlocksWhitespacePaddedSelfAssignmentCaseVariantOwnerAndNullRequestBodies() {
+        var roleRepo = mock(IRoleRepository.class);
+        var memberRepo = mock(IAccessRepository.class);
+        var access = mock(IAccessService.class);
+        var service = new RoleServiceImpl(roleRepo, memberRepo, access);
+
+        // 空格填充的自身 userId 不能绕过自改角色防线，且在加锁/查库前拒绝
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> service.assignRole("owner", "m1", " owner ", "CLERK"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> service.assignRole(" owner ", " m1 ", "owner", CUSTOM_ROLE));
+        verifyNoInteractions(roleRepo, memberRepo);
+
+        // 成员角色大小写/空格变体 OWNER 仍不可通过 assignRole 修改
+        when(roleRepo.customRole("m1", CUSTOM_ROLE, true)).thenReturn(new MerchantRoleVO(CUSTOM_ROLE, "专员", Set.of("product.read"), false));
+        when(memberRepo.member("owner-2", "m1", true)).thenReturn(new MembershipVO("m1", "owner-2", " owner ", "ACTIVE"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> service.assignRole("owner", "m1", "owner-2", CUSTOM_ROLE));
+        verify(roleRepo, never()).assignRole(anyString(), anyString(), anyString());
+
+        // 角色列表过滤空白 code、控制字符及 null name 脏数据，保留合法自定义角色
+        when(roleRepo.customRoles("m1")).thenReturn(
+            Arrays.asList(
+                new MerchantRoleVO("   ", "空白码", Set.of("product.read"), false),
+                new MerchantRoleVO("R0123456789aa", null, Set.of("product.read"), false),
+                new MerchantRoleVO("R0123456789ab\n", "换行码", Set.of("product.read"), false),
+                new MerchantRoleVO("SAME", "本店角色", Set.of("product.read"), false)
+            )
+        );
+        List<MerchantRoleVO> listed = service.roles("owner", "m1");
+        assertEquals(3, listed.size());
+        assertEquals("SAME", listed.get(2).code());
+
+        // Controller 对未授权调用方的 null 请求体仍先返回 A0006，对已授权调用方返回 0002
+        var controller = new RoleController();
+        ReflectionTestUtils.setField(controller, "roleService", service);
+        ReflectionTestUtils.setField(controller, "authorization", access);
+        doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("clerk", "m1", MerchantPermissions.ROLE_MANAGE);
+
+        assertEquals("A0006", controller.createRole("m1", null, () -> "clerk").getCode());
+        assertEquals("A0006", controller.updateRole("m1", CUSTOM_ROLE, null, () -> "clerk").getCode());
+        assertEquals("A0006", controller.assign("m1", "u2", null, () -> "clerk").getCode());
+        assertEquals("0002", controller.createRole("m1", null, () -> "owner").getCode());
+        assertEquals("0002", controller.updateRole("m1", CUSTOM_ROLE, null, () -> "owner").getCode());
+        assertEquals("0002", controller.assign("m1", "u2", null, () -> "owner").getCode());
+
+        // RoleController.roles 对含 null 元素的权限集合零 NPE
+        var mockRoleService = mock(IRoleService.class);
+        Set<String> permsWithNull = new HashSet<>(Arrays.asList("product.read", null));
+        when(mockRoleService.roles("owner", "m1")).thenReturn(List.of(new MerchantRoleVO(CUSTOM_ROLE, "专员", permsWithNull, false)));
+        ReflectionTestUtils.setField(controller, "roleService", mockRoleService);
+        var rolesResp = controller.roles("m1", () -> "owner");
+        assertEquals("0000", rolesResp.getCode());
+        assertEquals(Set.of("product.read"), rolesResp.getData().get(0).getPermissions());
+    }
+
+    @Test
+    void workspaceStripsPaddedRoleDirtyProtectedPermissionsAndNullPermissionEntries() throws Exception {
+        var access = mock(IAccessService.class);
+        var merchants = mock(IMerchantService.class);
+        var query = new WorkspaceQueryCaseImpl(access, merchants);
+
+        // 1. merchantId 无空格但 role 有空格时也必须规范化；非 OWNER 脏权限（role/team/store.manage 与未知权限）必须剥离；重复键合并不得静默覆盖
+        List<MembershipVO> memberships = List.of(new MembershipVO("m1", "u1", " CLERK ", "ACTIVE"), new MembershipVO("m2", "u1", "OWNER", "ACTIVE"));
+        when(access.memberships("u1")).thenReturn(memberships);
+        when(access.isAdmin("u1")).thenReturn(false);
+        when(merchants.findAll(List.of("m1", "m2"))).thenReturn(List.of(merchant("m1", "a1", "ACTIVE"), merchant("m2", "a2", "ACTIVE")));
+
+        Map<String, Set<String>> dirtyPerms = new LinkedHashMap<>();
+        dirtyPerms.put(null, Set.of("product.read"));
+        dirtyPerms.put("m1", new HashSet<>(Arrays.asList("product.read", "role.manage", "team.manage", "store.manage", "evil.perm", null)));
+        dirtyPerms.put(" m1 ", Set.of("order.read"));
+        dirtyPerms.put("m2", new HashSet<>(Arrays.asList("role.manage", "store.manage", "evil.perm")));
+        dirtyPerms.put("m-revoked", Set.of("store.manage"));
+        when(access.workspacePermissions(eq("u1"), anyList())).thenReturn(dirtyPerms);
+
+        WorkspaceSnapshot snap = query.workspace(" u1 ");
+        assertEquals("CLERK", snap.memberships().get(0).role());
+        assertEquals(Set.of("product.read", "order.read"), snap.merchantPermissions().get("m1"));
+        assertEquals(Set.of("role.manage", "store.manage"), snap.merchantPermissions().get("m2"));
+        assertFalse(snap.merchantPermissions().containsKey("m-revoked"));
+
+        // 2. WorkspaceController 对撤销成员、跨用户成员及含 null 键/值的权限映射零 NPE 且安全 JSON 序列化
+        var workspaceQuery = mock(IWorkspaceQueryCase.class);
+        var controllerAccess = mock(IAccessService.class);
+        var controller = new WorkspaceController();
+        ReflectionTestUtils.setField(controller, "access", controllerAccess);
+        ReflectionTestUtils.setField(controller, "workspaceQuery", workspaceQuery);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        Map<String, Set<String>> snapshotPerms = new LinkedHashMap<>();
+        snapshotPerms.put(null, Set.of("product.read"));
+        snapshotPerms.put("m1", new HashSet<>(Arrays.asList("product.read", null)));
+        snapshotPerms.put("m-revoked", null);
+        when(workspaceQuery.workspace("u1")).thenReturn(
+            new WorkspaceSnapshot(
+                false,
+                List.of(
+                    new MembershipVO("m1", "u1", "CLERK", "ACTIVE"),
+                    new MembershipVO("m-revoked", "u1", "OWNER", "REVOKED"),
+                    new MembershipVO("m-foreign", "u2", "OWNER", "ACTIVE")
+                ),
+                snapshotPerms,
+                List.of(merchant("m1", "a1", "ACTIVE"), merchant("m-revoked", "a2", "ACTIVE"))
+            )
+        );
+
+        mvc.perform(get("/api/v1/workspace").principal(() -> " u1 "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("0000"))
+            .andExpect(jsonPath("$.data.memberships.length()").value(1))
+            .andExpect(jsonPath("$.data.memberships[0].merchantId").value("m1"))
+            .andExpect(jsonPath("$.data.merchants.length()").value(1))
+            .andExpect(jsonPath("$.data.merchants[0].merchantId").value("m1"))
+            .andExpect(jsonPath("$.data.merchantPermissions.m1[0]").value("product.read"))
+            .andExpect(jsonPath("$.data.merchantPermissions.m-revoked").doesNotExist());
+
+        // 3. WorkspaceController.invite / revoke 在参数错误前先验 Owner 权限
+        doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(controllerAccess).requireMember("clerk", "m1", true);
+        assertEquals("A0006", controller.invite("m1", null, () -> "clerk").getCode());
+        assertEquals("A0006", controller.revoke("m1", "u2\r\n", () -> "clerk").getCode());
+        assertEquals("0002", controller.invite("m1", null, () -> "owner").getCode());
+        assertEquals("0002", controller.revoke("m1", "u2\r\n", () -> "owner").getCode());
+        assertEquals("0002", controller.accept("inv\r\n", () -> "u1").getCode());
     }
 }

@@ -240,11 +240,15 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
     ) {
         return execute(() -> {
             String actor = trustedActor(principal);
-            required(request);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            if (request == null) {
+                access.requirePermission(actor, scopedMerchantId, "store.manage");
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
             return ApiViews.merchant(
                 admission.updateProfile(
                     actor,
-                    merchantId,
+                    scopedMerchantId,
                     request.getName(),
                     request.getStoreName(),
                     request.getLocation(),
@@ -265,15 +269,29 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
     ) {
         return execute(() -> {
             String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            // 先完成商户权限复验，再解码 Base64，避免未授权调用方触发解码或探测上传边界。
+            access.requirePermission(actor, scopedMerchantId, "store.manage");
             required(request);
-            return ProductImageUploadDTO.builder().url(admission.uploadStoreImage(actor, merchantId, file(request.getBase64()))).build();
+            return ProductImageUploadDTO.builder()
+                .url(admission.uploadStoreImage(actor, scopedMerchantId, file(request.getBase64())))
+                .build();
         });
     }
 
     private static String trustedActor(Principal principal) {
         String actor = actor(principal);
         require(!actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
-        return actor;
+        String normalized = actor.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        return normalized;
+    }
+
+    private static String cleanMerchantId(String merchantId) {
+        require(merchantId != null && !merchantId.isBlank() && !hasControlChar(merchantId), ResponseCode.AUTH_FORBIDDEN);
+        String normalized = merchantId.strip();
+        require(normalized.length() <= 64, ResponseCode.AUTH_FORBIDDEN);
+        return normalized;
     }
 
     private static boolean hasControlChar(String value) {
