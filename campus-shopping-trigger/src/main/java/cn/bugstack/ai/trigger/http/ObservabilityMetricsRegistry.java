@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -37,15 +38,31 @@ public class ObservabilityMetricsRegistry {
     static final int MAX_RAW_PATH_LENGTH = 512;
     static final int MAX_NORMALIZED_PATH_LENGTH = 128;
     static final int MAX_PATH_SEGMENTS = 12;
+    static final String OVERFLOW_COUNTER = "__other__";
     private static final String OVERFLOW_ROUTE = "/_other";
+    private static final String REDACTED_SEGMENT = "{redacted}";
     private static final String OTHER_METHOD = "OTHER";
     private static final Set<String> ALLOWED_METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS");
     // 预留 8 个标准方法+OTHER 的 /_other 溢出桶槽位，确保并发与任意方法下 routes.size() 恒定不超过 MAX_ROUTE_BUCKETS。
     private static final int MAX_NORMAL_ROUTE_BUCKETS = MAX_ROUTE_BUCKETS - (ALLOWED_METHODS.size() + 1);
+    // 预留 1 个 __other__ 溢出槽位，确保高基数自定义计数器确定性折叠且 customCounters.size() 恒定不超过 MAX_CUSTOM_COUNTERS。
+    private static final int MAX_NORMAL_CUSTOM_COUNTERS = MAX_CUSTOM_COUNTERS - 1;
+    // 单次请求耗时上限 24 小时，防止极端/畸形输入导致 totalNanos 累加溢出为负数。
+    private static final long MAX_DURATION_NANOS = TimeUnit.DAYS.toNanos(1);
+    private static final double MAX_DURATION_MS = (double) MAX_DURATION_NANOS / 1_000_000.0;
 
     private static final Pattern UUID_SEGMENT = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final Pattern NUMERIC_SEGMENT = Pattern.compile("^\\d+$");
     private static final Pattern SAFE_COUNTER_NAME = Pattern.compile("^[a-zA-Z0-9_.-]{1,64}$");
+    private static final Pattern BEARER_OR_BASIC_SECRET = Pattern.compile("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{4,}");
+    private static final Pattern API_KEY_SECRET = Pattern.compile("(?i)\\b(sk|pk|ak)-[A-Za-z0-9_-]{6,}\\b");
+    private static final Pattern JWT_SECRET = Pattern.compile("\\beyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}(?:\\.[A-Za-z0-9_-]*)?\\b");
+    private static final Pattern JSON_SECRET_FIELD = Pattern.compile(
+        "(?i)(\"(?:password|passwd|pwd|secret|token|access_token|refresh_token|client_secret|api_key|apikey|authorization|credential|private_key)\"\\s*:\\s*\")([^\"]*)(\")"
+    );
+    private static final Pattern KV_SECRET_FIELD = Pattern.compile(
+        "(?i)\\b(password|passwd|pwd|secret|token|access_token|refresh_token|client_secret|api_key|apikey|authorization|credential|private_key)(\\s*[:=]\\s*)(?!(?:Bearer|Basic)\\b)([^\\s,;，；\"&]+)"
+    );
 
     private static final Set<String> ENTITY_PARENT_SEGMENTS = Set.of(
         "merchants",
@@ -104,7 +121,7 @@ public class ObservabilityMetricsRegistry {
     );
 
     private final Instant startedAt = Instant.now();
-    private final LongAdder inFlight = new LongAdder();
+    private final AtomicLong inFlight = new AtomicLong();
     private final LongAdder totalRequests = new LongAdder();
     private final LongAdder status2xx = new LongAdder();
     private final LongAdder status4xx = new LongAdder();
@@ -115,17 +132,17 @@ public class ObservabilityMetricsRegistry {
     private final AtomicInteger customCounterCount = new AtomicInteger();
 
     public void onRequestStart() {
-        inFlight.increment();
+        inFlight.incrementAndGet();
     }
 
     public void onRequestEnd() {
-        inFlight.decrement();
+        inFlight.updateAndGet(v -> v > 0L ? v - 1L : 0L);
     }
 
     public void recordHttpRequest(String rawMethod, String rawPath, int status, long elapsedNanos) {
         String method = normalizeMethod(rawMethod);
         String route = normalizePath(rawPath);
-        long safeNanos = Math.max(0L, elapsedNanos);
+        long safeNanos = clampDurationNanos(elapsedNanos);
         totalRequests.increment();
         if (status >= 200 && status < 300) status2xx.increment();
         else if (status >= 400 && status < 500) status4xx.increment();
@@ -135,15 +152,31 @@ public class ObservabilityMetricsRegistry {
         stats.record(status, safeNanos);
     }
 
+    /**
+     * 记录毫秒浮点延迟观测：自动拦截 NaN / ±Infinity（安全忽略），并将负耗时钳制为 0.0ms，杜绝异常浮点污染分位与 Prometheus 输出。
+     */
+    public void recordHttpRequestDurationMs(String rawMethod, String rawPath, int status, double elapsedMs) {
+        if (!Double.isFinite(elapsedMs)) return;
+        long safeNanos = elapsedMs <= 0.0 ? 0L : Math.min(MAX_DURATION_NANOS, Math.round(Math.min(elapsedMs, MAX_DURATION_MS) * 1_000_000.0));
+        recordHttpRequest(rawMethod, rawPath, status, safeNanos);
+    }
+
     public void incrementCounter(String name) {
         incrementCounter(name, 1L);
     }
 
     public void incrementCounter(String name, long delta) {
         if (name == null || delta <= 0L || !SAFE_COUNTER_NAME.matcher(name).matches()) return;
+        if (OVERFLOW_COUNTER.equals(name) || isSensitiveToken(name)) {
+            overflowCounter().add(delta);
+            return;
+        }
         LongAdder adder = customCounters.get(name);
         if (adder == null) {
-            if (!tryReserveSlot(customCounterCount, MAX_CUSTOM_COUNTERS)) return;
+            if (!tryReserveSlot(customCounterCount, MAX_NORMAL_CUSTOM_COUNTERS)) {
+                overflowCounter().add(delta);
+                return;
+            }
             LongAdder created = new LongAdder();
             LongAdder raced = customCounters.putIfAbsent(name, created);
             if (raced != null) {
@@ -156,13 +189,17 @@ public class ObservabilityMetricsRegistry {
         adder.add(delta);
     }
 
+    private LongAdder overflowCounter() {
+        return customCounters.computeIfAbsent(OVERFLOW_COUNTER, ignored -> new LongAdder());
+    }
+
     public Snapshot snapshot() {
-        long total = totalRequests.sum();
-        long s2 = status2xx.sum();
-        long s4 = status4xx.sum();
-        long s5 = status5xx.sum();
-        long currentInFlight = Math.max(0L, inFlight.sum());
-        double errorRate = total == 0L ? 0.0 : round4(Math.min(1.0, (double) s5 / (double) total));
+        long total = Math.max(0L, totalRequests.sum());
+        long s2 = Math.max(0L, status2xx.sum());
+        long s4 = Math.max(0L, status4xx.sum());
+        long s5 = Math.max(0L, status5xx.sum());
+        long currentInFlight = Math.max(0L, inFlight.get());
+        double errorRate = total == 0L ? 0.0 : round4(Math.min(1.0, Math.max(0.0, (double) s5 / (double) total)));
 
         List<RouteSnapshot> routeSnapshots = new ArrayList<>(routes.size());
         for (RouteStats stats : routes.values()) {
@@ -175,7 +212,7 @@ public class ObservabilityMetricsRegistry {
             .entrySet()
             .stream()
             .sorted(Map.Entry.comparingByKey())
-            .forEach(entry -> counterSnapshot.put(entry.getKey(), entry.getValue().sum()));
+            .forEach(entry -> counterSnapshot.put(entry.getKey(), Math.max(0L, entry.getValue().sum())));
 
         MemoryMXBean memoryBean = ManagementFactory.getMemoryMXBean();
         MemoryUsage heap = memoryBean.getHeapMemoryUsage();
@@ -206,8 +243,8 @@ public class ObservabilityMetricsRegistry {
             Math.max(0L, heap.getUsed()),
             Math.max(0L, heap.getMax()),
             Math.max(0L, nonHeap.getUsed()),
-            threadBean.getThreadCount(),
-            threadBean.getPeakThreadCount(),
+            Math.max(0, threadBean.getThreadCount()),
+            Math.max(0, threadBean.getPeakThreadCount()),
             gcCount,
             gcTimeMs,
             List.copyOf(routeSnapshots),
@@ -327,7 +364,7 @@ public class ObservabilityMetricsRegistry {
 
         for (int i = 0; i < pathEnd; i++) {
             char c = rawPath.charAt(i);
-            if (c < 0x20 || c == 0x7f) return OVERFLOW_ROUTE;
+            if (c < 0x20 || c == 0x7f || Character.isISOControl(c) || c == '\u2028' || c == '\u2029') return OVERFLOW_ROUTE;
         }
 
         StringBuilder normalized = new StringBuilder(Math.min(pathEnd, MAX_NORMALIZED_PATH_LENGTH));
@@ -347,7 +384,10 @@ public class ObservabilityMetricsRegistry {
                 if (segmentCount > MAX_PATH_SEGMENTS) return OVERFLOW_ROUTE;
                 String segment = rawPath.substring(idx, segEnd);
                 normalized.append('/');
-                if (isDynamicSegment(prev, segment)) {
+                if (isSensitiveToken(segment)) {
+                    normalized.append(REDACTED_SEGMENT);
+                    prev = REDACTED_SEGMENT;
+                } else if (isDynamicSegment(prev, segment)) {
                     normalized.append("{id}");
                     prev = "{id}";
                 } else {
@@ -409,38 +449,77 @@ public class ObservabilityMetricsRegistry {
         }
     }
 
+    /**
+     * 对可能承载错误或诊断文本的字符串执行凭据/令牌/密码脱敏，防止敏感信息泄露到可观测性响应或指标标签中。
+     */
+    public static String redactSensitive(String raw) {
+        if (raw == null || raw.isEmpty()) return raw == null ? "" : raw;
+        String out = BEARER_OR_BASIC_SECRET.matcher(raw).replaceAll("$1 ***");
+        out = API_KEY_SECRET.matcher(out).replaceAll("$1-***");
+        out = JWT_SECRET.matcher(out).replaceAll("***");
+        out = JSON_SECRET_FIELD.matcher(out).replaceAll("$1***$3");
+        out = KV_SECRET_FIELD.matcher(out).replaceAll("$1$2***");
+        return out;
+    }
+
+    private static boolean isSensitiveToken(String value) {
+        if (value == null || value.isEmpty()) return false;
+        return (
+            BEARER_OR_BASIC_SECRET.matcher(value).find() ||
+            API_KEY_SECRET.matcher(value).find() ||
+            JWT_SECRET.matcher(value).find() ||
+            JSON_SECRET_FIELD.matcher(value).find() ||
+            KV_SECRET_FIELD.matcher(value).find()
+        );
+    }
+
     public static String escapeLabel(String value) {
         if (value == null || value.isEmpty()) return "";
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
+        String safe = redactSensitive(value);
+        StringBuilder out = new StringBuilder(safe.length());
+        for (int i = 0; i < safe.length(); i++) {
+            char c = safe.charAt(i);
             switch (c) {
                 case '\\' -> out.append("\\\\");
                 case '"' -> out.append("\\\"");
                 case '\n' -> out.append("\\n");
                 case '\r' -> out.append("\\r");
                 default -> {
-                    if (c >= 0x20 && c != 0x7f) out.append(c);
+                    if (c >= 0x20 && c != 0x7f && !Character.isISOControl(c) && c != '\u2028' && c != '\u2029') {
+                        out.append(c);
+                    }
                 }
             }
         }
         return out.toString();
     }
 
+    static double sanitizeNonNegative(double value) {
+        if (!Double.isFinite(value) || value <= 0.0) return 0.0;
+        return value;
+    }
+
+    private static long clampDurationNanos(long elapsedNanos) {
+        if (elapsedNanos <= 0L) return 0L;
+        return Math.min(elapsedNanos, MAX_DURATION_NANOS);
+    }
+
     private static String formatMs(double ms) {
-        return String.format(Locale.ROOT, "%.3f", ms);
+        return String.format(Locale.ROOT, "%.3f", sanitizeNonNegative(ms));
     }
 
     private static double nanosToMs(long nanos) {
-        return round3((double) nanos / 1_000_000.0);
+        return round3((double) Math.max(0L, nanos) / 1_000_000.0);
     }
 
     private static double round3(double v) {
-        return Math.round(v * 1000.0) / 1000.0;
+        double safe = sanitizeNonNegative(v);
+        return Math.round(safe * 1000.0) / 1000.0;
     }
 
     private static double round4(double v) {
-        return Math.round(v * 10000.0) / 10000.0;
+        double safe = sanitizeNonNegative(v);
+        return Math.round(safe * 10000.0) / 10000.0;
     }
 
     private static long percentile(long[] sorted, double quantile) {
@@ -483,15 +562,15 @@ public class ObservabilityMetricsRegistry {
         }
 
         RouteSnapshot snapshot() {
-            long c = count.sum();
-            long s2 = status2xx.sum();
-            long s4 = status4xx.sum();
-            long s5 = status5xx.sum();
-            long total = totalNanos.sum();
-            long max = maxNanos.get();
+            long c = Math.max(0L, count.sum());
+            long s2 = Math.max(0L, status2xx.sum());
+            long s4 = Math.max(0L, status4xx.sum());
+            long s5 = Math.max(0L, status5xx.sum());
+            long total = Math.max(0L, totalNanos.sum());
+            long max = Math.max(0L, maxNanos.get());
 
             long written = writeIndex.get();
-            int scanLimit = (int) Math.min(written, RING_CAPACITY);
+            int scanLimit = written < 0L ? RING_CAPACITY : (int) Math.min(written, RING_CAPACITY);
             long[] buffer = new long[scanLimit];
             int sampleSize = 0;
             for (int i = 0; i < scanLimit; i++) {
@@ -527,7 +606,19 @@ public class ObservabilityMetricsRegistry {
         double p95LatencyMs,
         double p99LatencyMs,
         double maxLatencyMs
-    ) {}
+    ) {
+        public RouteSnapshot {
+            count = Math.max(0L, count);
+            status2xx = Math.max(0L, status2xx);
+            status4xx = Math.max(0L, status4xx);
+            status5xx = Math.max(0L, status5xx);
+            avgLatencyMs = sanitizeNonNegative(avgLatencyMs);
+            p50LatencyMs = sanitizeNonNegative(p50LatencyMs);
+            p95LatencyMs = Math.max(p50LatencyMs, sanitizeNonNegative(p95LatencyMs));
+            p99LatencyMs = Math.max(p95LatencyMs, sanitizeNonNegative(p99LatencyMs));
+            maxLatencyMs = Math.max(p99LatencyMs, sanitizeNonNegative(maxLatencyMs));
+        }
+    }
 
     public record Snapshot(
         Instant generatedAt,
@@ -548,5 +639,22 @@ public class ObservabilityMetricsRegistry {
         long gcTimeMs,
         List<RouteSnapshot> routes,
         Map<String, Long> customCounters
-    ) {}
+    ) {
+        public Snapshot {
+            uptimeSeconds = Math.max(0L, uptimeSeconds);
+            inFlightRequests = Math.max(0L, inFlightRequests);
+            totalRequests = Math.max(0L, totalRequests);
+            status2xxCount = Math.max(0L, status2xxCount);
+            status4xxCount = Math.max(0L, status4xxCount);
+            status5xxCount = Math.max(0L, status5xxCount);
+            errorRate = Math.min(1.0, sanitizeNonNegative(errorRate));
+            heapUsedBytes = Math.max(0L, heapUsedBytes);
+            heapMaxBytes = Math.max(0L, heapMaxBytes);
+            nonHeapUsedBytes = Math.max(0L, nonHeapUsedBytes);
+            liveThreads = Math.max(0, liveThreads);
+            peakThreads = Math.max(liveThreads, Math.max(0, peakThreads));
+            gcCount = Math.max(0L, gcCount);
+            gcTimeMs = Math.max(0L, gcTimeMs);
+        }
+    }
 }
