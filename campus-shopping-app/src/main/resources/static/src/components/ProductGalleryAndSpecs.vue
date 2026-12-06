@@ -104,6 +104,20 @@ export function resolveGallerySwipeStep(
   return delta < 0 ? 1 : -1;
 }
 
+export function resolveGalleryKeyStep(
+  key: string,
+  currentIndex: number,
+  total: number,
+): number | null {
+  const count = Math.trunc(Number(total) || 0);
+  if (count <= 1) return null;
+  if (key === 'ArrowLeft') return stepGalleryIndex(currentIndex, count, -1);
+  if (key === 'ArrowRight') return stepGalleryIndex(currentIndex, count, 1);
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return null;
+}
+
 export function selectSkuWithQuantityReset(skuId: string): { chosenSkuId: string; quantity: 1 } {
   return {
     chosenSkuId: String(skuId || ''),
@@ -168,6 +182,14 @@ watch(
 
 const detailImages = computed(() => normalizeGalleryImages(props.product));
 
+watch(
+  () => detailImages.value.length,
+  (len) => {
+    if (len <= 0) imageIndex.value = 0;
+    else if (imageIndex.value >= len) imageIndex.value = len - 1;
+  },
+);
+
 const currentImage = computed(
   () => detailImages.value[imageIndex.value] || detailImages.value[0] || { url: '' },
 );
@@ -194,6 +216,13 @@ function prevImage() {
 
 function nextImage() {
   imageIndex.value = stepGalleryIndex(imageIndex.value, detailImages.value.length, 1);
+}
+
+function onGalleryKeydown(event: KeyboardEvent) {
+  const next = resolveGalleryKeyStep(event.key, imageIndex.value, detailImages.value.length);
+  if (next === null) return;
+  event.preventDefault();
+  imageIndex.value = next;
 }
 
 function onTouchStart(event: TouchEvent) {
@@ -233,7 +262,13 @@ function closeLightbox() {
 <template>
   <div class="detail-cabin-card">
     <div class="detail-layout">
-      <div class="detail-gallery-col">
+      <div
+        class="detail-gallery-col"
+        role="region"
+        aria-roledescription="carousel"
+        :aria-label="product.title + ' 商品图片'"
+        @keydown="onGalleryKeydown"
+      >
         <div class="detail-art" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
           <button
             type="button"
@@ -265,9 +300,11 @@ function closeLightbox() {
         <div v-if="detailImages.length > 1" class="detail-image-thumbs">
           <button
             v-for="(img, i) in detailImages"
-            :key="img.imageId || img.url"
+            :key="(img.imageId || img.url) + ':' + i"
             type="button"
             :class="{ active: i === imageIndex }"
+            :aria-label="'查看第 ' + (i + 1) + ' 张商品图'"
+            :aria-pressed="i === imageIndex"
             @click="imageIndex = i"
           >
             <ProductImage :src="img.url" :alt="product.title" />
@@ -407,6 +444,7 @@ function closeLightbox() {
       role="dialog"
       aria-modal="true"
       :aria-label="product.title + '大图预览'"
+      @keydown="onGalleryKeydown"
     >
       <button
         type="button"

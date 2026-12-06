@@ -85,7 +85,7 @@ import { computed, ref, watch } from 'vue';
 import { api } from '../services/api.js';
 import { membershipStatusLabel, pathId } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
-import { go, notify } from '../services/store.js';
+import { go, notify, store } from '../services/store.js';
 
 const props = withDefaults(
   defineProps<{
@@ -108,13 +108,12 @@ const emit = defineEmits<{
 
 const scope = requestScope();
 const inviteUser = ref('');
+let mutationEpoch = 0;
 
-watch(
-  () => props.merchantId,
-  () => {
-    inviteUser.value = '';
-  },
-);
+watch([() => props.merchantId, () => store.identityVersion], () => {
+  ++mutationEpoch;
+  inviteUser.value = '';
+});
 
 const assignableRoles = computed(() => filterAssignableRoles(props.roles));
 
@@ -125,22 +124,27 @@ async function runOwnerMutation(
 ): Promise<boolean> {
   if (!props.canOwner || !props.canAct || props.busy || !props.merchantId) return false;
   const targetMerchantId = props.merchantId;
+  const epoch = mutationEpoch;
   const current = scope.capture();
   emit('update:busy', true);
   try {
     await api(url, { method, body });
-    if (!current() || props.merchantId !== targetMerchantId) return false;
+    if (epoch !== mutationEpoch || !current() || props.merchantId !== targetMerchantId) {
+      return false;
+    }
     notify('操作成功');
     emit('updated');
     return true;
   } catch (err: unknown) {
     const e = err as { message?: string };
-    if (current() && props.merchantId === targetMerchantId) {
+    if (epoch === mutationEpoch && current() && props.merchantId === targetMerchantId) {
       notify(e?.message || '操作失败');
     }
     return false;
   } finally {
-    if (current()) emit('update:busy', false);
+    if (epoch === mutationEpoch && current() && props.merchantId === targetMerchantId) {
+      emit('update:busy', false);
+    }
   }
 }
 
@@ -231,13 +235,19 @@ async function handleRoleChange(member: MerchantMemberRow, event: Event) {
           id="merchantops-field-4"
           v-model="inviteUser"
           class="admin-input"
+          :disabled="!canAct || !canOwner"
           required
           maxlength="32"
           placeholder="用户名"
         />
         <button type="submit" class="teal-button" :disabled="!canAct || !canOwner">发送邀请</button>
       </form>
-      <button type="button" class="outline-button small" @click="go('/merchant/roles')">
+      <button
+        v-if="canOwner"
+        type="button"
+        class="outline-button small"
+        @click="go('/merchant/roles')"
+      >
         管理角色和权限
       </button>
     </section>

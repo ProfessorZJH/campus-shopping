@@ -2677,9 +2677,13 @@ html[data-admin-theme='antd'] .product-table tbody tr:hover td {
   color: #1d2129;
 }
 
+.quick-verify-result-main strong,
+.quick-verify-result-items {
+  overflow-wrap: anywhere;
+}
+
 .quick-verify-result-items {
   color: #4e5969;
-  overflow-wrap: anywhere;
 }
 
 .quick-verify-result-meta {

@@ -174,7 +174,7 @@ import {
   pickupStatusLabel,
 } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
-import { money, notify } from '../services/store.js';
+import { money, notify, store } from '../services/store.js';
 
 const props = withDefaults(
   defineProps<{
@@ -207,15 +207,14 @@ const scope = requestScope();
 const quickToken = ref('');
 const orderToken = ref('');
 const lastVerified = ref<VerifiedOrderSummary | null>(null);
+let verifyEpoch = 0;
 
-watch(
-  () => props.merchantId,
-  () => {
-    quickToken.value = '';
-    orderToken.value = '';
-    lastVerified.value = null;
-  },
-);
+watch([() => props.merchantId, () => store.identityVersion], () => {
+  ++verifyEpoch;
+  quickToken.value = '';
+  orderToken.value = '';
+  lastVerified.value = null;
+});
 
 watch(
   () => props.selectedOrder?.orderId,
@@ -234,6 +233,7 @@ async function submitQuickVerify() {
   }
   if (!props.canAct || props.busy || !props.merchantId) return;
   const targetMerchantId = props.merchantId;
+  const epoch = verifyEpoch;
   const current = scope.capture();
   emit('update:busy', true);
   try {
@@ -241,7 +241,7 @@ async function submitQuickVerify() {
       method: 'POST',
       body: { token: decision.token },
     });
-    if (!current() || props.merchantId !== targetMerchantId) return;
+    if (epoch !== verifyEpoch || !current() || props.merchantId !== targetMerchantId) return;
     quickToken.value = '';
     const summary = normalizeVerifiedOrderSummary(res);
     lastVerified.value = summary;
@@ -249,11 +249,13 @@ async function submitQuickVerify() {
     emit('verified', summary);
   } catch (err: unknown) {
     const e = err as { message?: string };
-    if (current() && props.merchantId === targetMerchantId) {
+    if (epoch === verifyEpoch && current() && props.merchantId === targetMerchantId) {
       notify(e?.message || '核销失败');
     }
   } finally {
-    if (current()) emit('update:busy', false);
+    if (epoch === verifyEpoch && current() && props.merchantId === targetMerchantId) {
+      emit('update:busy', false);
+    }
   }
 }
 
@@ -267,6 +269,7 @@ async function submitOrderVerify() {
   if (!props.canAct || props.busy || !props.merchantId) return;
   const targetMerchantId = props.merchantId;
   const targetOrderId = props.selectedOrder.orderId;
+  const epoch = verifyEpoch;
   const current = scope.capture();
   emit('update:busy', true);
   try {
@@ -277,17 +280,21 @@ async function submitOrderVerify() {
         body: { token: decision.token },
       },
     );
-    if (!current() || props.merchantId !== targetMerchantId) return;
-    orderToken.value = '';
+    if (epoch !== verifyEpoch || !current() || props.merchantId !== targetMerchantId) return;
+    if (props.selectedOrder?.orderId === targetOrderId) {
+      orderToken.value = '';
+    }
     notify('操作成功');
     emit('verified', normalizeVerifiedOrderSummary(res));
   } catch (err: unknown) {
     const e = err as { message?: string };
-    if (current() && props.merchantId === targetMerchantId) {
+    if (epoch === verifyEpoch && current() && props.merchantId === targetMerchantId) {
       notify(e?.message || '核销失败');
     }
   } finally {
-    if (current()) emit('update:busy', false);
+    if (epoch === verifyEpoch && current() && props.merchantId === targetMerchantId) {
+      emit('update:busy', false);
+    }
   }
 }
 </script>

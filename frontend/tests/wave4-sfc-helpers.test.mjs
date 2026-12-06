@@ -76,6 +76,7 @@ const {
   formatMinPriceLabel,
   normalizeGalleryImages,
   resolveDefaultDetailSku,
+  resolveGalleryKeyStep,
   resolveGallerySwipeStep,
   resolveMinPriceSku,
   selectSkuWithQuantityReset,
@@ -317,6 +318,12 @@ test('ProductGalleryAndSpecs preserves minimum price SKU, SKU-switch quantity re
   assert.equal(resolveGallerySwipeStep(150, 200, 3), -1);
   assert.equal(resolveGallerySwipeStep(150, 170, 3), 0);
   assert.equal(resolveGallerySwipeStep(200, 100, 1), 0);
+  assert.equal(resolveGalleryKeyStep('ArrowRight', 0, 3), 1);
+  assert.equal(resolveGalleryKeyStep('ArrowLeft', 0, 3), 2);
+  assert.equal(resolveGalleryKeyStep('Home', 2, 3), 0);
+  assert.equal(resolveGalleryKeyStep('End', 0, 3), 2);
+  assert.equal(resolveGalleryKeyStep('ArrowRight', 0, 1), null);
+  assert.equal(resolveGalleryKeyStep('Enter', 0, 3), null);
 });
 
 test('CartMerchantGroupCard enforces refresh checkout-lock, grouping subtotals, and idempotency key reuse', () => {

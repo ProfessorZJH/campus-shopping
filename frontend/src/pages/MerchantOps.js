@@ -354,6 +354,24 @@ export default {
       [() => store.identityVersion, () => store.merchantId, route, restricted],
       ([nextIdentity, nextMid], [prevIdentity, prevMid]) => {
         clearTimeout(realtimeReloadTimer);
+        if (nextIdentity !== prevIdentity || (prevMid && nextMid !== prevMid)) {
+          ++loadVersion;
+          ++historyVersion;
+          busy.value = false;
+          error.value = '';
+          stats.value = null;
+          orders.value = [];
+          afterSales.value = [];
+          members.value = [];
+          roles.value = [];
+          moves.value = [];
+          stockRows.value = [];
+          picked.value = null;
+          decision.value = '';
+          reason.value = '';
+          historyEvents.value = [];
+          historyError.value = '';
+        }
         if (nextIdentity !== prevIdentity || nextMid !== prevMid) realtime.resetIdentity();
         else realtime.disconnect();
         realtime.connect();
@@ -510,6 +528,7 @@ export default {
     /** 售后历史按 aftersale.read 授权读取，并用请求代次丢弃切换案件后的迟到响应。 */
     async function openAfterSaleDecision(orderId) {
       const version = ++historyVersion;
+      const current = scope.capture();
       decision.value = orderId;
       reason.value = '';
       historyEvents.value = [];
@@ -518,7 +537,7 @@ export default {
       historyLoading.value = true;
       try {
         const events = await api(midPath() + '/orders/' + pathId(orderId) + '/after-sale-history');
-        if (version !== historyVersion || decision.value !== orderId) return;
+        if (version !== historyVersion || !current() || decision.value !== orderId) return;
         historyEvents.value = (events || []).filter(
           (e) =>
             e.type.startsWith('REFUND_') ||
@@ -526,9 +545,9 @@ export default {
             e.type.startsWith('PLATFORM_'),
         );
       } catch (e) {
-        if (version === historyVersion) historyError.value = e.message;
+        if (version === historyVersion && current()) historyError.value = e.message;
       } finally {
-        if (version === historyVersion) historyLoading.value = false;
+        if (version === historyVersion && current()) historyLoading.value = false;
       }
     }
     async function decisionAction(s, approved) {

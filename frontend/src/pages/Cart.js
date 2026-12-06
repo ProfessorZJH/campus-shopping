@@ -169,6 +169,7 @@ export default {
     /** 确认页必须重新读取购物车与门店；旧页面数据不能作为已核实结果提交。 */
     async function loadConfirmation() {
       const stamp = ++confirmVersion,
+        current = scope.capture(),
         merchant = merchantId.value,
         chosenSet = new Set(checkedSkus.value);
       confirmLoading.value = true;
@@ -181,7 +182,7 @@ export default {
           api('/cart'),
           api('/merchants/public/' + pathId(merchant)),
         ]);
-        if (stamp !== confirmVersion) return;
+        if (stamp !== confirmVersion || !current()) return;
         const rows = (cart || []).filter(
           (i) => i.merchantId === merchant && (chosenSet.size === 0 || chosenSet.has(i.skuId)),
         );
@@ -192,9 +193,9 @@ export default {
         else if (rows.some((i) => !i.sellable || i.available < i.quantity))
           confirmError.value = '部分商品库存不足或已失效，请返回调整后重新确认';
       } catch (e) {
-        if (stamp === confirmVersion) confirmError.value = e.message;
+        if (stamp === confirmVersion && current()) confirmError.value = e.message;
       } finally {
-        if (stamp === confirmVersion) confirmLoading.value = false;
+        if (stamp === confirmVersion && current()) confirmLoading.value = false;
       }
     }
 
