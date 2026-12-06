@@ -6,45 +6,73 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.IOException;
+import java.util.Objects;
+import java.util.function.LongSupplier;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** 来源限流不信任 X-Forwarded-For；运行中 Redis 故障不得绕过校验。 */
+/**
+ * 登录与注册来源限流：绝不信任 {@code X-Forwarded-For} 等可伪造转发头，仅使用 {@code request.getRemoteAddr()}；
+ * 运行中安全 Redis 故障返回 503 拒绝绕过，超限返回 429 与标准 {@code Retry-After} 秒数，无仓储注入时采用严格有界本地窗口。
+ */
 public final class AuthenticationRateFilter extends OncePerRequestFilter {
 
     private final ObjectMapper mapper;
     private final boolean enabled;
     private final IRequestQuotaRepository quotas;
+    private final LongSupplier clockMillis;
+    private final PublicAntiCrawlerFilter.BoundedWindowStore localQuotas;
 
     public AuthenticationRateFilter(ObjectMapper mapper, boolean enabled, IRequestQuotaRepository quotas) {
-        this.mapper = mapper;
+        this(mapper, enabled, quotas, PublicAntiCrawlerFilter.DEFAULT_MAX_LOCAL_ENTRIES, System::currentTimeMillis);
+    }
+
+    public AuthenticationRateFilter(ObjectMapper mapper, boolean enabled, IRequestQuotaRepository quotas, int maxLocalEntries, LongSupplier clockMillis) {
+        if (maxLocalEntries < 1) {
+            throw new IllegalArgumentException("本地限流窗口容量上限必须大于 0");
+        }
+        this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.enabled = enabled;
         this.quotas = quotas;
+        this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis");
+        this.localQuotas = new PublicAntiCrawlerFilter.BoundedWindowStore(maxLocalEntries);
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest r) {
-        return (
-            !enabled ||
-            !"POST".equals(r.getMethod()) ||
-            !(RequestPath.applicationPath(r).equals("/api/v1/auth/login") || RequestPath.applicationPath(r).equals("/api/v1/auth/register"))
-        );
+        if (!enabled || !"POST".equals(r.getMethod())) {
+            return true;
+        }
+        String path = RequestPath.applicationPath(r);
+        return !(path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/register"));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         boolean register = RequestPath.applicationPath(request).endsWith("register");
+        String ip = PublicAntiCrawlerFilter.safeClientIp(request);
+        String policy = register ? "register-source" : "login-source";
+        int permits = register ? 30 : 300;
+        int windowSeconds = register ? 300 : 60;
+
         long retry;
-        try {
-            retry = quotas.acquire(register ? "register-source" : "login-source", request.getRemoteAddr(), register ? 30 : 300, register ? 300 : 60);
-        } catch (RuntimeException error) {
-            ApiErrorWriter.write(mapper, response, 503, ResponseCode.UN_ERROR);
-            return;
+        if (quotas != null) {
+            try {
+                retry = quotas.acquire(policy, ip, permits, windowSeconds);
+            } catch (RuntimeException error) {
+                ApiErrorWriter.write(mapper, response, 503, ResponseCode.UN_ERROR);
+                return;
+            }
+        } else {
+            retry = localQuotas.acquire(policy, ip, permits, windowSeconds, clockMillis.getAsLong());
         }
         if (retry > 0) {
-            response.setHeader("Retry-After", Long.toString(retry));
-            ApiErrorWriter.write(mapper, response, 429, ResponseCode.AUTH_RATE_LIMITED);
+            PublicAntiCrawlerFilter.writeRateLimited(mapper, response, retry);
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    public int localWindowCount() {
+        return localQuotas.size();
     }
 }
