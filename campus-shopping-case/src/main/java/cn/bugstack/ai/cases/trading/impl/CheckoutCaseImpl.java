@@ -91,7 +91,7 @@ public class CheckoutCaseImpl implements ICheckoutCase {
     public OrderReadModel checkout(String buyer, String merchant, List<CheckoutItemEntity> items, String requestKey, String buyerRemark, String pickupSlot) {
         accounts.requireActive(buyer);
         String key = text(requestKey, "下单幂等键", 64);
-        text(merchant, "商户编号", 36);
+        String cleanMerchant = text(merchant, "商户编号", 36);
         String cleanRemark = optional(buyerRemark, 200);
         String cleanSlot = PickupSlotPolicy.normalize(pickupSlot);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
@@ -108,7 +108,7 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         }
         List<CheckoutItemEntity> sorted = List.copyOf(canonicalItems.values());
         List<Object> fp = new ArrayList<>();
-        fp.add(merchant);
+        fp.add(cleanMerchant);
         if (!cleanRemark.isEmpty() || !PickupSlotPolicy.IMMEDIATE.equals(cleanSlot)) {
             fp.add(cleanRemark);
             fp.add(cleanSlot);
@@ -129,7 +129,7 @@ public class CheckoutCaseImpl implements ICheckoutCase {
             }
         }
         cart.lockCart(buyer);
-        var m = merchants.requireActiveForNewTrade(merchant);
+        var m = merchants.requireActiveForNewTrade(cleanMerchant);
         Map<String, SkuOfferVO> offers = catalog
             .saleOffersForUpdate(sorted.stream().map(CheckoutItemEntity::skuId).toList())
             .stream()
@@ -139,18 +139,18 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         for (var i : sorted) {
             SkuOfferVO o = offers.get(i.skuId());
             require(o != null, ResponseCode.PRODUCT_UNAVAILABLE);
-            require(merchant.equals(o.merchantId()) && m.storeId().equals(o.storeId()), ResponseCode.ORDER_MIXED_MERCHANT);
+            require(cleanMerchant.equals(o.merchantId()) && m.storeId().equals(o.storeId()), ResponseCode.ORDER_MIXED_MERCHANT);
             require(o.priceCent() == i.expectedPriceCent() && o.version() == i.expectedVersion(), ResponseCode.PRICE_CHANGED);
             snapshots.add(new OrderItemEntity(o.skuId(), o.title(), o.specKey(), o.priceCent(), i.quantity(), o.imageUrl()));
             quantities.add(new SkuQuantityVO(o.skuId(), i.quantity()));
         }
         String orderId = UUID.randomUUID().toString();
-        inventory.reserve(orderId, merchant, m.storeId(), quantities);
+        inventory.reserve(orderId, cleanMerchant, m.storeId(), quantities);
         long minutes = Math.max(1, Math.min(paymentMinutes, 60));
         OrderAggregate order = trading.create(
             orderId,
             buyer,
-            merchant,
+            cleanMerchant,
             m.storeId(),
             m.storeName(),
             m.location(),

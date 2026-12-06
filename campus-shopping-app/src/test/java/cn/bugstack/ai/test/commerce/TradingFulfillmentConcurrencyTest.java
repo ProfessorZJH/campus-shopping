@@ -138,7 +138,9 @@ class TradingFulfillmentConcurrencyTest {
         assertEquals(0L, stock.onHand() - stock.reserved());
         assertTrue(stock.onHand() >= stock.reserved() && stock.reserved() >= 0);
         assertEquals(5, h.orderCount());
+        assertEquals(5, h.inventoryRepo.movements.size(), "回滚的并发失败单不得残留库存流水");
         for (String orderId : createdOrderIds) {
+            assertEquals(1500L, h.orderService.order(orderId).getTotalCent());
             List<OrderEventVO> timeline = h.eventService.events(orderId);
             assertEquals(List.of("ORDER_CREATED"), timeline.stream().map(OrderEventVO::type).toList());
         }
@@ -159,12 +161,14 @@ class TradingFulfillmentConcurrencyTest {
         CountDownLatch start = new CountDownLatch(1);
         List<Future<String>> futures = new ArrayList<>();
         List<List<String>> lockTraces = Collections.synchronizedList(new ArrayList<>());
+        List<List<String>> offerTraces = Collections.synchronizedList(new ArrayList<>());
+        List<String> createdOrderIds = Collections.synchronizedList(new ArrayList<>());
         AtomicInteger succeeded = new AtomicInteger();
         AtomicInteger stockFailed = new AtomicInteger();
 
         try {
             for (int i = 0; i < threads; i++) {
-                final boolean reverse = (i % 2 == 1);
+                final boolean reverse = i % 2 == 1;
                 final String buyer = "multi-buyer-" + i;
                 final String reqKey = "multi-key-" + i;
                 final List<CheckoutItemEntity> items = reverse
@@ -175,9 +179,12 @@ class TradingFulfillmentConcurrencyTest {
                         ready.countDown();
                         assertTrue(start.await(5, TimeUnit.SECONDS));
                         List<String> trace = new ArrayList<>();
+                        List<String> offerTrace = new ArrayList<>();
                         h.stockLockTrace.set(trace);
+                        h.offerLockTrace.set(offerTrace);
                         try {
-                            h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, items, reqKey));
+                            OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, items, reqKey));
+                            createdOrderIds.add(created.orderId());
                             succeeded.incrementAndGet();
                             return "OK";
                         } catch (AppException e) {
@@ -186,7 +193,9 @@ class TradingFulfillmentConcurrencyTest {
                             return e.getCode();
                         } finally {
                             lockTraces.add(List.copyOf(trace));
+                            offerTraces.add(List.copyOf(offerTrace));
                             h.stockLockTrace.remove();
+                            h.offerLockTrace.remove();
                         }
                     })
                 );
@@ -202,8 +211,16 @@ class TradingFulfillmentConcurrencyTest {
 
         assertEquals(4, succeeded.get(), "受限于 sku-b=4，严格只能成交4单");
         assertEquals(12, stockFailed.get());
+        for (List<String> trace : offerTraces) {
+            assertEquals(List.of("sku-a", "sku-b"), trace, "报价锁必须严格按 skuId 升序请求");
+        }
         for (List<String> trace : lockTraces) {
             assertEquals(List.of("sku-a", "sku-b"), trace, "所有线程无论输入顺序如何，都必须严格按 skuId 升序加库存行锁");
+        }
+        for (String orderId : createdOrderIds) {
+            OrderAggregate saved = h.orderService.order(orderId);
+            assertEquals(1700L, saved.getTotalCent(), "升序重排不得扭曲订单实付总额");
+            assertEquals(List.of("sku-a", "sku-b"), saved.getItems().stream().map(OrderItemEntity::skuId).toList());
         }
         StockVO stockA = h.stock("sku-a");
         StockVO stockB = h.stock("sku-b");
@@ -228,7 +245,7 @@ class TradingFulfillmentConcurrencyTest {
 
         try {
             for (int i = 0; i < threads; i++) {
-                final boolean reverse = (i % 2 == 1);
+                final boolean reverse = i % 2 == 1;
                 final String slotVariant = switch (i % 4) {
                     case 0 -> "IMMEDIATE";
                     case 1 -> " immediate ";
@@ -242,9 +259,7 @@ class TradingFulfillmentConcurrencyTest {
                     pool.submit(() -> {
                         ready.countDown();
                         assertTrue(start.await(5, TimeUnit.SECONDS));
-                        OrderReadModel order = h.tx(() ->
-                            h.checkout.checkout("buyer-idem", MERCHANT_ID, items, "same-request-key", "", slotVariant)
-                        );
+                        OrderReadModel order = h.tx(() -> h.checkout.checkout("buyer-idem", MERCHANT_ID, items, "same-request-key", "", slotVariant));
                         return order.orderId();
                     })
                 );
@@ -258,6 +273,7 @@ class TradingFulfillmentConcurrencyTest {
             assertEquals(1, returnedIds.size(), "8线程并发重放同一幂等键必须返回完全一致的 orderId");
             String orderId = returnedIds.iterator().next();
             assertEquals(1, h.orderCount());
+            assertEquals(4200L, h.orderService.order(orderId).getTotalCent());
             assertEquals(1L, h.stock("sku-a").reserved());
             assertEquals(2L, h.stock("sku-b").reserved());
             assertEquals(1, h.eventService.events(orderId).size());
@@ -304,9 +320,7 @@ class TradingFulfillmentConcurrencyTest {
             for (int round = 0; round < 10; round++) {
                 final String buyer = "race-buyer-" + round;
                 final String reqKey = "pay-cancel-" + round;
-                OrderReadModel created = h.tx(() ->
-                    h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 2, 1200L, 0L)), reqKey)
-                );
+                OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 2, 1200L, 0L)), reqKey));
                 String orderId = created.orderId();
                 long reservedBefore = h.stock("sku-race").reserved();
 
@@ -358,6 +372,7 @@ class TradingFulfillmentConcurrencyTest {
                     assertEquals("PAID", payRes);
                     assertEquals("CANCEL_REJECTED", cancelRes);
                     assertEquals("CANCEL_REJECTED", cancelReplayRes);
+                    assertTrue(h.orderRepo.payments.contains(orderId));
                     assertNotNull(h.fulfillmentService.pickup(orderId));
                     assertEquals(reservedBefore, h.stock("sku-race").reserved());
                     assertEquals(List.of("ORDER_CREATED", "PAYMENT_SUCCEEDED"), eventTypes);
@@ -365,6 +380,8 @@ class TradingFulfillmentConcurrencyTest {
                     assertEquals(OrderStatusEnumVO.CANCELED, finalOrder.state());
                     assertEquals("PAY_REJECTED", payRes);
                     assertEquals("CANCELED", cancelRes);
+                    assertEquals("CANCELED", cancelReplayRes);
+                    assertFalse(h.orderRepo.payments.contains(orderId));
                     assertNull(h.fulfillmentService.pickup(orderId));
                     assertEquals(reservedBefore - 2, h.stock("sku-race").reserved());
                     assertEquals(List.of("ORDER_CREATED", "CANCELED"), eventTypes);
@@ -376,13 +393,11 @@ class TradingFulfillmentConcurrencyTest {
                 h.setNow(BASE_NOW);
                 final String buyer = "expire-buyer-" + round;
                 final String reqKey = "pay-expire-" + round;
-                OrderReadModel created = h.tx(() ->
-                    h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 1, 1200L, 0L)), reqKey)
-                );
+                OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 1, 1200L, 0L)), reqKey));
                 String orderId = created.orderId();
                 long reservedBefore = h.stock("sku-race").reserved();
                 // 偶数轮在过期前1秒，奇数轮在过期后1秒，覆盖两端竞态。
-                final boolean pastDeadline = (round % 2 == 1);
+                final boolean pastDeadline = round % 2 == 1;
                 h.setNow(pastDeadline ? BASE_NOW.plus(Duration.ofMinutes(16)) : BASE_NOW.plus(Duration.ofMinutes(14)));
 
                 CountDownLatch ready = new CountDownLatch(2);
@@ -394,9 +409,7 @@ class TradingFulfillmentConcurrencyTest {
                         h.tx(() -> h.lifecycle.pay(buyer, orderId, "ALIPAY"));
                         return "PAID";
                     } catch (AppException e) {
-                        assertTrue(
-                            ResponseCode.ORDER_EXPIRED.getCode().equals(e.getCode()) || ResponseCode.ORDER_STATE_INVALID.getCode().equals(e.getCode())
-                        );
+                        assertTrue(ResponseCode.ORDER_EXPIRED.getCode().equals(e.getCode()) || ResponseCode.ORDER_STATE_INVALID.getCode().equals(e.getCode()));
                         return e.getCode();
                     }
                 });
@@ -418,11 +431,13 @@ class TradingFulfillmentConcurrencyTest {
                 List<String> eventTypes = h.eventService.events(orderId).stream().map(OrderEventVO::type).toList();
                 if (pastDeadline) {
                     assertEquals(OrderStatusEnumVO.CANCELED, finalOrder.state());
+                    assertFalse(h.orderRepo.payments.contains(orderId));
                     assertNull(h.fulfillmentService.pickup(orderId));
                     assertEquals(reservedBefore - 1, h.stock("sku-race").reserved());
                     assertEquals(List.of("ORDER_CREATED", "EXPIRED"), eventTypes);
                 } else {
                     assertEquals(OrderStatusEnumVO.PAID, finalOrder.state());
+                    assertTrue(h.orderRepo.payments.contains(orderId));
                     assertNotNull(h.fulfillmentService.pickup(orderId));
                     assertEquals(reservedBefore, h.stock("sku-race").reserved());
                     assertEquals(List.of("ORDER_CREATED", "PAYMENT_SUCCEEDED"), eventTypes);
@@ -448,9 +463,7 @@ class TradingFulfillmentConcurrencyTest {
             for (int round = 0; round < 20; round++) {
                 final String buyer = "ful-buyer-" + round;
                 final String reqKey = "ful-key-" + round;
-                OrderReadModel created = h.tx(() ->
-                    h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ful", 2, 1800L, 0L)), reqKey)
-                );
+                OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ful", 2, 1800L, 0L)), reqKey));
                 String orderId = created.orderId();
                 h.tx(() -> h.lifecycle.pay(buyer, orderId, "CAMPUS_CARD"));
                 h.tx(() -> {
@@ -544,28 +557,78 @@ class TradingFulfillmentConcurrencyTest {
                     assertEquals(0, eventTypes.stream().filter("PICKED_UP"::equals).count());
                     assertEquals(1, eventTypes.stream().filter("REFUND_REQUESTED"::equals).count());
 
-                    // 商户同意退款（并发重复审批必须幂等，不重复释放库存或重复写事件）
-                    h.tx(() -> {
-                        h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, orderId, "同意退款");
+                    // 商户同意退款（真正双线程并发重复审批必须幂等，不重复释放库存或重复写事件）
+                    CountDownLatch approveReady = new CountDownLatch(2);
+                    CountDownLatch approveStart = new CountDownLatch(1);
+                    Future<Void> approveA = pool.submit(() -> {
+                        approveReady.countDown();
+                        assertTrue(approveStart.await(5, TimeUnit.SECONDS));
+                        h.tx(() -> {
+                            h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, orderId, "同意退款");
+                            return null;
+                        });
                         return null;
                     });
-                    h.tx(() -> {
-                        h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, orderId, "同意退款");
+                    Future<Void> approveB = pool.submit(() -> {
+                        approveReady.countDown();
+                        assertTrue(approveStart.await(5, TimeUnit.SECONDS));
+                        h.tx(() -> {
+                            h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, orderId, "同意退款");
+                            return null;
+                        });
                         return null;
                     });
+                    assertTrue(approveReady.await(5, TimeUnit.SECONDS));
+                    approveStart.countDown();
+                    approveA.get(5, TimeUnit.SECONDS);
+                    approveB.get(5, TimeUnit.SECONDS);
                     assertEquals(OrderStatusEnumVO.REFUNDED, h.orderService.order(orderId).state());
+                    assertTrue(h.orderRepo.refunds.contains(orderId));
                     assertEquals(PickupStatusEnumVO.CANCELED, h.fulfillmentService.pickup(orderId).state());
                     assertEquals(onHandBefore, h.stock("sku-ful").onHand());
                     assertEquals(reservedBefore - 2, h.stock("sku-ful").reserved());
                     List<String> refundedEvents = h.eventService.events(orderId).stream().map(OrderEventVO::type).toList();
                     assertEquals(1, refundedEvents.stream().filter("MERCHANT_APPROVED"::equals).count());
                     assertEquals(1, refundedEvents.stream().filter("REFUND_COMPLETED"::equals).count());
-                    assertAppCode(ResponseCode.ORDER_STATE_INVALID, () ->
-                        h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, orderId, token.token()))
-                    );
+                    assertAppCode(ResponseCode.ORDER_STATE_INVALID, () -> h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, orderId, token.token())));
                 }
             }
             assertEquals(20, pickupWins + refundWins);
+            // 无论上方竞态是否全部由核销胜出，额外保底执行一次 4 线程并发同意退款幂等验证。
+            OrderReadModel refundOrder = h.tx(() ->
+                h.checkout.checkout("buyer-approve-race", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ful", 2, 1800L, 0L)), "approve-race-key")
+            );
+            h.tx(() -> h.lifecycle.pay("buyer-approve-race", refundOrder.orderId(), "WECHAT_PAY"));
+            h.tx(() -> h.lifecycle.requestRefund("buyer-approve-race", refundOrder.orderId(), "并发审批测试"));
+            CountDownLatch approveAllReady = new CountDownLatch(4);
+            CountDownLatch approveAllStart = new CountDownLatch(1);
+            List<Future<Void>> approveFutures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                approveFutures.add(
+                    pool.submit(() -> {
+                        approveAllReady.countDown();
+                        assertTrue(approveAllStart.await(5, TimeUnit.SECONDS));
+                        h.tx(() -> {
+                            h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, refundOrder.orderId(), "同意退款");
+                            return null;
+                        });
+                        return null;
+                    })
+                );
+            }
+            assertTrue(approveAllReady.await(5, TimeUnit.SECONDS));
+            approveAllStart.countDown();
+            for (Future<Void> f : approveFutures) f.get(5, TimeUnit.SECONDS);
+            assertEquals(OrderStatusEnumVO.REFUNDED, h.orderService.order(refundOrder.orderId()).state());
+            assertTrue(h.orderRepo.refunds.contains(refundOrder.orderId()));
+            assertEquals(
+                1,
+                h.eventService
+                    .events(refundOrder.orderId())
+                    .stream()
+                    .filter(e -> "REFUND_COMPLETED".equals(e.type()))
+                    .count()
+            );
             StockVO end = h.stock("sku-ful");
             assertEquals(0L, end.reserved(), "所有订单终态后预占必须清零");
             assertEquals(100L - pickupWins * 2L, end.onHand(), "实物库存仅按核销完成数扣减");
@@ -581,7 +644,7 @@ class TradingFulfillmentConcurrencyTest {
         h.seedSku("sku-a", "中性笔", "黑", 500L, 0L, 10);
         h.seedSku("sku-b", "尺子", "15cm", 300L, 0L, 10);
 
-        // 下单拒绝重复 SKU（含首尾空白伪装）与空白 SKU
+        // 下单拒绝重复 SKU（含首尾空白伪装）、超界数量（0/100）与空白 SKU
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
             h.tx(() ->
                 h.checkout.checkout(
@@ -593,16 +656,46 @@ class TradingFulfillmentConcurrencyTest {
             )
         );
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            h.tx(() -> h.checkout.checkout("buyer-dup", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-a", 0, 500L, 0L)), "dup-key-qty0"))
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            h.tx(() -> h.checkout.checkout("buyer-dup", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-a", 100, 500L, 0L)), "dup-key-qty100"))
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
             h.tx(() -> h.checkout.checkout("buyer-dup", MERCHANT_ID, List.of(new CheckoutItemEntity("   ", 1, 500L, 0L)), "dup-key-2"))
         );
+
+        // OrderAggregate 拒绝空白伪装重复 SKU，规范化首尾空白并保持总额一致
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            new OrderAggregate(
+                "ord-dup",
+                "u1",
+                MERCHANT_ID,
+                STORE_ID,
+                List.of(new OrderItemEntity("sku-a", "中性笔", "黑", 500L, 1), new OrderItemEntity(" sku-a ", "中性笔", "黑", 500L, 1)),
+                "PENDING_PAYMENT",
+                BASE_NOW.plusSeconds(900),
+                BASE_NOW
+            )
+        );
+        OrderAggregate normalizedOrder = new OrderAggregate(
+            "ord-norm",
+            "u1",
+            MERCHANT_ID,
+            STORE_ID,
+            List.of(new OrderItemEntity(" sku-b ", "尺子", "15cm", 300L, 3), new OrderItemEntity(" sku-a ", "中性笔", "黑", 500L, 2)),
+            "PENDING_PAYMENT",
+            BASE_NOW.plusSeconds(900),
+            BASE_NOW
+        );
+        assertEquals(1900L, normalizedOrder.getTotalCent());
+        assertEquals(List.of("sku-b", "sku-a"), normalizedOrder.getItems().stream().map(OrderItemEntity::skuId).toList());
 
         // InventoryServiceImpl.reserve 拒绝空/重复/空白伪装 SKU
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
             h.inventoryService.reserve("ord-x", MERCHANT_ID, STORE_ID, List.of(new SkuQuantityVO("sku-a", 1), new SkuQuantityVO(" sku-a ", 1)))
         );
-        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
-            h.inventoryService.reserve("ord-x", MERCHANT_ID, STORE_ID, List.of(new SkuQuantityVO(null, 1)))
-        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> h.inventoryService.reserve("ord-x", MERCHANT_ID, STORE_ID, List.of(new SkuQuantityVO(null, 1))));
 
         // stocksForProductWrite / stocksForConfirmation 自动去重并按升序传递锁键，拒绝空元素
         IInventoryRepository mockRepo = mock(IInventoryRepository.class);
@@ -633,6 +726,11 @@ class TradingFulfillmentConcurrencyTest {
         cartOrder.verify(cartRepo).setCart("u1", MERCHANT_ID, "sku-a", 2);
         cartOrder.verify(cartRepo).cartItem("u1", "sku-b");
         cartOrder.verify(cartRepo).setCart("u1", MERCHANT_ID, "sku-b", 1);
+
+        // CartServiceImpl.consumeCart 合并重复 SKU 时仍须守住单 SKU 1..99 上限，不能绕过边界或整型溢出
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            cartSvc.consumeCart("u1", List.of(new OrderItemEntity("sku-a", "中性笔", "黑", 500, 60), new OrderItemEntity(" sku-a ", "中性笔", "黑", 500, 40)))
+        );
     }
 
     @Test
@@ -882,9 +980,7 @@ class TradingFulfillmentConcurrencyTest {
         );
 
         // 2) 售后多轮申诉与平台终审链路 + 幂等重试
-        OrderReadModel o2 = h.tx(() ->
-            h.checkout.checkout("buyer-ev", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ev", 1, 2500L, 0L)), "ev-refund")
-        );
+        OrderReadModel o2 = h.tx(() -> h.checkout.checkout("buyer-ev", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ev", 1, 2500L, 0L)), "ev-refund"));
         h.tx(() -> h.lifecycle.pay("buyer-ev", o2.orderId(), "ALIPAY"));
         h.tx(() -> h.lifecycle.requestRefund("buyer-ev", o2.orderId(), "买错了"));
         h.tx(() -> h.lifecycle.requestRefund("buyer-ev", o2.orderId(), "买错了"));
@@ -958,6 +1054,7 @@ class TradingFulfillmentConcurrencyTest {
         final OrderLifecycleCaseImpl lifecycle;
 
         final ThreadLocal<List<String>> stockLockTrace = new ThreadLocal<>();
+        final ThreadLocal<List<String>> offerLockTrace = new ThreadLocal<>();
         volatile long stockLockDelayMs = 0;
 
         CommerceHarness(Instant start) {
@@ -984,6 +1081,8 @@ class TradingFulfillmentConcurrencyTest {
             ICatalogService catalog = mock(ICatalogService.class);
             when(catalog.saleOffersForUpdate(anyList())).thenAnswer(inv -> {
                 List<String> skuIds = inv.getArgument(0);
+                List<String> trace = offerLockTrace.get();
+                if (trace != null) trace.addAll(skuIds);
                 List<SkuOfferVO> out = new ArrayList<>();
                 for (String skuId : skuIds) {
                     SkuOfferVO offer = catalogOffers.get(skuId);

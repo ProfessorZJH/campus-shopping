@@ -78,23 +78,23 @@ public final class OrderAggregate {
         this.paymentTradeNo = optional(paymentTradeNo, 64);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
         Set<String> seen = new HashSet<>();
+        List<OrderItemEntity> normalizedItems = new ArrayList<>(items.size());
         long total = 0;
         for (OrderItemEntity item : items) {
+            require(item != null, ResponseCode.ILLEGAL_PARAMETER);
+            String cleanSkuId = text(item.skuId(), "SKU", 64);
             require(
-                item != null &&
-                    item.skuId() != null &&
-                    !item.skuId().isBlank() &&
-                    item.skuId().length() <= 64 &&
-                    seen.add(item.skuId().strip()) &&
-                    item.quantity() > 0 &&
-                    item.quantity() <= 99 &&
-                    item.unitPriceCent() > 0 &&
-                    item.unitPriceCent() <= 100000000L,
+                seen.add(cleanSkuId) && item.quantity() > 0 && item.quantity() <= 99 && item.unitPriceCent() > 0 && item.unitPriceCent() <= 100000000L,
                 ResponseCode.ILLEGAL_PARAMETER
+            );
+            normalizedItems.add(
+                cleanSkuId.equals(item.skuId())
+                    ? item
+                    : new OrderItemEntity(cleanSkuId, item.title(), item.specKey(), item.unitPriceCent(), item.quantity(), item.imageUrl())
             );
             total = Math.addExact(total, Math.multiplyExact(item.unitPriceCent(), (long) item.quantity()));
         }
-        this.items = List.copyOf(items);
+        this.items = List.copyOf(normalizedItems);
         this.totalCent = total;
         this.status = OrderStatusEnumVO.fromCode(status);
         this.deadline = Objects.requireNonNull(deadline);

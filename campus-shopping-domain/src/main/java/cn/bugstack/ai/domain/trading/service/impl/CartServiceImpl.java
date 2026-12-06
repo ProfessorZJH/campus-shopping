@@ -66,12 +66,14 @@ public class CartServiceImpl implements ICartService {
     public void consumeCart(String user, List<OrderItemEntity> items) {
         repository.lockCart(user);
         if (items == null || items.isEmpty()) return;
-        // 按 skuId 升序合并扣减量，消除重复 SKU 或乱序列表带来的行锁顺序漂移。
+        // 按 skuId 升序合并扣减量并守住单 SKU 1..99 上界，消除重复 SKU 或乱序列表带来的行锁顺序漂移。
+        require(items.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
         Map<String, Integer> deductions = new TreeMap<>();
         for (OrderItemEntity item : items) {
             require(item != null && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
             String skuId = text(item.skuId(), "SKU", 64);
-            deductions.merge(skuId, item.quantity(), Math::addExact);
+            int merged = deductions.merge(skuId, item.quantity(), Integer::sum);
+            require(merged <= 99, ResponseCode.ILLEGAL_PARAMETER);
         }
         for (Map.Entry<String, Integer> entry : deductions.entrySet()) {
             CartItemVO old = repository.cartItem(user, entry.getKey());

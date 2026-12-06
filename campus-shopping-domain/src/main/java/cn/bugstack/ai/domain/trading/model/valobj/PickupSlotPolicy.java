@@ -19,19 +19,12 @@ public final class PickupSlotPolicy {
     public static final String IMMEDIATE = "IMMEDIATE";
     private static final int MAX_LENGTH = 64;
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
-    private static final Pattern WHITESPACE = Pattern.compile("[ \\t\\u3000]+");
+    private static final Pattern WHITESPACE = Pattern.compile("[ \\u3000]+");
     private static final Pattern WINDOW_PATTERN = Pattern.compile(
         "^([01]\\d|2[0-3]):([0-5]\\d)\\s*[-~～]\\s*([01]\\d|2[0-3]):([0-5]\\d)(?:\\s+([\\p{IsHan}A-Za-z0-9·_-]{1,24}))?$"
     );
 
-    public record SlotMetadata(
-        String canonicalValue,
-        String displayLabel,
-        String shortLabel,
-        boolean immediate,
-        LocalTime startTime,
-        LocalTime endTime
-    ) {}
+    public record SlotMetadata(String canonicalValue, String displayLabel, String shortLabel, boolean immediate, LocalTime startTime, LocalTime endTime) {}
 
     private static final SlotMetadata IMMEDIATE_META = new SlotMetadata(IMMEDIATE, "立即备餐（约8分钟）", "立即取餐", true, null, null);
 
