@@ -21816,7 +21816,7 @@
               "format": "int32",
               "default": 7
             },
-            "description": "经营洞察回顾窗口天数（默认 7，合法范围 1～30）"
+            "description": "统计回顾窗口天数（默认 7，合法范围 1～30）"
           }
         ],
         "responses": {
@@ -21983,7 +21983,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "description": "经营洞察回顾窗口天数（默认 7，合法范围 1～30）"
+            "description": "统计回顾窗口天数（默认 7，合法范围 1～30）"
           }
         ],
         "responses": {
@@ -23150,7 +23150,7 @@
           },
           "targetRoute": {
             "type": "string",
-            "description": "该风险告警对应的前端治理跳转路由路径（如 /platform 或 /knowledge）"
+            "description": "该风险告警对应的前端治理跳转路由路径（如 /admin/disputes、/admin/applications、/admin/merchants、/admin/knowledge）"
           }
         },
         "description": "平台治理单条风险告警响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/GovernanceRiskAlertResponseDTO.java（字段类型来自源码；必填以领域规则为准）",

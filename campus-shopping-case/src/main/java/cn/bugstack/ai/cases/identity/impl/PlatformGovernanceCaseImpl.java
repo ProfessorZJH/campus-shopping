@@ -48,6 +48,11 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
     public static final String ALERT_OPEN_AFTER_SALES = "OPEN_AFTER_SALES";
     public static final String ALERT_STALE_INDEXING_DOCS = "STALE_INDEXING_DOCS";
 
+    public static final String ROUTE_ADMIN_DISPUTES = "/admin/disputes";
+    public static final String ROUTE_ADMIN_KNOWLEDGE = "/admin/knowledge";
+    public static final String ROUTE_ADMIN_MERCHANTS = "/admin/merchants";
+    public static final String ROUTE_ADMIN_APPLICATIONS = "/admin/applications";
+
     private static final int DEFAULT_DAYS = 7;
     private static final int MIN_DAYS = 1;
     private static final int MAX_DAYS = 30;
@@ -105,15 +110,15 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         long publishedProducts = Math.min(totalProducts, nonNegative(catalog.count(null, "", null, true)));
         long requestedAfterSales = nonNegative(afterSales.countAfterSales(null, null, AfterSaleStatusEnumVO.REQUESTED.getCode()));
         long platformReviewAfterSales = nonNegative(afterSales.countAfterSales(null, null, AfterSaleStatusEnumVO.DISPUTED.getCode()));
-        long openAfterSales = requestedAfterSales + platformReviewAfterSales;
+        long openAfterSales = addSaturated(requestedAfterSales, platformReviewAfterSales);
 
         // 4. 有界分页扫描全站知识库文档索引状态。
         KnowledgeDocStats knowledgeStats = scanKnowledgeDocuments();
         long failedKnowledgeDocs = knowledgeStats.failedDocs();
         long indexingKnowledgeDocs = knowledgeStats.indexingDocs();
 
-        // 5. 确定性健康等级判定（使用精确整数乘法避免浮点舍入与除零）。
-        boolean majorityMerchantsSuspended = totalMerchants > 0L && suspendedMerchants * 2L >= totalMerchants;
+        // 5. 确定性健康等级判定（使用无溢出的整数差值比较，避免浮点舍入、除零与长整型乘法溢出）。
+        boolean majorityMerchantsSuspended = totalMerchants > 0L && suspendedMerchants >= totalMerchants - suspendedMerchants;
         String healthLevel;
         if (platformReviewAfterSales > 0L || failedKnowledgeDocs >= CRITICAL_FAILED_DOCS_THRESHOLD || majorityMerchantsSuspended) {
             healthLevel = HEALTH_CRITICAL;
@@ -175,13 +180,14 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         long failedDocs = 0L;
         long indexingDocs = 0L;
         int totalPagesScanned = 0;
+        Set<String> seenBaseIds = new HashSet<>();
         Set<String> seenDocIds = new HashSet<>();
 
         for (KnowledgeBaseVO base : bases) {
             if (totalPagesScanned >= MAX_TOTAL_DOC_PAGES) {
                 break;
             }
-            if (base == null || base.id() == null || base.id().isBlank()) {
+            if (base == null || base.id() == null || base.id().isBlank() || !seenBaseIds.add(base.id())) {
                 continue;
             }
             for (int page = 1; page <= MAX_DOC_PAGES_PER_BASE && totalPagesScanned < MAX_TOTAL_DOC_PAGES; page++) {
@@ -190,10 +196,12 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                 if (docs == null || docs.isEmpty()) {
                     break;
                 }
+                boolean progressed = false;
                 for (KnowledgeDocumentVO doc : docs) {
                     if (doc == null || doc.id() == null || doc.id().isBlank() || !seenDocIds.add(doc.id())) {
                         continue;
                     }
+                    progressed = true;
                     KnowledgeIndexStatusEnumVO indexState = doc.indexState();
                     if (indexState == KnowledgeIndexStatusEnumVO.FAILED) {
                         failedDocs++;
@@ -201,7 +209,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                         indexingDocs++;
                     }
                 }
-                if (docs.size() < PAGE_SIZE) {
+                if (!progressed || docs.size() < PAGE_SIZE) {
                     break;
                 }
             }
@@ -228,7 +236,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "待平台裁决争议售后",
                     platformReviewAfterSales,
                     "当前有 " + platformReviewAfterSales + " 笔售后争议单等待平台最终裁决，请优先处理以保障交易履约体验",
-                    "/platform"
+                    ROUTE_ADMIN_DISPUTES
                 )
             );
         }
@@ -240,7 +248,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "知识库索引构建失败",
                     failedKnowledgeDocs,
                     "共有 " + failedKnowledgeDocs + " 份知识文档索引处于失败状态，可能影响 AI 导购检索覆盖率，请及时排查并重试索引",
-                    "/knowledge"
+                    ROUTE_ADMIN_KNOWLEDGE
                 )
             );
         }
@@ -252,7 +260,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "存在暂停经营商户",
                     suspendedMerchants,
                     "全平台共 " + totalMerchants + " 家商户，其中 " + suspendedMerchants + " 家处于暂停经营状态，请关注整改与在途履约",
-                    "/platform"
+                    ROUTE_ADMIN_MERCHANTS
                 )
             );
         }
@@ -264,7 +272,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "待审核商户入驻申请",
                     pendingApplications,
                     "当前有 " + pendingApplications + " 份商户入驻申请等待平台审核，建议及时处理避免商家流失",
-                    "/platform"
+                    ROUTE_ADMIN_APPLICATIONS
                 )
             );
         }
@@ -276,7 +284,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "待商户响应售后申请",
                     requestedAfterSales,
                     "当前有 " + requestedAfterSales + " 笔待商户处理的售后单，请督促商户按时响应以免升级为平台争议",
-                    "/platform"
+                    ROUTE_ADMIN_DISPUTES
                 )
             );
         }
@@ -288,7 +296,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "知识文档待索引或索引中",
                     indexingKnowledgeDocs,
                     "共有 " + indexingKnowledgeDocs + " 份知识文档处于待索引或索引中状态，请关注 AI 索引任务耗时与积压情况",
-                    "/knowledge"
+                    ROUTE_ADMIN_KNOWLEDGE
                 )
             );
         }
@@ -351,6 +359,10 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
 
     private static long nonNegative(long value) {
         return Math.max(0L, value);
+    }
+
+    private static long addSaturated(long left, long right) {
+        return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
     }
 
     private record KnowledgeDocStats(long failedDocs, long indexingDocs) {}

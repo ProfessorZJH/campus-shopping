@@ -249,7 +249,7 @@ PARAM_DOCS: dict[str, str] = {
     'code': '商户自定义角色编码',
     'conversationId': 'AI 导购会话 ID（UUID）',
     'cursor': '游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）',
-    'days': '经营洞察回顾窗口天数（默认 7，合法范围 1～30）',
+    'days': '统计回顾窗口天数（默认 7，合法范围 1～30）',
     'documentId': '知识文档版本 ID（UUID）',
     'from': '起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）',
     'id': '邀请记录 ID（UUID）',
@@ -602,7 +602,7 @@ FIELD_DOCS: dict[str, str] = {
     'indexingKnowledgeDocs': '全平台待索引或索引中的知识文档数（PENDING）',
     'riskAlerts': '按严重度降序、计数降序与编码升序排列的平台风险告警列表（最多 10 条）',
     'severity': '风险告警严重度等级（HIGH 高危 / MEDIUM 中危 / LOW 低危）',
-    'targetRoute': '该风险告警对应的前端治理跳转路由路径（如 /platform 或 /knowledge）',
+    'targetRoute': '该风险告警对应的前端治理跳转路由路径（如 /admin/disputes、/admin/applications、/admin/merchants、/admin/knowledge）',
 }
 
 # 按 "DTO.field" 精细覆写存在语境差异的同名字段

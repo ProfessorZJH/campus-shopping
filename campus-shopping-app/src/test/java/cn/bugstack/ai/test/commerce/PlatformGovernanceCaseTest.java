@@ -34,10 +34,13 @@ import java.security.Principal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -258,7 +261,7 @@ class PlatformGovernanceCaseTest {
         assertEquals(1L, criticalByDispute.platformReviewAfterSales());
         assertEquals("PLATFORM_DISPUTES", criticalByDispute.riskAlerts().get(0).code());
         assertEquals("HIGH", criticalByDispute.riskAlerts().get(0).severity());
-        assertEquals("/platform", criticalByDispute.riskAlerts().get(0).targetRoute());
+        assertEquals("/admin/disputes", criticalByDispute.riskAlerts().get(0).targetRoute());
 
         // 3b. CRITICAL 条件二：failedKnowledgeDocs >= 3（含跨知识库与重复 docId 去重）
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
@@ -273,7 +276,7 @@ class PlatformGovernanceCaseTest {
         assertEquals(3L, criticalByKnowledge.failedKnowledgeDocs());
         assertEquals("KNOWLEDGE_INDEX_FAILURES", criticalByKnowledge.riskAlerts().get(0).code());
         assertEquals("HIGH", criticalByKnowledge.riskAlerts().get(0).severity());
-        assertEquals("/knowledge", criticalByKnowledge.riskAlerts().get(0).targetRoute());
+        assertEquals("/admin/knowledge", criticalByKnowledge.riskAlerts().get(0).targetRoute());
 
         // 3c. CRITICAL 条件三：totalMerchants > 0 且 suspendedMerchants * 2 >= totalMerchants（边界 1/2 = 50%）
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
@@ -284,6 +287,7 @@ class PlatformGovernanceCaseTest {
         assertEquals(1L, criticalBySuspended.suspendedMerchants());
         assertEquals("SUSPENDED_MERCHANTS", criticalBySuspended.riskAlerts().get(0).code());
         assertEquals("HIGH", criticalBySuspended.riskAlerts().get(0).severity());
+        assertEquals("/admin/merchants", criticalBySuspended.riskAlerts().get(0).targetRoute());
     }
 
     @Test
@@ -327,6 +331,23 @@ class PlatformGovernanceCaseTest {
             List.of("HIGH", "HIGH", "HIGH", "MEDIUM", "LOW", "LOW"),
             snap.riskAlerts().stream().map(PlatformGovernanceSnapshot.RiskAlert::severity).toList()
         );
+        Map<String, String> expectedRoutes = Map.of(
+            "PLATFORM_DISPUTES",
+            "/admin/disputes",
+            "KNOWLEDGE_INDEX_FAILURES",
+            "/admin/knowledge",
+            "SUSPENDED_MERCHANTS",
+            "/admin/merchants",
+            "PENDING_APPLICATIONS",
+            "/admin/applications",
+            "STALE_INDEXING_DOCS",
+            "/admin/knowledge",
+            "OPEN_AFTER_SALES",
+            "/admin/disputes"
+        );
+        for (PlatformGovernanceSnapshot.RiskAlert alert : snap.riskAlerts()) {
+            assertEquals(expectedRoutes.get(alert.code()), alert.targetRoute(), "告警跳转路由必须对应真实管理后台路由: " + alert.code());
+        }
         assertEquals(6, snap.actionHints().size());
     }
 
@@ -365,7 +386,7 @@ class PlatformGovernanceCaseTest {
                     "待平台裁决争议售后",
                     2L,
                     "当前有 2 笔售后争议单等待平台最终裁决，请优先处理以保障交易履约体验",
-                    "/platform"
+                    "/admin/disputes"
                 )
             ),
             List.of("优先裁决 2 笔平台争议售后单，缩短交易纠纷响应时长")
@@ -482,5 +503,279 @@ class PlatformGovernanceCaseTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void enforcesBoundedKnowledgePaginationStopsOnStagnantPagesAndDeduplicatesBases() {
+        IAccessService access = mock(IAccessService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+        IMerchantApplicationService applications = mock(IMerchantApplicationService.class);
+        ICatalogReadService catalog = mock(ICatalogReadService.class);
+        IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
+        IKnowledgeService knowledge = mock(IKnowledgeService.class);
+        PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
+
+        // 1. 单库多页扫描 + 重复知识库去重 + null 文档页零 NPE
+        stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
+        KnowledgeBaseVO base1 = new KnowledgeBaseVO("kb-multi", "多页库", null, "PUBLIC");
+        KnowledgeBaseVO baseNull = new KnowledgeBaseVO("kb-null", "空返回库", null, "PUBLIC");
+        when(knowledge.bases()).thenReturn(List.of(base1, base1, baseNull));
+        List<KnowledgeDocumentVO> fullPage1 = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            fullPage1.add(doc("p1-" + i, "kb-multi", i < 2 ? "FAILED" : "READY"));
+        }
+        when(knowledge.documents("kb-multi", 1, 100)).thenReturn(fullPage1);
+        when(knowledge.documents("kb-multi", 2, 100)).thenReturn(List.of(doc("p2-0", "kb-multi", "FAILED"), doc("p2-1", "kb-multi", "PENDING")));
+        when(knowledge.documents("kb-null", 1, 100)).thenReturn(null);
+
+        PlatformGovernanceSnapshot multiSnap = useCase.overview("admin-1", 7);
+        assertEquals(3L, multiSnap.failedKnowledgeDocs());
+        assertEquals(1L, multiSnap.indexingKnowledgeDocs());
+        verify(knowledge, times(1)).documents("kb-multi", 1, 100);
+        verify(knowledge, times(1)).documents("kb-multi", 2, 100);
+        verify(knowledge, never()).documents("kb-multi", 3, 100);
+        verify(knowledge, times(1)).documents("kb-null", 1, 100);
+
+        // 2. 停滞重复页保护：第 2 页全部为已见文档时立即终止，不空转至 20 页上限
+        reset(knowledge);
+        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-stagnant", "停滞库", null, "PUBLIC")));
+        List<KnowledgeDocumentVO> repeatedPage = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            repeatedPage.add(doc("dup-" + i, "kb-stagnant", i == 0 ? "FAILED" : "READY"));
+        }
+        when(knowledge.documents(eq("kb-stagnant"), anyInt(), eq(100))).thenReturn(repeatedPage);
+        PlatformGovernanceSnapshot stagnantSnap = useCase.overview("admin-1", 7);
+        assertEquals(1L, stagnantSnap.failedKnowledgeDocs());
+        verify(knowledge, times(2)).documents(eq("kb-stagnant"), anyInt(), eq(100));
+
+        // 3. 单库页数硬上限（20 页）与全局总页数硬上限（100 页），杜绝无限分页循环
+        reset(knowledge);
+        List<KnowledgeBaseVO> manyBases = new ArrayList<>();
+        for (int b = 0; b < 8; b++) {
+            manyBases.add(new KnowledgeBaseVO("kb-" + b, "库-" + b, null, "PUBLIC"));
+        }
+        when(knowledge.bases()).thenReturn(manyBases);
+        AtomicInteger totalCalls = new AtomicInteger();
+        when(knowledge.documents(anyString(), anyInt(), eq(100))).thenAnswer(inv -> {
+            totalCalls.incrementAndGet();
+            String baseId = inv.getArgument(0);
+            int page = inv.getArgument(1);
+            List<KnowledgeDocumentVO> batch = new ArrayList<>(100);
+            for (int i = 0; i < 100; i++) {
+                batch.add(doc(baseId + "-p" + page + "-" + i, baseId, i == 0 ? "PENDING" : "READY"));
+            }
+            return batch;
+        });
+
+        PlatformGovernanceSnapshot cappedSnap = useCase.overview("admin-1", 7);
+        assertEquals(100, totalCalls.get(), "全局文档扫描必须严格受限于 MAX_TOTAL_DOC_PAGES=100");
+        assertEquals(100L, cappedSnap.indexingKnowledgeDocs());
+        verify(knowledge, times(20)).documents(eq("kb-0"), anyInt(), eq(100));
+        verify(knowledge, never()).documents(eq("kb-5"), anyInt(), eq(100));
+    }
+
+    @Test
+    void guardsAgainstNegativeCountsInconsistentSubsetsOverflowAndSnapshotNullElements() {
+        IAccessService access = mock(IAccessService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+        IMerchantApplicationService applications = mock(IMerchantApplicationService.class);
+        ICatalogReadService catalog = mock(ICatalogReadService.class);
+        IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
+        IKnowledgeService knowledge = mock(IKnowledgeService.class);
+        PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
+
+        // 1. 负数与子集大于全集的瞬时并发读漂移防护
+        when(merchants.count(false)).thenReturn(4L);
+        when(merchants.count(true)).thenReturn(10L);
+        when(applications.count(null, "SUBMITTED")).thenReturn(-3L);
+        when(catalog.count(null, "", null, false)).thenReturn(8L);
+        when(catalog.count(null, "", null, true)).thenReturn(20L);
+        when(afterSales.countAfterSales(null, null, "REQUESTED")).thenReturn(-1L);
+        when(afterSales.countAfterSales(null, null, "DISPUTED")).thenReturn(-2L);
+        when(knowledge.bases()).thenReturn(List.of());
+
+        PlatformGovernanceSnapshot clamped = useCase.overview("admin-1", 7);
+        assertEquals(4L, clamped.totalMerchants());
+        assertEquals(4L, clamped.activeMerchants());
+        assertEquals(0L, clamped.suspendedMerchants());
+        assertEquals(0L, clamped.pendingApplications());
+        assertEquals(8L, clamped.totalProducts());
+        assertEquals(8L, clamped.publishedProducts());
+        assertEquals(0L, clamped.openAfterSales());
+        assertEquals(0L, clamped.platformReviewAfterSales());
+        assertEquals("HEALTHY", clamped.healthLevel());
+
+        // 2. 长整型溢出防护：totalMerchants=Long.MAX_VALUE & active=0 不因 *2 溢出；openAfterSales 饱和加法不溢出
+        when(merchants.count(false)).thenReturn(Long.MAX_VALUE);
+        when(merchants.count(true)).thenReturn(0L);
+        when(afterSales.countAfterSales(null, null, "REQUESTED")).thenReturn(Long.MAX_VALUE);
+        when(afterSales.countAfterSales(null, null, "DISPUTED")).thenReturn(5L);
+
+        PlatformGovernanceSnapshot overflowSafe = useCase.overview("admin-1", 7);
+        assertEquals("CRITICAL", overflowSafe.healthLevel());
+        assertEquals(Long.MAX_VALUE, overflowSafe.suspendedMerchants());
+        assertEquals(Long.MAX_VALUE, overflowSafe.openAfterSales());
+        assertTrue(
+            overflowSafe.riskAlerts().stream().anyMatch(a -> "SUSPENDED_MERCHANTS".equals(a.code()) && "HIGH".equals(a.severity())),
+            "半数及以上商户停用判定不得因长整型乘法溢出降级为 MEDIUM"
+        );
+
+        // 3. Snapshot 紧凑构造器过滤 null 列表与 null 元素，零 NPE
+        PlatformGovernanceSnapshot nullSafeSnap = new PlatformGovernanceSnapshot(
+            7,
+            null,
+            "HEALTHY",
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            0L,
+            Arrays.asList((PlatformGovernanceSnapshot.RiskAlert) null),
+            Arrays.asList((String) null, "保持巡检")
+        );
+        assertTrue(nullSafeSnap.riskAlerts().isEmpty());
+        assertEquals(List.of("保持巡检"), nullSafeSnap.actionHints());
+    }
+
+    @Test
+    void neverLeaksPiiSecretsOrStackTracesInAlertsHintsOrControllerErrors() throws Exception {
+        IAccessService access = mock(IAccessService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+        IMerchantApplicationService applications = mock(IMerchantApplicationService.class);
+        ICatalogReadService catalog = mock(ICatalogReadService.class);
+        IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
+        IKnowledgeService knowledge = mock(IKnowledgeService.class);
+        stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
+
+        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-sec", "sk-live-secret-99999", null, "PLATFORM_INTERNAL")));
+        when(knowledge.documents("kb-sec", 1, 100)).thenReturn(
+            List.of(
+                new KnowledgeDocumentVO(
+                    "doc-sec-1",
+                    "root-sec-1",
+                    "kb-sec",
+                    "13800138000 ops@campus-secret.edu",
+                    null,
+                    "PLATFORM_INTERNAL",
+                    1,
+                    "DRAFT",
+                    "FAILED",
+                    "password=SuperSecretPassword123",
+                    "java.sql.SQLException: Access denied for user root@10.0.0.1",
+                    FIXED_NOW
+                )
+            )
+        );
+
+        PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
+        PlatformGovernanceSnapshot snap = useCase.overview("admin-1", 7);
+
+        List<String> sensitiveTokens = List.of("sk-live", "13800138000", "campus-secret.edu", "SuperSecretPassword", "SQLException", "10.0.0.1");
+        StringBuilder exposedText = new StringBuilder();
+        for (PlatformGovernanceSnapshot.RiskAlert alert : snap.riskAlerts()) {
+            exposedText.append(alert.code()).append('|').append(alert.title()).append('|').append(alert.detail()).append('|').append(alert.targetRoute());
+        }
+        for (String hint : snap.actionHints()) {
+            exposedText.append('|').append(hint);
+        }
+        for (String secret : sensitiveTokens) {
+            assertFalse(exposedText.toString().contains(secret), "治理告警与建议绝不能泄露敏感内容: " + secret);
+        }
+
+        // Controller 捕获未预期系统异常时不得泄露堆栈、连接串或密码
+        IPlatformGovernanceCase brokenCase = mock(IPlatformGovernanceCase.class);
+        when(brokenCase.overview("admin-1", 7)).thenThrow(new RuntimeException("jdbc:mysql://root:TopSecretDbPwd@10.0.0.2/prod\n\tat cn.bugstack.Internal"));
+        PlatformGovernanceController controller = new PlatformGovernanceController();
+        ReflectionTestUtils.setField(controller, "platformGovernanceCase", brokenCase);
+        ObjectMapper mapper = new ObjectMapper();
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
+            .build();
+
+        MvcResult errRes = mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "7").principal(() -> "admin-1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty())
+            .andReturn();
+        String body = errRes.getResponse().getContentAsString();
+        assertFalse(body.contains("TopSecretDbPwd"));
+        assertFalse(body.contains("jdbc:mysql"));
+        assertFalse(body.contains("cn.bugstack.Internal"));
+    }
+
+    @Test
+    void controllerWiredWithRealCaseEnforcesEndToEndAdminRbacPrecedence() throws Exception {
+        IAccessRepository accessRepo = mock(IAccessRepository.class);
+        IRoleRepository roleRepo = mock(IRoleRepository.class);
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        IAccessService realAccess = new AccessServiceImpl(accessRepo, roleRepo, accounts, FIXED_CLOCK);
+
+        IMerchantService merchants = mock(IMerchantService.class);
+        IMerchantApplicationService applications = mock(IMerchantApplicationService.class);
+        ICatalogReadService catalog = mock(ICatalogReadService.class);
+        IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
+        IKnowledgeService knowledge = mock(IKnowledgeService.class);
+        stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
+
+        when(accessRepo.isAdmin("admin-1")).thenReturn(true);
+        when(accessRepo.isAdmin("admin-disabled")).thenReturn(true);
+        doThrow(new AppException(ResponseCode.AUTH_ACCOUNT_DISABLED)).when(accounts).requireActive("admin-disabled");
+        when(accessRepo.isAdmin("consumer-1")).thenReturn(false);
+
+        PlatformGovernanceCaseImpl realCase = new PlatformGovernanceCaseImpl(realAccess, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
+        PlatformGovernanceController controller = new PlatformGovernanceController();
+        ReflectionTestUtils.setField(controller, "platformGovernanceCase", realCase);
+
+        ObjectMapper mapper = new ObjectMapper();
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
+            .build();
+
+        // 未登录 + 非法 days=999 -> A0004，不触达业务数据
+        mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "999"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty());
+
+        // 空白 Principal + 非法 days=-5 -> A0004，不触达业务数据
+        mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "-5").principal(() -> "   "))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty());
+
+        // 停用账号 + 非法 days=0 -> A0003，不触达业务数据
+        mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "0").principal(() -> "admin-disabled"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty());
+
+        // 非管理员 + 非法 days=31 -> A0006，不触达业务数据
+        mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "31").principal(() -> "consumer-1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
+            .andExpect(jsonPath("$.data").isEmpty());
+
+        verifyNoInteractions(merchants, applications, catalog, afterSales, knowledge);
+
+        // 合法管理员 + 空串 days= -> 默认 7 天，返回 0000
+        mockMvc
+            .perform(get("/api/v1/admin/governance/overview").param("days", "").principal(() -> "admin-1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value("0000"))
+            .andExpect(jsonPath("$.data.windowDays").value(7))
+            .andExpect(jsonPath("$.data.generatedAt").value("2026-11-15T10:00:00Z"))
+            .andExpect(jsonPath("$.data.healthLevel").value("HEALTHY"));
     }
 }

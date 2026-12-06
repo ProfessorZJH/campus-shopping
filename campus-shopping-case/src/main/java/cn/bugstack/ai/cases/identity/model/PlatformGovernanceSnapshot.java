@@ -2,6 +2,7 @@ package cn.bugstack.ai.cases.identity.model;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 
 /** 平台治理健康总览只读快照（全量指标与告警均由服务端确定性聚合计算）。 */
 public record PlatformGovernanceSnapshot(
@@ -22,8 +23,8 @@ public record PlatformGovernanceSnapshot(
     List<String> actionHints
 ) {
     public PlatformGovernanceSnapshot {
-        riskAlerts = List.copyOf(riskAlerts == null ? List.of() : riskAlerts);
-        actionHints = List.copyOf(actionHints == null ? List.of() : actionHints);
+        riskAlerts = riskAlerts == null ? List.of() : riskAlerts.stream().filter(Objects::nonNull).toList();
+        actionHints = actionHints == null ? List.of() : actionHints.stream().filter(Objects::nonNull).toList();
     }
 
     /** 平台级单条确定性风险告警项。 */
