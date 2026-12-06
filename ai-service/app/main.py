@@ -198,15 +198,23 @@ def create_app(settings: Settings|None=None):
     @app.post('/v1/query/stream',dependencies=[Depends(authorized)])
     def query_stream(request: QueryRequest):
         if not gate.acquire(blocking=False):raise HTTPException(429,'推理服务繁忙')
+        # 显式捕获本次请求的分布式租约令牌，确保跨线程进入流式后台线程后仍精确释放自身租约。
+        has_token_handoff = hasattr(gate, 'pop_context_token')
+        lease_token = gate.pop_context_token() if has_token_handoff else None
+        release_lock=threading.Lock();released=False
+        def release_gate():
+            nonlocal released
+            with release_lock:
+                if not released:
+                    released=True
+                    if has_token_handoff:
+                        gate.release(lease_token)
+                    else:
+                        gate.release()
         def event(name,payload):return 'event: '+name+'\ndata: '+json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n\n'
         def generate():
-            queue=Queue(maxsize=32);stopped=threading.Event();worker_done=threading.Event();release_lock=threading.Lock();released=False
+            queue=Queue(maxsize=32);stopped=threading.Event();worker_done=threading.Event()
             emitted_delta=False
-            def release_gate():
-                nonlocal released
-                with release_lock:
-                    if not released:
-                        released=True;gate.release()
             def progress(size):
                 if stopped.is_set():return True
                 # 一旦进入实时文本 delta 阶段，不再下发 progress，保证 SSE 事件顺序始终合法。
@@ -277,7 +285,11 @@ def create_app(settings: Settings|None=None):
             finally:
                 stopped.set()
                 if not started:release_gate()
-        return StreamingResponse(generate(),media_type='text/event-stream')
+        try:
+            return StreamingResponse(generate(),media_type='text/event-stream')
+        except Exception:
+            release_gate()
+            raise
     @app.post('/v1/products/index',dependencies=[Depends(authorized)])
     def index_products(request: ProductIndexRequest):
         if not gate.acquire(blocking=False):raise HTTPException(429,'向量索引繁忙')

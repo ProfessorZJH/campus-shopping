@@ -38,21 +38,21 @@ _STOP_PHRASES = (
     "可以", "能否", "是否", "能不能", "下单", "自提", "平台", "校内", "门店", "商店", "店铺",
     "东西", "用品", "工具", "神器", "那种", "这种", "什么", "哪些", "怎么", "如何", "谢谢",
 )
-# 高区分度硬件/功能硬规格词：若用户显式要求且候选全文完全不具备，应视为硬不匹配。
-_HARD_CAPABILITY_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
-    (re.compile(r"\bipx?([5-9]|6[5-9])\b", re.IGNORECASE), ()),
-    (re.compile(r"水下.{0,6}防水|游泳防水|潜水防水"), ("水下", "游泳", "ipx8", "ipx7", "ip68", "深度防水")),
-    (re.compile(r"自带内存|内置内存|自带存储|内置存储"), ("自带内存", "内置内存", "自带存储", "内置存储", "本地播放")),
-    (re.compile(r"连\s*wifi|支持\s*wifi|wifi\s*搜题|自动搜题", re.IGNORECASE), ("wifi", "搜题")),
-    (re.compile(r"彩屏触控|触控彩屏"), ("彩屏", "触控屏")),
-    (re.compile(r"二手电瓶车|电瓶车|电动代步车|两轮电动|电动车"), ("电瓶车", "电动代步车", "电动车", "两轮电动")),
-    (re.compile(r"隐形眼镜护理液|护理液|双联伴侣盒|伴侣盒"), ("护理液", "隐形眼镜", "伴侣盒")),
+# 通用国际技术标准词（IEC 60529 IP 防护等级与标准无线/接口协议）：使用 ASCII 边界，避免中文邻接时 \b 失效。
+_IP_RATING_RE = re.compile(r"(?<![a-z0-9])ip(?:x[0-9]|[0-6][0-9])(?![a-z0-9])", re.IGNORECASE)
+_TECH_PROTOCOL_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r"(?<![a-z0-9])wi-?fi(?![a-z0-9])", re.IGNORECASE), ("wifi", "wi-fi", "无线网")),
+    (re.compile(r"(?<![a-z0-9])nfc(?![a-z0-9])", re.IGNORECASE), ("nfc",)),
+    (re.compile(r"(?<![a-z0-9])gps(?![a-z0-9])", re.IGNORECASE), ("gps", "北斗定位", "卫星定位")),
+    (re.compile(r"(?<![a-z0-9])esim(?![a-z0-9])", re.IGNORECASE), ("esim", "e-sim")),
+    (re.compile(r"(?<![a-z0-9])hdmi(?![a-z0-9])", re.IGNORECASE), ("hdmi",)),
 )
+_NEG_PREFIX_RE = re.compile(r"(?:不要|不用|不带|不含|无需|不要带|不要支持|不|无|别|免|非)\s*$")
 _GENERIC_QUERY_BIGRAMS = frozenset({
     "校园", "学校", "宿舍", "寝室", "教室", "食堂", "图书馆", "同学", "室友", "老师", "学生",
-    "平时", "日常", "方便", "好用", "耐用", "实用", "备用", "替换", "需要", "急需", "适合",
-    "买个", "买一", "来一", "挑一", "选一", "配一", "搭一", "放书", "书包", "桌面", "晚上",
-    "早上", "中午", "下午", "周末", "明天", "今晚", "下周", "天气", "下雨", "冬天", "夏天",
+    "平时", "日常", "方便", "好用", "耐用", "实用", "需要", "急需", "适合",
+    "买个", "买一", "来一", "挑一", "选一", "配一", "搭一",
+    "晚上", "早上", "中午", "下午", "周末", "明天", "今晚", "下周", "天气",
 })
 
 
@@ -106,17 +106,20 @@ def _extract_terms(text: str) -> tuple[list[str], list[str], list[str]]:
 def _has_hard_capability_mismatch(query: str, candidate_text: str) -> bool:
     q_norm = _norm(query)
     c_norm = _norm(candidate_text)
-    for pattern, evidence_terms in _HARD_CAPABILITY_PATTERNS:
+    for m in _IP_RATING_RE.finditer(q_norm):
+        if _NEG_PREFIX_RE.search(q_norm[max(0, m.start() - 6):m.start()]):
+            continue
+        token = m.group(0).lower()
+        if token not in c_norm:
+            return True
+    for pattern, aliases in _TECH_PROTOCOL_PATTERNS:
         m = pattern.search(q_norm)
         if not m:
             continue
-        if evidence_terms:
-            if not any(term in c_norm for term in evidence_terms):
-                return True
-        else:
-            token = m.group(0).lower()
-            if token not in c_norm:
-                return True
+        if _NEG_PREFIX_RE.search(q_norm[max(0, m.start() - 6):m.start()]):
+            continue
+        if not any(term in c_norm for term in aliases):
+            return True
     return False
 
 
@@ -184,13 +187,13 @@ class LocalCrossFeatureReranker:
 
         q_ascii, q_bigrams, q_phrases = _extract_terms(query)
         d_ascii, d_bigrams, d_phrases = _extract_terms(demand_clause) if demand_clause else ([], [], [])
-        has_distinct_demand = bool(
-            demand_clause
-            and (d_ascii or d_bigrams)
-            and len(demand_clause) < len(query) * 0.85
-        )
         demand_term_set = set(d_ascii) | set(d_bigrams)
         demand_phrase_set = set(d_phrases)
+        has_distinct_demand = bool(
+            demand_clause
+            and len(demand_term_set) >= 2
+            and len(demand_clause) < len(query) * 0.85
+        )
 
         # 构建查询词项权重：若识别出核心诉求子句，诉求词权重 2.2，背景场景词权重 0.55。
         term_weights: dict[str, float] = {}
@@ -307,14 +310,24 @@ class LocalCrossFeatureReranker:
             norm_base = ((cand.base_score - min_base) / base_span) if base_span > 1e-12 else (1.0 if cand.base_score > 0 else 0.0)
 
             # 域外通用词碰撞惩罚：查询包含有效多字词，但候选既无核心词覆盖又无短语/错别字命中时大幅降权。
+            demand_term_count = len(demand_term_set) if has_distinct_demand else len(term_weights)
             collision_penalty = 0.0
             if term_weights:
                 if matched_terms == 0 and typo_bonus == 0.0:
                     collision_penalty = 0.65
                 elif has_distinct_demand and demand_cov == 0.0 and typo_bonus == 0.0:
-                    # 仅命中背景故事词（如“吃红油抄手溅油”匹配到“红油宽面”、“充电宝没地方搁”匹配到“充电宝”），
-                    # 核心诉求子句零命中，应强力压制。
+                    # 仅命中背景场景词而核心诉求子句零命中时强力压制。
                     collision_penalty = 0.55
+                elif (
+                    demand_term_count >= 4
+                    and title_matched_terms == 0
+                    and spec_matched_terms == 0
+                    and matched_terms <= 1
+                    and phrase_bonus == 0.0
+                    and typo_bonus == 0.0
+                ):
+                    # 长复合商品/功能诉求中标题与规格零命中、仅正文偶发单二元组碰撞时压制伪匹配。
+                    collision_penalty = 0.45
                 elif matched_terms == 1 and title_matched_terms == 0 and spec_matched_terms == 0 and phrase_bonus == 0.0:
                     collision_penalty = 0.30
 
@@ -451,7 +464,7 @@ class CrossEncoderReranker:
                     headers={"Authorization": "Bearer " + s.reranker_key},
                     json=payload,
                 )
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError, OSError):
             self._record_failure()
             raise
 

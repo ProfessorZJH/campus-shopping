@@ -17,7 +17,9 @@ request_id = ContextVar("request_id", default="background")
 trace_id = ContextVar("trace_id", default="")
 span_id = ContextVar("span_id", default="")
 trace_flags = ContextVar("trace_flags", default="01")
-_active_gate_token: ContextVar[str | None] = ContextVar("_active_gate_token", default=None)
+_active_gate_tokens: ContextVar[tuple[object, ...]] = ContextVar("_active_gate_tokens", default=())
+_LOCAL_LEASE = object()
+_UNSET = object()
 
 logger = logging.getLogger("uvicorn.error")
 counts = Counter()
@@ -27,7 +29,7 @@ _LATENCY_WINDOW_SIZE = 256
 _latency_samples: dict[str, deque[float]] = {}
 
 _TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
-_PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n])')
+_PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n\r\x00-\x1f])')
 
 # 分布式并发门控原子 Lua：先清理已过期租约，再检查全局容量并写入带 TTL 保护的本次租约令牌。
 _DISTRIBUTED_ACQUIRE_LUA = """
@@ -54,14 +56,15 @@ def _new_nonzero_hex(num_bytes: int) -> str:
 
 
 def parse_or_create_traceparent(raw: str | None) -> tuple[str, str, str, str]:
-    """校验 W3C traceparent（00-<32hex>-<16hex>-<2hex>），有效时沿用 trace_id 并生成子 span_id。"""
-    candidate = (raw or "").strip()
-    match = _TRACEPARENT_RE.fullmatch(candidate)
-    if match:
-        tid, parent_sid, flags = match.groups()
-        if any(ch != "0" for ch in tid) and any(ch != "0" for ch in parent_sid):
-            sid = _new_nonzero_hex(8)
-            return tid, sid, flags, f"00-{tid}-{sid}-{flags}"
+    """校验 W3C traceparent（00-<32hex>-<16hex>-<2hex>），严格拒绝 CRLF/控制字符/非 ASCII，有效时沿用 trace_id 并生成子 span_id。"""
+    if isinstance(raw, str) and not any(ord(ch) < 32 or ord(ch) >= 127 for ch in raw):
+        candidate = raw.strip(" \t")
+        match = _TRACEPARENT_RE.fullmatch(candidate)
+        if match:
+            tid, parent_sid, flags = match.groups()
+            if any(ch != "0" for ch in tid) and any(ch != "0" for ch in parent_sid):
+                sid = _new_nonzero_hex(8)
+                return tid, sid, flags, f"00-{tid}-{sid}-{flags}"
     tid = _new_nonzero_hex(16)
     sid = _new_nonzero_hex(8)
     flags = "01"
@@ -174,7 +177,11 @@ def _prom_escape(value: str) -> str:
         ch = match.group(1)
         if ch == "\n":
             return "\\n"
-        return "\\" + ch
+        if ch == "\r":
+            return "\\r"
+        if ch in ("\\", '"'):
+            return "\\" + ch
+        return f"\\x{ord(ch):02x}"
     return _PROM_LABEL_ESCAPE_RE.sub(_repl, value)
 
 
@@ -295,16 +302,34 @@ class DistributedExecutionGate(ExecutionGate):
         ns = (namespace or "cs:dev").strip() or "cs:dev"
         self.redis_key = f"{ns}:{key_suffix}"
         self.lease_ttl_seconds = max(10, int(lease_ttl_seconds))
-        self._held_tokens: deque[str | None] = deque()
+        self._held_tokens: deque[object] = deque()
         self._redis_degraded = False
         self._local_fallbacks = 0
 
     def _can_use_redis(self) -> bool:
         return bool(self.enabled and self.redis_cache is not None and getattr(self.redis_cache, "enabled", False))
 
+    @staticmethod
+    def _push_ctx_token(lease: object) -> None:
+        stack = _active_gate_tokens.get()
+        _active_gate_tokens.set(stack + (lease,))
+
+    def pop_context_token(self) -> object:
+        """取出当前上下文最近一次获取的租约句柄，用于安全跨线程传递给后台流式工作线程。"""
+        stack = _active_gate_tokens.get()
+        if not stack:
+            return _UNSET
+        _active_gate_tokens.set(stack[:-1])
+        return stack[-1]
+
     def acquire(self, blocking: bool = False) -> bool:
         if not self._can_use_redis():
-            return super().acquire(blocking=blocking)
+            acquired = super().acquire(blocking=blocking)
+            if acquired and self.enabled and self.redis_cache is not None:
+                with self.lock:
+                    self._held_tokens.append(_LOCAL_LEASE)
+                self._push_ctx_token(_LOCAL_LEASE)
+            return acquired
         if not self.semaphore.acquire(blocking=blocking):
             with self.lock:
                 self.rejected += 1
@@ -320,23 +345,24 @@ class DistributedExecutionGate(ExecutionGate):
                 [self.redis_key],
                 [now_ms, expires_at_ms, self.capacity, token, key_ttl_s],
             )
+            granted_int = int(granted or 0)
         except Exception as error:
-            # Redis 故障时显式降级为本地准入，保留本地信号量保护而不中断请求。
+            # Redis 故障或返回异常类型时显式降级为本地准入，保留本地信号量保护而不中断请求或泄漏许可。
             failure("execution_gate.redis", error)
             with self.lock:
                 self._redis_degraded = True
                 self._local_fallbacks += 1
                 self.active += 1
-                self._held_tokens.append(None)
-            _active_gate_token.set(None)
+                self._held_tokens.append(_LOCAL_LEASE)
+            self._push_ctx_token(_LOCAL_LEASE)
             return True
 
-        if int(granted or 0) == 1:
+        if granted_int == 1:
             with self.lock:
                 self._redis_degraded = False
                 self.active += 1
                 self._held_tokens.append(token)
-            _active_gate_token.set(token)
+            self._push_ctx_token(token)
             return True
 
         # 全局并发已满：立即归还本地信号量并计入拒绝。
@@ -346,22 +372,28 @@ class DistributedExecutionGate(ExecutionGate):
             self.rejected += 1
         return False
 
-    def release(self) -> None:
+    def release(self, token: object = _UNSET) -> None:
         if not self.enabled or self.redis_cache is None:
             return super().release()
-        ctx_token = _active_gate_token.get()
+        lease = token if token is not _UNSET else self.pop_context_token()
         token_to_release: str | None = None
         with self.lock:
-            if ctx_token and ctx_token in self._held_tokens:
-                self._held_tokens.remove(ctx_token)
-                token_to_release = ctx_token
-            elif ctx_token is None and None in self._held_tokens:
-                self._held_tokens.remove(None)
+            if lease is _LOCAL_LEASE:
+                try:
+                    self._held_tokens.remove(_LOCAL_LEASE)
+                except ValueError:
+                    pass
                 token_to_release = None
+            elif isinstance(lease, str):
+                try:
+                    self._held_tokens.remove(lease)
+                    token_to_release = lease
+                except ValueError:
+                    token_to_release = lease
             elif self._held_tokens:
-                token_to_release = self._held_tokens.popleft()
+                popped = self._held_tokens.popleft()
+                token_to_release = popped if isinstance(popped, str) else None
             self.active -= 1
-        _active_gate_token.set(None)
         self.semaphore.release()
         if token_to_release is not None and getattr(self.redis_cache, "enabled", False):
             try:
@@ -382,7 +414,7 @@ class DistributedExecutionGate(ExecutionGate):
 
 
 class RequestContext:
-    """请求级上下文中间件：校验并传播 X-Request-ID 与 W3C traceparent（生成子 span）。"""
+    """请求级上下文中间件：严格校验并传播 X-Request-ID 与 W3C traceparent（生成子 span）。"""
 
     def __init__(self, app):
         self.app = app
@@ -390,10 +422,29 @@ class RequestContext:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = dict(scope.get("headers", []))
-        supplied = headers.get(b"x-request-id", b"").decode("ascii", errors="ignore")
+        req_id_headers: list[bytes] = []
+        tp_headers: list[bytes] = []
+        for raw_name, raw_val in scope.get("headers", []):
+            lname = raw_name.lower()
+            if lname == b"x-request-id":
+                req_id_headers.append(raw_val)
+            elif lname == b"traceparent":
+                tp_headers.append(raw_val)
+
+        supplied = ""
+        if len(req_id_headers) == 1:
+            try:
+                supplied = req_id_headers[0].decode("ascii")
+            except UnicodeDecodeError:
+                supplied = ""
         identifier = supplied if re.fullmatch(r"[A-Za-z0-9-]{16,64}", supplied) else uuid.uuid4().hex
-        raw_tp = headers.get(b"traceparent", b"").decode("ascii", errors="ignore")
+
+        raw_tp: str | None = None
+        if len(tp_headers) == 1:
+            try:
+                raw_tp = tp_headers[0].decode("ascii")
+            except UnicodeDecodeError:
+                raw_tp = None
         tid, sid, flags, outbound_tp = parse_or_create_traceparent(raw_tp)
 
         req_tok = request_id.set(identifier)

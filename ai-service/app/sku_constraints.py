@@ -52,14 +52,14 @@ NEGATIVE = r'不要推荐|不想要|不想选|不想买|不需要|不要选|不�
 NEGATIVE_RE = re.compile(NEGATIVE)
 CUES = re.compile(r'(' + NEGATIVE + r'|只要|想要|规格为|规格是|要|选择|选|换成|改成|改为)')
 # 商户范围由服务端 merchant 白名单执行，不是SKU属性；不能因否定线索误判为未知规格。
-MERCHANT_SCOPE = re.compile(r'(?:商户|商家)')
+MERCHANT_SCOPE = re.compile(r'(?:商户|商家|门店|店铺|店家|商铺)')
 # 预算上限和主观价格偏好属于价格约束而非SKU规格，不能在“不要超过50元买台灯/不要太贵”中误判为未知规格。
 PRICE_CLAUSE = re.compile(r'^(?:(?:超过|高于|大于|多于|贵于)\s*[\d零〇一二两三四五六七八九十百千万点.]+\s*(?:元|块钱|块)?(?:(?:的|买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来).*)?|(?:太|很|过|偏)?(?:贵|便宜|高价|低价)(?:的.*)?)$')
 SHOPPING_VERB = re.compile(r'^(?:买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来)+')
 DEMONSTRATIVE_PREFIX = re.compile(r'^(?:这个|那个|这款|那款|这种|那种|这些|那些)+')
 QUANTITY_UNIT = (
     r'(?:[大小](?=[包袋盒瓶杯]))?[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对枚盏筒]'
-    r'(?!装|(?:整?[盒箱袋瓶筒包]|家庭|组合|独立|便携|分享|补充|旅行|科目|提|大袋|小袋|周享|换洗|备用)[装袋盒包筒]'
+    r'(?!装|(?:整?[盒箱袋瓶筒包]|家庭|组合|独立|便携|分享|补充|旅行|科目|提|大袋|小袋|替换|备用)[装袋盒包筒]'
     r'|(?<=只)筒'
     r'|(?<=个)(?:小时|月|星期|周|礼拜|季度|世纪|分钟|秒|点))'
 )
@@ -86,6 +86,7 @@ class SpecConstraints:
     forbidden: frozenset = frozenset()
     ambiguous: bool = False
     axes: dict = field(default_factory=dict, compare=False)
+    corpus_free_of: frozenset = frozenset()
 
     @property
     def active(self):
@@ -95,13 +96,29 @@ class SpecConstraints:
         return (not self.ambiguous and self.required <= actual and not self.forbidden & actual
                 and all(any(dimension(v, self.axes) == dimension(term, self.axes) for v in actual) for term in self.forbidden))
 
+    def accepts_offer_corpus(self, offer: dict) -> bool:
+        if not self.corpus_free_of:
+            return True
+        doc = normalize((offer.get('title') or '') + ' ' + (offer.get('description') or ''))
+        for ingredient in self.corpus_free_of:
+            if not (
+                f'不含{ingredient}' in doc
+                or f'无{ingredient}' in doc
+                or f'零{ingredient}' in doc
+                or f'0{ingredient}' in doc
+                or f'{ingredient}友好' in doc
+            ):
+                return False
+        return True
+
     def accepts(self, offer):
-        return self.accepts_values(offer_values(offer))
+        return self.accepts_values(offer_values(offer)) and self.accepts_offer_corpus(offer)
 
 
 def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=None, _norm_corpus=()):
     text = normalize(question)
     terms = set(vocabulary)
+    corpus_free_of: set[str] = set()
     # 即使当前报价没有该规格，也不能悄悄用其他规格替代。
     terms.update(_UNIT_TERM_RE.findall(text))
     norm_titles = _norm_titles if _norm_titles is not None else sorted({normalize(title) for title in titles if title}, key=len, reverse=True)
@@ -133,7 +150,8 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         token = token.rstrip('的也')
         if not token:
             continue
-        # 处理“不含乳糖的谷物替代奶饮”这类商品特征修饰语：当商品标题/描述明确支持该无添加特性且非SKU规格轴时，不误判为未知规格。
+        # 处理“不含<成分>的<商品>”这类无添加特征修饰语：当在售商品标题/描述显式标注该特性且非SKU规格轴时，
+        # 转为语料级过滤约束而非误判为未知SKU规格，确保仅保留明确声明无该成分的商品。
         if cue == '不含' and _norm_corpus:
             ing_match = _INGREDIENT_MOD_RE.fullmatch(token)
             if ing_match:
@@ -143,6 +161,7 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
                      or f'0{ingredient}' in doc or f'{ingredient}友好' in doc)
                     for doc in _norm_corpus
                 ):
+                    corpus_free_of.add(ingredient)
                     continue
         # 逐个消费组合属性，不能因第一个属性已知就丢掉后续未知维度。
         if atom_regex is None:
@@ -165,7 +184,8 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         )
         if remainder and not product_name and not is_price and not MERCHANT_SCOPE.search(remainder) and allow_remainder:
             terms.add(remainder)
-    if not terms: return SpecConstraints()
+    if not terms:
+        return SpecConstraints(corpus_free_of=frozenset(corpus_free_of))
     pattern = re.compile('|'.join(re.escape(v) for v in sorted(terms, key=lambda v: (-len(v), v))))
     required, forbidden = set(), set()
     ambiguous = bool(_AMBIG_NEG_RE.search(text))
@@ -180,7 +200,7 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         suffix_clause = _PUNCT_SPLIT_RE.split(text[match.end():])[0]
         if _NEG_ALL_SUFFIX_RE.search(suffix_clause): negative = True
         (forbidden if negative else required).add(term)
-    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous or bool(required & forbidden))
+    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous or bool(required & forbidden), corpus_free_of=frozenset(corpus_free_of))
 
 
 def spec_constraints(question, history, offers, followup, *, _precomputed_values=None):
@@ -197,6 +217,7 @@ def spec_constraints(question, history, offers, followup, *, _precomputed_values
     atom_regex = re.compile((atoms + '|' if atoms else '') + r'\d+(?:\.\d+)?(?:ml|kg|cm|mm|l|g|码)|.{1,12}?(?:装|色|码|杯|号|型)')
     current = extract(question, vocabulary, (), _norm_titles=norm_titles, _atom_regex=atom_regex, _norm_corpus=norm_corpus)
     required, forbidden = set(current.required), set(current.forbidden)
+    corpus_free_of = set(current.corpus_free_of)
     # 已标注的属性轴优先，旧版无标签规格仍按单位、颜色等字面证据判断。
     labels = {}
     for offer in offers:
@@ -215,9 +236,10 @@ def spec_constraints(question, history, offers, followup, *, _precomputed_values
             new_axes = {dimension(v, catalog_axes) for v in inherited_terms} - axes
             required.update(v for v in inherited.required if dimension(v, catalog_axes) in new_axes)
             forbidden.update(v for v in inherited.forbidden if dimension(v, catalog_axes) in new_axes)
+            corpus_free_of.update(inherited.corpus_free_of)
             if new_axes: ambiguous = ambiguous or inherited.ambiguous
             axes.update(new_axes)
             if not followup.search(previous): break
     # 当前和继承的硬否定条件统一在合并后检查，不能因换选而丢失澄清状态。
     ambiguous = ambiguous or bool(forbidden - known_values)
-    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous, catalog_axes)
+    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous, catalog_axes, frozenset(corpus_free_of))

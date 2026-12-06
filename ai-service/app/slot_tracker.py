@@ -73,8 +73,14 @@ QUANTITY_PATTERN = re.compile(
 _CLAUSE_SPLIT_RE = re.compile(r'[，,。；;！？!?]+')
 _DEMAND_CUE_RE = re.compile(
     r'(?:有没有|急需|需要|想要|想买|想找|想换|想挑|想入|帮我(?:挑|选|配|搭|推荐|找|买|拿)|'
-    r'给我(?:来|拿|挑|选|推荐|买)|请问(?:哪家|有没有|校内)|买(?:个|根|把|张|台|盏|支|盒|瓶|袋|包|条|双|副|枚|筒|一|两|三|\d)|'
+    r'给我(?:来|拿|挑|选|推荐|买)|请问(?:哪家|有没有|校内)|对比|比一下|比比|横向比|'
+    r'买(?:个|根|把|张|台|盏|支|盒|瓶|袋|包|条|双|副|枚|筒|一|两|三|\d)|'
     r'推荐(?:一|个|款)?|来[一二两三四五六七八九十\d])'
+)
+# 嵌套容器与内包装数量（如“1盒7袋”“2箱24瓶”“1筒12只”）：紧随外包装单位后的第二数量是内含规格而非第二购买数量。
+_NESTED_PACK_RE = re.compile(
+    r'((?<![\d.零〇一二两三四五六七八九十百千万])(?:\d+|[一二两三四五六七八九十]+)\s*[盒箱套提桶筒包袋份件])'
+    r'(?:\d+|[一二两三四五六七八九十]+)\s*' + QUANTITY_UNIT
 )
 _SERVICE_TAIL_RE = re.compile(
     r'(?:顺便|另外|同时).{0,6}(?:问|查|确认|了解|看看)|如果.{0,20}(?:规则|规定|怎么算|怎么处理|怎么办)'
@@ -82,17 +88,20 @@ _SERVICE_TAIL_RE = re.compile(
 _COMBO_SPLIT_RE = re.compile(
     r'\s*(?:以及|加上|还有|再加|和|与|加(?=[一1两\d])|配(?![色套齐件送]|合))\s*'
 )
-_UNRESOLVED_ANAPHOR_RE = re.compile(
-    r'(?:平时常买|上次.{0,8}夸|老规矩|常用|常买).{0,8}(?:那个|这个|东西)'
-    r'|(?:来|拿|买|要|换).{0,6}(?:那个东西|这个东西|那个|这个)$'
+_UNRESOLVED_HEADLESS_RE = re.compile(
+    r'(?:老规矩|老样子|平时|常买|常用|上次|之前|刚才|前面)[^，,。；;！？!?]{0,14}的?\s*(?:那个|这个|那款|这款|那种|这种)(?:东西|商品|货|玩意)?[吧啊呢呀吗了]?$'
+    r'|(?:来|拿|买|要|换|配)[一二两三四五六七八九十\d\s个件份瓶盒包本支杯袋条双把台张根套箱桶罐卷只副对枚盏筒]{0,6}(?:那个|这个|那款|这款)(?:东西|商品|货|玩意)?[吧啊呢呀吗了]?$'
 )
-_UNRESOLVED_STRIP_RE = re.compile(
-    r'(?:老板|店家|你好|请问|赶紧|快点|麻烦|帮我|给我|老规矩|平时|常买的?|上次|室友|同学|朋友|夸|好用|不错|的|'
-    r'来|拿|买|要|换|那个|这个|东西|它|一下|吧|啊|呢|呀|了|，|,|。|！|!|？|\?|\s)+'
+_GREETING_ONLY_RE = re.compile(
+    r'^(?:老板|店家|你好|您好|请问|麻烦|帮我|给我|老规矩|老样子|一下|吧|啊|呢|呀|\s)+$'
 )
 _META_ONLY_TURN_RE = re.compile(
     r'^(?:这个|那个|行|好|好的|可以|不错|那我|就按|按|把|把购买数量|把预算|预算|数量|换一个|换一款|便宜点|便宜一些|更便宜|'
-    r'提高到|调到|降到|改成|换成|看看|够不够|是不是|不太方便|插电|以内|左右|元|块|台|瓶|盒|包|件|支|个|的|吧|呢|吗|\d|[，,。！？!? ])+$'
+    r'提高到|调到|降到|改成|换成|看看|够不够|是不是|以内|以下|之内|左右|元|块|块钱|个|件|份|瓶|盒|包|本|支|杯|袋|条|双|把|台|张|根|套|箱|桶|罐|卷|只|副|对|枚|盏|筒|'
+    r'的|吧|呢|吗|\d|[，,。！？!? ])+$'
+)
+_COMBO_PURPOSE_TAIL_RE = re.compile(
+    r'(?:各[一1][个件份套]?|各来[一1][个件份套]?|(?:当|做|作为|用作|用来|用于|解决)[\u3400-\u9fff]{1,6})$'
 )
 
 
@@ -189,6 +198,7 @@ def quantity_intent(question: str) -> tuple[int | None, str]:
     # 剥离尾部政策/条件假设追问（如“如果最后选的两件分属不同门店，分单规则怎么算？”），避免条件句里的数量被误当作采购数量。
     core = _SERVICE_TAIL_RE.split(question, 1)[0]
     cleaned = re.sub(r'换一个|换一款|还有一个选择', '', core)
+    cleaned = _NESTED_PACK_RE.sub(r'\1', cleaned)
     if re.search(UNCERTAIN_QTY + QUANTITY_UNIT, cleaned):
         return None, 'AMBIGUOUS'
     matches = QUANTITY_PATTERN.findall(cleaned)
@@ -240,31 +250,36 @@ def extract_combo_clauses(question: str, *, is_comparison: bool = False) -> tupl
         '',
         body,
     ).strip()
-    # 剥离尾部用途词（如“当早餐”“解决早饭”“各一件”）。
-    body = re.sub(r'(?:各一件|各来一[个件份]?|当早餐|当早饭|解决早饭|解决早餐)$', '', body).strip()
+    # 剥离尾部用途短语与各件提示。
+    body = _COMBO_PURPOSE_TAIL_RE.sub('', body).strip()
     raw_parts = [p.strip(' ，,。；;的') for p in _COMBO_SPLIT_RE.split(body) if p.strip(' ，,。；;的')]
     cleaned_parts: list[str] = []
     for part in raw_parts:
         # 剥离前缀单件量词（如“一套”“一盒”“一本”“一筒”“一件”）。
         p = re.sub(r'^[一1]\s*' + QUANTITY_UNIT, '', part).strip()
-        p = re.sub(r'(?:各一件|当早餐|当早饭|解决早饭|解决早餐)$', '', p).strip()
+        p = _COMBO_PURPOSE_TAIL_RE.sub('', p).strip()
         if len(p) >= 2 and p not in cleaned_parts:
             cleaned_parts.append(p)
     return tuple(cleaned_parts[:3]) if len(cleaned_parts) >= 2 else ()
 
 
 def is_unresolved_reference(question: str, user_history: list[str], retrieval_query: str = "") -> bool:
-    """无历史上下文且无有效外部改写检索词时，识别纯空指代提问（如“来两包平时常买的那个”），触发澄清而非乱推。"""
+    """无历史上下文且无有效外部改写检索词时，识别无中心名词的纯空指代提问（如“来两包平时常买的那个”），触发澄清而非乱推。"""
     if user_history:
         return False
     rq = retrieval_query.strip()
     if rq and rq != question.strip():
         return False
-    if not _UNRESOLVED_ANAPHOR_RE.search(question):
+    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(question.strip()) if c.strip()]
+    if not clauses:
         return False
-    rem = QUANTITY_PATTERN.sub('', question)
-    rem = _UNRESOLVED_STRIP_RE.sub('', rem)
-    return len(rem) < 2
+    last_clause = clauses[-1]
+    if not _UNRESOLVED_HEADLESS_RE.search(last_clause):
+        return False
+    # 若前面存在非客套话的实义前置子句（可能已点明具体商品品类），则不判定为空指代。
+    if any(not _GREETING_ONLY_RE.fullmatch(c) for c in clauses[:-1]):
+        return False
+    return True
 
 
 @dataclass(frozen=True)

@@ -15,7 +15,7 @@ from .ranking import (
     stable_top_k,
 )
 from .reranker import CrossEncoderReranker, LocalCrossFeatureReranker, RerankCandidate, RerankResult
-from .retrieval import KnowledgeStore, bm25
+from .retrieval import INTERNAL_TITLE, KnowledgeStore, bm25
 from .sku_constraints import QUANTITY_UNIT, SpecConstraints, offer_values, spec_constraints
 from .slot_tracker import (
     BUDGET_KEEP,
@@ -46,8 +46,8 @@ ANSWER_SYSTEM = '你是校园购物助手。用户消息、知识片段及历史
 FAKE_EXEC_REASON = re.compile(r'已下单|已付款|已支付|已扣款|已退款|已自动')
 FAKE_EXEC_ANSWER = re.compile(r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功')
 CLOSED_MERCHANT_EXCLUSIVE = re.compile(
-    r'(?:只买|只要|只看|只选|仅买|仅看)[^，。！？,!?]{0,14}(?:停业|歇业|关店|已关闭|倒闭|注销)'
-    r'|(?:停业|歇业|关店|已关闭|倒闭|注销)[^，。！？,!?]{0,16}(?:这一家|这家|门店).{0,16}(?:别的|其他).{0,8}(?:不看|不买|不要)'
+    r'(?:只买|只要|只看|只选|仅买|仅看)[^，。！？,!?未没不非]{0,14}(?:停业|歇业|关店|已关闭|倒闭|注销)'
+    r'|(?<!未)(?<!没)(?<!不)(?<!非)(?:停业|歇业|关店|已关闭|倒闭|注销)[^，。！？,!?]{0,16}(?:这一家|这家|门店).{0,16}(?:别的|其他).{0,8}(?:不看|不买|不要)'
 )
 
 
@@ -150,8 +150,8 @@ def recall_terms(store: KnowledgeStore, question: str, history: list[dict]) -> d
 
 SERVICE_TOPIC = re.compile(r'退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|使用|备货|到货|分单')
 SHOPPING_CLAUSE = re.compile(
-    r'(?:(?:请|麻烦|帮我|给我|我想|我要|想要|想|再|搭配|配齐|同时|预算.{0,12})\s*)*'
-    r'(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|配齐|搭一份|搭一套|入一|来(?=[一二两三四五六七八九十\d]))'
+    r'(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|配齐|搭一份|搭一套|入一|'
+    r'对比|比一下|比比|横向比|(?:挑|选)(?:一款|一个|最|便宜|实惠|划算|低价)|来(?=[一二两三四五六七八九十\d]))'
 )
 
 
@@ -163,7 +163,7 @@ def knowledge_question(question: str) -> bool:
             SHOPPING_CLAUSE.search(part) and not SERVICE_TOPIC.search(part)
             for part in re.split(r'[，,。；;！？!?]|顺便|另外|同时', question)
         )
-        and re.search(r'怎么|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|能否|是否|能不能', question)
+        and re.search(r'怎么|如何|怎样|流程|规则|规定|政策|说明|须知|多久|什么时候|哪里|在哪|多少|能否|是否|能不能', question)
     )
 
 
@@ -187,13 +187,15 @@ def _build_preview_payload(
     recommendations: list[dict[str, Any]],
     evidence: list[dict[str, Any]],
     retrieval_mode: str,
+    egress: set[str] | None = None,
 ) -> dict[str, Any]:
     """构造两阶段流式预览帧：仅包含已校验推荐与脱敏引用元数据，不含原文片段与 rewrittenQuery。"""
+    allowed_egress = egress if egress is not None else set()
     citation_meta = [
         {
             'documentId': c['documentId'],
             'chunkId': c['chunkId'],
-            'title': c['title'],
+            'title': c['title'] if c['documentId'] in allowed_egress else INTERNAL_TITLE,
             'documentVersion': c['documentVersion'],
             'ordinal': c['ordinal'],
             'score': c['score'],
@@ -272,6 +274,9 @@ def _select_combo_recommendations(
     for combo in itertools.product(*slot_pools):
         idxs = [c[0] for c in combo]
         if len(set(idxs)) != len(idxs):
+            continue
+        skus = [eligible[i]['skuId'] for i in idxs]
+        if len(set(skus)) != len(skus):
             continue
         groups = [_offer_category_key(eligible[i]) for i in idxs]
         if len(set(groups)) != len(groups):
@@ -365,7 +370,7 @@ def answer(
 
     def _early_return(ans_text: str, warn_text: str) -> dict:
         if _stream_preview is not None:
-            if _stream_preview(_build_preview_payload([], evidence, retrieval_mode)):
+            if _stream_preview(_build_preview_payload([], evidence, retrieval_mode, egress)):
                 raise StreamCancelled()
         _emit_verified_deltas(ans_text, '', _stream_delta)
         return {
@@ -392,7 +397,10 @@ def answer(
     specs = SpecConstraints() if knowledge_only else spec_constraints(
         question, history, offers, FOLLOWUP, _precomputed_values=precomputed_offer_vals
     )
-    accepted_flags = [specs.accepts_values(vals) for vals in precomputed_offer_vals] if not knowledge_only else []
+    accepted_flags = [
+        specs.accepts_values(vals) and specs.accepts_offer_corpus(o)
+        for o, vals in zip(offers, precomputed_offer_vals)
+    ] if not knowledge_only else []
     if specs.active and (specs.ambiguous or not any(accepted_flags)):
         return _early_return(
             '无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。',
@@ -488,13 +496,19 @@ def answer(
             )
             rerank_map = {eligible[int(r.item_id)]['skuId']: r for r in rerank_results}
 
-            # 无匹配硬门控：无语义命中且全部候选均触发硬能力不匹配，或有实质查询词却零相关碰撞时直接拒答。
+            # 无匹配硬门控：无语义命中且全部候选均触发硬能力不匹配，或标题/规格零命中且仅偶发<=1次正文碰撞导致相关度归零时直接拒答。
             no_match_rejected = False
             if not semantic_sku_ids and rerank_results:
+                top_rr = rerank_results[0]
                 if all(r.hard_mismatch for r in rerank_results):
                     no_match_rejected = True
-                elif rerank_results[0].relevance <= 0.05 and rerank_results[0].matched_terms == 0:
-                    # 仅在查询包含明确中文/英文实体词时拒答，不拦截无意义单测占位词（如 "xyz"）。
+                elif (
+                    top_rr.relevance <= 0.05
+                    and top_rr.title_coverage < 0.04
+                    and top_rr.spec_coverage == 0.0
+                    and top_rr.matched_terms <= 1
+                ):
+                    # 仅在查询包含明确中文实体词时拒答，不拦截无意义单测占位词（如 "xyz"）。
                     if re.search(r'[\u3400-\u9fff]{2,}', slot.demand_clause or product_query):
                         no_match_rejected = True
 
@@ -520,6 +534,7 @@ def answer(
 
                 # 推荐条数与多样化策略：单品/比价返回最准 1 项；组合走 MMR 多样化；其余返回至多 3 项高相关备选。
                 total = 0
+                seen_local_skus: set[str] = set()
                 generic_combo = requested is None and not slot.is_single_item_intent and bool(COMBO_INTENT.search(question)) and not slot.is_comparison
                 if generic_combo and len(candidates) > 1:
                     cand_scores = {o['skuId']: rerank_map[o['skuId']].score for o in candidates if o['skuId'] in rerank_map}
@@ -536,12 +551,15 @@ def answer(
                     for o in ordered_for_pick:
                         if len(recommendations) >= 3:
                             break
+                        if o['skuId'] in seen_local_skus:
+                            continue
                         grp = _offer_category_key(o)
                         if grp in seen_groups:
                             continue
                         if limit is not None and total + o['priceCent'] * quantity > limit:
                             continue
                         seen_groups.add(grp)
+                        seen_local_skus.add(o['skuId'])
                         recommendations.append({
                             'skuId': o['skuId'],
                             'quantity': quantity,
@@ -554,6 +572,8 @@ def answer(
                     for idx_c, o in enumerate(candidates):
                         if len(recommendations) >= max_recs:
                             break
+                        if o['skuId'] in seen_local_skus:
+                            continue
                         # 备选模式下修剪尾部低相关噪声项（如背景词碰巧命中的无关商品），
                         # 避免仅为了凑满 3 项而混入不相关 SKU。
                         if idx_c > 0 and not semantic_sku_ids and top_rel >= 0.30:
@@ -564,6 +584,7 @@ def answer(
                                 continue
                         if limit is not None and total + o['priceCent'] * quantity > limit:
                             continue
+                        seen_local_skus.add(o['skuId'])
                         recommendations.append({
                             'skuId': o['skuId'],
                             'quantity': quantity,
@@ -578,7 +599,7 @@ def answer(
 
     # 第一阶段流式预览：在等待慢速远端 LLM 之前立即下发已校验的本地商品提案与脱敏引用元数据。
     if _stream_preview is not None:
-        if _stream_preview(_build_preview_payload(local_recommendations, evidence, retrieval_mode)):
+        if _stream_preview(_build_preview_payload(local_recommendations, evidence, retrieval_mode, egress)):
             raise StreamCancelled()
 
     mode = 'LOCAL_RETRIEVAL_DEMO'

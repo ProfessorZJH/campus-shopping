@@ -675,3 +675,260 @@ def test_distributed_execution_gate_global_limit_and_safe_fallback():
     assert gate_c.snapshot()["localFallbacks"] == 1
     gate_c.release()
     assert len(redis.leases) == 0
+
+
+# ---------------------------------------------------------------------------
+# 6. Adversarial Security, Anti-Overfitting, Streaming & Concurrency Regression
+# ---------------------------------------------------------------------------
+
+
+def test_general_capability_boundaries_nested_pack_corpus_free_of_and_closed_merchant_negation(tmp_path):
+    # 1) 通用国际技术标准（IP 防护等级与无线协议）在中文紧邻边界下生效，否定表达不误判。
+    rr = LocalCrossFeatureReranker()
+    earphones = [
+        RerankCandidate(item_id="basic", title="蓝牙运动耳机", spec_key="黑色", text="日常防汗防泼水"),
+        RerankCandidate(item_id="ipx8", title="游泳骨传导耳机", spec_key="IPX8 32G", text="IPX8 深度防水"),
+    ]
+    res_cn_adj = rr.rerank("推荐一副支持IPX8水下使用的蓝牙耳机", earphones)
+    by_id = {r.item_id: r for r in res_cn_adj}
+    assert by_id["basic"].hard_mismatch is True
+    assert by_id["ipx8"].hard_mismatch is False
+
+    calcs = [RerankCandidate(item_id="sci", title="科学计算器", spec_key="双行显示", text="考试合规基础计算器")]
+    assert rr.rerank("想买一台能连Wi-Fi的计算器", calcs)[0].hard_mismatch is True
+    assert rr.rerank("想买一台不要WiFi的普通计算器", calcs)[0].hard_mismatch is False
+
+    # 2) 嵌套外包装+内包装数量语法（不依赖具体营销词）与通用用途后缀拆解。
+    assert quantity_intent("预算40元买1盒7袋畅享盒混合坚果") == (1, "VALID")
+    assert quantity_intent("买2箱24瓶矿泉水") == (2, "VALID")
+    assert quantity_intent("买两支笔和三本书") == (None, "AMBIGUOUS")
+    assert extract_combo_clauses("帮我搭一份全麦吐司和燕麦奶当夜宵，总预算25元以内") == ("全麦吐司", "燕麦奶")
+    assert track_slots("上次别人推荐的那个东西", []).unresolved_reference is True
+    assert track_slots("上次别人推荐的那个保温杯", []).unresolved_reference is False
+
+    # 3) 不含<成分>的<商品> 必须执行语料级过滤，不把含该成分的商品混入推荐；否定停业门店不得误拒正常门店。
+    store = KnowledgeStore(Settings(KEY, str(tmp_path / "adv.db")))
+    try:
+        wipes = [
+            {"skuId": "alc", "merchantId": "m1", "title": "75度酒精消毒湿巾", "specKey": "80抽", "description": "含75%医用酒精强效消毒", "priceCent": 990, "available": 10},
+            {"skuId": "pure", "merchantId": "m1", "title": "纯水敏感肌湿巾", "specKey": "80抽", "description": "不含酒精无香精温和清洁", "priceCent": 1090, "available": 10},
+        ]
+        res_free = answer(store, "想买不含酒精的湿巾", [], wipes, [])
+        assert [r["skuId"] for r in res_free["recommendations"]] == ["pure"]
+
+        # 当唯一满足“不含酒精”的商品缺货时，绝不回退推荐含酒精湿巾。
+        wipes_oos = [dict(wipes[0]), dict(wipes[1], available=0)]
+        res_free_oos = answer(store, "想买不含酒精的湿巾", [], wipes_oos, [])
+        assert res_free_oos["recommendations"] == []
+
+        # “只要没停业的门店”为正向筛选营业门店，不得触发停业独占拒答。
+        tissues = [{"skuId": "t1", "merchantId": "m1", "title": "原生木浆抽纸", "specKey": "6包", "description": "宿舍常用抽纸", "priceCent": 1200, "available": 10}]
+        res_open = answer(store, "我只要没停业的门店的原生木浆抽纸", [], tissues, [])
+        assert [r["skuId"] for r in res_open["recommendations"]] == ["t1"]
+        res_closed = answer(store, "我只买停业门店的抽纸，别的门店不看", [], tissues, [])
+        assert res_closed["recommendations"] == []
+    finally:
+        store.close()
+
+
+def test_reranker_circuit_breaker_trips_on_malformed_json_and_preview_enforces_egress(monkeypatch):
+    from app.engine import _build_preview_payload
+
+    # 纵深防御：即使直接传入未脱敏 evidence，_build_preview_payload 也必须依据 egress 脱敏内部标题。
+    preview = _build_preview_payload(
+        [],
+        [
+            {"documentId": "doc-pub", "chunkId": "c1", "title": "公开说明", "documentVersion": 1, "ordinal": 0, "score": 0.9},
+            {"documentId": "doc-sec", "chunkId": "c2", "title": "绝密内部文档", "documentVersion": 1, "ordinal": 0, "score": 0.8},
+        ],
+        "LOCAL_CHAR_NGRAM_DEMO",
+        egress={"doc-pub"},
+    )
+    titles = {c["documentId"]: c["title"] for c in preview["citations"]}
+    assert titles["doc-pub"] == "公开说明"
+    assert titles["doc-sec"] == INTERNAL_TITLE
+
+    # 远端重排返回畸形 JSON / 超限抛出 ValueError 时，同样须计入熔断计数。
+    settings = Settings(
+        KEY,
+        ":memory:",
+        reranker_url="https://rerank.example.com/v1",
+        reranker_key="rerank-secret-key",
+        reranker_model="bge-reranker-v2-m3",
+    )
+    reranker = CrossEncoderReranker(settings)
+    calls = 0
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def malformed_bounded_json(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise ValueError("malformed json payload")
+
+    monkeypatch.setattr("app.reranker.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.reranker.bounded_json", malformed_bounded_json)
+    cand = RerankCandidate(item_id="p1", title="燕麦奶", spec_key="无糖", external_allowed=True)
+    for _ in range(3):
+        assert reranker.rerank("燕麦奶", [cand])[0].source == "LOCAL_FALLBACK"
+    assert calls == 3
+    assert reranker.circuit_open is True
+    assert reranker.rerank("燕麦奶", [cand])[0].source == "LOCAL_FALLBACK"
+    assert calls == 3
+
+
+def test_incremental_extractor_blocks_lone_surrogates_and_malformed_json_with_safe_stream_rollback(tmp_path, monkeypatch):
+    # 孤立低代理对 / 孤立高代理对 / 非法转义 / 裸控制字符均须立即阻断，绝不产出非法 UTF-8 代理字符。
+    bad_inputs = [
+        '{"answer":"正常前缀测试文本超长窗口\\uDC00后续"}',
+        '{"answer":"正常前缀测试文本超长窗口\\uD83D后续"}',
+        '{"answer":"正常前缀测试文本超长窗口\\u12ZZ后续"}',
+        '{"answer":"正常前缀测试文本超长窗口\\q非法转义"}',
+        '{"answer":"正常前缀测试文本超长窗口\x01裸控制符"}',
+    ]
+    for payload in bad_inputs:
+        ext = IncrementalAnswerExtractor(lookahead=8, guard_pattern=FAKE_EXEC_ANSWER)
+        emitted = []
+        for i in range(0, len(payload), 4):
+            piece = ext.feed(payload[i:i + 4])
+            if piece:
+                piece.encode("utf-8")  # 绝不能抛出 UnicodeEncodeError
+                emitted.append(piece)
+        tail, blocked = ext.finalize()
+        assert blocked is True
+        assert tail == ""
+
+    # 端到端 SSE：上游流式返回含孤立代理对的畸形 JSON 时，不能触发编码崩溃，须 reset 回滚并保持一致与干净终止。
+    settings = Settings(
+        KEY,
+        str(tmp_path / "surrogate_stream.db"),
+        llm_url="http://localhost:9999",
+        llm_key="fake-llm-key",
+        llm_model="test-model",
+    )
+    app = create_app(settings)
+    offers = [{"skuId": "sku-1", "merchantId": "m1", "title": "护眼台灯", "specKey": "白色", "description": "宿舍书桌护眼台灯", "priceCent": 4900, "available": 6}]
+    malformed_stream = '{"answer":"这款护眼台灯非常不错，光线柔和护眼，\\uDC00异常代理字符","recommendations":[{"skuId":"sku-1"}]}'
+    monkeypatch.setattr(
+        app.state.store.provider._core,
+        "stream_complete",
+        lambda system, payload: iter([malformed_stream[i:i + 10] for i in range(0, len(malformed_stream), 10)]),
+    )
+    with TestClient(app, headers={"X-Service-Key": KEY}) as client:
+        resp = client.post(
+            "/v1/query/stream",
+            json={"question": "推荐一款宿舍护眼台灯", "allowedDocumentIds": [], "offers": offers, "streamText": True},
+        )
+    assert resp.status_code == 200
+    rows = _parse_sse(resp.text)
+    assert rows[0][0] == "started"
+    assert rows[-1][0] == "completed"
+    assert _apply_sse_deltas(rows) == rows[-1][1]["answer"]
+
+
+def test_distributed_gate_bad_reply_streaming_token_handoff_and_strict_traceparent_crlf(tmp_path):
+    from app.observability import RequestContext, _prom_escape
+    import asyncio
+
+    # 1) CRLF / 控制字符 / 非 ASCII / 重复 traceparent 必须被严格拒绝并生成全新随机 trace_id。
+    valid_tid = "4bf92f3577b34da6a3ce929d0e0e4736"
+    valid_tp = f"00-{valid_tid}-00f067aa0ba902b7-01"
+    for bad_tp in (
+        valid_tp + "\r\nX-Injected: evil",
+        valid_tp + "\r\n",
+        "\r\n" + valid_tp + "\r\n",
+        valid_tp + "\n",
+        valid_tp + "\x00",
+    ):
+        tid, sid, _, out_tp = parse_or_create_traceparent(bad_tp)
+        assert tid != valid_tid
+        assert re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-01", out_tp)
+
+    # Raw ASGI 测试：非 ASCII 字节与重复 traceparent 头部均不得透传原始 trace_id。
+    async def dummy_app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    mw = RequestContext(dummy_app)
+    for hdrs in (
+        [(b"traceparent", valid_tp.encode("ascii") + b"\xff")],
+        [(b"traceparent", valid_tp.encode("ascii")), (b"traceparent", valid_tp.encode("ascii"))],
+        [(b"traceparent", (valid_tp + "\r\n").encode("ascii"))],
+    ):
+        sent: list[dict[str, Any]] = []
+        async def _send(msg):
+            sent.append(msg)
+        async def _recv():
+            return {"type": "http.request", "body": b""}
+        asyncio.run(mw({"type": "http", "headers": hdrs}, _recv, _send))
+        out_headers = dict(sent[0]["headers"])
+        out_tp_val = out_headers[b"traceparent"].decode("ascii")
+        assert not out_tp_val.startswith(f"00-{valid_tid}-")
+        assert "\r" not in out_tp_val and "\n" not in out_tp_val
+
+    # Prometheus 标签转义必须安全处理 \r, \n, \, " 及控制字符。
+    assert _prom_escape('op"\\a\nb\rc\x01') == 'op\\"\\\\a\\nb\\rc\\x01'
+
+    # 2) DistributedExecutionGate：异常 Redis 返回值不得泄漏本地信号量，流式跨线程交接精确释放自身租约。
+    class BadReplyRedis:
+        def __init__(self):
+            self.enabled = True
+            self.leases: dict[str, int] = {}
+            self.return_garbage = False
+
+        def eval_script(self, script: str, keys, args):
+            if self.return_garbage:
+                return "not-an-integer"
+            if "ZADD" in script:
+                now_ms, exp_ms, cap, token = int(args[0]), int(args[1]), int(args[2]), str(args[3])
+                self.leases = {k: v for k, v in self.leases.items() if v > now_ms}
+                if len(self.leases) >= cap:
+                    return 0
+                self.leases[token] = exp_ms
+                return 1
+            if "ZREM" in script:
+                return 1 if self.leases.pop(str(args[0]), None) is not None else 0
+            raise AssertionError("unexpected lua")
+
+    bad_redis = BadReplyRedis()
+    gate = DistributedExecutionGate(1, redis_cache=bad_redis, enabled=True, namespace="cs:test")
+    bad_redis.return_garbage = True
+    assert gate.acquire(blocking=False) is True
+    assert gate.snapshot()["localFallbacks"] == 1
+    gate.release()
+    assert gate.snapshot()["active"] == 0
+    bad_redis.return_garbage = False
+    assert gate.acquire(blocking=False) is True
+    assert len(bad_redis.leases) == 1
+    gate.release()
+    assert len(bad_redis.leases) == 0
+
+    # 流式端点跨线程租约精确释放测试：并发占用另一条 Redis 租约时，流式请求结束绝不误删他人租约。
+    app = create_app(Settings(KEY, str(tmp_path / "dist_stream.db")))
+    stream_redis = BadReplyRedis()
+    app.state.gate = DistributedExecutionGate(2, redis_cache=stream_redis, enabled=True, namespace="cs:test")
+    assert app.state.gate.acquire(blocking=False) is True
+    assert len(stream_redis.leases) == 1
+    other_req_token = next(iter(stream_redis.leases))
+    try:
+        with TestClient(app, headers={"X-Service-Key": KEY}) as client:
+            resp = client.post(
+                "/v1/query/stream",
+                json={"question": "推荐护眼台灯", "allowedDocumentIds": [], "offers": [], "streamText": True},
+            )
+        assert resp.status_code == 200
+        # 流式请求释放后，自身租约已清除且先前在飞请求的 Redis 租约仍原封不动！
+        assert list(stream_redis.leases.keys()) == [other_req_token]
+        assert app.state.gate.snapshot()["active"] == 1
+    finally:
+        app.state.gate.release()
+        assert len(stream_redis.leases) == 0
+        assert app.state.gate.snapshot()["active"] == 0

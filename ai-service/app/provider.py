@@ -24,6 +24,18 @@ class EmbeddingCircuitOpenError(httpx.HTTPError):
 _DEFAULT_FAKE_EXEC_RE = re.compile(
     r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功'
 )
+_LONE_SURROGATE_RE = re.compile(r'[\ud800-\udfff]')
+
+
+def _contains_surrogate(obj: Any) -> bool:
+    """递归检查 JSON 解码结果中是否残留孤立 UTF-16 代理字符（UTF-8 编码非法）。"""
+    if isinstance(obj, str):
+        return bool(_LONE_SURROGATE_RE.search(obj))
+    if isinstance(obj, dict):
+        return any(_contains_surrogate(k) or _contains_surrogate(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_contains_surrogate(item) for item in obj)
+    return False
 
 
 class IncrementalAnswerExtractor:
@@ -68,45 +80,60 @@ class IncrementalAnswerExtractor:
     def emitted_text(self) -> str:
         return "".join(self._emitted_parts)
 
-    def _decode_string_char(self, ch: str) -> tuple[str, bool]:
-        """解码 JSON 字符串中的单字符；返回 (解码文本, 字符串是否闭合)。"""
+    def _decode_string_char(self, ch: str) -> tuple[str, bool, bool]:
+        """解码 JSON 字符串中的单字符；返回 (解码文本, 字符串是否闭合, 是否检测到畸形/孤立代理对)。"""
         if self._unicode_buf is not None:
+            if ch not in "0123456789abcdefABCDEF":
+                self._unicode_buf = None
+                self._high_surrogate = None
+                return "", False, True
             self._unicode_buf += ch
             if len(self._unicode_buf) < 4:
-                return "", False
+                return "", False, False
             hex_part = self._unicode_buf
             self._unicode_buf = None
-            try:
-                code = int(hex_part, 16)
-            except ValueError:
-                return "", False
+            code = int(hex_part, 16)
             if 0xD800 <= code <= 0xDBFF:
+                if self._high_surrogate is not None:
+                    self._high_surrogate = None
+                    return "", False, True
                 self._high_surrogate = code
-                return "", False
-            if 0xDC00 <= code <= 0xDFFF and self._high_surrogate is not None:
+                return "", False, False
+            if 0xDC00 <= code <= 0xDFFF:
+                if self._high_surrogate is None:
+                    return "", False, True
                 full = 0x10000 + ((self._high_surrogate - 0xD800) << 10) + (code - 0xDC00)
                 self._high_surrogate = None
-                return chr(full), False
-            self._high_surrogate = None
-            return chr(code), False
+                return chr(full), False, False
+            if self._high_surrogate is not None:
+                self._high_surrogate = None
+                return "", False, True
+            return chr(code), False, False
 
         if self._escape:
             self._escape = False
             if ch == "u":
                 self._unicode_buf = ""
-                return "", False
-            self._high_surrogate = None
+                return "", False, False
+            if self._high_surrogate is not None:
+                self._high_surrogate = None
+                return "", False, True
             escapes = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
-            return escapes.get(ch, ch), False
+            if ch not in escapes:
+                return "", False, True
+            return escapes[ch], False, False
 
         if ch == "\\":
             self._escape = True
-            return "", False
-        if ch == '"':
+            return "", False, False
+        if self._high_surrogate is not None:
             self._high_surrogate = None
-            return "", True
-        self._high_surrogate = None
-        return ch, False
+            return "", False, True
+        if ch == '"':
+            return "", True, False
+        if ord(ch) < 0x20 or 0xD800 <= ord(ch) <= 0xDFFF:
+            return "", False, True
+        return ch, False, False
 
     def _check_guard_and_flush(self, *, flush_all: bool = False) -> str:
         if self.blocked:
@@ -160,7 +187,11 @@ class IncrementalAnswerExtractor:
                 continue
 
             if self._state == "top_key_str":
-                decoded, closed = self._decode_string_char(ch)
+                decoded, closed, malformed = self._decode_string_char(ch)
+                if malformed:
+                    self.blocked = True
+                    self._pending = ""
+                    return ""
                 if decoded:
                     self._key_buf.append(decoded)
                 if closed:
@@ -183,6 +214,7 @@ class IncrementalAnswerExtractor:
                 if self._matched_key and ch == '"':
                     self._escape = False
                     self._unicode_buf = None
+                    self._high_surrogate = None
                     self._state = "target_str"
                 else:
                     self._state = "skip_val"
@@ -196,7 +228,11 @@ class IncrementalAnswerExtractor:
                 continue
 
             if self._state == "target_str":
-                decoded, closed = self._decode_string_char(ch)
+                decoded, closed, malformed = self._decode_string_char(ch)
+                if malformed:
+                    self.blocked = True
+                    self._pending = ""
+                    return ""
                 if decoded:
                     self._pending += decoded
                     # 实时检查前瞻缓冲区，避免长 chunk 中途违禁短语漏出。
@@ -234,6 +270,10 @@ class IncrementalAnswerExtractor:
 
     def finalize(self) -> tuple[str, bool]:
         """在流结束且外部校验通过后冲刷尾部前瞻缓冲区，返回 (剩余安全文本, 是否曾触发阻断)。"""
+        if self._high_surrogate is not None or self._unicode_buf is not None or self._escape:
+            self.blocked = True
+            self._pending = ""
+            return "", True
         tail = self._check_guard_and_flush(flush_all=True)
         return tail, self.blocked
 
@@ -583,6 +623,8 @@ class _ProviderCore:
                     raise ValueError('模型返回多个或残缺 JSON 对象')
         if not isinstance(result, dict):
             raise ValueError('模型应返回 JSON 对象')
+        if _contains_surrogate(result):
+            raise ValueError('模型返回包含非法 Unicode 代理字符')
         return result
 
 
