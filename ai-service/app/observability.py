@@ -18,6 +18,7 @@ trace_id = ContextVar("trace_id", default="")
 span_id = ContextVar("span_id", default="")
 trace_flags = ContextVar("trace_flags", default="01")
 _active_gate_tokens: ContextVar[tuple[object, ...]] = ContextVar("_active_gate_tokens", default=())
+_last_stage_timings: ContextVar[dict[str, float] | None] = ContextVar("_last_stage_timings", default=None)
 _LOCAL_LEASE = object()
 _UNSET = object()
 
@@ -27,6 +28,29 @@ lock = threading.Lock()
 
 _LATENCY_WINDOW_SIZE = 256
 _latency_samples: dict[str, deque[float]] = {}
+_STAGE_NAMES = ("retrievalMs", "rerankMs", "llmMs", "totalMs")
+_STAGE_HISTOGRAM_BUCKETS_MS = (
+    1.0,
+    5.0,
+    10.0,
+    25.0,
+    50.0,
+    100.0,
+    250.0,
+    500.0,
+    1000.0,
+    2500.0,
+    5000.0,
+    15000.0,
+    60000.0,
+)
+_stage_hist_buckets: dict[str, dict[float, int]] = {
+    stage: {le: 0 for le in _STAGE_HISTOGRAM_BUCKETS_MS} for stage in _STAGE_NAMES
+}
+_stage_hist_count: dict[str, int] = {stage: 0 for stage in _STAGE_NAMES}
+_stage_hist_sum: dict[str, float] = {stage: 0.0 for stage in _STAGE_NAMES}
+_STAGE_TRACE_WINDOW_SIZE = 64
+_recent_stage_traces: deque[dict[str, Any]] = deque(maxlen=_STAGE_TRACE_WINDOW_SIZE)
 
 _TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 _PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n\r\x00-\x1f])')
@@ -158,6 +182,108 @@ def embedding_cache_hits() -> int:
         return int(counts.get("embedding.cache_hits", 0))
 
 
+def record_retrieval_cache(hits: int = 0, misses: int = 0) -> None:
+    """记录检索结果缓存命中/未命中次数，用于 /v1/diagnostics 与 Prometheus /metrics。"""
+    with lock:
+        if hits:
+            counts["retrieval.cache_hits"] += hits
+        if misses:
+            counts["retrieval.cache_misses"] += misses
+
+
+def retrieval_cache_stats() -> dict[str, int]:
+    with lock:
+        return {
+            "hits": int(counts.get("retrieval.cache_hits", 0)),
+            "misses": int(counts.get("retrieval.cache_misses", 0)),
+        }
+
+
+def record_stage_timings(
+    *,
+    retrieval_ms: float,
+    rerank_ms: float,
+    llm_ms: float,
+    total_ms: float,
+) -> dict[str, float]:
+    """记录导购各阶段耗时（毫秒）到滑动窗口分位数、Prometheus 直方图桶与内部调试链路轨迹，仅记录数值与链路元数据。"""
+    stage_values = (
+        ("retrievalMs", max(0.0, float(retrieval_ms))),
+        ("rerankMs", max(0.0, float(rerank_ms))),
+        ("llmMs", max(0.0, float(llm_ms))),
+        ("totalMs", max(0.0, float(total_ms))),
+    )
+    timings = {stage: round(val, 3) for stage, val in stage_values}
+    req_id = request_id.get()
+    tid = trace_id.get()
+    sid = span_id.get()
+    trace_entry = {
+        "requestId": req_id,
+        "traceId": tid,
+        "spanId": sid,
+        **timings,
+    }
+    with lock:
+        for stage, val in stage_values:
+            op_key = f"stage.{stage}"
+            buf = _latency_samples.get(op_key)
+            if buf is None:
+                buf = deque(maxlen=_LATENCY_WINDOW_SIZE)
+                _latency_samples[op_key] = buf
+            buf.append(val)
+            counts[f"{op_key}.calls"] += 1
+            counts[f"{op_key}.duration_ms"] += round(val)
+            buckets = _stage_hist_buckets[stage]
+            for le in _STAGE_HISTOGRAM_BUCKETS_MS:
+                if val <= le:
+                    buckets[le] += 1
+            _stage_hist_count[stage] += 1
+            _stage_hist_sum[stage] += val
+        _recent_stage_traces.append(trace_entry)
+    _last_stage_timings.set(dict(timings))
+    logger.info(
+        "query_stage_timings request_id=%s trace_id=%s span_id=%s retrieval_ms=%.2f rerank_ms=%.2f llm_ms=%.2f total_ms=%.2f",
+        req_id,
+        tid,
+        sid,
+        stage_values[0][1],
+        stage_values[1][1],
+        stage_values[2][1],
+        stage_values[3][1],
+    )
+    return timings
+
+
+def last_stage_timings() -> dict[str, float] | None:
+    """返回当前上下文最近一次导购请求的分阶段耗时（毫秒）。"""
+    val = _last_stage_timings.get()
+    return dict(val) if val is not None else None
+
+
+def recent_stage_traces() -> list[dict[str, Any]]:
+    """返回最近有界窗口内的内部阶段耗时调试轨迹副本（仅含链路ID与数值耗时）。"""
+    with lock:
+        return [dict(item) for item in _recent_stage_traces]
+
+
+def stage_timings_snapshot() -> dict[str, dict[str, Any]]:
+    """返回各阶段耗时直方图与滑动窗口分位数快照，供内部诊断与单测核验。"""
+    with lock:
+        result: dict[str, dict[str, Any]] = {}
+        for stage in _STAGE_NAMES:
+            buf = _latency_samples.get(f"stage.{stage}")
+            vals = list(buf) if buf else []
+            result[stage] = {
+                "count": int(_stage_hist_count[stage]),
+                "sumMs": round(_stage_hist_sum[stage], 3),
+                "buckets": {str(le): int(cnt) for le, cnt in _stage_hist_buckets[stage].items()},
+                "p50Ms": _nearest_rank_percentile(vals, 0.50) if vals else 0.0,
+                "p95Ms": _nearest_rank_percentile(vals, 0.95) if vals else 0.0,
+                "p99Ms": _nearest_rank_percentile(vals, 0.99) if vals else 0.0,
+            }
+        return result
+
+
 def diagnostics() -> dict[str, Any]:
     """返回操作计数与基于有界滑动窗口（最近 256 样本）计算的真实 P50/P95/P99 耗时。"""
     with lock:
@@ -190,6 +316,11 @@ def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> st
     with lock:
         raw_counts = dict(counts)
         lat_copy = {op: list(buf) for op, buf in _latency_samples.items() if buf}
+        hist_buckets_copy = {
+            stage: dict(buckets) for stage, buckets in _stage_hist_buckets.items()
+        }
+        hist_count_copy = dict(_stage_hist_count)
+        hist_sum_copy = dict(_stage_hist_sum)
 
     calls_ops: dict[str, int] = {}
     failures_ops: dict[str, int] = {}
@@ -234,6 +365,30 @@ def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> st
     lines.append("# HELP campus_ai_embedding_cache_misses_total Total embedding cache misses.")
     lines.append("# TYPE campus_ai_embedding_cache_misses_total counter")
     lines.append(f'campus_ai_embedding_cache_misses_total {int(raw_counts.get("embedding.cache_misses", 0))}')
+
+    lines.append("# HELP campus_ai_retrieval_cache_hits_total Total retrieval cache hits.")
+    lines.append("# TYPE campus_ai_retrieval_cache_hits_total counter")
+    lines.append(f'campus_ai_retrieval_cache_hits_total {int(raw_counts.get("retrieval.cache_hits", 0))}')
+
+    lines.append("# HELP campus_ai_retrieval_cache_misses_total Total retrieval cache misses.")
+    lines.append("# TYPE campus_ai_retrieval_cache_misses_total counter")
+    lines.append(f'campus_ai_retrieval_cache_misses_total {int(raw_counts.get("retrieval.cache_misses", 0))}')
+
+    lines.append("# HELP campus_ai_stage_duration_ms Pipeline stage duration histogram in milliseconds.")
+    lines.append("# TYPE campus_ai_stage_duration_ms histogram")
+    for stage in _STAGE_NAMES:
+        esc_stage = _prom_escape(stage)
+        stage_buckets = hist_buckets_copy[stage]
+        for le in _STAGE_HISTOGRAM_BUCKETS_MS:
+            le_str = str(int(le)) if le.is_integer() else str(le)
+            lines.append(
+                f'campus_ai_stage_duration_ms_bucket{{stage="{esc_stage}",le="{le_str}"}} {stage_buckets[le]}'
+            )
+        lines.append(
+            f'campus_ai_stage_duration_ms_bucket{{stage="{esc_stage}",le="+Inf"}} {hist_count_copy[stage]}'
+        )
+        lines.append(f'campus_ai_stage_duration_ms_sum{{stage="{esc_stage}"}} {hist_sum_copy[stage]:.3f}')
+        lines.append(f'campus_ai_stage_duration_ms_count{{stage="{esc_stage}"}} {hist_count_copy[stage]}')
 
     if isinstance(gate_snapshot, dict):
         lines.append("# HELP campus_ai_execution_gate_capacity Configured max concurrent execution permits.")

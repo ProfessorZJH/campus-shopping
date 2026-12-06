@@ -11,6 +11,7 @@ from .http_limits import bounded_json
 from .egress import minimized, audit
 from .observability import counts, failure, lock, observed
 from .ranking import reciprocal_rank_fusion, stable_top_k
+from .retrieval_cache import RetrievalCache
 from .sqlite_migration import create_schema, DOC_COLUMNS, CHUNK_COLUMNS
 
 # 未获服务端外发许可的文档只回传受控标识；原文与标题留在检索服务内。
@@ -128,6 +129,33 @@ def chunks(text: str, length: int=700, overlap: int=80) -> list[str]:
     if not normalized or len(normalized)>100000:raise ValueError('文档文字须为1至100000字符')
     return [normalized[i:i+length] for i in range(0,len(normalized),length-overlap)]
 
+
+def _apply_doc_diversity_damping(
+    scores: dict[int, float],
+    rows: list[dict[str, Any]],
+    *,
+    full_score_chunks_per_doc: int = 2,
+    third_chunk_factor: float = 0.95,
+    extra_chunk_step: float = 0.84,
+) -> dict[int, float]:
+    """混合检索多文档覆盖阻尼：适配 RRF (k=60) 紧凑分数区间，同文档前 2 片保留全额得分，第 3 片温和阻尼、第 4+ 片渐进衰减，兼顾深层分片召回与跨文档覆盖。"""
+    if not scores:
+        return scores
+    ordered = stable_top_k(scores, tie_breaker=lambda i: rows[i]['id'])
+    seen_per_doc: dict[str, int] = {}
+    damped: dict[int, float] = {}
+    for idx in ordered:
+        doc_id = rows[idx]['doc_id']
+        seen = seen_per_doc.get(doc_id, 0)
+        seen_per_doc[doc_id] = seen + 1
+        if seen < full_score_chunks_per_doc:
+            damped[idx] = scores[idx]
+        else:
+            extra = seen - full_score_chunks_per_doc
+            factor = third_chunk_factor * (extra_chunk_step ** extra)
+            damped[idx] = scores[idx] * factor
+    return damped
+
 from .provider import Provider
 from .reranker import CrossEncoderReranker
 
@@ -138,6 +166,7 @@ class KnowledgeStore:
         self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
         self._qdrant_lock=threading.Lock();self._qdrant_client: httpx.Client | None=None
         self._chunk_cache_lock=threading.Lock()
+        self._retrieval_cache=RetrievalCache()
         self._chunk_cache: OrderedDict[
             tuple[str, int, str, str, str],
             tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]],
@@ -249,6 +278,7 @@ class KnowledgeStore:
         scored.sort(key=lambda item: (-item[1], rows[item[0]]['id']))
         return scored[:30]
     def close(self):
+        self._retrieval_cache.clear()
         with self._chunk_cache_lock:
             self._chunk_cache.clear()
         with self._qdrant_lock:
@@ -317,6 +347,7 @@ class KnowledgeStore:
                     self.db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?,?,?)',rows)
                     self.db.execute('INSERT INTO docs VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET model=excluded.model,updated=excluded.updated,version=excluded.version,version_known=1',(doc_id,fingerprint,model,time.time(),version,1))
                     self.db.execute('COMMIT')
+                    self._retrieval_cache.invalidate(doc_id)
                 except Exception:self.db.execute('ROLLBACK');raise
         self._evict_doc_cache(doc_id)
         if deleted_during_index:
@@ -329,12 +360,14 @@ class KnowledgeStore:
         with self.lock:
             self._deleting[doc_id]=self._deleting.get(doc_id,0)+1
             self._delete_epoch[doc_id]=self._delete_epoch.get(doc_id,0)+1
+            self._retrieval_cache.invalidate(doc_id)
         try:
             if self.settings.qdrant_url:self._delete_qdrant_doc(doc_id)
             with self.lock:
                 self.db.execute('BEGIN IMMEDIATE')
                 try:
                     self.db.execute('DELETE FROM chunks WHERE doc_id=?',(doc_id,));self.db.execute('DELETE FROM docs WHERE id=?',(doc_id,));self.db.execute('COMMIT')
+                    self._retrieval_cache.invalidate(doc_id)
                 except Exception:self.db.execute('ROLLBACK');raise
             self._evict_doc_cache(doc_id)
         finally:
@@ -351,6 +384,22 @@ class KnowledgeStore:
         allowed=list(dict.fromkeys(allowed))
         if len(allowed)>1000:raise ValueError('allowed document scope exceeds 1000')
         egress=set(external_document_ids or [])
+        vector_mode=self.provider.vector_mode
+        model_tag=self.provider.model_tag
+        if _trace is None:
+            lookup_key=self._retrieval_cache.make_key(
+                mutation_epoch=self._retrieval_cache.mutation_epoch,
+                query=query,
+                allowed_doc_ids=allowed,
+                egress_doc_ids=egress,
+                top_k=top_k,
+                strategy=_strategy,
+                vector_mode=vector_mode,
+                model_tag=model_tag,
+            )
+            cached=self._retrieval_cache.get(lookup_key)
+            if cached is not None:
+                return cached
         use_qdrant = bool(self.settings.qdrant_url)
         select_cols = (
             "c.id,c.doc_id,c.title,c.body,c.ordinal,CASE WHEN c.model='local-char-ngram-v1' THEN c.embedding ELSE NULL END AS embedding,c.model,d.version AS document_version"
@@ -358,12 +407,26 @@ class KnowledgeStore:
             else "c.id,c.doc_id,c.title,c.body,c.ordinal,c.embedding,c.model,d.version AS document_version"
         )
         with self.lock:
+            snapshot_epoch=self._retrieval_cache.mutation_epoch
             rows=[]
             for start in range(0,len(allowed),500):
                 batch=allowed[start:start+500]
                 rows.extend(dict(r) for r in self.db.execute('SELECT '+select_cols+' FROM chunks c JOIN docs d ON d.id=c.doc_id WHERE d.version_known=1 AND d.version IS NOT NULL AND c.doc_id IN ('+','.join('?' for _ in batch)+') ORDER BY c.doc_id,c.ordinal',batch))
             rows.sort(key=lambda r:(r['doc_id'],r['ordinal']))
-        if not rows:return [],self.provider.vector_mode
+        if not rows:
+            if _trace is None:
+                empty_key=self._retrieval_cache.make_key(
+                    mutation_epoch=snapshot_epoch,
+                    query=query,
+                    allowed_doc_ids=allowed,
+                    egress_doc_ids=egress,
+                    top_k=top_k,
+                    strategy=_strategy,
+                    vector_mode=vector_mode,
+                    model_tag=model_tag,
+                )
+                self._retrieval_cache.put(empty_key,[],vector_mode)
+            return [],vector_mode
         need_local_vecs = _strategy != 'sparse'
         features = [
             self._chunk_features(
@@ -442,16 +505,31 @@ class KnowledgeStore:
                 if max_phrase>0:
                     for i,p_val in phrase_rank:
                         scores[i]=scores.get(i,0.0)+0.012*(p_val/max_phrase)
+        if _strategy=='hybrid':
+            scores=_apply_doc_diversity_damping(scores,rows)
         selected=stable_top_k(scores,tie_breaker=lambda i: rows[i]['id'],limit=top_k)
         if _trace is not None:
             _trace.update(authorized=[r['id'] for r in rows], sparse=[rows[i]['id'] for i,_ in sparse],
                           dense=[rows[i]['id'] for i,_ in dense], selected=[rows[i]['id'] for i in selected],
                           selectionDepth=top_k, strategy=_strategy, scores={rows[i]['id']:v for i,v in scores.items()})
-        return [{'documentId':rows[i]['doc_id'],'chunkId':rows[i]['id'],
+        results=[{'documentId':rows[i]['doc_id'],'chunkId':rows[i]['id'],
                  'title':rows[i]['title'] if rows[i]['doc_id'] in egress else INTERNAL_TITLE,
                  'snippet':rows[i]['body'][:500] if rows[i]['doc_id'] in egress else INTERNAL_SNIPPET,
                  'score':scores[i], 'documentVersion':rows[i]['document_version'], 'ordinal':rows[i]['ordinal'],
-                 'contentHash':features[i][2]} for i in selected],mode
+                 'contentHash':features[i][2]} for i in selected]
+        if _trace is None and mode!='BM25_DEGRADED':
+            store_key=self._retrieval_cache.make_key(
+                mutation_epoch=snapshot_epoch,
+                query=query,
+                allowed_doc_ids=allowed,
+                egress_doc_ids=egress,
+                top_k=top_k,
+                strategy=_strategy,
+                vector_mode=vector_mode,
+                model_tag=model_tag,
+            )
+            self._retrieval_cache.put(store_key,results,mode)
+        return results,mode
 
 
 class _SparseOnly(Exception):

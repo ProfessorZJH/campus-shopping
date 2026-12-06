@@ -1,11 +1,11 @@
 """仅接受 Java 后端持有的共享密钥。ACL 白名单在 Java 构造，前端不能直接访问此服务。"""
 from __future__ import annotations
-import base64,contextvars,json,secrets,subprocess,sys,threading
-from queue import Empty,Full,Queue
+import asyncio,base64,contextvars,json,secrets,subprocess,sys,threading
 from pathlib import Path
 from contextlib import asynccontextmanager
-from typing import Annotated
-from fastapi import FastAPI,Header,HTTPException,Depends
+from typing import Annotated,Any
+import anyio
+from fastapi import FastAPI,Header,HTTPException,Depends,Request
 from fastapi.responses import JSONResponse,PlainTextResponse,StreamingResponse
 from pydantic import BaseModel,Field,ConfigDict
 from .config import Settings
@@ -47,6 +47,19 @@ class RequestBodyLimit:
                 return {'type':'http.request','body':bytes(body),'more_body':False}
             return await receive()
         await self.app(scope,replay,send)
+
+class _GuardedStreamingResponse(StreamingResponse):
+    """确保在进入 body_iterator 前即发生连接异常/取消时也能触发门控回收兜底。"""
+    def __init__(self, content, *, on_close, **kwargs):
+        super().__init__(content, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._on_close()
+
 class StrictModel(BaseModel):model_config=ConfigDict(extra='forbid')
 class IndexRequest(StrictModel):
     externalAllowed: bool=False
@@ -196,11 +209,24 @@ def create_app(settings: Settings|None=None):
             raise HTTPException(503,'检索暂不可用') from None
         finally:gate.release()
     @app.post('/v1/query/stream',dependencies=[Depends(authorized)])
-    def query_stream(request: QueryRequest):
-        if not gate.acquire(blocking=False):raise HTTPException(429,'推理服务繁忙')
+    async def query_stream(request: QueryRequest, http_request: Request):
         # 显式捕获本次请求的分布式租约令牌，确保跨线程进入流式后台线程后仍精确释放自身租约。
         has_token_handoff = hasattr(gate, 'pop_context_token')
-        lease_token = gate.pop_context_token() if has_token_handoff else None
+        uses_redis_gate = bool(
+            has_token_handoff
+            and getattr(gate, 'enabled', False)
+            and getattr(gate, 'redis_cache', None) is not None
+        )
+        def _acquire_gate_handoff():
+            if not gate.acquire(blocking=False):
+                return False, None
+            return True, (gate.pop_context_token() if has_token_handoff else None)
+        if uses_redis_gate:
+            acquired, lease_token = await asyncio.to_thread(_acquire_gate_handoff)
+        else:
+            acquired, lease_token = _acquire_gate_handoff()
+        if not acquired:
+            raise HTTPException(429,'推理服务繁忙')
         release_lock=threading.Lock();released=False
         def release_gate():
             nonlocal released
@@ -211,44 +237,163 @@ def create_app(settings: Settings|None=None):
                         gate.release(lease_token)
                     else:
                         gate.release()
+        async def release_gate_async():
+            if released:
+                return
+            if uses_redis_gate:
+                with anyio.CancelScope(shield=True):
+                    await asyncio.to_thread(release_gate)
+            else:
+                release_gate()
+        stopped = threading.Event()
+        started = False
+        async def on_stream_exit():
+            stopped.set()
+            if not started:
+                await release_gate_async()
         def event(name,payload):return 'event: '+name+'\ndata: '+json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n\n'
-        def generate():
-            queue=Queue(maxsize=32);stopped=threading.Event();worker_done=threading.Event()
-            emitted_delta=False
+        async def generate():
+            nonlocal started
+            max_buffered = 32
+            loop = asyncio.get_running_loop()
+            queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue(maxsize=max_buffered + 1)
+            space_available = asyncio.Event()
+            space_available.set()
+            pending_tasks: set[asyncio.Task[None]] = set()
+            emitted_delta = False
+            loop_seen_delta = False
+
+            def _cancel_pending() -> None:
+                space_available.set()
+                for pending in list(pending_tasks):
+                    pending.cancel()
+
+            def _enqueue_advisory(item: tuple[str, Any]) -> None:
+                if stopped.is_set() or loop.is_closed():
+                    return
+                def _try_put() -> None:
+                    if stopped.is_set() or loop_seen_delta:
+                        return
+                    if queue.qsize() < max_buffered:
+                        queue.put_nowait(item)
+                        if queue.qsize() >= max_buffered:
+                            space_available.clear()
+                try:
+                    loop.call_soon_threadsafe(_try_put)
+                except RuntimeError:
+                    pass
+
+            def _publish_threadsafe(item: tuple[str, Any]) -> bool:
+                if stopped.is_set() or loop.is_closed():
+                    return False
+                done = threading.Event()
+                accepted = False
+
+                def _schedule() -> None:
+                    nonlocal accepted, loop_seen_delta
+                    if stopped.is_set():
+                        done.set()
+                        return
+                    if item[0] == 'delta':
+                        loop_seen_delta = True
+                    if queue.qsize() < max_buffered:
+                        queue.put_nowait(item)
+                        if queue.qsize() >= max_buffered:
+                            space_available.clear()
+                        accepted = True
+                        done.set()
+                        return
+
+                    async def _wait_put() -> None:
+                        nonlocal accepted
+                        try:
+                            while queue.qsize() >= max_buffered:
+                                if stopped.is_set():
+                                    return
+                                space_available.clear()
+                                await space_available.wait()
+                            if stopped.is_set():
+                                return
+                            queue.put_nowait(item)
+                            if queue.qsize() >= max_buffered:
+                                space_available.clear()
+                            accepted = True
+                        except asyncio.CancelledError:
+                            pass
+                        finally:
+                            pending_tasks.discard(task)
+                            done.set()
+
+                    task = loop.create_task(_wait_put())
+                    pending_tasks.add(task)
+
+                try:
+                    loop.call_soon_threadsafe(_schedule)
+                except RuntimeError:
+                    return False
+                while not done.wait(timeout=0.05):
+                    if stopped.is_set() or loop.is_closed():
+                        try:
+                            loop.call_soon_threadsafe(_cancel_pending)
+                        except RuntimeError:
+                            pass
+                        return False
+                return accepted
+
+            def _signal_done() -> None:
+                if loop.is_closed():
+                    return
+                def _put_sentinel() -> None:
+                    try:
+                        queue.put_nowait(None)
+                    except asyncio.QueueFull:
+                        pass
+                try:
+                    loop.call_soon_threadsafe(_put_sentinel)
+                except RuntimeError:
+                    pass
+
             def progress(size):
-                if stopped.is_set():return True
+                if stopped.is_set():
+                    return True
                 # 一旦进入实时文本 delta 阶段，不再下发 progress，保证 SSE 事件顺序始终合法。
-                if emitted_delta:return False
-                try:queue.put_nowait(('progress',{'bytes':size}))
-                except Full:return False
+                if emitted_delta:
+                    return False
+                _enqueue_advisory(('progress', {'bytes': size}))
                 return False
-            def publish(name,payload):
-                while not stopped.is_set():
-                    try:queue.put((name,payload),timeout=.1);return
-                    except Full:continue
+
+            def publish(name, payload):
+                _publish_threadsafe((name, payload))
+
             def preview(payload):
-                if stopped.is_set():return True
-                publish('proposal_preview',payload)
+                if stopped.is_set():
+                    return True
+                publish('proposal_preview', payload)
                 return stopped.is_set()
+
             def emit_delta(chunk, reset=False):
                 nonlocal emitted_delta
-                if stopped.is_set():return True
-                if not chunk:return False
-                emitted_delta=True
-                payload={'text':chunk}
-                if reset:payload['reset']=True
-                publish('delta',payload)
+                if stopped.is_set():
+                    return True
+                if not chunk:
+                    return False
+                emitted_delta = True
+                payload = {'text': chunk}
+                if reset:
+                    payload['reset'] = True
+                publish('delta', payload)
                 return stopped.is_set()
+
             def work():
                 try:
-                    enable_preview=bool(request.streamText or settings.llm_key)
-                    enable_delta=bool(request.streamText)
-                    extra_kwargs={}
+                    enable_preview = bool(request.streamText or settings.llm_key)
+                    enable_delta = bool(request.streamText)
+                    extra_kwargs = {}
                     if enable_preview:
-                        extra_kwargs['_stream_preview']=preview
+                        extra_kwargs['_stream_preview'] = preview
                     if enable_delta:
-                        extra_kwargs['_stream_delta']=emit_delta
-                    result=answer(
+                        extra_kwargs['_stream_delta'] = emit_delta
+                    result = answer(
                         store,
                         request.question,
                         request.allowedDocumentIds,
@@ -261,34 +406,67 @@ def create_app(settings: Settings|None=None):
                         answer_preview=request.answerPreview,
                         **extra_kwargs,
                     )
-                    if request.streamText and not emitted_delta and isinstance(result,dict):
-                        final_answer=result.get('answer') or ''
-                        if isinstance(final_answer,str) and final_answer:
+                    if request.streamText and not emitted_delta and isinstance(result, dict):
+                        final_answer = result.get('answer') or ''
+                        if isinstance(final_answer, str) and final_answer:
                             for chunk in iter_answer_chunks(final_answer):
-                                if stopped.is_set():raise StreamCancelled()
-                                publish('delta',{'text':chunk})
-                    publish('completed',result)
-                except StreamCancelled:publish('failed',{'errorCode':'CANCELLED'})
+                                if stopped.is_set():
+                                    raise StreamCancelled()
+                                publish('delta', {'text': chunk})
+                    publish('completed', result)
+                except StreamCancelled:
+                    if not stopped.is_set():
+                        publish('failed', {'errorCode': 'CANCELLED'})
                 except Exception as error:
-                    failure('query.stream',error);publish('failed',{'errorCode':'AI_UNAVAILABLE'})
+                    failure('query.stream', error)
+                    publish('failed', {'errorCode': 'AI_UNAVAILABLE'})
                 finally:
-                    worker_done.set();release_gate()
-            started=False
+                    # 必须先释放并发准入门控再投递终止哨兵，避免客户端收到结束帧时 gate.active 尚未归零。
+                    release_gate()
+                    _signal_done()
+
             try:
-                ctx=contextvars.copy_context()
-                thread=threading.Thread(target=ctx.run,args=(work,),name='ai-query-stream',daemon=True);thread.start();started=True
-                yield event('started',{'mode':'FULL_RESPONSE' if not settings.llm_key else 'UPSTREAM_STREAMING_JSON'})
-                while not worker_done.is_set() or not queue.empty():
-                    try:name,payload=queue.get(timeout=.25)
-                    except Empty:continue
-                    yield event(name,payload)
+                if await http_request.is_disconnected():
+                    stopped.set()
+                    return
+                ctx = contextvars.copy_context()
+                thread = threading.Thread(target=ctx.run, args=(work,), name='ai-query-stream', daemon=True)
+                thread.start()
+                started = True
+                yield event('started', {'mode': 'FULL_RESPONSE' if not settings.llm_key else 'UPSTREAM_STREAMING_JSON'})
+                while True:
+                    if await http_request.is_disconnected():
+                        stopped.set()
+                        break
+                    try:
+                        item = await asyncio.wait_for(queue.get(), timeout=0.25)
+                    except asyncio.TimeoutError:
+                        continue
+                    if queue.qsize() < max_buffered:
+                        space_available.set()
+                    if item is None:
+                        break
+                    name, payload = item
+                    if await http_request.is_disconnected():
+                        stopped.set()
+                        break
+                    yield event(name, payload)
+            except asyncio.CancelledError:
+                stopped.set()
+                raise
             finally:
                 stopped.set()
-                if not started:release_gate()
+                _cancel_pending()
+                if not started:
+                    await release_gate_async()
         try:
-            return StreamingResponse(generate(),media_type='text/event-stream')
+            return _GuardedStreamingResponse(
+                generate(),
+                on_close=on_stream_exit,
+                media_type='text/event-stream',
+            )
         except Exception:
-            release_gate()
+            await release_gate_async()
             raise
     @app.post('/v1/products/index',dependencies=[Depends(authorized)])
     def index_products(request: ProductIndexRequest):
