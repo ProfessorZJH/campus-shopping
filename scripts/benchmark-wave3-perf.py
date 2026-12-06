@@ -9,7 +9,7 @@ Supports two execution modes:
    - Multi-thread concurrent contention throughput
    - Strict SLO budget pass/fail verification (prints structured JSON; exits 0 on PASS, 1 on breach)
 2. --live --base-url <url>: Live benchmark mode against a running Java instance
-   (/api/v1/public/products, /api/v1/public/categories, /api/v1/health by default)
+   (/api/v1/products, /api/v1/categories, /api/v1/discovery/home by default)
    with configurable concurrency, request count, and SLO thresholds.
 
 Never writes outside var/verify/ (or an explicit temporary directory in tests), leaving zero dirty files.
@@ -38,9 +38,9 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_DIR = (ROOT / "var" / "verify").resolve()
 DEFAULT_LIVE_ENDPOINTS: tuple[str, ...] = (
-    "/api/v1/public/products",
-    "/api/v1/public/categories",
-    "/api/v1/health",
+    "/api/v1/products",
+    "/api/v1/categories",
+    "/api/v1/discovery/home",
 )
 
 
@@ -87,25 +87,41 @@ def summarize_latencies(latencies_ms: list[float], elapsed_sec: float, error_cou
     }
 
 
+def _is_finite_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def evaluate_perf_slo(metrics: dict, budgets: SloBudgets) -> dict:
     """Evaluate collected benchmark metrics against strict Wave 3 SLO budgets."""
     violations: list[str] = []
+
+    for budget_name, budget_val in (
+        ("maxHttpP95Ms", budgets.max_http_p95_ms),
+        ("maxHttpP99Ms", budgets.max_http_p99_ms),
+        ("maxSseTtfbP95Ms", budgets.max_sse_ttfb_p95_ms),
+        ("maxSseCompletionP99Ms", budgets.max_sse_completion_p99_ms),
+        ("maxContentionP95Ms", budgets.max_contention_p95_ms),
+        ("maxErrorRate", budgets.max_error_rate),
+        ("minCacheSpeedupRatio", budgets.min_cache_speedup_ratio),
+    ):
+        if not _is_finite_number(budget_val) or budget_val < 0.0:
+            violations.append(f"invalid non-finite or negative budget {budget_name}={budget_val}")
 
     http_json = metrics.get("httpJson") or {}
     if http_json.get("totalRequests", 0) <= 0:
         violations.append("httpJson.totalRequests == 0")
     else:
-        if http_json.get("p95Ms", 0.0) > budgets.max_http_p95_ms:
+        if not _is_finite_number(http_json.get("p95Ms")) or http_json["p95Ms"] > budgets.max_http_p95_ms:
             violations.append(
-                f"httpJson.p95Ms={http_json['p95Ms']} exceeded budget {budgets.max_http_p95_ms}"
+                f"httpJson.p95Ms={http_json.get('p95Ms')} exceeded budget {budgets.max_http_p95_ms}"
             )
-        if http_json.get("p99Ms", 0.0) > budgets.max_http_p99_ms:
+        if not _is_finite_number(http_json.get("p99Ms")) or http_json["p99Ms"] > budgets.max_http_p99_ms:
             violations.append(
-                f"httpJson.p99Ms={http_json['p99Ms']} exceeded budget {budgets.max_http_p99_ms}"
+                f"httpJson.p99Ms={http_json.get('p99Ms')} exceeded budget {budgets.max_http_p99_ms}"
             )
-        if http_json.get("errorRate", 0.0) > budgets.max_error_rate:
+        if not _is_finite_number(http_json.get("errorRate")) or http_json["errorRate"] > budgets.max_error_rate:
             violations.append(
-                f"httpJson.errorRate={http_json['errorRate']} exceeded budget {budgets.max_error_rate}"
+                f"httpJson.errorRate={http_json.get('errorRate')} exceeded budget {budgets.max_error_rate}"
             )
 
     sse = metrics.get("sseStream")
@@ -113,39 +129,45 @@ def evaluate_perf_slo(metrics: dict, budgets: SloBudgets) -> dict:
         if sse.get("totalStreams", 0) <= 0:
             violations.append("sseStream.totalStreams == 0")
         else:
-            if sse.get("ttfbP95Ms", 0.0) > budgets.max_sse_ttfb_p95_ms:
+            if not _is_finite_number(sse.get("ttfbP95Ms")) or sse["ttfbP95Ms"] > budgets.max_sse_ttfb_p95_ms:
                 violations.append(
-                    f"sseStream.ttfbP95Ms={sse['ttfbP95Ms']} exceeded budget {budgets.max_sse_ttfb_p95_ms}"
+                    f"sseStream.ttfbP95Ms={sse.get('ttfbP95Ms')} exceeded budget {budgets.max_sse_ttfb_p95_ms}"
                 )
-            if sse.get("completionP99Ms", 0.0) > budgets.max_sse_completion_p99_ms:
+            if (
+                not _is_finite_number(sse.get("completionP99Ms"))
+                or sse["completionP99Ms"] > budgets.max_sse_completion_p99_ms
+            ):
                 violations.append(
-                    f"sseStream.completionP99Ms={sse['completionP99Ms']} exceeded budget {budgets.max_sse_completion_p99_ms}"
+                    f"sseStream.completionP99Ms={sse.get('completionP99Ms')} exceeded budget {budgets.max_sse_completion_p99_ms}"
                 )
-            if sse.get("errorRate", 0.0) > budgets.max_error_rate:
+            if not _is_finite_number(sse.get("errorRate")) or sse["errorRate"] > budgets.max_error_rate:
                 violations.append(
-                    f"sseStream.errorRate={sse['errorRate']} exceeded budget {budgets.max_error_rate}"
+                    f"sseStream.errorRate={sse.get('errorRate')} exceeded budget {budgets.max_error_rate}"
                 )
 
     cache = metrics.get("cacheSpeedup")
     if cache is not None:
-        ratio = cache.get("speedupRatio", 0.0)
-        if ratio < budgets.min_cache_speedup_ratio:
+        ratio = cache.get("speedupRatio")
+        if not _is_finite_number(ratio) or ratio < budgets.min_cache_speedup_ratio:
             violations.append(
                 f"cacheSpeedup.speedupRatio={ratio} below minimum {budgets.min_cache_speedup_ratio}"
             )
-        if cache.get("singleFlightCoalesced", True) is False:
-            violations.append("cacheSpeedup.singleFlightCoalesced is False")
+        if cache.get("singleFlightCoalesced") is not True:
+            violations.append("cacheSpeedup.singleFlightCoalesced is not True")
 
     contention = metrics.get("concurrentContention")
     if contention is not None:
-        if contention.get("p95Ms", 0.0) > budgets.max_contention_p95_ms:
-            violations.append(
-                f"concurrentContention.p95Ms={contention['p95Ms']} exceeded budget {budgets.max_contention_p95_ms}"
-            )
-        if contention.get("errorRate", 0.0) > budgets.max_error_rate:
-            violations.append(
-                f"concurrentContention.errorRate={contention['errorRate']} exceeded budget {budgets.max_error_rate}"
-            )
+        if contention.get("totalRequests", 0) <= 0:
+            violations.append("concurrentContention.totalRequests == 0")
+        else:
+            if not _is_finite_number(contention.get("p95Ms")) or contention["p95Ms"] > budgets.max_contention_p95_ms:
+                violations.append(
+                    f"concurrentContention.p95Ms={contention.get('p95Ms')} exceeded budget {budgets.max_contention_p95_ms}"
+                )
+            if not _is_finite_number(contention.get("errorRate")) or contention["errorRate"] > budgets.max_error_rate:
+                violations.append(
+                    f"concurrentContention.errorRate={contention.get('errorRate')} exceeded budget {budgets.max_error_rate}"
+                )
 
     return {
         "passed": len(violations) == 0,
@@ -227,10 +249,13 @@ class _SingleFlightLruCache:
                     self._store.popitem(last=False)
             return json.loads(encoded)
         finally:
-            with self._lock:
-                done = self._in_flight.pop(key, None)
-            if done is not None:
-                done.set()
+            if leader:
+                done = None
+                with self._lock:
+                    if self._in_flight.get(key) is flight:
+                        done = self._in_flight.pop(key)
+                if done is not None:
+                    done.set()
 
 
 def _start_loopback_perf_server() -> tuple[ThreadingHTTPServer, threading.Thread]:
@@ -253,8 +278,12 @@ def _start_loopback_perf_server() -> tuple[ThreadingHTTPServer, threading.Thread
         },
         ensure_ascii=False,
     ).encode("utf-8")
-    health_payload = json.dumps(
-        {"code": "0000", "info": "成功", "data": {"status": "UP"}},
+    discovery_payload = json.dumps(
+        {
+            "code": "0000",
+            "info": "成功",
+            "data": {"hotKeywords": ["无糖乌龙茶", "美式"], "featuredCount": 2},
+        },
         ensure_ascii=False,
     ).encode("utf-8")
     origin_payload = json.dumps(
@@ -281,19 +310,21 @@ def _start_loopback_perf_server() -> tuple[ThreadingHTTPServer, threading.Thread
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.send_header("traceparent", tp)
             self.send_header("X-Request-ID", secrets.token_hex(8))
             self.end_headers()
+            self.close_connection = True
             self.wfile.write(body)
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path in ("/api/v1/public/products", "/api/v1/products", "/api/v1/products/page"):
+            if path in ("/api/v1/products", "/api/v1/products/page"):
                 self._write_json(200, products_payload)
-            elif path in ("/api/v1/public/categories", "/api/v1/categories"):
+            elif path == "/api/v1/categories":
                 self._write_json(200, categories_payload)
-            elif path == "/api/v1/health":
-                self._write_json(200, health_payload)
+            elif path == "/api/v1/discovery/home":
+                self._write_json(200, discovery_payload)
             elif path == "/internal/origin-db":
                 # 模拟数据库冷读回源固定开销，使缓存加速比在任意机器上具备可重复物理意义。
                 time.sleep(0.005)
@@ -364,7 +395,7 @@ def benchmark_http_json(
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     raw = resp.read()
                     ok = 200 <= resp.status < 300 and len(raw) > 0
-            except (urllib.error.URLError, TimeoutError, OSError):
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
                 ok = False
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             with lock:
@@ -427,7 +458,7 @@ def benchmark_sse_stream(host: str, port: int, concurrency: int, total_streams: 
                         if line.startswith(b"event: completed"):
                             saw_completed = True
                     ok = first_byte_ms is not None and saw_completed
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 ok = False
             finally:
                 conn.close()
@@ -519,7 +550,8 @@ def benchmark_cache_speedup(origin_url: str, timeout: float) -> dict:
 
 def benchmark_concurrent_contention(base_url: str, endpoint: str, workers: int, ops_per_worker: int, timeout: float) -> dict:
     shared_cache = _SingleFlightLruCache(max_entries=64)
-    target_url = f"{base_url.rstrip('/')}{endpoint}"
+    normalized_ep = endpoint if endpoint.startswith("/") else "/" + endpoint
+    target_url = f"{base_url.rstrip('/')}{normalized_ep}"
     latencies: list[float] = []
     errors = 0
     lock = threading.Lock()
@@ -567,6 +599,7 @@ def benchmark_concurrent_contention(base_url: str, endpoint: str, workers: int, 
 
 
 def run_self_test(budgets: SloBudgets, output: Path | None = None, write_report: bool = False) -> tuple[int, dict]:
+    target_path = resolve_safe_output(output, "wave3-perf-self-test.json") if (write_report or output is not None) else None
     t_start = time.perf_counter()
     server, thread = _start_loopback_perf_server()
     try:
@@ -592,7 +625,7 @@ def run_self_test(budgets: SloBudgets, output: Path | None = None, write_report:
         )
         contention_metrics = benchmark_concurrent_contention(
             base_url=base_url,
-            endpoint="/api/v1/public/products",
+            endpoint="/api/v1/products",
             workers=8,
             ops_per_worker=30,
             timeout=3.0,
@@ -618,8 +651,7 @@ def run_self_test(budgets: SloBudgets, output: Path | None = None, write_report:
         "metrics": metrics,
         "slo": slo,
     }
-    if write_report or output is not None:
-        target_path = resolve_safe_output(output, "wave3-perf-self-test.json")
+    if target_path is not None:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return (0 if slo["passed"] else 1), report
@@ -634,6 +666,7 @@ def run_live_benchmark(
     budgets: SloBudgets,
     output: Path | None = None,
 ) -> tuple[int, dict]:
+    target_path = resolve_safe_output(output, "wave3-perf-live.json") if output is not None else None
     t_start = time.perf_counter()
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -667,8 +700,7 @@ def run_live_benchmark(
         "metrics": metrics,
         "slo": slo,
     }
-    if output is not None:
-        target_path = resolve_safe_output(output, "wave3-perf-live.json")
+    if target_path is not None:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return (0 if slo["passed"] else 1), report

@@ -18,7 +18,7 @@ flowchart TB
     subgraph Edge["Track 3D & 3E · 安全过滤链与平台治理边界"]
         Sec["Session + CSRF + CSP/COOP/CORP + 请求体限额 + 反爬限流"]
         Gov["平台治理与可观测性 API (Observability / Audit / Redis 遥测)"]
-        Media["MediaAssetEndpoint 路径规范化与私有桶签名"]
+        Media["MediaAssetEndpoint (/media/qiniu) 资产校验与私有桶短时签名重定向"]
     end
 
     subgraph Core["Track 3B & 3C · 用例编排与领域状态机"]
@@ -32,7 +32,7 @@ flowchart TB
     end
 
     subgraph PyAI["Track 3F & 3G · Python RAG 精度与运行时韧性"]
-        RAG["SlotTracker + Weighted RRF + 交叉重排 + MMR 多样性"]
+        RAG["slot_tracker (track_slots) + 加权 RRF + 交叉特征重排 + MMR 多样性"]
         Runtime["provider.py / milvus_rest.py / agent_runtime.py / redis_cache.py"]
     end
 
@@ -69,7 +69,7 @@ flowchart TB
 
 - **架构演进**：[AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java)、[AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java)、[DownstreamCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/DownstreamCircuitBreaker.java)、[ShoppingAiCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java) 与 [CandidateResolver.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/CandidateResolver.java) 协同强化两阶段流式导购（详见 [SDD-AI-STREAMING-13.md](../specs/SDD-AI-STREAMING-13.md)）。
 - **关键不变量**：
-  1. `StreamChunkQueue` 维持 64 窗口异步背压、UTF-8 跨网络分片流式解码与单行 64KB / 单事件 1MB 内存护栏；任何中途断流、畸形 JSON 帧或 `failed` 事件均立即取消底层订阅并归还 [IAiResourceRepository.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/adapter/repository/IAiResourceRepository.java) 准入槽位。
+  1. `StreamChunkQueue` 维持 64 窗口异步背压、UTF-8 跨网络分片流式解码与单行 65536 字符 / 单事件 1,000,000 字符内存护栏；任何中途断流、畸形 JSON 帧或 `failed` 事件均立即取消底层订阅并归还 [IAiResourceRepository.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/adapter/repository/IAiResourceRepository.java) 准入槽位。
   2. `DownstreamCircuitBreaker` 按 `recall`、`query`、`product_search`、`index` 四类能力独立维护滑动窗口熔断与 `HALF_OPEN` 单探测并发门控；400/422 输入拒绝经 `releaseNeutral` 释放，不误触发下游健康熔断。
   3. AI 长调用全程处于无数据库事务边界（`Propagation.NEVER`），通过 600 秒 `turn_token` 租约在短事务内原子落库消息与提案。
 

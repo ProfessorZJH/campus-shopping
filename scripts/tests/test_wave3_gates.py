@@ -86,7 +86,7 @@ def _find_v_html_usages(frontend_src: Path) -> list[str]:
 def _find_markdown_link_issues(md_path: Path) -> list[str]:
     issues: list[str] = []
     text = md_path.read_text(encoding="utf-8")
-    fence_count = sum(1 for line in text.splitlines() if line.startswith("```"))
+    fence_count = sum(1 for line in text.splitlines() if line.lstrip().startswith("```"))
     if fence_count % 2 != 0:
         issues.append(f"{md_path.name}: unbalanced fenced code blocks ({fence_count})")
 
@@ -94,7 +94,7 @@ def _find_markdown_link_issues(md_path: Path) -> list[str]:
     stripped_lines: list[str] = []
     in_fence = False
     for line in text.splitlines():
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
             continue
         if not in_fence:
@@ -102,8 +102,8 @@ def _find_markdown_link_issues(md_path: Path) -> list[str]:
     prose = "\n".join(stripped_lines)
 
     for raw_target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", prose):
-        target = raw_target.strip()
-        if target.startswith(("http://", "https://", "mailto:", "file:", "#")):
+        target = raw_target.strip().split()[0].strip("<>") if raw_target.strip() else ""
+        if not target or target.startswith(("http://", "https://", "mailto:", "file:", "#")):
             continue
         rel_part = target.split("#", 1)[0].strip()
         if not rel_part:
@@ -151,7 +151,7 @@ class Wave3PerfBenchmarkGateSelfTest(unittest.TestCase):
             "httpJson": {"totalRequests": 90, "p95Ms": 12.5, "p99Ms": 24.0, "errorRate": 0.0},
             "sseStream": {"totalStreams": 20, "ttfbP95Ms": 8.0, "completionP99Ms": 30.0, "errorRate": 0.0},
             "cacheSpeedup": {"speedupRatio": 25.0, "singleFlightCoalesced": True},
-            "concurrentContention": {"p95Ms": 15.0, "errorRate": 0.0},
+            "concurrentContention": {"totalRequests": 240, "p95Ms": 15.0, "errorRate": 0.0},
         }
         nominal_eval = wave3_perf.evaluate_perf_slo(nominal_metrics, budgets)
         self.assertTrue(nominal_eval["passed"])
@@ -162,24 +162,26 @@ class Wave3PerfBenchmarkGateSelfTest(unittest.TestCase):
             "httpJson": {"totalRequests": 90, "p95Ms": 75.0, "p99Ms": 140.0, "errorRate": 0.0},
             "sseStream": {"totalStreams": 20, "ttfbP95Ms": 55.0, "completionP99Ms": 180.0, "errorRate": 0.0},
             "cacheSpeedup": {"speedupRatio": 25.0, "singleFlightCoalesced": True},
-            "concurrentContention": {"p95Ms": 90.0, "errorRate": 0.0},
+            "concurrentContention": {"totalRequests": 240, "p95Ms": 90.0, "errorRate": 0.0},
         }
         lat_eval = wave3_perf.evaluate_perf_slo(latency_breach, budgets)
         self.assertFalse(lat_eval["passed"])
         self.assertEqual(len(lat_eval["violations"]), 5)
 
-        # 2. Error-rate breach
+        # 2. Error-rate breach across HTTP, SSE, and concurrent contention
         error_breach = {
             **nominal_metrics,
             "httpJson": {"totalRequests": 90, "p95Ms": 12.5, "p99Ms": 24.0, "errorRate": 0.05},
             "sseStream": {"totalStreams": 20, "ttfbP95Ms": 8.0, "completionP99Ms": 30.0, "errorRate": 0.10},
+            "concurrentContention": {"totalRequests": 240, "p95Ms": 15.0, "errorRate": 0.05},
         }
         err_eval = wave3_perf.evaluate_perf_slo(error_breach, budgets)
         self.assertFalse(err_eval["passed"])
         self.assertTrue(any("httpJson.errorRate" in v for v in err_eval["violations"]))
         self.assertTrue(any("sseStream.errorRate" in v for v in err_eval["violations"]))
+        self.assertTrue(any("concurrentContention.errorRate" in v for v in err_eval["violations"]))
 
-        # 3. Cache-speedup & single-flight coalescing breach
+        # 3. Cache-speedup & single-flight coalescing breach (including omitted flag)
         cache_breach = {
             **nominal_metrics,
             "cacheSpeedup": {"speedupRatio": 1.25, "singleFlightCoalesced": False},
@@ -187,6 +189,18 @@ class Wave3PerfBenchmarkGateSelfTest(unittest.TestCase):
         cache_eval = wave3_perf.evaluate_perf_slo(cache_breach, budgets)
         self.assertFalse(cache_eval["passed"])
         self.assertEqual(len(cache_eval["violations"]), 2)
+
+        # 4. Zero-sample & non-finite NaN budget must be rejected (never silently pass)
+        zero_sample_eval = wave3_perf.evaluate_perf_slo(
+            {
+                "httpJson": {"totalRequests": 0},
+                "sseStream": {"totalStreams": 0},
+                "concurrentContention": {"totalRequests": 0},
+            },
+            wave3_perf.SloBudgets(max_http_p95_ms=float("nan")),
+        )
+        self.assertFalse(zero_sample_eval["passed"])
+        self.assertGreaterEqual(len(zero_sample_eval["violations"]), 4)
 
         # Output safety guard rejects tracked repository paths such as docs/testing/evidence/
         with self.assertRaises(ValueError):
@@ -332,8 +346,8 @@ class RepositoryArchitectureHygieneGateTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             bad_doc = Path(tmp) / "SYSTEM-EVOLUTION-WAVE99.md"
-            bad_doc.write_text("Broken [missing](./does-not-exist.md) link\n", encoding="utf-8")
-            self.assertEqual(len(_find_markdown_link_issues(bad_doc)), 1)
+            bad_doc.write_text("Broken [missing](./does-not-exist.md) link\n```mermaid\nflowchart TB\n", encoding="utf-8")
+            self.assertEqual(len(_find_markdown_link_issues(bad_doc)), 2)
 
 
 if __name__ == "__main__":

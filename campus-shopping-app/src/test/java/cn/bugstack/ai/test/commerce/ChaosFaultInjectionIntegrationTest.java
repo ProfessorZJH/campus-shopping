@@ -1,12 +1,6 @@
 package cn.bugstack.ai.test.commerce;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeCommandVO;
@@ -29,6 +23,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
+import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -42,6 +37,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -57,6 +53,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -64,7 +63,6 @@ import org.junit.jupiter.api.Test;
 import org.redisson.api.RBucket;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
-import org.redisson.client.codec.StringCodec;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -127,6 +125,7 @@ class ChaosFaultInjectionIntegrationTest {
         AtomicReference<CountDownLatch> halfOpenRelease = new AtomicReference<>();
         AtomicInteger runtimeHits = new AtomicInteger(0);
         AtomicBoolean runtimeRecoverOnRetry = new AtomicBoolean(true);
+        AtomicReference<String> stubFailure = new AtomicReference<>();
 
         HttpServer server = startLoopbackServer("w3-chaos-cb-http");
         server.createContext("/v1/query", exchange -> {
@@ -140,9 +139,12 @@ class ChaosFaultInjectionIntegrationTest {
                 }
                 if (release != null) {
                     try {
-                        assertTrue(release.await(5, TimeUnit.SECONDS), "半开探测释放门闩超时");
+                        if (!release.await(5, TimeUnit.SECONDS)) {
+                            stubFailure.compareAndSet(null, "半开探测释放门闩超时");
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
+                        stubFailure.compareAndSet(null, "半开探测释放门闩被中断");
                     }
                 }
                 int configured = queryStatus.get();
@@ -252,6 +254,7 @@ class ChaosFaultInjectionIntegrationTest {
             releaseProbe.countDown();
         }
 
+        assertNull(stubFailure.get(), () -> "回环桩发生异步错误: " + stubFailure.get());
         assertEquals("乌龙茶库存充足，可到店自提", probeAnswer.answer());
         assertEquals(DownstreamCircuitBreaker.State.CLOSED, queryBreaker.state());
         assertEquals(0, queryBreaker.snapshot().recentFailures());
@@ -357,12 +360,19 @@ class ChaosFaultInjectionIntegrationTest {
         for (int chaosMode : List.of(1, 2, 3)) {
             streamMode.set(chaosMode);
             List<String> partialDeltas = new CopyOnWriteArrayList<>();
+            List<AiGatewayDTO.ProposalPreview> partialPreviews = new CopyOnWriteArrayList<>();
             AppException ex = assertThrows(
                 AppException.class,
-                () -> gateway.queryStream(streamReq, null, partialDeltas::add, null),
+                () -> gateway.queryStream(streamReq, null, partialDeltas::add, partialPreviews::add),
                 "SSE 混沌模式 " + chaosMode + " 必须被拦截并转换为 AI_UNAVAILABLE"
             );
             assertNoSecretOrBodyLeakage(ex);
+            if (chaosMode == 1) {
+                assertEquals(List.of("前半段有效文本，"), partialDeltas, "畸形帧前的合法增量应已真实送达调用方");
+            } else if (chaosMode == 2) {
+                assertEquals(1, partialPreviews.size(), "failed 事件前的合法预览帧应已送达调用方");
+                assertEquals("sku-1", partialPreviews.get(0).recommendations().get(0).skuId());
+            }
             assertEquals(0, permitRepo.inFlight(), "SSE 异常流关闭后必须立即释放准入槽位 (mode=" + chaosMode + ")");
         }
         assertEquals(3, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
@@ -387,41 +397,15 @@ class ChaosFaultInjectionIntegrationTest {
      * 场景 3：DisplayCache 在模拟 Redis 瞬时宕机下的 16 线程冷热键并发单飞防击穿、故障计数递增及恢复后 L2 命中验证。
      */
     @Test
-    @SuppressWarnings("unchecked")
     void displayCacheSingleFlightStampedeUnderRedisOutagePreventsDbAvalancheAndRecovers() throws Exception {
         MutableClock clock = new MutableClock(BASE_TIME);
         AtomicBoolean redisOutage = new AtomicBoolean(true);
         Map<String, String> backingL2 = new ConcurrentHashMap<>();
 
-        RedissonClient cacheClient = mock(RedissonClient.class);
-        when(cacheClient.<String>getBucket(anyString(), eq(StringCodec.INSTANCE))).thenAnswer(inv -> {
-            String fullKey = inv.getArgument(0);
-            RBucket<String> bucket = mock(RBucket.class);
-            when(bucket.get()).thenAnswer(g -> {
-                if (redisOutage.get()) {
-                    throw new RuntimeException("simulated redis socket timeout");
-                }
-                return backingL2.get(fullKey);
-            });
-            when(bucket.setIfAbsent(anyString(), any(Duration.class))).thenAnswer(s -> {
-                if (redisOutage.get()) {
-                    throw new RuntimeException("simulated redis write timeout");
-                }
-                return backingL2.putIfAbsent(fullKey, s.getArgument(0)) == null;
-            });
-            return bucket;
-        });
-        RLock lock = mock(RLock.class);
-        when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenAnswer(inv -> {
-            if (redisOutage.get()) {
-                throw new RuntimeException("simulated redis lock failure");
-            }
-            return true;
-        });
-        when(lock.isHeldByCurrentThread()).thenReturn(true);
-        when(cacheClient.getLock(anyString())).thenReturn(lock);
+        RedissonClient securityClient = fakeRedissonClient(new ConcurrentHashMap<>(), () -> false, () -> false, () -> false);
+        RedissonClient cacheClient = fakeRedissonClient(backingL2, redisOutage::get, redisOutage::get, redisOutage::get);
 
-        RedisClients clients = new RedisClients(mock(RedissonClient.class), cacheClient, "cs:w3:chaos");
+        RedisClients clients = new RedisClients(securityClient, cacheClient, "cs:w3:chaos");
         DisplayCache cache = new DisplayCache(providerOfBean("redisClients", RedisClients.class, clients), MAPPER, clock, 5_000L, 64);
 
         int threads = 16;
@@ -666,7 +650,6 @@ class ChaosFaultInjectionIntegrationTest {
      * 验证零未捕获异常、零死锁、在途计数归零及线程池/回环服务干净停机。
      */
     @Test
-    @SuppressWarnings("unchecked")
     void concurrentMultiThreadFaultSoakProducesZeroUncaughtExceptionsZeroDeadlocksAndCleanShutdown() throws Exception {
         AtomicInteger stubSeq = new AtomicInteger(0);
         HttpServer server = startLoopbackServer("w3-chaos-soak-http");
@@ -718,32 +701,16 @@ class ChaosFaultInjectionIntegrationTest {
 
         AtomicInteger redisOpSeq = new AtomicInteger(0);
         Map<String, String> flakyL2 = new ConcurrentHashMap<>();
-        RedissonClient cacheClient = mock(RedissonClient.class);
-        when(cacheClient.<String>getBucket(anyString(), eq(StringCodec.INSTANCE))).thenAnswer(inv -> {
-            String fullKey = inv.getArgument(0);
-            RBucket<String> bucket = mock(RBucket.class);
-            when(bucket.get()).thenAnswer(g -> {
-                if (redisOpSeq.incrementAndGet() % 3 == 0) {
-                    throw new RuntimeException("flaky redis read");
-                }
-                return flakyL2.get(fullKey);
-            });
-            when(bucket.setIfAbsent(anyString(), any(Duration.class))).thenAnswer(s -> {
-                if (redisOpSeq.incrementAndGet() % 4 == 0) {
-                    throw new RuntimeException("flaky redis write");
-                }
-                return flakyL2.putIfAbsent(fullKey, s.getArgument(0)) == null;
-            });
-            when(bucket.delete()).thenAnswer(d -> flakyL2.remove(fullKey) != null);
-            return bucket;
-        });
-        RLock lock = mock(RLock.class);
-        when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(true);
-        when(lock.isHeldByCurrentThread()).thenReturn(true);
-        when(cacheClient.getLock(anyString())).thenReturn(lock);
+        RedissonClient securityClient = fakeRedissonClient(new ConcurrentHashMap<>(), () -> false, () -> false, () -> false);
+        RedissonClient cacheClient = fakeRedissonClient(
+            flakyL2,
+            () -> redisOpSeq.incrementAndGet() % 3 == 0,
+            () -> redisOpSeq.incrementAndGet() % 4 == 0,
+            () -> false
+        );
 
         DisplayCache cache = new DisplayCache(
-            providerOfBean("flakyRedis", RedisClients.class, new RedisClients(mock(RedissonClient.class), cacheClient, "cs:w3:soak")),
+            providerOfBean("flakyRedis", RedisClients.class, new RedisClients(securityClient, cacheClient, "cs:w3:soak")),
             MAPPER,
             clock,
             2_000L,
@@ -769,6 +736,9 @@ class ChaosFaultInjectionIntegrationTest {
         AiGatewayDTO.RecallRequest recallReq = new AiGatewayDTO.RecallRequest("饮品", List.of());
         AiGatewayDTO.Query streamReq = new AiGatewayDTO.Query("饮品", List.of(), List.of(), List.of(), "饮品", List.of(), List.of());
 
+        AtomicInteger aiSuccessCount = new AtomicInteger(0);
+        AtomicInteger aiFaultCount = new AtomicInteger(0);
+        AtomicInteger cacheReadCount = new AtomicInteger(0);
         List<Future<?>> futures = new ArrayList<>(workerCount);
         for (int w = 0; w < workerCount; w++) {
             final int workerId = w;
@@ -786,22 +756,27 @@ class ChaosFaultInjectionIntegrationTest {
                                     try {
                                         AiGatewayDTO.RecallResponse res = gateway.recall(recallReq);
                                         assertEquals("饮品", res.query());
+                                        aiSuccessCount.incrementAndGet();
                                     } catch (AppException ex) {
                                         observedStatus = 503;
                                         assertNoSecretOrBodyLeakage(ex);
+                                        aiFaultCount.incrementAndGet();
                                     }
                                 } else if (action == 1) {
                                     try {
                                         AiGatewayDTO.Answer ans = gateway.queryStream(streamReq, null);
                                         assertEquals("浸泡测试正常响应", ans.answer());
+                                        aiSuccessCount.incrementAndGet();
                                     } catch (AppException ex) {
                                         observedStatus = 503;
                                         assertNoSecretOrBodyLeakage(ex);
+                                        aiFaultCount.incrementAndGet();
                                     }
                                 } else if (action == 2) {
                                     String cacheKey = "soak:key:" + (step % 6);
                                     String val = cache.readWithNullSentinel(cacheKey, 30, strType, () -> "val-" + cacheKey);
                                     assertEquals("val-" + cacheKey, val);
+                                    cacheReadCount.incrementAndGet();
                                     if (step % 7 == 0) {
                                         cache.evictAfterCommit(cacheKey);
                                     }
@@ -830,6 +805,9 @@ class ChaosFaultInjectionIntegrationTest {
         assertNull(deadlocked, "多线程混合故障浸泡期间不得出现任何 JVM 死锁线程");
         assertTrue(uncaught.isEmpty(), () -> "存在未捕获线程异常: " + uncaught);
         assertTrue(unexpectedErrors.isEmpty(), () -> "存在非预期执行异常: " + unexpectedErrors);
+        assertTrue(aiSuccessCount.get() > 0, "浸泡压测必须真实命中健康 AI 响应路径");
+        assertTrue(aiFaultCount.get() > 0, "浸泡压测必须真实命中注入的 AI 503/断流故障路径");
+        assertTrue(cacheReadCount.get() > 0 && cache.failures() > 0, "浸泡压测必须真实经历抖动 Redis 读写故障");
         assertEquals(0L, registry.snapshot().inFlightRequests(), "全部浸泡任务完成后在途请求计数必须精确归零");
         assertEquals((long) workerCount * opsPerWorker, registry.snapshot().totalRequests());
         assertEquals(0, permitRepo.inFlight(), "全部 AI 准入许可在混合故障后必须归零无泄漏");
@@ -928,14 +906,115 @@ class ChaosFaultInjectionIntegrationTest {
         }
     }
 
-    private static void awaitSpinUntil(java.util.function.BooleanSupplier predicate, Duration timeout, String description) {
+    private static void awaitSpinUntil(BooleanSupplier predicate, Duration timeout, String description) {
         long deadline = System.nanoTime() + timeout.toNanos();
         while (!predicate.getAsBoolean()) {
             if (System.nanoTime() >= deadline) {
                 fail("条件未在预算时间内达成: " + description);
             }
-            Thread.onSpinWait();
+            LockSupport.parkNanos(500_000L);
         }
+    }
+
+    /** 线程安全内存版 RedissonClient 故障注入代理：彻底避免多线程下并发调用 Mockito mock/when 引发的竞争与不稳定。 */
+    private static RedissonClient fakeRedissonClient(
+        Map<String, String> backingL2,
+        BooleanSupplier failRead,
+        BooleanSupplier failWrite,
+        BooleanSupplier failLock
+    ) {
+        ConcurrentHashMap<String, ReentrantLock> locks = new ConcurrentHashMap<>();
+        ClassLoader cl = RedissonClient.class.getClassLoader();
+        return (RedissonClient) Proxy.newProxyInstance(cl, new Class<?>[] { RedissonClient.class }, (proxy, method, args) -> {
+            String name = method.getName();
+            if ("getBucket".equals(name) && args != null && args.length >= 1) {
+                String fullKey = String.valueOf(args[0]);
+                return fakeBucketProxy(cl, fullKey, backingL2, failRead, failWrite);
+            }
+            if ("getLock".equals(name) && args != null && args.length >= 1) {
+                String lockKey = String.valueOf(args[0]);
+                ReentrantLock reentrant = locks.computeIfAbsent(lockKey, k -> new ReentrantLock());
+                return fakeLockProxy(cl, reentrant, failLock);
+            }
+            if ("toString".equals(name)) return "FakeChaosRedissonClient";
+            if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+            if ("equals".equals(name)) return proxy == args[0];
+            throw new UnsupportedOperationException("Unsupported RedissonClient method in chaos test: " + name);
+        });
+    }
+
+    private static RBucket<String> fakeBucketProxy(
+        ClassLoader cl,
+        String fullKey,
+        Map<String, String> backingL2,
+        BooleanSupplier failRead,
+        BooleanSupplier failWrite
+    ) {
+        @SuppressWarnings("unchecked")
+        RBucket<String> bucket = (RBucket<String>) Proxy.newProxyInstance(cl, new Class<?>[] { RBucket.class }, (proxy, method, args) -> {
+            String name = method.getName();
+            if ("get".equals(name)) {
+                if (failRead.getAsBoolean()) {
+                    throw new RuntimeException("simulated redis socket timeout");
+                }
+                return backingL2.get(fullKey);
+            }
+            if ("setIfAbsent".equals(name) && args != null && args.length >= 1) {
+                if (failWrite.getAsBoolean()) {
+                    throw new RuntimeException("simulated redis write timeout");
+                }
+                return backingL2.putIfAbsent(fullKey, String.valueOf(args[0])) == null;
+            }
+            if ("compareAndSet".equals(name) && args != null && args.length == 2) {
+                if (failWrite.getAsBoolean()) {
+                    throw new RuntimeException("simulated redis cas timeout");
+                }
+                String expect = (String) args[0];
+                String update = (String) args[1];
+                if (update == null) {
+                    return backingL2.remove(fullKey, expect);
+                }
+                return expect == null ? backingL2.putIfAbsent(fullKey, update) == null : backingL2.replace(fullKey, expect, update);
+            }
+            if ("delete".equals(name)) {
+                if (failWrite.getAsBoolean()) {
+                    throw new RuntimeException("simulated redis delete timeout");
+                }
+                return backingL2.remove(fullKey) != null;
+            }
+            if ("toString".equals(name)) return "FakeRBucket[" + fullKey + "]";
+            if ("hashCode".equals(name)) return Objects.hashCode(fullKey);
+            if ("equals".equals(name)) return proxy == args[0];
+            throw new UnsupportedOperationException("Unsupported RBucket method in chaos test: " + name);
+        });
+        return bucket;
+    }
+
+    private static RLock fakeLockProxy(ClassLoader cl, ReentrantLock reentrant, BooleanSupplier failLock) {
+        return (RLock) Proxy.newProxyInstance(cl, new Class<?>[] { RLock.class }, (proxy, method, args) -> {
+            String name = method.getName();
+            if ("tryLock".equals(name) && args != null && args.length == 3) {
+                if (failLock.getAsBoolean()) {
+                    throw new RuntimeException("simulated redis lock failure");
+                }
+                long waitTime = ((Number) args[0]).longValue();
+                TimeUnit unit = (TimeUnit) args[2];
+                return reentrant.tryLock(waitTime, unit);
+            }
+            if ("isHeldByCurrentThread".equals(name)) {
+                return reentrant.isHeldByCurrentThread();
+            }
+            if ("unlock".equals(name)) {
+                if (reentrant.isHeldByCurrentThread()) {
+                    reentrant.unlock();
+                }
+                return null;
+            }
+            if ("toString".equals(name)) return "FakeRLock";
+            if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+            if ("equals".equals(name)) return proxy == args[0];
+            throw new UnsupportedOperationException("Unsupported RLock method in chaos test: " + name);
+        });
     }
 
     /** 精确追踪并发准入许可借出与归还，确保任何断流/熔断异常不泄漏执行槽位。 */
