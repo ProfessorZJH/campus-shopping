@@ -1382,6 +1382,30 @@
       "csrf": true
     },
     {
+      "method": "GET",
+      "path": "/api/v1/merchants/{merchantId}/insights",
+      "controller": "MerchantInsightsController.java",
+      "handler": "merchantInsights",
+      "responseType": "MerchantInsightsResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "merchantId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "query",
+          "name": "days",
+          "type": "int",
+          "required": false,
+          "default": "7"
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
+    },
+    {
       "method": "POST",
       "path": "/api/v1/merchants/{merchantId}/invitations",
       "controller": "WorkspaceController.java",
