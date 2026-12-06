@@ -6,13 +6,21 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Annotated
 from fastapi import FastAPI,Header,HTTPException,Depends
-from fastapi.responses import JSONResponse,StreamingResponse
+from fastapi.responses import JSONResponse,PlainTextResponse,StreamingResponse
 from pydantic import BaseModel,Field,ConfigDict
 from .config import Settings
 from .retrieval import KnowledgeStore
 from .engine import answer,recall_terms,StreamCancelled,iter_answer_chunks
 from .product_index import ProductIndex
-from .observability import RequestContext, failure, diagnostics, ExecutionGate, embedding_cache_hits
+from .observability import (
+    DistributedExecutionGate,
+    ExecutionGate,
+    RequestContext,
+    diagnostics,
+    embedding_cache_hits,
+    failure,
+    render_prometheus_metrics,
+)
 from .runtime_bridge import RuntimeBridge, RuntimeBridgeError, RuntimeBridgeRequest
 
 class RequestBodyLimit:
@@ -88,7 +96,17 @@ class ExtractRequest(StrictModel):
     base64: str=Field(max_length=2800000)
 
 def create_app(settings: Settings|None=None):
-    settings=settings or Settings.from_env();settings.validate();store=KnowledgeStore(settings);products=ProductIndex(settings,store.provider);gate=ExecutionGate(settings.max_concurrent_requests)
+    settings=settings or Settings.from_env();settings.validate();store=KnowledgeStore(settings);products=ProductIndex(settings,store.provider)
+    gate=(
+        DistributedExecutionGate(
+            settings.max_concurrent_requests,
+            redis_cache=store.provider.redis_cache,
+            enabled=True,
+            namespace=settings.redis_namespace,
+        )
+        if (settings.distributed_gate_enabled and settings.redis_url)
+        else ExecutionGate(settings.max_concurrent_requests)
+    )
     @asynccontextmanager
     async def lifespan(app):
         yield
@@ -180,16 +198,27 @@ def create_app(settings: Settings|None=None):
     @app.post('/v1/query/stream',dependencies=[Depends(authorized)])
     def query_stream(request: QueryRequest):
         if not gate.acquire(blocking=False):raise HTTPException(429,'推理服务繁忙')
+        # 显式捕获本次请求的分布式租约令牌，确保跨线程进入流式后台线程后仍精确释放自身租约。
+        has_token_handoff = hasattr(gate, 'pop_context_token')
+        lease_token = gate.pop_context_token() if has_token_handoff else None
+        release_lock=threading.Lock();released=False
+        def release_gate():
+            nonlocal released
+            with release_lock:
+                if not released:
+                    released=True
+                    if has_token_handoff:
+                        gate.release(lease_token)
+                    else:
+                        gate.release()
         def event(name,payload):return 'event: '+name+'\ndata: '+json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n\n'
         def generate():
-            queue=Queue(maxsize=32);stopped=threading.Event();worker_done=threading.Event();release_lock=threading.Lock();released=False
-            def release_gate():
-                nonlocal released
-                with release_lock:
-                    if not released:
-                        released=True;gate.release()
+            queue=Queue(maxsize=32);stopped=threading.Event();worker_done=threading.Event()
+            emitted_delta=False
             def progress(size):
                 if stopped.is_set():return True
+                # 一旦进入实时文本 delta 阶段，不再下发 progress，保证 SSE 事件顺序始终合法。
+                if emitted_delta:return False
                 try:queue.put_nowait(('progress',{'bytes':size}))
                 except Full:return False
                 return False
@@ -197,10 +226,42 @@ def create_app(settings: Settings|None=None):
                 while not stopped.is_set():
                     try:queue.put((name,payload),timeout=.1);return
                     except Full:continue
+            def preview(payload):
+                if stopped.is_set():return True
+                publish('proposal_preview',payload)
+                return stopped.is_set()
+            def emit_delta(chunk, reset=False):
+                nonlocal emitted_delta
+                if stopped.is_set():return True
+                if not chunk:return False
+                emitted_delta=True
+                payload={'text':chunk}
+                if reset:payload['reset']=True
+                publish('delta',payload)
+                return stopped.is_set()
             def work():
                 try:
-                    result=answer(store,request.question,request.allowedDocumentIds,[o.model_dump() for o in request.offers],[h.model_dump() for h in request.history],request.retrievalQuery,request.semanticSkuIds,external_document_ids=request.externalDocumentIds,_stream_progress=progress if settings.llm_key else None,answer_preview=request.answerPreview)
-                    if request.streamText and isinstance(result,dict):
+                    enable_preview=bool(request.streamText or settings.llm_key)
+                    enable_delta=bool(request.streamText)
+                    extra_kwargs={}
+                    if enable_preview:
+                        extra_kwargs['_stream_preview']=preview
+                    if enable_delta:
+                        extra_kwargs['_stream_delta']=emit_delta
+                    result=answer(
+                        store,
+                        request.question,
+                        request.allowedDocumentIds,
+                        [o.model_dump() for o in request.offers],
+                        [h.model_dump() for h in request.history],
+                        request.retrievalQuery,
+                        request.semanticSkuIds,
+                        external_document_ids=request.externalDocumentIds,
+                        _stream_progress=progress if settings.llm_key else None,
+                        answer_preview=request.answerPreview,
+                        **extra_kwargs,
+                    )
+                    if request.streamText and not emitted_delta and isinstance(result,dict):
                         final_answer=result.get('answer') or ''
                         if isinstance(final_answer,str) and final_answer:
                             for chunk in iter_answer_chunks(final_answer):
@@ -224,7 +285,11 @@ def create_app(settings: Settings|None=None):
             finally:
                 stopped.set()
                 if not started:release_gate()
-        return StreamingResponse(generate(),media_type='text/event-stream')
+        try:
+            return StreamingResponse(generate(),media_type='text/event-stream')
+        except Exception:
+            release_gate()
+            raise
     @app.post('/v1/products/index',dependencies=[Depends(authorized)])
     def index_products(request: ProductIndexRequest):
         if not gate.acquire(blocking=False):raise HTTPException(429,'向量索引繁忙')
@@ -256,6 +321,12 @@ def create_app(settings: Settings|None=None):
         finally:gate.release()
     @app.get('/v1/diagnostics',dependencies=[Depends(authorized)])
     def dependency_diagnostics():return diagnostics()
+    @app.get('/metrics',dependencies=[Depends(authorized)])
+    def prometheus_metrics():
+        return PlainTextResponse(
+            render_prometheus_metrics(gate.snapshot()),
+            media_type='text/plain; version=0.0.4; charset=utf-8',
+        )
     @app.post('/v1/extract',dependencies=[Depends(authorized)])
     def extract(request: ExtractRequest):
         if not gate.acquire(blocking=False):raise HTTPException(429,'文件解析服务繁忙')

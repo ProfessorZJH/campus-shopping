@@ -12,7 +12,7 @@ from app.main import create_app
 from app.retrieval import bm25
 from .provenance import RecordedProvider
 
-KNOWN_SSE_EVENTS = frozenset({"started", "progress", "delta", "completed", "failed", "cancelled"})
+KNOWN_SSE_EVENTS = frozenset({"started", "proposal_preview", "progress", "delta", "completed", "failed", "cancelled"})
 TERMINAL_SSE_EVENTS = frozenset({"completed", "failed", "cancelled"})
 
 
@@ -180,6 +180,8 @@ def _audit_sse_protocol(
                 seen_delta = True
             elif ev == "progress" and seen_delta:
                 errors.append("PROGRESS_AFTER_DELTA")
+            elif ev == "proposal_preview" and seen_delta:
+                errors.append("PREVIEW_AFTER_DELTA")
             if idx > 0 and ev == "started":
                 errors.append("STARTED_OUT_OF_ORDER")
 
@@ -192,9 +194,10 @@ def _audit_sse_protocol(
             "MULTIPLE_TERMINAL_EVENTS",
             "TRAILING_EVENT_AFTER_TERMINAL",
             "PROGRESS_AFTER_DELTA",
+            "PREVIEW_AFTER_DELTA",
             "STARTED_OUT_OF_ORDER",
         )
-    ) and not any(e.startswith(("UNKNOWN_EVENT:", "INVALID_EVENT_JSON:", "INVALID_PROGRESS", "INVALID_DELTA")) for e in errors)
+    ) and not any(e.startswith(("UNKNOWN_EVENT:", "INVALID_EVENT_JSON:", "INVALID_PROGRESS", "INVALID_DELTA", "INVALID_PREVIEW")) for e in errors)
     if not event_sequence or http_status != 200:
         event_order_valid = False
 
@@ -302,6 +305,9 @@ async def _measure_stream_once(app, api_key: str, payload: dict[str, Any]) -> di
             if not isinstance(mode_val, str) or not mode_val:
                 protocol_errors.append("INVALID_STARTED_MODE")
             stream_mode = mode_val
+        elif ev_name == "proposal_preview":
+            if not isinstance(parsed.get("recommendations"), list) or not isinstance(parsed.get("citations"), list):
+                protocol_errors.append("INVALID_PREVIEW_PAYLOAD")
         elif ev_name == "progress":
             progress_count += 1
             if first_progress_ms is None:
@@ -317,6 +323,9 @@ async def _measure_stream_once(app, api_key: str, payload: dict[str, Any]) -> di
             if not isinstance(txt, str) or txt == "":
                 protocol_errors.append("INVALID_DELTA_TEXT")
             else:
+                if parsed.get("reset") is True:
+                    # 重置仅重置最终展示拼接缓存，绝不擦除已发帧的安全审计记录（exposed_* 仍保留全部历史帧）。
+                    deltas.clear()
                 deltas.append(txt)
         elif ev_name == "completed":
             completed_ms = elapsed_ms

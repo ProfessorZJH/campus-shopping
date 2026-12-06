@@ -13,12 +13,269 @@ import httpx
 from .config import Settings
 from .http_limits import bounded_json
 from .egress import minimized, audit
-from .observability import counts, failure, lock, observed, record_embedding_cache
+from .observability import counts, failure, lock, observed, record_embedding_cache, record_latency
 from .redis_cache import RedisCache
 
 
 class EmbeddingCircuitOpenError(httpx.HTTPError):
     """远端向量嵌入软熔断开启，供检索层立即降级为 BM25。"""
+
+
+_DEFAULT_FAKE_EXEC_RE = re.compile(
+    r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功'
+)
+_LONE_SURROGATE_RE = re.compile(r'[\ud800-\udfff]')
+
+
+def _contains_surrogate(obj: Any) -> bool:
+    """递归检查 JSON 解码结果中是否残留孤立 UTF-16 代理字符（UTF-8 编码非法）。"""
+    if isinstance(obj, str):
+        return bool(_LONE_SURROGATE_RE.search(obj))
+    if isinstance(obj, dict):
+        return any(_contains_surrogate(k) or _contains_surrogate(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return any(_contains_surrogate(item) for item in obj)
+    return False
+
+
+class IncrementalAnswerExtractor:
+    """面向流式 JSON 输出的增量安全 answer 字段提取器。
+
+    特性：
+    1. 精确跟踪 JSON 顶层对象深度，支持键顺序任意（如 recommendations 在前、answer 在后）
+       及前置 Markdown 代码块/空白，完整解码 JSON 字符串转义与 \\uXXXX / UTF-16 代理对。
+    2. 维护前瞻安全窗口（lookahead），在释放每个增量块前实时检查虚假交易执行声称
+       （FAKE_EXEC_ANSWER）；一旦命中立即阻断后续输出且不泄露窗口内违禁文本。
+    """
+
+    def __init__(
+        self,
+        *,
+        field_name: str = "answer",
+        lookahead: int = 16,
+        guard_pattern: re.Pattern[str] | None = _DEFAULT_FAKE_EXEC_RE,
+    ):
+        self.field_name = field_name
+        self.lookahead = max(0, int(lookahead))
+        self.guard_pattern = guard_pattern
+
+        # JSON 有限状态机：seek_root -> object_key -> key_str -> after_key -> value -> target_str -> done
+        self._state = "seek_root"
+        self._depth = 0  # 当前大括号/方括号嵌套深度（顶层对象为 1）
+        self._in_str = False
+        self._escape = False
+        self._unicode_buf: str | None = None
+        self._high_surrogate: int | None = None
+        self._key_buf: list[str] = []
+        self._matched_key = False
+        self._expect_key_at_top = False
+
+        self._pending: str = ""
+        self._emitted_parts: list[str] = []
+        self._emitted_tail: str = ""
+        self.blocked: bool = False
+        self.completed: bool = False
+
+    @property
+    def emitted_text(self) -> str:
+        return "".join(self._emitted_parts)
+
+    def _decode_string_char(self, ch: str) -> tuple[str, bool, bool]:
+        """解码 JSON 字符串中的单字符；返回 (解码文本, 字符串是否闭合, 是否检测到畸形/孤立代理对)。"""
+        if self._unicode_buf is not None:
+            if ch not in "0123456789abcdefABCDEF":
+                self._unicode_buf = None
+                self._high_surrogate = None
+                return "", False, True
+            self._unicode_buf += ch
+            if len(self._unicode_buf) < 4:
+                return "", False, False
+            hex_part = self._unicode_buf
+            self._unicode_buf = None
+            code = int(hex_part, 16)
+            if 0xD800 <= code <= 0xDBFF:
+                if self._high_surrogate is not None:
+                    self._high_surrogate = None
+                    return "", False, True
+                self._high_surrogate = code
+                return "", False, False
+            if 0xDC00 <= code <= 0xDFFF:
+                if self._high_surrogate is None:
+                    return "", False, True
+                full = 0x10000 + ((self._high_surrogate - 0xD800) << 10) + (code - 0xDC00)
+                self._high_surrogate = None
+                return chr(full), False, False
+            if self._high_surrogate is not None:
+                self._high_surrogate = None
+                return "", False, True
+            return chr(code), False, False
+
+        if self._escape:
+            self._escape = False
+            if ch == "u":
+                self._unicode_buf = ""
+                return "", False, False
+            if self._high_surrogate is not None:
+                self._high_surrogate = None
+                return "", False, True
+            escapes = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+            if ch not in escapes:
+                return "", False, True
+            return escapes[ch], False, False
+
+        if ch == "\\":
+            self._escape = True
+            return "", False, False
+        if self._high_surrogate is not None:
+            self._high_surrogate = None
+            return "", False, True
+        if ch == '"':
+            return "", True, False
+        if ord(ch) < 0x20 or 0xD800 <= ord(ch) <= 0xDFFF:
+            return "", False, True
+        return ch, False, False
+
+    def _check_guard_and_flush(self, *, flush_all: bool = False) -> str:
+        if self.blocked:
+            self._pending = ""
+            return ""
+        if self.guard_pattern is not None and self._pending:
+            window = self._emitted_tail + self._pending
+            if self.guard_pattern.search(window):
+                self.blocked = True
+                self._pending = ""
+                return ""
+        if flush_all:
+            out = self._pending
+            self._pending = ""
+        else:
+            if len(self._pending) <= self.lookahead:
+                return ""
+            cut = len(self._pending) - self.lookahead
+            out = self._pending[:cut]
+            self._pending = self._pending[cut:]
+        if out:
+            self._emitted_parts.append(out)
+            tail_window = max(self.lookahead, 16)
+            self._emitted_tail = (self._emitted_tail + out)[-tail_window:]
+        return out
+
+    def feed(self, fragment: str) -> str:
+        """喂入原始流式 JSON 片段，返回当前已通过前瞻安全检查的可推送文本。"""
+        if not fragment or self.blocked or self.completed:
+            return ""
+        for ch in fragment:
+            if self.blocked or self.completed:
+                break
+            if self._state == "seek_root":
+                if ch == "{":
+                    self._depth = 1
+                    self._state = "top_key_wait"
+                continue
+
+            if self._state == "top_key_wait":
+                if ch.isspace() or ch == ",":
+                    continue
+                if ch == '"':
+                    self._key_buf = []
+                    self._escape = False
+                    self._unicode_buf = None
+                    self._state = "top_key_str"
+                elif ch == "}":
+                    self._depth = 0
+                    self.completed = True
+                continue
+
+            if self._state == "top_key_str":
+                decoded, closed, malformed = self._decode_string_char(ch)
+                if malformed:
+                    self.blocked = True
+                    self._pending = ""
+                    return ""
+                if decoded:
+                    self._key_buf.append(decoded)
+                if closed:
+                    self._matched_key = "".join(self._key_buf) == self.field_name
+                    self._state = "after_top_key"
+                continue
+
+            if self._state == "after_top_key":
+                if ch.isspace():
+                    continue
+                if ch == ":":
+                    self._state = "top_val_start"
+                else:
+                    self._state = "skip_val"
+                continue
+
+            if self._state == "top_val_start":
+                if ch.isspace():
+                    continue
+                if self._matched_key and ch == '"':
+                    self._escape = False
+                    self._unicode_buf = None
+                    self._high_surrogate = None
+                    self._state = "target_str"
+                else:
+                    self._state = "skip_val"
+                    self._in_str = (ch == '"')
+                    self._escape = False
+                    if ch in "{[":
+                        self._depth += 1
+                    elif ch == "}" and self._depth == 1:
+                        self._depth = 0
+                        self.completed = True
+                continue
+
+            if self._state == "target_str":
+                decoded, closed, malformed = self._decode_string_char(ch)
+                if malformed:
+                    self.blocked = True
+                    self._pending = ""
+                    return ""
+                if decoded:
+                    self._pending += decoded
+                    # 实时检查前瞻缓冲区，避免长 chunk 中途违禁短语漏出。
+                    if self.guard_pattern is not None and self.guard_pattern.search(self._emitted_tail + self._pending):
+                        self.blocked = True
+                        self._pending = ""
+                        return ""
+                if closed:
+                    self.completed = True
+                    break
+                continue
+
+            if self._state == "skip_val":
+                if self._in_str:
+                    if self._escape:
+                        self._escape = False
+                    elif ch == "\\":
+                        self._escape = True
+                    elif ch == '"':
+                        self._in_str = False
+                    continue
+                if ch == '"':
+                    self._in_str = True
+                    self._escape = False
+                elif ch in "{[":
+                    self._depth += 1
+                elif ch in "}]":
+                    self._depth -= 1
+                    if self._depth <= 0:
+                        self.completed = True
+                elif ch == "," and self._depth == 1:
+                    self._state = "top_key_wait"
+
+        return self._check_guard_and_flush(flush_all=False)
+
+    def finalize(self) -> tuple[str, bool]:
+        """在流结束且外部校验通过后冲刷尾部前瞻缓冲区，返回 (剩余安全文本, 是否曾触发阻断)。"""
+        if self._high_surrogate is not None or self._unicode_buf is not None or self._escape:
+            self.blocked = True
+            self._pending = ""
+            return "", True
+        tail = self._check_guard_and_flush(flush_all=True)
+        return tail, self.blocked
 
 
 def _is_real_httpx_client() -> bool:
@@ -337,10 +594,12 @@ class _ProviderCore:
             failure(operation, error)
             raise
         finally:
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
             with lock:
                 if succeeded:
                     counts[operation + '.last_success_at'] = time.time()
-                counts[operation + '.duration_ms'] += round((time.perf_counter() - started) * 1000)
+                counts[operation + '.duration_ms'] += round(elapsed_ms)
+            record_latency(operation, elapsed_ms)
 
     @staticmethod
     def parse_json_content(content: str) -> dict[str, Any]:
@@ -364,6 +623,8 @@ class _ProviderCore:
                     raise ValueError('模型返回多个或残缺 JSON 对象')
         if not isinstance(result, dict):
             raise ValueError('模型应返回 JSON 对象')
+        if _contains_surrogate(result):
+            raise ValueError('模型返回包含非法 Unicode 代理字符')
         return result
 
 

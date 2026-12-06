@@ -48,20 +48,29 @@ def dimension(value, axes):
     return value
 
 
-NEGATIVE = r'不要推荐|不想要|不想选|不想买|不需要|不要选|不推荐|不接受|不喜欢|不要|不选|不买|不用|别推荐|别选|别买|排除|不考虑|不含|不是|拒绝|非'
+NEGATIVE = r'不要推荐|不想要|不想选|不想买|不需要|不要选|不推荐|不接受|不喜欢|不要|不选|不买|不用|别推荐|别选|别买|别拿|别给|排除|不考虑|不含|不是|拒绝|非'
 NEGATIVE_RE = re.compile(NEGATIVE)
 CUES = re.compile(r'(' + NEGATIVE + r'|只要|想要|规格为|规格是|要|选择|选|换成|改成|改为)')
 # 商户范围由服务端 merchant 白名单执行，不是SKU属性；不能因否定线索误判为未知规格。
-MERCHANT_SCOPE = re.compile(r'(?:商户|商家)')
+MERCHANT_SCOPE = re.compile(r'(?:商户|商家|门店|店铺|店家|商铺)')
 # 预算上限和主观价格偏好属于价格约束而非SKU规格，不能在“不要超过50元买台灯/不要太贵”中误判为未知规格。
 PRICE_CLAUSE = re.compile(r'^(?:(?:超过|高于|大于|多于|贵于)\s*[\d零〇一二两三四五六七八九十百千万点.]+\s*(?:元|块钱|块)?(?:(?:的|买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来).*)?|(?:太|很|过|偏)?(?:贵|便宜|高价|低价)(?:的.*)?)$')
 SHOPPING_VERB = re.compile(r'^(?:买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来)+')
-QUANTITY_UNIT=r'(?:[大小](?=[包袋盒瓶杯]))?[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对](?!装|(?:整?[盒箱袋瓶筒]|家庭|组合|独立|便携|分享|补充|旅行|科目)装|筒(?:装|[、，。！？,!?的]|$))'
+DEMONSTRATIVE_PREFIX = re.compile(r'^(?:这个|那个|这款|那款|这种|那种|这些|那些)+')
+QUANTITY_UNIT = (
+    r'(?:[大小](?=[包袋盒瓶杯]))?[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对枚盏筒]'
+    r'(?!装|(?:整?[盒箱袋瓶筒包]|家庭|组合|独立|便携|分享|补充|旅行|科目|提|大袋|小袋|替换|备用)[装袋盒包筒]'
+    r'|(?<=只)筒'
+    r'|(?<=个)(?:小时|月|星期|周|礼拜|季度|世纪|分钟|秒|点))'
+)
 QTY_PREFIX = re.compile(r'^[0-9一二两三四五六七八九十]+' + QUANTITY_UNIT)
 _UNIT_TERM_RE = re.compile(r'(?<![a-z0-9.])\d+(?:\.\d+)?(?:ml|kg|cm|mm|l|g|码)(?![a-z0-9.])')
-_CUE_EXTRACT_RE = re.compile(r'(?<!需)(?:' + NEGATIVE + r'|只要|想要|规格为|规格是|换成|改成|改为|选择|要|选)([^,，。;；!?？]{1,40})')
 _STARTS_ATTR_RE = re.compile(r'^.{1,2}?(?:装|色|码|杯|号|型)|^\d+(?:\.\d+)?(?:ml|kg|cm|mm|l|g)')
-_CONJ_PREFIX_RE = re.compile(r'^(?:和|及|与|并且|同时|的|也)+')
+_CONJ_PREFIX_RE = re.compile(r'^(?:或者|并且|同时|以及|和|及|与|或|的|也)+')
+_WRAPPER_SUFFIX_RE = re.compile(r'^(?:配色|颜色|款式|款|版本|版|规格|型号|口味|味|包装|的|也|(?:那种|这种|这样|那样|一样|之类).*)$')
+_TRAILING_BUY_QTY_RE = re.compile(r'^(?:买|购买|来|拿|要|选|入)\s*[0-9一二两三四五六七八九十]+' + QUANTITY_UNIT + r'$')
+_META_SPEC_WORDS = frozenset({'配色', '颜色', '款式', '规格', '型号', '包装', '口味'})
+_INGREDIENT_MOD_RE = re.compile(r'^([\u3400-\u9fffA-Za-z0-9]{1,8})的([\u3400-\u9fffA-Za-z0-9]{2,20})$')
 _AMBIG_NEG_RE = re.compile(r'不是不要|并非不要')
 _ASCII_LEFT_RE = re.compile(r'[a-z0-9.]$')
 _ASCII_RIGHT_RE = re.compile(r'[a-z0-9.]')
@@ -77,6 +86,7 @@ class SpecConstraints:
     forbidden: frozenset = frozenset()
     ambiguous: bool = False
     axes: dict = field(default_factory=dict, compare=False)
+    corpus_free_of: frozenset = frozenset()
 
     @property
     def active(self):
@@ -86,25 +96,50 @@ class SpecConstraints:
         return (not self.ambiguous and self.required <= actual and not self.forbidden & actual
                 and all(any(dimension(v, self.axes) == dimension(term, self.axes) for v in actual) for term in self.forbidden))
 
+    def accepts_offer_corpus(self, offer: dict) -> bool:
+        if not self.corpus_free_of:
+            return True
+        doc = normalize((offer.get('title') or '') + ' ' + (offer.get('description') or ''))
+        for ingredient in self.corpus_free_of:
+            if not (
+                f'不含{ingredient}' in doc
+                or f'无{ingredient}' in doc
+                or f'零{ingredient}' in doc
+                or f'0{ingredient}' in doc
+                or f'{ingredient}友好' in doc
+            ):
+                return False
+        return True
+
     def accepts(self, offer):
-        return self.accepts_values(offer_values(offer))
+        return self.accepts_values(offer_values(offer)) and self.accepts_offer_corpus(offer)
 
 
-def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=None):
+def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=None, _norm_corpus=()):
     text = normalize(question)
     terms = set(vocabulary)
+    corpus_free_of: set[str] = set()
     # 即使当前报价没有该规格，也不能悄悄用其他规格替代。
     terms.update(_UNIT_TERM_RE.findall(text))
     norm_titles = _norm_titles if _norm_titles is not None else sorted({normalize(title) for title in titles if title}, key=len, reverse=True)
     atom_regex = _atom_regex
-    # 显式属性前缀即使不在候选中也必须约束；数量/商品名称不当作属性。
-    for match in _CUE_EXTRACT_RE.finditer(text):
-        cue = CUES.match(match.group()).group()
+    # 逐个线索扫描至下一线索或标点，避免“我要规格是XXX”里前一个“要”吞掉后续显式“规格是”。
+    for cue_match in CUES.finditer(text):
+        if cue_match.start() > 0 and text[cue_match.start() - 1] == '需':
+            continue
+        cue = cue_match.group()
         explicit_attribute = cue in ('规格为', '规格是')
         explicit_negative = NEGATIVE_RE.fullmatch(cue) is not None
-        token = CUES.split(match.group(1))[0]
+        tail = text[cue_match.end():cue_match.end() + 40]
+        tail = _PUNCT_SPLIT_RE.split(tail, 1)[0]
+        token = CUES.split(tail, 1)[0]
+        if not token:
+            continue
         if not explicit_attribute and not explicit_negative:
             token = SHOPPING_VERB.sub('', token)
+            token = DEMONSTRATIVE_PREFIX.sub('', token)
+        elif explicit_negative:
+            token = DEMONSTRATIVE_PREFIX.sub('', token)
         original_token = token
         token = QTY_PREFIX.sub('', token)
         starts_attribute = any(token.startswith(v) for v in vocabulary) or bool(_STARTS_ATTR_RE.match(token))
@@ -112,7 +147,22 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         for norm_title in norm_titles:
             if norm_title and norm_title in token:
                 token = token.split(norm_title, 1)[0]
-        token = token.rstrip('的')
+        token = token.rstrip('的也')
+        if not token:
+            continue
+        # 处理“不含<成分>的<商品>”这类无添加特征修饰语：当在售商品标题/描述显式标注该特性且非SKU规格轴时，
+        # 转为语料级过滤约束而非误判为未知SKU规格，确保仅保留明确声明无该成分的商品。
+        if cue == '不含' and _norm_corpus:
+            ing_match = _INGREDIENT_MOD_RE.fullmatch(token)
+            if ing_match:
+                ingredient = ing_match.group(1)
+                if ingredient not in vocabulary and any(
+                    (f'不含{ingredient}' in doc or f'无{ingredient}' in doc or f'零{ingredient}' in doc
+                     or f'0{ingredient}' in doc or f'{ingredient}友好' in doc)
+                    for doc in _norm_corpus
+                ):
+                    corpus_free_of.add(ingredient)
+                    continue
         # 逐个消费组合属性，不能因第一个属性已知就丢掉后续未知维度。
         if atom_regex is None:
             atoms = '|'.join(re.escape(v) for v in sorted(vocabulary, key=lambda v: (-len(v), v)))
@@ -120,9 +170,11 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         cursor = 0
         for attribute in atom_regex.finditer(token):
             value = _CONJ_PREFIX_RE.sub('', attribute.group())
-            if value: terms.add(value)
+            if value and value not in _META_SPEC_WORDS: terms.add(value)
             cursor = attribute.end()
-        remainder = _CONJ_PREFIX_RE.sub('', token[cursor:])
+        remainder = _CONJ_PREFIX_RE.sub('', token[cursor:]).rstrip('的也')
+        if cursor > 0 and remainder and (_WRAPPER_SUFFIX_RE.fullmatch(remainder) or _TRAILING_BUY_QTY_RE.fullmatch(remainder)):
+            remainder = ''
         product_name = any(remainder and remainder in norm_title for norm_title in norm_titles)
         is_price = bool(remainder and PRICE_CLAUSE.match(remainder))
         # 否定线索直接复用 NEGATIVE 字典，新增线索不会只在部分调用点生效；普通“我要买/我要宿舍用的...”不得误当规格。
@@ -132,7 +184,8 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         )
         if remainder and not product_name and not is_price and not MERCHANT_SCOPE.search(remainder) and allow_remainder:
             terms.add(remainder)
-    if not terms: return SpecConstraints()
+    if not terms:
+        return SpecConstraints(corpus_free_of=frozenset(corpus_free_of))
     pattern = re.compile('|'.join(re.escape(v) for v in sorted(terms, key=lambda v: (-len(v), v))))
     required, forbidden = set(), set()
     ambiguous = bool(_AMBIG_NEG_RE.search(text))
@@ -147,7 +200,7 @@ def extract(question, vocabulary, titles=(), *, _norm_titles=None, _atom_regex=N
         suffix_clause = _PUNCT_SPLIT_RE.split(text[match.end():])[0]
         if _NEG_ALL_SUFFIX_RE.search(suffix_clause): negative = True
         (forbidden if negative else required).add(term)
-    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous or bool(required & forbidden))
+    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous or bool(required & forbidden), corpus_free_of=frozenset(corpus_free_of))
 
 
 def spec_constraints(question, history, offers, followup, *, _precomputed_values=None):
@@ -155,10 +208,16 @@ def spec_constraints(question, history, offers, followup, *, _precomputed_values
     known_values = set().union(*all_offer_vals) if all_offer_vals else set()
     vocabulary = {v for v in known_values if len(v) >= 2}
     norm_titles = sorted({normalize(offer['title']) for offer in offers if offer.get('title')}, key=len, reverse=True)
+    norm_corpus = tuple({
+        normalize((offer.get('title') or '') + ' ' + (offer.get('description') or ''))
+        for offer in offers
+        if offer.get('title') or offer.get('description')
+    })
     atoms = '|'.join(re.escape(v) for v in sorted(vocabulary, key=lambda v: (-len(v), v)))
     atom_regex = re.compile((atoms + '|' if atoms else '') + r'\d+(?:\.\d+)?(?:ml|kg|cm|mm|l|g|码)|.{1,12}?(?:装|色|码|杯|号|型)')
-    current = extract(question, vocabulary, (), _norm_titles=norm_titles, _atom_regex=atom_regex)
+    current = extract(question, vocabulary, (), _norm_titles=norm_titles, _atom_regex=atom_regex, _norm_corpus=norm_corpus)
     required, forbidden = set(current.required), set(current.forbidden)
+    corpus_free_of = set(current.corpus_free_of)
     # 已标注的属性轴优先，旧版无标签规格仍按单位、颜色等字面证据判断。
     labels = {}
     for offer in offers:
@@ -172,14 +231,15 @@ def spec_constraints(question, history, offers, followup, *, _precomputed_values
     ambiguous = current.ambiguous
     if followup.search(question):
         for previous in reversed([h['content'] for h in history if h['role'] == 'user']):
-            inherited = extract(previous, vocabulary, (), _norm_titles=norm_titles, _atom_regex=atom_regex)
+            inherited = extract(previous, vocabulary, (), _norm_titles=norm_titles, _atom_regex=atom_regex, _norm_corpus=norm_corpus)
             inherited_terms = inherited.required | inherited.forbidden
             new_axes = {dimension(v, catalog_axes) for v in inherited_terms} - axes
             required.update(v for v in inherited.required if dimension(v, catalog_axes) in new_axes)
             forbidden.update(v for v in inherited.forbidden if dimension(v, catalog_axes) in new_axes)
+            corpus_free_of.update(inherited.corpus_free_of)
             if new_axes: ambiguous = ambiguous or inherited.ambiguous
             axes.update(new_axes)
             if not followup.search(previous): break
     # 当前和继承的硬否定条件统一在合并后检查，不能因换选而丢失澄清状态。
     ambiguous = ambiguous or bool(forbidden - known_values)
-    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous, catalog_axes)
+    return SpecConstraints(frozenset(required), frozenset(forbidden), ambiguous, catalog_axes, frozenset(corpus_free_of))
