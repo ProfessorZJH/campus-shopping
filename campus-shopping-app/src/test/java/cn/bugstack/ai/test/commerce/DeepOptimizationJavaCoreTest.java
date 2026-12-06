@@ -125,10 +125,7 @@ class DeepOptimizationJavaCoreTest {
             bothStarted.countDown();
             assertTrue(bothStarted.await(2, TimeUnit.SECONDS), "词面与语义分支必须并发启动");
             Thread.sleep(200);
-            return List.of(
-                new ProductCandidateSnapshot("p-lex-1", List.of("sku-lex-1")),
-                new ProductCandidateSnapshot("p-both", List.of("sku-both"))
-            );
+            return List.of(new ProductCandidateSnapshot("p-lex-1", List.of("sku-lex-1")), new ProductCandidateSnapshot("p-both", List.of("sku-both")));
         });
         when(engine.semanticProductRanks("无糖乌龙茶", 80)).thenAnswer(inv -> {
             workerRequestId.set(MDC.get("requestId"));
@@ -139,19 +136,11 @@ class DeepOptimizationJavaCoreTest {
             Thread.sleep(200);
             return List.of(new SemanticProductRankVO("p-both", 1), new SemanticProductRankVO("p-sem-only", 2));
         });
-        when(catalog.candidateRecallByIds(List.of("p-sem-only"))).thenReturn(
-            List.of(new ProductCandidateSnapshot("p-sem-only", List.of("sku-sem-only")))
-        );
+        when(catalog.candidateRecallByIds(List.of("p-sem-only"))).thenReturn(List.of(new ProductCandidateSnapshot("p-sem-only", List.of("sku-sem-only"))));
         when(catalog.availableOffers(anyList())).thenReturn(
-            List.of(
-                offer("sku-both", "p-both", 500),
-                offer("sku-lex-1", "p-lex-1", 600),
-                offer("sku-sem-only", "p-sem-only", 550)
-            )
+            List.of(offer("sku-both", "p-both", 500), offer("sku-lex-1", "p-lex-1", 600), offer("sku-sem-only", "p-sem-only", 550))
         );
-        when(inventory.stocks(anyList())).thenReturn(
-            List.of(stock("sku-both", 10), stock("sku-lex-1", 10), stock("sku-sem-only", 10))
-        );
+        when(inventory.stocks(anyList())).thenReturn(List.of(stock("sku-both", 10), stock("sku-lex-1", 10), stock("sku-sem-only", 10)));
 
         MDC.put("requestId", "req-parallel-001");
         MDC.put("traceId", "trace-parallel-001");
@@ -177,9 +166,7 @@ class DeepOptimizationJavaCoreTest {
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
-        when(catalog.candidateRecall(List.of("台灯"), 200)).thenReturn(
-            List.of(new ProductCandidateSnapshot("p-lamp", List.of("sku-lamp")))
-        );
+        when(catalog.candidateRecall(List.of("台灯"), 200)).thenReturn(List.of(new ProductCandidateSnapshot("p-lamp", List.of("sku-lamp"))));
         when(catalog.candidateRecallByIds(List.of())).thenReturn(List.of());
         when(catalog.availableOffers(List.of("sku-lamp"))).thenReturn(List.of(offer("sku-lamp", "p-lamp", 2900)));
         when(inventory.stocks(List.of("sku-lamp"))).thenReturn(List.of(stock("sku-lamp", 5)));
@@ -455,9 +442,7 @@ class DeepOptimizationJavaCoreTest {
                 conversationReady.accept("conv-stream-1");
                 stageListener.accept("generating");
                 deltaListener.accept("为您推荐乌龙茶");
-                proposalPreviewListener.accept(
-                    List.of(new ProposalItemVO("sku-1", "m-1", "无糖乌龙茶", "500ml", 600L, 1L, 1, "", "p-1", "低糖解腻"))
-                );
+                proposalPreviewListener.accept(List.of(new ProposalItemVO("sku-1", "m-1", "无糖乌龙茶", "500ml", 600L, 1L, 1, "", "p-1", "低糖解腻")));
                 progress.accept(64L);
                 streamStarted.countDown();
                 try {
@@ -624,14 +609,20 @@ class DeepOptimizationJavaCoreTest {
             Consumer<AiProposalPreviewVO> previewCb = inv.getArgument(3);
             previewCb.accept(
                 new AiProposalPreviewVO(
-                    List.of(
-                        new AiRecommendationVO("sku-fake-unverified", 1, "越权假商品"),
-                        new AiRecommendationVO("sku-1", 10, "高性价比")
-                    ),
+                    List.of(new AiRecommendationVO("sku-fake-unverified", 1, "越权假商品"), new AiRecommendationVO("sku-1", 10, "高性价比")),
                     "preview"
                 )
             );
-            return new AiAnswerVO("推荐这款乌龙茶", "LLM", "REMOTE_EMBEDDING", "乌龙茶", "", List.of(), List.of(new AiRecommendationVO("sku-1", 1, "高性价比")), 20);
+            return new AiAnswerVO(
+                "推荐这款乌龙茶",
+                "LLM",
+                "REMOTE_EMBEDDING",
+                "乌龙茶",
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-1", 1, "高性价比")),
+                20
+            );
         })
             .when(engine)
             .queryStream(any(), any(), any(), any());
@@ -1065,11 +1056,7 @@ class DeepOptimizationJavaCoreTest {
 
     private static AiGatewayService newGateway(HttpServer server) {
         AiGatewayService gateway = new AiGatewayService();
-        ReflectionTestUtils.setField(
-            gateway,
-            "resources",
-            new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4)
-        );
+        ReflectionTestUtils.setField(gateway, "resources", new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4));
         ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:" + server.getAddress().getPort());
         ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
         ReflectionTestUtils.setField(gateway, "mapper", new ObjectMapper());

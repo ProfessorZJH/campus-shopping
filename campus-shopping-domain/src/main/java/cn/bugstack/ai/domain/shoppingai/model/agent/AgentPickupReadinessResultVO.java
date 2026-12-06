@@ -7,14 +7,7 @@ import cn.bugstack.ai.types.enums.ResponseCode;
 import java.util.List;
 
 /** 消费者本人订单自提就绪状态的只读查询结果。 */
-public record AgentPickupReadinessResultVO(
-    String tool,
-    String version,
-    boolean readOnly,
-    String orderId,
-    int limit,
-    List<AgentPickupReadinessItemVO> items
-) {
+public record AgentPickupReadinessResultVO(String tool, String version, boolean readOnly, String orderId, int limit, List<AgentPickupReadinessItemVO> items) {
     public AgentPickupReadinessResultVO {
         require(AgentPickupReadinessRequestVO.TOOL.equals(tool), ResponseCode.ILLEGAL_PARAMETER);
         require(AgentPickupReadinessRequestVO.VERSION.equals(version), ResponseCode.ILLEGAL_PARAMETER);

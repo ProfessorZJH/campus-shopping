@@ -144,9 +144,7 @@ class AgentV11DeepHardeningTest {
         assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), gatedPickup.getCode());
 
         AppException gatedCompare = assertThrows(AppException.class, () ->
-            defaultRuns.create(
-                new CreateAgentRunCommand("buyer", "conv-1", "turn-1", "idem-2", null, Set.of(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS))
-            )
+            defaultRuns.create(new CreateAgentRunCommand("buyer", "conv-1", "turn-1", "idem-2", null, Set.of(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS)))
         );
         assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), gatedCompare.getCode());
 
@@ -301,9 +299,7 @@ class AgentV11DeepHardeningTest {
 
         // 列表查询若混入非本人买家订单，同样严格阻断。
         when(orders.mine("buyer-1", "PAID", 1, 5)).thenReturn(new OrderPage(List.of(otherBuyersOrder), 1));
-        AppException crossMine = assertThrows(AppException.class, () ->
-            consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO(null, 5))
-        );
+        AppException crossMine = assertThrows(AppException.class, () -> consumer.checkPickupReadiness("buyer-1", new AgentPickupReadinessRequestVO(null, 5)));
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), crossMine.getCode());
 
         // 订单归属正确但关联自提记录归属他人时，必须阻断防越权泄露。
@@ -510,20 +506,7 @@ class AgentV11DeepHardeningTest {
             true,
             "order-1",
             5,
-            List.of(
-                new AgentPickupReadinessItemVO(
-                    "order-1",
-                    "PAID",
-                    "READY",
-                    true,
-                    "东区门店",
-                    "东区1F",
-                    "IMMEDIATE",
-                    "A012",
-                    "校园优选",
-                    NOW
-                )
-            )
+            List.of(new AgentPickupReadinessItemVO("order-1", "PAID", "READY", true, "东区门店", "东区1F", "IMMEDIATE", "A012", "校园优选", NOW))
         );
         when(consumer.checkPickupReadiness(eq("buyer"), any())).thenReturn(pickupResult);
 
@@ -535,23 +518,7 @@ class AgentV11DeepHardeningTest {
             List.of(),
             1200L,
             1500L,
-            List.of(
-                new AgentCompareOfferItemVO(
-                    "p-1",
-                    "sku-1",
-                    "中性笔",
-                    "黑色0.5",
-                    1200L,
-                    1L,
-                    9L,
-                    "m-1",
-                    "校园优选",
-                    "s-1",
-                    "东区门店",
-                    "东区1F",
-                    true
-                )
-            )
+            List.of(new AgentCompareOfferItemVO("p-1", "sku-1", "中性笔", "黑色0.5", 1200L, 1L, 9L, "m-1", "校园优选", "s-1", "东区门店", "东区1F", true))
         );
         when(consumer.comparePublicProductOffers(eq("buyer"), any())).thenReturn(compareResult);
 
@@ -632,9 +599,7 @@ class AgentV11DeepHardeningTest {
         verify(consumer, times(1)).comparePublicProductOffers(eq("buyer"), any());
 
         AppException delimiterCollisionAttempt = assertThrows(AppException.class, () ->
-            tools.invokeResult(
-                AgentToolInvocationCommand.compareOffers("buyer", "run-1", "capability", "call-cmp-1", List.of("p-1,p-2"), List.of())
-            )
+            tools.invokeResult(AgentToolInvocationCommand.compareOffers("buyer", "run-1", "capability", "call-cmp-1", List.of("p-1,p-2"), List.of()))
         );
         assertEquals(ResponseCode.REQUEST_CONFLICT.getCode(), delimiterCollisionAttempt.getCode());
 
@@ -831,9 +796,7 @@ class AgentV11DeepHardeningTest {
                         }
                         OutputStream out = clientSocket.getOutputStream();
                         String http =
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
-                            bodyBytes.length +
-                            "\r\nConnection: close\r\n\r\n";
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + bodyBytes.length + "\r\nConnection: close\r\n\r\n";
                         out.write(http.getBytes(StandardCharsets.US_ASCII));
                         out.write(bodyBytes);
                         out.flush();

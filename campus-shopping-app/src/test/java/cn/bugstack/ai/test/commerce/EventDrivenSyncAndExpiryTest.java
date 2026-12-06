@@ -169,7 +169,10 @@ class EventDrivenSyncAndExpiryTest {
         var txManager = new InMemoryTransactionManager();
 
         try (var context = new AnnotationConfigApplicationContext()) {
-            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test", Map.of("campus.ai.product-sync.enabled", "true")));
+            context
+                .getEnvironment()
+                .getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("campus.ai.product-sync.enabled", "true")));
             context.register(TransactionalEventListenerFactory.class);
             context.registerBean(ICatalogService.class, () -> catalog);
             context.registerBean(IAiEnginePort.class, () -> ai);
@@ -417,7 +420,10 @@ class EventDrivenSyncAndExpiryTest {
             assertEquals(4, job.expiredCount());
             assertEquals(0, job.backoffTrackedCount());
 
-            long warnCount = capture.list.stream().filter(e -> e.getLevel().isGreaterOrEqual(Level.WARN)).count();
+            long warnCount = capture.list
+                .stream()
+                .filter(e -> e.getLevel().isGreaterOrEqual(Level.WARN))
+                .count();
             assertEquals(6, warnCount);
             for (var event : capture.list) {
                 assertNull(event.getThrowableProxy());
@@ -439,7 +445,11 @@ class EventDrivenSyncAndExpiryTest {
         ReflectionTestUtils.setField(job, "lifecycle", lifecycle);
         ReflectionTestUtils.setField(job, "clock", clock);
 
-        List<String> failingOrders = new ArrayList<>(java.util.stream.IntStream.range(0, 600).mapToObj(i -> String.format("p%05d", i)).toList());
+        List<String> failingOrders = new ArrayList<>(
+            java.util.stream.IntStream.range(0, 600)
+                .mapToObj(i -> String.format("p%05d", i))
+                .toList()
+        );
         when(trading.expiredAfter(anyString(), eq(100))).thenAnswer(call -> {
             String after = call.getArgument(0);
             return failingOrders

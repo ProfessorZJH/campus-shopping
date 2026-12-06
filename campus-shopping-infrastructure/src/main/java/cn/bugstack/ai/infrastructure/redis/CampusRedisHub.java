@@ -440,10 +440,7 @@ public class CampusRedisHub implements ICampusRedisPort {
         // 使用单次 Redis 管线批量更新累计热销榜、按 UTC 日分桶热销榜（14 天 TTL）与共购矩阵，不增加额外 RTT。
         RBatch batch = redis.cache().createBatch();
         RScoredSortedSetAsync<String> campusRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
-        RScoredSortedSetAsync<String> dailySalesRank = batch.getScoredSortedSet(
-            redis.namespace() + ":rank:sales:campus:day:" + utcDay,
-            StringCodec.INSTANCE
-        );
+        RScoredSortedSetAsync<String> dailySalesRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:campus:day:" + utcDay, StringCodec.INSTANCE);
         for (String pid : distinct) {
             Integer rawQty = quantities.get(pid);
             int qty = rawQty == null ? 1 : Math.max(1, rawQty);

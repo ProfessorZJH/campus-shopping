@@ -197,9 +197,7 @@ public class AiGatewayService {
                     .header("Accept", "text/event-stream")
                     .header("X-Service-Key", key);
                 applyCorrelationHeaders(builder, requestId);
-                HttpRequest httpRequest = builder
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                    .build();
+                HttpRequest httpRequest = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
                 future = client.sendAsync(httpRequest, ignored -> new StreamChunkQueue());
                 HttpResponse<StreamChunkQueue> response;
                 try {
@@ -604,9 +602,7 @@ public class AiGatewayService {
                 .header("Content-Type", "application/json")
                 .header("X-Service-Key", key);
             applyCorrelationHeaders(builder, requestId);
-            HttpRequest request = builder
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                .build();
+            HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
             pending = client.sendAsync(request, ignored -> new BoundedHttpBodySubscriber(1_000_000));
             HttpResponse<byte[]> response = pending.get(timeout, TimeUnit.SECONDS);
             status = response.statusCode();

@@ -119,9 +119,7 @@ class SecurityHardeningRegressionTest {
             ProductionSecurityGuard.validate(strongProdEnv().withProperty("server.servlet.session.cookie.secure", "false"))
         );
         for (String falseLike : List.of("false", "0", "no", "off")) {
-            assertThrows(IllegalStateException.class, () ->
-                ProductionSecurityGuard.validate(strongProdEnv().withProperty("SESSION_COOKIE_SECURE", falseLike))
-            );
+            assertThrows(IllegalStateException.class, () -> ProductionSecurityGuard.validate(strongProdEnv().withProperty("SESSION_COOKIE_SECURE", falseLike)));
         }
 
         IllegalStateException malformedDbUrlEx = assertThrows(IllegalStateException.class, () ->
@@ -183,12 +181,7 @@ class SecurityHardeningRegressionTest {
         assertDoesNotThrow(() -> ProductionSecurityGuard.validate(strongProdEnv().withProperty("campus.ai.url", "http://ai:8100")));
 
         // 开启严格 TLS 后：拒绝非回环明文 HTTP（含非法伪回环段），放行回环 HTTP 与外部 HTTPS
-        for (String plainExternal : List.of(
-            "http://ai.external.example.com:8100",
-            "http://203.0.113.25:8100",
-            "http://ai:8100",
-            "http://127.999.0.1:8100"
-        )) {
+        for (String plainExternal : List.of("http://ai.external.example.com:8100", "http://203.0.113.25:8100", "http://ai:8100", "http://127.999.0.1:8100")) {
             assertThrows(IllegalStateException.class, () ->
                 ProductionSecurityGuard.validate(
                     strongProdEnv().withProperty("campus.security.require-tls-ai", "true").withProperty("campus.ai.url", plainExternal)
@@ -487,7 +480,7 @@ class SecurityHardeningRegressionTest {
 
             // 持续穿插大量 1 次性冷 IP，总数远超 smallCap
             MockHttpServletRequest coldReq = new MockHttpServletRequest("GET", "/api/v1/products");
-            coldReq.setRemoteAddr("10.1." + (i / 250) + "." + (i % 250));
+            coldReq.setRemoteAddr("10.1." + i / 250 + "." + (i % 250));
             degradedFilter.doFilter(coldReq, new MockHttpServletResponse(), okChain);
             assertTrue(degradedFilter.localBrowseWindowCount() <= smallCap);
         }

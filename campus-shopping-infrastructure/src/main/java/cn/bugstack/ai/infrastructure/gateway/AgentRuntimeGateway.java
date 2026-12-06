@@ -146,9 +146,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
             if (traceparent != null) {
                 requestBuilder.header(TRACEPARENT_HEADER, traceparent);
             }
-            HttpRequest request = requestBuilder
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                .build();
+            HttpRequest request = requestBuilder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
 
             HttpResponse<byte[]> response = sendWithBoundedRetry(request, requestId, started, deadlineNanos);
             AgentRuntimeDTO.Result dto = mapper.readValue(response.body(), AgentRuntimeDTO.Result.class);

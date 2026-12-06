@@ -195,9 +195,7 @@ public class OrderExpiryJob {
             return;
         }
         long activeSweep = sweepGeneration;
-        failureBackoffs
-            .entrySet()
-            .removeIf(entry -> entry.getValue().lastSeenSweep() < activeSweep && !now.isBefore(entry.getValue().nextRetryAt()));
+        failureBackoffs.entrySet().removeIf(entry -> entry.getValue().lastSeenSweep() < activeSweep && !now.isBefore(entry.getValue().nextRetryAt()));
     }
 
     private Instant now() {

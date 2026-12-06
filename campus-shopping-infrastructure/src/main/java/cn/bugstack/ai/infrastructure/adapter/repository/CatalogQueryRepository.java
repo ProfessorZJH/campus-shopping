@@ -40,9 +40,7 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
 
     @Override
     public List<ProductCandidateSnapshot> recallCandidates(List<String> terms, int limit) {
-        List<ProductPO> products = terms == null || terms.isEmpty()
-            ? dao.search(null, "", null, true, 0, 30, "NEWEST", null, null)
-            : dao.recall(terms, limit);
+        List<ProductPO> products = terms == null || terms.isEmpty() ? dao.search(null, "", null, true, 0, 30, "NEWEST", null, null) : dao.recall(terms, limit);
         return toCandidateSnapshots(products);
     }
 

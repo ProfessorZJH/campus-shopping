@@ -203,14 +203,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             .stream()
             .map(order -> pickupReadinessItem(user, order))
             .toList();
-        return new AgentPickupReadinessResultVO(
-            AgentPickupReadinessRequestVO.TOOL,
-            AgentPickupReadinessRequestVO.VERSION,
-            true,
-            null,
-            request.limit(),
-            items
-        );
+        return new AgentPickupReadinessResultVO(AgentPickupReadinessRequestVO.TOOL, AgentPickupReadinessRequestVO.VERSION, true, null, request.limit(), items);
     }
 
     @Override

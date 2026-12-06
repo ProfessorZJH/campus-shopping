@@ -26,15 +26,7 @@ public final class DownstreamCircuitBreaker {
     }
 
     /** 轻量无锁诊断快照，用于日志与监控观测。 */
-    public record Snapshot(
-        String name,
-        State state,
-        long openCount,
-        long rejectedCount,
-        int recentFailures,
-        int recentSlowCalls,
-        Instant lastOpenedAt
-    ) {}
+    public record Snapshot(String name, State state, long openCount, long rejectedCount, int recentFailures, int recentSlowCalls, Instant lastOpenedAt) {}
 
     /** 单次调用准入凭证；绑定所属代次，防止旧调用延迟结束污染后续半开探测状态。 */
     public static final class Permit {
@@ -90,14 +82,7 @@ public final class DownstreamCircuitBreaker {
         this(name, 5, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(15), 5, Clock.systemUTC());
     }
 
-    public DownstreamCircuitBreaker(
-        String name,
-        int failureThreshold,
-        Duration slidingWindow,
-        Duration openDuration,
-        Duration slowCallThreshold,
-        Clock clock
-    ) {
+    public DownstreamCircuitBreaker(String name, int failureThreshold, Duration slidingWindow, Duration openDuration, Duration slowCallThreshold, Clock clock) {
         this(name, failureThreshold, slidingWindow, openDuration, slowCallThreshold, failureThreshold, clock);
     }
 

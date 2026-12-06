@@ -377,9 +377,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         } else if (proposalPreviewListener == null) {
             answer = engine.queryStream(aiQuery, guardedProgress, deltaListener);
         } else {
-            Map<String, ProposalItemVO> quotesBySku = quotes
-                .stream()
-                .collect(Collectors.toMap(ProposalItemVO::skuId, item -> item, (first, second) -> first));
+            Map<String, ProposalItemVO> quotesBySku = quotes.stream().collect(Collectors.toMap(ProposalItemVO::skuId, item -> item, (first, second) -> first));
             Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = rawPreview -> {
                 if (knowledgeOnly || rawPreview == null || rawPreview.recommendations().isEmpty()) return;
                 List<ProposalItemVO> verifiedItems = verifyProposalPreview(rawPreview, quotesBySku, available);
@@ -490,11 +488,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     }
 
     /** 提案预览同样只允许输出经过 Java 报价与库存复核的候选 SKU，杜绝模型伪造价格或越权条目。 */
-    private List<ProposalItemVO> verifyProposalPreview(
-        AiProposalPreviewVO preview,
-        Map<String, ProposalItemVO> quotesBySku,
-        Map<String, Long> available
-    ) {
+    private List<ProposalItemVO> verifyProposalPreview(AiProposalPreviewVO preview, Map<String, ProposalItemVO> quotesBySku, Map<String, Long> available) {
         List<ProposalItemVO> verified = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (AiRecommendationVO rec : preview.recommendations()) {

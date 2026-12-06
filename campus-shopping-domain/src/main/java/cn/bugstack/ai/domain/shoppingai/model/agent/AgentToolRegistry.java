@@ -21,12 +21,7 @@ public final class AgentToolRegistry {
         CHECK_PICKUP_READINESS,
         COMPARE_PUBLIC_PRODUCT_OFFERS
     );
-    public static final Set<String> CONSUMER_READ_ONLY_TOOLS = Set.of(
-        KNOWLEDGE_QA,
-        GET_MY_ORDERS,
-        CHECK_PICKUP_READINESS,
-        COMPARE_PUBLIC_PRODUCT_OFFERS
-    );
+    public static final Set<String> CONSUMER_READ_ONLY_TOOLS = Set.of(KNOWLEDGE_QA, GET_MY_ORDERS, CHECK_PICKUP_READINESS, COMPARE_PUBLIC_PRODUCT_OFFERS);
 
     private AgentToolRegistry() {}
 
