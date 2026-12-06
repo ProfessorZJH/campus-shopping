@@ -8,18 +8,19 @@ import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.function.LongSupplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * 已认证写接口双层配额门禁（AI 会话与自提核销）：
  * 主体标识仅取服务端已认证 {@code Principal} 与路径商户段，不信任任何客户端转发头；
- * 超限时返回 HTTP 429 与标准 {@code Retry-After} 秒数，运行中安全 Redis 故障维持 503 拒绝绕过，
- * 无仓储注入的单体测试/离线场景使用严格有界本地计数窗口。
+ * 超限时返回 HTTP 429 与标准 {@code Retry-After} 秒数及 {@code Cache-Control: no-store}，
+ * 运行中安全 Redis 故障维持 503 拒绝绕过，无仓储注入的单体测试/离线场景使用严格有界本地计数窗口。
  */
 public final class ProtectedQuotaFilter extends OncePerRequestFilter {
 
-    private static final Pattern PICKUP_VERIFY_PATH = Pattern.compile("/api/v1/merchants/[^/]+/orders/[^/]+/verify");
+    private static final Pattern PICKUP_VERIFY_PATH = Pattern.compile("^/api/v1/merchants/([^/]+)/orders/([^/]+)/verify$", Pattern.CASE_INSENSITIVE);
 
     private final IRequestQuotaRepository quotas;
     private final ObjectMapper mapper;
@@ -44,16 +45,11 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest r) {
-        if (!enabled || !"POST".equals(r.getMethod())) {
+        if (!enabled || !"POST".equalsIgnoreCase(r.getMethod())) {
             return true;
         }
-        String path = RequestPath.applicationPath(r);
-        return !(
-            path.equals("/api/v1/ai/chat") ||
-            path.equals("/api/v1/ai/chat/stream") ||
-            path.equals("/api/v1/ai/debug/retrieval") ||
-            PICKUP_VERIFY_PATH.matcher(path).matches()
-        );
+        String path = PublicAntiCrawlerFilter.safeApplicationPath(r);
+        return !(isAiPath(path) || PICKUP_VERIFY_PATH.matcher(path).matches());
     }
 
     @Override
@@ -63,13 +59,23 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
             chain.doFilter(r, s);
             return;
         }
-        String actorId = actor.getName().trim();
-        String path = RequestPath.applicationPath(r);
-        boolean ai = path.equals("/api/v1/ai/chat") || path.equals("/api/v1/ai/chat/stream") || path.equals("/api/v1/ai/debug/retrieval");
+        String actorId = PublicAntiCrawlerFilter.normalizeSubjectKey(actor.getName());
+        String path = PublicAntiCrawlerFilter.safeApplicationPath(r);
+        boolean ai = isAiPath(path);
+        String sharedSubject;
+        if (ai) {
+            sharedSubject = "all";
+        } else {
+            Matcher matcher = PICKUP_VERIFY_PATH.matcher(path);
+            if (!matcher.matches()) {
+                chain.doFilter(r, s);
+                return;
+            }
+            sharedSubject = PublicAntiCrawlerFilter.normalizeSubjectKey(matcher.group(1));
+        }
         String userPolicy = ai ? "ai-user" : "pickup-user";
         int userPermits = ai ? 10 : 60;
         String sharedPolicy = ai ? "ai-global" : "pickup-merchant";
-        String sharedSubject = ai ? "all" : path.split("/")[4];
         int sharedPermits = ai ? 120 : 300;
 
         long retry;
@@ -80,6 +86,7 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
                     retry = quotas.acquire(sharedPolicy, sharedSubject, sharedPermits, 60);
                 }
             } catch (RuntimeException error) {
+                s.setHeader("Cache-Control", "no-store");
                 ApiErrorWriter.write(mapper, s, 503, ResponseCode.UN_ERROR);
                 return;
             }
@@ -95,6 +102,12 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(r, s);
+    }
+
+    private static boolean isAiPath(String path) {
+        return (
+            path.equalsIgnoreCase("/api/v1/ai/chat") || path.equalsIgnoreCase("/api/v1/ai/chat/stream") || path.equalsIgnoreCase("/api/v1/ai/debug/retrieval")
+        );
     }
 
     public int localWindowCount() {
