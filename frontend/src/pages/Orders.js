@@ -191,6 +191,10 @@ export default {
     watch(
       () => store.identityVersion,
       () => {
+        if (realtimeReloadTimer) {
+          clearTimeout(realtimeReloadTimer);
+          realtimeReloadTimer = null;
+        }
         realtime.resetIdentity();
         realtime.connect();
       },

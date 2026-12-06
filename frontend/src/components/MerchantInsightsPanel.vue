@@ -245,6 +245,10 @@ async function loadInsights() {
     return;
   }
 
+  if (insights.value && insights.value.merchantId !== targetMid) {
+    insights.value = null;
+  }
+
   loading.value = true;
   error.value = '';
   forbidden.value = false;
@@ -262,7 +266,13 @@ async function loadInsights() {
   } catch (err: unknown) {
     const e = err as { name?: string; code?: string; status?: number; message?: string };
     if (stamp !== loadVersion || e?.name === 'AbortError') return;
-    if (e?.status === 403 || e?.code === 'A0003' || e?.status === 401 || e?.code === 'A0004') {
+    if (
+      e?.status === 403 ||
+      e?.code === 'A0006' ||
+      e?.code === 'A0003' ||
+      e?.status === 401 ||
+      e?.code === 'A0004'
+    ) {
       insights.value = null;
       forbidden.value = true;
       degraded.value = true;

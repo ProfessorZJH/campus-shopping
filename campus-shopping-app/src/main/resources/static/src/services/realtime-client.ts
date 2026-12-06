@@ -175,6 +175,7 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
 
   return {
     push(chunkText: string, isFinal = false): RealtimeEventFrame[] {
+      if (!chunkText && !isFinal) return [];
       const frames: RealtimeEventFrame[] = [];
       let normalized = chunkText;
       if (trailingCr) {
@@ -287,14 +288,17 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
   function stopPermanently(authStatus?: number): void {
     ++runEpoch;
     active = false;
-    if (authStatus === 401 || authStatus === 403) {
+    const notifyAuth = authStatus === 401 || authStatus === 403;
+    if (notifyAuth) {
       stoppedForAuth = true;
-      options.onAuthError?.(authStatus);
     }
     clearScheduledReconnect();
     abortInFlight();
     parser.resetBuffer();
     setStatus('disconnected');
+    if (notifyAuth) {
+      options.onAuthError?.(authStatus);
+    }
   }
 
   function scheduleNextAttempt(epoch: number): void {
@@ -366,12 +370,14 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
 
     if (response.status === 401 || response.status === 403) {
+      response.body?.cancel?.().catch(() => {});
       stopPermanently(response.status);
       return;
     }
 
     // 契约替身或未启用 SSE 的环境返回 404/405/501 时静默降级，不反复重试。
     if (response.status === 404 || response.status === 405 || response.status === 501) {
+      response.body?.cancel?.().catch(() => {});
       stopPermanently();
       return;
     }
@@ -381,7 +387,11 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       if (contentType.includes('application/json')) {
         try {
           const envelope = (await response.json()) as { code?: string };
-          if (envelope?.code === 'A0004' || envelope?.code === 'A0003') {
+          if (
+            envelope?.code === 'A0004' ||
+            envelope?.code === 'A0003' ||
+            envelope?.code === 'A0006'
+          ) {
             stopPermanently(envelope.code === 'A0004' ? 401 : 403);
             return;
           }
@@ -393,9 +403,17 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
         } catch {
           // fall through to backoff on server error
         }
+      } else {
+        response.body?.cancel?.().catch(() => {});
       }
       if (!active || epoch !== runEpoch) return;
       scheduleNextAttempt(epoch);
+      return;
+    }
+
+    if (contentType && !contentType.includes('text/event-stream')) {
+      response.body?.cancel?.().catch(() => {});
+      stopPermanently();
       return;
     }
 
@@ -453,12 +471,12 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       return stoppedForAuth;
     },
     connect(): void {
+      if (stoppedForAuth) return;
       if (!hasCustomFetch && !isRealtimeStreamSupported()) return;
       if (options.canConnect && !options.canConnect()) return;
       if (active && (statusRef.value === 'connecting' || statusRef.value === 'connected')) {
         return;
       }
-      stoppedForAuth = false;
       active = true;
       attempt = 0;
       clearScheduledReconnect();

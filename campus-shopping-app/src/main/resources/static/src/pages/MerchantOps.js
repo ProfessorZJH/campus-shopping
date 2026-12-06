@@ -157,11 +157,7 @@ export default {
     const can = computed(() => (code) => hasPermission(code));
     const canAudit = computed(() => preview || canOwner.value || hasPermission('team.manage'));
     const canInsights = computed(
-      () =>
-        preview ||
-        canOwner.value ||
-        hasPermission('statistics.read') ||
-        hasPermission('dashboard.read'),
+      () => preview || canOwner.value || hasPermission('dashboard.read'),
     );
     const roles = ref([]);
     const routePermission = {
@@ -359,6 +355,7 @@ export default {
     watch(
       [() => store.identityVersion, () => store.merchantId, route, restricted],
       ([nextIdentity, nextMid], [prevIdentity, prevMid]) => {
+        clearTimeout(realtimeReloadTimer);
         if (nextIdentity !== prevIdentity || nextMid !== prevMid) {
           realtime.resetIdentity();
         } else {

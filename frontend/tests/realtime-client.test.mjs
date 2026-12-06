@@ -117,6 +117,15 @@ test('parses multi-line SSE frames, comments, ids, and CRLF split across chunk b
   assert.equal(thirdBatch[0].id, 'evt-001');
   assert.equal(thirdBatch[0].event, 'message');
   assert.equal(thirdBatch[0].payload, 'line-one\nline-two');
+
+  // 跨分片 \r 与 \n 之间夹杂空字符串块（例如 UTF-8 多字节流解码中间态）不得误判为空行
+  const splitParser = createSseFrameParser();
+  assert.equal(splitParser.push('event: ORDER_PAID\rdata: part1\r').length, 0);
+  assert.equal(splitParser.push('').length, 0);
+  const splitFrames = splitParser.push('\ndata: part2\r\n\r\n');
+  assert.equal(splitFrames.length, 1);
+  assert.equal(splitFrames[0].event, 'ORDER_PAID');
+  assert.equal(splitFrames[0].payload, 'part1\npart2');
 });
 
 test('forwards Last-Event-ID header on reconnect and resets backoff after successful stream', async () => {
@@ -303,4 +312,72 @@ test('falls back cleanly without retry loops when endpoint returns 404 or non-SS
   assert.equal(missingClient.status.value, 'disconnected');
   assert.equal(missingClient.isStoppedForAuth(), false);
   assert.equal(timers.pending.size, 0);
+
+  let htmlCalls = 0;
+  const htmlClient = createRealtimeClient({
+    scheduleTimer: timers.scheduleTimer,
+    cancelTimer: timers.cancelTimer,
+    fetchImpl: async () => {
+      htmlCalls += 1;
+      return new Response('<!doctype html><html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    },
+  });
+  htmlClient.connect();
+  await flushMicrotasks(10);
+  assert.equal(htmlCalls, 1);
+  assert.equal(htmlClient.status.value, 'disconnected');
+  assert.equal(timers.pending.size, 0);
+});
+
+test('stops permanently on business envelope A0006/A0003/A0004 until resetIdentity', async () => {
+  for (const [bizCode, expectedStatus] of [
+    ['A0006', 403],
+    ['A0003', 403],
+    ['A0004', 401],
+  ]) {
+    const timers = createFakeTimers();
+    let calls = 0;
+    const authErrors = [];
+    let statusDuringCallback = '';
+
+    const client = createRealtimeClient({
+      scheduleTimer: timers.scheduleTimer,
+      cancelTimer: timers.cancelTimer,
+      onAuthError: (status) => {
+        statusDuringCallback = client.getStatus();
+        authErrors.push(status);
+      },
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ code: bizCode, info: '权限或认证失败', data: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+
+    client.connect();
+    await flushMicrotasks(10);
+    assert.equal(calls, 1);
+    assert.equal(client.getStatus(), 'disconnected');
+    assert.equal(statusDuringCallback, 'disconnected');
+    assert.equal(client.isStoppedForAuth(), true);
+    assert.deepEqual(authErrors, [expectedStatus]);
+    assert.equal(timers.pending.size, 0);
+
+    // 同一身份下重复 connect() 不得绕过永久熔断
+    client.connect();
+    await flushMicrotasks(6);
+    assert.equal(calls, 1);
+
+    // resetIdentity() 后允许新身份重新建立连接
+    client.resetIdentity();
+    assert.equal(client.isStoppedForAuth(), false);
+    client.connect();
+    await flushMicrotasks(10);
+    assert.equal(calls, 2);
+  }
 });

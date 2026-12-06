@@ -157,11 +157,7 @@ const availableShortcuts = computed<CommandShortcut[]>(() => {
         ),
       );
     const canSeeOverview = preview || merchantPerms.includes('order.read');
-    const canSeeInsights =
-      preview ||
-      isMerchantOwner ||
-      merchantPerms.includes('statistics.read') ||
-      merchantPerms.includes('dashboard.read');
+    const canSeeInsights = preview || isMerchantOwner || merchantPerms.includes('dashboard.read');
 
     if (canSeeOverview && canSeeInsights) {
       list.push({
@@ -327,7 +323,11 @@ function onDialogKeyDown(event: KeyboardEvent): void {
     event.preventDefault();
     activeIndex.value = (activeIndex.value - 1 + count) % count;
     scrollActiveIntoView();
-  } else if (event.key === 'Enter' && !event.isComposing) {
+  } else if (
+    event.key === 'Enter' &&
+    !event.isComposing &&
+    (event.target === inputRef.value || event.target === dialogRef.value)
+  ) {
     const chosen = filteredItems.value[activeIndex.value];
     if (chosen) {
       event.preventDefault();
@@ -336,14 +336,24 @@ function onDialogKeyDown(event: KeyboardEvent): void {
   }
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"],[contenteditable=""]'));
+}
+
 function onWindowKeyDown(event: KeyboardEvent): void {
-  // 严格仅响应 Ctrl+K / Meta+K，绝不劫持普通按键或输入框内的 '/'
+  if (event.isComposing) return;
+  // 严格仅响应 Ctrl+K / Meta+K，且在用户输入控件内不劫持快捷键
   const isModK =
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&
     !event.shiftKey &&
     event.key.toLowerCase() === 'k';
   if (!isModK) return;
+  if (!open.value && isEditableTarget(event.target)) return;
   event.preventDefault();
   if (open.value) {
     closePalette(true);
