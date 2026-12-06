@@ -29,11 +29,14 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
 
     private static final long DEFAULT_INITIAL_POLL_BACKOFF_MS = 1000L;
     private static final long DEFAULT_MAX_POLL_BACKOFF_MS = 30_000L;
+    private static final long MAX_DELAY_SECONDS = 30L * 24L * 3600L;
     private static final long SHUTDOWN_JOIN_TIMEOUT_MS = 2000L;
+    private static final AtomicLong INSTANCE_SEQ = new AtomicLong();
 
     private final ObjectProvider<RedisClients> clients;
     private final ObjectProvider<IOrderExpiryHandler> expiryHandler;
     private final ObjectProvider<ICampusRedisPort> redisHub;
+    private final String workerThreadName = "order-delay-expiry-" + INSTANCE_SEQ.incrementAndGet();
 
     @Value("${campus.jobs.enabled:true}")
     private boolean jobsEnabled = true;
@@ -48,7 +51,10 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
     private final AtomicLong cancelledCount = new AtomicLong();
     private final AtomicLong expiredHandledCount = new AtomicLong();
     private final AtomicLong offerDegradedCount = new AtomicLong();
+    private final AtomicLong redisFailures = new AtomicLong();
     private final AtomicLong handlerFailures = new AtomicLong();
+    private final AtomicLong deadLetteredCount = new AtomicLong();
+    private final AtomicLong skippedCount = new AtomicLong();
     private volatile Thread worker;
     private volatile RBlockingDeque<String> blockingDeque;
     private volatile RDelayedQueue<String> delayedQueue;
@@ -67,6 +73,10 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         return offeredCount.get();
     }
 
+    public long enqueuedCount() {
+        return offeredCount.get();
+    }
+
     public long cancelledCount() {
         return cancelledCount.get();
     }
@@ -75,16 +85,57 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         return expiredHandledCount.get();
     }
 
+    public long consumedCount() {
+        return expiredHandledCount.get();
+    }
+
     public long offerDegradedCount() {
         return offerDegradedCount.get();
+    }
+
+    public long redisFailures() {
+        return redisFailures.get();
     }
 
     public long handlerFailures() {
         return handlerFailures.get();
     }
 
+    public long deadLetteredCount() {
+        return deadLetteredCount.get();
+    }
+
+    public long skippedCount() {
+        return skippedCount.get();
+    }
+
     public boolean isRunning() {
         return running.get();
+    }
+
+    public String workerThreadName() {
+        return workerThreadName;
+    }
+
+    /** 返回协调器只读诊断快照，便于监控与回归断言。 */
+    public DelayTelemetrySnapshot telemetrySnapshot() {
+        return new DelayTelemetrySnapshot(
+            offeredCount.get(),
+            expiredHandledCount.get(),
+            cancelledCount.get(),
+            offerDegradedCount.get(),
+            redisFailures.get(),
+            handlerFailures.get(),
+            deadLetteredCount.get(),
+            skippedCount.get(),
+            queueSize(),
+            running.get()
+        );
+    }
+
+    /** 约束延时秒数落在 [1s, 30d] 安全区间，防止负值或极大延时参数污染延时队列。 */
+    public static long boundDelaySeconds(long delaySeconds) {
+        return Math.max(1L, Math.min(delaySeconds, MAX_DELAY_SECONDS));
     }
 
     /** 计算 Redis 轮询连续失败后的结构化指数退避毫秒数（1s -> 2s -> 4s -> 8s -> 16s -> 30s 上限）。 */
@@ -96,8 +147,8 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         long safeInitial = Math.max(1L, initialMs);
         long safeMax = Math.max(safeInitial, maxMs);
         int shift = Math.min(Math.max(consecutiveErrors - 1, 0), 5);
-        long candidate = safeInitial << shift;
-        return candidate <= 0L ? safeMax : Math.min(candidate, safeMax);
+        long factor = 1L << shift;
+        return safeInitial > safeMax / factor ? safeMax : safeInitial * factor;
     }
 
     @PostConstruct
@@ -107,30 +158,36 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
             hub.setDelayedExpiryQueueSizeSupplier(this::queueSize);
         }
         RedisClients redis = clients == null ? null : clients.getIfAvailable();
-        if (!jobsEnabled || redis == null) return;
-        stopped.set(false);
+        if (stopped.get() || !jobsEnabled || redis == null) return;
         if (!running.compareAndSet(false, true)) return;
         RDelayedQueue<String> createdQueue = null;
         try {
             Thread startedWorker;
             synchronized (queueLock) {
                 if (stopped.get() || !running.get()) {
+                    running.set(false);
                     return;
                 }
                 if (delayedQueue == null || blockingDeque == null) {
                     String key = redis.namespace() + ":delay:order-expire";
                     RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
                     RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
+                    if (stopped.get()) {
+                        destroyQuietly(queue);
+                        running.set(false);
+                        return;
+                    }
                     blockingDeque = deque;
                     delayedQueue = queue;
                     createdQueue = queue;
                 }
-                startedWorker = new Thread(this::pollLoop, "order-delay-expiry");
+                startedWorker = new Thread(this::pollLoop, workerThreadName);
                 startedWorker.setDaemon(true);
                 worker = startedWorker;
+                startedWorker.start();
             }
-            startedWorker.start();
         } catch (RuntimeException error) {
+            redisFailures.incrementAndGet();
             running.set(false);
             synchronized (queueLock) {
                 worker = null;
@@ -139,13 +196,7 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                     blockingDeque = null;
                 }
             }
-            if (createdQueue != null) {
-                try {
-                    createdQueue.destroy();
-                } catch (RuntimeException ignored) {
-                    // 忽略启动失败回滚清理时的次生异常。
-                }
-            }
+            destroyQuietly(createdQueue);
             log.warn("order_delay_coordinator_start_degraded diagnostic={}", FailureDiagnostics.describe(error));
         }
     }
@@ -166,13 +217,7 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         if (t != null) {
             t.interrupt();
         }
-        if (dq != null) {
-            try {
-                dq.destroy();
-            } catch (RuntimeException error) {
-                log.debug("order_delay_queue_destroy_ignored diagnostic={}", FailureDiagnostics.describe(error));
-            }
-        }
+        destroyQuietly(dq);
         if (t != null && t != Thread.currentThread()) {
             try {
                 t.join(SHUTDOWN_JOIN_TIMEOUT_MS);
@@ -182,21 +227,29 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         }
         if (wasRunning) {
             log.info(
-                "order_delay_coordinator_stopped offered={} cancelled={} expired_handled={} offer_degraded={} handler_failures={}",
+                "order_delay_coordinator_stopped offered={} cancelled={} expired_handled={} offer_degraded={} " +
+                    "redis_failures={} handler_failures={} dead_lettered={} skipped={}",
                 offeredCount.get(),
                 cancelledCount.get(),
                 expiredHandledCount.get(),
                 offerDegradedCount.get(),
-                handlerFailures.get()
+                redisFailures.get(),
+                handlerFailures.get(),
+                deadLetteredCount.get(),
+                skippedCount.get()
             );
         }
     }
 
     @Override
     public void scheduleOrderExpiryAfterCommit(String orderId, long delaySeconds) {
-        if (orderId == null || orderId.isBlank()) return;
-        long effectiveDelay = Math.max(1, delaySeconds);
-        Runnable offerTask = () -> offerNow(orderId, effectiveDelay);
+        String normalizedId = normalizeOrderId(orderId);
+        if (normalizedId == null) {
+            skippedCount.incrementAndGet();
+            return;
+        }
+        long effectiveDelay = boundDelaySeconds(delaySeconds);
+        Runnable offerTask = () -> offerNow(normalizedId, effectiveDelay);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
@@ -212,25 +265,38 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
     }
 
     public void offerNow(String orderId, long delaySeconds) {
-        if (orderId == null || orderId.isBlank()) return;
+        String normalizedId = normalizeOrderId(orderId);
+        if (normalizedId == null) {
+            skippedCount.incrementAndGet();
+            return;
+        }
+        if (stopped.get()) {
+            offerDegradedCount.incrementAndGet();
+            return;
+        }
         RDelayedQueue<String> dq = ensureQueue();
         if (dq == null) {
             offerDegradedCount.incrementAndGet();
             return;
         }
         try {
-            dq.offer(orderId, Math.max(1, delaySeconds), TimeUnit.SECONDS);
+            dq.offer(normalizedId, boundDelaySeconds(delaySeconds), TimeUnit.SECONDS);
             offeredCount.incrementAndGet();
         } catch (RuntimeException error) {
             offerDegradedCount.incrementAndGet();
-            log.warn("order_delay_offer_degraded orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
+            redisFailures.incrementAndGet();
+            log.warn("order_delay_offer_degraded orderId={} diagnostic={}", normalizedId, FailureDiagnostics.describe(error));
         }
     }
 
     @Override
     public void cancelOrderExpiryAfterCommit(String orderId) {
-        if (orderId == null || orderId.isBlank()) return;
-        Runnable cancelTask = () -> cancelNow(orderId);
+        String normalizedId = normalizeOrderId(orderId);
+        if (normalizedId == null) {
+            skippedCount.incrementAndGet();
+            return;
+        }
+        Runnable cancelTask = () -> cancelNow(normalizedId);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
@@ -247,27 +313,35 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
 
     /** 订单已支付、取消或关闭后立即移除延时队列与就绪队列中的残留任务，避免遥测虚高。 */
     public void cancelNow(String orderId) {
-        if (orderId == null || orderId.isBlank()) return;
+        String normalizedId = normalizeOrderId(orderId);
+        if (normalizedId == null) {
+            skippedCount.incrementAndGet();
+            return;
+        }
+        if (stopped.get()) return;
         RDelayedQueue<String> dq = ensureQueue();
         if (dq == null) return;
         try {
-            dq.remove(orderId);
+            dq.remove(normalizedId);
             RBlockingDeque<String> deque = blockingDeque;
             if (deque != null) {
-                deque.remove(orderId);
+                deque.remove(normalizedId);
             }
             cancelledCount.incrementAndGet();
         } catch (RuntimeException error) {
-            log.warn("order_delay_cancel_degraded orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
+            redisFailures.incrementAndGet();
+            log.warn("order_delay_cancel_degraded orderId={} diagnostic={}", normalizedId, FailureDiagnostics.describe(error));
         }
     }
 
     public long queueSize() {
+        if (stopped.get()) return 0L;
         RDelayedQueue<String> dq = delayedQueue;
         if (dq == null) return 0L;
         try {
             return dq.size();
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException error) {
+            redisFailures.incrementAndGet();
             return 0L;
         }
     }
@@ -279,18 +353,26 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         synchronized (queueLock) {
             if (stopped.get()) return null;
             if (delayedQueue != null) return delayedQueue;
-            RedisClients redis = clients == null ? null : clients.getIfAvailable();
-            if (redis == null) return null;
+            RDelayedQueue<String> created = null;
             try {
+                RedisClients redis = clients == null ? null : clients.getIfAvailable();
+                if (redis == null) return null;
                 String key = redis.namespace() + ":delay:order-expire";
                 RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
-                RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
+                created = redis.cache().getDelayedQueue(deque);
+                // 停机可能在 getDelayedQueue 阻塞期间到达，绝不向外部暴露已失效句柄。
+                if (stopped.get()) {
+                    destroyQuietly(created);
+                    return null;
+                }
                 blockingDeque = deque;
-                delayedQueue = queue;
-                return queue;
-            } catch (RuntimeException ignored) {
+                delayedQueue = created;
+                return created;
+            } catch (RuntimeException error) {
+                redisFailures.incrementAndGet();
                 blockingDeque = null;
                 delayedQueue = null;
+                destroyQuietly(created);
                 return null;
             }
         }
@@ -298,34 +380,45 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
 
     private void pollLoop() {
         int consecutivePollErrors = 0;
-        while (running.get() && !Thread.currentThread().isInterrupted()) {
+        while (running.get() && !stopped.get() && !Thread.currentThread().isInterrupted()) {
             try {
                 RBlockingDeque<String> deque = blockingDeque;
                 if (deque == null) break;
-                String orderId = deque.poll(2, TimeUnit.SECONDS);
+                String rawOrderId = deque.poll(2, TimeUnit.SECONDS);
                 consecutivePollErrors = 0;
-                if (orderId != null && !orderId.isBlank()) {
-                    IOrderExpiryHandler handler = expiryHandler == null ? null : expiryHandler.getIfAvailable();
-                    if (handler != null) {
-                        try {
-                            handler.expire(orderId);
-                            expiredHandledCount.incrementAndGet();
-                        } catch (Exception error) {
-                            handlerFailures.incrementAndGet();
-                            log.warn("order_delay_expire_failed orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
-                        }
-                    }
+                if (rawOrderId == null) {
+                    continue;
+                }
+                String orderId = normalizeOrderId(rawOrderId);
+                if (orderId == null) {
+                    skippedCount.incrementAndGet();
+                    continue;
+                }
+                IOrderExpiryHandler handler = expiryHandler == null ? null : expiryHandler.getIfAvailable();
+                if (handler == null) {
+                    skippedCount.incrementAndGet();
+                    continue;
+                }
+                try {
+                    handler.expire(orderId);
+                    expiredHandledCount.incrementAndGet();
+                } catch (Exception error) {
+                    handlerFailures.incrementAndGet();
+                    deadLetteredCount.incrementAndGet();
+                    // 单条关单异常移交 OrderExpiryJob 兜底退避扫描，不在此无限重入队列造成活锁。
+                    log.warn("order_delay_expire_failed orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 break;
             } catch (RuntimeException error) {
-                if (!running.get() || Thread.currentThread().isInterrupted() || isInterruptedCause(error)) {
+                if (!running.get() || stopped.get() || Thread.currentThread().isInterrupted() || isInterruptedCause(error)) {
                     if (isInterruptedCause(error)) {
                         Thread.currentThread().interrupt();
                     }
                     break;
                 }
+                redisFailures.incrementAndGet();
                 consecutivePollErrors++;
                 long backoffMs = computePollBackoffMs(consecutivePollErrors, initialPollBackoffMs, maxPollBackoffMs);
                 // 连续轮询异常按首错及每 10 次采样记录，避免 Redis 短暂故障期间日志刷屏。
@@ -347,6 +440,21 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         }
     }
 
+    private void destroyQuietly(RDelayedQueue<String> queue) {
+        if (queue == null) return;
+        try {
+            queue.destroy();
+        } catch (RuntimeException error) {
+            log.debug("order_delay_queue_destroy_ignored diagnostic={}", FailureDiagnostics.describe(error));
+        }
+    }
+
+    private static String normalizeOrderId(String orderId) {
+        if (orderId == null) return null;
+        String trimmed = orderId.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private boolean isInterruptedCause(Throwable error) {
         for (Throwable cursor = error; cursor != null; cursor = cursor.getCause()) {
             if (cursor instanceof InterruptedException) {
@@ -355,4 +463,17 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         }
         return false;
     }
+
+    public record DelayTelemetrySnapshot(
+        long enqueued,
+        long consumed,
+        long cancelled,
+        long offerDegraded,
+        long redisFailures,
+        long handlerFailures,
+        long deadLettered,
+        long skipped,
+        long queueSize,
+        boolean running
+    ) {}
 }
