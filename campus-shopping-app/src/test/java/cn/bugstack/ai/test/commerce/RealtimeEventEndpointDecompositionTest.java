@@ -20,6 +20,7 @@ import cn.bugstack.ai.trigger.http.RealtimeEventEndpoint;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
@@ -41,10 +42,13 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
@@ -672,6 +676,269 @@ class RealtimeEventEndpointDecompositionTest {
         assertTrue(leaked.isEmpty(), "start() 失败时绝不能泄漏任何 realtime-sse-* 线程");
     }
 
+    @Test
+    void lateAndReentrantEmitterCallbacksAreIdempotentWithoutDeadlockOrRemovingReplacement() {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        RealtimeEventEndpoint endpoint = newRecordingEndpoint(hub, null, clock, 60_000L, 1, 16, 64, 1024, 300_000L, 5_000L, 65_536, 1_000L);
+        try {
+            RecordingSseEmitter first = (RecordingSseEmitter) endpoint.stream(principal("same-user"));
+            assertEquals(1, endpoint.activeConnectionCount());
+
+            // 同一用户新连接 FIFO 驱逐 first；complete() 内部同步触发 onCompletion 不得死锁。
+            RecordingSseEmitter second = (RecordingSseEmitter) endpoint.stream(principal("same-user"));
+            assertTrue(first.completed.get(), "被 FIFO 驱逐的旧连接必须已完成");
+            assertFalse(second.completed.get(), "新连接必须保持存活");
+            assertEquals(1, endpoint.activeConnectionCount());
+
+            // 模拟被驱逐旧连接迟到/重复触发 onCompletion、onTimeout 与 onError 回调：绝不能误删新连接或使计数跌破 0。
+            first.fireCompletion();
+            first.fireTimeout();
+            first.fireError(new IOException("late broken pipe"));
+            first.fireCompletion();
+            assertEquals(1, endpoint.activeConnectionCount(), "旧连接迟到回调绝不能影响新连接计数");
+            assertFalse(second.completed.get(), "旧连接迟到回调绝不能误关闭新连接");
+
+            hub.publishRealtimeEventAfterCommit("user:same-user", Map.of("type", "ORDER_READY", "orderId", "ord-after-late-cb"));
+            assertTrue(second.events.stream().anyMatch(e -> e.contains("ord-after-late-cb")), "新连接必须继续稳定接收后续推送");
+
+            // 正常关闭新连接并重复触发回调：计数严格归零且绝不为负。
+            second.fireCompletion();
+            second.fireTimeout();
+            second.fireError(new IOException("duplicate error"));
+            assertEquals(0, endpoint.activeConnectionCount(), "重复关闭回调后活跃连接数应严格为 0 且不为负");
+        } finally {
+            endpoint.stop();
+        }
+    }
+
+    @Test
+    void fanoutQueueSaturationHandlesRejectedExecutionWithoutAbortingHealthySubscribers() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        IWorkspaceQueryCase workspace = userId -> workspaceWith(false, new MembershipVO("m-sat", userId, "STAFF", "ACTIVE"));
+        CountDownLatch blockerEntered = new CountDownLatch(1);
+        CountDownLatch releaseBlocker = new CountDownLatch(1);
+        AtomicInteger createdIndex = new AtomicInteger();
+
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(
+            hub,
+            workspace,
+            clock,
+            60_000L,
+            5,
+            64,
+            64,
+            1024,
+            300_000L,
+            5_000L,
+            65_536,
+            150L
+        ) {
+            @Override
+            protected SseEmitter createEmitter(long timeoutMs) {
+                int idx = createdIndex.incrementAndGet();
+                if (idx == 1) {
+                    return new RecordingSseEmitter(timeoutMs) {
+                        @Override
+                        public void send(SseEventBuilder builder) throws IOException {
+                            String rendered = render(builder);
+                            if (rendered.contains("event:connected")) {
+                                events.add(rendered);
+                                return;
+                            }
+                            blockerEntered.countDown();
+                            try {
+                                releaseBlocker.await(10, TimeUnit.SECONDS);
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("blocker interrupted", interrupted);
+                            }
+                        }
+                    };
+                }
+                return new RecordingSseEmitter(timeoutMs);
+            }
+        };
+
+        // 注入仅 1 线程 + 1 队列槽位的饱和扇出池，精确复现队列打满时的 RejectedExecutionException 路径。
+        Field writerField = RealtimeEventEndpoint.class.getDeclaredField("frameWriter");
+        writerField.setAccessible(true);
+        Object writer = writerField.get(endpoint);
+        Field poolField = writer.getClass().getDeclaredField("fanoutExecutor");
+        poolField.setAccessible(true);
+        ThreadPoolExecutor originalPool = (ThreadPoolExecutor) poolField.get(writer);
+        ThreadPoolExecutor tinyPool = new ThreadPoolExecutor(
+            1,
+            1,
+            1L,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(1),
+            r -> {
+                Thread t = new Thread(r, "realtime-sse-fanout-tiny-1");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.AbortPolicy()
+        );
+        poolField.set(writer, tinyPool);
+        originalPool.shutdownNow();
+
+        try {
+            RecordingSseEmitter blocker = (RecordingSseEmitter) endpoint.stream(principal("sat-blocker"));
+            RecordingSseEmitter queuedHealthy = (RecordingSseEmitter) endpoint.stream(principal("sat-queued"));
+            RecordingSseEmitter overflow1 = (RecordingSseEmitter) endpoint.stream(principal("sat-overflow-1"));
+            RecordingSseEmitter overflow2 = (RecordingSseEmitter) endpoint.stream(principal("sat-overflow-2"));
+            assertEquals(4, endpoint.activeConnectionCount());
+
+            // 触发发布：blocker 占用唯一工作线程，queuedHealthy 入队，overflow1/2 触发 RejectedExecutionException 并被干净驱逐。
+            hub.publishRealtimeEventAfterCommit("merchant:m-sat", Map.of("type", "ORDER_PAID", "orderId", "ord-sat-1"));
+            assertTrue(blockerEntered.await(2, TimeUnit.SECONDS));
+            assertTrue(blocker.completed.get(), "阻塞工作线程的慢连接应超时驱逐");
+            assertTrue(overflow1.completed.get(), "扇出队列满载被拒的连接 1 应被干净驱逐并完成");
+            assertTrue(overflow2.completed.get(), "扇出队列满载被拒的连接 2 应被干净驱逐并完成");
+            // 排队的健康订阅者在慢连接被超时中断后或未受异常中断，验证端点未崩溃且计数严格准确（不重复计数）。
+            long aliveAfter = List.of(blocker, queuedHealthy, overflow1, overflow2).stream().filter(e -> !e.completed.get()).count();
+            assertEquals((int) aliveAfter, endpoint.activeConnectionCount(), "活跃连接数应与实际存活连接严格一致");
+            assertEquals(4L - aliveAfter, endpoint.slowOrFailedEvictionCount(), "驱逐计数应与实际被驱逐连接数严格一致（无重复计数）");
+
+            // 队列恢复后，新健康连接应可正常接收事件。
+            RecordingSseEmitter freshHealthy = (RecordingSseEmitter) endpoint.stream(principal("sat-fresh"));
+            hub.publishRealtimeEventAfterCommit("merchant:m-sat", Map.of("type", "ORDER_READY", "orderId", "ord-sat-after"));
+            assertTrue(freshHealthy.events.stream().anyMatch(e -> e.contains("ord-sat-after")), "队列饱和恢复后健康订阅者应正常接收推送");
+        } finally {
+            releaseBlocker.countDown();
+            endpoint.stop();
+            tinyPool.shutdownNow();
+            tinyPool.awaitTermination(2, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void c1ControlCharsSensitiveNestedKeysAndCyclicObjectGraphsAreSafelyHandled() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        RealtimeEventEndpoint endpoint = newRecordingEndpoint(hub, null, clock, 60_000L, 10, 64, 64, 1024, 300_000L, 5_000L, 65_536, 1_000L);
+        try {
+            RecordingSseEmitter live = (RecordingSseEmitter) endpoint.stream(principal("sec-user"));
+
+            // 1. 验证 C1 控制字符（\u0085 NEL / \u009B CSI）、DEL(\u007F) 与 Unicode 行分隔符（\u2028/\u2029）在事件名、键名与值中彻底净化。
+            Map<String, Object> c1Payload = new LinkedHashMap<>();
+            c1Payload.put("type", "ORDER_PAID\u0085event:FAKE\u2028data:bad");
+            c1Payload.put("orderId", "ord-c1");
+            c1Payload.put("bad\u0085\u009bkey", "v\u0085\u009b\u007f\u2028\u2029ok");
+            hub.publishRealtimeEventAfterCommit("user:sec-user", c1Payload);
+
+            assertEquals(2, live.events.size());
+            String c1Frame = live.events.get(1);
+            assertTrue(c1Frame.contains("event:ORDER_PAID\n"), "event 名应在首个 C1 控制字符处截断");
+            assertFalse(c1Frame.contains("FAKE"), "C1 控制字符后的伪造帧片段不得残留");
+            for (int i = 0; i < c1Frame.length(); i++) {
+                char ch = c1Frame.charAt(i);
+                if (ch == '\n') continue;
+                assertFalse(ch < 0x20 || ch == 0x7F || Character.isISOControl(ch) || ch == '\u2028' || ch == '\u2029', "SSE 线帧不得包含控制字符: " + (int) ch);
+            }
+            JsonNode c1Json = parseEventDataJson(c1Frame);
+            assertEquals("vok", c1Json.get("badkey").asText());
+
+            // 2. 验证含 C1 / Unicode 行分隔符的 Last-Event-ID 被严格拒收。
+            RecordingSseEmitter badC1Cursor = (RecordingSseEmitter) endpoint.stream(principal("sec-user"), "0\u0085", "0");
+            assertEquals(1, badC1Cursor.events.size());
+            RecordingSseEmitter badLsCursor = (RecordingSseEmitter) endpoint.stream(principal("sec-user"), null, "0\u2028");
+            assertEquals(1, badLsCursor.events.size());
+
+            // 3. 验证深层嵌套 Map/Collection/Object[] 中的全量敏感凭据键剔除，同时保留公开取餐号 pickupCode。
+            Map<String, Object> deepSecrets = new LinkedHashMap<>();
+            deepSecrets.put("password", "SEC_PWD");
+            deepSecrets.put("accessToken", "SEC_TOK");
+            deepSecrets.put("clientSecret", "SEC_SECRET");
+            deepSecrets.put("pin", "SEC_PIN_1");
+            deepSecrets.put("pinCode", "SEC_PIN_2");
+            deepSecrets.put("pin_code", "SEC_PIN_3");
+            deepSecrets.put("pickupPin", "SEC_PIN_4");
+            deepSecrets.put("credential", "SEC_CRED");
+            deepSecrets.put("authorization", "Bearer SEC_AUTH");
+            deepSecrets.put("apiKey", "SEC_APIKEY_1");
+            deepSecrets.put("api_key", "SEC_APIKEY_2");
+            deepSecrets.put("serviceKey", "SEC_SVCKEY_1");
+            deepSecrets.put("service-key", "SEC_SVCKEY_2");
+            deepSecrets.put("privateKey", "SEC_PRIVKEY");
+            deepSecrets.put("accessKey", "SEC_ACCKEY");
+            deepSecrets.put("jwt", "SEC_JWT");
+            deepSecrets.put("cookie", "SEC_COOKIE");
+            deepSecrets.put("safeLabel", "visible-leaf");
+
+            Map<String, Object> nestedPayload = new LinkedHashMap<>();
+            nestedPayload.put("type", "ORDER_READY");
+            nestedPayload.put("orderId", "ord-sec-1");
+            nestedPayload.put("pickupCode", "A-208");
+            nestedPayload.put("nestedMap", deepSecrets);
+            nestedPayload.put("nestedList", List.of(Map.of("serviceKey", "SEC_LIST_SVC", "name", "item-1")));
+            nestedPayload.put("nestedArray", new Object[] { Map.of("apiKey", "SEC_ARR_API", "pin", "SEC_ARR_PIN", "qty", 2) });
+            hub.publishRealtimeEventAfterCommit("user:sec-user", nestedPayload);
+
+            assertEquals(3, live.events.size());
+            String secFrame = live.events.get(2);
+            assertTrue(secFrame.contains("ord-sec-1") && secFrame.contains("A-208") && secFrame.contains("visible-leaf") && secFrame.contains("item-1"));
+            assertFalse(secFrame.contains("SEC_"), "任何层级（Map/List/Array）中的敏感凭据值绝不能泄漏到 SSE 帧: " + secFrame);
+
+            // 4. 验证循环引用 Map/List/Object[] 不会触发无限递归或栈溢出，同时共享无环 DAG 节点正常保留。
+            Map<String, Object> sharedDag = Map.of("tag", "shared-ok", "apiKey", "SEC_DAG_KEY");
+            Map<String, Object> cyclicMap = new LinkedHashMap<>();
+            cyclicMap.put("type", "ORDER_UPDATED");
+            cyclicMap.put("orderId", "ord-cyclic");
+            cyclicMap.put("dagA", sharedDag);
+            cyclicMap.put("dagB", sharedDag);
+            cyclicMap.put("self", cyclicMap);
+            List<Object> cyclicList = new ArrayList<>();
+            cyclicList.add("elem-ok");
+            cyclicList.add(cyclicList);
+            cyclicMap.put("listCycle", cyclicList);
+            Object[] cyclicArray = new Object[2];
+            cyclicArray[0] = "arr-ok";
+            cyclicArray[1] = cyclicArray;
+            cyclicMap.put("arrCycle", cyclicArray);
+
+            hub.publishRealtimeEventAfterCommit("user:sec-user", cyclicMap);
+            assertEquals(4, live.events.size());
+            String cyclicFrame = live.events.get(3);
+            assertFalse(cyclicFrame.contains("SEC_DAG_KEY"));
+            JsonNode cyclicJson = parseEventDataJson(cyclicFrame);
+            assertEquals("ord-cyclic", cyclicJson.get("orderId").asText());
+            assertEquals("shared-ok", cyclicJson.get("dagA").get("tag").asText());
+            assertEquals("shared-ok", cyclicJson.get("dagB").get("tag").asText());
+            assertEquals("elem-ok", cyclicJson.get("listCycle").get(0).asText());
+            assertEquals("arr-ok", cyclicJson.get("arrCycle").get(0).asText());
+        } finally {
+            endpoint.stop();
+        }
+    }
+
+    @Test
+    void repeatedStartFanoutStopCyclesLeaveZeroAliveThreads() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        for (int round = 0; round < 5; round++) {
+            String orderId = "ord-c-" + round;
+            CountDownLatch hbLatch = new CountDownLatch(1);
+            RealtimeEventEndpoint ep = newHeartbeatLatchEndpoint(hub, clock, 20L, hbLatch);
+            String seq = ep.heartbeatThreadName().substring("realtime-sse-heartbeat-".length());
+            try {
+                RecordingSseEmitter emitter = (RecordingSseEmitter) ep.stream(principal("cycle-user-" + round));
+                hub.publishRealtimeEventAfterCommit("user:cycle-user-" + round, Map.of("type", "ORDER_PAID", "orderId", orderId));
+                assertTrue(hbLatch.await(3, TimeUnit.SECONDS));
+                assertTrue(emitter.events.stream().anyMatch(e -> e.contains(orderId)));
+            } finally {
+                ep.destroy();
+            }
+            assertTrue(
+                aliveThreadsWithPrefixes(ep.heartbeatThreadName(), "realtime-sse-fanout-" + seq + "-").isEmpty(),
+                "第 " + round + " 轮 destroy() 返回瞬间必须零残留 heartbeat/fanout 线程"
+            );
+        }
+        assertEquals(0, hub.telemetry().activeRealtimeSubscribers());
+    }
+
     private RealtimeEventEndpoint newRecordingEndpoint(
         CampusRedisHub hub,
         IWorkspaceQueryCase workspace,
@@ -807,9 +1074,30 @@ class RealtimeEventEndpointDecompositionTest {
 
         final List<String> events = new CopyOnWriteArrayList<>();
         final AtomicBoolean completed = new AtomicBoolean(false);
+        private final List<Runnable> completionCallbacks = new CopyOnWriteArrayList<>();
+        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
+        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
 
         RecordingSseEmitter(long timeout) {
             super(timeout);
+        }
+
+        @Override
+        public void onCompletion(Runnable callback) {
+            completionCallbacks.add(callback);
+            super.onCompletion(callback);
+        }
+
+        @Override
+        public void onTimeout(Runnable callback) {
+            timeoutCallbacks.add(callback);
+            super.onTimeout(callback);
+        }
+
+        @Override
+        public void onError(Consumer<Throwable> callback) {
+            errorCallbacks.add(callback);
+            super.onError(callback);
         }
 
         @Override
@@ -819,8 +1107,29 @@ class RealtimeEventEndpointDecompositionTest {
 
         @Override
         public void complete() {
-            completed.set(true);
+            boolean first = completed.compareAndSet(false, true);
             super.complete();
+            if (first) {
+                fireCompletion();
+            }
+        }
+
+        void fireCompletion() {
+            for (Runnable cb : completionCallbacks) {
+                cb.run();
+            }
+        }
+
+        void fireTimeout() {
+            for (Runnable cb : timeoutCallbacks) {
+                cb.run();
+            }
+        }
+
+        void fireError(Throwable error) {
+            for (Consumer<Throwable> cb : errorCallbacks) {
+                cb.accept(error);
+            }
         }
 
         protected static String render(SseEventBuilder builder) {

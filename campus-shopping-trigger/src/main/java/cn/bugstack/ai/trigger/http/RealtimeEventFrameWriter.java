@@ -13,12 +13,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -32,6 +36,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -57,7 +62,7 @@ final class RealtimeEventFrameWriter {
     private static final int MAX_EVENT_NAME_LENGTH = 64;
     private static final int MAX_EVENT_ID_LENGTH = 128;
     private static final int MAX_HEADER_VALUE_LENGTH = 256;
-    private static final int MAX_SANITIZE_DEPTH = 4;
+    private static final int MAX_SANITIZE_DEPTH = 8;
     private static final int MAX_FANOUT_THREADS = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
     private static final int MAX_FANOUT_QUEUE = 1024;
     private static final List<String> SUMMARY_SAFE_KEYS = List.of("orderId", "merchantId", "pickupCode", "occurredAt");
@@ -70,6 +75,7 @@ final class RealtimeEventFrameWriter {
     private final String fanoutThreadPrefix;
 
     private final AtomicLong fanoutThreadSeq = new AtomicLong();
+    private final Set<Thread> createdThreads = ConcurrentHashMap.newKeySet();
     private final Object executorLock = new Object();
     private volatile ScheduledExecutorService heartbeatScheduler;
     private volatile ThreadPoolExecutor fanoutExecutor;
@@ -108,11 +114,7 @@ final class RealtimeEventFrameWriter {
                     30L,
                     TimeUnit.SECONDS,
                     new LinkedBlockingQueue<>(MAX_FANOUT_QUEUE),
-                    runnable -> {
-                        Thread thread = new Thread(runnable, fanoutThreadPrefix + fanoutThreadSeq.incrementAndGet());
-                        thread.setDaemon(true);
-                        return thread;
-                    },
+                    runnable -> newTrackedDaemonThread(runnable, fanoutThreadPrefix + fanoutThreadSeq.incrementAndGet()),
                     new ThreadPoolExecutor.AbortPolicy()
                 );
                 createdPool.allowCoreThreadTimeOut(true);
@@ -121,20 +123,15 @@ final class RealtimeEventFrameWriter {
             ScheduledExecutorService scheduler = this.heartbeatScheduler;
             if (scheduler == null || scheduler.isShutdown()) {
                 long interval = Math.max(20L, heartbeatIntervalMs);
-                ScheduledExecutorService createdScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                    Thread thread = new Thread(runnable, heartbeatThreadName);
-                    thread.setDaemon(true);
-                    return thread;
-                });
+                ScheduledExecutorService createdScheduler = Executors.newSingleThreadScheduledExecutor(runnable ->
+                    newTrackedDaemonThread(runnable, heartbeatThreadName)
+                );
                 try {
                     createdScheduler.scheduleWithFixedDelay(heartbeatTask, interval, interval, TimeUnit.MILLISECONDS);
                 } catch (RuntimeException error) {
-                    createdScheduler.shutdownNow();
                     ThreadPoolExecutor poolToStop = this.fanoutExecutor;
                     this.fanoutExecutor = null;
-                    if (poolToStop != null) {
-                        poolToStop.shutdownNow();
-                    }
+                    terminateAndJoin(createdScheduler, poolToStop);
                     throw error;
                 }
                 this.heartbeatScheduler = createdScheduler;
@@ -142,7 +139,7 @@ final class RealtimeEventFrameWriter {
         }
     }
 
-    /** 优雅停机时中止并等待保活心跳调度线程与全部扇出工作线程退出，保证零线程泄漏。 */
+    /** 优雅停机时并发中止并等待保活心跳调度线程与全部扇出工作线程完全退出（含 JVM Thread.exit 汇合），保证零线程泄漏。 */
     void shutdown() {
         ScheduledExecutorService scheduler;
         ThreadPoolExecutor pool;
@@ -152,21 +149,51 @@ final class RealtimeEventFrameWriter {
             pool = this.fanoutExecutor;
             this.fanoutExecutor = null;
         }
+        terminateAndJoin(scheduler, pool);
+    }
+
+    private Thread newTrackedDaemonThread(Runnable runnable, String threadName) {
+        createdThreads.removeIf(t -> !t.isAlive());
+        Thread thread = new Thread(runnable, threadName);
+        thread.setDaemon(true);
+        createdThreads.add(thread);
+        return thread;
+    }
+
+    private void terminateAndJoin(ScheduledExecutorService scheduler, ThreadPoolExecutor pool) {
         if (scheduler != null) {
             scheduler.shutdownNow();
-            try {
-                scheduler.awaitTermination(2L, TimeUnit.SECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
         }
         if (pool != null) {
             pool.shutdownNow();
+        }
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(2L);
+        awaitExecutorTermination(scheduler, deadlineNanos);
+        awaitExecutorTermination(pool, deadlineNanos);
+        List<Thread> snapshot = new ArrayList<>(createdThreads);
+        createdThreads.clear();
+        Thread current = Thread.currentThread();
+        for (Thread thread : snapshot) {
+            if (thread == null || thread == current || !thread.isAlive()) continue;
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            if (remainingMs <= 0L) break;
             try {
-                pool.awaitTermination(2L, TimeUnit.SECONDS);
+                thread.join(Math.max(1L, remainingMs));
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
+                break;
             }
+        }
+    }
+
+    private static void awaitExecutorTermination(ExecutorService executor, long deadlineNanos) {
+        if (executor == null) return;
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) return;
+        try {
+            executor.awaitTermination(remainingNanos, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -182,12 +209,12 @@ final class RealtimeEventFrameWriter {
         return truncatedPayloadCount.get();
     }
 
-    /** 过滤敏感凭据键并构造允许空值的不可变快照，禁止缓存或重放令牌/密钥。 */
+    /** 过滤敏感凭据键并构造允许空值的不可变快照，禁止缓存或重放令牌/密钥，且对循环引用图免疫。 */
     static Map<String, Object> sanitizePayload(Map<String, Object> source) {
-        return sanitizeMap(source, 0);
+        return sanitizeMap(source, 0, new IdentityHashMap<>());
     }
 
-    /** 剥离 CR/LF/NUL 等全部控制字符并限制长度，用于 SSE id 与头字段清洗。 */
+    /** 剥离 CR/LF/NUL/C1 及 Unicode 行分隔符等全部控制字符并限制长度，用于 SSE id 与头字段清洗。 */
     static String stripControlChars(String raw, int maxLength) {
         if (raw == null || raw.isEmpty() || maxLength <= 0) {
             return "";
@@ -195,7 +222,7 @@ final class RealtimeEventFrameWriter {
         StringBuilder cleaned = new StringBuilder(Math.min(raw.length(), maxLength));
         for (int i = 0; i < raw.length() && cleaned.length() < maxLength; i++) {
             char ch = raw.charAt(i);
-            if (ch < 0x20 || ch == 0x7F || Character.isISOControl(ch)) {
+            if (isControlOrLineSeparator(ch)) {
                 continue;
             }
             cleaned.append(ch);
@@ -212,7 +239,7 @@ final class RealtimeEventFrameWriter {
     }
 
     /**
-     * 清洗 SSE event 名称：在首个 CR/LF/NUL 处截断以彻底阻断伪造后续帧，
+     * 清洗 SSE event 名称：在首个 CR/LF/NUL/C1 或 Unicode 行分隔符处截断以彻底阻断伪造后续帧，
      * 并仅保留安全标识字符 [A-Za-z0-9._-]，空结果回退为 "event"。
      */
     static String sanitizeEventName(String raw) {
@@ -222,7 +249,7 @@ final class RealtimeEventFrameWriter {
         StringBuilder cleaned = new StringBuilder(Math.min(raw.length(), MAX_EVENT_NAME_LENGTH));
         for (int i = 0; i < raw.length() && cleaned.length() < MAX_EVENT_NAME_LENGTH; i++) {
             char ch = raw.charAt(i);
-            if (ch == '\r' || ch == '\n' || ch == '\0') {
+            if (isControlOrLineSeparator(ch)) {
                 break;
             }
             if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.') {
@@ -333,6 +360,10 @@ final class RealtimeEventFrameWriter {
             RegistrationOutcome outcome = registry.register(conn, accepting);
             if (!outcome.admitted()) {
                 String reason = outcome.rejectionReason();
+                if (RealtimeSubscriptionRegistry.REASON_CLIENT_CLOSED.equals(reason)) {
+                    completeOnce(conn);
+                    return;
+                }
                 boolean shutdown = RealtimeSubscriptionRegistry.REASON_ENDPOINT_STOPPED.equals(reason);
                 sendStatusAndCompleteLocked(
                     conn,
@@ -360,10 +391,7 @@ final class RealtimeEventFrameWriter {
                 }
             }
         } finally {
-            if (conn.closed.get()) {
-                completeOnce(conn);
-            }
-            conn.sendLock.unlock();
+            unlockAndCompleteIfClosed(conn);
         }
         completeAll(evicted, 100L);
     }
@@ -373,7 +401,7 @@ final class RealtimeEventFrameWriter {
         String channelKey,
         Map<String, Object> rawPayload,
         RealtimeSubscriptionRegistry registry,
-        Consumer<ClientConnection> onEvict
+        Predicate<ClientConnection> onEvict
     ) {
         if (channelKey == null || channelKey.isBlank() || rawPayload == null) return;
         if (RealtimeSubscriptionRegistry.classifyChannel(channelKey).kind() == ChannelKind.UNKNOWN) return;
@@ -389,7 +417,7 @@ final class RealtimeEventFrameWriter {
         BufferedEvent event = registry.recordAndBufferEvent(channelKey, eventName, serializedPayload);
         List<ClientConnection> targets = registry.resolveAuthorizedSubscribers(channelKey);
         if (!targets.isEmpty()) {
-            fanOut(targets, event, onEvict);
+            fanOut(targets, event, registry, onEvict);
         }
     }
 
@@ -427,9 +455,14 @@ final class RealtimeEventFrameWriter {
 
     /**
      * 并发隔离扇出单条事件：每名订阅者在独立有界任务中写入并共享统一超时截止线，
-     * 慢客户端或抛错客户端会被中断并触发驱逐回调，绝不阻塞或中断同频道其他健康订阅者。
+     * 慢客户端、抛错客户端或队列满载被拒连接会被安全驱逐，绝不阻塞或中断同频道其他健康订阅者。
      */
-    void fanOut(List<ClientConnection> targets, BufferedEvent event, Consumer<ClientConnection> onEvict) {
+    void fanOut(
+        List<ClientConnection> targets,
+        BufferedEvent event,
+        RealtimeSubscriptionRegistry registry,
+        Predicate<ClientConnection> onEvict
+    ) {
         if (targets == null || targets.isEmpty()) return;
         ThreadPoolExecutor pool = this.fanoutExecutor;
         if (pool == null || pool.isShutdown()) return;
@@ -437,6 +470,7 @@ final class RealtimeEventFrameWriter {
         long timeoutMs = Math.max(MIN_SEND_TIMEOUT_MS, sendTimeoutMsSupplier.getAsLong());
         long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         List<DeliveryAttempt> attempts = new ArrayList<>(targets.size());
+        List<ClientConnection> rejectedToComplete = null;
 
         for (ClientConnection conn : targets) {
             if (conn.closed.get()) continue;
@@ -448,27 +482,38 @@ final class RealtimeEventFrameWriter {
                     return;
                 }
                 log.debug("realtime_sse_fanout_rejected userId={}", sanitizeHeaderValue(conn.userId));
-                slowOrFailedEvictionCount.incrementAndGet();
-                onEvict.accept(conn);
+                if (registry.unregister(conn)) {
+                    slowOrFailedEvictionCount.incrementAndGet();
+                    if (rejectedToComplete == null) rejectedToComplete = new ArrayList<>();
+                    rejectedToComplete.add(conn);
+                }
             }
         }
         awaitAndEvictSlowOrFailed(attempts, deadlineNanos, timeoutMs, onEvict);
+        if (rejectedToComplete != null) {
+            completeAll(rejectedToComplete, 50L);
+        }
     }
 
     /** 执行单轮心跳周期：先清理已撤权频道订阅，再向活跃连接并发发送保活注释并回收超时/断链连接。 */
-    void runHeartbeatCycle(RealtimeSubscriptionRegistry registry, BooleanSupplier accepting, Consumer<ClientConnection> onEvict) {
+    void runHeartbeatCycle(RealtimeSubscriptionRegistry registry, BooleanSupplier accepting, Predicate<ClientConnection> onEvict) {
         if (!accepting.getAsBoolean()) return;
         List<ClientConnection> active = registry.snapshotActiveConnections();
         registry.pruneRevokedChannels(active, accepting);
         try {
-            sendHeartbeats(active, accepting, onEvict);
+            sendHeartbeats(active, registry, accepting, onEvict);
         } catch (RuntimeException unexpected) {
             log.warn("realtime_sse_heartbeat_loop_error diagnostic={}", FailureDiagnostics.describe(unexpected));
         }
     }
 
     /** 并发发送保活心跳注释并自动驱逐超时或已断链的死连接，防止单个慢连接拖垮心跳周期。 */
-    void sendHeartbeats(List<ClientConnection> targets, BooleanSupplier accepting, Consumer<ClientConnection> onEvict) {
+    void sendHeartbeats(
+        List<ClientConnection> targets,
+        RealtimeSubscriptionRegistry registry,
+        BooleanSupplier accepting,
+        Predicate<ClientConnection> onEvict
+    ) {
         if (targets == null || targets.isEmpty() || !accepting.getAsBoolean()) return;
         ThreadPoolExecutor pool = this.fanoutExecutor;
         if (pool == null || pool.isShutdown()) return;
@@ -476,6 +521,7 @@ final class RealtimeEventFrameWriter {
         long timeoutMs = Math.max(MIN_SEND_TIMEOUT_MS, sendTimeoutMsSupplier.getAsLong());
         long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         List<DeliveryAttempt> attempts = new ArrayList<>(targets.size());
+        List<ClientConnection> rejectedToComplete = null;
 
         for (ClientConnection conn : targets) {
             if (!accepting.getAsBoolean() || Thread.currentThread().isInterrupted()) break;
@@ -487,11 +533,17 @@ final class RealtimeEventFrameWriter {
                 if (pool.isShutdown()) {
                     return;
                 }
-                slowOrFailedEvictionCount.incrementAndGet();
-                onEvict.accept(conn);
+                if (registry.unregister(conn)) {
+                    slowOrFailedEvictionCount.incrementAndGet();
+                    if (rejectedToComplete == null) rejectedToComplete = new ArrayList<>();
+                    rejectedToComplete.add(conn);
+                }
             }
         }
         awaitAndEvictSlowOrFailed(attempts, deadlineNanos, timeoutMs, onEvict);
+        if (rejectedToComplete != null) {
+            completeAll(rejectedToComplete, 50L);
+        }
     }
 
     /** 有界等待获取 sendLock 后完成底层 SseEmitter，避免被卡死的慢连接无限期阻塞关闭路径。 */
@@ -549,13 +601,7 @@ final class RealtimeEventFrameWriter {
             return false;
         } finally {
             if (acquired) {
-                try {
-                    if (conn.closed.get()) {
-                        completeOnce(conn);
-                    }
-                } finally {
-                    conn.sendLock.unlock();
-                }
+                unlockAndCompleteIfClosed(conn);
             }
         }
     }
@@ -585,13 +631,25 @@ final class RealtimeEventFrameWriter {
             return false;
         } finally {
             if (acquired) {
-                try {
-                    if (conn.closed.get()) {
-                        completeOnce(conn);
-                    }
-                } finally {
-                    conn.sendLock.unlock();
-                }
+                unlockAndCompleteIfClosed(conn);
+            }
+        }
+    }
+
+    /** 释放 sendLock 前后做双检收尾，消除并发驱逐在解锁窗口内漏调 emitter.complete() 的竞态。 */
+    private void unlockAndCompleteIfClosed(ClientConnection conn) {
+        try {
+            if (conn.closed.get()) {
+                completeOnce(conn);
+            }
+        } finally {
+            conn.sendLock.unlock();
+        }
+        if (conn.closed.get() && !conn.completed.get() && conn.sendLock.tryLock()) {
+            try {
+                completeOnce(conn);
+            } finally {
+                conn.sendLock.unlock();
             }
         }
     }
@@ -600,7 +658,7 @@ final class RealtimeEventFrameWriter {
         List<DeliveryAttempt> attempts,
         long deadlineNanos,
         long timeoutMs,
-        Consumer<ClientConnection> onEvict
+        Predicate<ClientConnection> onEvict
     ) {
         for (int i = 0; i < attempts.size(); i++) {
             DeliveryAttempt attempt = attempts.get(i);
@@ -609,15 +667,15 @@ final class RealtimeEventFrameWriter {
                 boolean delivered = attempt.future().isDone()
                     ? Boolean.TRUE.equals(attempt.future().get())
                     : Boolean.TRUE.equals(attempt.future().get(remainingNanos, TimeUnit.NANOSECONDS));
-                if (!delivered) {
+                if (!delivered && onEvict.test(attempt.conn())) {
                     slowOrFailedEvictionCount.incrementAndGet();
-                    onEvict.accept(attempt.conn());
                 }
             } catch (TimeoutException timeout) {
                 attempt.future().cancel(true);
                 log.debug("realtime_sse_slow_client_evicted userId={} timeoutMs={}", sanitizeHeaderValue(attempt.conn().userId), timeoutMs);
-                slowOrFailedEvictionCount.incrementAndGet();
-                onEvict.accept(attempt.conn());
+                if (onEvict.test(attempt.conn())) {
+                    slowOrFailedEvictionCount.incrementAndGet();
+                }
             } catch (InterruptedException interrupted) {
                 for (int j = i; j < attempts.size(); j++) {
                     attempts.get(j).future().cancel(true);
@@ -627,8 +685,9 @@ final class RealtimeEventFrameWriter {
             } catch (CancellationException | ExecutionException error) {
                 attempt.future().cancel(true);
                 log.debug("realtime_sse_fanout_worker_failed diagnostic={}", FailureDiagnostics.describe(error));
-                slowOrFailedEvictionCount.incrementAndGet();
-                onEvict.accept(attempt.conn());
+                if (onEvict.test(attempt.conn())) {
+                    slowOrFailedEvictionCount.incrementAndGet();
+                }
             }
         }
     }
@@ -682,12 +741,15 @@ final class RealtimeEventFrameWriter {
         return configured != null ? configured : FALLBACK_MAPPER;
     }
 
+    private static boolean isControlOrLineSeparator(char ch) {
+        return ch < 0x20 || ch == 0x7F || Character.isISOControl(ch) || ch == '\u2028' || ch == '\u2029';
+    }
+
     private static String stripRawLineBreaks(String text) {
         if (text == null || text.isEmpty()) return "{}";
         boolean hasControl = false;
         for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch == '\r' || ch == '\n' || ch == '\0') {
+            if (isControlOrLineSeparator(text.charAt(i))) {
                 hasControl = true;
                 break;
             }
@@ -696,62 +758,99 @@ final class RealtimeEventFrameWriter {
         StringBuilder sb = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
-            if (ch != '\r' && ch != '\n' && ch != '\0') {
+            if (!isControlOrLineSeparator(ch)) {
                 sb.append(ch);
             }
         }
         return sb.toString();
     }
 
-    private static Map<String, Object> sanitizeMap(Map<?, ?> source, int depth) {
+    private static Map<String, Object> sanitizeMap(Map<?, ?> source, int depth, IdentityHashMap<Object, Boolean> activePath) {
         if (source == null || source.isEmpty() || depth > MAX_SANITIZE_DEPTH) {
             return Map.of();
         }
-        Map<String, Object> copy = new LinkedHashMap<>(source.size());
-        source.forEach((rawKey, value) -> {
-            if (rawKey == null) return;
-            String key = stripControlChars(rawKey.toString(), 128);
-            if (key.isEmpty() || isSensitiveKey(key)) return;
-            copy.put(key, sanitizeValue(value, depth + 1));
-        });
-        return Collections.unmodifiableMap(copy);
+        if (activePath.put(source, Boolean.TRUE) != null) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> copy = new LinkedHashMap<>(source.size());
+            source.forEach((rawKey, value) -> {
+                if (rawKey == null) return;
+                String key = stripControlChars(rawKey.toString(), 128);
+                if (key.isEmpty() || isSensitiveKey(key)) return;
+                copy.put(key, sanitizeValue(value, depth + 1, activePath));
+            });
+            return Collections.unmodifiableMap(copy);
+        } finally {
+            activePath.remove(source);
+        }
     }
 
-    private static Object sanitizeValue(Object value, int depth) {
+    private static Object sanitizeValue(Object value, int depth, IdentityHashMap<Object, Boolean> activePath) {
         if (value == null || depth > MAX_SANITIZE_DEPTH) {
             return depth > MAX_SANITIZE_DEPTH ? null : value;
         }
         if (value instanceof Map<?, ?> nested) {
-            return sanitizeMap(nested, depth);
+            return sanitizeMap(nested, depth, activePath);
         }
         if (value instanceof Collection<?> collection) {
-            List<Object> copied = new ArrayList<>(collection.size());
-            for (Object item : collection) {
-                copied.add(sanitizeValue(item, depth + 1));
+            if (activePath.put(collection, Boolean.TRUE) != null) {
+                return List.of();
             }
-            return Collections.unmodifiableList(copied);
+            try {
+                List<Object> copied = new ArrayList<>(collection.size());
+                for (Object item : collection) {
+                    copied.add(sanitizeValue(item, depth + 1, activePath));
+                }
+                return Collections.unmodifiableList(copied);
+            } finally {
+                activePath.remove(collection);
+            }
         }
         if (value instanceof Object[] array) {
-            List<Object> copied = new ArrayList<>(array.length);
-            for (Object item : array) {
-                copied.add(sanitizeValue(item, depth + 1));
+            if (activePath.put(array, Boolean.TRUE) != null) {
+                return List.of();
             }
-            return Collections.unmodifiableList(copied);
+            try {
+                List<Object> copied = new ArrayList<>(array.length);
+                for (Object item : array) {
+                    copied.add(sanitizeValue(item, depth + 1, activePath));
+                }
+                return Collections.unmodifiableList(copied);
+            } finally {
+                activePath.remove(array);
+            }
         }
         return value;
     }
 
     private static boolean isSensitiveKey(String key) {
         String lower = key.toLowerCase(Locale.ROOT);
+        String normalized = lower.replace("_", "").replace("-", "");
         return (
-            lower.contains("secret") ||
-            lower.contains("password") ||
-            lower.contains("token") ||
-            lower.contains("credential") ||
-            lower.contains("authorization") ||
-            lower.contains("cookie") ||
-            lower.equals("pincode") ||
-            lower.equals("pin_code")
+            normalized.contains("secret") ||
+            normalized.contains("password") ||
+            normalized.contains("passwd") ||
+            normalized.contains("passphrase") ||
+            normalized.contains("token") ||
+            normalized.contains("credential") ||
+            normalized.contains("authorization") ||
+            normalized.contains("cookie") ||
+            normalized.contains("apikey") ||
+            normalized.contains("servicekey") ||
+            normalized.contains("privatekey") ||
+            normalized.contains("accesskey") ||
+            normalized.contains("signingkey") ||
+            normalized.contains("sessionkey") ||
+            normalized.contains("bearer") ||
+            normalized.equals("jwt") ||
+            normalized.startsWith("jwt") ||
+            normalized.endsWith("jwt") ||
+            normalized.equals("pin") ||
+            normalized.contains("pincode") ||
+            lower.endsWith("_pin") ||
+            lower.endsWith("-pin") ||
+            key.endsWith("Pin")
         );
     }
 

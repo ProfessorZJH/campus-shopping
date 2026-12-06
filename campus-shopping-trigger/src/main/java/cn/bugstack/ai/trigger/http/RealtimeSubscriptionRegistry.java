@@ -47,6 +47,7 @@ final class RealtimeSubscriptionRegistry {
     static final String ADMIN_ROOT_CHANNEL = "admin";
     static final String REASON_ENDPOINT_STOPPED = "ENDPOINT_STOPPED";
     static final String REASON_GLOBAL_LIMIT = "GLOBAL_CONNECTION_LIMIT";
+    static final String REASON_CLIENT_CLOSED = "CLIENT_CLOSED";
 
     private static final int MAX_AUTH_CACHE_ENTRIES = 4096;
     private static final int MAX_LAST_EVENT_ID_LENGTH = 64;
@@ -171,10 +172,13 @@ final class RealtimeSubscriptionRegistry {
      */
     RegistrationOutcome register(ClientConnection conn, BooleanSupplier stillAccepting) {
         synchronized (admissionLock) {
-            if (!stillAccepting.getAsBoolean() || conn.closed.get()) {
+            if (!stillAccepting.getAsBoolean()) {
                 conn.closed.set(true);
                 rejectedConnectionCount.incrementAndGet();
                 return new RegistrationOutcome(false, REASON_ENDPOINT_STOPPED, List.of());
+            }
+            if (conn.closed.get()) {
+                return new RegistrationOutcome(false, REASON_CLIENT_CLOSED, List.of());
             }
             int perUserCap = Math.max(1, maxConnectionsPerUserSupplier.getAsInt());
             int globalCap = Math.max(1, maxGlobalConnectionsSupplier.getAsInt());
@@ -449,7 +453,7 @@ final class RealtimeSubscriptionRegistry {
         if (text == null) return false;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
-            if (ch < 0x20 || ch == 0x7F || Character.isISOControl(ch)) {
+            if (ch < 0x20 || ch == 0x7F || Character.isISOControl(ch) || ch == '\u2028' || ch == '\u2029') {
                 return true;
             }
         }
@@ -534,7 +538,14 @@ final class RealtimeSubscriptionRegistry {
                     if (ws.memberships() != null) {
                         ws.memberships()
                             .stream()
-                            .filter(m -> m != null && "ACTIVE".equals(m.status()) && m.merchantId() != null && !m.merchantId().isBlank())
+                            .filter(
+                                m ->
+                                    m != null &&
+                                    "ACTIVE".equals(m.status()) &&
+                                    m.merchantId() != null &&
+                                    !m.merchantId().isBlank() &&
+                                    !containsControlChar(m.merchantId())
+                            )
                             .forEach(m -> activeMerchants.add(m.merchantId()));
                     }
                 }

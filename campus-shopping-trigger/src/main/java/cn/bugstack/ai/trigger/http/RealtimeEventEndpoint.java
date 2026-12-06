@@ -136,7 +136,18 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
             }
             stopped.set(false);
             ensureHubSubscribedLocked();
-            frameWriter.start(heartbeatIntervalMs, this::sendHeartbeats);
+            try {
+                frameWriter.start(heartbeatIntervalMs, this::sendHeartbeats);
+            } catch (RuntimeException error) {
+                AutoCloseable subscription = this.hubSubscription;
+                this.hubSubscription = null;
+                if (subscription != null) {
+                    try {
+                        subscription.close();
+                    } catch (Exception ignored) {}
+                }
+                throw error;
+            }
             accepting.set(true);
             running.set(true);
         }
@@ -159,8 +170,9 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
                         subscription.close();
                     } catch (Exception ignored) {}
                 }
+                var drained = registry.drainAll();
                 frameWriter.shutdown();
-                frameWriter.completeAll(registry.drainAll(), 50L);
+                frameWriter.completeAll(drained, 50L);
             } finally {
                 running.set(false);
             }
@@ -304,9 +316,13 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         frameWriter.runHeartbeatCycle(registry, accepting::get, conn -> closeConnection(conn, true));
     }
 
-    private void closeConnection(ClientConnection conn, boolean completeEmitter) {
-        if (registry.unregister(conn) && completeEmitter) {
-            frameWriter.completeConnection(conn, 50L);
+    private boolean closeConnection(ClientConnection conn, boolean completeEmitter) {
+        if (registry.unregister(conn)) {
+            if (completeEmitter) {
+                frameWriter.completeConnection(conn, 50L);
+            }
+            return true;
         }
+        return false;
     }
 }
