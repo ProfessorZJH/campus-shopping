@@ -1,3 +1,5 @@
+import AuditLogPanel from '../components/AuditLogPanel.vue';
+import ObservabilityPanel from '../components/ObservabilityPanel.vue';
 import PlatformApplicationReview from '../components/PlatformApplicationReview.vue';
 import OperationsCharts from '../components/OperationsCharts.vue';
 import UiPagination from '../components/UiPagination.vue';
@@ -45,10 +47,18 @@ export default {
     UiPagination,
     PlatformApplicationReview,
     OperationsCharts,
+    AuditLogPanel,
+    ObservabilityPanel,
   },
   setup() {
     const scope = requestScope();
     const adminTheme = computed(() => designTheme.admin || 'antd');
+    const parseAdminView = (raw) => {
+      const qs = String(raw || '').split('?')[1] || '';
+      const tab = new URLSearchParams(qs).get('tab');
+      return tab === 'audit' || tab === 'observability' ? tab : 'overview';
+    };
+    const adminView = ref(parseAdminView(store.route));
     const route = computed(() => store.route.split('?')[0] || '/admin'),
       title = computed(() => titles[route.value] || '平台总览');
     const stats = ref(null),
@@ -241,6 +251,12 @@ export default {
       }
     }
     onMounted(load);
+    watch(
+      () => store.route,
+      (next) => {
+        adminView.value = parseAdminView(next);
+      },
+    );
     onUnmounted(() => {
       ++loadVersion;
       clearTimeout(searchDelay);
@@ -446,6 +462,7 @@ export default {
       store,
       designTheme,
       adminTheme,
+      adminView,
       route,
       title,
       stats,
@@ -509,8 +526,15 @@ export default {
   },
   template: `<BackofficeShell role="admin" :title="title"><template #actions><button class="outline-button small" @click="load"><Icon name="refresh" :size="16"/>刷新</button></template><StatusPanel v-if="loading" state="loading" message="正在加载…"/><StatusPanel v-else-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load"/><div v-else-if="!allowed&&!preview" class="ops-card access-denied"><Icon name="shield" :size="38"/><h2>无权限访问</h2></div>
   <template v-else-if="route==='/admin'">
+    <div class="governance-subnav" role="tablist" aria-label="平台治理视图切换">
+      <button type="button" role="tab" :aria-selected="adminView==='overview'" :class="{active:adminView==='overview'}" @click="adminView='overview'"><Icon name="home" :size="15"/>经营总览</button>
+      <button type="button" role="tab" :aria-selected="adminView==='audit'" :class="{active:adminView==='audit'}" @click="adminView='audit'"><Icon name="clipboard" :size="15"/>审计追踪</button>
+      <button type="button" role="tab" :aria-selected="adminView==='observability'" :class="{active:adminView==='observability'}" @click="adminView='observability'"><Icon name="activity" :size="15"/>可观测性监控</button>
+    </div>
+    <AuditLogPanel v-if="adminView==='audit'" mode="platform" :merchants="merchants" />
+    <ObservabilityPanel v-else-if="adminView==='observability'" />
     <!-- Workbench 1: ByteDance Arco Design Pro Workplace 1:1 Structural Replica -->
-    <div v-if="adminTheme==='arco'" class="arco-workplace-grid">
+    <div v-else-if="adminTheme==='arco'" class="arco-workplace-grid">
       <div class="arco-workplace-main">
         <section class="ops-card arco-welcome-card">
           <div class="arco-welcome-head">
@@ -620,7 +644,7 @@ export default {
               <span class="arco-shortcut-ico"><Icon name="book" :size="18"/></span>
               <span>知识库</span>
             </button>
-            <button type="button" class="arco-shortcut-tile" @click="go('/admin/orders')">
+            <button type="button" class="arco-shortcut-tile" @click="adminView='audit'">
               <span class="arco-shortcut-ico"><Icon name="clipboard" :size="18"/></span>
               <span>日志审计</span>
             </button>
