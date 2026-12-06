@@ -20,7 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public final class ProtectedQuotaFilter extends OncePerRequestFilter {
 
-    private static final Pattern PICKUP_VERIFY_PATH = Pattern.compile("^/api/v1/merchants/([^/]+)/orders/([^/]+)/verify$");
+    private static final Pattern PICKUP_VERIFY_PATH = Pattern.compile("^/api/v1/merchants/([^/]+)/orders/([^/]+)/verify$", Pattern.CASE_INSENSITIVE);
 
     private final IRequestQuotaRepository quotas;
     private final ObjectMapper mapper;
@@ -45,7 +45,7 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest r) {
-        if (!enabled || !"POST".equals(r.getMethod())) {
+        if (!enabled || !"POST".equalsIgnoreCase(r.getMethod())) {
             return true;
         }
         String path = PublicAntiCrawlerFilter.safeApplicationPath(r);
@@ -105,7 +105,9 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
     }
 
     private static boolean isAiPath(String path) {
-        return path.equals("/api/v1/ai/chat") || path.equals("/api/v1/ai/chat/stream") || path.equals("/api/v1/ai/debug/retrieval");
+        return (
+            path.equalsIgnoreCase("/api/v1/ai/chat") || path.equalsIgnoreCase("/api/v1/ai/chat/stream") || path.equalsIgnoreCase("/api/v1/ai/debug/retrieval")
+        );
     }
 
     public int localWindowCount() {

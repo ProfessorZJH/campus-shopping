@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +47,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,6 +59,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -246,11 +253,7 @@ class FilterChainAndOrderQueryHardeningTest {
         assertFalse(foldedKey.contains("\r") || foldedKey.contains("\n"));
 
         // 超大数字深分页（Long 溢出）与 pageSize > 100 必须拦截 400 + no-store
-        for (Map<String, String> params : List.of(
-            Map.of("page", "99999999999999999999999999999"),
-            Map.of("size", "101"),
-            Map.of("pageSize", "150")
-        )) {
+        for (Map<String, String> params : List.of(Map.of("page", "99999999999999999999999999999"), Map.of("size", "101"), Map.of("pageSize", "150"))) {
             MockHttpServletRequest deepReq = new MockHttpServletRequest("GET", "/api/v1/products/page");
             deepReq.setRemoteAddr("198.51.100.5");
             params.forEach(deepReq::addParameter);
@@ -298,7 +301,7 @@ class FilterChainAndOrderQueryHardeningTest {
             MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/merchants/" + hugeMerchant + "/orders/o1/verify");
             int seq = i;
             req.setUserPrincipal(() -> "staff-" + seq);
-            req.addHeader("X-Forwarded-For", "10.0." + (i / 250) + "." + (i % 250));
+            req.addHeader("X-Forwarded-For", "10.0." + i / 250 + "." + (i % 250));
             MockHttpServletResponse res = new MockHttpServletResponse();
             localFilter.doFilter(req, res, okChain);
             assertEquals(200, res.getStatus());
@@ -470,7 +473,9 @@ class FilterChainAndOrderQueryHardeningTest {
         when(orders.order("ord-1")).thenReturn(ownOrder);
         when(fulfillment.pickupsByOrders(List.of("ord-1"))).thenReturn(List.of(secretPickup));
         when(afterSales.afterSalesByOrders(List.of("ord-1"))).thenReturn(List.of(mismatchedRefund));
-        when(merchants.findAll(List.of("m1"))).thenReturn(List.of(new MerchantVO("m1", null, "一食堂", "餐饮", "ACTIVE", "store-1", "一楼", "校园", "", "", "")));
+        when(merchants.findAll(List.of("m1"))).thenReturn(
+            List.of(new MerchantVO("m1", null, "一食堂", "餐饮", "ACTIVE", "store-1", "一楼", "校园", "", "", ""))
+        );
         when(events.eventsByOrders(List.of("ord-1"))).thenReturn(Map.of("ord-1", List.of(ownEvent, foreignEvent)));
         when(orders.reviewedOrderIds(List.of("ord-1"))).thenReturn(Set.of());
 
@@ -505,32 +510,42 @@ class FilterChainAndOrderQueryHardeningTest {
 
         // 1. 未登录或空白 Principal 拒绝 A0004
         mvc.perform(get("/api/v1/orders/page")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
-        mvc
-            .perform(get("/api/v1/orders/page").principal(() -> "   "))
+        mvc.perform(get("/api/v1/orders/page").principal(() -> "   "))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
         // 2. 非法分页参数通过 Controller 返回 0002（而非 0001 / IllegalArgumentException）
-        mvc
-            .perform(get("/api/v1/orders/page").param("page", "0").param("size", "20").principal(() -> "buyer-1"))
+        mvc.perform(
+            get("/api/v1/orders/page")
+                .param("page", "0")
+                .param("size", "20")
+                .principal(() -> "buyer-1")
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(get("/api/v1/orders/page").param("page", "1").param("size", "101").principal(() -> "buyer-1"))
+        mvc.perform(
+            get("/api/v1/orders/page")
+                .param("page", "1")
+                .param("size", "101")
+                .principal(() -> "buyer-1")
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
         // 3. 非管理员调用 /api/v1/admin/orders/page（即便带非法分页）必须先触发 requireAdmin -> A0006
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requireAdmin("student-1");
-        mvc
-            .perform(get("/api/v1/admin/orders/page").param("page", "-5").param("size", "999").principal(() -> "student-1"))
+        mvc.perform(
+            get("/api/v1/admin/orders/page")
+                .param("page", "-5")
+                .param("size", "999")
+                .principal(() -> "student-1")
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
         // 4. 跨商户调用 /api/v1/merchants/{merchantId}/orders/page 拒绝 A0006
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("merchant-b", "m-a", "order.read");
-        mvc
-            .perform(get("/api/v1/merchants/m-a/orders/page").principal(() -> "merchant-b"))
+        mvc.perform(get("/api/v1/merchants/m-a/orders/page").principal(() -> "merchant-b"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
@@ -559,6 +574,357 @@ class FilterChainAndOrderQueryHardeningTest {
         assertFalse(body.contains("pinCode"));
         assertFalse(body.contains("c".repeat(32)));
         assertFalse(body.contains("d".repeat(32)));
+
+        // 6. 未登录调用写端点（即使请求体缺失/为空对象）仍先返回 A0004 而非 0002
+        mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+        mvc.perform(post("/api/v1/orders/ord-http-1/reviews").contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+    }
+
+    @Test
+    void requestCorrelationFilterWritesHeadersBeforeStreamingFlushAndHandlesContextPathBoundaries() throws Exception {
+        ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry();
+        RequestCorrelationFilter filter = new RequestCorrelationFilter(registry);
+        String incomingTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        String incomingParentSpan = "00f067aa0ba902b7";
+
+        // 1. SSE/流式响应在 chain.doFilter 内提前 flushBuffer 提交后，响应仍必须携带 X-Request-ID 与 W3C traceparent
+        MockHttpServletRequest sseReq = new MockHttpServletRequest("POST", "/api/v1/ai/chat/stream");
+        sseReq.addHeader("traceparent", "00-" + incomingTraceId + "-" + incomingParentSpan + "-01");
+        MockHttpServletResponse sseRes = new MockHttpServletResponse();
+
+        AtomicReference<String> headerBeforeFlushReqId = new AtomicReference<>();
+        AtomicReference<String> headerBeforeFlushTp = new AtomicReference<>();
+        filter.doFilter(sseReq, sseRes, (req, res) -> {
+            MockHttpServletResponse mockRes = (MockHttpServletResponse) res;
+            headerBeforeFlushReqId.set(mockRes.getHeader("X-Request-ID"));
+            headerBeforeFlushTp.set(mockRes.getHeader("traceparent"));
+            mockRes.setContentType("text/event-stream");
+            mockRes.getWriter().write("event: meta\ndata: {\"ok\":true}\n\n");
+            mockRes.flushBuffer();
+            assertTrue(mockRes.isCommitted(), "流式响应必须在链路内部已提交");
+        });
+
+        assertNotNull(headerBeforeFlushReqId.get(), "X-Request-ID 必须在 chain.doFilter 之前写入");
+        assertNotNull(headerBeforeFlushTp.get(), "traceparent 必须在 chain.doFilter 之前写入");
+        assertEquals(headerBeforeFlushReqId.get(), sseRes.getHeader("X-Request-ID"));
+        assertEquals(headerBeforeFlushTp.get(), sseRes.getHeader("traceparent"));
+        var sseMatcher = W3C_TRACEPARENT.matcher(sseRes.getHeader("traceparent"));
+        assertTrue(sseMatcher.matches());
+        assertEquals(incomingTraceId, sseMatcher.group(1));
+        assertNotEquals(incomingParentSpan, sseMatcher.group(2), "合法入站 traceparent 必须签发新子 spanId");
+
+        // 2. contextPath 前缀边界：/campus 不得误剥离 /campus-other；根路径 / 不得剥离首斜杠
+        MockHttpServletRequest prefixCollisionReq = new MockHttpServletRequest("GET", "/campus-other/api/v1/categories");
+        prefixCollisionReq.setContextPath("/campus");
+        filter.doFilter(prefixCollisionReq, new MockHttpServletResponse(), (req, res) -> ((MockHttpServletResponse) res).setStatus(200));
+
+        MockHttpServletRequest rootCtxReq = new MockHttpServletRequest("GET", "/api/v1/categories");
+        rootCtxReq.setContextPath("/");
+        filter.doFilter(rootCtxReq, new MockHttpServletResponse(), (req, res) -> ((MockHttpServletResponse) res).setStatus(200));
+
+        var snap = registry.snapshot();
+        assertTrue(
+            snap
+                .routes()
+                .stream()
+                .anyMatch(r -> r.route().equals("/api/v1/categories") && r.count() == 1),
+            "根 contextPath='/' 下 /api/v1/categories 应保留首斜杠并正确归桶"
+        );
+        assertTrue(
+            snap
+                .routes()
+                .stream()
+                .noneMatch(r -> r.route().startsWith("-other")),
+            "/campus 不得误剥离 /campus-other 前缀"
+        );
+    }
+
+    @Test
+    void filtersDefeatPathTraversalPercentEncodingSchemeTrailingDotHppAndMultiHeaderEvasions() throws Exception {
+        AtomicLong clock = new AtomicLong(1_700_000_000_000L);
+        AtomicInteger browseHits = new AtomicInteger();
+        IRequestQuotaRepository countingQuotas = (policy, subject, permits, seconds) -> {
+            browseHits.incrementAndGet();
+            return 0L;
+        };
+        PublicAntiCrawlerFilter crawlerFilter = new PublicAntiCrawlerFilter(mapper, true, countingQuotas, null, 64, clock::get);
+        FilterChain okChain = (req, res) -> ((MockHttpServletResponse) res).setStatus(200);
+
+        // 1. 路径遍历（./..）、百分号编码（%3b/%2f/%2e/%70/双重编码）、大写/混合 scheme、尾点号、大写路径与 HEAD 均不得绕过防爬过滤器
+        List<String> publicBypassVariants = List.of(
+            "/api/v1/public/../products",
+            "/api/v1/./products",
+            "/api/v1/products/.",
+            "/api/v1/x/..;/products",
+            "/../../api/v1/products",
+            "/api/v1/products%3bbypass=1",
+            "/api/v1%2fproducts",
+            "/api/v1%2Fproducts%2Fpage",
+            "/api/v1/%70roducts",
+            "/api/v1/x/%2e%2e/products",
+            "/api/v1/products%253bbypass=1",
+            "/api/v1%252fproducts",
+            "HTTP://campus.local/api/v1/products",
+            "HtTpS://127.0.0.1:8091/api/v1/discovery/home",
+            "/API/V1/PRODUCTS",
+            "/api/v1/products.",
+            "/api/v1/products..",
+            "/api/v1/products./page",
+            "/api/v1/discovery/home."
+        );
+        for (String variant : publicBypassVariants) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", variant);
+            req.setRemoteAddr("198.51.100.77");
+            req.addHeader("User-Agent", "sqlmap/1.8");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            crawlerFilter.doFilter(req, res, okChain);
+            assertEquals(429, res.getStatus(), "防爬路径变体不得绕过: " + variant);
+            assertEquals("no-store", res.getHeader("Cache-Control"));
+        }
+
+        // HEAD 请求同样受 PublicAntiCrawlerFilter 约束
+        MockHttpServletRequest headReq = new MockHttpServletRequest("HEAD", "/api/v1/products/page");
+        headReq.setRemoteAddr("198.51.100.78");
+        headReq.addHeader("User-Agent", "nikto/2.5");
+        MockHttpServletResponse headRes = new MockHttpServletResponse();
+        crawlerFilter.doFilter(headReq, headRes, okChain);
+        assertEquals(429, headRes.getStatus());
+
+        // contextPath 边界：root='/' 与 /campus;jsessionid=1 与 //campus 均须命中；/campus-other 不得误命中
+        MockHttpServletRequest rootCtxReq = new MockHttpServletRequest("GET", "/api/v1/products");
+        rootCtxReq.setContextPath("/");
+        rootCtxReq.setRemoteAddr("198.51.100.79");
+        crawlerFilter.doFilter(rootCtxReq, new MockHttpServletResponse(), okChain);
+
+        MockHttpServletRequest matrixCtxReq = new MockHttpServletRequest("GET", "/campus;jsessionid=xyz/api/v1/products");
+        matrixCtxReq.setContextPath("/campus");
+        matrixCtxReq.setRemoteAddr("198.51.100.79");
+        crawlerFilter.doFilter(matrixCtxReq, new MockHttpServletResponse(), okChain);
+
+        MockHttpServletRequest doubleSlashCtxReq = new MockHttpServletRequest("GET", "//campus/api/v1/products");
+        doubleSlashCtxReq.setContextPath("/campus");
+        doubleSlashCtxReq.setRemoteAddr("198.51.100.79");
+        crawlerFilter.doFilter(doubleSlashCtxReq, new MockHttpServletResponse(), okChain);
+        assertEquals(3, browseHits.get(), "根 contextPath、带矩阵参数 contextPath 与双斜杠前缀均必须命中防爬配额");
+
+        // 多值参数 HPP（?page=1&page=101）与多头拆分（第二个 User-Agent / X-Scraper-Bot 携带恶意标记）必须拦截
+        MockHttpServletRequest hppReq = new MockHttpServletRequest("GET", "/api/v1/products/page");
+        hppReq.setRemoteAddr("198.51.100.80");
+        hppReq.addParameter("page", "1");
+        hppReq.addParameter("page", "101");
+        MockHttpServletResponse hppRes = new MockHttpServletResponse();
+        crawlerFilter.doFilter(hppReq, hppRes, okChain);
+        assertEquals(400, hppRes.getStatus(), "重复 page 参数 HPP 必须被拦截");
+
+        MockHttpServletRequest splitUaReq = new MockHttpServletRequest("GET", "/api/v1/products");
+        splitUaReq.setRemoteAddr("198.51.100.81");
+        splitUaReq.addHeader("User-Agent", "Mozilla/5.0");
+        splitUaReq.addHeader("User-Agent", "scrapy/2.11");
+        MockHttpServletResponse splitUaRes = new MockHttpServletResponse();
+        crawlerFilter.doFilter(splitUaReq, splitUaRes, okChain);
+        assertEquals(429, splitUaRes.getStatus(), "多 User-Agent 头中任意恶意 UA 必须被拦截");
+
+        MockHttpServletRequest splitBotReq = new MockHttpServletRequest("GET", "/api/v1/products");
+        splitBotReq.setRemoteAddr("198.51.100.82");
+        splitBotReq.addHeader("X-Scraper-Bot", "0");
+        splitBotReq.addHeader("X-Scraper-Bot", "1");
+        MockHttpServletResponse splitBotRes = new MockHttpServletResponse();
+        crawlerFilter.doFilter(splitBotReq, splitBotRes, okChain);
+        assertEquals(429, splitBotRes.getStatus(), "多 X-Scraper-Bot 头中任意 1 必须被拦截");
+
+        // 2. ProtectedQuotaFilter：路径遍历、%63/%3b/%2f 编码、大写 scheme、尾点号均归入同一用户/商户配额桶
+        ProtectedQuotaFilter aiFilter = new ProtectedQuotaFilter(null, mapper, true, 64, clock::get);
+        List<String> aiBypassVariants = List.of(
+            "/api/v1/ai/chat",
+            "/api/v1/x/../ai/chat",
+            "/api/v1/ai/./chat",
+            "/api/v1/ai/%63hat",
+            "/api/v1/ai/chat%3bfoo=1",
+            "/api/v1%2fai%2fchat",
+            "/api/v1/ai/chat.",
+            "HTTP://campus.local/api/v1/ai/chat",
+            "HtTpS://campus.local/api/v1/ai/chat..",
+            "/API/V1/AI/CHAT"
+        );
+        for (String variant : aiBypassVariants) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", variant);
+            req.setUserPrincipal(() -> "bypass-ai-user");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            aiFilter.doFilter(req, res, okChain);
+            assertEquals(200, res.getStatus(), "前 10 次合法额度内应放行: " + variant);
+        }
+        MockHttpServletRequest eleventhAi = new MockHttpServletRequest("POST", "/api/v1/ai/%63hat.");
+        eleventhAi.setUserPrincipal(() -> "bypass-ai-user");
+        MockHttpServletResponse eleventhAiRes = new MockHttpServletResponse();
+        aiFilter.doFilter(eleventhAi, eleventhAiRes, okChain);
+        assertEquals(429, eleventhAiRes.getStatus(), "第 11 次 AI 请求（即使路径变形）必须命中同一配额返回 429");
+
+        // 商户核销编码绕过：m%342 / 路径遍历 / 尾点号必须归一化为同一商户主体 m42
+        List<String> observedMerchantSubjects = new ArrayList<>();
+        ProtectedQuotaFilter verifyFilter = new ProtectedQuotaFilter(
+            (policy, subject, permits, seconds) -> {
+                if ("pickup-merchant".equals(policy)) {
+                    observedMerchantSubjects.add(subject);
+                }
+                return 0L;
+            },
+            mapper,
+            true
+        );
+        for (String verifyVariant : List.of(
+            "/api/v1/merchants/m42/orders/o1/verify",
+            "/api/v1/merchants/m%342/orders/o1/verify",
+            "/api/v1/merchants/m42/x/../orders/o1/verify.",
+            "/API/V1/MERCHANTS/m42/ORDERS/o1/VERIFY%3bfoo=1"
+        )) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", verifyVariant);
+            req.setUserPrincipal(() -> "clerk-1");
+            verifyFilter.doFilter(req, new MockHttpServletResponse(), okChain);
+        }
+        assertEquals(List.of("m42", "m42", "m42", "m42"), observedMerchantSubjects, "百分号编码与路径变体不得拆分商户核销配额主体");
+    }
+
+    @Test
+    void boundedWindowStoreHasZeroLeakUnder12000UniqueIpsAndZeroRaceUnderConcurrency() throws Exception {
+        AtomicLong clock = new AtomicLong(1_700_000_000_000L);
+        IRequestQuotaRepository brokenRedis = (policy, subject, permits, seconds) -> {
+            throw new IllegalStateException("redis-down");
+        };
+        FilterChain okChain = (req, res) -> ((MockHttpServletResponse) res).setStatus(200);
+
+        // 1. 默认 10,000 上限下灌入 12,000 个唯一源 IP：窗口大小恒定 <= 10,000，无内存泄漏
+        PublicAntiCrawlerFilter defaultCapFilter = new PublicAntiCrawlerFilter(mapper, true, brokenRedis, null);
+        for (int i = 0; i < 12_000; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/products");
+            req.setRemoteAddr("10." + ((i >> 16) & 0xFF) + "." + ((i >> 8) & 0xFF) + "." + (i & 0xFF));
+            defaultCapFilter.doFilter(req, new MockHttpServletResponse(), okChain);
+        }
+        assertTrue(
+            defaultCapFilter.localBrowseWindowCount() <= PublicAntiCrawlerFilter.DEFAULT_MAX_LOCAL_ENTRIES,
+            "12,000 唯一 IP 洪泛后本地窗口不得突破 10,000 上限: " + defaultCapFilter.localBrowseWindowCount()
+        );
+
+        // 2. 8 线程并发竞争（热点 IP 突发 + 随机冷 IP 淘汰）：零并发异常、严格有界、且热点 IP 准确触发 429
+        int smallCap = 32;
+        PublicAntiCrawlerFilter concurrentFilter = new PublicAntiCrawlerFilter(mapper, true, brokenRedis, null, smallCap, clock::get);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        CountDownLatch startGate = new CountDownLatch(1);
+        AtomicInteger hotOk = new AtomicInteger();
+        AtomicInteger hot429 = new AtomicInteger();
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int t = 0; t < 8; t++) {
+                int threadId = t;
+                futures.add(
+                    pool.submit(() -> {
+                        startGate.await();
+                        for (int i = 0; i < 100; i++) {
+                            MockHttpServletRequest hotReq = new MockHttpServletRequest("GET", "/api/v1/products");
+                            hotReq.setRemoteAddr("198.51.100.250");
+                            MockHttpServletResponse hotRes = new MockHttpServletResponse();
+                            concurrentFilter.doFilter(hotReq, hotRes, okChain);
+                            if (hotRes.getStatus() == 200) hotOk.incrementAndGet();
+                            else if (hotRes.getStatus() == 429) hot429.incrementAndGet();
+
+                            MockHttpServletRequest coldReq = new MockHttpServletRequest("GET", "/api/v1/products");
+                            coldReq.setRemoteAddr("10.2." + threadId + "." + i);
+                            concurrentFilter.doFilter(coldReq, new MockHttpServletResponse(), okChain);
+                            assertTrue(concurrentFilter.localBrowseWindowCount() <= smallCap);
+                        }
+                        return null;
+                    })
+                );
+            }
+            startGate.countDown();
+            for (Future<?> f : futures) {
+                f.get(15, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(600, hotOk.get(), "并发下热点 IP 应精确放行 600 次");
+        assertEquals(200, hot429.get(), "并发下热点 IP 超额 200 次应全部返回 429");
+        assertTrue(concurrentFilter.localBrowseWindowCount() <= smallCap);
+    }
+
+    @Test
+    void orderQueryCaseIgnoresLeadingMismatchedAttachmentsRejectsPaddedInputsAndHandlesNullPlatformRows() {
+        var orders = mock(IOrderQueryService.class);
+        var afterSales = mock(IAfterSaleQueryService.class);
+        var fulfillment = mock(IFulfillmentService.class);
+        var events = mock(IOrderEventService.class);
+        var merchants = mock(IMerchantService.class);
+        var access = mock(IAccessService.class);
+        var accounts = mock(IUserAccountService.class);
+        var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        var useCase = new OrderQueryCaseImpl(orders, afterSales, fulfillment, events, merchants, access, accounts, clock);
+
+        // 1. 若下游返回列表中跨租户错配记录排在合法记录之前，不得遮蔽合法自提与售后，且仍剥离敏感摘要
+        OrderAggregate ownOrder = sampleOrder("ord-shadow", "buyer-1", "m1");
+        PickupVO foreignPickup = new PickupVO(
+            "pk-evil",
+            "ord-shadow",
+            "m-other",
+            "s-other",
+            "buyer-other",
+            "READY",
+            "e".repeat(64),
+            NOW,
+            "Z-999",
+            "f".repeat(64)
+        );
+        PickupVO validPickup = new PickupVO(
+            "pk-ok",
+            "ord-shadow",
+            "m1",
+            "store-1",
+            "buyer-1",
+            "READY",
+            "a".repeat(64),
+            NOW.plusSeconds(300),
+            "A-007",
+            "b".repeat(64)
+        );
+        AfterSaleVO foreignRefund = new AfterSaleVO("as-evil", "ord-shadow", "buyer-other", "m-other", "REQUESTED", "leak", "", NOW);
+        AfterSaleVO validRefund = new AfterSaleVO("as-ok", "ord-shadow", "buyer-1", "m1", "REQUESTED", "正常申请", "", NOW);
+
+        when(orders.order("ord-shadow")).thenReturn(ownOrder);
+        when(fulfillment.pickupsByOrders(List.of("ord-shadow"))).thenReturn(List.of(foreignPickup, validPickup));
+        when(afterSales.afterSalesByOrders(List.of("ord-shadow"))).thenReturn(List.of(foreignRefund, validRefund));
+        when(merchants.findAll(List.of("m1"))).thenReturn(
+            List.of(new MerchantVO("m1", null, "二食堂", "餐饮", "ACTIVE", "store-1", "主店", "校园", "", "", ""))
+        );
+        when(events.eventsByOrders(List.of("ord-shadow"))).thenReturn(Map.of());
+        when(orders.reviewedOrderIds(List.of("ord-shadow"))).thenReturn(Set.of());
+
+        OrderReadModel view = useCase.detail("buyer-1", "ord-shadow");
+        assertNotNull(view.pickup(), "合法自提记录不得被前置错配记录遮蔽");
+        assertEquals("A-007", view.pickup().pickupCode());
+        assertNull(view.pickup().credentialHash());
+        assertNull(view.pickup().pinHash());
+        assertNotNull(view.afterSale(), "合法售后记录不得被前置错配记录遮蔽");
+        assertEquals("as-ok", view.afterSale().id());
+
+        // 2. 超长空白填充输入在落库前拒绝
+        String padded = " ".repeat(200) + "a";
+        assertAppCode(ResponseCode.AUTH_UNAUTHENTICATED, () -> useCase.mine(padded, null, 1, 20));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> useCase.mine("buyer-1", padded, 1, 20));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> useCase.detail("buyer-1", padded));
+
+        // 3. platform / platformAfterSales 下游返回 null 时安全降级为空集合
+        when(orders.orders(isNull(), isNull(), isNull(), eq(1), eq(20), eq(""), any())).thenReturn(null);
+        when(orders.countOrders(isNull(), isNull(), isNull(), eq(""), any())).thenReturn(0L);
+        OrderPage emptyPlatform = useCase.platform("admin-1", null, 1, 20, "");
+        assertTrue(emptyPlatform.items().isEmpty());
+        assertEquals(0L, emptyPlatform.total());
+
+        when(afterSales.afterSales(isNull(), isNull(), isNull(), eq(1), eq(20))).thenReturn(null);
+        assertTrue(useCase.platformAfterSales("admin-1", null, 1, 20).isEmpty());
     }
 
     private static OrderAggregate sampleOrder(String orderId, String buyerId, String merchantId) {

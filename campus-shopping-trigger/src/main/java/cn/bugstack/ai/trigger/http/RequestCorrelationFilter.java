@@ -113,9 +113,21 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         if (uri == null || uri.isEmpty()) return "/";
         String contextPath = request.getContextPath();
-        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
-            String stripped = uri.substring(contextPath.length());
-            return stripped.isEmpty() ? "/" : stripped;
+        if (contextPath != null && !contextPath.isEmpty()) {
+            int end = contextPath.length();
+            while (end > 0 && contextPath.charAt(end - 1) == '/') {
+                end--;
+            }
+            if (end > 0) {
+                String cleanCtx = contextPath.substring(0, end);
+                if (
+                    uri.startsWith(cleanCtx) &&
+                    (uri.length() == cleanCtx.length() || uri.charAt(cleanCtx.length()) == '/' || uri.charAt(cleanCtx.length()) == ';')
+                ) {
+                    String stripped = uri.substring(cleanCtx.length());
+                    return stripped.isEmpty() ? "/" : stripped;
+                }
+            }
         }
         return uri;
     }
@@ -136,6 +148,7 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
 
     static TraceContext resolveTrace(String incomingHeader) {
         String traceId = null;
+        String parentSpanId = null;
         String flags = "01";
         String sanitizedHeader = sanitizeIncomingTraceparent(incomingHeader);
         if (sanitizedHeader != null) {
@@ -145,6 +158,7 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
                 String candidateParentSpan = matcher.group(2);
                 if (!ZERO_TRACE_ID.equals(candidateTrace) && !ZERO_SPAN_ID.equals(candidateParentSpan)) {
                     traceId = candidateTrace;
+                    parentSpanId = candidateParentSpan;
                     flags = matcher.group(3);
                 }
             }
@@ -152,7 +166,10 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         if (traceId == null) {
             traceId = randomHex128NonZero();
         }
-        String localSpanId = randomHex64NonZero();
+        String localSpanId;
+        do {
+            localSpanId = randomHex64NonZero();
+        } while (localSpanId.equals(parentSpanId));
         return new TraceContext(traceId, localSpanId, "00-" + traceId + "-" + localSpanId + "-" + flags);
     }
 

@@ -51,6 +51,7 @@ public class OrderController implements IOrderApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actorId = cleanActor(actor(principal));
             required(request);
             required(request.getItems());
             List<CheckoutItemEntity> items = request
@@ -65,9 +66,7 @@ public class OrderController implements IOrderApi {
                     )
                 )
                 .toList();
-            return readView(
-                checkoutCase.checkout(cleanActor(actor(principal)), request.getMerchantId(), items, key, request.getBuyerRemark(), request.getPickupSlot())
-            );
+            return readView(checkoutCase.checkout(actorId, request.getMerchantId(), items, key, request.getBuyerRemark(), request.getPickupSlot()));
         });
     }
 
@@ -80,7 +79,14 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> query.mine(cleanActor(actor(principal)), state, page, size).items().stream().map(this::readView).toList());
+        return execute(() ->
+            query
+                .mine(cleanActor(actor(principal)), state, page, size)
+                .items()
+                .stream()
+                .map(this::readView)
+                .toList()
+        );
     }
 
     @Override
@@ -115,7 +121,14 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> query.merchant(cleanActor(actor(principal)), merchantId, state, page, size, "").items().stream().map(this::readView).toList());
+        return execute(() ->
+            query
+                .merchant(cleanActor(actor(principal)), merchantId, state, page, size, "")
+                .items()
+                .stream()
+                .map(this::readView)
+                .toList()
+        );
     }
 
     @Override
@@ -167,9 +180,10 @@ public class OrderController implements IOrderApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actorId = cleanActor(actor(principal));
             required(request);
             return lifecycle
-                .submitOrderReview(cleanActor(actor(principal)), orderId, required(request.getRating()), request.getTags(), request.getContent())
+                .submitOrderReview(actorId, orderId, required(request.getRating()), request.getTags(), request.getContent())
                 .stream()
                 .map(ApiViews::review)
                 .toList();
@@ -220,7 +234,14 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> query.platform(cleanActor(actor(principal)), state, page, size, "").items().stream().map(this::readView).toList());
+        return execute(() ->
+            query
+                .platform(cleanActor(actor(principal)), state, page, size, "")
+                .items()
+                .stream()
+                .map(this::readView)
+                .toList()
+        );
     }
 
     @Override
@@ -240,7 +261,7 @@ public class OrderController implements IOrderApi {
     }
 
     private static String cleanActor(String rawActor) {
-        require(rawActor != null && !rawActor.isBlank() && rawActor.strip().length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        require(rawActor != null && rawActor.length() <= 128 && !rawActor.isBlank() && rawActor.strip().length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
         for (int i = 0; i < rawActor.length(); i++) {
             require(!Character.isISOControl(rawActor.charAt(i)), ResponseCode.AUTH_UNAUTHENTICATED);
         }

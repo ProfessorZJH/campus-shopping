@@ -157,7 +157,9 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         String cleanQ = sanitizeQuery(q);
         Instant since = clock.instant().minus(PLATFORM_ORDER_WINDOW);
         List<OrderAggregate> rows = orders.orders(null, null, cleanState, page, size, cleanQ, since);
-        return new OrderPage(views(rows), orders.countOrders(null, null, cleanState, cleanQ, since));
+        List<OrderAggregate> safeRows = rows == null ? List.of() : rows;
+        enforceRowScope(safeRows, null, null);
+        return new OrderPage(views(safeRows), orders.countOrders(null, null, cleanState, cleanQ, since));
     }
 
     private OrderPage page(String buyer, String merchant, String state, int page, int size, String q) {
@@ -278,8 +280,9 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     /** 按平台（merchantOrNull == null）或指定商户作用域清空经营统计缓存。 */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void invalidateOperationsStatistics(String merchantOrNull) {
-        String scopeType = merchantOrNull == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
-        String scopeId = merchantOrNull == null ? SCOPE_PLATFORM : merchantOrNull;
+        String cleanMerchant = merchantOrNull == null ? null : merchantOrNull.strip();
+        String scopeType = cleanMerchant == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
+        String scopeId = cleanMerchant == null ? SCOPE_PLATFORM : cleanMerchant;
         synchronized (statsCacheLock) {
             statsInvalidationVersion++;
             operationsStatsCache.keySet().removeIf(key -> scopeType.equals(key.scopeType()) && scopeId.equals(key.scopeId()));
@@ -358,9 +361,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         List<AfterSaleVO> orderAfterSales = afterSales.afterSalesByOrders(List.of(cleanOrderId));
         boolean hasMerchantAfterSale =
             orderAfterSales != null &&
-            orderAfterSales
-                .stream()
-                .anyMatch(a -> a != null && cleanOrderId.equals(a.orderId()) && scopedMerchant.equals(a.merchantId()));
+            orderAfterSales.stream().anyMatch(a -> a != null && cleanOrderId.equals(a.orderId()) && scopedMerchant.equals(a.merchantId()));
         Checks.require(hasMerchantAfterSale, ResponseCode.NOT_FOUND);
         List<OrderEventVO> rawEvents = events.events(cleanOrderId);
         if (rawEvents == null || rawEvents.isEmpty()) return List.of();
@@ -375,7 +376,8 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         String cleanActor = requireActor(actor);
         access.requireAdmin(cleanActor);
         validatePageBounds(page, size);
-        return afterSales.afterSales(null, null, sanitizeState(state), page, size);
+        List<AfterSaleVO> rows = afterSales.afterSales(null, null, sanitizeState(state), page, size);
+        return rows == null ? List.of() : rows;
     }
 
     @Override
@@ -393,13 +395,25 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     private List<OrderReadModel> views(List<OrderAggregate> page) {
         if (page == null || page.isEmpty()) return List.of();
-        var ids = page.stream().map(OrderAggregate::getId).toList();
+        Map<String, OrderAggregate> ordersById = new HashMap<>(page.size() * 2);
+        List<String> ids = new ArrayList<>(page.size());
+        for (OrderAggregate o : page) {
+            if (o != null && o.getId() != null) {
+                ordersById.putIfAbsent(o.getId(), o);
+                ids.add(o.getId());
+            }
+        }
+        if (ids.isEmpty()) return List.of();
         var rawPickups = fulfillment.pickupsByOrders(ids);
         Map<String, PickupVO> pickups = new HashMap<>();
         if (rawPickups != null) {
             for (PickupVO p : rawPickups) {
                 if (p != null && p.orderId() != null) {
-                    pickups.putIfAbsent(p.orderId(), p);
+                    OrderAggregate owner = ordersById.get(p.orderId());
+                    PickupVO safePickup = owner == null ? null : sanitizePickupForReadView(owner, p);
+                    if (safePickup != null) {
+                        pickups.putIfAbsent(safePickup.orderId(), safePickup);
+                    }
                 }
             }
         }
@@ -408,7 +422,11 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         if (rawRefunds != null) {
             for (AfterSaleVO a : rawRefunds) {
                 if (a != null && a.orderId() != null) {
-                    refunds.putIfAbsent(a.orderId(), a);
+                    OrderAggregate owner = ordersById.get(a.orderId());
+                    AfterSaleVO safeRefund = owner == null ? null : sanitizeAfterSaleForReadView(owner, a);
+                    if (safeRefund != null) {
+                        refunds.putIfAbsent(safeRefund.orderId(), safeRefund);
+                    }
                 }
             }
         }
@@ -446,11 +464,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         if (pickup == null) {
             return null;
         }
-        if (
-            !order.getId().equals(pickup.orderId()) ||
-            !order.getMerchantId().equals(pickup.merchantId()) ||
-            !order.getBuyerId().equals(pickup.buyerId())
-        ) {
+        if (!order.getId().equals(pickup.orderId()) || !order.getMerchantId().equals(pickup.merchantId()) || !order.getBuyerId().equals(pickup.buyerId())) {
             return null;
         }
         String safeCode = pickup.pickupCode();
@@ -499,18 +513,21 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     }
 
     private static String requireActor(String actor) {
-        Checks.require(actor != null && !actor.isBlank() && !hasControlChar(actor) && actor.strip().length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        Checks.require(
+            actor != null && actor.length() <= 128 && !actor.isBlank() && !hasControlChar(actor) && actor.strip().length() <= 64,
+            ResponseCode.AUTH_UNAUTHENTICATED
+        );
         return actor.strip();
     }
 
     private static String requireMerchantScope(String merchant) {
         Checks.require(merchant != null && !merchant.isBlank(), ResponseCode.AUTH_FORBIDDEN);
-        Checks.require(!hasControlChar(merchant) && merchant.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(merchant.length() <= 128 && !hasControlChar(merchant) && merchant.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
         return merchant.strip();
     }
 
     private static String cleanId(String id) {
-        Checks.require(id != null && !id.isBlank() && !hasControlChar(id) && id.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(id != null && id.length() <= 128 && !id.isBlank() && !hasControlChar(id) && id.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
         return id.strip();
     }
 
@@ -520,7 +537,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     private static String sanitizeState(String state) {
         if (state == null) return null;
-        Checks.require(!hasControlChar(state) && state.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(state.length() <= 128 && !hasControlChar(state) && state.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
         return state.strip();
     }
 
@@ -532,7 +549,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     private static String sanitizePickupState(String pickupState) {
         if (pickupState == null) return "";
-        Checks.require(!hasControlChar(pickupState) && pickupState.strip().length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(pickupState.length() <= 64 && !hasControlChar(pickupState) && pickupState.strip().length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
         return pickupState.strip();
     }
 
