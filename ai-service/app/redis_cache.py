@@ -384,6 +384,29 @@ class RedisCache:
             self._down_until = time.monotonic() + self._failure_cooldown
             return 0
 
+    def eval_script(
+        self,
+        script: str,
+        keys: list[str] | tuple[str, ...],
+        args: list[str | int | float] | tuple[str | int | float, ...],
+    ) -> Any:
+        """执行原子 Redis Lua 脚本（供分布式并发门控等协调原语使用）；故障时抛出连接异常由调用方显式降级。"""
+        if not self.enabled or time.monotonic() < self._down_until:
+            raise ConnectionError("Redis unavailable or in cooldown")
+        try:
+            reply = self._execute(
+                "EVAL",
+                script,
+                str(len(keys)),
+                *(str(k) for k in keys),
+                *(str(a) for a in args),
+            )
+            self._down_until = 0.0
+            return reply
+        except Exception:
+            self._down_until = time.monotonic() + self._failure_cooldown
+            raise
+
     def close(self) -> None:
         with self._io_lock:
             self._close_socket_unlocked()

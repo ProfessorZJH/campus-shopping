@@ -1,17 +1,88 @@
-"""仅记录可公开的故障元数据，不记录异常正文、提示词、URL、密钥和业务内容。"""
-from collections import Counter
+"""仅记录可公开的故障元数据、W3C 链路标识与滑动窗口延迟指标，不记录异常正文、提示词、URL、密钥和业务内容。"""
+from __future__ import annotations
+
+from collections import Counter, deque
 from contextvars import ContextVar
 from functools import wraps
 import logging
+import math
 import re
+import secrets
 import threading
 import time
+from typing import Any
 import uuid
 
 request_id = ContextVar("request_id", default="background")
+trace_id = ContextVar("trace_id", default="")
+span_id = ContextVar("span_id", default="")
+trace_flags = ContextVar("trace_flags", default="01")
+_active_gate_token: ContextVar[str | None] = ContextVar("_active_gate_token", default=None)
+
 logger = logging.getLogger("uvicorn.error")
 counts = Counter()
 lock = threading.Lock()
+
+_LATENCY_WINDOW_SIZE = 256
+_latency_samples: dict[str, deque[float]] = {}
+
+_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_PROM_LABEL_ESCAPE_RE = re.compile(r'([\\"\n])')
+
+# 分布式并发门控原子 Lua：先清理已过期租约，再检查全局容量并写入带 TTL 保护的本次租约令牌。
+_DISTRIBUTED_ACQUIRE_LUA = """
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', tonumber(ARGV[1]))
+local current = redis.call('ZCARD', KEYS[1])
+if current >= tonumber(ARGV[3]) then
+    return 0
+end
+redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[4])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
+return 1
+""".strip()
+
+_DISTRIBUTED_RELEASE_LUA = """
+return redis.call('ZREM', KEYS[1], ARGV[1])
+""".strip()
+
+
+def _new_nonzero_hex(num_bytes: int) -> str:
+    while True:
+        val = secrets.token_hex(num_bytes)
+        if any(ch != "0" for ch in val):
+            return val
+
+
+def parse_or_create_traceparent(raw: str | None) -> tuple[str, str, str, str]:
+    """校验 W3C traceparent（00-<32hex>-<16hex>-<2hex>），有效时沿用 trace_id 并生成子 span_id。"""
+    candidate = (raw or "").strip()
+    match = _TRACEPARENT_RE.fullmatch(candidate)
+    if match:
+        tid, parent_sid, flags = match.groups()
+        if any(ch != "0" for ch in tid) and any(ch != "0" for ch in parent_sid):
+            sid = _new_nonzero_hex(8)
+            return tid, sid, flags, f"00-{tid}-{sid}-{flags}"
+    tid = _new_nonzero_hex(16)
+    sid = _new_nonzero_hex(8)
+    flags = "01"
+    return tid, sid, flags, f"00-{tid}-{sid}-{flags}"
+
+
+def record_latency(operation: str, elapsed_ms: float) -> None:
+    """记录每个操作最近 256 次调用的耗时样本，用于实时计算 P50/P95/P99。"""
+    value = max(0.0, float(elapsed_ms))
+    with lock:
+        buf = _latency_samples.get(operation)
+        if buf is None:
+            buf = deque(maxlen=_LATENCY_WINDOW_SIZE)
+            _latency_samples[operation] = buf
+        buf.append(value)
+
+
+def _nearest_rank_percentile(samples: list[float], percentile: float) -> float:
+    ordered = sorted(samples)
+    idx = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
+    return round(ordered[idx], 2)
 
 
 def failure(operation, error):
@@ -19,8 +90,15 @@ def failure(operation, error):
     with lock:
         counts[operation + ".failures"] += 1
         counts[operation + ".last_failure_at"] = time.time()
-    logger.warning("dependency_failed operation=%s request_id=%s exception_type=%s http_status=%s",
-                   operation, request_id.get(), type(error).__name__, status)
+    logger.warning(
+        "dependency_failed operation=%s request_id=%s trace_id=%s span_id=%s exception_type=%s http_status=%s",
+        operation,
+        request_id.get(),
+        trace_id.get(),
+        span_id.get(),
+        type(error).__name__,
+        status,
+    )
 
 
 def observed(operation):
@@ -43,11 +121,23 @@ def observed(operation):
                     pass
                 raise
             finally:
-                elapsed = round((time.perf_counter() - started) * 1000)
+                elapsed_float = (time.perf_counter() - started) * 1000.0
+                elapsed = round(elapsed_float)
                 with lock:
                     counts[operation + ".duration_ms"] += elapsed
-                logger.info("dependency_finished operation=%s request_id=%s duration_ms=%d",
-                            operation, request_id.get(), elapsed)
+                    buf = _latency_samples.get(operation)
+                    if buf is None:
+                        buf = deque(maxlen=_LATENCY_WINDOW_SIZE)
+                        _latency_samples[operation] = buf
+                    buf.append(max(0.0, elapsed_float))
+                logger.info(
+                    "dependency_finished operation=%s request_id=%s trace_id=%s span_id=%s duration_ms=%d",
+                    operation,
+                    request_id.get(),
+                    trace_id.get(),
+                    span_id.get(),
+                    elapsed,
+                )
         return call
     return decorate
 
@@ -65,19 +155,104 @@ def embedding_cache_hits() -> int:
         return int(counts.get("embedding.cache_hits", 0))
 
 
-def diagnostics():
+def diagnostics() -> dict[str, Any]:
+    """返回操作计数与基于有界滑动窗口（最近 256 样本）计算的真实 P50/P95/P99 耗时。"""
     with lock:
-        return dict(counts)
+        snapshot: dict[str, Any] = dict(counts)
+        for op, buf in _latency_samples.items():
+            if not buf:
+                continue
+            vals = list(buf)
+            snapshot[f"{op}.p50_ms"] = _nearest_rank_percentile(vals, 0.50)
+            snapshot[f"{op}.p95_ms"] = _nearest_rank_percentile(vals, 0.95)
+            snapshot[f"{op}.p99_ms"] = _nearest_rank_percentile(vals, 0.99)
+        return snapshot
+
+
+def _prom_escape(value: str) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        ch = match.group(1)
+        if ch == "\n":
+            return "\\n"
+        return "\\" + ch
+    return _PROM_LABEL_ESCAPE_RE.sub(_repl, value)
+
+
+def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> str:
+    """将当前可公开运维指标渲染为 Prometheus 0.0.4 文本格式，绝不含业务内容或凭据。"""
+    with lock:
+        raw_counts = dict(counts)
+        lat_copy = {op: list(buf) for op, buf in _latency_samples.items() if buf}
+
+    calls_ops: dict[str, int] = {}
+    failures_ops: dict[str, int] = {}
+    duration_ops: dict[str, float] = {}
+    for key, val in raw_counts.items():
+        if key.endswith(".calls"):
+            calls_ops[key[:-6]] = int(val)
+        elif key.endswith(".failures"):
+            failures_ops[key[:-9]] = int(val)
+        elif key.endswith(".duration_ms"):
+            duration_ops[key[:-12]] = float(val)
+
+    lines: list[str] = []
+    lines.append("# HELP campus_ai_operation_calls_total Total observed calls per operation.")
+    lines.append("# TYPE campus_ai_operation_calls_total counter")
+    for op in sorted(calls_ops):
+        lines.append(f'campus_ai_operation_calls_total{{operation="{_prom_escape(op)}"}} {calls_ops[op]}')
+
+    lines.append("# HELP campus_ai_operation_failures_total Total failures per operation.")
+    lines.append("# TYPE campus_ai_operation_failures_total counter")
+    for op in sorted(failures_ops):
+        lines.append(f'campus_ai_operation_failures_total{{operation="{_prom_escape(op)}"}} {failures_ops[op]}')
+
+    lines.append("# HELP campus_ai_operation_duration_ms_total Cumulative duration in milliseconds per operation.")
+    lines.append("# TYPE campus_ai_operation_duration_ms_total counter")
+    for op in sorted(duration_ops):
+        lines.append(f'campus_ai_operation_duration_ms_total{{operation="{_prom_escape(op)}"}} {duration_ops[op]:.2f}')
+
+    lines.append("# HELP campus_ai_operation_latency_ms Sliding-window latency percentiles (last 256 samples) in milliseconds.")
+    lines.append("# TYPE campus_ai_operation_latency_ms gauge")
+    for op in sorted(lat_copy):
+        vals = lat_copy[op]
+        esc_op = _prom_escape(op)
+        for q_label, q_val in (("0.5", 0.50), ("0.95", 0.95), ("0.99", 0.99)):
+            p_ms = _nearest_rank_percentile(vals, q_val)
+            lines.append(f'campus_ai_operation_latency_ms{{operation="{esc_op}",quantile="{q_label}"}} {p_ms}')
+
+    lines.append("# HELP campus_ai_embedding_cache_hits_total Total embedding cache hits.")
+    lines.append("# TYPE campus_ai_embedding_cache_hits_total counter")
+    lines.append(f'campus_ai_embedding_cache_hits_total {int(raw_counts.get("embedding.cache_hits", 0))}')
+
+    lines.append("# HELP campus_ai_embedding_cache_misses_total Total embedding cache misses.")
+    lines.append("# TYPE campus_ai_embedding_cache_misses_total counter")
+    lines.append(f'campus_ai_embedding_cache_misses_total {int(raw_counts.get("embedding.cache_misses", 0))}')
+
+    if isinstance(gate_snapshot, dict):
+        lines.append("# HELP campus_ai_execution_gate_capacity Configured max concurrent execution permits.")
+        lines.append("# TYPE campus_ai_execution_gate_capacity gauge")
+        lines.append(f'campus_ai_execution_gate_capacity {int(gate_snapshot.get("capacity", 0))}')
+        lines.append("# HELP campus_ai_execution_gate_active Currently active in-flight executions.")
+        lines.append("# TYPE campus_ai_execution_gate_active gauge")
+        lines.append(f'campus_ai_execution_gate_active {int(gate_snapshot.get("active", 0))}')
+        lines.append("# HELP campus_ai_execution_gate_rejected_total Total requests rejected due to capacity limit.")
+        lines.append("# TYPE campus_ai_execution_gate_rejected_total counter")
+        lines.append(f'campus_ai_execution_gate_rejected_total {int(gate_snapshot.get("rejected", 0))}')
+        lines.append("# HELP campus_ai_execution_gate_distributed Whether Redis distributed gate is active (1=yes, 0=local).")
+        lines.append("# TYPE campus_ai_execution_gate_distributed gauge")
+        lines.append(f'campus_ai_execution_gate_distributed {1 if gate_snapshot.get("distributed") else 0}')
+
+    return "\n".join(lines) + "\n"
 
 
 class ExecutionGate:
     """不排队；在实际执行结束前计入占用。拒绝数反映容量压力。"""
-    def __init__(self, capacity):
+    def __init__(self, capacity: int):
         self.semaphore = threading.BoundedSemaphore(capacity)
         self.lock = threading.Lock()
         self.capacity, self.active, self.rejected = capacity, 0, 0
 
-    def acquire(self, blocking=False):
+    def acquire(self, blocking: bool = False) -> bool:
         acquired = self.semaphore.acquire(blocking=blocking)
         with self.lock:
             if acquired:
@@ -86,33 +261,158 @@ class ExecutionGate:
                 self.rejected += 1
         return acquired
 
-    def release(self):
+    def release(self) -> None:
         with self.lock:
             self.active -= 1
         self.semaphore.release()
 
-    def snapshot(self):
+    def snapshot(self) -> dict[str, Any]:
         with self.lock:
             return {'capacity': self.capacity, 'active': self.active, 'queued': 0, 'rejected': self.rejected}
 
 
+class DistributedExecutionGate(ExecutionGate):
+    """基于 Redis Lua 原子租约的分布式执行准入门控，支持多副本全局限流与安全本地降级。
+
+    不变量：
+    - 许可必须持续持有到实际执行结束（含流式后台线程完成）；若节点异常崩溃，ZSET 成员 TTL 租约兜底回收。
+    - 当 AI_DISTRIBUTED_GATE_ENABLED=false 或 Redis 不可用时，无感降级到本地 ExecutionGate。
+    """
+
+    def __init__(
+        self,
+        capacity: int,
+        *,
+        redis_cache=None,
+        enabled: bool = False,
+        namespace: str = "cs:dev",
+        lease_ttl_seconds: int = 120,
+        key_suffix: str = "ai:exec_gate:v1",
+    ):
+        super().__init__(capacity)
+        self.redis_cache = redis_cache
+        self.enabled = bool(enabled)
+        ns = (namespace or "cs:dev").strip() or "cs:dev"
+        self.redis_key = f"{ns}:{key_suffix}"
+        self.lease_ttl_seconds = max(10, int(lease_ttl_seconds))
+        self._held_tokens: deque[str | None] = deque()
+        self._redis_degraded = False
+        self._local_fallbacks = 0
+
+    def _can_use_redis(self) -> bool:
+        return bool(self.enabled and self.redis_cache is not None and getattr(self.redis_cache, "enabled", False))
+
+    def acquire(self, blocking: bool = False) -> bool:
+        if not self._can_use_redis():
+            return super().acquire(blocking=blocking)
+        if not self.semaphore.acquire(blocking=blocking):
+            with self.lock:
+                self.rejected += 1
+            return False
+
+        now_ms = int(time.time() * 1000)
+        expires_at_ms = now_ms + self.lease_ttl_seconds * 1000
+        key_ttl_s = self.lease_ttl_seconds + 30
+        token = f"{request_id.get()}:{uuid.uuid4().hex}"
+        try:
+            granted = self.redis_cache.eval_script(
+                _DISTRIBUTED_ACQUIRE_LUA,
+                [self.redis_key],
+                [now_ms, expires_at_ms, self.capacity, token, key_ttl_s],
+            )
+        except Exception as error:
+            # Redis 故障时显式降级为本地准入，保留本地信号量保护而不中断请求。
+            failure("execution_gate.redis", error)
+            with self.lock:
+                self._redis_degraded = True
+                self._local_fallbacks += 1
+                self.active += 1
+                self._held_tokens.append(None)
+            _active_gate_token.set(None)
+            return True
+
+        if int(granted or 0) == 1:
+            with self.lock:
+                self._redis_degraded = False
+                self.active += 1
+                self._held_tokens.append(token)
+            _active_gate_token.set(token)
+            return True
+
+        # 全局并发已满：立即归还本地信号量并计入拒绝。
+        self.semaphore.release()
+        with self.lock:
+            self._redis_degraded = False
+            self.rejected += 1
+        return False
+
+    def release(self) -> None:
+        if not self.enabled or self.redis_cache is None:
+            return super().release()
+        ctx_token = _active_gate_token.get()
+        token_to_release: str | None = None
+        with self.lock:
+            if ctx_token and ctx_token in self._held_tokens:
+                self._held_tokens.remove(ctx_token)
+                token_to_release = ctx_token
+            elif ctx_token is None and None in self._held_tokens:
+                self._held_tokens.remove(None)
+                token_to_release = None
+            elif self._held_tokens:
+                token_to_release = self._held_tokens.popleft()
+            self.active -= 1
+        _active_gate_token.set(None)
+        self.semaphore.release()
+        if token_to_release is not None and getattr(self.redis_cache, "enabled", False):
+            try:
+                self.redis_cache.eval_script(_DISTRIBUTED_RELEASE_LUA, [self.redis_key], [token_to_release])
+            except Exception as error:
+                failure("execution_gate.redis_release", error)
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                'capacity': self.capacity,
+                'active': self.active,
+                'queued': 0,
+                'rejected': self.rejected,
+                'distributed': bool(self._can_use_redis() and not self._redis_degraded),
+                'localFallbacks': self._local_fallbacks,
+            }
+
+
 class RequestContext:
+    """请求级上下文中间件：校验并传播 X-Request-ID 与 W3C traceparent（生成子 span）。"""
+
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        supplied = dict(scope.get("headers", [])).get(b"x-request-id", b"").decode("ascii", errors="ignore")
+        headers = dict(scope.get("headers", []))
+        supplied = headers.get(b"x-request-id", b"").decode("ascii", errors="ignore")
         identifier = supplied if re.fullmatch(r"[A-Za-z0-9-]{16,64}", supplied) else uuid.uuid4().hex
-        token = request_id.set(identifier)
+        raw_tp = headers.get(b"traceparent", b"").decode("ascii", errors="ignore")
+        tid, sid, flags, outbound_tp = parse_or_create_traceparent(raw_tp)
+
+        req_tok = request_id.set(identifier)
+        tid_tok = trace_id.set(tid)
+        sid_tok = span_id.set(sid)
+        flg_tok = trace_flags.set(flags)
 
         async def response(message):
             if message["type"] == "http.response.start":
-                message["headers"] = list(message.get("headers", [])) + [(b"x-request-id", identifier.encode("ascii"))]
+                message["headers"] = list(message.get("headers", [])) + [
+                    (b"x-request-id", identifier.encode("ascii")),
+                    (b"traceparent", outbound_tp.encode("ascii")),
+                ]
             await send(message)
 
         try:
             await self.app(scope, receive, response)
         finally:
-            request_id.reset(token)
+            request_id.reset(req_tok)
+            trace_id.reset(tid_tok)
+            span_id.reset(sid_tok)
+            trace_flags.reset(flg_tok)

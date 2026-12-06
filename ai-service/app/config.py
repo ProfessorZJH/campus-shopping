@@ -52,6 +52,10 @@ class Settings:
     redis_url: str = ""
     redis_password: str = ""
     redis_namespace: str = "cs:dev"
+    reranker_url: str = ""
+    reranker_key: str = ""
+    reranker_model: str = ""
+    distributed_gate_enabled: bool = False
 
     @classmethod
     def from_env(cls):
@@ -68,7 +72,11 @@ class Settings:
             trusted_http_hosts=tuple(x.strip().lower() for x in os.getenv('AI_TRUSTED_HTTP_HOSTS', 'milvus,qdrant').split(',') if x.strip()),
             redis_url=(os.getenv("AI_REDIS_URL") or os.getenv("REDIS_CACHE_ADDRESS") or "").strip(),
             redis_password=(os.getenv("AI_REDIS_PASSWORD") or os.getenv("REDIS_CACHE_PASSWORD") or "").strip(),
-            redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev")
+            redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
+            reranker_url=os.getenv("AI_RERANKER_URL", "").rstrip("/"),
+            reranker_key=os.getenv("AI_RERANKER_KEY", ""),
+            reranker_model=os.getenv("AI_RERANKER_MODEL", ""),
+            distributed_gate_enabled=os.getenv("AI_DISTRIBUTED_GATE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"))
     def validate(self):
         if not 1<=self.max_concurrent_requests<=32:raise ValueError("AI_MAX_CONCURRENT_REQUESTS 必须为1至32")
         if len(self.api_key)<24:
@@ -78,7 +86,7 @@ class Settings:
         import re
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",self.collection):
             raise ValueError("非法向量集合名")
-        for prefix in ("embedding", "llm"):
+        for prefix in ("embedding", "llm", "reranker"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):
                 raise ValueError(prefix+" 的地址、密钥、模型名称必须同时配置")
@@ -91,6 +99,7 @@ class Settings:
         if self.milvus_uri and not (self.embedding_url and self.embedding_key and self.embedding_model):
             raise ValueError("Milvus 商品语义索引必须配置完整 Embedding 模型")
         for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
+                                      (self.reranker_url, 'Reranker', False),
                                       (self.qdrant_url, 'Qdrant', True), (self.milvus_uri, 'Milvus', True)):
             validate_service_url(url, label, self.trusted_http_hosts, root_only=root_only)
         if self.qdrant_url and not self.qdrant_key:

@@ -19,6 +19,18 @@ INTERNAL_SNIPPET='内部资料来源，原文片段不公开展示'
 
 _ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]+")
 _CJK_SEQ_RE = re.compile(r"[\u3400-\u9fff]+")
+_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！？!?\n]+")
+_SERVICE_FOCUS_RE = re.compile(
+    r"规则|规定|政策|须知|说明|流程|办法|细则|规范|指南|标准|质保|保修|换新|调换|退换|退款|退货|售后|"
+    r"自提|取货|核销|延时|顺延|保留|分单|拆单|营业|配送|外卖|支付|付款|发票|温控|保质|临期|过敏|"
+    r"预警|暴雨|台风|赔付|争议|仲裁|举证|隐私|权限|禁售|限电|功率|跳闸|代取|实测|测机|借车|熄灯|"
+    r"怎么算|怎么处理|怎么办理|怎么办|多久|几点|在哪|哪里|位置|地址|能否|是否|能不能|可以吗"
+)
+_KNOWLEDGE_NOISE_PHRASES = (
+    "请问", "一下", "帮我", "给我", "顺便", "另外", "同时", "问下", "查下", "确认下", "看看",
+    "怎么", "如何", "怎样", "什么", "哪些", "有没有", "能不能", "可以", "是否", "能否",
+    "如果", "的话", "就是", "这个", "那个", "这些", "那些", "以及", "或者", "还有", "但是", "不过",
+)
 
 
 def tokens(text: str) -> list[str]:
@@ -28,6 +40,58 @@ def tokens(text: str) -> list[str]:
         words.extend(seq)
         words.extend(seq[i:i+2] for i in range(len(seq)-1))
     return words
+
+
+def _phrase_tokens(text: str) -> Counter[str]:
+    """提取多字符词项（CJK 二元组与 >=2 字符 ASCII/数字词），过滤单字噪声同时避免 3-gram 重复放大长词。"""
+    lowered = text.lower()
+    bag: Counter[str] = Counter()
+    for word in _ASCII_TOKEN_RE.findall(lowered):
+        if len(word) >= 2:
+            bag[word] += 1
+    for seq in _CJK_SEQ_RE.findall(lowered):
+        seq_len = len(seq)
+        if seq_len < 2:
+            continue
+        for i in range(seq_len - 1):
+            bag[seq[i:i + 2]] += 1
+    return bag
+
+
+_SHOPPING_CLAUSE_HINT_RE = re.compile(
+    r"预算|元以内|块钱|想买|要买|帮我买|帮我挑|帮我选|帮我配|搭配买|推荐|对比|比一下|比比|想入|来一|来两|来三|\d+\s*[元块]"
+)
+
+
+def _query_phrase_weights(query: str) -> dict[str, float]:
+    """为知识检索生成多字词项权重；仅在“购物+规则”混合提问时聚焦规则/服务子句、弱化纯商品描述词。"""
+    cleaned = query.lower()
+    for noise in _KNOWLEDGE_NOISE_PHRASES:
+        cleaned = cleaned.replace(noise, " ")
+    base_counts = _phrase_tokens(cleaned)
+    if not base_counts:
+        return {}
+
+    weights: dict[str, float] = {term: 1.0 for term in base_counts}
+    clauses = [part.strip() for part in _CLAUSE_SPLIT_RE.split(query) if part.strip()]
+    if len(clauses) >= 2 and any(_SHOPPING_CLAUSE_HINT_RE.search(c) for c in clauses):
+        focus_clauses = [
+            c for c in clauses
+            if _SERVICE_FOCUS_RE.search(c) and not _SHOPPING_CLAUSE_HINT_RE.search(c)
+        ]
+        if focus_clauses and len(focus_clauses) < len(clauses):
+            focus_text = " ".join(focus_clauses).lower()
+            for noise in _KNOWLEDGE_NOISE_PHRASES:
+                focus_text = focus_text.replace(noise, " ")
+            focus_terms = set(_phrase_tokens(focus_text))
+            if focus_terms:
+                weights = {
+                    term: (2.8 if term in focus_terms else 0.45)
+                    for term in base_counts
+                }
+                for term in focus_terms:
+                    weights.setdefault(term, 2.8)
+    return weights
 
 def local_vector(text: str, size: int=256) -> list[float]:
     values=[0.0]*size
@@ -66,15 +130,19 @@ def chunks(text: str, length: int=700, overlap: int=80) -> list[str]:
     return [normalized[i:i+length] for i in range(0,len(normalized),length-overlap)]
 
 from .provider import Provider
+from .reranker import CrossEncoderReranker
 
 class KnowledgeStore:
     _CHUNK_CACHE_MAX = 4096
 
     def __init__(self,settings: Settings):
-        self.settings=settings;self.provider=Provider(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
+        self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
         self._qdrant_lock=threading.Lock();self._qdrant_client: httpx.Client | None=None
         self._chunk_cache_lock=threading.Lock()
-        self._chunk_cache: OrderedDict[tuple[str, int, str, str, str], tuple[Counter[str], int, str, list[float] | None, float]] = OrderedDict()
+        self._chunk_cache: OrderedDict[
+            tuple[str, int, str, str, str],
+            tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]],
+        ] = OrderedDict()
         db_path = Path(settings.db_path)
         fresh = not db_path.exists()
         self.db=sqlite3.connect(settings.db_path,check_same_thread=False,isolation_level=None)
@@ -98,8 +166,13 @@ class KnowledgeStore:
             stale = [k for k in self._chunk_cache if k[0].startswith(prefix) or k[0] == doc_id]
             for k in stale:
                 self._chunk_cache.pop(k, None)
-    def _chunk_features(self, row: dict[str, Any], *, need_vector: bool) -> tuple[Counter[str], int, str, list[float] | None, float]:
-        """缓存分片分词频次、内容哈希与已解析向量（按分片 ID/版本/模型/原文精确命中，避免外部改写脏读）。"""
+    def _chunk_features(
+        self,
+        row: dict[str, Any],
+        *,
+        need_vector: bool,
+    ) -> tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]]:
+        """缓存分片分词频次、内容哈希、已解析向量与标题/正文短语频次（按分片 ID/版本/模型/原文精确命中，避免外部改写脏读）。"""
         key = (row['id'], row['document_version'], row['model'], row['title'], row['body'])
         with self._chunk_cache_lock:
             cached = self._chunk_cache.get(key)
@@ -107,23 +180,75 @@ class KnowledgeStore:
                 self._chunk_cache.move_to_end(key)
                 return cached
         if cached is not None:
-            term_counts, term_len, content_hash, _, _ = cached
+            term_counts, term_len, content_hash, _, _, body_phrases, body_phrase_len, title_phrases = cached
         else:
             term_counts = Counter(tokens(row['title'] + ' ' + row['body']))
             term_len = sum(term_counts.values())
             content_hash = hashlib.sha256(row['body'].encode('utf-8')).hexdigest()
+            body_phrases = _phrase_tokens(row['body'])
+            body_phrase_len = sum(body_phrases.values())
+            title_phrases = _phrase_tokens(row['title'])
         vec: list[float] | None = None
         vec_norm = 0.0
         if need_vector and row.get('embedding') is not None:
             vec = json.loads(row['embedding'])
             vec_norm = math.sqrt(sum(x * x for x in vec))
-        entry = (term_counts, term_len, content_hash, vec, vec_norm)
+        entry = (term_counts, term_len, content_hash, vec, vec_norm, body_phrases, body_phrase_len, title_phrases)
         with self._chunk_cache_lock:
             self._chunk_cache[key] = entry
             self._chunk_cache.move_to_end(key)
             while len(self._chunk_cache) > self._CHUNK_CACHE_MAX:
                 self._chunk_cache.popitem(last=False)
         return entry
+
+    @staticmethod
+    def _phrase_specificity_ranking(
+        query: str,
+        rows: list[dict[str, Any]],
+        features: list[tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]]],
+        candidate_indices: list[int],
+    ) -> list[tuple[int, float]]:
+        """基于多字词项（2/3-gram 与 ASCII 词）的 length-normalized BM25 精排，过滤单字噪声并区分同文档多分片正文。"""
+        if not candidate_indices:
+            return []
+        q_weights = _query_phrase_weights(query)
+        if not q_weights:
+            return []
+        doc_count = len(rows)
+        # 统计所有授权分片的综合长度与正文长度，避免偏向多片长文档。
+        combined_lens = [f[6] + sum(f[7].values()) for f in features]
+        avg_len = (sum(combined_lens) / doc_count) or 1.0
+        avg_body_len = (sum(f[6] for f in features) / doc_count) or 1.0
+        idfs: dict[str, float] = {}
+        for term in q_weights:
+            df = sum(1 for f in features if term in f[5] or term in f[7])
+            if df > 0:
+                idfs[term] = math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5))
+        if not idfs:
+            return []
+        scored: list[tuple[int, float]] = []
+        for i in candidate_indices:
+            body_bag = features[i][5]
+            body_len = features[i][6]
+            title_bag = features[i][7]
+            denom_all = 1.2 * (0.25 + 0.75 * combined_lens[i] / avg_len)
+            denom_body = 1.2 * (0.25 + 0.75 * body_len / avg_body_len)
+            combined_score = 0.0
+            body_only_score = 0.0
+            for term, idf in idfs.items():
+                w = q_weights[term]
+                b_tf = body_bag.get(term, 0)
+                t_tf = title_bag.get(term, 0)
+                c_tf = b_tf + t_tf
+                if c_tf:
+                    combined_score += w * idf * (c_tf * 2.2) / (c_tf + denom_all)
+                if b_tf:
+                    body_only_score += w * idf * (b_tf * 2.2) / (b_tf + denom_body)
+            total = combined_score + 0.25 * body_only_score
+            if total > 0.0:
+                scored.append((i, total))
+        scored.sort(key=lambda item: (-item[1], rows[item[0]]['id']))
+        return scored[:30]
     def close(self):
         with self._chunk_cache_lock:
             self._chunk_cache.clear()
@@ -132,6 +257,7 @@ class KnowledgeStore:
                 try:self._qdrant_client.close()
                 except Exception:pass
             self._qdrant_client=None
+        if hasattr(self,'reranker') and self.reranker is not None:self.reranker.close()
         if hasattr(self.provider,'close'):self.provider.close()
         self.db.close()
     @observed('qdrant')
@@ -290,8 +416,33 @@ class KnowledgeStore:
             failure('knowledge.vector_fallback', error)
             mode='BM25_DEGRADED'
         scores:dict[int,float]={}
-        rankings=(sparse,) if _strategy=='sparse' else (dense,) if _strategy=='dense' else (sparse,dense)
-        scores=reciprocal_rank_fusion(*rankings)
+        if _strategy=='sparse':
+            scores=reciprocal_rank_fusion(sparse)
+        elif _strategy=='dense':
+            scores=reciprocal_rank_fusion(dense)
+        elif mode=='REMOTE_EMBEDDING':
+            # 存在真实远端语义向量时保持 BM25 与向量检索均衡融合。
+            scores=reciprocal_rank_fusion(sparse,dense,weights=(1.0,1.0))
+        else:
+            # 仅本地字符特征向量模式（含内部不可外发文档）：降权低精度 char-ngram 避免稀释 BM25，
+            # 融合多字词项 BM25 精排并保留归一化置信度间隔，防止随机哈希碰撞翻转高置信首条，
+            # 同时在混合提问与多分片文档中凸显深层高相关分片（ordinal>=1）。
+            candidate_pool=list(range(len(rows))) if len(rows)<=256 else list(dict.fromkeys([i for i,_ in sparse]+[i for i,_ in dense]))
+            phrase_rank=self._phrase_specificity_ranking(query,rows,features,candidate_pool)
+            if phrase_rank:
+                scores=reciprocal_rank_fusion(sparse,dense,phrase_rank,weights=(1.0,0.15,1.0))
+            else:
+                scores=reciprocal_rank_fusion(sparse,dense,weights=(1.0,0.15))
+            if sparse:
+                max_sparse=sparse[0][1]
+                if max_sparse>0:
+                    for i,s_val in sparse:
+                        scores[i]=scores.get(i,0.0)+0.008*(s_val/max_sparse)
+            if phrase_rank:
+                max_phrase=phrase_rank[0][1]
+                if max_phrase>0:
+                    for i,p_val in phrase_rank:
+                        scores[i]=scores.get(i,0.0)+0.012*(p_val/max_phrase)
         selected=stable_top_k(scores,tie_breaker=lambda i: rows[i]['id'],limit=top_k)
         if _trace is not None:
             _trace.update(authorized=[r['id'] for r in rows], sparse=[rows[i]['id'] for i,_ in sparse],
