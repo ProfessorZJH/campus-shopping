@@ -451,6 +451,267 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         issues = _find_markdown_link_issues(doc_path)
         self.assertEqual(issues, [], f"Markdown link/fence issues in {doc_path.name}: {issues}")
 
+    def test_browser_console_401_filter_and_server_error_helpers(self):
+        # Pre-login anonymous /api/v1/auth/me 401 is expected and filtered
+        self.assertEqual(
+            harness.classify_browser_console_message(
+                msg_type="error",
+                text="Failed to load resource: the server responded with a status of 401 ()",
+                url="http://127.0.0.1:53639/api/v1/auth/me",
+                logged_in=False,
+            ),
+            ("expected_anon_auth_401", None),
+        )
+
+        # Post-login /api/v1/auth/me 401 must NOT be ignored
+        kind, detail = harness.classify_browser_console_message(
+            msg_type="error",
+            text="Failed to load resource: 401",
+            url="http://127.0.0.1:53639/api/v1/auth/me",
+            logged_in=True,
+        )
+        self.assertEqual(kind, "error")
+        self.assertIn("/api/v1/auth/me", detail or "")
+
+        # Pre-login 401 on any other endpoint must NOT be ignored
+        kind, detail = harness.classify_browser_console_message(
+            msg_type="error",
+            text="Failed to load resource: 401",
+            url="http://127.0.0.1:53639/api/v1/orders/page",
+            logged_in=False,
+        )
+        self.assertEqual(kind, "error")
+        self.assertIn("/api/v1/orders/page", detail or "")
+
+        # Pre-login 500 on /api/v1/auth/me must NOT be ignored
+        kind, _ = harness.classify_browser_console_message(
+            msg_type="error",
+            text="Failed to load resource: 500",
+            url="http://127.0.0.1:53639/api/v1/auth/me",
+            logged_in=False,
+        )
+        self.assertEqual(kind, "error")
+
+        # Non-error console messages are ignored
+        self.assertEqual(
+            harness.classify_browser_console_message(
+                msg_type="warning",
+                text="some warning",
+                url="http://127.0.0.1:53639/",
+                logged_in=True,
+            ),
+            ("ignore", None),
+        )
+
+        # Server error helper flags >=500 only
+        self.assertIsNone(harness.format_browser_server_error(200, "GET", "http://127.0.0.1/api/v1/orders/page"))
+        self.assertIsNone(harness.format_browser_server_error(401, "GET", "http://127.0.0.1/api/v1/auth/me"))
+        self.assertIsNone(harness.format_browser_server_error(403, "GET", "http://127.0.0.1/api/v1/admin/observability/metrics"))
+        self.assertEqual(
+            harness.format_browser_server_error(500, "GET", "http://127.0.0.1/api/v1/orders/page"),
+            "HTTP 500 GET http://127.0.0.1/api/v1/orders/page",
+        )
+
+    def test_browser_orders_expectations_align_with_vue_sources(self):
+        self.assertEqual(harness.format_short_order_id(None), "")
+        self.assertEqual(harness.format_short_order_id(""), "")
+        self.assertEqual(harness.format_short_order_id("ord-123456"), "ord-123456")
+        self.assertEqual(harness.format_short_order_id("ord1234567890abcdef"), "ORD12345")
+
+        spec = harness.build_browser_orders_expectations(
+            expected_product_title="冰萃乌龙",
+            expected_order_id="ord1234567890abcdef",
+        )
+        self.assertEqual(spec["listRoute"], "/#/orders")
+        self.assertEqual(spec["expectedStatusText"], "已完成")
+        self.assertEqual(spec["expectedShortNo"], "#ORD12345")
+
+        orders_js = (REPO_ROOT / "frontend" / "src" / "pages" / "Orders.js").read_text(encoding="utf-8")
+        order_card_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderDetailCard.vue").read_text(encoding="utf-8")
+        timeline_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderTimelineDrawer.vue").read_text(encoding="utf-8")
+
+        self.assertIn("order-tabs tmall-order-tabs", orders_js)
+        self.assertIn("orders-grid", orders_js)
+        self.assertIn("consumer-order-card", order_card_vue)
+        self.assertIn("order-card-head", order_card_vue)
+        self.assertIn("order-short-no", order_card_vue)
+        self.assertIn("order-detail-line", order_card_vue)
+        self.assertIn("reviewed-done-pill", order_card_vue)
+        self.assertIn("pickup-hero", timeline_vue)
+        self.assertIn("complete: detail.status === 'COMPLETED'", timeline_vue)
+
+    def test_run_browser_smoke_orders_journey_and_error_guards_with_stubbed_playwright(self):
+        from types import ModuleType, SimpleNamespace
+
+        def _make_playwright_module(*, inject_post_login_500: bool = False, leak_secret_in_error: str = ""):
+            events: list[str] = []
+
+            class FakeExpect:
+                def __init__(self, target):
+                    self.target = target
+
+                def to_be_visible(self, timeout=None):
+                    events.append(f"visible:{self.target.selector}")
+
+                def to_have_count(self, count, timeout=None):
+                    events.append(f"count:{self.target.selector}={count}")
+
+                def to_have_text(self, text, timeout=None):
+                    events.append(f"text:{self.target.selector}={text}")
+
+            class FakeLocator:
+                def __init__(self, selector, page):
+                    self.selector = selector
+                    self.page = page
+
+                @property
+                def first(self):
+                    return FakeLocator(f"{self.selector}:first", self.page)
+
+                @property
+                def last(self):
+                    return FakeLocator(f"{self.selector}:last", self.page)
+
+                def locator(self, sub):
+                    return FakeLocator(f"{self.selector} {sub}", self.page)
+
+                def filter(self, has_text=None):
+                    return FakeLocator(f"{self.selector}[text={has_text}]", self.page)
+
+                def fill(self, value):
+                    events.append(f"fill:{self.selector}")
+
+                def click(self):
+                    events.append(f"click:{self.selector}")
+                    if inject_post_login_500 and "consumer-order-card" in self.selector:
+                        resp = SimpleNamespace(
+                            status=500,
+                            url=f"http://127.0.0.1:59999/api/v1/orders/ord1234567890?pwd={leak_secret_in_error}",
+                            request=SimpleNamespace(method="GET"),
+                        )
+                        self.page.handlers["response"](resp)
+
+                def inner_text(self):
+                    return "为您推荐冰萃乌龙，20元以内现做自提。"
+
+            class FakeResponseCtx:
+                def __init__(self):
+                    self.value = SimpleNamespace(status=200)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+            class FakePage:
+                def __init__(self):
+                    self.handlers = {}
+
+                def on(self, name, fn):
+                    self.handlers[name] = fn
+
+                def goto(self, url, wait_until=None, timeout=None):
+                    events.append(f"goto:{url}")
+                    if url.endswith("/#/"):
+                        # Simulate expected pre-login anonymous /api/v1/auth/me 401 probe
+                        self.handlers["console"](
+                            SimpleNamespace(
+                                type="error",
+                                text="Failed to load resource: 401",
+                                location={"url": "http://127.0.0.1:59999/api/v1/auth/me"},
+                            )
+                        )
+
+                def locator(self, selector):
+                    return FakeLocator(selector, self)
+
+                def get_by_label(self, label):
+                    return FakeLocator(f"label:{label}", self)
+
+                def expect_response(self, predicate, timeout=None):
+                    return FakeResponseCtx()
+
+            class FakeContext:
+                def new_page(self):
+                    return FakePage()
+
+            class FakeBrowser:
+                def new_context(self, **kwargs):
+                    return FakeContext()
+
+                def close(self):
+                    events.append("browser:close")
+
+            class FakePlaywrightCtx:
+                def __enter__(self):
+                    return SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kwargs: FakeBrowser()))
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+            pw_pkg = ModuleType("playwright")
+            sync_mod = ModuleType("playwright.sync_api")
+            sync_mod.expect = lambda target: FakeExpect(target)
+            sync_mod.sync_playwright = lambda: FakePlaywrightCtx()
+            pw_pkg.sync_api = sync_mod
+            return pw_pkg, sync_mod, events
+
+        buyer_pwd = "BrowserBuyerSecret_" + secrets.token_urlsafe(12)
+        pw_pkg, sync_mod, events = _make_playwright_module()
+        with patch.dict(sys.modules, {"playwright": pw_pkg, "playwright.sync_api": sync_mod}):
+            summary = harness.run_browser_smoke(
+                "http://127.0.0.1:59999",
+                buyer_username="live_buyer",
+                buyer_password=buyer_pwd,
+                expected_product_title="冰萃乌龙",
+                expected_order_id="ord1234567890abcdef",
+            )
+
+        self.assertEqual(summary["status"], "PASS")
+        self.assertEqual(summary["consoleErrors"], 0)
+        self.assertEqual(summary["pageErrors"], 0)
+        self.assertEqual(summary["serverErrors"], 0)
+        self.assertEqual(summary["expectedAnonAuthProbe401"], 1)
+        self.assertTrue(summary["ordersListVerified"])
+        self.assertTrue(summary["orderDetailVerified"])
+        self.assertEqual(summary["completedOrderShortNo"], "#ORD12345")
+        self.assertIn("goto:http://127.0.0.1:59999/#/orders", events)
+        self.assertIn("click:.orders-grid .consumer-order-card[text=冰萃乌龙]:first", events)
+        self.assertIn("visible:section.pickup-hero.complete", events)
+        self.assertIn("visible:.reviewed-done-pill", events)
+        self.assertIn("browser:close", events)
+
+        # Post-login 500 must fail AND redact buyer password from error message
+        pw_pkg_err, sync_mod_err, _ = _make_playwright_module(
+            inject_post_login_500=True,
+            leak_secret_in_error=buyer_pwd,
+        )
+        with patch.dict(sys.modules, {"playwright": pw_pkg_err, "playwright.sync_api": sync_mod_err}):
+            with self.assertRaises(AssertionError) as ctx:
+                harness.run_browser_smoke(
+                    "http://127.0.0.1:59999",
+                    buyer_username="live_buyer",
+                    buyer_password=buyer_pwd,
+                    expected_product_title="冰萃乌龙",
+                    expected_order_id="ord1234567890abcdef",
+                )
+        self.assertNotIn(buyer_pwd, str(ctx.exception))
+        self.assertIn("HTTP 500", str(ctx.exception))
+
+    def test_final_wave6_architecture_doc_exists_and_all_relative_links_resolve(self):
+        doc_path = REPO_ROOT / "docs" / "architecture" / "SYSTEM-EVOLUTION-FINAL-20261206.md"
+        self.assertTrue(doc_path.is_file(), f"Missing final Wave 6 architecture doc: {doc_path}")
+        content = doc_path.read_text(encoding="utf-8")
+        for wave in ("Wave 1", "Wave 2", "Wave 3", "Wave 4", "Wave 5", "Wave 6"):
+            self.assertIn(wave, content)
+        self.assertIn("```mermaid", content)
+        self.assertIn("ArchitectureFitnessTest.java", content)
+        self.assertIn("verify-live-fullstack.py", content)
+
+        issues = _find_markdown_link_issues(doc_path)
+        self.assertEqual(issues, [], f"Markdown link/fence issues in {doc_path.name}: {issues}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,7 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -55,6 +56,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
@@ -83,15 +85,46 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Wave 1 + Wave 2 架构适应度门禁套件（零外部依赖：纯 JDK 17 反射 + 类路径扫描 + javac AST）。
+ * Wave 1–Wave 6 架构适应度门禁套件（零外部依赖：纯 JDK 17 反射 + 类路径扫描 + javac AST）。
  *
- * <p>扫描多模块反应堆的真实编译产物与生产源码，固化分层边界、领域聚合强类型状态、AI 长调用非事务约束、
- * 管理员端点鉴权链路以及生产代码日志卫生，防止后续演进发生架构退化。
+ * <p>扫描多模块反应堆的真实编译产物、生产源码与前端源码，固化分层边界、领域聚合强类型状态、AI 长调用与网关非事务约束、
+ * 管理员端点鉴权链路、生产代码日志卫生、防上帝类膨胀红线、前端零 {@code v-html} XSS 边界以及包级私有协作者封装，防止后续演进发生架构退化。
  */
 class ArchitectureFitnessTest {
 
     private static final String BASE_PACKAGE = "cn.bugstack.ai";
     private static final String BASE_PATH = "cn/bugstack/ai";
+    private static final int MAX_PRODUCTION_JAVA_LINES = 950;
+    private static final List<String> PRODUCTION_JAVA_MODULES = List.of(
+        "campus-shopping-types",
+        "campus-shopping-api",
+        "campus-shopping-domain",
+        "campus-shopping-case",
+        "campus-shopping-infrastructure",
+        "campus-shopping-trigger",
+        "campus-shopping-app"
+    );
+    private static final List<String> NON_TRANSACTIONAL_AI_GATEWAY_CLASSES = List.of(
+        "cn.bugstack.ai.infrastructure.gateway.AiGatewayService",
+        "cn.bugstack.ai.infrastructure.gateway.AiGatewayHttpTransport",
+        "cn.bugstack.ai.infrastructure.gateway.AiSseStreamParser",
+        "cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway"
+    );
+    private static final List<String> PACKAGE_PRIVATE_COLLABORATOR_CLASSES = List.of(
+        "cn.bugstack.ai.infrastructure.redis.RedisAsyncRetrySupport",
+        "cn.bugstack.ai.infrastructure.redis.RedisSecuritySupport",
+        "cn.bugstack.ai.infrastructure.redis.RedisHotRankingSupport",
+        "cn.bugstack.ai.infrastructure.redis.RedisRealtimeBrokerSupport",
+        "cn.bugstack.ai.infrastructure.gateway.AiGatewayHttpTransport",
+        "cn.bugstack.ai.infrastructure.gateway.AiSseStreamParser",
+        "cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry",
+        "cn.bugstack.ai.trigger.http.RealtimeEventFrameWriter"
+    );
+    private static final List<String> NARROW_PUBLIC_FACADE_CLASSES = List.of(
+        "cn.bugstack.ai.infrastructure.redis.CampusRedisHub",
+        "cn.bugstack.ai.infrastructure.gateway.AiGatewayService",
+        "cn.bugstack.ai.trigger.http.RealtimeEventEndpoint"
+    );
     private static final Set<String> FORBIDDEN_DOMAIN_PREFIXES = Set.of(
         "jakarta.servlet.",
         "org.springframework.web.",
@@ -508,6 +541,134 @@ class ArchitectureFitnessTest {
             """
         );
         assertEquals(5, findForbiddenConsoleOrStackTraceUsages(dirtyUnit).size(), "应精确捕获全部 5 处违规输出与堆栈打印");
+    }
+
+    @Test
+    void noProductionJavaFileExceedsGodClassLineBudget() throws IOException {
+        List<String> violations = new ArrayList<>();
+        int scannedFiles = 0;
+        Set<String> coveredModules = new LinkedHashSet<>();
+
+        for (String module : PRODUCTION_JAVA_MODULES) {
+            Path srcRoot = repoRoot.resolve(module).resolve("src").resolve("main").resolve("java");
+            assertTrue(Files.isDirectory(srcRoot), "缺少核心生产源码目录: " + srcRoot);
+            List<Path> moduleJavaFiles;
+            try (var walk = Files.walk(srcRoot)) {
+                moduleJavaFiles = walk
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".java"))
+                    .sorted(Comparator.comparing(Path::toString))
+                    .toList();
+            }
+            if (!moduleJavaFiles.isEmpty()) {
+                coveredModules.add(module);
+            }
+            for (Path javaFile : moduleJavaFiles) {
+                scannedFiles++;
+                int lineCount = Files.readAllLines(javaFile, StandardCharsets.UTF_8).size();
+                if (lineCount > MAX_PRODUCTION_JAVA_LINES) {
+                    String rel = repoRoot.relativize(javaFile).toString().replace('\\', '/');
+                    violations.add(rel + " 达到 " + lineCount + " 行，超出单文件上限 " + MAX_PRODUCTION_JAVA_LINES + " 行");
+                }
+            }
+        }
+
+        assertEquals(new LinkedHashSet<>(PRODUCTION_JAVA_MODULES), coveredModules, "应完整覆盖七个生产 Java 模块");
+        assertTrue(scannedFiles >= 400, "生产 Java 源码扫描数量异常偏低: " + scannedFiles);
+        assertTrue(violations.isEmpty(), () -> "检测到上帝类行数回退（上限 " + MAX_PRODUCTION_JAVA_LINES + " 行）:\n" + String.join("\n", violations));
+    }
+
+    @Test
+    void zeroVHtmlDirectiveAcrossFrontendSources() throws IOException {
+        Path frontendSrc = repoRoot.resolve("frontend").resolve("src");
+        assertTrue(Files.isDirectory(frontendSrc), "缺少前端源码目录: " + frontendSrc);
+
+        List<Path> frontendFiles;
+        try (var walk = Files.walk(frontendSrc)) {
+            frontendFiles = walk.filter(Files::isRegularFile).sorted(Comparator.comparing(Path::toString)).toList();
+        }
+        assertTrue(frontendFiles.size() >= 50, "frontend/src 源码文件数异常偏低: " + frontendFiles.size());
+
+        List<String> violations = new ArrayList<>();
+        for (Path file : frontendFiles) {
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            if (containsVHtmlDirective(content)) {
+                String rel = repoRoot.relativize(file).toString().replace('\\', '/');
+                violations.add(rel + " 出现禁止的 v-html 指令");
+            }
+        }
+        assertTrue(violations.isEmpty(), () -> "frontend/src 严禁使用 v-html 以防 DOM XSS:\n" + String.join("\n", violations));
+
+        // 反向与抗误报自检
+        assertTrue(containsVHtmlDirective("<div v-html=\"userInput\"></div>"), "应准确捕获标准 v-html 指令");
+        assertTrue(containsVHtmlDirective("<div V-HTML=\"payload\"></div>"), "应准确捕获大写 V-HTML 变体");
+        assertFalse(containsVHtmlDirective("<div>{{ safeText }}</div>"), "安全插值模板不应误报");
+    }
+
+    @Test
+    void aiGatewaysAndTransportCollaboratorsNeverDeclareTransactional() throws Exception {
+        List<String> violations = new ArrayList<>();
+        for (String fqn : NON_TRANSACTIONAL_AI_GATEWAY_CLASSES) {
+            Class<?> target = Class.forName(fqn);
+            if (hasAnyTransactionalAnnotation(target)) {
+                violations.add(fqn + " 类级别声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
+            }
+            for (Method method : target.getDeclaredMethods()) {
+                if (!method.isSynthetic() && hasAnyTransactionalAnnotation(method)) {
+                    violations.add(fqn + "#" + method.getName() + " 声明了 @Transactional（违反 AI 长调用不持有数据库事务原则）");
+                }
+            }
+
+            ParsedSourceClass sourceClass = sourceClassesByFqn.get(fqn);
+            assertNotNull(sourceClass, "未找到 AI 网关/传输协作者源码 AST: " + fqn);
+            for (MethodTree methodTree : sourceClass.methods()) {
+                for (Tree annotation : methodTree.getModifiers().getAnnotations()) {
+                    if (annotation.toString().contains("Transactional")) {
+                        violations.add(fqn + "#" + methodTree.getName() + " 源码声明了 " + annotation);
+                    }
+                }
+            }
+        }
+        assertTrue(violations.isEmpty(), () -> "AI 网关与传输协作者禁止声明任何 @Transactional:\n" + String.join("\n", violations));
+    }
+
+    @Test
+    void wave3To5DecomposedCollaboratorsRemainPackagePrivate() throws Exception {
+        List<String> violations = new ArrayList<>();
+        for (String fqn : PACKAGE_PRIVATE_COLLABORATOR_CLASSES) {
+            Class<?> collaborator = Class.forName(fqn);
+            int mods = collaborator.getModifiers();
+            if (collaborator.isInterface() || collaborator.isMemberClass()) {
+                violations.add(fqn + " 应为顶层包级私有协作者实现类");
+            }
+            if (Modifier.isPublic(mods) || Modifier.isProtected(mods) || Modifier.isPrivate(mods)) {
+                violations.add(fqn + " 必须保持包级私有（package-private），实际修饰符: " + Modifier.toString(mods));
+            }
+        }
+        for (String fqn : NARROW_PUBLIC_FACADE_CLASSES) {
+            Class<?> facade = Class.forName(fqn);
+            if (!Modifier.isPublic(facade.getModifiers())) {
+                violations.add(fqn + " 窄门面类必须保持 public 可见性");
+            }
+        }
+        assertTrue(violations.isEmpty(), () -> "Wave 3–5 拆解协作者封装卫生违规:\n" + String.join("\n", violations));
+    }
+
+    private static boolean containsVHtmlDirective(String content) {
+        return content != null && content.toLowerCase(Locale.ROOT).contains("v-html");
+    }
+
+    private static boolean hasAnyTransactionalAnnotation(AnnotatedElement element) {
+        if (AnnotatedElementUtils.findMergedAnnotation(element, Transactional.class) != null) {
+            return true;
+        }
+        for (Annotation annotation : element.getAnnotations()) {
+            String name = annotation.annotationType().getSimpleName();
+            if ("Transactional".equals(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void checkForbiddenDomainType(String location, Class<?> rawType, List<String> violations) {
