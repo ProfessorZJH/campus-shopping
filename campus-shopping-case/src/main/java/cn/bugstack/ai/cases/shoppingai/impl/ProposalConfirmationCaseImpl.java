@@ -120,9 +120,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             ProposalItemVO item = proposed.get(sku);
             SkuOfferVO offer = offers.get(sku);
             require(
-                offer != null &&
-                    offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED &&
-                    offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
+                offer != null && offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
                 ResponseCode.PRODUCT_UNAVAILABLE
             );
             require(
@@ -171,11 +169,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         Map<String, ProposalItemVO> proposed = new HashMap<>(Math.max(4, items.size() * 2));
         for (ProposalItemVO item : items) {
             require(
-                item != null &&
-                    item.skuId() != null &&
-                    !item.skuId().isBlank() &&
-                    item.skuId().equals(item.skuId().strip()) &&
-                    !hasControlChar(item.skuId()),
+                item != null && item.skuId() != null && !item.skuId().isBlank() && item.skuId().equals(item.skuId().strip()) && !hasControlChar(item.skuId()),
                 ResponseCode.STATE_CONFLICT
             );
             require(proposed.putIfAbsent(item.skuId(), item) == null, ResponseCode.STATE_CONFLICT);

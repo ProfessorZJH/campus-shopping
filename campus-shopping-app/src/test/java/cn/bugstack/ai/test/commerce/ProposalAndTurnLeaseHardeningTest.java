@@ -298,7 +298,7 @@ class ProposalAndTurnLeaseHardeningTest {
         try {
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < threads; i++) {
-                String skuInput = (i % 2 == 0) ? "sku-1" : " sku-1 ";
+                String skuInput = i % 2 == 0 ? "sku-1" : " sku-1 ";
                 futures.add(
                     pool.submit(() -> {
                         ready.countDown();
@@ -451,7 +451,15 @@ class ProposalAndTurnLeaseHardeningTest {
         assertEquals(newerTurn.token(), repo.activeToken(convId), "过期 token 提交不得清除新租约");
 
         // 3) 有效 turn_token 在短事务内原子提交消息、引用、提案并释放租约。
-        ProposalVO created = turnCase.complete(newerTurn, "新问题\n带换行", "新答案", List.of(item), List.of(citation), clock.instant().plusSeconds(600), "fp-new");
+        ProposalVO created = turnCase.complete(
+            newerTurn,
+            "新问题\n带换行",
+            "新答案",
+            List.of(item),
+            List.of(citation),
+            clock.instant().plusSeconds(600),
+            "fp-new"
+        );
         assertNotNull(created);
         assertEquals("PENDING", created.status());
         assertNull(repo.activeToken(convId), "成功提交后租约必须同步释放");
@@ -488,7 +496,9 @@ class ProposalAndTurnLeaseHardeningTest {
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
             turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(item, item), List.of(citation), clock.instant().plusSeconds(600), "fp")
         );
-        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(item), List.of(citation), null, "fp"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(item), List.of(citation), null, "fp")
+        );
         assertEquals(activeTurn.token(), repo.activeToken(convId), "前置参数拦截不得提前消耗轮次租约");
         assertEquals(2, repo.messages(convId, 20).size(), "前置参数拦截不得写入消息");
 
@@ -596,7 +606,13 @@ class ProposalAndTurnLeaseHardeningTest {
             verify(catalog).candidateRecall(List.of("文具"), 200);
             verify(catalog).candidateRecallByIds(List.of());
             assertEquals(150, snap.candidates().size(), "应完整保留 150 个可售商品（不得截断为 100），且过滤全部不可售 SKU");
-            assertTrue(snap.candidates().stream().anyMatch(c -> "sku-145".equals(c.skuId())), "超过 100 条的老商品必须保留在候选集");
+            assertTrue(
+                snap
+                    .candidates()
+                    .stream()
+                    .anyMatch(c -> "sku-145".equals(c.skuId())),
+                "超过 100 条的老商品必须保留在候选集"
+            );
             Set<String> forbidden = Set.of(
                 "sku-unpub",
                 "sku-draft",
@@ -607,8 +623,18 @@ class ProposalAndTurnLeaseHardeningTest {
                 "sku-no-stock",
                 "sku-wrong-merchant"
             );
-            assertTrue(snap.candidates().stream().noneMatch(c -> forbidden.contains(c.skuId())));
-            assertTrue(snap.quotes().stream().noneMatch(q -> forbidden.contains(q.skuId())));
+            assertTrue(
+                snap
+                    .candidates()
+                    .stream()
+                    .noneMatch(c -> forbidden.contains(c.skuId()))
+            );
+            assertTrue(
+                snap
+                    .quotes()
+                    .stream()
+                    .noneMatch(q -> forbidden.contains(q.skuId()))
+            );
             assertTrue(snap.available().keySet().stream().noneMatch(forbidden::contains), "available 映射不得泄露不可售或跨商户异常库存");
             assertEquals(150, snap.available().size());
         }
@@ -670,77 +696,70 @@ class ProposalAndTurnLeaseHardeningTest {
         Principal buyer = () -> "buyer-1";
 
         // 1) 未登录调用 -> A0004，不触发 Case。
-        mvc
-            .perform(post("/api/v1/ai/chat").contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(chatRequest(null, "推荐钢笔"))))
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest(null, "推荐钢笔")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
         // 2) POST /ai/chat：空白问题、控制字符问题、超长问题、纯空白/控制字符 conversationId -> 0002。
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest(null, "   ")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest(null, "   ")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest(null, "问题含\u0000空字节")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest(null, "问题含\u0000空字节")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest("   ", "推荐文具")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest("   ", "推荐文具")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest("conv-1\n", "推荐文具")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest("conv-1\n", "推荐文具")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest(null, "a".repeat(2001))))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest(null, "a".repeat(2001))))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
         // 3) 路径参数空白 / 控制字符 / 超长 conversationId & proposalId -> 0002，防止空 ID 穿透到 ConversationService。
-        mvc
-            .perform(get("/api/v1/ai/conversations/{conversationId}/messages", "   ").principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations/{conversationId}/messages", "   ").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv\t1").principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv\t1").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(post("/api/v1/ai/conversations/{conversationId}/turn/cancel", "   ").principal(buyer))
+        mvc.perform(post("/api/v1/ai/conversations/{conversationId}/turn/cancel", "   ").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(get("/api/v1/ai/conversations/{conversationId}/proposals", "c".repeat(65)).principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations/{conversationId}/proposals", "c".repeat(65)).principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(post("/api/v1/ai/proposals/{proposalId}/reject", "prop\n1").principal(buyer))
+        mvc.perform(post("/api/v1/ai/proposals/{proposalId}/reject", "prop\n1").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
@@ -759,39 +778,34 @@ class ProposalAndTurnLeaseHardeningTest {
             withNullSku,
             twentyOneSkus
         )) {
-            mvc
-                .perform(
-                    post("/api/v1/ai/proposals/{proposalId}/confirm", "prop-1")
-                        .principal(buyer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(MAPPER.writeValueAsString(confirmRequest(badSkus)))
-                )
+            mvc.perform(
+                post("/api/v1/ai/proposals/{proposalId}/confirm", "prop-1")
+                    .principal(buyer)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(MAPPER.writeValueAsString(confirmRequest(badSkus)))
+            )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         }
-        mvc
-            .perform(
-                post("/api/v1/ai/proposals/{proposalId}/confirm", "   ")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
-            )
+        mvc.perform(
+            post("/api/v1/ai/proposals/{proposalId}/confirm", "   ")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
         // 5) 非法分页参数 & 调试检索控制字符/超长问题 -> 0002。
-        mvc
-            .perform(get("/api/v1/ai/conversations").param("page", "0").param("size", "20").principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations").param("page", "0").param("size", "20").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
-        mvc
-            .perform(get("/api/v1/ai/conversations").param("page", "1").param("size", "101").principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations").param("page", "1").param("size", "101").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         KnowledgeDebugRequestDTO badDebug = new KnowledgeDebugRequestDTO();
         badDebug.setQuestion("debug\u0000query");
-        mvc
-            .perform(post("/api/v1/ai/debug/retrieval").principal(buyer).contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(badDebug)))
+        mvc.perform(post("/api/v1/ai/debug/retrieval").principal(buyer).contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(badDebug)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
@@ -801,25 +815,23 @@ class ProposalAndTurnLeaseHardeningTest {
         when(shopping.chat("buyer-1", null, "推荐签字笔")).thenReturn(
             new ChatResult("conv-new", new AiAnswerVO("推荐黑色中性笔", "LOCAL_RETRIEVAL_DEMO", "BM25_DEGRADED", "签字笔", "", List.of(), List.of(), 12), null)
         );
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest("", "推荐签字笔")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest("", "推荐签字笔")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("0000"))
             .andExpect(jsonPath("$.data.conversationId").value("conv-new"));
 
         when(shopping.chat("buyer-1", "conv-cancel", "继续")).thenThrow(new AiTurnCancelledException());
-        mvc
-            .perform(
-                post("/api/v1/ai/chat")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(chatRequest("conv-cancel", "继续")))
-            )
+        mvc.perform(
+            post("/api/v1/ai/chat")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(chatRequest("conv-cancel", "继续")))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.STATE_CONFLICT.getCode()));
 
@@ -839,19 +851,17 @@ class ProposalAndTurnLeaseHardeningTest {
         assertFalse(unexpectedBody.contains("secret-jdbc-url-password"), "错误响应绝不得泄露内部异常正文");
 
         when(shopping.confirm("buyer-1", "prop-hijack", List.of("sku-1"))).thenThrow(new AppException(ResponseCode.AUTH_FORBIDDEN));
-        mvc
-            .perform(
-                post("/api/v1/ai/proposals/{proposalId}/confirm", "prop-hijack")
-                    .principal(buyer)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
-            )
+        mvc.perform(
+            post("/api/v1/ai/proposals/{proposalId}/confirm", "prop-hijack")
+                .principal(buyer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
+        )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
         when(shopping.turnStatus("buyer-1", "conv-missing")).thenReturn(null);
-        mvc
-            .perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv-missing").principal(buyer))
+        mvc.perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv-missing").principal(buyer))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.NOT_FOUND.getCode()));
 
@@ -1077,9 +1087,7 @@ class ProposalAndTurnLeaseHardeningTest {
             LeaseState state = states.get(id);
             if (state == null || !actor.equals(state.conversation.userId())) return null;
             Instant now = clock.instant();
-            String effective = (state.turnToken == null || state.turnExpiresAt == null || !state.turnExpiresAt.isAfter(now))
-                ? "IDLE"
-                : state.turnStatus;
+            String effective = state.turnToken == null || state.turnExpiresAt == null || !state.turnExpiresAt.isAfter(now) ? "IDLE" : state.turnStatus;
             return new ConversationTurnStatusVO(id, effective, state.cancelRequestedAt);
         }
 

@@ -274,13 +274,14 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         List<ProductCandidateSnapshot> result = new ArrayList<>(raw.size());
         for (ProductCandidateSnapshot snapshot : raw) {
             if (snapshot == null || snapshot.productId() == null || snapshot.productId().isBlank()) continue;
-            List<String> cleanSkus = snapshot.activeSkuIds() == null
-                ? List.of()
-                : snapshot
-                      .activeSkuIds()
-                      .stream()
-                      .filter(sku -> sku != null && !sku.isBlank())
-                      .toList();
+            List<String> cleanSkus =
+                snapshot.activeSkuIds() == null
+                    ? List.of()
+                    : snapshot
+                          .activeSkuIds()
+                          .stream()
+                          .filter(sku -> sku != null && !sku.isBlank())
+                          .toList();
             result.add(new ProductCandidateSnapshot(snapshot.productId(), cleanSkus));
         }
         return result;

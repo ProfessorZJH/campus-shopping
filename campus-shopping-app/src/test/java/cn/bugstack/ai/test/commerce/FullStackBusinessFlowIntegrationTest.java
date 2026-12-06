@@ -73,7 +73,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "campus.redis.enabled=false",
         "campus.security.rate-limit-enabled=false",
         "campus.ai.product-sync.enabled=false",
-        "server.servlet.session.cookie.secure=false"
+        "server.servlet.session.cookie.secure=false",
     }
 )
 @AutoConfigureMockMvc
@@ -81,15 +81,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 public class FullStackBusinessFlowIntegrationTest {
 
     private static final String TEST_PASSWORD = "Wave4-E2E-Password-2026!";
-    private static final Pattern CREATE_TABLE_PATTERN = Pattern.compile(
-        "(?is)CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+(\\w+)\\s*\\((.*)\\)\\s*$"
-    );
-    private static final Pattern UNIQUE_KEY_ITEM_PATTERN = Pattern.compile(
-        "(?is)^\\s*UNIQUE\\s+KEY\\s+(\\w+)\\s*(\\(.*\\))\\s*$"
-    );
-    private static final Pattern PLAIN_KEY_ITEM_PATTERN = Pattern.compile(
-        "(?is)^\\s*KEY\\s+\\w+\\s*\\(.*\\)\\s*$"
-    );
+    private static final Pattern CREATE_TABLE_PATTERN = Pattern.compile("(?is)CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+(\\w+)\\s*\\((.*)\\)\\s*$");
+    private static final Pattern UNIQUE_KEY_ITEM_PATTERN = Pattern.compile("(?is)^\\s*UNIQUE\\s+KEY\\s+(\\w+)\\s*(\\(.*\\))\\s*$");
+    private static final Pattern PLAIN_KEY_ITEM_PATTERN = Pattern.compile("(?is)^\\s*KEY\\s+\\w+\\s*\\(.*\\)\\s*$");
 
     private static final List<String> CLEANUP_TABLES = List.of(
         "ai_run_invocation",
@@ -168,49 +162,35 @@ public class FullStackBusinessFlowIntegrationTest {
                     if (h2JdbcUrl == null || !(bean instanceof DataSource ds)) {
                         return bean;
                     }
-                    return Proxy.newProxyInstance(
-                        DataSource.class.getClassLoader(),
-                        new Class<?>[] { DataSource.class },
-                        (proxy, method, args) -> {
-                            Object result;
-                            try {
-                                result = method.invoke(ds, args);
-                            } catch (InvocationTargetException ex) {
-                                throw ex.getTargetException();
-                            }
-                            if ("getConnection".equals(method.getName()) && result instanceof Connection conn) {
-                                return wrapH2Connection(conn);
-                            }
-                            return result;
+                    return Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] { DataSource.class }, (proxy, method, args) -> {
+                        Object result;
+                        try {
+                            result = method.invoke(ds, args);
+                        } catch (InvocationTargetException ex) {
+                            throw ex.getTargetException();
                         }
-                    );
+                        if ("getConnection".equals(method.getName()) && result instanceof Connection conn) {
+                            return wrapH2Connection(conn);
+                        }
+                        return result;
+                    });
                 }
             };
         }
 
         private static Connection wrapH2Connection(Connection delegate) {
-            return (Connection) Proxy.newProxyInstance(
-                Connection.class.getClassLoader(),
-                new Class<?>[] { Connection.class },
-                (proxy, method, args) -> {
-                    Object[] forwarded = args;
-                    if (
-                        "prepareStatement".equals(method.getName()) &&
-                        args != null &&
-                        args.length > 0 &&
-                        args[0] instanceof String sql &&
-                        sql.contains(") day,")
-                    ) {
-                        forwarded = args.clone();
-                        forwarded[0] = sql.replace(") day,", ") AS day,");
-                    }
-                    try {
-                        return method.invoke(delegate, forwarded);
-                    } catch (InvocationTargetException ex) {
-                        throw ex.getTargetException();
-                    }
+            return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] { Connection.class }, (proxy, method, args) -> {
+                Object[] forwarded = args;
+                if ("prepareStatement".equals(method.getName()) && args != null && args.length > 0 && args[0] instanceof String sql && sql.contains(") day,")) {
+                    forwarded = args.clone();
+                    forwarded[0] = sql.replace(") day,", ") AS day,");
                 }
-            );
+                try {
+                    return method.invoke(delegate, forwarded);
+                } catch (InvocationTargetException ex) {
+                    throw ex.getTargetException();
+                }
+            });
         }
     }
 
@@ -314,18 +294,14 @@ public class FullStackBusinessFlowIntegrationTest {
             stmt.executeQuery("SELECT CONVERT_TZ(CURRENT_TIMESTAMP, '+00:00', '+08:00')").close();
         } catch (SQLException missing) {
             stmt.execute(
-                "CREATE ALIAS IF NOT EXISTS CONVERT_TZ DETERMINISTIC FOR \"" +
-                FullStackBusinessFlowIntegrationTest.class.getName() +
-                ".h2ConvertTz\""
+                "CREATE ALIAS IF NOT EXISTS CONVERT_TZ DETERMINISTIC FOR \"" + FullStackBusinessFlowIntegrationTest.class.getName() + ".h2ConvertTz\""
             );
         }
         try {
             stmt.executeQuery("SELECT DATE_FORMAT(CURRENT_TIMESTAMP, '%Y-%m-%d')").close();
         } catch (SQLException missing) {
             stmt.execute(
-                "CREATE ALIAS IF NOT EXISTS DATE_FORMAT DETERMINISTIC FOR \"" +
-                FullStackBusinessFlowIntegrationTest.class.getName() +
-                ".h2DateFormat\""
+                "CREATE ALIAS IF NOT EXISTS DATE_FORMAT DETERMINISTIC FOR \"" + FullStackBusinessFlowIntegrationTest.class.getName() + ".h2DateFormat\""
             );
         }
     }
@@ -421,9 +397,7 @@ public class FullStackBusinessFlowIntegrationTest {
     void isolateTestDatabaseState() throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
             String url = conn.getMetaData().getURL();
-            boolean safeTestDb =
-                url != null &&
-                (url.startsWith("jdbc:h2:mem:") || url.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?"));
+            boolean safeTestDb = url != null && (url.startsWith("jdbc:h2:mem:") || url.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?"));
             if (!safeTestDb) {
                 throw new IllegalStateException("拒绝在非专用测试数据库上执行清理: " + url);
             }
@@ -439,6 +413,7 @@ public class FullStackBusinessFlowIntegrationTest {
     }
 
     private static final class SessionClient {
+
         MockHttpSession session;
         String csrfToken;
         String userId;
@@ -506,10 +481,7 @@ public class FullStackBusinessFlowIntegrationTest {
     }
 
     private JsonNode postJson(SessionClient client, String uri, String idempotencyKey, Object payload) throws Exception {
-        MockHttpServletRequestBuilder req = post(uri)
-            .session(client.session)
-            .header("X-CSRF-TOKEN", client.csrfToken)
-            .contentType(MediaType.APPLICATION_JSON);
+        MockHttpServletRequestBuilder req = post(uri).session(client.session).header("X-CSRF-TOKEN", client.csrfToken).contentType(MediaType.APPLICATION_JSON);
         if (idempotencyKey != null) {
             req.header("Idempotency-Key", idempotencyKey);
         }
@@ -520,8 +492,7 @@ public class FullStackBusinessFlowIntegrationTest {
         return mapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
-    private String approveNewMerchantOverHttp(SessionClient adminClient, SessionClient ownerClient, String suffix, String storeLabel)
-        throws Exception {
+    private String approveNewMerchantOverHttp(SessionClient adminClient, SessionClient ownerClient, String suffix, String storeLabel) throws Exception {
         Map<String, Object> applyPayload = new LinkedHashMap<>();
         applyPayload.put("merchantName", storeLabel + "_" + suffix);
         applyPayload.put("category", "校园茶饮");
@@ -573,10 +544,7 @@ public class FullStackBusinessFlowIntegrationTest {
 
         JsonNode categoriesList = getJson(null, "/api/v1/categories");
         assertEquals("0000", categoriesList.path("code").asText());
-        assertTrue(
-            containsFieldValue(categoriesList.path("data"), "code", categoryCode),
-            "公开类目列表应包含新建类目: " + categoryCode
-        );
+        assertTrue(containsFieldValue(categoriesList.path("data"), "code", categoryCode), "公开类目列表应包含新建类目: " + categoryCode);
 
         String productTitle = "桂花冻顶乌龙_" + suffix;
         Map<String, Object> createProductReq = new LinkedHashMap<>();
@@ -584,13 +552,7 @@ public class FullStackBusinessFlowIntegrationTest {
         createProductReq.put("description", "台湾高山乌龙现泡，低糖清爽适合自习提神");
         createProductReq.put("categoryCode", categoryCode);
         createProductReq.put("imageUrl", "");
-        createProductReq.put(
-            "skus",
-            List.of(
-                Map.of("specKey", "中杯三分糖少冰", "priceCent", 1200L),
-                Map.of("specKey", "大杯无糖去冰", "priceCent", 1600L)
-            )
-        );
+        createProductReq.put("skus", List.of(Map.of("specKey", "中杯三分糖少冰", "priceCent", 1200L), Map.of("specKey", "大杯无糖去冰", "priceCent", 1600L)));
         JsonNode createdProduct = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products", null, createProductReq);
         assertEquals("0000", createdProduct.path("code").asText(), createdProduct.toString());
         String productId = createdProduct.at("/data/productId").asText();
@@ -602,21 +564,15 @@ public class FullStackBusinessFlowIntegrationTest {
 
         assertEquals(
             "0000",
-            postJson(
-                merchantClient,
-                "/api/v1/merchants/" + merchantId + "/stocks/" + skuMediumId + "/replenish",
-                "rep-m-" + suffix,
-                Map.of("quantity", 30)
-            ).path("code").asText()
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/stocks/" + skuMediumId + "/replenish", "rep-m-" + suffix, Map.of("quantity", 30))
+                .path("code")
+                .asText()
         );
         assertEquals(
             "0000",
-            postJson(
-                merchantClient,
-                "/api/v1/merchants/" + merchantId + "/stocks/" + skuLargeId + "/replenish",
-                "rep-l-" + suffix,
-                Map.of("quantity", 25)
-            ).path("code").asText()
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/stocks/" + skuLargeId + "/replenish", "rep-l-" + suffix, Map.of("quantity", 25))
+                .path("code")
+                .asText()
         );
 
         JsonNode publishRes = postJson(
@@ -640,14 +596,21 @@ public class FullStackBusinessFlowIntegrationTest {
 
         JsonNode anonHome = getJson(null, "/api/v1/discovery/home");
         assertEquals("0000", anonHome.path("code").asText(), anonHome.toString());
-        assertTrue(
-            containsFieldValue(anonHome.at("/data/recommendedProducts"), "productId", productId),
-            "匿名发现首页推荐区应返回已上架有库存商品"
-        );
+        assertTrue(containsFieldValue(anonHome.at("/data/recommendedProducts"), "productId", productId), "匿名发现首页推荐区应返回已上架有库存商品");
 
         // 4. 买家加购两款规格 -> 校验实时购物车 -> 下单锁库并清空购物车 -> 模拟微信支付
-        assertEquals("0000", postJson(buyerClient, "/api/v1/cart", null, Map.of("skuId", skuMediumId, "quantity", 2)).path("code").asText());
-        assertEquals("0000", postJson(buyerClient, "/api/v1/cart", null, Map.of("skuId", skuLargeId, "quantity", 1)).path("code").asText());
+        assertEquals(
+            "0000",
+            postJson(buyerClient, "/api/v1/cart", null, Map.of("skuId", skuMediumId, "quantity", 2))
+                .path("code")
+                .asText()
+        );
+        assertEquals(
+            "0000",
+            postJson(buyerClient, "/api/v1/cart", null, Map.of("skuId", skuLargeId, "quantity", 1))
+                .path("code")
+                .asText()
+        );
 
         JsonNode cartBeforeCheckout = getJson(buyerClient, "/api/v1/cart");
         assertEquals("0000", cartBeforeCheckout.path("code").asText());
@@ -679,8 +642,18 @@ public class FullStackBusinessFlowIntegrationTest {
         assertEquals("WAIT_PREP", payRes.at("/data/pickup/status").asText());
 
         // 5. 商户推进备货与待自提 -> 买家签发 6 位动态自提码 -> 商户凭 6 位核销码快捷核销出库
-        assertEquals("0000", postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + orderId + "/prepare", null, null).path("code").asText());
-        assertEquals("0000", postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + orderId + "/ready", null, null).path("code").asText());
+        assertEquals(
+            "0000",
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + orderId + "/prepare", null, null)
+                .path("code")
+                .asText()
+        );
+        assertEquals(
+            "0000",
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + orderId + "/ready", null, null)
+                .path("code")
+                .asText()
+        );
 
         JsonNode tokenRes = postJson(buyerClient, "/api/v1/orders/" + orderId + "/pickup-token", null, null);
         assertEquals("0000", tokenRes.path("code").asText(), tokenRes.toString());
@@ -689,12 +662,7 @@ public class FullStackBusinessFlowIntegrationTest {
         assertTrue(pinCode.matches("\\d{6}"), "自提短码必须为 6 位数字: " + pinCode);
         assertTrue(qrPayload.startsWith("CS1|" + orderId + "|"), "扫码载荷前缀不合法: " + qrPayload);
 
-        JsonNode verifyRes = postJson(
-            merchantClient,
-            "/api/v1/merchants/" + merchantId + "/pickups/quick-verify",
-            null,
-            Map.of("token", pinCode)
-        );
+        JsonNode verifyRes = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/pickups/quick-verify", null, Map.of("token", pinCode));
         assertEquals("0000", verifyRes.path("code").asText(), verifyRes.toString());
         assertEquals("COMPLETED", verifyRes.at("/data/status").asText());
         assertEquals("COMPLETED", verifyRes.at("/data/pickup/status").asText());
@@ -713,10 +681,7 @@ public class FullStackBusinessFlowIntegrationTest {
 
         // 成交后发现首页热销榜也应实时命中该商品
         JsonNode homeAfterSale = getJson(null, "/api/v1/discovery/home");
-        assertTrue(
-            containsFieldValue(homeAfterSale.at("/data/hotProducts"), "productId", productId),
-            "产生真实成交订单后发现首页热销榜应包含该商品"
-        );
+        assertTrue(containsFieldValue(homeAfterSale.at("/data/hotProducts"), "productId", productId), "产生真实成交订单后发现首页热销榜应包含该商品");
 
         // 6. 买家对已完成订单提交真实评价，并核验公开评价汇总
         JsonNode reviewSubmit = postJson(
@@ -776,24 +741,20 @@ public class FullStackBusinessFlowIntegrationTest {
 
         assertEquals(
             "0000",
-            postJson(
-                merchantClient,
-                "/api/v1/merchants/" + merchantId + "/stocks/" + skuId + "/replenish",
-                "rep-f2-" + suffix,
-                Map.of("quantity", 20)
-            ).path("code").asText()
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/stocks/" + skuId + "/replenish", "rep-f2-" + suffix, Map.of("quantity", 20))
+                .path("code")
+                .asText()
         );
         assertEquals(
             "0000",
-            postJson(
-                merchantClient,
-                "/api/v1/merchants/" + merchantId + "/products/" + productId + "/publish",
-                null,
-                Map.of("published", true)
-            ).path("code").asText()
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products/" + productId + "/publish", null, Map.of("published", true))
+                .path("code")
+                .asText()
         );
 
-        long quoteVersion = getJson(buyerClient, "/api/v1/products/" + productId).at("/data/version").asLong();
+        long quoteVersion = getJson(buyerClient, "/api/v1/products/" + productId)
+            .at("/data/version")
+            .asLong();
 
         // 第一单正常核销完成（消耗 1 件：剩余可售 19 件）
         JsonNode order1 = postJson(
@@ -812,8 +773,18 @@ public class FullStackBusinessFlowIntegrationTest {
         assertEquals("0000", order1.path("code").asText(), order1.toString());
         String order1Id = order1.at("/data/orderId").asText();
         assertFalse(order1Id.isBlank());
-        assertEquals("0000", postJson(buyerClient, "/api/v1/orders/" + order1Id + "/pay", null, null).path("code").asText());
-        assertEquals("0000", postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + order1Id + "/ready", null, null).path("code").asText());
+        assertEquals(
+            "0000",
+            postJson(buyerClient, "/api/v1/orders/" + order1Id + "/pay", null, null)
+                .path("code")
+                .asText()
+        );
+        assertEquals(
+            "0000",
+            postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/orders/" + order1Id + "/ready", null, null)
+                .path("code")
+                .asText()
+        );
         JsonNode order1TokenRes = postJson(buyerClient, "/api/v1/orders/" + order1Id + "/pickup-token", null, null);
         assertEquals("0000", order1TokenRes.path("code").asText(), order1TokenRes.toString());
         String order1Pin = order1TokenRes.at("/data/pinCode").asText();
@@ -841,7 +812,12 @@ public class FullStackBusinessFlowIntegrationTest {
         );
         assertEquals("0000", order2.path("code").asText(), order2.toString());
         String order2Id = order2.at("/data/orderId").asText();
-        assertEquals("0000", postJson(buyerClient, "/api/v1/orders/" + order2Id + "/pay", null, null).path("code").asText());
+        assertEquals(
+            "0000",
+            postJson(buyerClient, "/api/v1/orders/" + order2Id + "/pay", null, null)
+                .path("code")
+                .asText()
+        );
 
         JsonNode stockDuringDispute = findNodeByField(getJson(merchantClient, "/api/v1/merchants/" + merchantId + "/stocks").path("data"), "skuId", skuId);
         assertEquals(19L, stockDuringDispute.path("onHand").asLong());
@@ -864,11 +840,21 @@ public class FullStackBusinessFlowIntegrationTest {
             Map.of("approved", false, "reason", "门店认为临近取餐时段不予退单")
         );
         assertEquals("0000", merchantReject.path("code").asText(), merchantReject.toString());
-        assertEquals("REJECTED", getJson(buyerClient, "/api/v1/orders/" + order2Id).at("/data/afterSale/status").asText());
+        assertEquals(
+            "REJECTED",
+            getJson(buyerClient, "/api/v1/orders/" + order2Id)
+                .at("/data/afterSale/status")
+                .asText()
+        );
 
         JsonNode appealRes = postJson(buyerClient, "/api/v1/orders/" + order2Id + "/appeal", null, null);
         assertEquals("0000", appealRes.path("code").asText(), appealRes.toString());
-        assertEquals("DISPUTED", getJson(buyerClient, "/api/v1/orders/" + order2Id).at("/data/afterSale/status").asText());
+        assertEquals(
+            "DISPUTED",
+            getJson(buyerClient, "/api/v1/orders/" + order2Id)
+                .at("/data/afterSale/status")
+                .asText()
+        );
 
         // 平台治理总览实时捕获 DISPUTED 争议单，健康度升为 CRITICAL 并产出 HIGH 级 PLATFORM_DISPUTES 告警指向 /admin/disputes
         JsonNode govDuringDispute = getJson(adminClient, "/api/v1/admin/governance/overview?days=7");
@@ -954,45 +940,34 @@ public class FullStackBusinessFlowIntegrationTest {
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
-        mvc.perform(
-            post("/api/v1/cart")
-                .session(buyerClient.session)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"skuId\":\"sku-1\",\"quantity\":1}")
-        )
+        mvc.perform(post("/api/v1/cart").session(buyerClient.session).contentType(MediaType.APPLICATION_JSON).content("{\"skuId\":\"sku-1\",\"quantity\":1}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_CSRF_INVALID.getCode()));
 
         // 2. 非管理员买家与普通店主调用平台治理总览及平台审计接口均返回 A0006（且鉴权优先于非法 days 参数）
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(buyerClient, "/api/v1/admin/governance/overview?days=7").path("code").asText()
-        );
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(buyerClient, "/api/v1/admin/governance/overview?days=999").path("code").asText()
-        );
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(merchantAClient, "/api/v1/admin/governance/overview?days=7").path("code").asText()
-        );
-        assertEquals(
-            ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(buyerClient, "/api/v1/admin/audit-logs").path("code").asText()
-        );
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=7").path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=999").path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(merchantAClient, "/api/v1/admin/governance/overview?days=7").path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/audit-logs").path("code").asText());
 
         // 3. 非成员消费者与跨商户店主（商户乙访问商户甲）调用商户洞察与商户审计均返回 A0006
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(buyerClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7").path("code").asText()
+            getJson(buyerClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7")
+                .path("code")
+                .asText()
         );
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7").path("code").asText()
+            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7")
+                .path("code")
+                .asText()
         );
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/audit-logs").path("code").asText()
+            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/audit-logs")
+                .path("code")
+                .asText()
         );
 
         // 4. 伪造魔数的非法 PDF 上传至知识库在领域入口即被干净拦截（UPLOAD_INVALID），不落库且绝不泄露堆栈帧
