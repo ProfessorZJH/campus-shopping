@@ -162,24 +162,20 @@ public class AccessServiceImpl implements IAccessService {
     }
 
     private static final int AUDIT_DETAIL_MAX_DISPLAY = 500;
-    private static final Pattern AUDIT_CURSOR_PATTERN = Pattern.compile("^(\\d{1,16})_([A-Za-z0-9-]{1,36})$");
+    // 兼容 MySQL 8 DATETIME(3) 与 H2 TIMESTAMP(3) 且在任意 ±14h 时区下均不越界的 UTC 安全边界
+    private static final Instant AUDIT_TIME_MIN = Instant.EPOCH;
+    private static final Instant AUDIT_TIME_MAX = Instant.parse("9999-12-30T23:59:59.999Z");
+    private static final Pattern AUDIT_CURSOR_PATTERN = Pattern.compile("^(\\d{1,15})_([A-Za-z0-9-]{1,36})$");
     private static final Pattern MOBILE_PATTERN = Pattern.compile("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\.[A-Za-z]{2,})");
-    private static final Pattern BEARER_PATTERN = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]{6,}");
-    private static final Pattern SK_TOKEN_PATTERN = Pattern.compile("(?i)\\bsk-[A-Za-z0-9_-]{6,}\\b");
-    private static final Pattern SECRET_KV_PATTERN = Pattern.compile("(?i)\\b(api[_-]?key|access[_-]?token|secret|password)(\\s*[:=]\\s*)(\\S+)");
+    private static final Pattern BEARER_PATTERN = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]{4,}");
+    private static final Pattern SK_TOKEN_PATTERN = Pattern.compile("(?i)(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])");
+    private static final Pattern SECRET_KV_PATTERN = Pattern.compile(
+        "(?i)(?<![A-Za-z0-9])((?:[A-Za-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret(?:[_-]?key)?|password|passwd|pwd))([\"']?\\s*[:=]\\s*[\"']?)([^\\s,;，；。、\"'`<>()\\[\\]{}]+)"
+    );
 
     @Override
-    public AuditLogPageVO adminAuditLogs(
-        String actor,
-        String merchantId,
-        String action,
-        String targetId,
-        Instant from,
-        Instant to,
-        String cursor,
-        int size
-    ) {
+    public AuditLogPageVO adminAuditLogs(String actor, String merchantId, String action, String targetId, Instant from, Instant to, String cursor, int size) {
         requireAdmin(actor);
         String scopedMerchant = normalizeOptionalFilter(merchantId, 36);
         return queryAuditLogs(scopedMerchant, action, targetId, from, to, cursor, size, false);
@@ -215,37 +211,39 @@ public class AccessServiceImpl implements IAccessService {
         int pageSize = Checks.size(size);
         String normalizedAction = normalizeOptionalFilter(action, 80);
         String normalizedTarget = normalizeOptionalFilter(targetId, 64);
+        validateAuditInstant(from);
+        validateAuditInstant(to);
         if (from != null && to != null && from.isAfter(to)) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
         AuditCursor parsedCursor = parseAuditCursor(cursor);
+        Instant normalizedFrom = ceilToMillis(from);
+        Instant normalizedTo = floorToMillis(to);
+        if (normalizedFrom != null && normalizedTo != null && normalizedFrom.isAfter(normalizedTo)) {
+            return new AuditLogPageVO(List.of(), pageSize, false, null);
+        }
         List<AuditLogVO> fetched = repository.auditLogs(
             merchantId,
             normalizedAction,
             normalizedTarget,
-            from,
-            to,
+            normalizedFrom,
+            normalizedTo,
             parsedCursor == null ? null : parsedCursor.createdAt(),
             parsedCursor == null ? null : parsedCursor.id(),
             pageSize + 1
         );
         List<AuditLogVO> scoped = enforceMerchantMatch
-            ? fetched.stream().filter(item -> item != null && merchantId.equals(item.merchantId())).toList()
+            ? fetched
+                  .stream()
+                  .filter(item -> item != null && merchantId.equals(item.merchantId()))
+                  .toList()
             : fetched.stream().filter(Objects::nonNull).toList();
         boolean hasNext = scoped.size() > pageSize;
         List<AuditLogVO> pageRows = hasNext ? scoped.subList(0, pageSize) : scoped;
         List<AuditLogVO> sanitized = pageRows
             .stream()
             .map(row ->
-                new AuditLogVO(
-                    row.id(),
-                    row.actorUserId(),
-                    row.action(),
-                    row.targetId(),
-                    row.merchantId(),
-                    sanitizeAuditDetail(row.detail()),
-                    row.createdAt()
-                )
+                new AuditLogVO(row.id(), row.actorUserId(), row.action(), row.targetId(), row.merchantId(), sanitizeAuditDetail(row.detail()), row.createdAt())
             )
             .toList();
         String nextCursor = null;
@@ -264,19 +262,39 @@ public class AccessServiceImpl implements IAccessService {
         return value.isEmpty() ? null : value;
     }
 
+    private static void validateAuditInstant(Instant instant) {
+        if (instant == null) return;
+        if (instant.isBefore(AUDIT_TIME_MIN) || instant.isAfter(AUDIT_TIME_MAX)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+    }
+
+    private static Instant ceilToMillis(Instant instant) {
+        if (instant == null) return null;
+        Instant truncated = instant.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        return instant.getNano() % 1_000_000 == 0 ? truncated : truncated.plusMillis(1);
+    }
+
+    private static Instant floorToMillis(Instant instant) {
+        return instant == null ? null : instant.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+    }
+
     private static AuditCursor parseAuditCursor(String raw) {
         if (raw == null || raw.isEmpty()) return null;
         Matcher matcher = AUDIT_CURSOR_PATTERN.matcher(raw);
         if (!matcher.matches()) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         try {
             long epochMillis = Long.parseLong(matcher.group(1));
+            if (epochMillis > AUDIT_TIME_MAX.toEpochMilli()) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
             return new AuditCursor(Instant.ofEpochMilli(epochMillis), matcher.group(2));
         } catch (NumberFormatException | DateTimeException e) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
     }
 
-    /** 确定性审计明细脱敏：屏蔽手机号、邮箱、Bearer/sk- 凭据并安全截断，符合 SDD-R1-REMEDIATION-13。 */
+    /** 确定性审计明细脱敏：屏蔽手机号、邮箱、Bearer/sk- 凭据与常见敏感键值并安全截断，符合 SDD-R1-REMEDIATION-13。 */
     public static String sanitizeAuditDetail(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         String value = raw;
@@ -286,7 +304,11 @@ public class AccessServiceImpl implements IAccessService {
         value = EMAIL_PATTERN.matcher(value).replaceAll("$1***@$2");
         value = MOBILE_PATTERN.matcher(value).replaceAll("$1****$2");
         if (value.length() > AUDIT_DETAIL_MAX_DISPLAY) {
-            return value.substring(0, AUDIT_DETAIL_MAX_DISPLAY - 3) + "...";
+            int cut = AUDIT_DETAIL_MAX_DISPLAY - 3;
+            if (cut > 0 && Character.isHighSurrogate(value.charAt(cut - 1))) {
+                cut--;
+            }
+            return value.substring(0, cut) + "...";
         }
         return value;
     }

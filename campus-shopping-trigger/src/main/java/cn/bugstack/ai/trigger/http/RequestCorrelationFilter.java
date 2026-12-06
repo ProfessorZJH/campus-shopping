@@ -11,6 +11,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -25,6 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RequestCorrelationFilter extends OncePerRequestFilter {
 
     static final String TRACEPARENT_HEADER = "traceparent";
+    private static final int MAX_TRACEPARENT_HEADER_LENGTH = 128;
     private static final Pattern TRACEPARENT_PATTERN = Pattern.compile("^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$");
     private static final String ZERO_TRACE_ID = "00000000000000000000000000000000";
     private static final String ZERO_SPAN_ID = "0000000000000000";
@@ -32,12 +34,16 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
     private final ObservabilityMetricsRegistry metrics;
 
     @Autowired
+    public RequestCorrelationFilter(ObjectProvider<ObservabilityMetricsRegistry> metricsProvider) {
+        this(metricsProvider == null ? null : metricsProvider.getIfAvailable());
+    }
+
     public RequestCorrelationFilter(ObservabilityMetricsRegistry metrics) {
         this.metrics = metrics;
     }
 
     public RequestCorrelationFilter() {
-        this(null);
+        this((ObservabilityMetricsRegistry) null);
     }
 
     @Override
@@ -66,24 +72,41 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
             failed = true;
             throw e;
         } finally {
-            if (metrics != null) {
-                int status = response.getStatus();
-                if (failed && status < 400) status = HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
-                metrics.recordHttpRequest(request.getMethod(), request.getRequestURI(), status, System.nanoTime() - startNanos);
-                metrics.onRequestEnd();
+            try {
+                if (metrics != null) {
+                    try {
+                        int status = response.getStatus();
+                        if (failed && status < 400) status = HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
+                        metrics.recordHttpRequest(request.getMethod(), resolvePath(request), status, System.nanoTime() - startNanos);
+                    } finally {
+                        metrics.onRequestEnd();
+                    }
+                }
+            } finally {
+                restoreMdc("requestId", prevRequestId);
+                restoreMdc("traceId", prevTraceId);
+                restoreMdc("spanId", prevSpanId);
+                restoreMdc("traceparent", prevTraceparent);
             }
-            restoreMdc("requestId", prevRequestId);
-            restoreMdc("traceId", prevTraceId);
-            restoreMdc("spanId", prevSpanId);
-            restoreMdc("traceparent", prevTraceparent);
         }
+    }
+
+    private static String resolvePath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isEmpty()) return "/";
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            return uri.substring(contextPath.length());
+        }
+        return uri;
     }
 
     static TraceContext resolveTrace(String incomingHeader) {
         String traceId = null;
         String flags = "01";
-        if (incomingHeader != null) {
-            Matcher matcher = TRACEPARENT_PATTERN.matcher(incomingHeader.trim());
+        String sanitizedHeader = sanitizeIncomingTraceparent(incomingHeader);
+        if (sanitizedHeader != null) {
+            Matcher matcher = TRACEPARENT_PATTERN.matcher(sanitizedHeader);
             if (matcher.matches()) {
                 String candidateTrace = matcher.group(1);
                 String candidateParentSpan = matcher.group(2);
@@ -98,6 +121,20 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         }
         String localSpanId = randomHex64NonZero();
         return new TraceContext(traceId, localSpanId, "00-" + traceId + "-" + localSpanId + "-" + flags);
+    }
+
+    /** 严格拒绝超长或含 CR/LF/控制字符的入站 traceparent，仅允许首尾 HTTP OWS（空格与水平制表符）。 */
+    private static String sanitizeIncomingTraceparent(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_TRACEPARENT_HEADER_LENGTH) return null;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c < 0x20 && c != '\t') || c == 0x7f) return null;
+        }
+        int start = 0;
+        int end = raw.length();
+        while (start < end && (raw.charAt(start) == ' ' || raw.charAt(start) == '\t')) start++;
+        while (end > start && (raw.charAt(end - 1) == ' ' || raw.charAt(end - 1) == '\t')) end--;
+        return end - start == 55 ? raw.substring(start, end) : null;
     }
 
     private static String randomHex128NonZero() {

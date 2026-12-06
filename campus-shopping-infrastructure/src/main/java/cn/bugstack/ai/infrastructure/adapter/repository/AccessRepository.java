@@ -98,11 +98,7 @@ public class AccessRepository implements IAccessRepository {
         String cursorId,
         int limit
     ) {
-        return accsessDao
-            .auditLogs(merchantId, action, targetId, from, to, cursorCreatedAt, cursorId, limit)
-            .stream()
-            .map(this::toAuditLog)
-            .toList();
+        return accsessDao.auditLogs(merchantId, action, targetId, from, to, cursorCreatedAt, cursorId, limit).stream().map(this::toAuditLog).toList();
     }
 
     /** 仅翻译已知的角色名唯一索引，主键等其他冲突不能误报为同名。 */

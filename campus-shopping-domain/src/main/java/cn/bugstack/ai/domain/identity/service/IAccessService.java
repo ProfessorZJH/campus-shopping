@@ -22,24 +22,6 @@ public interface IAccessService {
     void requirePermission(String actor, String merchantId, String permission);
     Set<String> permissions(String actor, String merchantId);
     Map<String, Set<String>> workspacePermissions(String actor, List<MembershipVO> memberships);
-    AuditLogPageVO adminAuditLogs(
-        String actor,
-        String merchantId,
-        String action,
-        String targetId,
-        Instant from,
-        Instant to,
-        String cursor,
-        int size
-    );
-    AuditLogPageVO merchantAuditLogs(
-        String actor,
-        String merchantId,
-        String action,
-        String targetId,
-        Instant from,
-        Instant to,
-        String cursor,
-        int size
-    );
+    AuditLogPageVO adminAuditLogs(String actor, String merchantId, String action, String targetId, Instant from, Instant to, String cursor, int size);
+    AuditLogPageVO merchantAuditLogs(String actor, String merchantId, String action, String targetId, Instant from, Instant to, String cursor, int size);
 }

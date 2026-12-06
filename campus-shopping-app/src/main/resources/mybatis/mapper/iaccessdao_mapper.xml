@@ -57,7 +57,7 @@ FROM sys_audit
     <if test="targetId != null and targetId != ''">AND target_id=#{targetId}</if>
     <if test="from != null">AND created_at&gt;=#{from}</if>
     <if test="to != null">AND created_at&lt;=#{to}</if>
-    <if test="cursorCreatedAt != null and cursorId != null">AND (created_at&lt;#{cursorCreatedAt} OR (created_at=#{cursorCreatedAt} AND id&lt;#{cursorId}))</if>
+    <if test="cursorCreatedAt != null and cursorId != null">AND created_at&lt;=#{cursorCreatedAt} AND (created_at&lt;#{cursorCreatedAt} OR (created_at=#{cursorCreatedAt} AND id&lt;#{cursorId}))</if>
 </where>
 ORDER BY created_at DESC,id DESC
 LIMIT #{limit}
