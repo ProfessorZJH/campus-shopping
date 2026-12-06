@@ -15,7 +15,6 @@ import java.util.Set;
 
 /** 知识上传文件的领域边界校验：在调用外部解析服务前拦截伪造 PDF、NUL 字节、非法文件名和超限正文。 */
 public record KnowledgeUploadPayloadVO(String filename, String contentType, String extension) {
-
     public static final int MAX_FILE_BYTES = 2_000_000;
     public static final int MAX_CONTENT_CHARS = 100_000;
     public static final int MAX_FILENAME_LENGTH = 120;
@@ -25,15 +24,24 @@ public record KnowledgeUploadPayloadVO(String filename, String contentType, Stri
     private static final Set<String> PDF_MIME_TYPES = Set.of("application/pdf", "application/x-pdf", "application/octet-stream");
     private static final Set<String> TEXT_MIME_TYPES = Set.of("text/plain", "text/markdown", "text/x-markdown", "application/octet-stream");
 
+    public KnowledgeUploadPayloadVO {
+        require(filename != null && !filename.isBlank() && filename.length() <= MAX_FILENAME_LENGTH, ResponseCode.UPLOAD_INVALID);
+        require(!containsControlChar(filename), ResponseCode.UPLOAD_INVALID);
+        require(contentType != null && contentType.length() <= MAX_MIME_LENGTH && !containsControlChar(contentType), ResponseCode.UPLOAD_INVALID);
+        require(extension != null && ALLOWED_EXTENSIONS.contains(extension), ResponseCode.UPLOAD_INVALID);
+    }
+
     public static KnowledgeUploadPayloadVO validate(String filename, String contentType, byte[] bytes) {
+        if (filename != null) {
+            require(!containsControlChar(filename), ResponseCode.UPLOAD_INVALID);
+        }
+        if (contentType != null) {
+            require(!containsControlChar(contentType), ResponseCode.UPLOAD_INVALID);
+        }
         String cleanFilename = text(filename, "文件名", MAX_FILENAME_LENGTH);
         String cleanMime = optional(contentType, MAX_MIME_LENGTH);
         require(bytes != null && bytes.length > 0 && bytes.length <= MAX_FILE_BYTES, ResponseCode.UPLOAD_INVALID);
-        require(!containsControlChar(cleanFilename) && !containsControlChar(cleanMime), ResponseCode.UPLOAD_INVALID);
-        require(
-            !cleanFilename.contains("..") && cleanFilename.indexOf('/') < 0 && cleanFilename.indexOf('\\') < 0,
-            ResponseCode.UPLOAD_INVALID
-        );
+        require(!cleanFilename.contains("..") && cleanFilename.indexOf('/') < 0 && cleanFilename.indexOf('\\') < 0, ResponseCode.UPLOAD_INVALID);
 
         int dot = cleanFilename.lastIndexOf('.');
         require(dot > 0 && dot < cleanFilename.length() - 1, ResponseCode.UPLOAD_INVALID);
@@ -105,8 +113,7 @@ public record KnowledgeUploadPayloadVO(String filename, String contentType, Stri
 
     private static boolean containsControlChar(String value) {
         for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c < 0x20 || c == 0x7F) return true;
+            if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
     }

@@ -37,6 +37,7 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     public KnowledgeBaseVO createBase(String name, String merchant, String visibility, String actor) {
         require(actor != null && !actor.isBlank() && actor.length() <= 36, ResponseCode.ILLEGAL_PARAMETER);
         String normalizedMerchant = merchant == null || merchant.isBlank() ? null : merchant.strip();
+        require(normalizedMerchant == null || normalizedMerchant.length() <= 36, ResponseCode.ILLEGAL_PARAMETER);
         require(
             visibility != null &&
                 (normalizedMerchant == null
@@ -135,8 +136,22 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     }
 
     private static String sanitizeError(String error) {
-        if (error == null) return "";
-        String cleaned = error.replace('\0', ' ').strip();
-        return cleaned.length() <= MAX_ERROR_LENGTH ? cleaned : cleaned.substring(0, MAX_ERROR_LENGTH);
+        if (error == null || error.isEmpty()) return "";
+        int start = 0;
+        int length = error.length();
+        while (start < length && (Character.isWhitespace(error.charAt(start)) || Character.isISOControl(error.charAt(start)))) {
+            start++;
+        }
+        if (start >= length) return "";
+        int limit = Math.min(length, start + MAX_ERROR_LENGTH);
+        if (limit < length && limit > start && Character.isHighSurrogate(error.charAt(limit - 1))) {
+            limit--;
+        }
+        StringBuilder cleaned = new StringBuilder(limit - start);
+        for (int i = start; i < limit; i++) {
+            char c = error.charAt(i);
+            cleaned.append(Character.isISOControl(c) ? ' ' : c);
+        }
+        return cleaned.toString().strip();
     }
 }

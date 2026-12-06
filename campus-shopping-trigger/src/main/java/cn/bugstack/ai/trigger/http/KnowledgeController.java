@@ -13,7 +13,6 @@ import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeUploadPayloadVO;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
@@ -111,17 +110,15 @@ public class KnowledgeController implements IKnowledgeApi {
         return execute(() -> {
             String actor = actor(principal);
             required(request);
-            byte[] payload = file(request.getBase64());
-            KnowledgeUploadPayloadVO validated = KnowledgeUploadPayloadVO.validate(request.getFilename(), request.getContentType(), payload);
             return document(
                 knowledge.upload(
                     actor,
                     baseId,
                     request.getRootId(),
                     request.getTitle(),
-                    validated.filename(),
-                    validated.contentType(),
-                    payload
+                    request.getFilename(),
+                    request.getContentType(),
+                    file(request.getBase64())
                 ),
                 false
             );

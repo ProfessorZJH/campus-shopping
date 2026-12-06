@@ -165,40 +165,17 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
             }
             String diagnostic = FailureDiagnostics.describe(e);
             log.error("知识索引构建失败 documentId={} diagnostic={}", id, diagnostic);
-            require(state.completeIndex(attempt, false, sanitizeIndexFailure(diagnostic)), ResponseCode.STATE_CONFLICT);
+            require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
         } catch (RuntimeException e) {
             String diagnostic = FailureDiagnostics.describe(e);
             log.error("知识索引构建异常 documentId={} diagnostic={}", id, diagnostic);
-            require(state.completeIndex(attempt, false, sanitizeIndexFailure(diagnostic)), ResponseCode.STATE_CONFLICT);
+            require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
             throw e;
         }
         if (indexed) {
             require(state.completeIndex(attempt, true, ""), ResponseCode.STATE_CONFLICT);
         }
         return state.document(id);
-    }
-
-    private static String sanitizeIndexFailure(String diagnostic) {
-        if (diagnostic == null || diagnostic.isBlank()) {
-            return "索引构建失败，可检查服务配置后重试";
-        }
-        String prefix = "索引构建失败，可检查服务配置后重试 [";
-        String full = prefix + diagnostic + "]";
-        if (full.length() <= 500) {
-            return full;
-        }
-        StringBuilder compact = new StringBuilder(prefix);
-        String[] causes = diagnostic.split(" caused by ");
-        for (int i = 0; i < causes.length; i++) {
-            if (i > 0) compact.append(" caused by ");
-            String segment = causes[i];
-            int firstAt = segment.indexOf(" at ");
-            int secondAt = firstAt >= 0 ? segment.indexOf(" at ", firstAt + 4) : -1;
-            compact.append(secondAt > 0 ? segment.substring(0, secondAt) : segment);
-        }
-        compact.append(']');
-        String summary = compact.toString();
-        return summary.length() <= 500 ? summary : summary.substring(0, 500);
     }
 
     @Transactional(rollbackFor = Exception.class)
