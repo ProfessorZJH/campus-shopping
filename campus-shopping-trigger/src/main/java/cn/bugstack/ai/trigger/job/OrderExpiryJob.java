@@ -10,8 +10,11 @@ import jakarta.annotation.Resource;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +40,7 @@ public class OrderExpiryJob {
     private static final int BACKOFF_ACTIVATION_FAILURES = 2;
     private static final long INITIAL_BACKOFF_SECONDS = 30L;
     private static final long MAX_BACKOFF_SECONDS = 300L;
+    private static final long SHUTDOWN_WAIT_TIMEOUT_MS = 2000L;
 
     @Resource
     private IOrderQueryService trading;
@@ -57,6 +61,8 @@ public class OrderExpiryJob {
     private volatile String cursor = "";
     private volatile long sweepGeneration = 0L;
     private volatile boolean fullLocalSweepInProgress = false;
+    private volatile Thread activeThread;
+    private final Object runMonitor = new Object();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private final AtomicLong failures = new AtomicLong();
@@ -107,6 +113,23 @@ public class OrderExpiryJob {
     @PreDestroy
     public void stop() {
         stopped.set(true);
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SHUTDOWN_WAIT_TIMEOUT_MS);
+        synchronized (runMonitor) {
+            while (running.get() && activeThread != Thread.currentThread()) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    break;
+                }
+                long waitMs = remainingNanos / 1_000_000L;
+                int waitNanos = (int) (remainingNanos % 1_000_000L);
+                try {
+                    runMonitor.wait(waitMs, waitNanos);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
     }
 
     @Scheduled(fixedDelayString = "${campus.order.expiry-scan-ms:15000}")
@@ -114,10 +137,16 @@ public class OrderExpiryJob {
         if (stopped.get() || Thread.currentThread().isInterrupted()) {
             return;
         }
-        // 非阻塞重入锁：并发调度重入时直接跳过并计数，且在 finally 中无条件释放（即使发生 Error）。
-        if (!running.compareAndSet(false, true)) {
-            overlapSkippedCount.incrementAndGet();
-            return;
+        // 非阻塞重入锁：并发调度重入时直接跳过并计数，且在 finally 中无条件释放（即使发生 Error）并唤醒停机等待线程。
+        synchronized (runMonitor) {
+            if (stopped.get() || Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            if (!running.compareAndSet(false, true)) {
+                overlapSkippedCount.incrementAndGet();
+                return;
+            }
+            activeThread = Thread.currentThread();
         }
         try {
             if (stopped.get() || Thread.currentThread().isInterrupted()) {
@@ -135,7 +164,11 @@ public class OrderExpiryJob {
                 }
             }
         } finally {
-            running.set(false);
+            synchronized (runMonitor) {
+                activeThread = null;
+                running.set(false);
+                runMonitor.notifyAll();
+            }
         }
     }
 
@@ -165,17 +198,20 @@ public class OrderExpiryJob {
             int tickLimit = Math.max(1, Math.min(maxOrdersPerTick, MAX_ORDERS_PER_TICK));
             int processedInTick = 0;
             boolean tickLimitReached = false;
+            Set<String> seenInTick = new HashSet<>();
             // 每轮受 tickLimit（默认 2000 笔）严格约束；游标跨轮保留，每笔订单在独立用例事务内执行，连续失败毒单进入指数退避冷却。
             for (int batch = 0; batch < MAX_BATCHES_PER_TICK; batch++) {
                 if (stopped.get() || Thread.currentThread().isInterrupted()) {
                     fullLocalSweepInProgress = false;
                     return;
                 }
-                List<String> ids = trading.expiredAfter(cursor, BATCH_SIZE);
+                String batchStartCursor = cursor == null ? "" : cursor;
+                List<String> ids = trading.expiredAfter(batchStartCursor, BATCH_SIZE);
                 if (ids == null) {
                     ids = List.of();
                 }
                 boolean batchHadValidId = false;
+                boolean batchHadNewId = false;
                 for (String id : ids) {
                     if (stopped.get() || Thread.currentThread().isInterrupted()) {
                         fullLocalSweepInProgress = false;
@@ -190,6 +226,11 @@ public class OrderExpiryJob {
                         continue;
                     }
                     batchHadValidId = true;
+                    // 单轮内去重：若游标异常未前进并重复返回同一毒单，跳过重复执行，杜绝单轮内死循环或来回震荡。
+                    if (!seenInTick.add(id)) {
+                        continue;
+                    }
+                    batchHadNewId = true;
                     processedInTick++;
                     Instant now = now();
                     FailureBackoff backoff = failureBackoffs.get(id);
@@ -219,10 +260,11 @@ public class OrderExpiryJob {
                     cursor = id;
                 }
                 saveExpiryCursorSafe(cursor);
-                if (tickLimitReached || processedInTick >= tickLimit) {
+                if (batchHadValidId && !batchHadNewId) {
+                    fullLocalSweepInProgress = false;
                     return;
                 }
-                if (ids.size() < BATCH_SIZE || !batchHadValidId) {
+                if (!tickLimitReached && (ids.size() < BATCH_SIZE || !batchHadValidId)) {
                     cursor = "";
                     saveExpiryCursorSafe("");
                     if (fullLocalSweepInProgress) {
@@ -234,11 +276,17 @@ public class OrderExpiryJob {
                     }
                     return;
                 }
+                if (tickLimitReached || processedInTick >= tickLimit) {
+                    return;
+                }
             }
         } catch (Exception error) {
             fullLocalSweepInProgress = false;
             failures.incrementAndGet();
             log.error("order_expiry_scan_failed diagnostic={}", FailureDiagnostics.describe(error));
+        } catch (Error error) {
+            fullLocalSweepInProgress = false;
+            throw error;
         } finally {
             lastScanDurationMs.set(Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L));
         }
@@ -247,7 +295,7 @@ public class OrderExpiryJob {
     /** 单次偶发冲突保留下轮即时重试；连续失败达到阈值后按 30s -> 60s -> 120s -> 240s -> 300s 指数冷却。 */
     private FailureBackoff recordFailure(String orderId, Instant now) {
         FailureBackoff previous = failureBackoffs.get(orderId);
-        int consecutive = previous == null ? 1 : previous.consecutiveFailures() + 1;
+        int consecutive = previous == null ? 1 : previous.consecutiveFailures() == Integer.MAX_VALUE ? Integer.MAX_VALUE : previous.consecutiveFailures() + 1;
         long cooldownSeconds = computeCooldownSeconds(consecutive);
         Instant nextRetryAt = cooldownSeconds > 0L ? now.plusSeconds(cooldownSeconds) : now;
         FailureBackoff updated = new FailureBackoff(consecutive, nextRetryAt, now, sweepGeneration);

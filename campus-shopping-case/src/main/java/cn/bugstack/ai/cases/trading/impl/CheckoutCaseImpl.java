@@ -143,7 +143,7 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         List<SkuOfferVO> lockedOffers = catalog.saleOffersForUpdate(sortedSkuIds);
         Map<String, SkuOfferVO> offers = (lockedOffers == null ? List.<SkuOfferVO>of() : lockedOffers)
             .stream()
-            .filter(Objects::nonNull)
+            .filter(o -> o != null && o.skuId() != null)
             .collect(Collectors.toMap(SkuOfferVO::skuId, o -> o, (a, b) -> a));
         List<OrderItemEntity> snapshots = new ArrayList<>();
         List<SkuQuantityVO> quantities = new ArrayList<>();

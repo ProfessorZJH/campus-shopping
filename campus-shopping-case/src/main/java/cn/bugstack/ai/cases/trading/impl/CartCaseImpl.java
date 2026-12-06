@@ -55,11 +55,11 @@ public class CartCaseImpl implements ICartCase {
             trading.setCart(user, old.merchantId(), checked, quantity);
             return;
         }
-        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)));
+        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)), checked);
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)));
+        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)), checked);
         Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
-        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)));
+        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)), offer);
         Checks.require(available >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
         trading.setCart(user, offer.merchantId(), checked, quantity);
     }
@@ -78,11 +78,11 @@ public class CartCaseImpl implements ICartCase {
             projected = safeAddQuantity(old.quantity(), quantity);
             Checks.require(projected <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
         }
-        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)));
+        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)), checked);
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)));
+        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)), checked);
         Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
-        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)));
+        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)), offer);
         Checks.require(available >= projected, ResponseCode.STOCK_NOT_ENOUGH);
         // 与 AI 确认共用锁内累计能力；并发标签页不能用旧快照覆盖其他请求的增量。
         int total = trading.addCart(user, offer.merchantId(), checked, quantity);
@@ -98,11 +98,12 @@ public class CartCaseImpl implements ICartCase {
         trading.deleteCart(user, checked);
     }
 
-    private static SkuOfferVO requireSalableOffer(List<SkuOfferVO> offers) {
-        Checks.require(offers != null && !offers.isEmpty() && offers.get(0) != null, ResponseCode.PRODUCT_UNAVAILABLE);
+    private static SkuOfferVO requireSalableOffer(List<SkuOfferVO> offers, String expectedSkuId) {
+        Checks.require(offers != null && offers.size() == 1 && offers.get(0) != null, ResponseCode.PRODUCT_UNAVAILABLE);
         SkuOfferVO offer = offers.get(0);
         Checks.require(
-            offer.merchantId() != null &&
+            expectedSkuId.equals(offer.skuId()) &&
+                offer.merchantId() != null &&
                 !offer.merchantId().isBlank() &&
                 offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED &&
                 offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
@@ -111,11 +112,19 @@ public class CartCaseImpl implements ICartCase {
         return offer;
     }
 
-    private static long availableStock(List<StockVO> stocks) {
+    private static long availableStock(List<StockVO> stocks, SkuOfferVO offer) {
         Checks.require(stocks != null && stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
         Checks.require(!stocks.isEmpty(), ResponseCode.STOCK_NOT_ENOUGH);
         StockVO stock = stocks.get(0);
-        Checks.require(stock != null && stock.onHand() >= 0 && stock.reserved() >= 0 && stock.onHand() >= stock.reserved(), ResponseCode.STOCK_STATE_INVALID);
+        Checks.require(
+            stock != null &&
+                offer.merchantId().equals(stock.merchantId()) &&
+                offer.skuId().equals(stock.skuId()) &&
+                stock.onHand() >= 0 &&
+                stock.reserved() >= 0 &&
+                stock.onHand() >= stock.reserved(),
+            ResponseCode.STOCK_STATE_INVALID
+        );
         return Math.subtractExact(stock.onHand(), stock.reserved());
     }
 

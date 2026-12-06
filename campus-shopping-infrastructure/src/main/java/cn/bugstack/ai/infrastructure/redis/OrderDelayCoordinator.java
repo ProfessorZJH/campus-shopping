@@ -173,48 +173,59 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
             return;
         }
         if (stopped.get() || !jobsEnabled || redis == null) return;
-        if (!running.compareAndSet(false, true)) return;
-        RDelayedQueue<String> createdQueue = null;
-        boolean started = false;
+        RDelayedQueue<String> queueToDestroy = null;
         try {
-            Thread startedWorker;
             synchronized (queueLock) {
-                if (stopped.get() || !running.get()) {
+                if (stopped.get() || !jobsEnabled || running.get() || (worker != null && worker.isAlive())) {
                     return;
                 }
+                RDelayedQueue<String> createdQueue = null;
                 if (delayedQueue == null || blockingDeque == null) {
                     String key = redis.namespace() + ":delay:order-expire";
                     RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
+                    if (deque == null) {
+                        return;
+                    }
                     RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
                     if (stopped.get()) {
-                        destroyQuietly(queue);
+                        queueToDestroy = queue;
                         return;
                     }
                     blockingDeque = deque;
                     delayedQueue = queue;
                     createdQueue = queue;
                 }
-                startedWorker = new Thread(this::pollLoop, workerThreadName);
-                startedWorker.setDaemon(true);
-                worker = startedWorker;
-                startedWorker.start();
-                started = true;
+                // 停机可能在复用或初始化队列后到达；锁内二次确认后再启动后台线程，杜绝孤儿线程。
+                if (stopped.get()) {
+                    if (createdQueue != null && delayedQueue == createdQueue) {
+                        delayedQueue = null;
+                        blockingDeque = null;
+                        queueToDestroy = createdQueue;
+                    }
+                    return;
+                }
+                Thread candidate = new Thread(this::pollLoop, workerThreadName);
+                candidate.setDaemon(true);
+                running.set(true);
+                worker = candidate;
+                try {
+                    candidate.start();
+                } catch (Throwable error) {
+                    worker = null;
+                    running.set(false);
+                    if (createdQueue != null && delayedQueue == createdQueue) {
+                        delayedQueue = null;
+                        blockingDeque = null;
+                        queueToDestroy = createdQueue;
+                    }
+                    throw error;
+                }
             }
         } catch (RuntimeException error) {
             redisFailures.incrementAndGet();
             log.warn("order_delay_coordinator_start_degraded diagnostic={}", FailureDiagnostics.describe(error));
         } finally {
-            if (!started) {
-                running.set(false);
-                synchronized (queueLock) {
-                    worker = null;
-                    if (createdQueue != null && delayedQueue == createdQueue) {
-                        delayedQueue = null;
-                        blockingDeque = null;
-                    }
-                }
-                destroyQuietly(createdQueue);
-            }
+            destroyQuietly(queueToDestroy);
         }
     }
 
@@ -225,8 +236,11 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         Thread t;
         RDelayedQueue<String> dq;
         synchronized (queueLock) {
+            if (running.getAndSet(false)) {
+                wasRunning = true;
+            }
+            // 保留 worker 引用直至线程真正退出，避免首次 stop() 被中断或并发 stop() 跳过 join 留下存活线程。
             t = worker;
-            worker = null;
             dq = delayedQueue;
             delayedQueue = null;
             blockingDeque = null;
@@ -240,6 +254,13 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                 t.join(SHUTDOWN_JOIN_TIMEOUT_MS);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
+            }
+            if (!t.isAlive()) {
+                synchronized (queueLock) {
+                    if (worker == t) {
+                        worker = null;
+                    }
+                }
             }
         }
         if (wasRunning) {
@@ -367,31 +388,37 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         if (stopped.get()) return null;
         RDelayedQueue<String> existing = delayedQueue;
         if (existing != null) return existing;
-        synchronized (queueLock) {
-            if (stopped.get()) return null;
-            if (delayedQueue != null) return delayedQueue;
-            RDelayedQueue<String> created = null;
-            try {
-                RedisClients redis = clients == null ? null : clients.getIfAvailable();
-                if (redis == null) return null;
-                String key = redis.namespace() + ":delay:order-expire";
-                RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
-                created = redis.cache().getDelayedQueue(deque);
-                // 停机可能在 getDelayedQueue 阻塞期间到达，绝不向外部暴露已失效句柄。
-                if (stopped.get()) {
-                    destroyQuietly(created);
+        RDelayedQueue<String> queueToDestroy = null;
+        try {
+            synchronized (queueLock) {
+                if (stopped.get()) return null;
+                if (delayedQueue != null) return delayedQueue;
+                RDelayedQueue<String> created = null;
+                try {
+                    RedisClients redis = clients == null ? null : clients.getIfAvailable();
+                    if (redis == null) return null;
+                    String key = redis.namespace() + ":delay:order-expire";
+                    RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
+                    created = deque == null ? null : redis.cache().getDelayedQueue(deque);
+                    if (deque == null || created == null) return null;
+                    // 停机可能在 getDelayedQueue 阻塞期间到达，绝不向外部暴露已失效句柄，并在锁外销毁。
+                    if (stopped.get()) {
+                        queueToDestroy = created;
+                        return null;
+                    }
+                    blockingDeque = deque;
+                    delayedQueue = created;
+                    return created;
+                } catch (RuntimeException error) {
+                    redisFailures.incrementAndGet();
+                    blockingDeque = null;
+                    delayedQueue = null;
+                    queueToDestroy = created;
                     return null;
                 }
-                blockingDeque = deque;
-                delayedQueue = created;
-                return created;
-            } catch (RuntimeException error) {
-                redisFailures.incrementAndGet();
-                blockingDeque = null;
-                delayedQueue = null;
-                destroyQuietly(created);
-                return null;
             }
+        } finally {
+            destroyQuietly(queueToDestroy);
         }
     }
 
@@ -457,10 +484,10 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                 }
             }
         } finally {
-            running.set(false);
             synchronized (queueLock) {
                 if (worker == Thread.currentThread()) {
                     worker = null;
+                    running.set(false);
                 }
             }
         }

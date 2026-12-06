@@ -110,10 +110,7 @@ public class FulfillmentController implements IFulfillmentApi {
     private static String cleanActor(Principal principal) {
         String rawActor = actor(principal);
         require(
-            rawActor.length() <= MAX_RAW_ID_LENGTH &&
-                !rawActor.isBlank() &&
-                !hasControlChar(rawActor) &&
-                rawActor.strip().length() <= MAX_ID_LENGTH,
+            rawActor.length() <= MAX_RAW_ID_LENGTH && !rawActor.isBlank() && !hasControlChar(rawActor) && rawActor.strip().length() <= MAX_ID_LENGTH,
             ResponseCode.AUTH_UNAUTHENTICATED
         );
         return rawActor.strip();
@@ -137,11 +134,7 @@ public class FulfillmentController implements IFulfillmentApi {
         if (cleaned.startsWith("CS1|")) {
             String[] parts = cleaned.split("\\|", -1);
             require(
-                parts.length == 3 &&
-                    !parts[1].isEmpty() &&
-                    parts[1].length() <= MAX_ID_LENGTH &&
-                    !parts[2].isEmpty() &&
-                    parts[2].length() <= MAX_TOKEN_LENGTH,
+                parts.length == 3 && !parts[1].isEmpty() && parts[1].length() <= MAX_ID_LENGTH && !parts[2].isEmpty() && parts[2].length() <= MAX_TOKEN_LENGTH,
                 ResponseCode.ILLEGAL_PARAMETER
             );
             return cleaned;
@@ -164,7 +157,8 @@ public class FulfillmentController implements IFulfillmentApi {
 
     private static boolean hasControlChar(String value) {
         for (int i = 0; i < value.length(); i++) {
-            if (Character.isISOControl(value.charAt(i))) return true;
+            char ch = value.charAt(i);
+            if (Character.isISOControl(ch) || ch == '\u2028' || ch == '\u2029') return true;
         }
         return false;
     }

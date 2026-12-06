@@ -27,6 +27,7 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
+import cn.bugstack.ai.domain.trading.adapter.repository.ICartRepository;
 import cn.bugstack.ai.domain.trading.adapter.repository.IOrderRepository;
 import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
 import cn.bugstack.ai.domain.trading.model.entity.CheckoutItemEntity;
@@ -40,6 +41,7 @@ import cn.bugstack.ai.domain.trading.service.IOrderExpiryCoordinator;
 import cn.bugstack.ai.domain.trading.service.IOrderExpiryHandler;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderService;
+import cn.bugstack.ai.domain.trading.service.impl.CartServiceImpl;
 import cn.bugstack.ai.domain.trading.service.impl.OrderServiceImpl;
 import cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
@@ -57,14 +59,17 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -99,7 +104,21 @@ class TradingFulfillmentConcurrencyHardeningTest {
     }
 
     private static SkuOfferVO offer(String skuId, String merchantId, String storeId, long priceCent, long version, String productStatus, String skuStatus) {
-        return new SkuOfferVO(skuId, "prod-" + skuId, merchantId, storeId, "商品-" + skuId, "默认规格", priceCent, version, productStatus, skuStatus, "", "", "daily");
+        return new SkuOfferVO(
+            skuId,
+            "prod-" + skuId,
+            merchantId,
+            storeId,
+            "商品-" + skuId,
+            "默认规格",
+            priceCent,
+            version,
+            productStatus,
+            skuStatus,
+            "",
+            "",
+            "daily"
+        );
     }
 
     private static OrderReadModel sampleReadModel(String orderId, String merchantId) {
@@ -322,6 +341,192 @@ class TradingFulfillmentConcurrencyHardeningTest {
         }
     }
 
+    @Test
+    @Timeout(15)
+    void orderExpiryJobMultiBatchPoisonPillAdvancesCursorBreaksStalledCursorAndWaitsCleanlyOnCrossThreadStop() throws Exception {
+        // 1) 跨批次（150 笔）毒单停留在 PENDING_PAYMENT：第 2 笔与第 100 笔（批边界）均失败，游标必须严格推进且零死循环。
+        IOrderQueryService multiTrading = mock(IOrderQueryService.class);
+        IOrderLifecycleCase multiLifecycle = mock(IOrderLifecycleCase.class);
+        OrderExpiryJob multiJob = new OrderExpiryJob();
+        ReflectionTestUtils.setField(multiJob, "trading", multiTrading);
+        ReflectionTestUtils.setField(multiJob, "lifecycle", multiLifecycle);
+        ReflectionTestUtils.setField(multiJob, "clock", FIXED_CLOCK);
+
+        List<String> allOverdue = IntStream.rangeClosed(1, 150)
+            .mapToObj(i -> String.format("p%03d", i))
+            .toList();
+        List<String> closedIds = new ArrayList<>();
+        List<String> queriedCursors = new ArrayList<>();
+        when(multiTrading.expiredAfter(anyString(), eq(100))).thenAnswer(inv -> {
+            String after = inv.getArgument(0);
+            queriedCursors.add(after);
+            return allOverdue
+                .stream()
+                .filter(id -> id.compareTo(after) > 0 && !closedIds.contains(id))
+                .limit(100)
+                .toList();
+        });
+        doAnswer(inv -> {
+            String id = inv.getArgument(0);
+            if ("p002".equals(id) || "p100".equals(id)) {
+                throw new IllegalStateException("PRIVATE persistent poison stays PENDING_PAYMENT");
+            }
+            closedIds.add(id);
+            return null;
+        })
+            .when(multiLifecycle)
+            .expire(anyString());
+
+        multiJob.closeExpired();
+        assertEquals(List.of("", "p100"), queriedCursors, "游标必须跨过失败毒单推进至下一批，绝不在同批死循环");
+        assertEquals(148, closedIds.size());
+        assertFalse(closedIds.contains("p002"));
+        assertFalse(closedIds.contains("p100"));
+        assertTrue(closedIds.contains("p001"));
+        assertTrue(closedIds.contains("p003"));
+        assertTrue(closedIds.contains("p101"));
+        assertTrue(closedIds.contains("p150"));
+        assertEquals(2L, multiJob.failures());
+        assertEquals(148L, multiJob.expiredCount());
+
+        // 2) 防御性守卫：若底层查询异常地忽略游标反复返回同一满批毒单，单轮必须及时熔断退出而非空转 20 批。
+        IOrderQueryService stalledTrading = mock(IOrderQueryService.class);
+        IOrderLifecycleCase stalledLifecycle = mock(IOrderLifecycleCase.class);
+        OrderExpiryJob stalledJob = new OrderExpiryJob();
+        ReflectionTestUtils.setField(stalledJob, "trading", stalledTrading);
+        ReflectionTestUtils.setField(stalledJob, "lifecycle", stalledLifecycle);
+        ReflectionTestUtils.setField(stalledJob, "clock", FIXED_CLOCK);
+        List<String> sameHundred = IntStream.range(0, 100)
+            .mapToObj(i -> String.format("s%03d", i))
+            .toList();
+        AtomicInteger stalledQueries = new AtomicInteger();
+        when(stalledTrading.expiredAfter(anyString(), eq(100))).thenAnswer(inv -> {
+            stalledQueries.incrementAndGet();
+            return sameHundred;
+        });
+        doThrow(new IllegalStateException("poison")).when(stalledLifecycle).expire(anyString());
+        stalledJob.closeExpired();
+        assertEquals(2, stalledQueries.get(), "游标未推进时必须在次批末尾中止，不得空转至 20 批");
+
+        // 3) 恰好处理满 tickLimit 且该页不足 BATCH_SIZE（已到表尾）：当轮应直接重置游标并回收已解决的毒单退避项。
+        IOrderQueryService exactTrading = mock(IOrderQueryService.class);
+        IOrderLifecycleCase exactLifecycle = mock(IOrderLifecycleCase.class);
+        OrderExpiryJob exactJob = new OrderExpiryJob();
+        ReflectionTestUtils.setField(exactJob, "trading", exactTrading);
+        ReflectionTestUtils.setField(exactJob, "lifecycle", exactLifecycle);
+        ReflectionTestUtils.setField(exactJob, "clock", FIXED_CLOCK);
+        ReflectionTestUtils.setField(exactJob, "maxOrdersPerTick", 5);
+
+        List<String> round1Ids = List.of("e-0", "e-1", "e-2", "e-3", "e-4");
+        List<String> round2Ids = List.of("h-0", "h-1", "h-2", "h-3", "h-4");
+        AtomicInteger exactRound = new AtomicInteger();
+        when(exactTrading.expiredAfter(anyString(), eq(100))).thenAnswer(inv -> {
+            String after = inv.getArgument(0);
+            List<String> source = exactRound.get() == 0 ? round1Ids : round2Ids;
+            return source
+                .stream()
+                .filter(id -> id.compareTo(after) > 0)
+                .limit(100)
+                .toList();
+        });
+        doAnswer(inv -> {
+            if ("e-0".equals(inv.getArgument(0))) {
+                throw new IllegalStateException("transient poison");
+            }
+            return null;
+        })
+            .when(exactLifecycle)
+            .expire(anyString());
+
+        exactJob.closeExpired();
+        assertEquals(1, exactJob.backoffTrackedCount());
+        exactRound.set(1);
+        exactJob.closeExpired();
+        assertEquals(0, exactJob.backoffTrackedCount(), "表尾恰好命中 tickLimit 时必须当轮重置游标并回收消失的毒单退避项");
+        assertEquals(1L, exactJob.evictedBackoffCount());
+
+        // 4) 跨线程 @PreDestroy stop()：等待在途单笔关单完成并释放 running 锁，同时阻止剩余订单及后续调度。
+        IOrderQueryService crossTrading = mock(IOrderQueryService.class);
+        IOrderLifecycleCase crossLifecycle = mock(IOrderLifecycleCase.class);
+        OrderExpiryJob crossJob = new OrderExpiryJob();
+        ReflectionTestUtils.setField(crossJob, "trading", crossTrading);
+        ReflectionTestUtils.setField(crossJob, "lifecycle", crossLifecycle);
+        ReflectionTestUtils.setField(crossJob, "clock", FIXED_CLOCK);
+
+        CountDownLatch insideActiveExpire = new CountDownLatch(1);
+        CountDownLatch releaseActiveExpire = new CountDownLatch(1);
+        AtomicBoolean activeExpireFinished = new AtomicBoolean(false);
+        when(crossTrading.expiredAfter("", 100)).thenReturn(List.of("active-1", "active-2"));
+        doAnswer(inv -> {
+            insideActiveExpire.countDown();
+            assertTrue(releaseActiveExpire.await(5, TimeUnit.SECONDS));
+            activeExpireFinished.set(true);
+            return null;
+        })
+            .when(crossLifecycle)
+            .expire("active-1");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> scanFuture = pool.submit(crossJob::closeExpired);
+            assertTrue(insideActiveExpire.await(5, TimeUnit.SECONDS));
+            assertTrue(crossJob.isRunning());
+
+            Future<?> stopFuture = pool.submit(crossJob::stop);
+            // 先让 stop() 进入等待，随后放行在途单笔事务，确认 stop() 在扫单完全退出后才返回。
+            Thread.sleep(40);
+            assertFalse(stopFuture.isDone(), "在途扫描尚未结束时，跨线程 stop() 应有界等待而非立即返回");
+            releaseActiveExpire.countDown();
+            stopFuture.get(5, TimeUnit.SECONDS);
+            assertTrue(activeExpireFinished.get());
+            assertFalse(crossJob.isRunning(), "stop() 返回时在途扫描必须已彻底退出并释放锁");
+            scanFuture.get(5, TimeUnit.SECONDS);
+            verify(crossLifecycle, times(1)).expire("active-1");
+            verify(crossLifecycle, never()).expire("active-2");
+
+            // 停机后再次触发 closeExpired 不得执行任何查询或关单。
+            clearInvocations(crossTrading, crossLifecycle);
+            crossJob.closeExpired();
+            verifyNoInteractions(crossTrading, crossLifecycle);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 5) 跨线程 stop() 等待期间若调用线程被中断，必须恢复中断标志且不吞中断。
+        IOrderQueryService intStopTrading = mock(IOrderQueryService.class);
+        IOrderLifecycleCase intStopLifecycle = mock(IOrderLifecycleCase.class);
+        OrderExpiryJob intStopJob = new OrderExpiryJob();
+        ReflectionTestUtils.setField(intStopJob, "trading", intStopTrading);
+        ReflectionTestUtils.setField(intStopJob, "lifecycle", intStopLifecycle);
+        CountDownLatch enteredIntScan = new CountDownLatch(1);
+        CountDownLatch releaseIntScan = new CountDownLatch(1);
+        when(intStopTrading.expiredAfter("", 100)).thenReturn(List.of("int-1"));
+        doAnswer(inv -> {
+            enteredIntScan.countDown();
+            assertTrue(releaseIntScan.await(5, TimeUnit.SECONDS));
+            return null;
+        })
+            .when(intStopLifecycle)
+            .expire("int-1");
+        ExecutorService single = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> scanFuture = single.submit(intStopJob::closeExpired);
+            assertTrue(enteredIntScan.await(5, TimeUnit.SECONDS));
+            Thread.currentThread().interrupt();
+            try {
+                intStopJob.stop();
+                assertTrue(Thread.currentThread().isInterrupted(), "stop() 等待被中断时必须保留调用线程中断标志");
+            } finally {
+                Thread.interrupted();
+                releaseIntScan.countDown();
+            }
+            scanFuture.get(5, TimeUnit.SECONDS);
+            assertFalse(intStopJob.isRunning());
+        } finally {
+            single.shutdownNow();
+        }
+    }
+
     // ==================== 2. OrderDelayCoordinator 损坏载荷韧性与并发竞态 ====================
 
     @Test
@@ -532,6 +737,140 @@ class TradingFulfillmentConcurrencyHardeningTest {
         assertFalse(isThreadAlive(intCoordinator.workerThreadName()));
     }
 
+    @Test
+    @Timeout(15)
+    @SuppressWarnings("unchecked")
+    void orderDelayCoordinatorStopDuringStartAndInterruptedStopRetryLeakZeroThreadsOrQueues() throws Exception {
+        RedissonClient security = mock(RedissonClient.class);
+        RedissonClient cache = mock(RedissonClient.class);
+
+        // 1) stop() 在 start() 阻塞于 getDelayedQueue(...) 期间到达：绝不派生孤儿后台线程，且队列精确销毁 1 次。
+        RBlockingDeque<String> startRaceDeque = mock(RBlockingDeque.class);
+        RDelayedQueue<String> startRaceQueue = mock(RDelayedQueue.class);
+        CountDownLatch enteredGetDelayedQueue = new CountDownLatch(1);
+        CountDownLatch releaseGetDelayedQueue = new CountDownLatch(1);
+        AtomicInteger startRaceDestroyed = new AtomicInteger();
+        when(cache.<String>getBlockingDeque("cs:w6:stopinstart:delay:order-expire", StringCodec.INSTANCE)).thenReturn(startRaceDeque);
+        when(cache.getDelayedQueue(startRaceDeque)).thenAnswer(inv -> {
+            enteredGetDelayedQueue.countDown();
+            assertTrue(releaseGetDelayedQueue.await(5, TimeUnit.SECONDS));
+            return startRaceQueue;
+        });
+        doAnswer(inv -> {
+            startRaceDestroyed.incrementAndGet();
+            return null;
+        })
+            .when(startRaceQueue)
+            .destroy();
+
+        DefaultListableBeanFactory beans1 = new DefaultListableBeanFactory();
+        beans1.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:stopinstart"));
+        OrderDelayCoordinator startRaceCoord = new OrderDelayCoordinator(
+            beans1.getBeanProvider(RedisClients.class),
+            beans1.getBeanProvider(IOrderExpiryHandler.class),
+            beans1.getBeanProvider(ICampusRedisPort.class)
+        );
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> startFuture = pool.submit(startRaceCoord::start);
+            assertTrue(enteredGetDelayedQueue.await(5, TimeUnit.SECONDS));
+
+            Future<?> stopFuture = pool.submit(startRaceCoord::stop);
+            // 给 stop() 时间置位 stopped=true 并等待 queueLock，再释放 getDelayedQueue。
+            Thread.sleep(40);
+            releaseGetDelayedQueue.countDown();
+            startFuture.get(5, TimeUnit.SECONDS);
+            stopFuture.get(5, TimeUnit.SECONDS);
+
+            assertFalse(startRaceCoord.isRunning(), "start() 期间收到 stop() 后 running 必须为 false");
+            assertFalse(isThreadAlive(startRaceCoord.workerThreadName()), "start() 期间收到 stop() 绝不得遗留孤儿线程");
+            assertEquals(1, startRaceDestroyed.get(), "停机期间初始化的 RDelayedQueue 必须精确销毁 1 次");
+            verifyNoInteractions(startRaceDeque);
+
+            // 2) 首次 stop() 被中断返回时 worker 仍存活；再次 stop() 必须真正 join 等待 worker 退出，且不双销毁队列。
+            RBlockingDeque<String> retryDeque = mock(RBlockingDeque.class);
+            RDelayedQueue<String> retryQueue = mock(RDelayedQueue.class);
+            AtomicInteger retryDestroyed = new AtomicInteger();
+            CountDownLatch enteredRetryPoll = new CountDownLatch(1);
+            CountDownLatch releaseRetryPoll = new CountDownLatch(1);
+            AtomicBoolean workerCleanlyExited = new AtomicBoolean(false);
+            when(cache.<String>getBlockingDeque("cs:w6:retryjoin:delay:order-expire", StringCodec.INSTANCE)).thenReturn(retryDeque);
+            when(cache.getDelayedQueue(retryDeque)).thenReturn(retryQueue);
+            doAnswer(inv -> {
+                retryDestroyed.incrementAndGet();
+                return null;
+            })
+                .when(retryQueue)
+                .destroy();
+            when(retryDeque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
+                enteredRetryPoll.countDown();
+                while (releaseRetryPoll.getCount() > 0) {
+                    try {
+                        releaseRetryPoll.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        // 模拟阻塞退出延迟
+                    }
+                }
+                // 放行后再滞留 80ms，确保若第二次 stop() 丢失 worker 引用则无法等待退出。
+                long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(80);
+                while (System.nanoTime() < end) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException ignored) {
+                        // 继续完成收尾
+                    }
+                }
+                workerCleanlyExited.set(true);
+                return null;
+            });
+
+            DefaultListableBeanFactory beans2 = new DefaultListableBeanFactory();
+            beans2.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:retryjoin"));
+            OrderDelayCoordinator retryCoord = new OrderDelayCoordinator(
+                beans2.getBeanProvider(RedisClients.class),
+                beans2.getBeanProvider(IOrderExpiryHandler.class),
+                beans2.getBeanProvider(ICampusRedisPort.class)
+            );
+            retryCoord.start();
+            assertTrue(enteredRetryPoll.await(5, TimeUnit.SECONDS));
+
+            Thread.currentThread().interrupt();
+            try {
+                retryCoord.stop();
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+            // 首次 stop() 因中断提前返回，此时 worker 仍存活；放行后并发两次 stop() 都必须等 worker 完全退出。
+            assertTrue(isThreadAlive(retryCoord.workerThreadName()));
+            releaseRetryPoll.countDown();
+
+            CountDownLatch stopGate = new CountDownLatch(1);
+            Future<?> stopA = pool.submit(() -> {
+                awaitLatch(stopGate);
+                retryCoord.stop();
+                assertTrue(workerCleanlyExited.get(), "并发 stop() A 不得在 worker 退出前提前返回");
+                assertFalse(isThreadAlive(retryCoord.workerThreadName()));
+            });
+            Future<?> stopB = pool.submit(() -> {
+                awaitLatch(stopGate);
+                retryCoord.stop();
+                assertTrue(workerCleanlyExited.get(), "并发 stop() B 不得在 worker 退出前提前返回");
+                assertFalse(isThreadAlive(retryCoord.workerThreadName()));
+            });
+            stopGate.countDown();
+            stopA.get(5, TimeUnit.SECONDS);
+            stopB.get(5, TimeUnit.SECONDS);
+
+            assertFalse(retryCoord.isRunning());
+            assertFalse(isThreadAlive(retryCoord.workerThreadName()));
+            assertEquals(1, retryDestroyed.get(), "多次/并发 stop() 只能销毁 RDelayedQueue 一次");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private static void awaitLatch(CountDownLatch latch) {
         try {
             latch.await(5, TimeUnit.SECONDS);
@@ -597,6 +936,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "   ",
                 "123456\n",
                 "123456\u0000",
+                "123456\u2028",
                 "12345",
                 "1234567",
                 "SECRET_RAW_TOKEN_999",
@@ -605,7 +945,8 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "CS1|ord-1|",
                 "CS1|" + "o".repeat(65) + "|tok",
                 "CS1|ord-1|" + "S".repeat(129),
-                "CS1|ord-1|SECRET_QR\r\nINJECT"
+                "CS1|ord-1|SECRET_QR\r\nINJECT",
+                "CS1|ord-1|SECRET_U2029\u2029"
             );
             for (String bad : invalidQuickTokens) {
                 rejected.add(controller.quickVerify("m-1", new VerifyPickupRequestDTO(bad), clerk));
@@ -646,13 +987,21 @@ class TradingFulfillmentConcurrencyHardeningTest {
             assertEquals("882910", tokRes.getData().getPinCode());
 
             Response<OrderResponseDTO> v1 = controller.verify(" m-1 ", " ord-1 ", new VerifyPickupRequestDTO(" 882910 "), clerk);
-            Response<OrderResponseDTO> v2 = controller.verify("m-1", "ord-1", new VerifyPickupRequestDTO("CS1|ord-1|tok_valid_43chars"), clerk);
-            Response<OrderResponseDTO> q1 = controller.quickVerify(" m-1 ", new VerifyPickupRequestDTO("882910"), clerk);
-            Response<OrderResponseDTO> q2 = controller.quickVerify("m-1", new VerifyPickupRequestDTO("CS1|ord-1|tok_valid_43chars"), clerk);
+            Response<OrderResponseDTO> v2 = controller.verify("m-1", "ord-1", new VerifyPickupRequestDTO(" CS1|ord-1|tok_valid_43chars "), clerk);
+            Response<OrderResponseDTO> q1 = controller.quickVerify(" m-1 ", new VerifyPickupRequestDTO(" 882910 "), clerk);
+            Response<OrderResponseDTO> q2 = controller.quickVerify("m-1", new VerifyPickupRequestDTO(" CS1|ord-1|tok_valid_43chars "), clerk);
             assertEquals(ResponseCode.SUCCESS.getCode(), v1.getCode());
             assertEquals(ResponseCode.SUCCESS.getCode(), v2.getCode());
             assertEquals(ResponseCode.SUCCESS.getCode(), q1.getCode());
             assertEquals(ResponseCode.SUCCESS.getCode(), q2.getCode());
+
+            // 合法语法但凭证错误时，仍须透传至领域用例返回标准 F0001（PICKUP_INVALID），保持防爆破计数链路畅通。
+            when(lifecycle.quickVerifyPickup("clerk-1", "m-1", "999999")).thenThrow(new AppException(ResponseCode.PICKUP_INVALID));
+            when(lifecycle.quickVerifyPickup("clerk-1", "m-1", "CS1|ord-1|wrong_tok")).thenThrow(new AppException(ResponseCode.PICKUP_INVALID));
+            Response<OrderResponseDTO> badPin = controller.quickVerify("m-1", new VerifyPickupRequestDTO(" 999999 "), clerk);
+            Response<OrderResponseDTO> badQr = controller.quickVerify("m-1", new VerifyPickupRequestDTO("CS1|ord-1|wrong_tok"), clerk);
+            assertEquals(ResponseCode.PICKUP_INVALID.getCode(), badPin.getCode());
+            assertEquals(ResponseCode.PICKUP_INVALID.getCode(), badQr.getCode());
 
             // 4) 下游抛出包含敏感自提码/令牌的未预期异常时，响应 info 与日志均零回显敏感明文
             when(lifecycle.verifyPickup("clerk-1", "m-1", "ord-err", "tok_valid_43chars")).thenThrow(
@@ -672,6 +1021,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "SECRET_OVERSIZED_",
                 "SECRET_PIPE_999",
                 "SECRET_UNEXPECTED_QR",
+                "SECRET_U2029",
                 "tok_valid_43chars",
                 "INJECT"
             );
@@ -762,11 +1112,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
         OrderReadModel result = checkout.checkout(
             "buyer-1",
             "merchant-1",
-            List.of(
-                new CheckoutItemEntity("sku-z", 3, 300L, 3L),
-                new CheckoutItemEntity("sku-a", 1, 100L, 1L),
-                new CheckoutItemEntity("sku-m", 2, 200L, 2L)
-            ),
+            List.of(new CheckoutItemEntity("sku-z", 3, 300L, 3L), new CheckoutItemEntity("sku-a", 1, 100L, 1L), new CheckoutItemEntity("sku-m", 2, 200L, 2L)),
             "idem-order-1"
         );
         assertEquals(1400L, result.totalCent());
@@ -800,11 +1146,24 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 argThat(list -> list.stream().map(OrderItemEntity::skuId).toList().equals(expectedSortedSkus)),
                 any(Instant.class)
             );
-        inOrder.verify(cart).consumeCart(eq("buyer-1"), anyList());
+        inOrder.verify(cart).consumeCart(eq("buyer-1"), argThat(list -> list.stream().map(OrderItemEntity::skuId).toList().equals(expectedSortedSkus)));
         inOrder.verify(trading).finishCheckout("buyer-1", "idem-order-1", createdOrder.get().getId());
         inOrder.verify(events).record(createdOrder.get().getId(), null, "ORDER_CREATED", "buyer-1", "BUYER", "");
         inOrder.verify(delayScheduler).scheduleOrderExpiryAfterCommit(createdOrder.get().getId(), 900L);
         inOrder.verify(query).view(createdOrder.get());
+
+        // 验证超过 Integer.MAX_VALUE（21.47 亿分）但在领域单价上限（1 亿分）内的合法大额订单按 64 位 long 精确计算，不发生 32 位截断。
+        when(trading.beginCheckout(eq("buyer-1"), eq("idem-high-value"), anyString())).thenReturn(null);
+        when(catalog.saleOffersForUpdate(List.of("sku-hi"))).thenReturn(
+            List.of(offer("sku-hi", "merchant-1", "store-1", 50_000_000L, 1L, "PUBLISHED", "ACTIVE"))
+        );
+        OrderReadModel highValue = checkout.checkout(
+            "buyer-1",
+            "merchant-1",
+            List.of(new CheckoutItemEntity("sku-hi", 50, 50_000_000L, 1L)),
+            "idem-high-value"
+        );
+        assertEquals(2_500_000_000L, highValue.totalCent());
     }
 
     @Test
@@ -822,16 +1181,13 @@ class TradingFulfillmentConcurrencyHardeningTest {
 
         // 1) 行小计乘法溢出（Math.multiplyExact）与订单总额加法溢出（Math.addExact）
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
-            checkout.checkout("buyer-1", "merchant-1", List.of(new CheckoutItemEntity("sku-a", 2, (Long.MAX_VALUE / 2) + 1, 0L)), "k-mul-ovf")
+            checkout.checkout("buyer-1", "merchant-1", List.of(new CheckoutItemEntity("sku-a", 2, Long.MAX_VALUE / 2 + 1, 0L)), "k-mul-ovf")
         );
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
             checkout.checkout(
                 "buyer-1",
                 "merchant-1",
-                List.of(
-                    new CheckoutItemEntity("sku-a", 1, (Long.MAX_VALUE / 2) + 10, 0L),
-                    new CheckoutItemEntity("sku-b", 1, (Long.MAX_VALUE / 2) + 10, 0L)
-                ),
+                List.of(new CheckoutItemEntity("sku-a", 1, Long.MAX_VALUE / 2 + 10, 0L), new CheckoutItemEntity("sku-b", 1, Long.MAX_VALUE / 2 + 10, 0L)),
                 "k-add-ovf"
             )
         );
@@ -887,9 +1243,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
         // 5) 下架商品或停售 SKU 在复验阶段必须被拒绝且不触发库存预占。
         when(trading.beginCheckout(eq("buyer-1"), anyString(), anyString())).thenReturn(null);
         when(merchants.requireActiveForNewTrade("merchant-1")).thenReturn(activeMerchant("merchant-1", "store-1"));
-        when(catalog.saleOffersForUpdate(List.of("sku-off"))).thenReturn(
-            List.of(offer("sku-off", "merchant-1", "store-1", 500L, 0L, "PUBLISHED", "INACTIVE"))
-        );
+        when(catalog.saleOffersForUpdate(List.of("sku-off"))).thenReturn(List.of(offer("sku-off", "merchant-1", "store-1", 500L, 0L, "PUBLISHED", "INACTIVE")));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () ->
             checkout.checkout("buyer-1", "merchant-1", List.of(new CheckoutItemEntity("sku-off", 1, 500L, 0L)), "k-inactive")
         );
@@ -900,7 +1254,18 @@ class TradingFulfillmentConcurrencyHardeningTest {
             checkout.checkout("buyer-1", "merchant-1", List.of(new CheckoutItemEntity("sku-unpub", 1, 500L, 0L)), "k-unpub")
         );
         verifyNoInteractions(inventory);
-        verify(trading, never()).create(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyList(), any());
+        verify(trading, never()).create(
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyList(),
+            any()
+        );
     }
 
     @Test
@@ -1024,19 +1389,13 @@ class TradingFulfillmentConcurrencyHardeningTest {
 
         // 3) 商品下架（UNPUBLISHED）与规格停售（INACTIVE）均拒绝（PRODUCT_UNAVAILABLE），不留局部状态。
         when(trading.cartItemForUpdate("u-1", "sku-unpub")).thenReturn(null);
-        when(catalog.saleOffers(List.of("sku-unpub"))).thenReturn(
-            List.of(offer("sku-unpub", "m-1", "s-1", 500L, 0L, "UNPUBLISHED", "ACTIVE"))
-        );
+        when(catalog.saleOffers(List.of("sku-unpub"))).thenReturn(List.of(offer("sku-unpub", "m-1", "s-1", 500L, 0L, "UNPUBLISHED", "ACTIVE")));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.set("u-1", "sku-unpub", 1));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.add("u-1", "sku-unpub", 1));
 
         when(trading.cartItemForUpdate("u-1", "sku-inactive")).thenReturn(null);
-        when(catalog.saleOffers(List.of("sku-inactive"))).thenReturn(
-            List.of(offer("sku-inactive", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE"))
-        );
-        when(catalog.saleOffersForUpdate(List.of("sku-inactive"))).thenReturn(
-            List.of(offer("sku-inactive", "m-1", "s-1", 500L, 0L, "PUBLISHED", "INACTIVE"))
-        );
+        when(catalog.saleOffers(List.of("sku-inactive"))).thenReturn(List.of(offer("sku-inactive", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE")));
+        when(catalog.saleOffersForUpdate(List.of("sku-inactive"))).thenReturn(List.of(offer("sku-inactive", "m-1", "s-1", 500L, 0L, "PUBLISHED", "INACTIVE")));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.add("u-1", "sku-inactive", 1));
         verify(trading, never()).setCart(anyString(), anyString(), anyString(), anyInt());
         verify(trading, never()).addCart(anyString(), anyString(), anyString(), anyInt());
@@ -1075,5 +1434,118 @@ class TradingFulfillmentConcurrencyHardeningTest {
         when(trading.cartItemForUpdate("u-1", "sku-unpub")).thenReturn(new CartItemVO("u-1", "m-1", "sku-unpub", 5));
         cartCase.set("u-1", "sku-unpub", 2);
         verify(trading).setCart("u-1", "m-1", "sku-unpub", 2);
+
+        // 8) 商户停业（SUSPENDED）时拒绝 add 与 set 增购，仍允许 set 减购；跨商户库存不匹配拒绝 STOCK_STATE_INVALID。
+        clearInvocations(trading, catalog, merchants, inventory);
+        SkuOfferVO suspendedOffer = offer("sku-susp", "m-susp", "s-susp", 500L, 0L, "PUBLISHED", "ACTIVE");
+        when(trading.cartItemForUpdate("u-1", "sku-susp")).thenReturn(new CartItemVO("u-1", "m-susp", "sku-susp", 3));
+        when(catalog.saleOffers(List.of("sku-susp"))).thenReturn(List.of(suspendedOffer));
+        doThrow(new AppException(ResponseCode.MERCHANT_SUSPENDED)).when(merchants).requireActiveForNewTrade("m-susp");
+        assertAppCode(ResponseCode.MERCHANT_SUSPENDED, () -> cartCase.add("u-1", "sku-susp", 1));
+        assertAppCode(ResponseCode.MERCHANT_SUSPENDED, () -> cartCase.set("u-1", "sku-susp", 5));
+        verify(trading, never()).addCart(anyString(), anyString(), anyString(), anyInt());
+        verify(trading, never()).setCart(anyString(), anyString(), anyString(), anyInt());
+        cartCase.set("u-1", "sku-susp", 2);
+        verify(trading).setCart("u-1", "m-susp", "sku-susp", 2);
+
+        when(trading.cartItemForUpdate("u-1", "sku-mismatch")).thenReturn(null);
+        SkuOfferVO mismatchOffer = offer("sku-mismatch", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE");
+        when(catalog.saleOffers(List.of("sku-mismatch"))).thenReturn(List.of(mismatchOffer));
+        when(catalog.saleOffersForUpdate(List.of("sku-mismatch"))).thenReturn(List.of(mismatchOffer));
+        when(inventory.stocksForConfirmation(List.of("sku-mismatch"))).thenReturn(List.of(new StockVO("m-other", "s-other", "sku-mismatch", 10, 0, 0)));
+        assertAppCode(ResponseCode.STOCK_STATE_INVALID, () -> cartCase.add("u-1", "sku-mismatch", 1));
+        assertAppCode(ResponseCode.STOCK_STATE_INVALID, () -> cartCase.set("u-1", "sku-mismatch", 1));
+    }
+
+    @Test
+    @Timeout(15)
+    void cartCaseConcurrentAddAndSetSerializeUnderCartLockWithZeroLostUpdates() throws Exception {
+        // 使用真实 CartServiceImpl + 按用户串行化的内存锁仓储，验证并发 add/set 严格受库存与 99 件上界约束且无增量丢失。
+        Map<String, ReentrantLock> userLocks = new ConcurrentHashMap<>();
+        Map<String, Map<String, CartItemVO>> cartStore = new ConcurrentHashMap<>();
+        ICartRepository inMemRepo = new ICartRepository() {
+            @Override
+            public void lockCart(String user) {
+                userLocks.computeIfAbsent(user, k -> new ReentrantLock()).lock();
+            }
+
+            @Override
+            public List<CartItemVO> cart(String user) {
+                return List.copyOf(cartStore.getOrDefault(user, Map.of()).values());
+            }
+
+            @Override
+            public int cartSizeForUpdate(String user) {
+                return cartStore.getOrDefault(user, Map.of()).size();
+            }
+
+            @Override
+            public CartItemVO cartItem(String user, String sku) {
+                return cartStore.getOrDefault(user, Map.of()).get(sku);
+            }
+
+            @Override
+            public void setCart(String user, String merchant, String sku, int quantity) {
+                cartStore.computeIfAbsent(user, k -> new ConcurrentHashMap<>()).put(sku, new CartItemVO(user, merchant, sku, quantity));
+            }
+
+            @Override
+            public void deleteCart(String user, String sku) {
+                Map<String, CartItemVO> items = cartStore.get(user);
+                if (items != null) items.remove(sku);
+            }
+        };
+
+        CartServiceImpl realCartService = new CartServiceImpl(inMemRepo);
+        ICatalogService catalog = mock(ICatalogService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        CartCaseImpl cartCase = new CartCaseImpl(realCartService, catalog, merchants, accounts, inventory);
+
+        SkuOfferVO raceOffer = offer("sku-race", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE");
+        when(catalog.saleOffers(List.of("sku-race"))).thenReturn(List.of(raceOffer));
+        when(catalog.saleOffersForUpdate(List.of("sku-race"))).thenReturn(List.of(raceOffer));
+        when(merchants.requireActiveForNewTrade("m-1")).thenReturn(activeMerchant("m-1", "s-1"));
+        when(inventory.stocksForConfirmation(List.of("sku-race"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-race", 15, 0, 0)));
+
+        int threads = 12;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch gate = new CountDownLatch(1);
+        AtomicInteger succeeded = new AtomicInteger();
+        AtomicInteger stockRejected = new AtomicInteger();
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(
+                    pool.submit(() -> {
+                        awaitLatch(gate);
+                        try {
+                            cartCase.add("u-race", "sku-race", 2);
+                            succeeded.incrementAndGet();
+                        } catch (AppException e) {
+                            assertEquals(ResponseCode.STOCK_NOT_ENOUGH.getCode(), e.getCode());
+                            stockRejected.incrementAndGet();
+                        } finally {
+                            ReentrantLock lock = userLocks.get("u-race");
+                            while (lock != null && lock.isHeldByCurrentThread()) {
+                                lock.unlock();
+                            }
+                        }
+                    })
+                );
+            }
+            gate.countDown();
+            for (Future<?> f : futures) {
+                f.get(5, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 12 线程各加购 2 件、实时可售库存 15 件：恰好 7 次成功（累计 14 件），5 次因库存不足拒绝，零更新丢失。
+        assertEquals(7, succeeded.get());
+        assertEquals(5, stockRejected.get());
+        assertEquals(14, cartStore.get("u-race").get("sku-race").quantity());
     }
 }
