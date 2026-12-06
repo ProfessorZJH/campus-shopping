@@ -1,0 +1,790 @@
+"""模型与向量服务的底层 HTTP 传输韧性原语。
+
+职责边界：
+1. 线程安全、代际隔离的端点熔断器（CLOSED -> OPEN -> HALF_OPEN -> CLOSED）。
+2. 严格截止时间预算控制与指数退避重试策略（绝不睡过剩余截止时间）。
+3. 出站 URL/SSRF 卫生校验与防 CRLF 注入的 W3C traceparent 请求头构造。
+4. 有界响应字节/JSON 读取与凭据/正文/URL 令牌脱敏。
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+import json
+import math
+import re
+import threading
+import time
+from typing import Any, Callable, Iterable, Mapping, TypeVar
+from urllib.parse import urlsplit
+
+import httpx
+
+from .config import validate_service_url
+from .observability import (
+    span_id as obs_span_id,
+    trace_flags as obs_trace_flags,
+    trace_id as obs_trace_id,
+)
+
+
+class EmbeddingCircuitOpenError(httpx.HTTPError):
+    """远端向量嵌入软熔断开启，供检索层立即降级为 BM25。"""
+
+
+class LlmCircuitOpenError(httpx.HTTPError):
+    """远端聊天模型软熔断开启，防止下游持续故障拖垮工作线程。"""
+
+
+RETRYABLE_HTTP_STATUSES = frozenset({502, 503, 504})
+MAX_EMBED_REQUEST_BYTES = 1 * 1024 * 1024
+MAX_LLM_REQUEST_BYTES = 512 * 1024
+MAX_LLM_RESPONSE_BYTES = 262_144
+MAX_EMBED_RESPONSE_BYTES = 8_388_608
+
+_W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_CONTENT_LENGTH_RE = re.compile(r"^[0-9]+$")
+_REAL_HTTPX_CLIENT = httpx.Client
+
+# 凭据与 URL 令牌脱敏模式（不回显 API Key、Bearer Token、内嵌口令或查询参数密钥）。
+_AUTH_BEARER_HEADER_RE = re.compile(r"(Authorization\s*:\s*Bearer\s+)[^\s,;'\"]+", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(r"\b(Bearer\s+)[A-Za-z0-9._~+/=-]{4,}", re.IGNORECASE)
+_API_KEY_TOKEN_RE = re.compile(r"\b(?:sk|rk|pk|nvapi)-[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])")
+_QUERY_SECRET_RE = re.compile(
+    r"([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|key|secret|password|passwd|auth|sig|signature)=)[^&#\s'\"]+",
+    re.IGNORECASE,
+)
+_URL_USERINFO_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@?#]+):([^/\s@?#]+)@")
+_KV_SECRET_RE = re.compile(
+    r"((?:x-api-key|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*[\"']?)[^\s\"',;}{&#]+",
+    re.IGNORECASE,
+)
+
+
+def has_control_chars(value: str) -> bool:
+    """检查字符串是否包含 CR/LF/NUL 或其它 ASCII 控制字符。"""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def sanitize_traceparent(raw: str | None) -> str | None:
+    """严格校验 W3C traceparent，拒绝任何 CRLF、控制字符、非 ASCII 或全零标识。"""
+    if not isinstance(raw, str) or not raw:
+        return None
+    if any(ord(ch) < 32 or ord(ch) >= 127 for ch in raw):
+        return None
+    candidate = raw.strip(" \t")
+    match = _W3C_TRACEPARENT_RE.fullmatch(candidate)
+    if not match:
+        return None
+    tid, sid, flags = match.groups()
+    if all(ch == "0" for ch in tid) or all(ch == "0" for ch in sid):
+        return None
+    return f"00-{tid}-{sid}-{flags}"
+
+
+def current_traceparent(explicit: str | None = None) -> str | None:
+    """解析待透传的 W3C traceparent；显式传入非法值时严格丢弃，绝不注入原始头。"""
+    if explicit is not None:
+        return sanitize_traceparent(explicit)
+    tid = obs_trace_id.get()
+    sid = obs_span_id.get()
+    flags = obs_trace_flags.get() or "01"
+    if not tid or not sid:
+        return None
+    return sanitize_traceparent(f"00-{tid}-{sid}-{flags}")
+
+
+def build_outbound_headers(
+    auth_token: str,
+    *,
+    traceparent: str | None = None,
+    extra: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """构造带鉴权与安全 W3C traceparent 透传的外发请求头，阻断 CRLF 注入且不回显凭据。"""
+    if (
+        not isinstance(auth_token, str)
+        or not auth_token
+        or auth_token.strip() != auth_token
+        or not auth_token.isascii()
+        or has_control_chars(auth_token)
+    ):
+        raise ValueError("上游访问凭据格式无效")
+    headers: dict[str, str] = {"Authorization": "Bearer " + auth_token}
+    if extra:
+        for key, value in extra.items():
+            if (
+                not isinstance(key, str)
+                or not key
+                or not _HEADER_NAME_RE.fullmatch(key)
+                or key.lower() in ("authorization", "traceparent")
+            ):
+                raise ValueError("外发请求头名称无效")
+            if not isinstance(value, str) or not value.isascii() or has_control_chars(value):
+                raise ValueError("外发请求头内容无效")
+            headers[key] = value
+    clean_tp = current_traceparent(traceparent)
+    if clean_tp:
+        headers["traceparent"] = clean_tp
+    return headers
+
+
+def validate_outbound_url(
+    base_url: str,
+    path: str = "",
+    *,
+    trusted_http_hosts: tuple[str, ...] = (),
+    label: str = "上游服务",
+) -> str:
+    """校验出站基础地址与相对路径，防止 SSRF、权威部走私、路径穿越或控制字符注入。"""
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError(f"{label} 连接地址无效")
+    normalized_base = base_url.rstrip("/")
+    validate_service_url(normalized_base, label, trusted_http_hosts)
+    base_parts = urlsplit(normalized_base)
+    if path:
+        if (
+            not isinstance(path, str)
+            or not path.isascii()
+            or has_control_chars(path)
+            or any(ch.isspace() for ch in path)
+            or any(bad in path for bad in ("?", "#", "\\", "@", "://"))
+        ):
+            raise ValueError(f"{label} 请求路径无效")
+        segments = [seg for seg in path.split("/") if seg]
+        if any(seg in (".", "..") for seg in segments):
+            raise ValueError(f"{label} 请求路径不允许目录穿越")
+        joined = normalized_base + "/" + path.lstrip("/")
+    else:
+        joined = normalized_base
+    validate_service_url(joined, label, trusted_http_hosts)
+    joined_parts = urlsplit(joined)
+    if (
+        joined_parts.scheme != base_parts.scheme
+        or joined_parts.hostname != base_parts.hostname
+        or joined_parts.port != base_parts.port
+    ):
+        raise ValueError(f"{label} 连接地址校验不一致")
+    return joined
+
+
+def assert_payload_size(payload: Any, max_bytes: int, label: str = "上游请求体") -> int:
+    """严格校验外发 JSON 载荷字节数，防止超大请求放大下游/内存压力。"""
+    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
+    if size > max_bytes:
+        raise ValueError(f"{label}超过容量限制")
+    return size
+
+
+def validate_stream_response_headers(response: Any, *, max_response_bytes: int) -> None:
+    """校验下游响应压缩编码与 Content-Length 上限，防止解压炸弹或超长正文分配。"""
+    resp_headers = getattr(response, "headers", None)
+    if resp_headers is None:
+        return
+    encoding = resp_headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in ("", "identity"):
+        raise ValueError("供应商响应编码不受支持")
+    length = resp_headers.get("content-length")
+    if length is not None and (
+        not _CONTENT_LENGTH_RE.fullmatch(length.strip())
+        or int(length.strip()) > max_response_bytes
+    ):
+        raise ValueError("供应商响应超过容量限制")
+
+
+def read_bounded_response_bytes(
+    response: Any,
+    *,
+    max_bytes: int,
+    deadline: float | None = None,
+    clock: Callable[[], float] | None = None,
+    timeout_error: Callable[[], BaseException] | None = None,
+    chunk_size: int = 65_536,
+) -> bytes:
+    """按有界分块读取响应字节流，超限或超时立即中止且不分配超过 max_bytes 的内存。"""
+    if max_bytes <= 0:
+        raise ValueError("响应容量上限必须为正整数")
+    validate_stream_response_headers(response, max_response_bytes=max_bytes)
+    eff_clock = clock or time.monotonic
+    data = bytearray()
+    for part in response.iter_bytes(chunk_size=chunk_size):
+        if deadline is not None and eff_clock() >= deadline:
+            if timeout_error is not None:
+                raise timeout_error() from None
+            raise httpx.ReadTimeout("上游响应读取超时") from None
+        if not part:
+            continue
+        if len(part) > max_bytes - len(data):
+            raise ValueError("供应商响应超过容量限制")
+        data.extend(part)
+    if deadline is not None and eff_clock() >= deadline:
+        if timeout_error is not None:
+            raise timeout_error() from None
+        raise httpx.ReadTimeout("上游响应读取超时") from None
+    return bytes(data)
+
+
+def read_bounded_json(
+    client: Any,
+    method: str,
+    url: str,
+    *,
+    limit: int,
+    headers: Mapping[str, str] | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """在字节上限内读取并解析上游 JSON 对象响应。"""
+    merged_headers = {**(headers or {}), "Accept-Encoding": "identity"}
+    with client.stream(method, url, headers=merged_headers, **kwargs) as response:
+        response.raise_for_status()
+        raw = read_bounded_response_bytes(response, max_bytes=limit, deadline=deadline, clock=clock)
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("供应商响应格式无效")
+        return result
+
+
+def redact_secrets(text: str, *, extra_secrets: Iterable[str] = ()) -> str:
+    """脱敏文本中的 API 密钥、Bearer 令牌、URL 查询令牌与内嵌凭据，防止日志/错误泄露。"""
+    if not isinstance(text, str) or not text:
+        return ""
+    cleaned = text
+    literals = sorted({s for s in extra_secrets if isinstance(s, str) and s}, key=len, reverse=True)
+    for secret in literals:
+        cleaned = cleaned.replace(secret, "[REDACTED]")
+    cleaned = _AUTH_BEARER_HEADER_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = _API_KEY_TOKEN_RE.sub("[REDACTED_KEY]", cleaned)
+    cleaned = _URL_USERINFO_RE.sub(r"\1[REDACTED]:[REDACTED]@", cleaned)
+    cleaned = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = _KV_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
+    return cleaned
+
+
+def redact_url_for_log(url: str) -> str:
+    """仅保留协议与主机名，剥离凭据、路径、查询参数与片段供安全日志记录。"""
+    if not isinstance(url, str) or not url:
+        return "redacted.upstream"
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme and parsed.hostname:
+            return f"{parsed.scheme}://{parsed.hostname}"
+    except ValueError:
+        pass
+    return "redacted.upstream"
+
+
+def sanitized_http_error(error: BaseException, operation: str) -> BaseException:
+    """剥离下游 URL、请求头凭据与原始响应正文，仅保留安全错误类型与状态码。"""
+    if isinstance(error, (EmbeddingCircuitOpenError, LlmCircuitOpenError)):
+        return error
+    safe_op = redact_secrets(str(operation or "upstream")).replace("\r", "").replace("\n", "")
+    if isinstance(error, httpx.HTTPStatusError):
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        code = int(status) if isinstance(status, int) and 100 <= status <= 599 else 502
+        safe_req = httpx.Request("POST", "https://redacted.upstream")
+        safe_resp = httpx.Response(code, request=safe_req)
+        return httpx.HTTPStatusError(f"{safe_op} 上游返回 HTTP {code}", request=safe_req, response=safe_resp)
+    if isinstance(error, httpx.TimeoutException):
+        return httpx.ReadTimeout(f"{safe_op} 上游请求超时")
+    if isinstance(error, httpx.TransportError):
+        return httpx.ConnectError(f"{safe_op} 上游连接失败")
+    if isinstance(error, httpx.HTTPError):
+        return httpx.HTTPError(f"{safe_op} 上游请求失败")
+    return error
+
+
+def is_retryable_status(status: Any) -> bool:
+    """仅对瞬态网关/过载 5xx（502/503/504）允许重试，4xx/429 绝不自动重试。"""
+    return isinstance(status, int) and not isinstance(status, bool) and status in RETRYABLE_HTTP_STATUSES
+
+
+def is_circuit_failure(error: BaseException) -> bool:
+    """仅对下游可用性/过载/传输故障计入熔断，不把 400/401/403/404/422 误判为下游宕机。"""
+    if isinstance(error, (httpx.TransportError, httpx.TimeoutException, TimeoutError)):
+        return True
+    if isinstance(error, httpx.HTTPStatusError):
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        return isinstance(status, int) and not isinstance(status, bool) and (status == 429 or status >= 500)
+    return False
+
+
+_is_circuit_failure = is_circuit_failure
+
+
+def remaining_timeout(
+    deadline: float,
+    *,
+    clock: Callable[[], float] | None = None,
+    connect_cap: float = 30.0,
+) -> httpx.Timeout:
+    """按剩余截止时间构造单次请求的连接与读取超时。"""
+    eff_clock = clock or time.monotonic
+    remaining = max(0.05, deadline - eff_clock())
+    return httpx.Timeout(min(connect_cap, remaining), read=remaining)
+
+
+@dataclass(frozen=True)
+class RetryBudgetPolicy:
+    """截止时间感知的指数退避重试策略，确保重试睡眠绝不超过剩余截止时间。"""
+
+    max_retries: int = 2
+    base_delay: float = 0.25
+    max_delay: float = 1.0
+    min_attempt_budget: float = 0.02
+    min_post_sleep_budget: float = 0.01
+
+    def compute_delay(self, attempt: int) -> float:
+        if attempt < 0:
+            return 0.0
+        base = float(self.base_delay)
+        cap = float(self.max_delay)
+        if not math.isfinite(base) or base <= 0.0:
+            return 0.0
+        if not math.isfinite(cap) or cap < 0.0:
+            cap = base
+        return min(base * (2 ** attempt), cap)
+
+    def wait_if_budget_allows(
+        self,
+        attempt: int,
+        deadline: float,
+        *,
+        clock: Callable[[], float] | None = None,
+        sleeper: Callable[[float], None] | None = None,
+    ) -> bool:
+        if attempt < 0 or attempt >= max(0, int(self.max_retries)):
+            return False
+        eff_clock = clock or time.monotonic
+        eff_sleeper = sleeper or time.sleep
+        remaining = deadline - eff_clock()
+        delay = self.compute_delay(attempt)
+        if remaining - delay <= self.min_attempt_budget:
+            return False
+        if delay > 0.0:
+            eff_sleeper(delay)
+        return (deadline - eff_clock()) > self.min_post_sleep_budget
+
+
+def backoff_if_budget_allows(
+    attempt: int,
+    max_retries: int,
+    deadline: float,
+    *,
+    base_delay: float = 0.25,
+    max_delay: float = 1.0,
+    clock: Callable[[], float] | None = None,
+    sleeper: Callable[[float], None] | None = None,
+) -> bool:
+    """按给定重试次数与截止时间预算决定是否退避睡眠并继续重试。"""
+    policy = RetryBudgetPolicy(
+        max_retries=max_retries,
+        base_delay=base_delay,
+        max_delay=max_delay,
+    )
+    return policy.wait_if_budget_allows(attempt, deadline, clock=clock, sleeper=sleeper)
+
+
+def _is_real_httpx_client(client_cls: Any | None = None) -> bool:
+    target = httpx.Client if client_cls is None else client_cls
+    return getattr(target, "__module__", "").startswith("httpx")
+
+
+def is_valid_vector(vector: Any) -> bool:
+    """校验单条向量为非空有限浮点数列表且维度在安全上限内。"""
+    return (
+        isinstance(vector, list)
+        and bool(vector)
+        and len(vector) <= 8192
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vector)
+    )
+
+
+def extract_embedding_vectors(data: list[dict[str, Any]], expected_count: int) -> list[list[float]]:
+    """按 index 排序并严格校验上游向量嵌入批量响应。"""
+    if any(
+        not isinstance(item, dict)
+        or isinstance(item.get("index"), bool)
+        or not isinstance(item.get("index"), int)
+        for item in data
+    ):
+        raise ValueError("向量嵌入响应格式无效")
+    ordered = sorted(data, key=lambda x: x["index"])
+    if len(ordered) != expected_count:
+        raise ValueError("向量数量不匹配")
+    vectors: list[list[float]] = []
+    for item in ordered:
+        vector = item.get("embedding")
+        if not is_valid_vector(vector):
+            raise ValueError("非法向量结果")
+        vectors.append(vector)
+    return vectors
+
+
+def build_chat_request_payload(
+    model: str,
+    system: str,
+    clean_payload: dict[str, Any],
+    *,
+    stream: bool,
+    max_bytes: int = MAX_LLM_REQUEST_BYTES,
+) -> dict[str, Any]:
+    """构造并校验 OpenAI 兼容聊天补全请求体。"""
+    data: dict[str, Any] = {
+        "model": model,
+        "max_completion_tokens": 2048,
+        "stream": stream,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
+        ],
+    }
+    # 星火兼容接口无须强制 response_format/temperature；其余供应商保留 JSON mode。
+    if not model.startswith("spark-"):
+        data["response_format"] = {"type": "json_object"}
+    assert_payload_size(data, max_bytes, "模型请求")
+    return data
+
+
+_T = TypeVar("_T")
+
+
+def run_with_retry(
+    fn: Callable[[float], _T],
+    *,
+    deadline: float,
+    max_retries: int,
+    base_delay: float,
+    max_delay: float,
+    operation: str,
+    clock: Callable[[], float] | None = None,
+    sleeper: Callable[[float], None] | None = None,
+    can_retry: Callable[[], bool] | None = None,
+    on_attempt: Callable[[], None] | None = None,
+) -> _T:
+    """在截止时间预算内执行单次或可重试 HTTP 操作；绝不跨越截止时间睡眠或重试 4xx/429。"""
+    eff_clock = clock or time.monotonic
+    policy = RetryBudgetPolicy(max_retries=max_retries, base_delay=base_delay, max_delay=max_delay)
+    attempt = 0
+    while True:
+        remaining = deadline - eff_clock()
+        if remaining <= 0:
+            raise sanitized_http_error(httpx.ReadTimeout("timeout"), operation) from None
+        if on_attempt is not None:
+            on_attempt()
+        try:
+            return fn(remaining)
+        except httpx.HTTPStatusError as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            if (
+                (can_retry is None or can_retry())
+                and is_retryable_status(status)
+                and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
+            ):
+                attempt += 1
+                continue
+            raise
+        except httpx.TransportError:
+            if (
+                (can_retry is None or can_retry())
+                and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
+            ):
+                attempt += 1
+                continue
+            raise
+
+
+@contextmanager
+def open_stream_with_retry(
+    open_client: Callable[[float], Any],
+    *,
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    json_body: Any,
+    deadline: float,
+    max_retries: int,
+    base_delay: float,
+    max_delay: float,
+    max_response_bytes: int,
+    operation: str,
+    clock: Callable[[], float] | None = None,
+    sleeper: Callable[[float], None] | None = None,
+    on_attempt: Callable[[], None] | None = None,
+    use_real_timeout: Callable[[Any], bool] | None = None,
+):
+    """带响应头前重试的流式连接上下文；一旦响应头校验通过开始读正文，后续故障绝不重试。"""
+    eff_clock = clock or time.monotonic
+    policy = RetryBudgetPolicy(max_retries=max_retries, base_delay=base_delay, max_delay=max_delay)
+    streaming_started = False
+    attempt = 0
+    while True:
+        remaining = deadline - eff_clock()
+        if remaining <= 0:
+            raise sanitized_http_error(httpx.ReadTimeout("timeout"), operation) from None
+        if on_attempt is not None:
+            on_attempt()
+        try:
+            with open_client(remaining) as client:
+                req_kwargs: dict[str, Any] = {"headers": headers, "json": json_body}
+                if use_real_timeout is not None and use_real_timeout(client):
+                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=eff_clock, connect_cap=30.0)
+                with client.stream(method, url, **req_kwargs) as response:
+                    response.raise_for_status()
+                    validate_stream_response_headers(response, max_response_bytes=max_response_bytes)
+                    # 响应头确认成功后进入流式正文消费，后续禁止重试。
+                    streaming_started = True
+                    yield response
+            return
+        except httpx.HTTPStatusError as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            if (
+                not streaming_started
+                and is_retryable_status(status)
+                and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
+            ):
+                attempt += 1
+                continue
+            raise
+        except httpx.TransportError:
+            if (
+                not streaming_started
+                and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
+            ):
+                attempt += 1
+                continue
+            raise
+
+
+class EndpointHttpPool:
+    """管理嵌入与聊天端点的 httpx 连接池，并在单测替换 httpx.Client 时自动退回临时客户端。"""
+
+    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0):
+        self._llm_timeout_seconds = float(llm_timeout_seconds)
+        self._embed_timeout_seconds = float(embed_timeout_seconds)
+        self._lock = threading.Lock()
+        self.embed_client: httpx.Client | None = None
+        self.llm_client: httpx.Client | None = None
+
+    @contextmanager
+    def acquire(
+        self,
+        kind: str,
+        *,
+        read_timeout: float | None = None,
+        llm_timeout_seconds: float | None = None,
+        client_cls: Any | None = None,
+    ):
+        cls = httpx.Client if client_cls is None else client_cls
+        eff_llm_timeout = self._llm_timeout_seconds if llm_timeout_seconds is None else float(llm_timeout_seconds)
+        if _is_real_httpx_client(cls):
+            with self._lock:
+                if kind == "embed":
+                    if self.embed_client is None or self.embed_client.is_closed:
+                        self.embed_client = cls(
+                            timeout=self._embed_timeout_seconds,
+                            follow_redirects=False,
+                            trust_env=False,
+                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                        )
+                    client = self.embed_client
+                else:
+                    if self.llm_client is None or self.llm_client.is_closed:
+                        self.llm_client = cls(
+                            timeout=httpx.Timeout(30.0, read=eff_llm_timeout),
+                            follow_redirects=False,
+                            trust_env=False,
+                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                        )
+                    client = self.llm_client
+            yield client
+            return
+        eff_read = eff_llm_timeout if read_timeout is None else max(0.05, read_timeout)
+        timeout = self._embed_timeout_seconds if kind == "embed" else httpx.Timeout(min(30.0, eff_read), read=eff_read)
+        with cls(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+            yield client
+
+    def close(self) -> None:
+        with self._lock:
+            for client in (self.embed_client, self.llm_client):
+                if client is not None and not client.is_closed:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+            self.embed_client = None
+            self.llm_client = None
+
+
+class EndpointCircuitBreaker:
+    """线程安全的滑动窗口 + 代际隔离半开探针熔断器（CLOSED -> OPEN -> HALF_OPEN -> CLOSED）。"""
+
+    def __init__(
+        self,
+        *,
+        threshold: int = 3,
+        window_seconds: float = 30.0,
+        open_seconds: float = 20.0,
+        clock: Callable[[], float] | None = None,
+    ):
+        if threshold < 1 or window_seconds <= 0 or open_seconds <= 0:
+            raise ValueError("熔断器参数无效")
+        self._threshold = int(threshold)
+        self._window_seconds = float(window_seconds)
+        self._open_seconds = float(open_seconds)
+        self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._state = "CLOSED"
+        self._failure_times: list[float] = []
+        self._open_until: float = 0.0
+        self._probe_in_flight: bool = False
+        self._generation: int = 0
+
+    def acquire_ticket(
+        self,
+        error_factory: Callable[[], BaseException],
+        *,
+        threshold: int | None = None,
+        window_seconds: float | None = None,
+        open_seconds: float | None = None,
+    ) -> tuple[bool, int]:
+        """检查是否允许发起调用；返回 (是否为半开探针, 状态代际)，避免陈旧/非探针请求误改半开状态。"""
+        with self._lock:
+            now = self._clock()
+            if self._state == "OPEN":
+                if now < self._open_until:
+                    raise error_factory()
+                self._state = "HALF_OPEN"
+                self._probe_in_flight = True
+                self._generation += 1
+                return True, self._generation
+            if self._state == "HALF_OPEN":
+                if self._probe_in_flight:
+                    raise error_factory()
+                self._probe_in_flight = True
+                self._generation += 1
+                return True, self._generation
+            return False, self._generation
+
+    def acquire(
+        self,
+        error_factory: Callable[[], BaseException],
+        *,
+        threshold: int | None = None,
+        window_seconds: float | None = None,
+        open_seconds: float | None = None,
+    ) -> bool:
+        """检查是否允许发起调用；返回 True 表示本次调用获得半开单次探测资格。"""
+        is_probe, _ = self.acquire_ticket(
+            error_factory,
+            threshold=threshold,
+            window_seconds=window_seconds,
+            open_seconds=open_seconds,
+        )
+        return is_probe
+
+    def record_success(
+        self,
+        *,
+        is_probe: bool | None = None,
+        generation: int | None = None,
+    ) -> None:
+        with self._lock:
+            if self._state == "HALF_OPEN" and is_probe is False:
+                return
+            if generation is not None:
+                if self._state == "OPEN":
+                    return
+                if self._state == "HALF_OPEN" and (not is_probe or generation != self._generation):
+                    return
+                if self._state == "CLOSED" and generation != self._generation:
+                    return
+            self._failure_times.clear()
+            self._open_until = 0.0
+            self._probe_in_flight = False
+            if self._state != "CLOSED":
+                self._generation += 1
+            self._state = "CLOSED"
+
+    def record_failure(
+        self,
+        *,
+        threshold: int | None = None,
+        window_seconds: float | None = None,
+        open_seconds: float | None = None,
+        is_probe: bool | None = None,
+        generation: int | None = None,
+    ) -> None:
+        eff_threshold = max(1, int(threshold if threshold is not None else self._threshold))
+        eff_window = max(0.01, float(window_seconds if window_seconds is not None else self._window_seconds))
+        eff_open = max(0.01, float(open_seconds if open_seconds is not None else self._open_seconds))
+        with self._lock:
+            now = self._clock()
+            if self._state == "OPEN":
+                return
+            if self._state == "HALF_OPEN":
+                if is_probe is False:
+                    return
+                if generation is not None and (not is_probe or generation != self._generation):
+                    return
+                self._state = "OPEN"
+                self._open_until = now + eff_open
+                self._probe_in_flight = False
+                self._failure_times.clear()
+                self._generation += 1
+                return
+            if generation is not None and generation != self._generation:
+                return
+            cutoff = now - eff_window
+            self._failure_times = [t for t in self._failure_times if t >= cutoff]
+            self._failure_times.append(now)
+            if len(self._failure_times) >= eff_threshold:
+                self._state = "OPEN"
+                self._open_until = now + eff_open
+                self._failure_times.clear()
+                self._generation += 1
+
+    def release_probe(
+        self,
+        *,
+        is_probe: bool | None = None,
+        generation: int | None = None,
+    ) -> None:
+        """当半开探测因非可用性异常或提前中止退出时释放探测锁，避免熔断器卡死。"""
+        with self._lock:
+            if is_probe is False:
+                return
+            if generation is not None and generation != self._generation:
+                return
+            now = self._clock()
+            if self._state == "HALF_OPEN" and self._probe_in_flight:
+                self._probe_in_flight = False
+                self._state = "OPEN"
+                self._open_until = now
+                self._generation += 1
+
+    def reset(self) -> None:
+        with self._lock:
+            self._state = "CLOSED"
+            self._failure_times.clear()
+            self._open_until = 0.0
+            self._probe_in_flight = False
+            self._generation += 1
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            now = self._clock()
+            cutoff = now - self._window_seconds
+            recent = [t for t in self._failure_times if t >= cutoff]
+            state = self._state
+            if state == "OPEN" and now >= self._open_until:
+                state = "HALF_OPEN"
+            remaining = max(0.0, self._open_until - now) if state == "OPEN" else 0.0
+            return {
+                "state": state,
+                "failuresInWindow": len(recent),
+                "openRemainingSeconds": round(remaining, 3),
+                "probeInFlight": self._probe_in_flight,
+            }
