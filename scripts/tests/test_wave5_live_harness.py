@@ -1,0 +1,354 @@
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+
+def _load_script_module(module_name: str, filename: str):
+    script_path = SCRIPTS_DIR / filename
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    assert spec is not None and spec.loader is not None, f"Unable to load {script_path}"
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+harness = _load_script_module("verify_live_fullstack", "verify-live-fullstack.py")
+
+
+def _find_markdown_link_issues(md_path: Path) -> list[str]:
+    issues: list[str] = []
+    text = md_path.read_text(encoding="utf-8")
+    fence_count = sum(1 for line in text.splitlines() if line.lstrip().startswith("```"))
+    if fence_count % 2 != 0:
+        issues.append(f"{md_path.name}: unbalanced fenced code blocks ({fence_count})")
+
+    stripped_lines: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            stripped_lines.append(line)
+    prose = "\n".join(stripped_lines)
+
+    for raw_target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", prose):
+        target = raw_target.strip().split()[0].strip("<>") if raw_target.strip() else ""
+        if not target or target.startswith(("http://", "https://", "mailto:", "file:", "#")):
+            continue
+        rel_part = target.split("#", 1)[0].strip()
+        if not rel_part:
+            continue
+        resolved = (md_path.parent / rel_part).resolve()
+        if not resolved.exists():
+            issues.append(f"{md_path.name}: broken relative link -> {raw_target}")
+    return issues
+
+
+class Wave5LiveFullStackHarnessTest(unittest.TestCase):
+    def test_self_test_mode_passes_fast_and_leaves_repo_clean(self):
+        with tempfile.TemporaryDirectory(prefix="wave5-live-ut-") as tmp_dir:
+            out_file = Path(tmp_dir) / "self-test-report.json"
+            t0 = time.perf_counter()
+            stdout = io.StringIO()
+            with patch("sys.stdout", stdout):
+                rc = harness.main(["--self-test", "--output", str(out_file)])
+            elapsed = time.perf_counter() - t0
+
+            self.assertEqual(rc, 0, stdout.getvalue())
+            self.assertLess(elapsed, 10.0, f"--self-test should finish quickly, took {elapsed:.2f}s")
+            self.assertTrue(out_file.is_file())
+
+            report = json.loads(out_file.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["mode"], "self-test")
+            self.assertFalse(report["existingDatabaseUsed"])
+            self.assertFalse(report["externalLlmUsed"])
+            self.assertGreaterEqual(report["checksPassed"], 12)
+            self.assertIsNotNone(report["performance"])
+            self.assertEqual(report["performance"]["status"], "PASS")
+            self.assertTrue(report["performance"]["slo"]["passed"])
+
+            check_names = {c["name"] for c in report["checks"]}
+            for required in (
+                "ephemeral_port_allocation",
+                "output_path_jail",
+                "secret_redaction_guard",
+                "sql_migration_manifest_consistency",
+                "process_command_and_env_assembly",
+                "spa_shell_and_security_headers",
+                "public_endpoints_and_traceparent",
+                "auth_session_csrf_and_admin_bootstrap",
+                "merchant_admission_catalog_replenish_publish",
+                "live_ai_guide_sse_stream",
+                "commerce_trade_pickup_review_insights_governance",
+                "admin_prometheus_metrics_0_0_4",
+                "wave3_perf_benchmark_slo",
+            ):
+                self.assertIn(required, check_names)
+
+    def test_ephemeral_port_picker_returns_distinct_non_fixed_ports(self):
+        ports = harness.allocate_distinct_ports(3)
+        self.assertEqual(len(ports), 3)
+        self.assertEqual(len(set(ports)), 3)
+        for port in ports:
+            self.assertGreater(port, 0)
+            self.assertNotIn(port, harness.FORBIDDEN_FIXED_PORTS)
+
+        with self.assertRaises(ValueError):
+            harness.build_process_specs(
+                mysql_bin=Path("/opt/mysql/bin"),
+                jar_path=Path("/opt/app.jar"),
+                ai_python=Path(sys.executable),
+                workspace=Path(tempfile.gettempdir()) / "campus-live-fullstack-test",
+                mysql_port=3306,
+                ai_port=ports[1],
+                java_port=ports[2],
+                mysql_password="ephemeral_mysql_pass_123456",
+                ai_service_key="ephemeral_ai_service_key_1234567890",
+                admin_username="admin_test",
+                admin_password="ephemeral_admin_pass_123456",
+            )
+
+        with self.assertRaises(ValueError):
+            harness.build_process_specs(
+                mysql_bin=Path("/opt/mysql/bin"),
+                jar_path=Path("/opt/app.jar"),
+                ai_python=Path(sys.executable),
+                workspace=Path(tempfile.gettempdir()) / "campus-live-fullstack-test",
+                mysql_port=ports[0],
+                ai_port=ports[0],
+                java_port=ports[2],
+                mysql_password="ephemeral_mysql_pass_123456",
+                ai_service_key="ephemeral_ai_service_key_1234567890",
+                admin_username="admin_test",
+                admin_password="ephemeral_admin_pass_123456",
+            )
+
+    def test_output_path_jail_restricts_writes_to_var_verify_or_tempdir(self):
+        default_out = harness.resolve_safe_output(None)
+        self.assertEqual(default_out, (REPO_ROOT / "var" / "verify" / "live-fullstack-report.json").resolve())
+
+        nested_verify = harness.resolve_safe_output(Path("var/verify/sub/custom-live.json"))
+        self.assertEqual(nested_verify, (REPO_ROOT / "var" / "verify" / "sub" / "custom-live.json").resolve())
+
+        with tempfile.TemporaryDirectory(prefix="wave5-jail-") as tmp_dir:
+            temp_out = harness.resolve_safe_output(Path(tmp_dir) / "report.json")
+            self.assertEqual(temp_out, (Path(tmp_dir) / "report.json").resolve())
+
+        for forbidden in (
+            REPO_ROOT / "docs" / "testing" / "evidence" / "live.json",
+            REPO_ROOT / "scripts" / "live.json",
+            REPO_ROOT / "campus-shopping-app" / "report.json",
+            Path("../outside-live-report.json"),
+        ):
+            with self.subTest(forbidden=str(forbidden)):
+                with self.assertRaises(ValueError):
+                    harness.resolve_safe_output(forbidden)
+
+    def test_secret_redaction_strips_ephemeral_admin_password_and_ai_service_key(self):
+        admin_pass = "Adm_" + secrets.token_urlsafe(18)
+        ai_key = "AiKey_" + secrets.token_urlsafe(24)
+        mysql_pass = "MySql_" + secrets.token_urlsafe(18)
+        secrets_list = [admin_pass, ai_key, mysql_pass]
+
+        dirty_report = {
+            "status": "PASS",
+            "adminPassword": admin_pass,
+            "aiServiceKey": ai_key,
+            "mysql_pwd": mysql_pass,
+            "diagnostic": f"failed auth header Bearer abcdef1234567890 key={ai_key} pwd={admin_pass}",
+            "nested": [{"note": f"sk-live9876543210 {mysql_pass}"}],
+        }
+        redacted = harness.redact_secrets(dirty_report, secrets_list)
+        serialized = json.dumps(redacted, ensure_ascii=False)
+
+        self.assertEqual(redacted["adminPassword"], "[REDACTED]")
+        self.assertEqual(redacted["aiServiceKey"], "[REDACTED]")
+        self.assertEqual(redacted["mysql_pwd"], "[REDACTED]")
+        self.assertNotIn(admin_pass, serialized)
+        self.assertNotIn(ai_key, serialized)
+        self.assertNotIn(mysql_pass, serialized)
+        self.assertNotIn("sk-live9876543210", serialized)
+        self.assertNotIn("abcdef1234567890", serialized)
+        harness.assert_no_secrets_leaked(serialized, secrets_list)
+
+        with self.assertRaises(AssertionError):
+            harness.assert_no_secrets_leaked(f"leak:{ai_key}", secrets_list)
+
+    def test_sse_frame_parser_handles_mixed_line_endings_utf8_and_comments(self):
+        raw_sse = (
+            ": keepalive comment\r\n"
+            "event: started\r\n"
+            'data: {"conversationId":"c1","mode":"FULL_RESPONSE","data":null,"errorCode":null}\r\n'
+            "\r\n"
+            "event:delta\n"
+            'data:{"conversationId":"c1","mode":"STREAMING","data":{"text":"冰萃乌龙"},"errorCode":null}\n'
+            "\n"
+            "event: completed\r"
+            'data: {"conversationId":"c1","mode":"FULL_RESPONSE","data":{"answer":"冰萃乌龙"},"errorCode":null}\r'
+            "\r"
+        ).encode("utf-8")
+
+        frames = harness.parse_sse_frames(raw_sse)
+        self.assertEqual([f["event"] for f in frames], ["started", "delta", "completed"])
+        self.assertEqual(frames[0]["data"]["conversationId"], "c1")
+        self.assertEqual(frames[1]["data"]["data"]["text"], "冰萃乌龙")
+        self.assertEqual(frames[2]["data"]["data"]["answer"], "冰萃乌龙")
+
+    def test_prometheus_validator_rejects_raw_cr_and_malformed_type(self):
+        valid = (
+            "# HELP campus_req_total Total requests\n"
+            "# TYPE campus_req_total counter\n"
+            'campus_req_total{route="/api/v1/products"} 42\n'
+        )
+        summary = harness.validate_prometheus_text(valid)
+        self.assertEqual(summary["sampleCount"], 1)
+        self.assertEqual(summary["metricTypes"], 1)
+
+        with self.assertRaises(AssertionError):
+            harness.validate_prometheus_text(valid.replace("\n", "\r\n"))
+
+        with self.assertRaises(AssertionError):
+            harness.validate_prometheus_text("# TYPE bad_metric bogus_type\nbad_metric 1\n")
+
+        with self.assertRaises(AssertionError):
+            harness.validate_prometheus_text("# HELP empty_only Only comments\n")
+
+    def test_csrf_cookie_http_client_and_loopback_stub_enforce_security_and_complete_e2e(self):
+        admin_user = "ut_admin"
+        admin_pass = secrets.token_urlsafe(20)
+        server, thread = harness.start_loopback_stub_server(admin_user, admin_pass)
+        try:
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            client = harness.LiveHttpClient(base_url, timeout=15.0)
+
+            # Unauthenticated protected endpoint returns 401/A0004
+            status, _, raw = client.request_raw("GET", "/api/v1/workspace")
+            self.assertEqual(status, 401)
+            self.assertEqual(json.loads(raw.decode("utf-8"))["code"], "A0004")
+
+            # Missing CSRF on write returns 403/A0005
+            status, _, raw = client.request_raw(
+                "POST",
+                "/api/v1/auth/login",
+                body={"username": admin_user, "password": admin_pass},
+                include_csrf=False,
+            )
+            self.assertEqual(status, 403)
+            self.assertEqual(json.loads(raw.decode("utf-8"))["code"], "A0005")
+
+            # Full E2E flow with perf disabled completes cleanly and redacts all secrets
+            ephemeral_secrets = [admin_pass]
+            flow = harness.run_e2e_flows(
+                base_url=base_url,
+                admin_username=admin_user,
+                admin_password=admin_pass,
+                mode="self-test",
+                with_perf=False,
+                with_browser=False,
+                timeout=15.0,
+                ephemeral_secrets=ephemeral_secrets,
+            )
+            self.assertEqual(len(flow["checks"]), 7)
+            serialized = json.dumps(harness.redact_secrets(flow, ephemeral_secrets), ensure_ascii=False)
+            harness.assert_no_secrets_leaked(serialized, ephemeral_secrets)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5.0)
+
+    def test_sql_migration_manifest_and_isolated_process_specs(self):
+        mig = harness.verify_migration_manifest_consistency(REPO_ROOT)
+        self.assertGreaterEqual(mig["migrationCount"], 22)
+        self.assertTrue(mig["schemaSqlPresent"])
+        self.assertTrue(mig["dataSqlPresent"])
+
+        ports = harness.allocate_distinct_ports(3)
+        ai_key = secrets.token_urlsafe(32)
+        mysql_pass = secrets.token_urlsafe(24)
+        admin_pass = secrets.token_urlsafe(24)
+        fake_host_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "LLM_API_KEY": "sk-must-be-cleared-from-host",
+            "QDRANT_URL": "https://qdrant.example.invalid",
+            "REDIS_ENABLED": "true",
+        }
+        specs = harness.build_process_specs(
+            mysql_bin=Path("/opt/mysql/bin"),
+            jar_path=REPO_ROOT / "campus-shopping-app" / "target" / "campus-shopping-app.jar",
+            ai_python=Path(sys.executable),
+            workspace=Path(tempfile.gettempdir()) / "campus-live-fullstack-spec",
+            mysql_port=ports[0],
+            ai_port=ports[1],
+            java_port=ports[2],
+            mysql_password=mysql_pass,
+            ai_service_key=ai_key,
+            admin_username="spec_admin",
+            admin_password=admin_pass,
+            base_env=fake_host_env,
+        )
+        self.assertIn("--initialize-insecure", specs["mysql"]["initCmd"])
+        self.assertIn("--factory", specs["ai"]["cmd"])
+        self.assertIn("app.main:create_app", specs["ai"]["cmd"])
+        self.assertEqual(specs["ai"]["env"]["LLM_API_KEY"], "")
+        self.assertEqual(specs["ai"]["env"]["QDRANT_URL"], "")
+        self.assertEqual(specs["ai"]["env"]["AI_SERVICE_KEY"], ai_key)
+        self.assertEqual(specs["java"]["env"]["AI_SERVICE_URL"], f"http://127.0.0.1:{ports[1]}")
+        self.assertEqual(specs["java"]["env"]["AI_SERVICE_KEY"], ai_key)
+        self.assertEqual(specs["java"]["env"]["REDIS_ENABLED"], "false")
+        self.assertEqual(specs["java"]["env"]["DB_INIT_MODE"], "never")
+        self.assertEqual(specs["java"]["env"]["BOOTSTRAP_ADMIN"], "true")
+        self.assertIn(f":{ports[0]}/{harness.LIVE_DB_NAME}", specs["java"]["env"]["DB_URL"])
+
+    def test_remove_temp_workspace_guards_against_non_owned_directories(self):
+        temp_parent = Path(tempfile.gettempdir()).resolve()
+        ws = Path(tempfile.mkdtemp(prefix="campus-live-fullstack-", dir=temp_parent))
+        (ws / "marker.txt").write_text("ephemeral", encoding="utf-8")
+        harness.remove_temp_workspace(ws, temp_parent=temp_parent)
+        self.assertFalse(ws.exists())
+
+        with self.assertRaises(ValueError):
+            harness.remove_temp_workspace(REPO_ROOT / "scripts", temp_parent=temp_parent)
+
+        other_tmp = Path(tempfile.mkdtemp(prefix="unrelated-dir-", dir=temp_parent))
+        try:
+            with self.assertRaises(ValueError):
+                harness.remove_temp_workspace(other_tmp, temp_parent=temp_parent)
+        finally:
+            other_tmp.rmdir()
+
+    def test_wave5_architecture_doc_exists_and_all_relative_links_resolve(self):
+        doc_path = REPO_ROOT / "docs" / "architecture" / "SYSTEM-EVOLUTION-WAVE5-20261206.md"
+        self.assertTrue(doc_path.is_file(), f"Missing Wave 5 architecture doc: {doc_path}")
+        content = doc_path.read_text(encoding="utf-8")
+        for track in ("Track 5A", "Track 5B", "Track 5C", "Track 5D", "Track 5E", "Track 5F", "Track 5G", "Track 5H"):
+            self.assertIn(track, content)
+        self.assertIn("```mermaid", content)
+        self.assertIn("verify-live-fullstack.py", content)
+
+        issues = _find_markdown_link_issues(doc_path)
+        self.assertEqual(issues, [], f"Markdown link/fence issues in {doc_path.name}: {issues}")
+
+
+if __name__ == "__main__":
+    unittest.main()
