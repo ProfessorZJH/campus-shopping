@@ -21,6 +21,7 @@ defineProps<{
   cancelRequested: boolean;
   streamProgress: number;
   streamStage?: string;
+  stageLabel?: string;
   streamingText?: string;
   error: string;
 }>();
@@ -285,7 +286,7 @@ function friendlyWarning(raw?: string): string {
             <i></i><i></i><i></i>
             <small v-if="reconnecting">网络波动，正在恢复…</small>
             <small v-else-if="cancelRequested">正在停止…</small>
-            <small v-else>正在为你挑选商品…</small>
+            <small v-else>{{ stageLabel || '正在为你挑选商品…' }}</small>
           </div>
         </div>
       </div>

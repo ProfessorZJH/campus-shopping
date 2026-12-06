@@ -1,6 +1,6 @@
 /**
- * 传输层类型试点，字段与 docs/api/openapi.json 的生成契约保持一致。
- * 这里只描述 HTTP 响应结构，不复制领域状态机或权限规则。
+ * 传输层类型定义，字段与后端 HTTP / SSE 契约保持一致。
+ * 这里只描述 HTTP 与流式事件响应结构，不复制领域状态机或权限规则。
  */
 export interface ApiEnvelope<T> {
   code: string;
@@ -40,6 +40,7 @@ export interface ProposalItem {
   skuId: string;
   productId?: string | null;
   merchantId: string;
+  merchantName?: string;
   title: string;
   specKey: string;
   imageUrl: string;
@@ -47,6 +48,7 @@ export interface ProposalItem {
   quoteVersion: number;
   quantity: number;
   detailAvailable?: boolean;
+  reason?: string;
 }
 
 export interface Proposal {
@@ -65,4 +67,55 @@ export interface ChatResponse {
   citations: Citation[];
   proposal: Proposal | null;
   latencyMs: number;
+}
+
+export interface ProposalPreviewEvent {
+  conversationId?: string | null;
+  proposalId?: string | null;
+  items: ProposalItem[];
+  citations: Citation[];
+  expiresAt?: string | null;
+}
+
+export interface AuditLogResponseDTO {
+  id: string;
+  actorUserId: string;
+  action: string;
+  targetId: string;
+  merchantId: string | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface AuditLogPageResponseDTO {
+  items: AuditLogResponseDTO[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  size?: number;
+}
+
+export interface RouteMetricResponseDTO {
+  route: string;
+  method?: string;
+  count: number;
+  p50Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  count4xx: number;
+  count5xx: number;
+}
+
+export interface ObservabilitySnapshotResponseDTO {
+  totalRequests: number;
+  total4xx?: number;
+  total5xx?: number;
+  errorRate5xx: number;
+  inFlightRequests: number;
+  heapUsedBytes: number;
+  heapMaxBytes: number;
+  heapUsageRatio?: number;
+  liveThreads: number;
+  uptimeSeconds: number;
+  generatedAt?: string;
+  routes: RouteMetricResponseDTO[];
 }

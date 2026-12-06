@@ -1,5 +1,6 @@
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
+import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
 const { reactive } = Vue;
 export const preview =
   window.__CAMPUS_TEST_DEMO__ === true ||
@@ -44,6 +45,14 @@ let merchantEpoch = 0,
 const actorId = (user) => user?.userId || user?.id || user?.username || '';
 // 身份和商户发生切换后，任何已发出的旧请求都不得回写新上下文。
 export function replaceSession(user) {
+  const previousActor = actorId(store.user);
+  const nextActor = actorId(user);
+  if (!user) {
+    if (previousActor) clearUserPickupCache(previousActor);
+    clearAllPickupCache();
+  } else if (previousActor && previousActor !== nextActor) {
+    clearUserPickupCache(previousActor);
+  }
   resetCsrf();
   ++store.identityVersion;
   ++sessionEpoch;

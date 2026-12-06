@@ -1,3 +1,4 @@
+import AuditLogPanel from '../components/AuditLogPanel.vue';
 import MerchantOrderTable from '../components/MerchantOrderTable.vue';
 import MerchantInventoryTable from '../components/MerchantInventoryTable.vue';
 import OperationsCharts from '../components/OperationsCharts.vue';
@@ -60,10 +61,16 @@ export default {
     MerchantInventoryTable,
     OperationsCharts,
     StatusPanel,
+    AuditLogPanel,
   },
   setup() {
     const scope = requestScope();
     const adminTheme = computed(() => designTheme.admin || 'antd');
+    const parseOpsView = (raw) => {
+      const qs = String(raw || '').split('?')[1] || '';
+      return new URLSearchParams(qs).get('tab') === 'audit' ? 'audit' : 'overview';
+    };
+    const opsView = ref(parseOpsView(store.route));
     const route = computed(() => store.route.split('?')[0] || '/merchant');
     const title = computed(() => names[route.value] || '经营概览');
     const filter = ref('');
@@ -142,6 +149,14 @@ export default {
     );
     const canOwner = computed(() => isOwner());
     const can = computed(() => (code) => hasPermission(code));
+    const canAudit = computed(
+      () =>
+        preview ||
+        canOwner.value ||
+        hasPermission('role.manage') ||
+        hasPermission('team.manage') ||
+        hasPermission('store.manage'),
+    );
     const roles = ref([]);
     const routePermission = {
       '/merchant': 'order.read',
@@ -296,6 +311,9 @@ export default {
       }
     }
     onMounted(load);
+    watch([() => store.route, canAudit], ([next, allowedAudit]) => {
+      opsView.value = allowedAudit ? parseOpsView(next) : 'overview';
+    });
     onUnmounted(() => {
       ++loadVersion;
       clearTimeout(searchDelay);
@@ -610,6 +628,8 @@ export default {
       preview,
       designTheme,
       adminTheme,
+      opsView,
+      canAudit,
       route,
       title,
       filter,
@@ -693,8 +713,13 @@ export default {
   template: `<BackofficeShell role="merchant" :title="title"><template #actions><button class="outline-button small" @click="load"><Icon name="refresh" :size="16"/>刷新</button></template><StatusPanel v-if="loading" state="loading" message="正在加载…"/><StatusPanel v-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load"/>
  <div v-if="restricted" class="ops-card access-denied"><Icon name="shield" :size="32"/><h2>无权限访问</h2></div>
  <template v-else-if="route==='/merchant'">
+  <div v-if="canAudit" class="governance-subnav" role="tablist" aria-label="商户经营视图切换">
+    <button type="button" role="tab" :aria-selected="opsView==='overview'" :class="{active:opsView==='overview'}" @click="opsView='overview'"><Icon name="home" :size="15"/>经营概览</button>
+    <button type="button" role="tab" :aria-selected="opsView==='audit'" :class="{active:opsView==='audit'}" @click="opsView='audit'"><Icon name="clipboard" :size="15"/>操作审计</button>
+  </div>
+  <AuditLogPanel v-if="canAudit&&opsView==='audit'" mode="merchant" :merchant-id="store.merchantId" :merchant-name="merchantName" />
   <!-- Workbench 1: ByteDance Arco Design Pro Workplace 1:1 Structural Replica -->
-  <div v-if="adminTheme==='arco'" class="arco-workplace-grid">
+  <div v-else-if="adminTheme==='arco'" class="arco-workplace-grid">
     <div class="arco-workplace-main">
       <section class="ops-card arco-welcome-card">
         <div class="arco-welcome-head">

@@ -1056,22 +1056,244 @@
   flex-shrink: 0;
 }
 
-.chat-composer input {
+.chat-composer input,
+.chat-composer textarea {
   flex: 1;
   min-width: 0;
   height: 40px;
+  min-height: 40px;
+  max-height: 120px;
+  padding: 9px 0;
   border: 0;
   background: transparent;
   color: var(--ink-primary);
+  font-family: inherit;
   font-size: 14px;
+  line-height: 1.5;
+  resize: none;
 }
 
-.chat-composer input:focus {
+.chat-composer input:focus,
+.chat-composer textarea:focus {
   outline: none;
 }
 
-.chat-composer input::placeholder {
+.chat-composer input::placeholder,
+.chat-composer textarea::placeholder {
   color: var(--ink-muted);
+}
+
+.composer-char-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.composer-char-count.is-near-limit {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.guide-composer-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* ---------- 6b. Real-Time Two-Phase Streaming Stage Pill & Preview Cards ---------- */
+.guide-preview-strip {
+  background: #ffffff;
+  border: 1px solid var(--color-brand-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 2px 10px rgba(29, 33, 41, 0.04);
+}
+
+.guide-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guide-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-brand-border);
+  color: var(--color-brand);
+  font-size: 12px;
+}
+
+.guide-stage-pill strong {
+  font-weight: 600;
+}
+
+.guide-stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  animation: campusStreamBlink 1s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.guide-stage-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.guide-preview-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-preview-head strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.guide-preview-head small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.guide-preview-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f7f8fa;
+  border: 1px solid var(--border-default);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.guide-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.guide-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: #fcfcfd;
+  min-width: 0;
+}
+
+.guide-preview-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: #f7f8fa;
+  flex-shrink: 0;
+}
+
+.guide-preview-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.guide-preview-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guide-preview-shop {
+  font-size: 11px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide-preview-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide-preview-copy small {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.guide-preview-foot {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.guide-preview-foot b {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-price);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-preview-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guide-preview-cite {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f7f8fa;
+  border: 1px solid var(--border-default);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  max-width: 100%;
+}
+
+.guide-preview-cite span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wenwen-send-btn {

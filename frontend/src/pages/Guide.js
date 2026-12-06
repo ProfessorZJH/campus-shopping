@@ -1,13 +1,19 @@
+import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
+import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import GuideRecommendations from '../components/GuideRecommendations.vue';
 import ConsumerShell from '../components/ConsumerShell.js';
 import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
-import { createGuideConversationTransport } from '../services/guide-conversation.js';
+import {
+  createGuideConversationTransport,
+  guideStageLabel,
+} from '../services/guide-conversation.js';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
 const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+
 const prompts = [
   {
     label: '无糖饮料+营业时间',
@@ -18,9 +24,45 @@ const prompts = [
   { label: '查我的订单进度', icon: 'order', query: '帮我看看我的订单备好货了吗？' },
   { label: '宿舍常备抽纸牛奶', icon: 'cart', query: '推荐宿舍常备抽纸和牛奶' },
 ];
+
+const PROPOSAL_FAILURE_MESSAGES = {
+  AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
+  C0001: '其中商品已下架或暂不可售，请重新咨询后选择。',
+  C0002: '商品价格或版本已变化，请重新查看推荐后确认。',
+  I0001: '其中商品库存不足，请调整选择或重新咨询。',
+  G0002: '这份推荐状态已变化，请重新打开会话后再试。',
+  G0003: '这份推荐已经用另一组选择确认，不能更换选择重复加购。',
+  NETWORK: '确认请求未完成，请稍后用相同选择重试。',
+  TIMEOUT: '确认结果暂时未知，请稍后用相同选择重试。',
+};
+
+const formatTime = () =>
+  new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+const formatHistoryTime = (value) => {
+  if (!value) return '暂无时间';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '暂无时间'
+    : date.toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+};
+
 export default {
   name: 'Guide',
-  components: { ConsumerShell, GuideConversation, GuideHistory, GuideRecommendations },
+  components: {
+    ConsumerShell,
+    GuideComposer,
+    GuideConversation,
+    GuideHistory,
+    GuidePreviewStrip,
+    GuideRecommendations,
+  },
   setup() {
     const conversationTransport = createGuideConversationTransport();
     const input = ref('');
@@ -43,11 +85,15 @@ export default {
     const streamProgress = ref(0);
     const streamStage = ref('');
     const streamingText = ref('');
+    const previewItems = ref([]);
+    const previewCitations = ref([]);
     const reconnecting = ref(false);
     const cancelRequested = ref(false);
     let conversationEpoch = 0,
       historyEpoch = 0,
       activeStreamController = null;
+
+    const stageLabel = computed(() => guideStageLabel(streamStage.value));
     const examples = computed(() => DEMO_PRODUCTS.slice(0, 3));
     const items = computed(() =>
       preview
@@ -70,21 +116,22 @@ export default {
         .reduce((n, i) => n + Number(i.priceCent) * Number(i.quantity || 1), 0),
     );
     const showProposal = computed(() => preview || !!proposal.value?.items?.length);
-    const formatTime = () =>
-      new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-    const formatHistoryTime = (value) => {
-      if (!value) return '暂无时间';
-      const date = new Date(value);
-      return Number.isNaN(date.getTime())
-        ? '暂无时间'
-        : date.toLocaleString('zh-CN', {
-            month: 'numeric',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          });
-    };
+
+    function resetStreamTransient() {
+      streamProgress.value = 0;
+      streamStage.value = '';
+      streamingText.value = '';
+      previewItems.value = [];
+      previewCitations.value = [];
+      reconnecting.value = false;
+      cancelRequested.value = false;
+    }
+
+    function stopActiveStream() {
+      activeStreamController?.abort();
+      activeStreamController = null;
+    }
+
     // 同一 AI 页面内退出/切换账号时，不能保留上一身份的本地会话与回答。
     watch(
       () => store.user?.userId,
@@ -107,16 +154,14 @@ export default {
         thinking.value = false;
         confirmingProposal.value = false;
         rejectingProposal.value = false;
-        reconnecting.value = false;
-        cancelRequested.value = false;
-        streamProgress.value = 0;
-        streamingText.value = '';
         openingConversation.value = false;
         loadingHistory.value = false;
         historyOpen.value = false;
+        resetStreamTransient();
         if (now) loadHistory();
       },
     );
+
     onMounted(() => {
       if (!preview) loadHistory();
       if (preview) {
@@ -125,10 +170,11 @@ export default {
       }
     });
 
-    function stopActiveStream() {
-      activeStreamController?.abort();
-      activeStreamController = null;
-    }
+    onUnmounted(() => {
+      stopActiveStream();
+      ++conversationEpoch;
+      ++historyEpoch;
+    });
 
     function applyChatAnswer(answer, stamp) {
       if (stamp !== conversationEpoch || !answer) return;
@@ -146,6 +192,21 @@ export default {
       proposalFeedback.value = '';
     }
 
+    function applyConversationSnapshot(snapshot, id, stamp) {
+      if (stamp !== conversationEpoch || !snapshot) return false;
+      store.conversationId = id;
+      messages.value = snapshot.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        citations: citationsOf(m),
+        citationStatus: m.citationStatus || 'MISSING',
+        time: '历史消息',
+      }));
+      proposal.value = snapshot.proposal;
+      selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
+      return true;
+    }
+
     async function loadConversationSnapshot(
       id,
       stamp,
@@ -156,26 +217,8 @@ export default {
         expectedQuestion,
         knownLastMessage,
       });
-      if (stamp !== conversationEpoch) return false;
-      if (!snapshot) return false;
-      applyConversationSnapshot(snapshot, id, stamp);
-      return true;
-    }
-
-    function applyConversationSnapshot(snapshot, id, stamp) {
       if (stamp !== conversationEpoch || !snapshot) return false;
-      const messageHistory = snapshot.messages;
-      store.conversationId = id;
-      messages.value = messageHistory.map((m) => ({
-        role: m.role,
-        content: m.content,
-        citations: citationsOf(m),
-        citationStatus: m.citationStatus || 'MISSING',
-        time: '历史消息',
-      }));
-      proposal.value = snapshot.proposal;
-      selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
-      return true;
+      return applyConversationSnapshot(snapshot, id, stamp);
     }
 
     async function recoverAfterDisconnect(
@@ -245,11 +288,8 @@ export default {
         return;
       }
       thinking.value = true;
-      streamProgress.value = 0;
+      resetStreamTransient();
       streamStage.value = 'recall';
-      streamingText.value = '';
-      reconnecting.value = false;
-      cancelRequested.value = false;
       activeStreamController = new AbortController();
       const controller = activeStreamController;
       const actor = store.user?.userId;
@@ -272,19 +312,24 @@ export default {
           onProgress: (bytes) => {
             streamProgress.value = bytes;
           },
-          onDelta: (chunk) => {
-            streamingText.value += chunk;
+          onProposalPreview: (previewEvent) => {
+            previewItems.value = previewEvent?.items || [];
+            previewCitations.value = previewEvent?.citations || [];
+          },
+          onDelta: (_chunk, accumulated) => {
+            streamingText.value = accumulated;
           },
           onCompleted: (answer) => {
             completed = true;
-            streamStage.value = '';
-            streamingText.value = '';
+            resetStreamTransient();
             applyChatAnswer(answer, stamp);
           },
           onCancelled: () => {
             cancelled = true;
             cancelRequested.value = true;
             streamingText.value = '';
+            previewItems.value = [];
+            previewCitations.value = [];
           },
         });
         completed = result.completed;
@@ -317,14 +362,13 @@ export default {
         if (activeStreamController === controller) activeStreamController = null;
         if (stamp === conversationEpoch) {
           thinking.value = false;
-          cancelRequested.value = false;
-          streamingText.value = '';
+          resetStreamTransient();
         }
       }
     }
+
     async function loadHistory(reset = true) {
-      if (preview) return;
-      if (loadingHistory.value && !reset) return;
+      if (preview || (loadingHistory.value && !reset)) return;
       const stamp = ++historyEpoch;
       const page = reset ? 1 : historyPage.value + 1;
       loadingHistory.value = true;
@@ -343,6 +387,7 @@ export default {
         if (stamp === historyEpoch) loadingHistory.value = false;
       }
     }
+
     async function openConversation(c) {
       if (preview || thinking.value || proposalBusy.value || !c?.id) return;
       const stamp = ++conversationEpoch;
@@ -353,6 +398,7 @@ export default {
           error.value = '';
           proposalFeedback.value = '';
           historyOpen.value = false;
+          resetStreamTransient();
         }
       } catch (e) {
         if (stamp === conversationEpoch) notify(e.message);
@@ -360,6 +406,7 @@ export default {
         if (stamp === conversationEpoch) openingConversation.value = false;
       }
     }
+
     /** 新对话只切换前端会话代次；旧请求仍可能在服务端完成，但不得写回当前页面。 */
     function newConversation() {
       if (proposalBusy.value) return;
@@ -374,23 +421,17 @@ export default {
       error.value = '';
       input.value = '';
       thinking.value = false;
-      reconnecting.value = false;
-      cancelRequested.value = false;
-      streamProgress.value = 0;
-      streamingText.value = '';
       openingConversation.value = false;
       historyOpen.value = false;
+      resetStreamTransient();
     }
-    onUnmounted(() => {
-      stopActiveStream();
-      ++conversationEpoch;
-      ++historyEpoch;
-    });
+
     function toggle(id) {
       if (selectedIds.value.includes(id))
         selectedIds.value = selectedIds.value.filter((x) => x !== id);
       else selectedIds.value = [...selectedIds.value, id];
     }
+
     function openDetail(item) {
       if (preview) {
         if (item?.productId) go('/product/' + encodeURIComponent(item.productId));
@@ -402,29 +443,15 @@ export default {
       }
       go('/product/' + encodeURIComponent(item.productId));
     }
-    function proposalFailureMessage(err) {
-      const messages = {
-        AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
-        C0001: '其中商品已下架或暂不可售，请重新咨询后选择。',
-        C0002: '商品价格或版本已变化，请重新查看推荐后确认。',
-        I0001: '其中商品库存不足，请调整选择或重新咨询。',
-        G0002: '这份推荐状态已变化，请重新打开会话后再试。',
-        G0003: '这份推荐已经用另一组选择确认，不能更换选择重复加购。',
-        NETWORK: '确认请求未完成，请稍后用相同选择重试。',
-        TIMEOUT: '确认结果暂时未知，请稍后用相同选择重试。',
-      };
-      return messages[err?.code] || err?.message || '确认加购失败，请保留选择后重试。';
-    }
-    function currentProposal(stamp, actor, proposalId) {
-      return (
-        stamp === conversationEpoch &&
-        actor === store.user?.userId &&
-        proposal.value?.id === proposalId
-      );
-    }
-    function currentRequest(stamp, actor) {
-      return stamp === conversationEpoch && actor === store.user?.userId;
-    }
+
+    const currentProposal = (stamp, actor, proposalId) =>
+      stamp === conversationEpoch &&
+      actor === store.user?.userId &&
+      proposal.value?.id === proposalId;
+
+    const currentRequest = (stamp, actor) =>
+      stamp === conversationEpoch && actor === store.user?.userId;
+
     async function confirm() {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
@@ -449,13 +476,17 @@ export default {
         }
       } catch (err) {
         if (currentProposal(stamp, actor, proposalId)) {
-          proposalFeedback.value = proposalFailureMessage(err);
+          proposalFeedback.value =
+            PROPOSAL_FAILURE_MESSAGES[err?.code] ||
+            err?.message ||
+            '确认加购失败，请保留选择后重试。';
           notify(proposalFeedback.value);
         }
       } finally {
         if (currentProposal(stamp, actor, proposalId)) confirmingProposal.value = false;
       }
     }
+
     async function reject() {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
@@ -480,11 +511,10 @@ export default {
         if (currentRequest(stamp, actor)) rejectingProposal.value = false;
       }
     }
+
     return {
       store,
       go,
-      money,
-      skuOf,
       preview,
       prompts,
       messages,
@@ -514,7 +544,10 @@ export default {
       proposalFeedback,
       streamProgress,
       streamStage,
+      stageLabel,
       streamingText,
+      previewItems,
+      previewCitations,
       reconnecting,
       cancelRequested,
       cancelTurn,
@@ -546,17 +579,9 @@ export default {
         </section>
         <div class="ai-workspace" :class="{'has-proposal': showProposal}">
           <div class="ai-workspace-main">
-            <div class="quick-prompts" aria-label="快捷提问">
-              <button v-for="p in prompts" :key="p.label" type="button" @click="ask(p.query)" :disabled="thinking||openingConversation||proposalBusy"><Icon :name="p.icon" :size="14"/>{{p.label}}</button>
-            </div>
-            <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :streaming-text="streamingText" :error="error" @prompt="ask"/>
-            <div class="chat-composer-placeholder" aria-hidden="true"></div>
-            <form class="chat-composer" @submit.prevent="ask()">
-              <span class="composer-spark-icon" aria-hidden="true"><Icon name="sparkles" :size="16"/></span>
-              <input v-model="input" :disabled="thinking||openingConversation||proposalBusy" aria-label="输入问题" maxlength="500" placeholder="例如：预算20元推荐无糖饮料，或查一下我的订单进度…"/>
-              <button v-if="thinking" type="button" class="stream-cancel" @click="cancelTurn" :disabled="cancelRequested||!store.conversationId">{{cancelRequested?'停止中…':'停止'}}</button>
-              <button v-else type="submit" class="wenwen-send-btn" :disabled="openingConversation||proposalBusy||!input.trim()" aria-label="发送问题"><Icon name="send" :size="16"/></button>
-            </form>
+            <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :stage-label="stageLabel" :streaming-text="streamingText" :error="error" @prompt="ask"/>
+            <GuidePreviewStrip :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stage="streamStage" :stage-label="stageLabel" :progress="streamProgress" :items="previewItems" :citations="previewCitations" @detail="openDetail"/>
+            <GuideComposer v-model="input" :prompts="prompts" :thinking="thinking" :opening-conversation="openingConversation" :proposal-busy="proposalBusy" :cancel-requested="cancelRequested" :can-cancel="!!store.conversationId" @submit="ask" @cancel="cancelTurn"/>
           </div>
           <aside v-if="showProposal" class="ai-workspace-side">
             <GuideRecommendations :items="items" :selected-ids="selectedIds" :total="total" :feedback="proposalFeedback" :preview="preview" :thinking="thinking" :confirming="confirmingProposal" :rejecting="rejectingProposal" :proposal-status="proposal?.status" @toggle="toggle" @detail="openDetail" @reject="reject" @confirm="confirm" @cart="go('/cart')"/>
