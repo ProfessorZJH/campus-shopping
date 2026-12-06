@@ -210,15 +210,19 @@ class AiStreamingAndGatewayResilienceTest {
         String secretBody = "postgresql://admin:TOP_SECRET_DB_PASS@10.2.3.4:5432/campus";
         AtomicReference<String> ssePayload = new AtomicReference<>(
             "event: started\ndata: not-valid-json-started\n\n" +
-            "event: heartbeat\ndata: ping-plain-text\n\n" +
-            "event: delta\ndata: {\"text\":\"truncated-" + secretPrompt + "\n\n" +
-            "event: progress\ndata: {broken-progress}\n\n" +
-            "event: progress\ndata: {\"bytes\":-99}\n\n" +
-            "event: proposal_preview\ndata: {broken-preview-" + secretBody + "}\n\n" +
-            "event: progress\ndata: {\"bytes\":64}\n\n" +
-            "event: delta\ndata: {\"text\":\"推荐无糖乌龙茶\"}\n\n" +
-            "event: completed\ndata: {\"answer\":\"推荐无糖乌龙茶\",\"mode\":\"LLM\",\"retrievalMode\":\"LOCAL_CHAR_NGRAM_DEMO\"," +
-            "\"rewrittenQuery\":\"乌龙茶\",\"warning\":null,\"citations\":[],\"recommendations\":[],\"latencyMs\":11}\n\n"
+                "event: heartbeat\ndata: ping-plain-text\n\n" +
+                "event: delta\ndata: {\"text\":\"truncated-" +
+                secretPrompt +
+                "\n\n" +
+                "event: progress\ndata: {broken-progress}\n\n" +
+                "event: progress\ndata: {\"bytes\":-99}\n\n" +
+                "event: proposal_preview\ndata: {broken-preview-" +
+                secretBody +
+                "}\n\n" +
+                "event: progress\ndata: {\"bytes\":64}\n\n" +
+                "event: delta\ndata: {\"text\":\"推荐无糖乌龙茶\"}\n\n" +
+                "event: completed\ndata: {\"answer\":\"推荐无糖乌龙茶\",\"mode\":\"LLM\",\"retrievalMode\":\"LOCAL_CHAR_NGRAM_DEMO\"," +
+                "\"rewrittenQuery\":\"乌龙茶\",\"warning\":null,\"citations\":[],\"recommendations\":[],\"latencyMs\":11}\n\n"
         );
 
         HttpServer server = startLoopbackServer();
@@ -326,7 +330,7 @@ class AiStreamingAndGatewayResilienceTest {
                             out.flush();
                         }
                         case "oversized_total" -> {
-                            byte[] frame = ("event: progress\ndata: {\"bytes\":100}\n\n").getBytes(StandardCharsets.UTF_8);
+                            byte[] frame = "event: progress\ndata: {\"bytes\":100}\n\n".getBytes(StandardCharsets.UTF_8);
                             for (int i = 0; i < 400; i++) {
                                 out.write(frame);
                                 out.flush();
@@ -365,7 +369,8 @@ class AiStreamingAndGatewayResilienceTest {
                                 }
                             }
                         }
-                        default -> {}
+                        default -> {
+                        }
                     }
                 } catch (IOException ignored) {
                     // 客户端超限或超时主动取消连接时服务端写失败属预期行为。
@@ -675,7 +680,10 @@ class AiStreamingAndGatewayResilienceTest {
         for (Thread t : burstThreads) t.join(5000);
         assertTrue(burstStarted.await(3, TimeUnit.SECONDS));
         assertEquals(2, endpoint.activeStreamCount("user-A"), "并发突发场景下单用户活跃流绝不得突破上限 2");
-        long busyCount = burstEmitters.stream().filter(e -> e.events.stream().anyMatch(ev -> ev.contains("AI_STREAM_BUSY"))).count();
+        long busyCount = burstEmitters
+            .stream()
+            .filter(e -> e.events.stream().anyMatch(ev -> ev.contains("AI_STREAM_BUSY")))
+            .count();
         assertEquals(4L, busyCount, "超出的 4 条并发流应立即收到 AI_STREAM_BUSY");
         burstRelease.countDown();
         for (ControllableSseEmitter emitter : burstEmitters) awaitCompleted(emitter);
@@ -826,7 +834,10 @@ class AiStreamingAndGatewayResilienceTest {
         when(conversations.turnStatus("buyer-1", "conv-fail")).thenReturn(new ConversationTurnStatusVO("conv-fail", "RUNNING", null));
         when(engine.query(any())).thenThrow(new AppException(ResponseCode.AI_UNAVAILABLE));
 
-        assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> useCase.chat("buyer-1", "conv-fail", "推荐笔记本")).getCode());
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () -> useCase.chat("buyer-1", "conv-fail", "推荐笔记本")).getCode()
+        );
         verify(conversations).releaseTurn(failTurn);
         verifyNoInteractions(turns);
 
@@ -1018,11 +1029,7 @@ class AiStreamingAndGatewayResilienceTest {
 
     private AiGatewayService newGateway(HttpServer server) {
         AiGatewayService gateway = new AiGatewayService();
-        ReflectionTestUtils.setField(
-            gateway,
-            "resources",
-            new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4)
-        );
+        ReflectionTestUtils.setField(gateway, "resources", new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4));
         ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:" + server.getAddress().getPort());
         ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
         ReflectionTestUtils.setField(gateway, "mapper", MAPPER);
@@ -1222,12 +1229,7 @@ class AiStreamingAndGatewayResilienceTest {
             if (row == null || !turn.userId().equals(row.vo.userId())) return false;
             Instant now = clock.instant();
             synchronized (row) {
-                if (
-                    !turn.token().equals(row.turnToken) ||
-                    !"RUNNING".equals(row.turnStatus) ||
-                    row.turnExpiresAt == null ||
-                    !row.turnExpiresAt.isAfter(now)
-                ) {
+                if (!turn.token().equals(row.turnToken) || !"RUNNING".equals(row.turnStatus) || row.turnExpiresAt == null || !row.turnExpiresAt.isAfter(now)) {
                     return false;
                 }
                 row.turnToken = null;
@@ -1261,7 +1263,9 @@ class AiStreamingAndGatewayResilienceTest {
                 String effectiveStatus =
                     row.turnToken == null || row.turnExpiresAt == null || !row.turnExpiresAt.isAfter(now)
                         ? "IDLE"
-                        : row.turnStatus == null ? "RUNNING" : row.turnStatus;
+                        : row.turnStatus == null
+                          ? "RUNNING"
+                          : row.turnStatus;
                 return new ConversationTurnStatusVO(id, effectiveStatus, row.cancelRequestedAt);
             }
         }

@@ -899,9 +899,7 @@ public class AiGatewayService {
             applyCorrelationHeaders(builder, requestId);
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8)).build();
             pending = client.sendAsync(request, responseInfo ->
-                responseInfo.statusCode() / 100 == 2
-                    ? new BoundedHttpBodySubscriber(1_000_000)
-                    : new BoundedDiscardingBodySubscriber(MAX_ERROR_DRAIN_BYTES)
+                responseInfo.statusCode() / 100 == 2 ? new BoundedHttpBodySubscriber(1_000_000) : new BoundedDiscardingBodySubscriber(MAX_ERROR_DRAIN_BYTES)
             );
             HttpResponse<byte[]> response = pending.get(timeout, TimeUnit.SECONDS);
             status = response.statusCode();

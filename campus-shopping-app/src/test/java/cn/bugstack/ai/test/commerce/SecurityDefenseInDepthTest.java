@@ -111,11 +111,7 @@ class SecurityDefenseInDepthTest {
         );
 
         // 2) 知识文档上传路由与图片上传路由保留 3 MB 上限，但在 3 MB + 1 处截断且绝不读完 64 MiB。
-        for (String uploadPath : List.of(
-            "/api/v1/knowledge/bases/kb-1/documents",
-            "/api/v1/merchants/m-1/images",
-            "/api/v1/merchants/m-1/store/images"
-        )) {
+        for (String uploadPath : List.of("/api/v1/knowledge/bases/kb-1/documents", "/api/v1/merchants/m-1/images", "/api/v1/merchants/m-1/store/images")) {
             AtomicLong uploadPulled = new AtomicLong();
             MockHttpServletRequest uploadReq = streamingChunkedRequest("POST", uploadPath, 64L * 1024 * 1024, uploadPulled);
             MockHttpServletResponse uploadRes = new MockHttpServletResponse();
@@ -123,10 +119,7 @@ class SecurityDefenseInDepthTest {
 
             assertEquals(413, uploadRes.getStatus(), "上传路由超 3 MB 必须返回 413: " + uploadPath);
             assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), MAPPER.readTree(uploadRes.getContentAsString()).get("code").asText());
-            assertTrue(
-                uploadPulled.get() <= RequestBodyLimitFilter.MAX_BODY_BYTES + 1L,
-                "上传流读取量不得超过 MAX_BODY_BYTES + 1: " + uploadPulled.get()
-            );
+            assertTrue(uploadPulled.get() <= RequestBodyLimitFilter.MAX_BODY_BYTES + 1L, "上传流读取量不得超过 MAX_BODY_BYTES + 1: " + uploadPulled.get());
             assertTrue(uploadPulled.get() > RequestBodyLimitFilter.MAX_JSON_BODY_BYTES, "上传路由必须保留 3 MB 限额而非误降为 256 KiB");
         }
 
@@ -613,9 +606,7 @@ class SecurityDefenseInDepthTest {
         ReflectionTestUtils.setField(
             controller,
             "securityContextRepository",
-            (org.springframework.security.web.context.SecurityContextRepository) mock(
-                org.springframework.security.web.context.SecurityContextRepository.class
-            )
+            (org.springframework.security.web.context.SecurityContextRepository) mock(org.springframework.security.web.context.SecurityContextRepository.class)
         );
         doThrow(new IllegalStateException("redis-write-failed password=" + rawPassword))
             .when((org.springframework.security.web.context.SecurityContextRepository) ReflectionTestUtils.getField(controller, "securityContextRepository"))
@@ -848,9 +839,7 @@ class SecurityDefenseInDepthTest {
         // 模拟 SDK 抛出携带 uploadToken、AK、SK 与下游响应正文的 IOException，验证零泄露
         doAnswer(inv -> {
             String tok = inv.getArgument(2);
-            throw new IOException(
-                "Authorization: UpToken " + tok + " ak=" + akSentinel + " sk=" + skSentinel + " body=" + downstreamBodySentinel
-            );
+            throw new IOException("Authorization: UpToken " + tok + " ak=" + akSentinel + " sk=" + skSentinel + " body=" + downstreamBodySentinel);
         })
             .when(uploadManager)
             .asyncPut(any(byte[].class), anyString(), anyString(), any(), anyString(), anyBoolean(), any());
@@ -875,8 +864,7 @@ class SecurityDefenseInDepthTest {
         assertNull(sdkErr.getCause());
         verify(qiniuErrResp).close();
 
-        String diagnostics =
-            output.getAll() + " " + gateway + " " + uploadErr.getMessage() + " " + leakAttemptErr.getMessage() + " " + deleteErr.getMessage();
+        String diagnostics = output.getAll() + " " + gateway + " " + uploadErr.getMessage() + " " + leakAttemptErr.getMessage() + " " + deleteErr.getMessage();
         assertFalse(diagnostics.contains(akSentinel), "日志/诊断/toString 严禁泄露七牛 AccessKey");
         assertFalse(diagnostics.contains(skSentinel), "日志/诊断/toString 严禁泄露七牛 SecretKey");
         assertFalse(diagnostics.contains(capturedUploadToken.get()), "日志/诊断严禁泄露七牛 uploadToken");

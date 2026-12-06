@@ -616,7 +616,10 @@ class PlatformGovernanceCaseTest {
         assertEquals(Long.MAX_VALUE, overflowSafe.suspendedMerchants());
         assertEquals(Long.MAX_VALUE, overflowSafe.openAfterSales());
         assertTrue(
-            overflowSafe.riskAlerts().stream().anyMatch(a -> "SUSPENDED_MERCHANTS".equals(a.code()) && "HIGH".equals(a.severity())),
+            overflowSafe
+                .riskAlerts()
+                .stream()
+                .anyMatch(a -> "SUSPENDED_MERCHANTS".equals(a.code()) && "HIGH".equals(a.severity())),
             "半数及以上商户停用判定不得因长整型乘法溢出降级为 MEDIUM"
         );
 
@@ -699,7 +702,11 @@ class PlatformGovernanceCaseTest {
             .build();
 
         MvcResult errRes = mockMvc
-            .perform(get("/api/v1/admin/governance/overview").param("days", "7").principal(() -> "admin-1"))
+            .perform(
+                get("/api/v1/admin/governance/overview")
+                    .param("days", "7")
+                    .principal(() -> "admin-1")
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
             .andExpect(jsonPath("$.data").isEmpty())
@@ -748,21 +755,33 @@ class PlatformGovernanceCaseTest {
 
         // 空白 Principal + 非法 days=-5 -> A0004，不触达业务数据
         mockMvc
-            .perform(get("/api/v1/admin/governance/overview").param("days", "-5").principal(() -> "   "))
+            .perform(
+                get("/api/v1/admin/governance/overview")
+                    .param("days", "-5")
+                    .principal(() -> "   ")
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
         // 停用账号 + 非法 days=0 -> A0003，不触达业务数据
         mockMvc
-            .perform(get("/api/v1/admin/governance/overview").param("days", "0").principal(() -> "admin-disabled"))
+            .perform(
+                get("/api/v1/admin/governance/overview")
+                    .param("days", "0")
+                    .principal(() -> "admin-disabled")
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
         // 非管理员 + 非法 days=31 -> A0006，不触达业务数据
         mockMvc
-            .perform(get("/api/v1/admin/governance/overview").param("days", "31").principal(() -> "consumer-1"))
+            .perform(
+                get("/api/v1/admin/governance/overview")
+                    .param("days", "31")
+                    .principal(() -> "consumer-1")
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
@@ -771,7 +790,11 @@ class PlatformGovernanceCaseTest {
 
         // 合法管理员 + 空串 days= -> 默认 7 天，返回 0000
         mockMvc
-            .perform(get("/api/v1/admin/governance/overview").param("days", "").principal(() -> "admin-1"))
+            .perform(
+                get("/api/v1/admin/governance/overview")
+                    .param("days", "")
+                    .principal(() -> "admin-1")
+            )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("0000"))
             .andExpect(jsonPath("$.data.windowDays").value(7))

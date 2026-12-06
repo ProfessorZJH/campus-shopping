@@ -59,12 +59,12 @@ public class AccessServiceImpl implements IAccessService {
         MembershipVO m = repository.member(userId, merchantId, true);
         require(
             m != null &&
-            userId.equals(m.userId()) &&
-            merchantId.equals(m.merchantId()) &&
-            m.role() != null &&
-            !m.role().isBlank() &&
-            m.state() == MembershipStatusEnumVO.ACTIVE &&
-            (!ownerOnly || "OWNER".equals(m.role())),
+                userId.equals(m.userId()) &&
+                merchantId.equals(m.merchantId()) &&
+                m.role() != null &&
+                !m.role().isBlank() &&
+                m.state() == MembershipStatusEnumVO.ACTIVE &&
+                (!ownerOnly || "OWNER".equals(m.role())),
             ResponseCode.AUTH_FORBIDDEN
         );
     }
@@ -74,14 +74,20 @@ public class AccessServiceImpl implements IAccessService {
         accounts.requireActive(userId);
         List<MembershipVO> rows = repository.memberships(userId);
         if (rows == null || rows.isEmpty()) return List.of();
-        return rows.stream().filter(item -> item != null && userId.equals(item.userId())).toList();
+        return rows
+            .stream()
+            .filter(item -> item != null && userId.equals(item.userId()))
+            .toList();
     }
 
     public List<MembershipVO> members(String actor, String merchantId) {
         requireMember(actor, merchantId, true);
         List<MembershipVO> rows = repository.members(merchantId);
         if (rows == null || rows.isEmpty()) return List.of();
-        return rows.stream().filter(item -> item != null && merchantId.equals(item.merchantId())).toList();
+        return rows
+            .stream()
+            .filter(item -> item != null && merchantId.equals(item.merchantId()))
+            .toList();
     }
 
     public void grantInitialOwner(String merchantId, String userId, String applicationId) {
@@ -92,10 +98,10 @@ public class AccessServiceImpl implements IAccessService {
         MembershipVO m = repository.member(userId, merchantId, true);
         require(
             m != null &&
-            userId.equals(m.userId()) &&
-            merchantId.equals(m.merchantId()) &&
-            "OWNER".equals(m.role()) &&
-            m.state() == MembershipStatusEnumVO.ACTIVE,
+                userId.equals(m.userId()) &&
+                merchantId.equals(m.merchantId()) &&
+                "OWNER".equals(m.role()) &&
+                m.state() == MembershipStatusEnumVO.ACTIVE,
             ResponseCode.STATE_CONFLICT
         );
     }
@@ -132,10 +138,10 @@ public class AccessServiceImpl implements IAccessService {
         if (i.state() == InvitationStatusEnumVO.ACCEPTED) return;
         require(
             i.state() == InvitationStatusEnumVO.PENDING &&
-            i.expiresAt() != null &&
-            clock.instant().isBefore(i.expiresAt()) &&
-            i.merchantId() != null &&
-            !i.merchantId().isBlank(),
+                i.expiresAt() != null &&
+                clock.instant().isBefore(i.expiresAt()) &&
+                i.merchantId() != null &&
+                !i.merchantId().isBlank(),
             ResponseCode.STATE_CONFLICT
         );
         // 与 revoke 保持同一写锁顺序（iam_invitation -> iam_merchant_membership），避免并发接受/撤销死锁；异常由事务回滚。
@@ -158,13 +164,7 @@ public class AccessServiceImpl implements IAccessService {
         requireMember(actor, merchantId, true);
         require(targetUserId != null && !targetUserId.isBlank(), ResponseCode.AUTH_FORBIDDEN);
         MembershipVO m = repository.member(targetUserId, merchantId, false);
-        require(
-            m != null &&
-            targetUserId.equals(m.userId()) &&
-            merchantId.equals(m.merchantId()) &&
-            !"OWNER".equals(m.role()),
-            ResponseCode.AUTH_FORBIDDEN
-        );
+        require(m != null && targetUserId.equals(m.userId()) && merchantId.equals(m.merchantId()) && !"OWNER".equals(m.role()), ResponseCode.AUTH_FORBIDDEN);
         // 沿用邀请 → 成员的写锁顺序，与接受邀请一致；条件更新结果决定审计。
         int canceled = repository.cancelPendingInvitations(merchantId, targetUserId);
         if (repository.revoke(merchantId, targetUserId)) {
