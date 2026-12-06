@@ -120,8 +120,9 @@ public class FulfillmentServiceImpl implements IFulfillmentService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void cancel(String order) {
         PickupAggregate p = required(order);
+        boolean alreadyCanceled = p.state() == PickupStatusEnumVO.CANCELED;
         p.cancel();
-        repository.save(p.view());
+        if (!alreadyCanceled) repository.save(p.view());
     }
 
     public List<PickupVO> list(String merchant, String status, int page, int size) {

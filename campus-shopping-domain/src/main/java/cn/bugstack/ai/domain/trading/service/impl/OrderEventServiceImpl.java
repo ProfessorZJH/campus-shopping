@@ -5,6 +5,7 @@ import static cn.bugstack.ai.types.common.Checks.*;
 import cn.bugstack.ai.domain.trading.adapter.repository.IOrderEventRepository;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderEventVO;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
+import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.time.Clock;
 import java.util.List;
@@ -47,6 +48,9 @@ public class OrderEventServiceImpl implements IOrderEventService {
                     .filter(e -> sale.equals(e.afterSaleId()) && eventType.equals(e.type()))
                     .count() + 1;
             dedupe += ":" + round;
+        }
+        if (dedupe.length() > 80) {
+            dedupe = Fingerprints.sha256(dedupe);
         }
         repository.append(
             new OrderEventVO(UUID.randomUUID().toString(), order, sale.isBlank() ? null : sale, eventType, clock.instant(), actor, role, detail),

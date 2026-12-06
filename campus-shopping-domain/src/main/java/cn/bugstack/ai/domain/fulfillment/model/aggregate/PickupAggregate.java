@@ -9,6 +9,7 @@ import cn.bugstack.ai.types.enums.ResponseCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Objects;
 
 /** 自提状态与令牌/6位核销码校验；与订单、库存的原子性由外层用例保证。 */
 public final class PickupAggregate {
@@ -21,7 +22,7 @@ public final class PickupAggregate {
     private String pinHash;
 
     public PickupAggregate(PickupVO original) {
-        this.original = original;
+        this.original = Objects.requireNonNull(original, "自提任务不能为空");
         status = PickupStatusEnumVO.fromCode(original.status());
         credentialHash = original.credentialHash();
         expiresAt = original.expiresAt();
@@ -49,12 +50,14 @@ public final class PickupAggregate {
 
     public void issue(String token, String pinCode, Instant expiresAt) {
         require(status == PickupStatusEnumVO.READY, ResponseCode.PICKUP_NOT_READY);
+        require(token != null && !token.isBlank() && expiresAt != null, ResponseCode.ILLEGAL_PARAMETER);
         credentialHash = Fingerprints.sha256(token);
         pinHash = pinCode == null || pinCode.isBlank() ? null : Fingerprints.sha256(pinCode);
         this.expiresAt = expiresAt;
     }
 
     public boolean verify(String input, Instant now) {
+        Objects.requireNonNull(now, "当前时间不能为空");
         require(input != null && !input.isBlank() && input.length() <= 200 && credentialHash != null, ResponseCode.PICKUP_INVALID);
         String candidate = input.trim();
         boolean matched = false;
@@ -83,6 +86,14 @@ public final class PickupAggregate {
     public void cancel() {
         require(status != PickupStatusEnumVO.COMPLETED, ResponseCode.PICKUP_STATE_INVALID);
         status = PickupStatusEnumVO.CANCELED;
+    }
+
+    public PickupStatusEnumVO state() {
+        return status;
+    }
+
+    public boolean isTerminal() {
+        return status == PickupStatusEnumVO.COMPLETED || status == PickupStatusEnumVO.CANCELED;
     }
 
     public PickupVO view() {

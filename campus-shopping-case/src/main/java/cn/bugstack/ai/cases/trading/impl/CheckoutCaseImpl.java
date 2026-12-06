@@ -14,6 +14,7 @@ import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
 import cn.bugstack.ai.domain.trading.model.entity.*;
+import cn.bugstack.ai.domain.trading.model.valobj.PickupSlotPolicy;
 import cn.bugstack.ai.domain.trading.service.ICartService;
 import cn.bugstack.ai.domain.trading.service.IOrderDelayScheduler;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
@@ -92,25 +93,23 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         String key = text(requestKey, "下单幂等键", 64);
         text(merchant, "商户编号", 36);
         String cleanRemark = optional(buyerRemark, 200);
-        String rawSlot = optional(pickupSlot, 64);
-        String cleanSlot = rawSlot.isEmpty() ? "IMMEDIATE" : rawSlot;
+        String cleanSlot = PickupSlotPolicy.normalize(pickupSlot);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        Set<String> seen = new HashSet<>();
-        for (var i : items)
+        // 统一校验去空白、拒绝重复 SKU，并按 skuId 严格升序排列，保证指纹、报价锁与库存锁顺序一致。
+        Map<String, CheckoutItemEntity> canonicalItems = new TreeMap<>();
+        for (var i : items) {
             require(
-                i != null &&
-                    i.skuId() != null &&
-                    seen.add(i.skuId()) &&
-                    i.quantity() > 0 &&
-                    i.quantity() <= 99 &&
-                    i.expectedPriceCent() > 0 &&
-                    i.expectedVersion() >= 0,
+                i != null && i.quantity() > 0 && i.quantity() <= 99 && i.expectedPriceCent() > 0 && i.expectedVersion() >= 0,
                 ResponseCode.ILLEGAL_PARAMETER
             );
-        List<CheckoutItemEntity> sorted = items.stream().sorted(Comparator.comparing(CheckoutItemEntity::skuId)).toList();
+            String skuId = text(i.skuId(), "SKU", 64);
+            CheckoutItemEntity normalized = new CheckoutItemEntity(skuId, i.quantity(), i.expectedPriceCent(), i.expectedVersion());
+            require(canonicalItems.putIfAbsent(skuId, normalized) == null, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        List<CheckoutItemEntity> sorted = List.copyOf(canonicalItems.values());
         List<Object> fp = new ArrayList<>();
         fp.add(merchant);
-        if (!cleanRemark.isEmpty() || !"IMMEDIATE".equals(cleanSlot)) {
+        if (!cleanRemark.isEmpty() || !PickupSlotPolicy.IMMEDIATE.equals(cleanSlot)) {
             fp.add(cleanRemark);
             fp.add(cleanSlot);
         }
@@ -134,11 +133,12 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         Map<String, SkuOfferVO> offers = catalog
             .saleOffersForUpdate(sorted.stream().map(CheckoutItemEntity::skuId).toList())
             .stream()
-            .collect(Collectors.toMap(SkuOfferVO::skuId, o -> o));
+            .collect(Collectors.toMap(SkuOfferVO::skuId, o -> o, (a, b) -> a));
         List<OrderItemEntity> snapshots = new ArrayList<>();
         List<SkuQuantityVO> quantities = new ArrayList<>();
         for (var i : sorted) {
             SkuOfferVO o = offers.get(i.skuId());
+            require(o != null, ResponseCode.PRODUCT_UNAVAILABLE);
             require(merchant.equals(o.merchantId()) && m.storeId().equals(o.storeId()), ResponseCode.ORDER_MIXED_MERCHANT);
             require(o.priceCent() == i.expectedPriceCent() && o.version() == i.expectedVersion(), ResponseCode.PRICE_CHANGED);
             snapshots.add(new OrderItemEntity(o.skuId(), o.title(), o.specKey(), o.priceCent(), i.quantity(), o.imageUrl()));

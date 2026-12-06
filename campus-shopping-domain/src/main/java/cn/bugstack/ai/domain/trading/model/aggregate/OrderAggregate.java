@@ -4,6 +4,7 @@ import static cn.bugstack.ai.types.common.Checks.*;
 
 import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderStatusEnumVO;
+import cn.bugstack.ai.domain.trading.model.valobj.PickupSlotPolicy;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.time.Instant;
 import java.util.*;
@@ -72,8 +73,7 @@ public final class OrderAggregate {
         this.pickupStoreName = optional(pickupStoreName, 100);
         this.pickupLocation = optional(pickupLocation, 200);
         this.buyerRemark = optional(buyerRemark, 200);
-        String cleanSlot = optional(pickupSlot, 64);
-        this.pickupSlot = cleanSlot.isEmpty() ? "IMMEDIATE" : cleanSlot;
+        this.pickupSlot = PickupSlotPolicy.normalize(pickupSlot);
         this.paymentChannel = optional(paymentChannel, 24);
         this.paymentTradeNo = optional(paymentTradeNo, 64);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
@@ -82,7 +82,10 @@ public final class OrderAggregate {
         for (OrderItemEntity item : items) {
             require(
                 item != null &&
-                    seen.add(item.skuId()) &&
+                    item.skuId() != null &&
+                    !item.skuId().isBlank() &&
+                    item.skuId().length() <= 64 &&
+                    seen.add(item.skuId().strip()) &&
                     item.quantity() > 0 &&
                     item.quantity() <= 99 &&
                     item.unitPriceCent() > 0 &&
@@ -110,11 +113,12 @@ public final class OrderAggregate {
     }
 
     public boolean pay(Instant now, String channel, String tradeNo) {
+        Objects.requireNonNull(now, "当前时间不能为空");
+        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
+        require(Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD").contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
         if (status == OrderStatusEnumVO.PAID || status == OrderStatusEnumVO.COMPLETED) return false;
         require(status == OrderStatusEnumVO.PENDING_PAYMENT, ResponseCode.ORDER_STATE_INVALID);
         require(now.isBefore(deadline), ResponseCode.ORDER_EXPIRED);
-        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
-        require(Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD").contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
         this.paymentChannel = normalizedChannel;
         this.paymentTradeNo = optional(tradeNo, 64);
         status = OrderStatusEnumVO.PAID;
@@ -129,6 +133,7 @@ public final class OrderAggregate {
     }
 
     public boolean expire(Instant now) {
+        Objects.requireNonNull(now, "当前时间不能为空");
         if (status != OrderStatusEnumVO.PENDING_PAYMENT || now.isBefore(deadline)) return false;
         status = OrderStatusEnumVO.CANCELED;
         return true;
@@ -176,6 +181,10 @@ public final class OrderAggregate {
         return pickupSlot;
     }
 
+    public PickupSlotPolicy.SlotMetadata pickupSlotMetadata() {
+        return PickupSlotPolicy.describe(pickupSlot);
+    }
+
     public String getPaymentChannel() {
         return paymentChannel;
     }
@@ -198,6 +207,10 @@ public final class OrderAggregate {
 
     public OrderStatusEnumVO state() {
         return status;
+    }
+
+    public boolean isTerminal() {
+        return status == OrderStatusEnumVO.COMPLETED || status == OrderStatusEnumVO.CANCELED || status == OrderStatusEnumVO.REFUNDED;
     }
 
     public void requirePaidForRefund() {

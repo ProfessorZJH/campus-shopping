@@ -48,9 +48,13 @@ public class CartCaseImpl implements ICartCase {
             trading.setCart(user, old.merchantId(), checked, quantity);
             return;
         }
-        var hint = catalog.saleOffers(List.of(checked)).get(0);
+        var hints = catalog.saleOffers(List.of(checked));
+        Checks.require(!hints.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
+        var hint = hints.get(0);
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var offer = catalog.saleOffersForUpdate(List.of(checked)).get(0);
+        var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
+        Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
+        var offer = lockedOffers.get(0);
         var stocks = inventory.stocksForConfirmation(List.of(checked));
         Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
         Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
@@ -63,9 +67,13 @@ public class CartCaseImpl implements ICartCase {
         String checked = Checks.text(sku, "SKU", 64);
         Checks.require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
-        var hint = catalog.saleOffers(List.of(checked)).get(0);
+        var hints = catalog.saleOffers(List.of(checked));
+        Checks.require(!hints.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
+        var hint = hints.get(0);
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var offer = catalog.saleOffersForUpdate(List.of(checked)).get(0);
+        var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
+        Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
+        var offer = lockedOffers.get(0);
         var stocks = inventory.stocksForConfirmation(List.of(checked));
         // 与 AI 确认共用锁内累计能力；并发标签页不能用旧快照覆盖其他请求的增量。
         int total = trading.addCart(user, offer.merchantId(), checked, quantity);
@@ -76,7 +84,8 @@ public class CartCaseImpl implements ICartCase {
     @Transactional(rollbackFor = Exception.class)
     public void delete(String user, String sku) {
         accounts.requireActive(user);
+        String checked = Checks.text(sku, "SKU", 64);
         trading.lockCart(user);
-        trading.deleteCart(user, sku);
+        trading.deleteCart(user, checked);
     }
 }

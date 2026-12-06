@@ -65,11 +65,19 @@ public class CartServiceImpl implements ICartService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void consumeCart(String user, List<OrderItemEntity> items) {
         repository.lockCart(user);
-        for (OrderItemEntity i : items.stream().sorted(Comparator.comparing(OrderItemEntity::skuId)).toList()) {
-            CartItemVO old = repository.cartItem(user, i.skuId());
+        if (items == null || items.isEmpty()) return;
+        // 按 skuId 升序合并扣减量，消除重复 SKU 或乱序列表带来的行锁顺序漂移。
+        Map<String, Integer> deductions = new TreeMap<>();
+        for (OrderItemEntity item : items) {
+            require(item != null && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
+            String skuId = text(item.skuId(), "SKU", 64);
+            deductions.merge(skuId, item.quantity(), Math::addExact);
+        }
+        for (Map.Entry<String, Integer> entry : deductions.entrySet()) {
+            CartItemVO old = repository.cartItem(user, entry.getKey());
             if (old == null) continue;
-            if (old.quantity() <= i.quantity()) repository.deleteCart(user, i.skuId());
-            else repository.setCart(user, old.merchantId(), i.skuId(), old.quantity() - i.quantity());
+            if (old.quantity() <= entry.getValue()) repository.deleteCart(user, entry.getKey());
+            else repository.setCart(user, old.merchantId(), entry.getKey(), old.quantity() - entry.getValue());
         }
     }
 }
