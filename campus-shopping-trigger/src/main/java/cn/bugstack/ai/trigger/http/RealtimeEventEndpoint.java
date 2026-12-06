@@ -83,7 +83,10 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
     @Value("${campus.realtime.membership-recheck-ttl-ms:5000}")
     private volatile long membershipRecheckTtlMs = DEFAULT_MEMBERSHIP_RECHECK_TTL_MS;
 
+    private static final AtomicLong INSTANCE_SEQ = new AtomicLong();
+
     private final Clock clock;
+    private final String heartbeatThreadName = "realtime-sse-heartbeat-" + INSTANCE_SEQ.incrementAndGet();
     private final Object lifecycleLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean accepting = new AtomicBoolean(false);
@@ -158,7 +161,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
             ScheduledExecutorService scheduler = this.heartbeatScheduler;
             if (scheduler == null || scheduler.isShutdown()) {
                 scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                    Thread thread = new Thread(runnable, "realtime-sse-heartbeat");
+                    Thread thread = new Thread(runnable, heartbeatThreadName);
                     thread.setDaemon(true);
                     return thread;
                 });
@@ -253,6 +256,10 @@ public class RealtimeEventEndpoint implements SmartLifecycle {
 
     public long heartbeatCount() {
         return heartbeatCount.get();
+    }
+
+    public String heartbeatThreadName() {
+        return heartbeatThreadName;
     }
 
     public int bufferedChannelCount() {

@@ -304,11 +304,11 @@ class RealtimeAndCacheResilienceTest {
         assertTrue(afterStop.completed.get(), "停机后新连接应立即结束而非复活心跳池");
         assertFalse(endpoint.isRunning());
         assertEquals(0, endpoint.activeConnectionCount());
-        boolean hasHeartbeatThread = Thread.getAllStackTraces()
+        boolean hasOwnHeartbeatThread = Thread.getAllStackTraces()
             .keySet()
             .stream()
-            .anyMatch(t -> "realtime-sse-heartbeat".equals(t.getName()) && t.isAlive());
-        assertFalse(hasHeartbeatThread, "优雅停机后不应残留 realtime-sse-heartbeat 线程");
+            .anyMatch(t -> endpoint.heartbeatThreadName().equals(t.getName()) && t.isAlive());
+        assertFalse(hasOwnHeartbeatThread, "优雅停机后不应残留本实例的 realtime-sse-heartbeat 线程");
 
         AppException unauth = assertThrows(AppException.class, () -> endpoint.stream(null));
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), unauth.getCode());
@@ -733,15 +733,24 @@ class RealtimeAndCacheResilienceTest {
             pool.shutdownNow();
         }
 
-        // 验证 start() 订阅失败时不泄漏心跳调度线程。
+        // 验证 start() 订阅失败时不泄漏心跳调度线程（按线程 ID 快照隔离同 JVM 缓存的 Spring 上下文实例）。
+        Set<Long> beforeHeartbeatThreads = aliveHeartbeatThreadIds();
         cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort failingHub = mock(cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort.class);
         when(failingHub.subscribeRealtimeEvents(any())).thenThrow(new IllegalStateException("redis down"));
         assertThrows(IllegalStateException.class, () -> new RealtimeEventEndpoint(failingHub, null, clock, 50L, 5, 64, 1024, 300_000L, 5_000L));
-        boolean leakedHeartbeat = Thread.getAllStackTraces()
-            .keySet()
-            .stream()
-            .anyMatch(t -> "realtime-sse-heartbeat".equals(t.getName()) && t.isAlive());
-        assertFalse(leakedHeartbeat, "start() 失败时绝不能泄漏 realtime-sse-heartbeat 线程");
+        Set<Long> leakedHeartbeatThreads = aliveHeartbeatThreadIds();
+        leakedHeartbeatThreads.removeAll(beforeHeartbeatThreads);
+        assertTrue(leakedHeartbeatThreads.isEmpty(), "start() 失败时绝不能泄漏新的 realtime-sse-heartbeat 线程");
+    }
+
+    private Set<Long> aliveHeartbeatThreadIds() {
+        Set<Long> ids = new java.util.HashSet<>();
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.isAlive() && thread.getName().startsWith("realtime-sse-heartbeat-")) {
+                ids.add(thread.getId());
+            }
+        }
+        return ids;
     }
 
     private CampusRedisHub newLocalHub() {
