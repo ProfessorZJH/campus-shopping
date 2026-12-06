@@ -40,8 +40,9 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
         MerchantApplicationAggregate incoming = MerchantApplicationAggregate.submitDetailed(UUID.randomUUID().toString(), user, command);
         repository.insertIfAbsent(incoming, validKey);
         MerchantApplicationAggregate saved = repository
-            .findByApplicantAndRequestKey(user, validKey)
+            .findByApplicantAndRequestKey(incoming.getApplicantUserId(), validKey)
             .orElseThrow(() -> new IllegalStateException("提交后未找到申请"));
+        Checks.require(incoming.getApplicantUserId().equals(saved.getApplicantUserId()), ResponseCode.STATE_CONFLICT);
         Checks.require(Objects.equals(saved.getDetails(), incoming.getDetails()), ResponseCode.MERCHANT_REQUEST_CONFLICT);
         return saved;
     }
@@ -49,16 +50,28 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public MerchantVO approveAndOpen(String id, String reviewer) {
-        MerchantApplicationAggregate a = repository.lock(id);
+        String applicationId = requireText(id, "申请 ID", 64);
+        String reviewerId = requireText(reviewer, "审核人 ID", 64);
+        MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
-        Checks.require(!a.getApplicantUserId().equals(reviewer), ResponseCode.MERCHANT_SELF_REVIEW_FORBIDDEN);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
+        Checks.require(!a.getApplicantUserId().equals(reviewerId), ResponseCode.MERCHANT_SELF_REVIEW_FORBIDDEN);
         if (a.getStatus() == MerchantApplicationStatusEnumVO.APPROVED) {
-            MerchantVO existing = merchants.find(a.getOpenedMerchantId(), false);
-            Checks.require(existing != null, ResponseCode.STATE_CONFLICT);
+            String openedMerchantId = a.getOpenedMerchantId();
+            Checks.require(openedMerchantId != null && !hasControlChar(openedMerchantId) && !openedMerchantId.isBlank(), ResponseCode.STATE_CONFLICT);
+            String normalizedMerchantId = openedMerchantId.strip();
+            MerchantVO existing = merchants.find(normalizedMerchantId, false);
+            Checks.require(
+                existing != null &&
+                    normalizedMerchantId.equals(existing.id()) &&
+                    (existing.applicationId() == null || a.getApplicationId().equals(existing.applicationId())),
+                ResponseCode.STATE_CONFLICT
+            );
             return existing;
         }
+        Checks.require(a.getStatus() == MerchantApplicationStatusEnumVO.SUBMITTED, ResponseCode.MERCHANT_ALREADY_REVIEWED);
         a.requireComplete();
-        a.approve(reviewer);
+        a.approve(reviewerId);
         a.attachMerchant(UUID.randomUUID().toString());
         AdmissionCommandEntity c = a.getDetails();
         MerchantVO m = new MerchantVO(
@@ -82,9 +95,13 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void reject(String id, String reviewer, String reason) {
-        MerchantApplicationAggregate a = repository.lock(id);
+        String applicationId = requireText(id, "申请 ID", 64);
+        String reviewerId = requireText(reviewer, "审核人 ID", 64);
+        String cleanReason = requireText(reason, "驳回原因", 500);
+        MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
-        a.reject(reviewer, reason);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
+        a.reject(reviewerId, cleanReason);
         repository.saveReview(a);
     }
 
@@ -95,7 +112,8 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
 
     @Override
     public List<MerchantApplicationAggregate> list(String user, String state, int page, int size, String q) {
-        return repository.list(user, MerchantApplicationStatusEnumVO.filter(state), Checks.offset(page, size), size, Checks.optional(q, 100));
+        String applicant = requireOptionalActor(user);
+        return repository.list(applicant, MerchantApplicationStatusEnumVO.filter(state), Checks.offset(page, size), size, requireOptionalText(q, 100));
     }
 
     @Override
@@ -113,6 +131,7 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
             .orElseThrow(() -> new IllegalStateException("提交后未查询到申请"));
 
         // 4. 同一键不能代表另一份申请内容（返回冲突业务码）。
+        Checks.require(incoming.getApplicantUserId().equals(saved.getApplicantUserId()), ResponseCode.STATE_CONFLICT);
         if (!saved.getMerchantName().equals(incoming.getMerchantName())) {
             throw new AppException(ResponseCode.MERCHANT_REQUEST_CONFLICT.getCode(), ResponseCode.MERCHANT_REQUEST_CONFLICT.getInfo());
         }
@@ -126,24 +145,50 @@ public class MerchantApplicationServiceImpl implements IMerchantApplicationServi
 
     @Override
     public long count(String user, String status, String q) {
-        return repository.count(user, MerchantApplicationStatusEnumVO.filter(status), Checks.optional(q, 100));
+        String applicant = requireOptionalActor(user);
+        return repository.count(applicant, MerchantApplicationStatusEnumVO.filter(status), requireOptionalText(q, 100));
     }
 
     @Override
     public String applicantOf(String id) {
-        MerchantApplicationAggregate a = repository.lock(id);
+        String applicationId = requireText(id, "申请 ID", 64);
+        MerchantApplicationAggregate a = repository.lock(applicationId);
         Checks.require(a != null, ResponseCode.NOT_FOUND);
+        Checks.require(applicationId.equals(a.getApplicationId()), ResponseCode.STATE_CONFLICT);
         return a.getApplicantUserId();
     }
 
     private static String requireKey(String key) {
-        if (key == null || key.isBlank()) {
+        if (key == null || hasControlChar(key) || key.isBlank()) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
-        String normalized = key.trim();
+        String normalized = key.strip();
         if (normalized.length() > 64) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
         return normalized;
+    }
+
+    private static String requireText(String value, String field, int max) {
+        Checks.require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.text(value, field, max);
+    }
+
+    private static String requireOptionalText(String value, int max) {
+        if (value == null) return "";
+        Checks.require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.optional(value, max);
+    }
+
+    private static String requireOptionalActor(String user) {
+        if (user == null) return null;
+        return requireText(user, "申请人 ID", 64);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }
