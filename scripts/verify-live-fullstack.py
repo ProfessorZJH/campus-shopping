@@ -1170,10 +1170,30 @@ def run_browser_smoke(
 
     console_errors: list[str] = []
     page_errors: list[str] = []
+    server_errors: list[str] = []
+    expected_anon_auth_401 = 0
+    logged_in = False
     launch_kwargs: dict[str, Any] = {"headless": True, "args": ["--no-sandbox"]}
     chromium_path = os.getenv("CHROMIUM_PATH", "").strip() or shutil.which("chromium")
     if chromium_path:
         launch_kwargs["executable_path"] = chromium_path
+
+    def _on_console(msg: Any) -> None:
+        nonlocal expected_anon_auth_401
+        if msg.type != "error":
+            return
+        loc = msg.location or {}
+        url = str(loc.get("url") or "")
+        text = str(msg.text or "")
+        # 匿名首屏探测 /api/v1/auth/me 返回预期 401 时 Chromium 会记一条资源日志，登录前允许该单一路经，其余一律拦截。
+        if (not logged_in) and url.endswith("/api/v1/auth/me") and "401" in text:
+            expected_anon_auth_401 += 1
+            return
+        console_errors.append(f"{text} ({url})" if url else text)
+
+    def _on_response(resp: Any) -> None:
+        if resp.status >= 500:
+            server_errors.append(f"HTTP {resp.status} {resp.request.method} {resp.url}")
 
     try:
         with sync_playwright() as pw:
@@ -1181,8 +1201,9 @@ def run_browser_smoke(
             try:
                 context = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-CN")
                 page = context.new_page()
-                page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+                page.on("console", _on_console)
                 page.on("pageerror", lambda err: page_errors.append(str(err)))
+                page.on("response", _on_response)
 
                 # 1. 加载首页 SPA（使用 domcontentloaded + 显式 DOM 断言，避免后台长连接卡死 networkidle）
                 page.goto(base_url + "/#/", wait_until="domcontentloaded", timeout=30_000)
@@ -1198,6 +1219,7 @@ def run_browser_smoke(
                 dialog.locator('button[type="submit"]').click()
                 expect(dialog).to_have_count(0, timeout=15_000)
                 expect(page.locator(".account-pill")).to_be_visible(timeout=15_000)
+                logged_in = True
 
                 # 3. 核验真实首页目录商品卡渲染本次新建上架商品
                 product_card = page.locator(".home-product").filter(has_text=expected_product_title)
@@ -1222,14 +1244,16 @@ def run_browser_smoke(
                 if not reply_text:
                     raise AssertionError("Chromium AI 导购页未渲染非空助手回答")
 
-                if console_errors or page_errors:
+                if console_errors or page_errors or server_errors:
                     raise AssertionError(
-                        f"Chromium 检测到未捕获错误: consoleErrors={console_errors}, pageErrors={page_errors}"
+                        f"Chromium 检测到未捕获错误: consoleErrors={console_errors}, pageErrors={page_errors}, serverErrors={server_errors}"
                     )
                 return {
                     "status": "PASS",
                     "consoleErrors": 0,
                     "pageErrors": 0,
+                    "serverErrors": 0,
+                    "expectedAnonAuthProbe401": expected_anon_auth_401,
                     "loginVerified": True,
                     "productRendered": True,
                     "sseCompleted": True,
