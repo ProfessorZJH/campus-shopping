@@ -36,46 +36,80 @@ public class AccessServiceImpl implements IAccessService {
         this.clock = clock;
     }
 
+    private static String requireActor(String actor) {
+        require(actor != null && !actor.isBlank(), ResponseCode.AUTH_UNAUTHENTICATED);
+        return actor;
+    }
+
     public boolean isAdmin(String userId) {
+        if (userId == null || userId.isBlank()) return false;
         return repository.isAdmin(userId);
     }
 
     public void requireAdmin(String userId) {
+        requireActor(userId);
         accounts.requireActive(userId);
         require(isAdmin(userId), ResponseCode.AUTH_FORBIDDEN);
     }
 
     public void requireMember(String userId, String merchantId, boolean ownerOnly) {
+        requireActor(userId);
+        require(merchantId != null && !merchantId.isBlank(), ResponseCode.AUTH_FORBIDDEN);
         accounts.requireActive(userId);
         MembershipVO m = repository.member(userId, merchantId, true);
-        require(m != null && m.state() == MembershipStatusEnumVO.ACTIVE && (!ownerOnly || "OWNER".equals(m.role())), ResponseCode.AUTH_FORBIDDEN);
+        require(
+            m != null &&
+            userId.equals(m.userId()) &&
+            merchantId.equals(m.merchantId()) &&
+            m.role() != null &&
+            !m.role().isBlank() &&
+            m.state() == MembershipStatusEnumVO.ACTIVE &&
+            (!ownerOnly || "OWNER".equals(m.role())),
+            ResponseCode.AUTH_FORBIDDEN
+        );
     }
 
     public List<MembershipVO> memberships(String userId) {
+        requireActor(userId);
         accounts.requireActive(userId);
-        return repository.memberships(userId);
+        List<MembershipVO> rows = repository.memberships(userId);
+        if (rows == null || rows.isEmpty()) return List.of();
+        return rows.stream().filter(item -> item != null && userId.equals(item.userId())).toList();
     }
 
     public List<MembershipVO> members(String actor, String merchantId) {
         requireMember(actor, merchantId, true);
-        return repository.members(merchantId);
+        List<MembershipVO> rows = repository.members(merchantId);
+        if (rows == null || rows.isEmpty()) return List.of();
+        return rows.stream().filter(item -> item != null && merchantId.equals(item.merchantId())).toList();
     }
 
     public void grantInitialOwner(String merchantId, String userId, String applicationId) {
+        requireActor(userId);
+        require(merchantId != null && !merchantId.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         accounts.requireActive(userId);
         repository.grantOwner(merchantId, userId, applicationId);
         MembershipVO m = repository.member(userId, merchantId, true);
-        require(m != null && "OWNER".equals(m.role()) && m.state() == MembershipStatusEnumVO.ACTIVE, ResponseCode.STATE_CONFLICT);
+        require(
+            m != null &&
+            userId.equals(m.userId()) &&
+            merchantId.equals(m.merchantId()) &&
+            "OWNER".equals(m.role()) &&
+            m.state() == MembershipStatusEnumVO.ACTIVE,
+            ResponseCode.STATE_CONFLICT
+        );
     }
 
     /** 仅由启动初始化用例调用，不提供 HTTP 入口。 */
     public void bootstrapAdmin(String userId) {
+        require(userId != null && !userId.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         repository.grantAdmin(userId);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public InvitationVO invite(String actor, String merchantId, String username) {
         requireMember(actor, merchantId, true);
+        require(username != null && !username.isBlank(), ResponseCode.NOT_FOUND);
         String target = accounts.findUserId(username);
         require(!actor.equals(target), ResponseCode.ILLEGAL_PARAMETER);
         MembershipVO m = repository.member(target, merchantId, true);
@@ -89,12 +123,21 @@ public class AccessServiceImpl implements IAccessService {
 
     @Transactional(rollbackFor = Exception.class)
     public void accept(String actor, String invitationId) {
+        requireActor(actor);
         accounts.requireActive(actor);
+        require(invitationId != null && !invitationId.isBlank(), ResponseCode.NOT_FOUND);
         InvitationVO i = repository.invitation(invitationId);
         require(i != null, ResponseCode.NOT_FOUND);
         require(actor.equals(i.targetUserId()), ResponseCode.AUTH_FORBIDDEN);
         if (i.state() == InvitationStatusEnumVO.ACCEPTED) return;
-        require(i.state() == InvitationStatusEnumVO.PENDING && clock.instant().isBefore(i.expiresAt()), ResponseCode.STATE_CONFLICT);
+        require(
+            i.state() == InvitationStatusEnumVO.PENDING &&
+            i.expiresAt() != null &&
+            clock.instant().isBefore(i.expiresAt()) &&
+            i.merchantId() != null &&
+            !i.merchantId().isBlank(),
+            ResponseCode.STATE_CONFLICT
+        );
         // 与 revoke 保持同一写锁顺序（iam_invitation -> iam_merchant_membership），避免并发接受/撤销死锁；异常由事务回滚。
         repository.accept(i.id());
         repository.cancelPendingInvitations(i.merchantId(), actor);
@@ -105,6 +148,7 @@ public class AccessServiceImpl implements IAccessService {
     }
 
     public List<InvitationVO> invitations(String actor, int page, int size) {
+        requireActor(actor);
         accounts.requireActive(actor);
         return repository.invitations(actor, cn.bugstack.ai.types.common.Checks.offset(page, size), size);
     }
@@ -112,8 +156,15 @@ public class AccessServiceImpl implements IAccessService {
     @Transactional(rollbackFor = Exception.class)
     public void revoke(String actor, String merchantId, String targetUserId) {
         requireMember(actor, merchantId, true);
+        require(targetUserId != null && !targetUserId.isBlank(), ResponseCode.AUTH_FORBIDDEN);
         MembershipVO m = repository.member(targetUserId, merchantId, false);
-        require(m != null && !"OWNER".equals(m.role()), ResponseCode.AUTH_FORBIDDEN);
+        require(
+            m != null &&
+            targetUserId.equals(m.userId()) &&
+            merchantId.equals(m.merchantId()) &&
+            !"OWNER".equals(m.role()),
+            ResponseCode.AUTH_FORBIDDEN
+        );
         // 沿用邀请 → 成员的写锁顺序，与接受邀请一致；条件更新结果决定审计。
         int canceled = repository.cancelPendingInvitations(merchantId, targetUserId);
         if (repository.revoke(merchantId, targetUserId)) {
@@ -130,35 +181,73 @@ public class AccessServiceImpl implements IAccessService {
 
     /** 默认拒绝未知权限；会话只存 userId，权限变更在下一次请求立即生效。 */
     public void requirePermission(String actor, String merchantId, String permission) {
-        require(permission != null && MerchantPermissions.LABELS.containsKey(permission), ResponseCode.AUTH_FORBIDDEN);
+        requireActor(actor);
+        require(merchantId != null && !merchantId.isBlank(), ResponseCode.AUTH_FORBIDDEN);
+        require(permission != null && !permission.isBlank() && MerchantPermissions.LABELS.containsKey(permission), ResponseCode.AUTH_FORBIDDEN);
         require(permissions(actor, merchantId).contains(permission), ResponseCode.AUTH_FORBIDDEN);
     }
 
     public Set<String> permissions(String actor, String merchantId) {
+        requireActor(actor);
+        if (merchantId == null || merchantId.isBlank()) return Set.of();
         accounts.requireActive(actor);
         MembershipVO m = repository.member(actor, merchantId, false);
-        if (m == null || m.state() != MembershipStatusEnumVO.ACTIVE) return Set.of();
+        if (
+            m == null ||
+            !actor.equals(m.userId()) ||
+            !merchantId.equals(m.merchantId()) ||
+            m.state() != MembershipStatusEnumVO.ACTIVE ||
+            m.role() == null ||
+            m.role().isBlank()
+        ) {
+            return Set.of();
+        }
         return switch (m.role()) {
             case "OWNER" -> MerchantPermissions.OWNER;
             case "CLERK" -> MerchantPermissions.CLERK;
-            default -> roles.customPermissions(merchantId, m.role());
+            default -> sanitizeCustomPermissions(roles.customPermissions(merchantId, m.role()));
         };
     }
 
     public Map<String, Set<String>> workspacePermissions(String actor, List<MembershipVO> memberships) {
+        requireActor(actor);
         accounts.requireActive(actor);
+        if (memberships == null || memberships.isEmpty()) return Map.of();
         Map<String, Set<String>> custom = repository.activeCustomPermissions(actor);
+        Map<String, Set<String>> safeCustom = custom == null ? Map.of() : custom;
         Map<String, Set<String>> result = new HashMap<>();
         for (MembershipVO membership : memberships) {
-            if (!actor.equals(membership.userId()) || membership.state() != MembershipStatusEnumVO.ACTIVE) continue;
+            if (
+                membership == null ||
+                !actor.equals(membership.userId()) ||
+                membership.merchantId() == null ||
+                membership.merchantId().isBlank() ||
+                membership.role() == null ||
+                membership.role().isBlank() ||
+                membership.state() != MembershipStatusEnumVO.ACTIVE
+            ) {
+                continue;
+            }
             Set<String> permissions = switch (membership.role()) {
                 case "OWNER" -> MerchantPermissions.OWNER;
                 case "CLERK" -> MerchantPermissions.CLERK;
-                default -> custom.getOrDefault(membership.merchantId(), Set.of());
+                default -> sanitizeCustomPermissions(safeCustom.getOrDefault(membership.merchantId(), Set.of()));
             };
             result.put(membership.merchantId(), Set.copyOf(permissions));
         }
-        return result;
+        return Map.copyOf(result);
+    }
+
+    /** 纵深防御：自定义角色永不允许越权持有受保护权限（team/store/role.manage）或未登记权限码。 */
+    private static Set<String> sanitizeCustomPermissions(Set<String> raw) {
+        if (raw == null || raw.isEmpty()) return Set.of();
+        Set<String> allowed = new HashSet<>();
+        for (String code : raw) {
+            if (code != null && MerchantPermissions.isGrantable(code)) {
+                allowed.add(code);
+            }
+        }
+        return Set.copyOf(allowed);
     }
 
     private static final int AUDIT_DETAIL_MAX_DISPLAY = 500;
@@ -192,6 +281,7 @@ public class AccessServiceImpl implements IAccessService {
         String cursor,
         int size
     ) {
+        requireActor(actor);
         String scopedMerchant = Checks.text(merchantId, "merchantId", 36);
         // 仅允许商户 Owner（持有非可转授的 team.manage 权限）只读查询本商户审计日志，不持有行锁。
         requirePermission(actor, scopedMerchant, MerchantPermissions.TEAM_MANAGE);
@@ -232,12 +322,13 @@ public class AccessServiceImpl implements IAccessService {
             parsedCursor == null ? null : parsedCursor.id(),
             pageSize + 1
         );
+        List<AuditLogVO> safeFetched = fetched == null ? List.of() : fetched;
         List<AuditLogVO> scoped = enforceMerchantMatch
-            ? fetched
+            ? safeFetched
                   .stream()
                   .filter(item -> item != null && merchantId.equals(item.merchantId()))
                   .toList()
-            : fetched.stream().filter(Objects::nonNull).toList();
+            : safeFetched.stream().filter(Objects::nonNull).toList();
         boolean hasNext = scoped.size() > pageSize;
         List<AuditLogVO> pageRows = hasNext ? scoped.subList(0, pageSize) : scoped;
         List<AuditLogVO> sanitized = pageRows
