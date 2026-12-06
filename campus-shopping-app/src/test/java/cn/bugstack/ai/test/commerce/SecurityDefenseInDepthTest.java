@@ -12,13 +12,17 @@ import cn.bugstack.ai.api.dto.RegisterRequestDTO;
 import cn.bugstack.ai.api.dto.RegisterResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.domain.identity.adapter.repository.IAccessRepository;
+import cn.bugstack.ai.domain.identity.adapter.repository.IRequestQuotaRepository;
 import cn.bugstack.ai.domain.identity.adapter.repository.IRoleRepository;
 import cn.bugstack.ai.domain.identity.model.aggregate.UserAccountAggregate;
+import cn.bugstack.ai.domain.identity.model.valobj.InvitationVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
+import cn.bugstack.ai.domain.identity.model.valobj.UserAccountStatusEnumVO;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.identity.service.impl.AccessServiceImpl;
 import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
+import cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy;
 import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.trigger.http.AuthController;
@@ -37,16 +41,19 @@ import jakarta.servlet.ServletInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +66,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
@@ -210,6 +218,225 @@ class SecurityDefenseInDepthTest {
         assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), MAPPER.readTree(readerRes.getContentAsString()).get("code").asText());
     }
 
+    @Test
+    void adversarialRequestBodyFilterBlocksAllReadPathsOverflowSmugglingFormBypassAndCommittedEdgeCases() throws Exception {
+        RequestBodyLimitFilter filter = new RequestBodyLimitFilter(MAPPER);
+        FilterChain neverCalled = (req, res) -> fail("走私或畸形请求头不得进入后续过滤器链");
+
+        // 1) 所有读取路径（read() / read(byte[]) / read(byte[], off, len) / readLine / transferTo）均在 MAX_JSON_BODY_BYTES + 1 截断
+        long hugeStreamSize = 32L * 1024 * 1024;
+        for (String mode : List.of("singleByte", "byteArray", "slice", "readLine", "transferTo")) {
+            AtomicLong pulled = new AtomicLong();
+            MockHttpServletRequest req = streamingChunkedRequest("POST", "/api/v1/orders", hugeStreamSize, pulled);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, (wrappedReq, wrappedRes) -> {
+                ServletInputStream in = wrappedReq.getInputStream();
+                switch (mode) {
+                    case "singleByte" -> {
+                        while (in.read() >= 0) {
+                            // 逐字节读取直至超限
+                        }
+                    }
+                    case "byteArray" -> {
+                        byte[] buf = new byte[4096];
+                        while (in.read(buf) >= 0) {
+                            // 全数组读取直至超限
+                        }
+                    }
+                    case "slice" -> {
+                        byte[] buf = new byte[4096];
+                        while (in.read(buf, 16, 2048) >= 0) {
+                            // 偏移切片读取直至超限
+                        }
+                    }
+                    case "readLine" -> {
+                        byte[] line = new byte[1024];
+                        while (in.readLine(line, 0, line.length) >= 0) {
+                            // 按行读取直至超限
+                        }
+                    }
+                    case "transferTo" -> in.transferTo(OutputStream.nullOutputStream());
+                    default -> fail("未知模式: " + mode);
+                }
+            });
+            assertEquals(413, res.getStatus(), "读取模式超限必须返回 413: " + mode);
+            assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), MAPPER.readTree(res.getContentAsString()).get("code").asText());
+            assertTrue(
+                pulled.get() <= RequestBodyLimitFilter.MAX_JSON_BODY_BYTES + 1L,
+                "读取模式 " + mode + " 拉取字节数不得超过上限+1，实际：" + pulled.get()
+            );
+        }
+
+        // 2) 有符号 long 溢出防护：恶意/异常底层流返回大 n 且 count 接近 Long.MAX_VALUE 时不得回绕绕过
+        AtomicBoolean closed = new AtomicBoolean(false);
+        MockHttpServletRequest overflowDelegateReq = new MockHttpServletRequest("POST", "/api/v1/orders") {
+            @Override
+            public long getContentLengthLong() {
+                return -1L;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return new ServletInputStream() {
+                    @Override
+                    public int read() {
+                        return 'x';
+                    }
+
+                    @Override
+                    public int read(byte[] b, int off, int len) {
+                        // 故意违背契约返回 Integer.MAX_VALUE，验证过滤器用差值比较而非 count + n 累加。
+                        return Integer.MAX_VALUE;
+                    }
+
+                    @Override
+                    public void close() {
+                        closed.set(true);
+                    }
+
+                    @Override
+                    public boolean isFinished() {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean isReady() {
+                        return true;
+                    }
+
+                    @Override
+                    public void setReadListener(ReadListener readListener) {}
+                };
+            }
+        };
+        MockHttpServletResponse overflowDelegateRes = new MockHttpServletResponse();
+        filter.doFilter(overflowDelegateReq, overflowDelegateRes, (req, res) -> {
+            try (ServletInputStream in = req.getInputStream()) {
+                ReflectionTestUtils.setField(in, "count", Long.MAX_VALUE - 4L);
+                ReflectionTestUtils.setField(in, "maxBytes", Long.MAX_VALUE);
+                in.read(new byte[16], 0, 16);
+                fail("长整型边界溢出必须触发 PayloadTooLargeException");
+            }
+        });
+        assertEquals(413, overflowDelegateRes.getStatus());
+        assertTrue(closed.get(), "BoundedServletInputStream.close() 必须关闭底层委托流");
+
+        // 3) CL+TE 走私、控制字符/NUL/CRLF Content-Length、超大与冲突/非法双头、容器长度冲突 -> 全部 400 0002
+        MockHttpServletRequest clTeReq = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        clTeReq.addHeader("Content-Length", "16");
+        clTeReq.addHeader("Transfer-Encoding", "chunked");
+        MockHttpServletResponse clTeRes = new MockHttpServletResponse();
+        filter.doFilter(clTeReq, clTeRes, neverCalled);
+        assertEquals(400, clTeRes.getStatus());
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), MAPPER.readTree(clTeRes.getContentAsString()).get("code").asText());
+
+        for (String controlCl : List.of("10\r\n", "10\n", "10\0", "\010")) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+            req.addHeader("Content-Length", controlCl);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, neverCalled);
+            assertEquals(400, res.getStatus(), "含控制字符的 Content-Length 必须 400 拒绝");
+        }
+
+        MockHttpServletRequest hugeThenBad = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        hugeThenBad.addHeader("Content-Length", "999999999999999999999999999999");
+        hugeThenBad.addHeader("Content-Length", "abc");
+        MockHttpServletResponse hugeThenBadRes = new MockHttpServletResponse();
+        filter.doFilter(hugeThenBad, hugeThenBadRes, neverCalled);
+        assertEquals(400, hugeThenBadRes.getStatus());
+
+        MockHttpServletRequest hugeThenSmall = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        hugeThenSmall.addHeader("Content-Length", "999999999999999999999999999999");
+        hugeThenSmall.addHeader("Content-Length", "16");
+        MockHttpServletResponse hugeThenSmallRes = new MockHttpServletResponse();
+        filter.doFilter(hugeThenSmall, hugeThenSmallRes, neverCalled);
+        assertEquals(400, hugeThenSmallRes.getStatus());
+
+        MockHttpServletRequest mismatchContainer = new MockHttpServletRequest("POST", "/api/v1/auth/login") {
+            @Override
+            public long getContentLengthLong() {
+                return 64L;
+            }
+        };
+        mismatchContainer.addHeader("Content-Length", "16");
+        MockHttpServletResponse mismatchContainerRes = new MockHttpServletResponse();
+        filter.doFilter(mismatchContainer, mismatchContainerRes, neverCalled);
+        assertEquals(400, mismatchContainerRes.getStatus());
+
+        // 4) 编码路径穿越、矩阵参数与尾部换行不得获取 3 MB 上传配额
+        for (String spoofedRoute : List.of(
+            "/api/v1/merchants/%2e%2e/images",
+            "/api/v1/merchants/m-1;bypass=1/images",
+            "/api/v1/merchants/m-1/images\n",
+            "/api/v1/knowledge/bases/kb-1/documents\r\n"
+        )) {
+            assertEquals(
+                RequestBodyLimitFilter.MAX_JSON_BODY_BYTES,
+                RequestBodyLimitFilter.resolveMaxBodyBytes(new MockHttpServletRequest("POST", spoofedRoute)),
+                "伪造路由不得获得 3 MB 额度: " + spoofedRoute
+            );
+        }
+
+        // 5) 分块 application/x-www-form-urlencoded 经 getParameter("_csrf") 不得绕过 256 KiB 限制
+        AtomicLong formPulled = new AtomicLong();
+        MockHttpServletRequest chunkedFormReq = streamingChunkedRequest("POST", "/api/v1/auth/login", hugeStreamSize, formPulled);
+        chunkedFormReq.setContentType("application/x-www-form-urlencoded; charset=UTF-8");
+        MockHttpServletResponse chunkedFormRes = new MockHttpServletResponse();
+        filter.doFilter(chunkedFormReq, chunkedFormRes, (req, res) -> req.getParameter("_csrf"));
+        assertEquals(413, chunkedFormRes.getStatus());
+        assertTrue(formPulled.get() <= RequestBodyLimitFilter.MAX_JSON_BODY_BYTES + 1L);
+
+        // 6) 响应已提交边界：前置超限不破坏已提交响应；链内已提交后超限不篡改已提交正文并向上抛异常；未提交脏缓冲与吞异常均写干净 413
+        MockHttpServletRequest preCommittedReq = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        preCommittedReq.addHeader("Content-Length", String.valueOf(RequestBodyLimitFilter.MAX_JSON_BODY_BYTES + 10L));
+        MockHttpServletResponse preCommittedRes = new MockHttpServletResponse();
+        preCommittedRes.setStatus(202);
+        preCommittedRes.getWriter().write("already-sent");
+        preCommittedRes.flushBuffer();
+        assertTrue(preCommittedRes.isCommitted());
+        assertDoesNotThrow(() -> filter.doFilter(preCommittedReq, preCommittedRes, neverCalled));
+        assertEquals(202, preCommittedRes.getStatus());
+        assertEquals("already-sent", preCommittedRes.getContentAsString());
+
+        AtomicLong committedPulled = new AtomicLong();
+        MockHttpServletRequest midCommittedReq = streamingChunkedRequest("POST", "/api/v1/orders", hugeStreamSize, committedPulled);
+        MockHttpServletResponse midCommittedRes = new MockHttpServletResponse();
+        assertThrows(RequestBodyLimitFilter.PayloadTooLargeException.class, () ->
+            filter.doFilter(midCommittedReq, midCommittedRes, (req, res) -> {
+                ((MockHttpServletResponse) res).setStatus(200);
+                res.getWriter().write("stream-started");
+                res.flushBuffer();
+                drainStream(req.getInputStream());
+            })
+        );
+        assertEquals(200, midCommittedRes.getStatus());
+        assertEquals("stream-started", midCommittedRes.getContentAsString());
+
+        AtomicLong dirtyOutPulled = new AtomicLong();
+        MockHttpServletRequest dirtyOutReq = streamingChunkedRequest("POST", "/api/v1/orders", hugeStreamSize, dirtyOutPulled);
+        MockHttpServletResponse dirtyOutRes = new MockHttpServletResponse();
+        filter.doFilter(dirtyOutReq, dirtyOutRes, (req, res) -> {
+            res.getOutputStream().write("partial-bytes".getBytes(StandardCharsets.UTF_8));
+            drainStream(req.getInputStream());
+        });
+        assertEquals(413, dirtyOutRes.getStatus());
+        assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), MAPPER.readTree(dirtyOutRes.getContentAsString()).get("code").asText());
+        assertFalse(dirtyOutRes.getContentAsString().contains("partial-bytes"));
+
+        AtomicLong swallowedPulled = new AtomicLong();
+        MockHttpServletRequest swallowedReq = streamingChunkedRequest("POST", "/api/v1/orders", hugeStreamSize, swallowedPulled);
+        MockHttpServletResponse swallowedRes = new MockHttpServletResponse();
+        filter.doFilter(swallowedReq, swallowedRes, (req, res) -> {
+            try {
+                drainStream(req.getInputStream());
+            } catch (IOException ignored) {
+                ((MockHttpServletResponse) res).setStatus(200);
+            }
+        });
+        assertEquals(413, swallowedRes.getStatus());
+        assertEquals(ResponseCode.REQUEST_TOO_LARGE.getCode(), MAPPER.readTree(swallowedRes.getContentAsString()).get("code").asText());
+    }
+
     // ==================== 2. AccessServiceImpl ====================
 
     @Test
@@ -277,6 +504,38 @@ class SecurityDefenseInDepthTest {
         assertEquals(Set.of(MerchantPermissions.ORDER_READ), effective);
         assertCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requirePermission("custom-u", "m-1", MerchantPermissions.TEAM_MANAGE));
         assertCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requirePermission("custom-u", "m-1", MerchantPermissions.ROLE_MANAGE));
+
+        // 5) 空白角色、跨用户/跨商户行泄露、撤销跨商户错配、空过期时间邀请与不可变权限映射均必须默拒或过滤
+        when(repo.member("blank-role-u", "m-1", true)).thenReturn(new MembershipVO("m-1", "blank-role-u", "   ", "ACTIVE"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requireMember("blank-role-u", "m-1", false));
+
+        when(repo.memberships("owner-a")).thenReturn(
+            List.of(new MembershipVO("m-1", "owner-a", "OWNER", "ACTIVE"), new MembershipVO("m-2", "other-u", "OWNER", "ACTIVE"))
+        );
+        List<MembershipVO> ownMemberships = access.memberships("owner-a");
+        assertEquals(1, ownMemberships.size());
+        assertEquals("owner-a", ownMemberships.get(0).userId());
+
+        when(repo.member("owner-a", "m-1", true)).thenReturn(new MembershipVO("m-1", "owner-a", "OWNER", "ACTIVE"));
+        when(repo.members("m-1")).thenReturn(
+            List.of(new MembershipVO("m-1", "clerk-a", "CLERK", "ACTIVE"), new MembershipVO("m-other", "clerk-b", "CLERK", "ACTIVE"))
+        );
+        List<MembershipVO> scopedMembers = access.members("owner-a", "m-1");
+        assertEquals(1, scopedMembers.size());
+        assertEquals("m-1", scopedMembers.get(0).merchantId());
+
+        when(repo.member("clerk-b", "m-1", false)).thenReturn(new MembershipVO("m-other", "clerk-b", "CLERK", "ACTIVE"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> access.revoke("owner-a", "m-1", "clerk-b"));
+
+        when(repo.invitation("inv-no-exp")).thenReturn(new InvitationVO("inv-no-exp", "m-1", "u-invitee", "PENDING", null));
+        assertCode(ResponseCode.STATE_CONFLICT, () -> access.accept("u-invitee", "inv-no-exp"));
+
+        clearInvocations(accounts);
+        assertCode(ResponseCode.NOT_FOUND, () -> access.invite("owner-a", "m-1", "   "));
+        verify(accounts, never()).findUserId(any());
+
+        Map<String, Set<String>> wsPerms = access.workspacePermissions("owner-a", List.of(new MembershipVO("m-1", "owner-a", "OWNER", "ACTIVE")));
+        assertThrows(UnsupportedOperationException.class, () -> wsPerms.put("m-evil", MerchantPermissions.OWNER));
     }
 
     // ==================== 3. AuthController ====================
@@ -367,6 +626,77 @@ class SecurityDefenseInDepthTest {
         assertNull(SecurityContextHolder.getContext().getAuthentication(), "登录中途异常必须清空线程上下文");
         assertFalse(String.valueOf(failedLogin.getInfo()).contains(rawPassword));
         assertFalse(output.getAll().contains(rawPassword), "日志严禁泄露明文密码");
+
+        // 6) 无会话匿名注册不得报错也不得创建多余会话；/me 遇到停用账号立即销毁会话；logoutHandler 抛异常时仍兜底销毁会话；超长用户名限流键被收敛
+        MockHttpServletRequest statelessReq = new MockHttpServletRequest("POST", "/api/v1/auth/register");
+        MockHttpServletResponse statelessRes = new MockHttpServletResponse();
+        ReflectionTestUtils.setField(controller, "servletRequest", statelessReq);
+        ReflectionTestUtils.setField(controller, "servletResponse", statelessRes);
+        assertEquals(ResponseCode.SUCCESS.getCode(), controller.register(registerReq).getCode());
+        assertNull(statelessReq.getSession(false), "无既有会话的注册不得凭空创建会话");
+        assertEquals("no-store", statelessRes.getHeader("Cache-Control"));
+
+        MockHttpSession disabledSession = new MockHttpSession();
+        MockHttpServletRequest disabledReq = new MockHttpServletRequest("GET", "/api/v1/auth/me");
+        disabledReq.setSession(disabledSession);
+        MockHttpServletResponse disabledRes = new MockHttpServletResponse();
+        ReflectionTestUtils.setField(controller, "servletRequest", disabledReq);
+        ReflectionTestUtils.setField(controller, "servletResponse", disabledRes);
+        when(userAccountService.requireActive("disabled-u")).thenThrow(new AppException(ResponseCode.AUTH_ACCOUNT_DISABLED));
+        Response<CurrentUserResponseDTO> disabledMe = controller.me(() -> "disabled-u");
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), disabledMe.getCode());
+        assertTrue(disabledSession.isInvalid(), "/me 检测到停用账号必须立即销毁会话");
+        assertEquals("no-store", disabledRes.getHeader("Cache-Control"));
+
+        MockHttpSession brokenLogoutSession = new MockHttpSession();
+        MockHttpServletRequest brokenLogoutReq = new MockHttpServletRequest("POST", "/api/v1/auth/logout");
+        brokenLogoutReq.setSession(brokenLogoutSession);
+        MockHttpServletResponse brokenLogoutRes = new MockHttpServletResponse();
+        ReflectionTestUtils.setField(controller, "servletRequest", brokenLogoutReq);
+        ReflectionTestUtils.setField(controller, "servletResponse", brokenLogoutRes);
+        LogoutHandler throwingLogout = (req, res, auth) -> {
+            throw new IllegalStateException("redis-csrf-clear-error password=" + rawPassword);
+        };
+        ReflectionTestUtils.setField(controller, "logoutHandler", throwingLogout);
+        assertEquals(ResponseCode.SUCCESS.getCode(), controller.logout().getCode());
+        assertTrue(brokenLogoutSession.isInvalid(), "即使 LogoutHandler 抛异常，兜底清理仍必须销毁 HttpSession");
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+
+        // 即使上游账号服务异常返回停用聚合，login() 二次核验也必须以 A0003 拒绝且不建会话
+        UserAccountAggregate disabledAccount = UserAccountAggregate.reconstitute(
+            "u-disabled-2",
+            "disabled_user",
+            "停用账号",
+            UserAccountStatusEnumVO.DISABLED,
+            1L
+        );
+        when(userAccountService.authenticate("disabled_user", rawPassword)).thenReturn(disabledAccount);
+        MockHttpServletRequest disabledLoginReq = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        MockHttpServletResponse disabledLoginRes = new MockHttpServletResponse();
+        ReflectionTestUtils.setField(controller, "servletRequest", disabledLoginReq);
+        ReflectionTestUtils.setField(controller, "servletResponse", disabledLoginRes);
+        LoginRequestDTO disabledLoginDto = new LoginRequestDTO();
+        disabledLoginDto.setUsername("disabled_user");
+        disabledLoginDto.setPassword(rawPassword);
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), controller.login(disabledLoginDto).getCode());
+        assertNull(disabledLoginReq.getSession(false));
+        assertEquals("no-store", disabledLoginRes.getHeader("Cache-Control"));
+
+        // 超长用户名限流键不得直接膨胀写入配额后端
+        IRequestQuotaRepository quotaMock = mock(IRequestQuotaRepository.class);
+        when(quotaMock.acquire(eq("login-account"), eq("__oversized__"), eq(30), eq(60))).thenReturn(15L);
+        ReflectionTestUtils.setField(controller, "quotas", quotaMock);
+        ReflectionTestUtils.setField(controller, "rateLimitEnabled", true);
+        LoginRequestDTO hugeUserDto = new LoginRequestDTO();
+        hugeUserDto.setUsername("u".repeat(5000));
+        hugeUserDto.setPassword(rawPassword);
+        MockHttpServletResponse rateLimitedRes = new MockHttpServletResponse();
+        ReflectionTestUtils.setField(controller, "servletResponse", rateLimitedRes);
+        assertEquals(ResponseCode.AUTH_RATE_LIMITED.getCode(), controller.login(hugeUserDto).getCode());
+        assertEquals(429, rateLimitedRes.getStatus());
+        assertEquals("no-store", rateLimitedRes.getHeader("Cache-Control"));
+        verify(quotaMock).acquire("login-account", "__oversized__", 30, 60);
+        assertFalse(output.getAll().contains(rawPassword), "所有认证异常路径均严禁泄露明文密码");
     }
 
     // ==================== 4. QiniuObjectGateway ====================
@@ -437,35 +767,72 @@ class SecurityDefenseInDepthTest {
         assertEquals(0, gateway.uploadCircuitBreaker().snapshot().recentFailures());
         assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.uploadCircuitBreaker().snapshot().state());
 
-        // 3) SSRF / 内网 / 元数据 / 畸形下载域名必须在构造期与运行时 downloadUrl 均被拦截
+        // 3) SSRF / 内网 / 元数据 / DNS 重绑定 / 畸形下载域名必须在构造期与运行时 downloadUrl 均被拦截
         for (String unsafeHost : List.of(
             "localhost",
             "api.localhost",
             "store.local",
             "metadata.google.internal",
+            "metadata.goog",
+            "metadata.tencentyun.com",
             "service.internal",
+            "service.lan",
+            "internal.corp",
+            "1.0.0.127.in-addr.arpa",
+            "127.0.0.1.nip.io",
+            "169.254.169.254.sslip.io",
+            "10.0.0.1.xip.io",
+            "localtest.me",
+            "sub.lvh.me",
             "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.100.100.200",
+            "0.0.0.0",
+            "[::1]",
+            "::1",
             "169.254.169.254",
+            "CDN.EXAMPLE.COM",
+            "cdn.example.com.",
             "cdn.example.com:8443",
             "user:pass@cdn.example.com",
             "cdn.example.com/evil",
-            "cdn.example.com\r\nX-Evil: 1"
+            "cdn.example.com\r\nX-Evil: 1",
+            "cdn.example.com\0.evil.com"
         )) {
             assertFalse(QiniuObjectGateway.isSafeDownloadHost(unsafeHost), "不安全下载主机必须拒绝: " + unsafeHost);
         }
         ProductImageStorageProperties internalProps = qiniuProps(akSentinel, skSentinel, "metadata.google.internal", true);
         assertThrows(IllegalStateException.class, () -> new QiniuObjectGateway(internalProps, FIXED_CLOCK));
+        ProductImageStorageProperties rebindProps = qiniuProps(akSentinel, skSentinel, "169.254.169.254.nip.io", true);
+        assertThrows(IllegalStateException.class, () -> new QiniuObjectGateway(rebindProps, FIXED_CLOCK));
 
-        // 模拟运行期配置被篡改为内网域名，downloadUrl 必须拒绝且不泄露凭据
+        // 模拟运行期配置被篡改为内网域名、TTL 越界或明文 HTTP 域名被篡改，downloadUrl 必须拒绝且不泄露凭据
         ProductImageStorageProperties mutatedProps = qiniuProps(akSentinel, skSentinel, "cdn.example.com", true);
         QiniuObjectGateway mutatedGateway = new QiniuObjectGateway(mutatedProps, FIXED_CLOCK);
         mutatedProps.getQiniu().setDownloadDomain("metadata.google.internal");
         assertCode(ResponseCode.UN_ERROR, () -> mutatedGateway.downloadUrl(validKey));
+        mutatedProps.getQiniu().setDownloadDomain("cdn.example.com");
+        mutatedProps.getQiniu().setSignatureTtlSeconds(Long.MAX_VALUE);
+        assertCode(ResponseCode.UN_ERROR, () -> mutatedGateway.downloadUrl(validKey));
+        mutatedProps.getQiniu().setSignatureTtlSeconds(0L);
+        assertCode(ResponseCode.UN_ERROR, () -> mutatedGateway.downloadUrl(validKey));
 
-        // 4) 非 2xx HTTP 响应与 QiniuException 必须关闭响应流且绝不泄露 AK/SK/Authorization/下游正文
+        ProductImageStorageProperties publicTestProps = qiniuProps(akSentinel, skSentinel, "abcd1234.hb-bkt.clouddn.com", false);
+        QiniuPublicHttpPolicy publicHttpPolicy = QiniuPublicHttpPolicy.resolve(true, Set.of("dev"), Set.of(), "127.0.0.1", publicTestProps);
+        QiniuObjectGateway publicHttpGateway = new QiniuObjectGateway(publicTestProps, FIXED_CLOCK, publicHttpPolicy);
+        assertTrue(publicHttpGateway.downloadUrl(validKey).startsWith("http://abcd1234.hb-bkt.clouddn.com/"));
+        publicTestProps.getQiniu().setDownloadDomain("cdn.example.com");
+        assertCode(ResponseCode.UN_ERROR, () -> publicHttpGateway.downloadUrl(validKey));
+
+        // 4) 非 2xx HTTP 响应、含 token/AK/SK/下游正文的异常与 QiniuException 必须关闭响应流且绝不泄露敏感信息
+        String downstreamBodySentinel = "downstream-secret-body-7733";
+        AtomicReference<String> capturedUploadToken = new AtomicReference<>();
         com.qiniu.http.Response non2xxUpload = mock(com.qiniu.http.Response.class);
         when(non2xxUpload.isOK()).thenReturn(false);
         doAnswer(inv -> {
+            capturedUploadToken.set(inv.getArgument(2));
             UpCompletionHandler cb = inv.getArgument(6);
             cb.complete(validKey, non2xxUpload);
             return null;
@@ -476,6 +843,20 @@ class SecurityDefenseInDepthTest {
         assertEquals(ResponseCode.UN_ERROR.getCode(), uploadErr.getCode());
         assertNull(uploadErr.getCause());
         verify(non2xxUpload).close();
+        assertNotNull(capturedUploadToken.get());
+
+        // 模拟 SDK 抛出携带 uploadToken、AK、SK 与下游响应正文的 IOException，验证零泄露
+        doAnswer(inv -> {
+            String tok = inv.getArgument(2);
+            throw new IOException(
+                "Authorization: UpToken " + tok + " ak=" + akSentinel + " sk=" + skSentinel + " body=" + downstreamBodySentinel
+            );
+        })
+            .when(uploadManager)
+            .asyncPut(any(byte[].class), anyString(), anyString(), any(), anyString(), anyBoolean(), any());
+        AppException leakAttemptErr = assertThrows(AppException.class, () -> gateway.upload(realPng, validKey, "image/png"));
+        assertEquals(ResponseCode.UN_ERROR.getCode(), leakAttemptErr.getCode());
+        assertNull(leakAttemptErr.getCause());
 
         com.qiniu.http.Response non2xxDelete = mock(com.qiniu.http.Response.class);
         when(non2xxDelete.isOK()).thenReturn(false);
@@ -494,9 +875,12 @@ class SecurityDefenseInDepthTest {
         assertNull(sdkErr.getCause());
         verify(qiniuErrResp).close();
 
-        String diagnostics = output.getAll() + " " + gateway + " " + uploadErr.getMessage() + " " + deleteErr.getMessage();
+        String diagnostics =
+            output.getAll() + " " + gateway + " " + uploadErr.getMessage() + " " + leakAttemptErr.getMessage() + " " + deleteErr.getMessage();
         assertFalse(diagnostics.contains(akSentinel), "日志/诊断/toString 严禁泄露七牛 AccessKey");
         assertFalse(diagnostics.contains(skSentinel), "日志/诊断/toString 严禁泄露七牛 SecretKey");
+        assertFalse(diagnostics.contains(capturedUploadToken.get()), "日志/诊断严禁泄露七牛 uploadToken");
+        assertFalse(diagnostics.contains(downstreamBodySentinel), "日志/诊断严禁泄露下游异常正文");
         assertFalse(diagnostics.contains("Authorization"), "日志/诊断严禁泄露认证头");
     }
 

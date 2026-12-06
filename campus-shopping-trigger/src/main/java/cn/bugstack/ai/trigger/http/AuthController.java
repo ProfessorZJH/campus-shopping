@@ -70,6 +70,7 @@ public class AuthController implements IAuthApi {
     @PostMapping("/register")
     public Response<RegisterResponseDTO> register(@RequestBody RegisterRequestDTO request) {
         try {
+            markNoStore();
             if (request == null) {
                 throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
             }
@@ -77,7 +78,6 @@ public class AuthController implements IAuthApi {
             UserAccountAggregate account = userAccountService.register(request.getUsername(), request.getPassword(), request.getDisplayName());
             // 若匿名阶段已存在会话，注册成功后轮换会话 ID，防范注册前会话固定（保留既有 CSRF 会话属性以兼容紧随其后的登录）。
             rotateSessionIdIfPresent();
-            markNoStore();
 
             log.info("用户注册成功 userId={}", account.getUserId());
             RegisterResponseDTO dto = RegisterResponseDTO.builder().userId(account.getUserId()).build();
@@ -95,13 +95,16 @@ public class AuthController implements IAuthApi {
     @PostMapping("/login")
     public Response<CurrentUserResponseDTO> login(@RequestBody LoginRequestDTO request) {
         try {
+            markNoStore();
             if (request == null) {
                 throw new AppException(ResponseCode.AUTH_BAD_CREDENTIALS);
             }
             if (rateLimitEnabled && quotas != null && request.getUsername() != null) {
+                String normalizedUsername = request.getUsername().strip().toLowerCase(java.util.Locale.ROOT);
+                String quotaKey = normalizedUsername.length() <= 64 ? normalizedUsername : "__oversized__";
                 long retry;
                 try {
-                    retry = quotas.acquire("login-account", request.getUsername().strip().toLowerCase(java.util.Locale.ROOT), 30, 60);
+                    retry = quotas.acquire("login-account", quotaKey, 30, 60);
                 } catch (RuntimeException failure) {
                     if (servletResponse != null) {
                         servletResponse.setStatus(503);
@@ -116,8 +119,12 @@ public class AuthController implements IAuthApi {
                     return failure(ResponseCode.AUTH_RATE_LIMITED.getCode(), ResponseCode.AUTH_RATE_LIMITED.getInfo());
                 }
             }
-            // 1. 数据库凭据校验成功之前，不创建认证主体。
+            // 1. 数据库凭据校验成功之前，不创建认证主体；二次核验账号激活状态，拒绝停用账号建会话。
             UserAccountAggregate account = userAccountService.authenticate(request.getUsername(), request.getPassword());
+            if (account == null) {
+                throw new AppException(ResponseCode.AUTH_BAD_CREDENTIALS);
+            }
+            account.ensureActive();
             // 2. Principal 使用稳定 userId，不使用可变显示名称；不保存密码。
             Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
                 account.getUserId(),
@@ -126,7 +133,7 @@ public class AuthController implements IAuthApi {
             );
             // 3. 更换会话 ID，清除登录前的 CSRF 令牌；若策略未更换已存在会话 ID，则强制补轮换。
             String preLoginSessionId = existingSessionId();
-            if (sessionAuthenticationStrategy != null) {
+            if (sessionAuthenticationStrategy != null && servletRequest != null && servletResponse != null) {
                 sessionAuthenticationStrategy.onAuthentication(authentication, servletRequest, servletResponse);
             }
             if (preLoginSessionId != null && preLoginSessionId.equals(existingSessionId())) {
@@ -136,10 +143,9 @@ public class AuthController implements IAuthApi {
             SecurityContext context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
-            if (securityContextRepository != null) {
+            if (securityContextRepository != null && servletRequest != null && servletResponse != null) {
                 securityContextRepository.saveContext(context, servletRequest, servletResponse);
             }
-            markNoStore();
             log.info("用户登录成功 userId={}", account.getUserId());
             return success(toResponse(account));
         } catch (AppException e) {
@@ -157,12 +163,21 @@ public class AuthController implements IAuthApi {
     @GetMapping("/me")
     public Response<CurrentUserResponseDTO> me(Principal principal) {
         try {
+            markNoStore();
             if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
                 throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
             }
-            markNoStore();
-            return success(toResponse(userAccountService.requireActive(principal.getName())));
+            UserAccountAggregate account = userAccountService.requireActive(principal.getName());
+            if (account == null) {
+                throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
+            }
+            account.ensureActive();
+            return success(toResponse(account));
         } catch (AppException e) {
+            if (ResponseCode.AUTH_ACCOUNT_DISABLED.getCode().equals(e.getCode())) {
+                clearSessionSafely();
+            }
+            ControllerFailures.record(log, e);
             return failure(e.getCode(), e.getInfo());
         } catch (Exception e) {
             ControllerFailures.unexpected(log, e);
@@ -174,19 +189,19 @@ public class AuthController implements IAuthApi {
     @PostMapping("/logout")
     public Response<Void> logout() {
         // SecurityContextLogoutHandler 清理会话，同时清理 CSRF 与 Cookie；兜底确保线程上下文与会话彻底销毁。
-        clearSessionSafely();
         markNoStore();
+        clearSessionSafely();
         return success(null);
     }
 
     @Override
     @GetMapping("/csrf")
     public Response<CsrfTokenResponseDTO> csrf() {
-        CsrfToken token = (CsrfToken) servletRequest.getAttribute(CsrfToken.class.getName());
+        markNoStore();
+        CsrfToken token = servletRequest == null ? null : (CsrfToken) servletRequest.getAttribute(CsrfToken.class.getName());
         if (token == null) {
             throw new IllegalStateException("CSRF 过滤器未正确装配");
         }
-        servletResponse.setHeader("Cache-Control", "no-store");
         return success(CsrfTokenResponseDTO.builder().headerName(token.getHeaderName()).token(token.getToken()).build());
     }
 
@@ -204,25 +219,44 @@ public class AuthController implements IAuthApi {
         }
         HttpSession session = servletRequest.getSession(false);
         if (session != null) {
-            servletRequest.changeSessionId();
+            try {
+                servletRequest.changeSessionId();
+            } catch (IllegalStateException e) {
+                // 仅当会话已并发销毁（不再存在）时忽略，否则保持失败关闭。
+                if (servletRequest.getSession(false) != null) {
+                    throw e;
+                }
+            }
         }
     }
 
     private void clearSessionSafely() {
         try {
             Authentication current = SecurityContextHolder.getContext().getAuthentication();
-            if (logoutHandler != null) {
+            if (logoutHandler != null && servletRequest != null && servletResponse != null) {
                 logoutHandler.logout(servletRequest, servletResponse, current);
-            } else if (servletRequest != null) {
-                HttpSession session = servletRequest.getSession(false);
-                if (session != null) {
-                    session.invalidate();
-                }
             }
         } catch (RuntimeException cleanupFailure) {
             ControllerFailures.unexpected(log, cleanupFailure);
         } finally {
+            invalidateSessionIfAlive();
             SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void invalidateSessionIfAlive() {
+        if (servletRequest == null) {
+            return;
+        }
+        try {
+            HttpSession session = servletRequest.getSession(false);
+            if (session != null) {
+                session.invalidate();
+            }
+        } catch (IllegalStateException alreadyInvalidated) {
+            // 会话已由前序 LogoutHandler 销毁，幂等忽略。
+        } catch (RuntimeException cleanupFailure) {
+            ControllerFailures.unexpected(log, cleanupFailure);
         }
     }
 

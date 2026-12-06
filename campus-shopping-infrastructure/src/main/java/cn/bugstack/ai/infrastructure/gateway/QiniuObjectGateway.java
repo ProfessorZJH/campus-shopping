@@ -46,8 +46,38 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     private static final int OBJECT_KEY_LENGTH = "qiniu/00000000-0000-0000-0000-000000000000.png".length();
     /** 严格公网 DNS 主机名校验，排除 IP、协议、端口、userinfo、路径及控制字符。 */
     private static final Pattern SAFE_PUBLIC_DNS = Pattern.compile("\\A([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\z");
-    /** 禁止指向本机、局域网或云元数据保留后缀，防范 SSRF / 内网地址重定向。 */
-    private static final Set<String> FORBIDDEN_HOST_SUFFIXES = Set.of(".localhost", ".local", ".internal", ".home.arpa", ".localdomain");
+    /** 禁止指向回环、云元数据或常见 DNS 重绑定别名主机，防范 SSRF / 内网地址重定向。 */
+    private static final Set<String> FORBIDDEN_EXACT_HOSTS = Set.of(
+        "localhost",
+        "metadata.goog",
+        "metadata.tencentyun.com",
+        "metadata.azure.com",
+        "localtest.me",
+        "lvh.me",
+        "vcap.me"
+    );
+    /** 禁止指向本机、局域网、反向解析、云元数据或泛解析内网服务保留后缀。 */
+    private static final Set<String> FORBIDDEN_HOST_SUFFIXES = Set.of(
+        ".localhost",
+        ".local",
+        ".internal",
+        ".arpa",
+        ".localdomain",
+        ".lan",
+        ".home",
+        ".corp",
+        ".intranet",
+        ".private",
+        ".svc",
+        ".cluster",
+        ".invalid",
+        ".nip.io",
+        ".sslip.io",
+        ".xip.io",
+        ".localtest.me",
+        ".lvh.me",
+        ".vcap.me"
+    );
     /** 仅允许服务端重编码后的 PNG 内容类型。 */
     public static final String ALLOWED_CONTENT_TYPE = "image/png";
     /** 单对象上传字节上限（5 MiB），防范直接调用网关时的超大内存占用与下游放大。 */
@@ -165,7 +195,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         }
         for (int i = 0; i < objectKey.length(); i++) {
             char ch = objectKey.charAt(i);
-            if (ch < 0x20 || ch == 0x7F || ch == '\\' || ch == '%' || ch == '?' || ch == '#') {
+            if (ch <= 0x20 || ch >= 0x7F || ch == '\\' || ch == '%' || ch == '?' || ch == '#') {
                 return false;
             }
         }
@@ -196,7 +226,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
                 return false;
             }
         }
-        if ("localhost".equals(host)) {
+        if (FORBIDDEN_EXACT_HOSTS.contains(host)) {
             return false;
         }
         for (String suffix : FORBIDDEN_HOST_SUFFIXES) {
@@ -219,7 +249,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
 
     /** 上传已在内存中重编码的 PNG；成功返回 object_key，失败只抛出脱敏业务异常。 */
     public String upload(byte[] png, String objectKey) {
-        if (!uploadEnabled) throw new IllegalStateException("未启用 QINIU 上传");
+        if (!uploadEnabled || uploadManager == null || auth == null) throw new IllegalStateException("未启用 QINIU 上传");
         if (!isValidObjectKey(objectKey)) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         if (png == null || png.length == 0) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         if (png.length > MAX_UPLOAD_BYTES) throw new AppException(ResponseCode.UPLOAD_INVALID);
@@ -229,7 +259,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
 
     /** 带显式 MIME 校验的严格上传入口：强制校验对象键、image/png 内容类型、PNG 魔数与大小上限。 */
     public String upload(byte[] data, String objectKey, String contentType) {
-        if (!uploadEnabled) throw new IllegalStateException("未启用 QINIU 上传");
+        if (!uploadEnabled || uploadManager == null || auth == null) throw new IllegalStateException("未启用 QINIU 上传");
         if (!isValidObjectKey(objectKey)) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         if (contentType == null || hasControlChar(contentType) || !ALLOWED_CONTENT_TYPE.equals(contentType.trim().toLowerCase(Locale.ROOT))) {
             throw new AppException(ResponseCode.UPLOAD_INVALID);
@@ -241,6 +271,11 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     }
 
     private String executeUpload(byte[] png, String objectKey) {
+        String bucket = props.getQiniu() == null ? null : props.getQiniu().getBucket();
+        if (bucket == null || bucket.isBlank()) {
+            log.warn("七牛图片上传缺少目标存储桶配置");
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
         DownstreamCircuitBreaker.Permit permit = uploadBreaker.tryAcquire();
         if (permit == null) {
             log.warn("七牛图片上传熔断器开启");
@@ -249,7 +284,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         Response response = null;
         try {
             // 上传凭证限定到确切 object_key，不能复用为其他对象的写入许可。
-            String token = auth.uploadToken(props.getQiniu().getBucket(), objectKey);
+            String token = auth.uploadToken(bucket, objectKey);
             response = awaitUpload(png, objectKey, token);
             if (response == null || !response.isOK()) {
                 log.warn("七牛图片上传未成功 status={}", response == null ? -1 : response.statusCode);
@@ -290,6 +325,11 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     public void delete(String objectKey) {
         if (!uploadEnabled || bucketManager == null) throw new IllegalStateException("未启用 QINIU 对象存储");
         if (!isValidObjectKey(objectKey)) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        String bucket = props.getQiniu() == null ? null : props.getQiniu().getBucket();
+        if (bucket == null || bucket.isBlank()) {
+            log.warn("七牛对象删除缺少目标存储桶配置");
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
         DownstreamCircuitBreaker.Permit permit = deleteBreaker.tryAcquire();
         if (permit == null) {
             log.warn("七牛对象删除熔断器开启");
@@ -297,7 +337,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         }
         Response response = null;
         try {
-            response = bucketManager.delete(props.getQiniu().getBucket(), objectKey);
+            response = bucketManager.delete(bucket, objectKey);
             if (response == null || (!response.isOK() && response.statusCode != 612)) {
                 log.warn("七牛对象删除未成功 status={}", response == null ? -1 : response.statusCode);
                 deleteBreaker.recordFailure(permit);
@@ -389,15 +429,19 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         if (!configured) return null;
         if (!isValidObjectKey(objectKey)) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         ProductImageStorageProperties.Qiniu qiniu = props.getQiniu();
+        if (qiniu == null) {
+            log.warn("七牛下载配置缺失");
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
         String domain = qiniu.getDownloadDomain();
         if (!isSafeDownloadHost(domain)) {
             log.warn("七牛图片下载域名校验未通过");
             throw new AppException(ResponseCode.UN_ERROR);
         }
-        // 本机公开测试模式只对公有桶生效，策略层已拒绝私有桶，因此该分支永不生成签名。
+        // 本机公开测试模式只对启动期核准的唯一公有测试域名生效，严禁私有桶或运行期域名篡改降级为明文 HTTP。
         boolean plainHttp = publicHttpPolicy.isEnabled();
-        if (plainHttp && qiniu.isPrivateBucket()) {
-            log.warn("七牛私有桶禁止明文 HTTP 下载");
+        if (plainHttp && (qiniu.isPrivateBucket() || !domain.equals(publicHttpPolicy.getHost()))) {
+            log.warn("七牛明文 HTTP 下载策略不匹配");
             throw new AppException(ResponseCode.UN_ERROR);
         }
         String expectedScheme = plainHttp ? "http" : "https";
@@ -408,7 +452,12 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             if (!qiniu.isPrivateBucket()) {
                 url = downloadUrl.buildURL();
             } else {
-                long deadline = Instant.now(clock).getEpochSecond() + qiniu.getSignatureTtlSeconds();
+                long ttl = qiniu.getSignatureTtlSeconds();
+                if (auth == null || ttl < 30L || ttl > 3600L) {
+                    log.warn("七牛私有桶签名有效期或鉴权状态不合法");
+                    throw new AppException(ResponseCode.UN_ERROR);
+                }
+                long deadline = Math.addExact(Instant.now(clock).getEpochSecond(), ttl);
                 url = downloadUrl.buildURL(auth, deadline);
             }
             validateBuiltDownloadUrl(url, expectedScheme, domain, objectKey, qiniu.isPrivateBucket());
@@ -441,6 +490,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             expectedScheme.equals(uri.getScheme()) &&
             uri.getRawUserInfo() == null &&
             uri.getPort() == -1 &&
+            expectedHost.equals(uri.getRawAuthority()) &&
             expectedHost.equals(uri.getHost()) &&
             expectedPath.equals(uri.getRawPath()) &&
             uri.getRawFragment() == null;
@@ -453,7 +503,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             log.warn("七牛公有桶下载地址不得包含查询参数");
             throw new AppException(ResponseCode.UN_ERROR);
         }
-        if (privateBucket && (rawQuery == null || rawQuery.isBlank())) {
+        if (privateBucket && (rawQuery == null || rawQuery.isBlank() || !rawQuery.contains("e=") || !rawQuery.contains("token="))) {
             log.warn("七牛私有桶下载地址缺少签名参数");
             throw new AppException(ResponseCode.UN_ERROR);
         }
