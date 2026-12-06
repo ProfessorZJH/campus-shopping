@@ -83,12 +83,33 @@ export function resolveGovernanceSeverityMeta(severity: unknown) {
   return SEVERITY_META.LOW;
 }
 
+const ALLOWED_GOVERNANCE_ADMIN_PATHS = new Set([
+  '/admin',
+  '/admin/applications',
+  '/admin/merchants',
+  '/admin/products',
+  '/admin/orders',
+  '/admin/disputes',
+  '/admin/knowledge',
+  '/admin/knowledge/debug',
+  '/admin/categories',
+]);
+
+let blockedUnauthorizedGuard: {
+  identityVersion: number;
+  actor: string;
+  message: string;
+} | null = null;
+
 export function sanitizeGovernanceTargetRoute(raw: unknown): string {
   const text = String(raw ?? '').trim();
   if (!text) return '/admin';
   const stripped = text.startsWith('#') ? text.slice(1).trim() : text;
   if (!stripped.startsWith('/') || stripped.startsWith('//')) return '/admin';
-  if (/[\r\n\t\0]/.test(stripped)) return '/admin';
+  if (/[\r\n\t\0\\]/.test(stripped) || stripped.includes('..')) return '/admin';
+  const qIndex = stripped.indexOf('?');
+  const pathname = qIndex >= 0 ? stripped.slice(0, qIndex) : stripped;
+  if (!ALLOWED_GOVERNANCE_ADMIN_PATHS.has(pathname)) return '/admin';
   return stripped;
 }
 
@@ -305,7 +326,8 @@ const degraded = ref(false);
 let loadVersion = 0;
 
 function currentActorId(): string {
-  return (store.user as { userId?: string } | null)?.userId || '';
+  const u = store.user as { userId?: string; id?: string; username?: string } | null;
+  return u?.userId || u?.id || u?.username || '';
 }
 
 const healthMeta = computed(() =>
@@ -325,9 +347,20 @@ function navigateToTarget(rawRoute: string) {
   go(sanitizeGovernanceTargetRoute(rawRoute));
 }
 
+function applyUnauthenticatedState(message = '登录状态已失效，请重新登录后查看平台治理总览') {
+  ++loadVersion;
+  scope.begin();
+  overview.value = null;
+  loading.value = false;
+  forbidden.value = true;
+  degraded.value = true;
+  error.value = message;
+}
+
 async function loadGovernance() {
   const stamp = ++loadVersion;
   const requestedDays = windowDays.value;
+  const initialIdentityVersion = store.identityVersion;
   const actor = currentActorId();
   const req = scope.begin();
 
@@ -340,6 +373,24 @@ async function loadGovernance() {
     return;
   }
 
+  if (!store.user) {
+    applyUnauthenticatedState();
+    return;
+  }
+
+  if (
+    blockedUnauthorizedGuard &&
+    blockedUnauthorizedGuard.identityVersion === initialIdentityVersion &&
+    blockedUnauthorizedGuard.actor === actor
+  ) {
+    overview.value = null;
+    loading.value = false;
+    forbidden.value = true;
+    degraded.value = true;
+    error.value = blockedUnauthorizedGuard.message;
+    return;
+  }
+
   loading.value = true;
   error.value = '';
   forbidden.value = false;
@@ -349,20 +400,41 @@ async function loadGovernance() {
     const raw = await api('/admin/governance/overview' + query({ days: requestedDays }), {
       signal: req.signal,
     });
-    if (stamp !== loadVersion || windowDays.value !== requestedDays || currentActorId() !== actor) {
+    if (
+      stamp !== loadVersion ||
+      !req.current() ||
+      windowDays.value !== requestedDays ||
+      currentActorId() !== actor
+    ) {
       return;
     }
+    blockedUnauthorizedGuard = null;
     overview.value = normalizeGovernanceOverview(raw, requestedDays);
   } catch (err: unknown) {
     const e = err as { name?: string; code?: string; status?: number; message?: string };
-    if (stamp !== loadVersion || e?.name === 'AbortError') return;
+    const isUnauthorized = e?.status === 401 || e?.code === 'A0004';
     if (
-      e?.status === 401 ||
-      e?.status === 403 ||
-      e?.code === 'A0004' ||
-      e?.code === 'A0003' ||
-      e?.code === 'A0006'
+      isUnauthorized &&
+      actor &&
+      (store.identityVersion === initialIdentityVersion ||
+        store.identityVersion === initialIdentityVersion + 1)
     ) {
+      blockedUnauthorizedGuard = {
+        identityVersion: store.identityVersion,
+        actor,
+        message: e?.message || '当前账号无权查看平台治理总览',
+      };
+    }
+    if (
+      stamp !== loadVersion ||
+      e?.name === 'AbortError' ||
+      e?.code === 'IDENTITY_CHANGED' ||
+      (!isUnauthorized &&
+        (!req.current() || windowDays.value !== requestedDays || currentActorId() !== actor))
+    ) {
+      return;
+    }
+    if (isUnauthorized || e?.status === 403 || e?.code === 'A0003' || e?.code === 'A0006') {
       overview.value = null;
       forbidden.value = true;
       degraded.value = true;
@@ -388,7 +460,29 @@ async function loadGovernance() {
   }
 }
 
-watch([windowDays, () => store.identityVersion], () => {
+watch(
+  () => store.identityVersion,
+  () => {
+    if (
+      blockedUnauthorizedGuard &&
+      blockedUnauthorizedGuard.identityVersion !== store.identityVersion
+    ) {
+      blockedUnauthorizedGuard = null;
+    }
+    overview.value = null;
+    error.value = '';
+    forbidden.value = false;
+    degraded.value = false;
+    if (!preview && !store.user) {
+      applyUnauthenticatedState();
+      return;
+    }
+    void loadGovernance();
+  },
+);
+
+watch(windowDays, () => {
+  if (!preview && (!store.user || forbidden.value)) return;
   void loadGovernance();
 });
 
@@ -418,7 +512,7 @@ onUnmounted(() => {
               :key="d"
               type="button"
               :class="{ active: windowDays === d }"
-              :disabled="loading"
+              :disabled="loading || forbidden"
               @click="windowDays = d"
             >
               近{{ d }}天
@@ -427,7 +521,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="outline-button small"
-            :disabled="loading"
+            :disabled="loading || forbidden"
             @click="loadGovernance"
           >
             <Icon name="refresh" :size="14" />刷新治理

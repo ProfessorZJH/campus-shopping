@@ -206,6 +206,22 @@ export default {
       );
     });
 
+    function clearAdminData() {
+      stats.value = null;
+      telemetry.value = null;
+      applications.value = [];
+      merchants.value = [];
+      products.value = [];
+      orders.value = [];
+      aftersales.value = [];
+      categories.value = [];
+      merchantTotal.value = 0;
+      productTotal.value = 0;
+      pageInfo.value = { total: 0, hasNext: false };
+      selectedId.value = '';
+      historyEvents.value = [];
+    }
+
     let loadVersion = 0;
     async function load() {
       const request = scope.begin();
@@ -252,7 +268,10 @@ export default {
         if (!valid()) return;
         store.workspace = work;
         allowed.value = !!work?.platformAdmin;
-        if (!allowed.value) return;
+        if (!allowed.value) {
+          clearAdminData();
+          return;
+        }
         if (current === '/admin') {
           const [s, m, o, t, p] = await Promise.all([
             read('/admin/statistics/operations' + query({ periodDays: statsPeriod.value })),
@@ -337,6 +356,13 @@ export default {
       () => store.route,
       (next) => {
         adminView.value = parseAdminView(next);
+      },
+    );
+    watch(
+      () => store.identityVersion,
+      () => {
+        clearAdminData();
+        allowed.value = preview;
       },
     );
 

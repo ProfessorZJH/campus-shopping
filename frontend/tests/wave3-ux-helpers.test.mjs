@@ -200,10 +200,18 @@ test('sorts governance risk alerts deterministically by severity, count descendi
   assert.equal(resolveGovernanceSeverityMeta('CUSTOM').badgeClass, 'tone-info');
 });
 
-test('sanitizes governance targetRoute strictly to internal SPA routes', () => {
+test('sanitizes governance targetRoute strictly to allowlisted Vue /admin routes', () => {
   assert.equal(sanitizeGovernanceTargetRoute('/admin/disputes'), '/admin/disputes');
+  assert.equal(sanitizeGovernanceTargetRoute('/admin/knowledge'), '/admin/knowledge');
+  assert.equal(sanitizeGovernanceTargetRoute('/admin/knowledge/debug'), '/admin/knowledge/debug');
+  assert.equal(sanitizeGovernanceTargetRoute('/admin/merchants'), '/admin/merchants');
   assert.equal(sanitizeGovernanceTargetRoute('#/admin/applications'), '/admin/applications');
   assert.equal(sanitizeGovernanceTargetRoute('/admin?tab=audit'), '/admin?tab=audit');
+  assert.equal(sanitizeGovernanceTargetRoute('/platform'), '/admin');
+  assert.equal(sanitizeGovernanceTargetRoute('/knowledge'), '/admin');
+  assert.equal(sanitizeGovernanceTargetRoute('/admin/nonexistent'), '/admin');
+  assert.equal(sanitizeGovernanceTargetRoute('/account'), '/admin');
+  assert.equal(sanitizeGovernanceTargetRoute('/admin/../merchant'), '/admin');
   assert.equal(sanitizeGovernanceTargetRoute('https://evil.example/phish'), '/admin');
   assert.equal(sanitizeGovernanceTargetRoute('//evil.example/path'), '/admin');
   assert.equal(sanitizeGovernanceTargetRoute('javascript:alert(1)'), '/admin');

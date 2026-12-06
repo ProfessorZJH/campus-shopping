@@ -4881,6 +4881,17 @@ textarea.admin-input {
   flex-shrink: 0;
 }
 
+.governance-overview-stack .ops-header-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.governance-overview-stack .governance-degraded,
+.governance-overview-stack .governance-inline-warn {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 @media (max-width: 560px) {
   .gov-kpi-grid {
     grid-template-columns: minmax(0, 1fr);
