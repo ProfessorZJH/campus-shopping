@@ -64,6 +64,60 @@
       "csrf": false
     },
     {
+      "method": "GET",
+      "path": "/api/v1/admin/audit-logs",
+      "controller": "AuditController.java",
+      "handler": "adminAuditLogs",
+      "responseType": "AuditLogPageResponseDTO",
+      "inputs": [
+        {
+          "in": "query",
+          "name": "merchantId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "action",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "targetId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "from",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "to",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "cursor",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "default": "20"
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
       "method": "POST",
       "path": "/api/v1/admin/categories",
       "controller": "CatalogController.java",
@@ -251,6 +305,16 @@
       ],
       "access": "platform-admin",
       "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/observability/snapshot",
+      "controller": "ObservabilityController.java",
+      "handler": "snapshot",
+      "responseType": "ObservabilitySnapshotResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
     },
     {
       "method": "GET",
@@ -1228,6 +1292,60 @@
           "type": "int",
           "required": false,
           "default": "1"
+        },
+        {
+          "in": "query",
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "default": "20"
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchants/{merchantId}/audit-logs",
+      "controller": "AuditController.java",
+      "handler": "merchantAuditLogs",
+      "responseType": "AuditLogPageResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "merchantId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "query",
+          "name": "action",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "targetId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "from",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "to",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "cursor",
+          "type": "String",
+          "required": false
         },
         {
           "in": "query",

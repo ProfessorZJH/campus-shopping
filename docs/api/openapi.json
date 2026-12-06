@@ -67,6 +67,14 @@
     {
       "name": "13-AI智能导购",
       "description": "AI 智能导购完整 JSON 问答、历史会话与消息查询、轮次运行状态查询与取消、购物提案确认加购/拒绝及知识检索调试。"
+    },
+    {
+      "name": "14-审计日志",
+      "description": "平台管理员与商户管理员只读游标分页查询审计日志（含合规脱敏与租户严格隔离）。"
+    },
+    {
+      "name": "15-可观测性与运行指标",
+      "description": "平台管理员获取进程内 HTTP 分位延迟、在途请求与 JVM 内存/线程/GC 健康快照（Prometheus 文本端点另见 GET /api/v1/admin/observability/metrics）。"
     }
   ],
   "paths": {
@@ -12850,7 +12858,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "统计截止日期（ISO 日期 YYYY-MM-DD，默认当天）"
+            "description": "截止时间或统计截止日期（ISO-8601 时间戳或 YYYY-MM-DD）"
           }
         ],
         "responses": {
@@ -13680,7 +13688,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "统计截止日期（ISO 日期 YYYY-MM-DD，默认当天）"
+            "description": "截止时间或统计截止日期（ISO-8601 时间戳或 YYYY-MM-DD）"
           }
         ],
         "responses": {
@@ -21164,6 +21172,610 @@
           }
         ]
       }
+    },
+    "/api/v1/admin/audit-logs": {
+      "get": {
+        "tags": [
+          "14-审计日志"
+        ],
+        "x-apifox-folder": "14-审计日志",
+        "summary": "平台游标分页查询全量审计日志",
+        "description": "平台管理员按商户、动作、目标对象与时间范围游标分页查询全量只读审计记录（含平台级无商户动作），detail 已合规脱敏并截断。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "AuditController_adminAuditLogs",
+        "x-java-controller": "AuditController.java",
+        "x-java-method": "adminAuditLogs",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "商户 ID（UUID）"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "审计动作编码精确筛选（如 REFUND_APPROVED / MERCHANT_SUSPENDED）"
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "审计目标资源 ID 精确筛选"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "截止时间或统计截止日期（ISO-8601 时间戳或 YYYY-MM-DD）"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "每页条数（1～100）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AuditLogPageResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/merchants/{merchantId}/audit-logs": {
+      "get": {
+        "tags": [
+          "14-审计日志"
+        ],
+        "x-apifox-folder": "14-审计日志",
+        "summary": "商户游标分页查询本商户审计日志",
+        "description": "仅限商户 Owner 只读查询本商户审计记录，merchantId 严格取自 URL 路径，绝不返回平台级或其他商户审计日志。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验。",
+        "operationId": "AuditController_merchantAuditLogs",
+        "x-java-controller": "AuditController.java",
+        "x-java-method": "merchantAuditLogs",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "商户 ID（UUID）"
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "审计动作编码精确筛选（如 REFUND_APPROVED / MERCHANT_SUSPENDED）"
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "审计目标资源 ID 精确筛选"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "截止时间或统计截止日期（ISO-8601 时间戳或 YYYY-MM-DD）"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "每页条数（1～100）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AuditLogPageResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/observability/snapshot": {
+      "get": {
+        "tags": [
+          "15-可观测性与运行指标"
+        ],
+        "x-apifox-folder": "15-可观测性与运行指标",
+        "summary": "平台获取可观测性与延迟分位快照",
+        "description": "平台管理员查看归一化路由的 P50/P95/P99 延迟、状态码分布、在途请求数与 JVM 内存/线程/GC 健康快照。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "ObservabilityController_snapshot",
+        "x-java-controller": "ObservabilityController.java",
+        "x-java-method": "snapshot",
+        "x-authorization": "platform-admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ObservabilitySnapshotResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -21354,6 +21966,104 @@
         ],
         "x-nullable-fields": [],
         "title": "售后退款/争议单详情响应"
+      },
+      "AuditLogPageResponseDTO": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLogResponseDTO"
+            },
+            "description": "明细条目数组（分页数据项 / 订单商品项 / 提案 SKU 项 / 评价项）"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "每页返回条数"
+          },
+          "hasNext": {
+            "type": "boolean",
+            "description": "是否还有下一页数据"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "下一页游标令牌（无下一页时为 null）"
+          }
+        },
+        "description": "审计日志游标分页响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AuditLogPageResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "items",
+          "size",
+          "hasNext",
+          "nextCursor"
+        ],
+        "x-nullable-fields": [
+          "nextCursor"
+        ],
+        "title": "审计日志游标分页响应"
+      },
+      "AuditLogResponseDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "资源唯一标识 ID（UUID）"
+          },
+          "actorUserId": {
+            "type": "string",
+            "description": "执行该操作的用户 ID"
+          },
+          "action": {
+            "type": "string",
+            "description": "审计记录对应的业务动作编码（如 REFUND_APPROVED / ROLE_CHANGED）"
+          },
+          "targetId": {
+            "type": "string",
+            "description": "审计记录关联的目标实体 ID"
+          },
+          "merchantId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属商户 ID"
+          },
+          "detail": {
+            "type": "string",
+            "description": "合规脱敏并安全截断后的审计操作明细说明"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间（ISO-8601 UTC）"
+          }
+        },
+        "description": "单条只读审计日志响应（detail 已合规脱敏）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AuditLogResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "id",
+          "actorUserId",
+          "action",
+          "targetId",
+          "merchantId",
+          "detail",
+          "createdAt"
+        ],
+        "x-nullable-fields": [
+          "merchantId"
+        ],
+        "title": "单条只读审计日志响应（detail 已合规脱敏）"
       },
       "CartAddRequestDTO": {
         "type": "object",
@@ -22702,6 +23412,119 @@
         "x-nullable-fields": [],
         "title": "导购会话单条消息响应"
       },
+      "ObservabilitySnapshotResponseDTO": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "运行态指标快照生成时间（ISO-8601 UTC）"
+          },
+          "uptimeSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 进程持续运行秒数"
+          },
+          "inFlightRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前正在处理的在途 HTTP 请求并发数"
+          },
+          "totalRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "进程启动以来累计处理的 HTTP 请求总数"
+          },
+          "status2xxCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全站累计返回 2xx 成功响应的总次数"
+          },
+          "status4xxCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全站累计返回 4xx 客户端错误响应的总次数"
+          },
+          "status5xxCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全站累计返回 5xx 服务端错误响应的总次数"
+          },
+          "errorRate": {
+            "type": "number",
+            "description": "5xx 服务端错误占总请求数的比例（0.0～1.0）"
+          },
+          "heapUsedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 当前已使用堆内存（字节）"
+          },
+          "heapMaxBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 堆内存最大可用上限（字节）"
+          },
+          "nonHeapUsedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 当前已使用非堆内存（字节）"
+          },
+          "liveThreads": {
+            "type": "integer",
+            "format": "int32",
+            "description": "JVM 当前存活线程数"
+          },
+          "peakThreads": {
+            "type": "integer",
+            "format": "int32",
+            "description": "JVM 启动以来峰值线程数"
+          },
+          "gcCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 启动以来累计垃圾回收次数"
+          },
+          "gcTimeMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "JVM 启动以来累计垃圾回收耗时（毫秒）"
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteMetricResponseDTO"
+            },
+            "description": "按请求量降序排列的各归一化路由延迟与状态统计列表"
+          },
+          "customCounters": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "自定义业务与运行态计数器键值映射"
+          }
+        },
+        "description": "平台可观测性运行快照响应（HTTP 分位延迟与 JVM 指标）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ObservabilitySnapshotResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "generatedAt",
+          "uptimeSeconds",
+          "inFlightRequests",
+          "totalRequests",
+          "status2xxCount",
+          "status4xxCount",
+          "status5xxCount",
+          "errorRate",
+          "heapUsedBytes",
+          "heapMaxBytes",
+          "nonHeapUsedBytes",
+          "liveThreads",
+          "peakThreads",
+          "gcCount",
+          "gcTimeMs",
+          "routes",
+          "customCounters"
+        ],
+        "x-nullable-fields": [],
+        "title": "平台可观测性运行快照响应（HTTP 分位延迟与 JVM 指标）"
+      },
       "OperationsStatisticsResponseDTO": {
         "type": "object",
         "properties": {
@@ -23928,6 +24751,75 @@
         ],
         "x-nullable-fields": [],
         "title": "商户角色及权限集合响应"
+      },
+      "RouteMetricResponseDTO": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "归一化后的 HTTP 请求方法（GET / POST / PUT / DELETE）"
+          },
+          "route": {
+            "type": "string",
+            "description": "动态 ID 折叠后的归一化路由模板（如 /api/v1/products/{id}）"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该路由累计处理请求总次数"
+          },
+          "status2xx": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该路由返回 2xx 成功响应的次数"
+          },
+          "status4xx": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该路由返回 4xx 客户端错误响应的次数"
+          },
+          "status5xx": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该路由返回 5xx 服务端错误响应的次数"
+          },
+          "avgLatencyMs": {
+            "type": "number",
+            "description": "该路由平均响应延迟（毫秒）"
+          },
+          "p50LatencyMs": {
+            "type": "number",
+            "description": "该路由 P50 中位响应延迟（毫秒）"
+          },
+          "p95LatencyMs": {
+            "type": "number",
+            "description": "该路由 P95 响应延迟（毫秒）"
+          },
+          "p99LatencyMs": {
+            "type": "number",
+            "description": "该路由 P99 响应延迟（毫秒）"
+          },
+          "maxLatencyMs": {
+            "type": "number",
+            "description": "该路由历史观测最大响应延迟（毫秒）"
+          }
+        },
+        "description": "单条归一化 HTTP 路由吞吐与分位延迟指标响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/RouteMetricResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "method",
+          "route",
+          "count",
+          "status2xx",
+          "status4xx",
+          "status5xx",
+          "avgLatencyMs",
+          "p50LatencyMs",
+          "p95LatencyMs",
+          "p99LatencyMs",
+          "maxLatencyMs"
+        ],
+        "x-nullable-fields": [],
+        "title": "单条归一化 HTTP 路由吞吐与分位延迟指标响应"
       },
       "SkuRequestDTO": {
         "type": "object",
