@@ -1153,12 +1153,80 @@ def run_perf_benchmark_subprocess(
     }
 
 
+def format_short_order_id(order_id: str | None) -> str:
+    """Mirror OrderDetailCard.vue shortOrderId(raw) formatting for exact DOM assertion."""
+    raw = (order_id or "").strip()
+    if not raw:
+        return ""
+    return raw[:8].upper() if len(raw) > 12 else raw
+
+
+def classify_browser_console_message(
+    *,
+    msg_type: str,
+    text: str,
+    url: str,
+    logged_in: bool,
+) -> tuple[str, str | None]:
+    """Classify Playwright console messages; allow only pre-login anonymous /api/v1/auth/me 401 probe."""
+    if msg_type != "error":
+        return ("ignore", None)
+    normalized_url = str(url or "")
+    normalized_text = str(text or "")
+    # 匿名首屏探测 /api/v1/auth/me 返回预期 401 时 Chromium 会记一条资源日志，登录前允许该单一路经，其余一律拦截。
+    if (not logged_in) and normalized_url.endswith("/api/v1/auth/me") and "401" in normalized_text:
+        return ("expected_anon_auth_401", None)
+    detail = f"{normalized_text} ({normalized_url})" if normalized_url else normalized_text
+    return ("error", detail)
+
+
+def format_browser_server_error(status: int, method: str, url: str) -> str | None:
+    """Flag any HTTP 5xx browser network response as a fatal server error."""
+    code = int(status)
+    if code >= 500:
+        return f"HTTP {code} {method} {url}"
+    return None
+
+
+def build_browser_orders_expectations(
+    *,
+    expected_product_title: str,
+    expected_order_id: str | None = None,
+) -> dict[str, Any]:
+    """Canonical DOM selectors and expected labels aligned with Orders.js, OrderDetailCard.vue, and OrderTimelineDrawer.vue."""
+    raw_order_id = (expected_order_id or "").strip()
+    short_no = format_short_order_id(raw_order_id)
+    encoded_order_id = urllib.parse.quote(raw_order_id, safe="-_.!~*'()") if raw_order_id else ""
+    return {
+        "listRoute": "/#/orders",
+        "detailRouteSuffix": f"#/orders/{encoded_order_id}" if encoded_order_id else "",
+        "tabsSelector": ".order-tabs.tmall-order-tabs",
+        "activeTabSelector": ".order-tabs.tmall-order-tabs button.active",
+        "expectedDefaultTabText": "全部",
+        "gridSelector": ".orders-grid",
+        "cardSelector": ".orders-grid .consumer-order-card",
+        "statusSelector": ".order-card-head b",
+        "shortNoSelector": ".order-short-no",
+        "cardActionSelector": ".order-cta-pill",
+        "expectedStatusText": "已完成",
+        "expectedCardActionText": "查看详情",
+        "expectedProductTitle": expected_product_title,
+        "expectedShortNo": f"#{short_no}" if short_no else "",
+        "detailHeroSelector": "section.pickup-hero.complete",
+        "detailHeroHeadingSelector": "section.pickup-hero.complete h1",
+        "detailLineSelector": ".order-detail-line",
+        "reviewedPillSelector": ".reviewed-done-pill",
+        "expectedReviewedText": "已评价",
+    }
+
+
 def run_browser_smoke(
     base_url: str,
     *,
     buyer_username: str,
     buyer_password: str,
     expected_product_title: str,
+    expected_order_id: str | None = None,
 ) -> dict[str, Any]:
     """Optional real headless Chromium smoke check via Playwright against real Vue SPA DOM selectors (zero screenshots)."""
     try:
@@ -1180,20 +1248,22 @@ def run_browser_smoke(
 
     def _on_console(msg: Any) -> None:
         nonlocal expected_anon_auth_401
-        if msg.type != "error":
-            return
         loc = msg.location or {}
-        url = str(loc.get("url") or "")
-        text = str(msg.text or "")
-        # 匿名首屏探测 /api/v1/auth/me 返回预期 401 时 Chromium 会记一条资源日志，登录前允许该单一路经，其余一律拦截。
-        if (not logged_in) and url.endswith("/api/v1/auth/me") and "401" in text:
+        kind, detail = classify_browser_console_message(
+            msg_type=str(msg.type or ""),
+            text=str(msg.text or ""),
+            url=str(loc.get("url") or ""),
+            logged_in=logged_in,
+        )
+        if kind == "expected_anon_auth_401":
             expected_anon_auth_401 += 1
-            return
-        console_errors.append(f"{text} ({url})" if url else text)
+        elif kind == "error" and detail:
+            console_errors.append(detail)
 
     def _on_response(resp: Any) -> None:
-        if resp.status >= 500:
-            server_errors.append(f"HTTP {resp.status} {resp.request.method} {resp.url}")
+        err = format_browser_server_error(resp.status, resp.request.method, resp.url)
+        if err:
+            server_errors.append(err)
 
     try:
         with sync_playwright() as pw:
@@ -1244,6 +1314,46 @@ def run_browser_smoke(
                 if not reply_text:
                     raise AssertionError("Chromium AI 导购页未渲染非空助手回答")
 
+                # 5. 跳转买家订单页（/#/orders），核验默认“全部”页签渲染真实 MySQL 已完成订单列表，并点击卡片跳转详情页核验商品明细与已评价徽标
+                orders_spec = build_browser_orders_expectations(
+                    expected_product_title=expected_product_title,
+                    expected_order_id=expected_order_id,
+                )
+                page.goto(base_url + orders_spec["listRoute"], wait_until="domcontentloaded", timeout=30_000)
+                expect(page.locator(orders_spec["tabsSelector"])).to_be_visible(timeout=15_000)
+                expect(page.locator(orders_spec["activeTabSelector"])).to_have_text(
+                    orders_spec["expectedDefaultTabText"], timeout=15_000
+                )
+                expect(page.locator(orders_spec["gridSelector"])).to_be_visible(timeout=15_000)
+                order_card = page.locator(orders_spec["cardSelector"]).filter(has_text=expected_product_title)
+                expect(order_card.first).to_be_visible(timeout=15_000)
+                expect(order_card.first.locator(orders_spec["statusSelector"])).to_have_text(
+                    orders_spec["expectedStatusText"], timeout=15_000
+                )
+                expect(order_card.first.locator(orders_spec["cardActionSelector"])).to_have_text(
+                    orders_spec["expectedCardActionText"], timeout=15_000
+                )
+                if orders_spec["expectedShortNo"]:
+                    expect(order_card.first.locator(orders_spec["shortNoSelector"])).to_have_text(
+                        orders_spec["expectedShortNo"], timeout=15_000
+                    )
+
+                order_card.first.click()
+                if orders_spec["detailRouteSuffix"]:
+                    expect(page).to_have_url(
+                        re.compile(re.escape(orders_spec["detailRouteSuffix"]) + r"$"), timeout=15_000
+                    )
+                expect(page.locator(orders_spec["detailHeroSelector"])).to_be_visible(timeout=15_000)
+                expect(page.locator(orders_spec["detailHeroHeadingSelector"])).to_have_text(
+                    orders_spec["expectedStatusText"], timeout=15_000
+                )
+                expect(
+                    page.locator(orders_spec["detailLineSelector"]).filter(has_text=expected_product_title).first
+                ).to_be_visible(timeout=15_000)
+                reviewed_pill = page.locator(orders_spec["reviewedPillSelector"])
+                expect(reviewed_pill).to_be_visible(timeout=15_000)
+                expect(reviewed_pill).to_contain_text(orders_spec["expectedReviewedText"], timeout=15_000)
+
                 if console_errors or page_errors or server_errors:
                     raise AssertionError(
                         f"Chromium 检测到未捕获错误: consoleErrors={console_errors}, pageErrors={page_errors}, serverErrors={server_errors}"
@@ -1258,6 +1368,9 @@ def run_browser_smoke(
                     "productRendered": True,
                     "sseCompleted": True,
                     "guideReplyLength": len(reply_text),
+                    "ordersListVerified": True,
+                    "orderDetailVerified": True,
+                    "completedOrderShortNo": orders_spec["expectedShortNo"],
                 }
             finally:
                 browser.close()
@@ -1649,6 +1762,7 @@ def run_e2e_flows(
             buyer_username=buyer_user,
             buyer_password=buyer_pass,
             expected_product_title=product_title,
+            expected_order_id=order_id,
         )
         record("playwright_chromium_smoke", browser_summary)
 
