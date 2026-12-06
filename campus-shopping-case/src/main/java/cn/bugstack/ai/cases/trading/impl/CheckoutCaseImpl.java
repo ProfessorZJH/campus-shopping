@@ -5,7 +5,9 @@ import static cn.bugstack.ai.types.common.Checks.*;
 import cn.bugstack.ai.cases.trading.ICheckoutCase;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
 import cn.bugstack.ai.cases.trading.model.OrderReadModel;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
@@ -36,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class CheckoutCaseImpl implements ICheckoutCase {
 
     private static final int MAX_PENDING_ORDERS_24H = 10;
+    private static final int MAX_CHECKOUT_SKUS = 20;
+    private static final int MAX_SKU_QUANTITY = 99;
 
     private final IUserAccountService accounts;
     private final IMerchantService merchants;
@@ -94,18 +98,22 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         String cleanMerchant = cleanRequired(merchant, "商户编号", 36);
         String cleanRemark = cleanOptional(buyerRemark, 200);
         String cleanSlot = PickupSlotPolicy.normalize(pickupSlot);
-        require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        // 统一校验去空白、拒绝重复 SKU，并按 skuId 严格升序排列，保证指纹、报价锁与库存锁顺序一致。
+        require(items != null && !items.isEmpty() && items.size() <= MAX_CHECKOUT_SKUS, ResponseCode.ILLEGAL_PARAMETER);
+        // 统一校验去空白、拒绝重复 SKU 与精确金额溢出，并按 skuId 严格升序排列，保证指纹、报价锁与库存锁顺序一致。
         Map<String, CheckoutItemEntity> canonicalItems = new TreeMap<>();
+        long expectedTotalCent = 0L;
         for (var i : items) {
             require(
-                i != null && i.quantity() > 0 && i.quantity() <= 99 && i.expectedPriceCent() > 0 && i.expectedVersion() >= 0,
+                i != null && i.quantity() > 0 && i.quantity() <= MAX_SKU_QUANTITY && i.expectedPriceCent() > 0 && i.expectedVersion() >= 0,
                 ResponseCode.ILLEGAL_PARAMETER
             );
             String skuId = cleanRequired(i.skuId(), "SKU", 64);
             CheckoutItemEntity normalized = new CheckoutItemEntity(skuId, i.quantity(), i.expectedPriceCent(), i.expectedVersion());
             require(canonicalItems.putIfAbsent(skuId, normalized) == null, ResponseCode.ILLEGAL_PARAMETER);
+            long lineSubtotal = safeMultiplyExact(i.expectedPriceCent(), i.quantity());
+            expectedTotalCent = safeAddExact(expectedTotalCent, lineSubtotal);
         }
+        require(expectedTotalCent > 0, ResponseCode.ILLEGAL_PARAMETER);
         List<CheckoutItemEntity> sorted = List.copyOf(canonicalItems.values());
         List<Object> fp = new ArrayList<>();
         fp.add(cleanMerchant);
@@ -130,20 +138,30 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         }
         cart.lockCart(buyer);
         var m = merchants.requireActiveForNewTrade(cleanMerchant);
-        Map<String, SkuOfferVO> offers = catalog
-            .saleOffersForUpdate(sorted.stream().map(CheckoutItemEntity::skuId).toList())
+        require(m != null && m.storeId() != null && !m.storeId().isBlank(), ResponseCode.STATE_CONFLICT);
+        List<String> sortedSkuIds = sorted.stream().map(CheckoutItemEntity::skuId).toList();
+        List<SkuOfferVO> lockedOffers = catalog.saleOffersForUpdate(sortedSkuIds);
+        Map<String, SkuOfferVO> offers = (lockedOffers == null ? List.<SkuOfferVO>of() : lockedOffers)
             .stream()
+            .filter(Objects::nonNull)
             .collect(Collectors.toMap(SkuOfferVO::skuId, o -> o, (a, b) -> a));
         List<OrderItemEntity> snapshots = new ArrayList<>();
         List<SkuQuantityVO> quantities = new ArrayList<>();
+        long verifiedTotalCent = 0L;
         for (var i : sorted) {
             SkuOfferVO o = offers.get(i.skuId());
-            require(o != null, ResponseCode.PRODUCT_UNAVAILABLE);
+            require(
+                o != null && o.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && o.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
+                ResponseCode.PRODUCT_UNAVAILABLE
+            );
             require(cleanMerchant.equals(o.merchantId()) && m.storeId().equals(o.storeId()), ResponseCode.ORDER_MIXED_MERCHANT);
             require(o.priceCent() == i.expectedPriceCent() && o.version() == i.expectedVersion(), ResponseCode.PRICE_CHANGED);
+            long lineSubtotal = safeMultiplyExact(o.priceCent(), i.quantity());
+            verifiedTotalCent = safeAddExact(verifiedTotalCent, lineSubtotal);
             snapshots.add(new OrderItemEntity(o.skuId(), o.title(), o.specKey(), o.priceCent(), i.quantity(), o.imageUrl()));
             quantities.add(new SkuQuantityVO(o.skuId(), i.quantity()));
         }
+        require(verifiedTotalCent == expectedTotalCent && verifiedTotalCent > 0, ResponseCode.PRICE_CHANGED);
         String orderId = UUID.randomUUID().toString();
         inventory.reserve(orderId, cleanMerchant, m.storeId(), quantities);
         long minutes = Math.max(1, Math.min(paymentMinutes, 60));
@@ -166,6 +184,22 @@ public class CheckoutCaseImpl implements ICheckoutCase {
             delayScheduler.scheduleOrderExpiryAfterCommit(orderId, minutes * 60L);
         }
         return query.view(order);
+    }
+
+    private static long safeMultiplyExact(long unitPriceCent, int quantity) {
+        try {
+            return Math.multiplyExact(unitPriceCent, (long) quantity);
+        } catch (ArithmeticException overflow) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+    }
+
+    private static long safeAddExact(long left, long right) {
+        try {
+            return Math.addExact(left, right);
+        } catch (ArithmeticException overflow) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
     }
 
     private static String cleanRequired(String value, String field, int max) {

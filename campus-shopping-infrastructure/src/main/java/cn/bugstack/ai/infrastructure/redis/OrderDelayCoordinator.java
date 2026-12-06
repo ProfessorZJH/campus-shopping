@@ -31,6 +31,7 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
     private static final long DEFAULT_MAX_POLL_BACKOFF_MS = 30_000L;
     private static final long MAX_DELAY_SECONDS = 30L * 24L * 3600L;
     private static final long SHUTDOWN_JOIN_TIMEOUT_MS = 2000L;
+    private static final int MAX_ORDER_ID_LENGTH = 64;
     private static final AtomicLong INSTANCE_SEQ = new AtomicLong();
 
     private final ObjectProvider<RedisClients> clients;
@@ -153,19 +154,32 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
 
     @PostConstruct
     public void start() {
-        ICampusRedisPort hub = redisHub == null ? null : redisHub.getIfAvailable();
+        ICampusRedisPort hub;
+        try {
+            hub = redisHub == null ? null : redisHub.getIfAvailable();
+        } catch (RuntimeException error) {
+            hub = null;
+            log.debug("order_delay_hub_lookup_degraded diagnostic={}", FailureDiagnostics.describe(error));
+        }
         if (hub != null) {
             hub.setDelayedExpiryQueueSizeSupplier(this::queueSize);
         }
-        RedisClients redis = clients == null ? null : clients.getIfAvailable();
+        RedisClients redis;
+        try {
+            redis = clients == null ? null : clients.getIfAvailable();
+        } catch (RuntimeException error) {
+            redisFailures.incrementAndGet();
+            log.warn("order_delay_coordinator_start_degraded diagnostic={}", FailureDiagnostics.describe(error));
+            return;
+        }
         if (stopped.get() || !jobsEnabled || redis == null) return;
         if (!running.compareAndSet(false, true)) return;
         RDelayedQueue<String> createdQueue = null;
+        boolean started = false;
         try {
             Thread startedWorker;
             synchronized (queueLock) {
                 if (stopped.get() || !running.get()) {
-                    running.set(false);
                     return;
                 }
                 if (delayedQueue == null || blockingDeque == null) {
@@ -174,7 +188,6 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                     RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
                     if (stopped.get()) {
                         destroyQuietly(queue);
-                        running.set(false);
                         return;
                     }
                     blockingDeque = deque;
@@ -185,19 +198,23 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
                 startedWorker.setDaemon(true);
                 worker = startedWorker;
                 startedWorker.start();
+                started = true;
             }
         } catch (RuntimeException error) {
             redisFailures.incrementAndGet();
-            running.set(false);
-            synchronized (queueLock) {
-                worker = null;
-                if (createdQueue != null && delayedQueue == createdQueue) {
-                    delayedQueue = null;
-                    blockingDeque = null;
-                }
-            }
-            destroyQuietly(createdQueue);
             log.warn("order_delay_coordinator_start_degraded diagnostic={}", FailureDiagnostics.describe(error));
+        } finally {
+            if (!started) {
+                running.set(false);
+                synchronized (queueLock) {
+                    worker = null;
+                    if (createdQueue != null && delayedQueue == createdQueue) {
+                        delayedQueue = null;
+                        blockingDeque = null;
+                    }
+                }
+                destroyQuietly(createdQueue);
+            }
         }
     }
 
@@ -380,61 +397,70 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
 
     private void pollLoop() {
         int consecutivePollErrors = 0;
-        while (running.get() && !stopped.get() && !Thread.currentThread().isInterrupted()) {
-            try {
-                RBlockingDeque<String> deque = blockingDeque;
-                if (deque == null) break;
-                String rawOrderId = deque.poll(2, TimeUnit.SECONDS);
-                consecutivePollErrors = 0;
-                if (rawOrderId == null) {
-                    continue;
-                }
-                String orderId = normalizeOrderId(rawOrderId);
-                if (orderId == null) {
-                    skippedCount.incrementAndGet();
-                    continue;
-                }
-                IOrderExpiryHandler handler = expiryHandler == null ? null : expiryHandler.getIfAvailable();
-                if (handler == null) {
-                    skippedCount.incrementAndGet();
-                    continue;
-                }
+        try {
+            while (running.get() && !stopped.get() && !Thread.currentThread().isInterrupted()) {
                 try {
-                    handler.expire(orderId);
-                    expiredHandledCount.incrementAndGet();
-                } catch (Exception error) {
-                    handlerFailures.incrementAndGet();
-                    deadLetteredCount.incrementAndGet();
-                    // 单条关单异常移交 OrderExpiryJob 兜底退避扫描，不在此无限重入队列造成活锁。
-                    log.warn("order_delay_expire_failed orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException error) {
-                if (!running.get() || stopped.get() || Thread.currentThread().isInterrupted() || isInterruptedCause(error)) {
-                    if (isInterruptedCause(error)) {
-                        Thread.currentThread().interrupt();
+                    RBlockingDeque<String> deque = blockingDeque;
+                    if (deque == null) break;
+                    String rawOrderId = deque.poll(2, TimeUnit.SECONDS);
+                    consecutivePollErrors = 0;
+                    if (rawOrderId == null) {
+                        continue;
                     }
-                    break;
-                }
-                redisFailures.incrementAndGet();
-                consecutivePollErrors++;
-                long backoffMs = computePollBackoffMs(consecutivePollErrors, initialPollBackoffMs, maxPollBackoffMs);
-                // 连续轮询异常按首错及每 10 次采样记录，避免 Redis 短暂故障期间日志刷屏。
-                if (consecutivePollErrors == 1 || consecutivePollErrors % 10 == 0) {
-                    log.warn(
-                        "order_delay_poll_failed consecutive_errors={} backoff_ms={} diagnostic={}",
-                        consecutivePollErrors,
-                        backoffMs,
-                        FailureDiagnostics.describe(error)
-                    );
-                }
-                try {
-                    Thread.sleep(backoffMs);
+                    String orderId = normalizeOrderId(rawOrderId);
+                    if (orderId == null) {
+                        skippedCount.incrementAndGet();
+                        continue;
+                    }
+                    IOrderExpiryHandler handler = expiryHandler == null ? null : expiryHandler.getIfAvailable();
+                    if (handler == null) {
+                        skippedCount.incrementAndGet();
+                        continue;
+                    }
+                    try {
+                        handler.expire(orderId);
+                        expiredHandledCount.incrementAndGet();
+                    } catch (Exception error) {
+                        handlerFailures.incrementAndGet();
+                        deadLetteredCount.incrementAndGet();
+                        // 单条关单异常移交 OrderExpiryJob 兜底退避扫描，不在此无限重入队列造成活锁。
+                        log.warn("order_delay_expire_failed orderId={} diagnostic={}", orderId, FailureDiagnostics.describe(error));
+                    }
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     break;
+                } catch (RuntimeException error) {
+                    if (!running.get() || stopped.get() || Thread.currentThread().isInterrupted() || isInterruptedCause(error)) {
+                        if (isInterruptedCause(error)) {
+                            Thread.currentThread().interrupt();
+                        }
+                        break;
+                    }
+                    redisFailures.incrementAndGet();
+                    consecutivePollErrors++;
+                    long backoffMs = computePollBackoffMs(consecutivePollErrors, initialPollBackoffMs, maxPollBackoffMs);
+                    // 连续轮询异常按首错及每 10 次采样记录，避免 Redis 短暂故障期间日志刷屏。
+                    if (consecutivePollErrors == 1 || consecutivePollErrors % 10 == 0) {
+                        log.warn(
+                            "order_delay_poll_failed consecutive_errors={} backoff_ms={} diagnostic={}",
+                            consecutivePollErrors,
+                            backoffMs,
+                            FailureDiagnostics.describe(error)
+                        );
+                    }
+                    try {
+                        Thread.sleep(backoffMs);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        } finally {
+            running.set(false);
+            synchronized (queueLock) {
+                if (worker == Thread.currentThread()) {
+                    worker = null;
                 }
             }
         }
@@ -449,10 +475,22 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         }
     }
 
+    /** 过滤空值、控制字符、内部空白与超长损坏载荷，防止脏消息污染日志或进入关单链路。 */
     private static String normalizeOrderId(String orderId) {
-        if (orderId == null) return null;
-        String trimmed = orderId.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        if (orderId == null || hasControlChar(orderId)) return null;
+        String trimmed = orderId.strip();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_ORDER_ID_LENGTH) return null;
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isWhitespace(trimmed.charAt(i))) return null;
+        }
+        return trimmed;
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private boolean isInterruptedCause(Throwable error) {

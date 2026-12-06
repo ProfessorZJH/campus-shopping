@@ -1,14 +1,19 @@
 package cn.bugstack.ai.cases.trading.impl;
 
 import cn.bugstack.ai.cases.trading.ICartCase;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
+import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.trading.model.valobj.CartItemVO;
 import cn.bugstack.ai.domain.trading.service.ICartService;
 import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** 加购物车不预占库存；下单才核价并原子预占。 */
 @Service
 public class CartCaseImpl implements ICartCase {
+
+    private static final int MAX_SKU_QUANTITY = 99;
 
     private final ICartService trading;
     private final ICatalogService catalog;
@@ -40,7 +47,7 @@ public class CartCaseImpl implements ICartCase {
     public void set(String user, String sku, int quantity) {
         accounts.requireActive(user);
         String checked = cleanSku(sku);
-        Checks.require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(quantity > 0 && quantity <= MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
         // 当前读复用购物车行锁；缺货、下架和停业后仍允许减少原数量。
         var old = trading.cartItemForUpdate(user, checked);
@@ -48,17 +55,12 @@ public class CartCaseImpl implements ICartCase {
             trading.setCart(user, old.merchantId(), checked, quantity);
             return;
         }
-        var hints = catalog.saleOffers(List.of(checked));
-        Checks.require(!hints.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
-        var hint = hints.get(0);
+        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)));
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
-        Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
-        var offer = lockedOffers.get(0);
+        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)));
         Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
-        var stocks = inventory.stocksForConfirmation(List.of(checked));
-        Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
-        Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
+        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)));
+        Checks.require(available >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
         trading.setCart(user, offer.merchantId(), checked, quantity);
     }
 
@@ -66,22 +68,26 @@ public class CartCaseImpl implements ICartCase {
     public void add(String user, String sku, int quantity) {
         accounts.requireActive(user);
         String checked = cleanSku(sku);
-        Checks.require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(quantity > 0 && quantity <= MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
-        var hints = catalog.saleOffers(List.of(checked));
-        Checks.require(!hints.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
-        var hint = hints.get(0);
+        // 锁内先基于现有条目核验累计上界与溢出，避免超限或库存不足时产生局部写入。
+        var old = trading.cartItemForUpdate(user, checked);
+        int projected = quantity;
+        if (old != null) {
+            Checks.require(old.quantity() > 0 && old.quantity() <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
+            projected = safeAddQuantity(old.quantity(), quantity);
+            Checks.require(projected <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
+        }
+        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)));
         merchants.requireActiveForNewTrade(hint.merchantId());
-        var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
-        Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
-        var offer = lockedOffers.get(0);
+        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)));
         Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
-        var stocks = inventory.stocksForConfirmation(List.of(checked));
-        Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
-        Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
+        long available = availableStock(inventory.stocksForConfirmation(List.of(checked)));
+        Checks.require(available >= projected, ResponseCode.STOCK_NOT_ENOUGH);
         // 与 AI 确认共用锁内累计能力；并发标签页不能用旧快照覆盖其他请求的增量。
         int total = trading.addCart(user, offer.merchantId(), checked, quantity);
-        Checks.require(stocks.get(0).onHand() - stocks.get(0).reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
+        Checks.require(total >= quantity && total <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
+        Checks.require(available >= total, ResponseCode.STOCK_NOT_ENOUGH);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -90,6 +96,35 @@ public class CartCaseImpl implements ICartCase {
         String checked = cleanSku(sku);
         trading.lockCart(user);
         trading.deleteCart(user, checked);
+    }
+
+    private static SkuOfferVO requireSalableOffer(List<SkuOfferVO> offers) {
+        Checks.require(offers != null && !offers.isEmpty() && offers.get(0) != null, ResponseCode.PRODUCT_UNAVAILABLE);
+        SkuOfferVO offer = offers.get(0);
+        Checks.require(
+            offer.merchantId() != null &&
+                !offer.merchantId().isBlank() &&
+                offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED &&
+                offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
+            ResponseCode.PRODUCT_UNAVAILABLE
+        );
+        return offer;
+    }
+
+    private static long availableStock(List<StockVO> stocks) {
+        Checks.require(stocks != null && stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
+        Checks.require(!stocks.isEmpty(), ResponseCode.STOCK_NOT_ENOUGH);
+        StockVO stock = stocks.get(0);
+        Checks.require(stock != null && stock.onHand() >= 0 && stock.reserved() >= 0 && stock.onHand() >= stock.reserved(), ResponseCode.STOCK_STATE_INVALID);
+        return Math.subtractExact(stock.onHand(), stock.reserved());
+    }
+
+    private static int safeAddQuantity(int existing, int delta) {
+        try {
+            return Math.addExact(existing, delta);
+        } catch (ArithmeticException overflow) {
+            throw new AppException(ResponseCode.CART_QUANTITY_LIMIT);
+        }
     }
 
     private static String cleanSku(String sku) {
