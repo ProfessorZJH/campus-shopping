@@ -34,19 +34,39 @@ public class ObservabilityMetricsEndpoint {
     @GetMapping(value = "/api/v1/admin/observability/metrics", produces = PROMETHEUS_CONTENT_TYPE)
     public ResponseEntity<String> metrics(Principal principal) {
         try {
-            access.requireAdmin(actor(principal));
+            String actorId = actor(principal);
+            if (actorId.isBlank()) {
+                throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
+            }
+            if (access == null) {
+                throw new AppException(ResponseCode.AUTH_FORBIDDEN);
+            }
+            // 先执行管理员强鉴权，再接触内部指标注册表，确保未授权请求失败关闭且不触发任何内部状态采集。
+            access.requireAdmin(actorId);
+            if (metrics == null) {
+                return failClosedResponse(HttpStatus.INTERNAL_SERVER_ERROR);
+            }
             return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header("X-Content-Type-Options", "nosniff")
                 .body(metrics.renderPrometheus());
         } catch (AppException e) {
             ControllerFailures.record(log, e);
-            HttpStatus status = mapStatus(e.getCode());
-            return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, "no-store").body("");
+            return failClosedResponse(mapStatus(e.getCode()));
         } catch (RuntimeException e) {
             ControllerFailures.unexpected(log, e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).header(HttpHeaders.CACHE_CONTROL, "no-store").body("");
+            return failClosedResponse(HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    private static ResponseEntity<String> failClosedResponse(HttpStatus status) {
+        return ResponseEntity.status(status)
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .header(HttpHeaders.PRAGMA, "no-cache")
+            .header("X-Content-Type-Options", "nosniff")
+            .body("");
     }
 
     private static HttpStatus mapStatus(String code) {
