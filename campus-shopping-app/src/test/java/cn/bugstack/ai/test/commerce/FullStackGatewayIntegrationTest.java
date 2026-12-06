@@ -55,8 +55,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -102,7 +105,15 @@ class FullStackGatewayIntegrationTest {
         }
         startedServers.clear();
         for (ExecutorService executor : startedExecutors) {
-            executor.shutdownNow();
+            try {
+                executor.shutdownNow();
+                if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+                    executor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException ignored) {
+            }
         }
         startedExecutors.clear();
     }
@@ -117,53 +128,60 @@ class FullStackGatewayIntegrationTest {
 
         HttpServer server = startLoopbackServer();
         server.createContext("/v1/query/stream", exchange -> {
-            byte[] reqBytes = exchange.getRequestBody().readAllBytes();
-            seenTraceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
-            seenRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-ID"));
-            seenServiceKey.set(exchange.getRequestHeaders().getFirst("X-Service-Key"));
-            seenAccept.set(exchange.getRequestHeaders().getFirst("Accept"));
-            seenPayload.set(MAPPER.readTree(reqBytes));
+            try (exchange) {
+                byte[] reqBytes = exchange.getRequestBody().readAllBytes();
+                seenTraceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
+                seenRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-ID"));
+                seenServiceKey.set(exchange.getRequestHeaders().getFirst("X-Service-Key"));
+                seenAccept.set(exchange.getRequestHeaders().getFirst("Accept"));
+                seenPayload.set(MAPPER.readTree(reqBytes));
 
-            exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-            exchange.getResponseHeaders().set("Cache-Control", "no-cache");
-            // 0 表示 HTTP/1.1 Transfer-Encoding: chunked，确保逐帧刷出真实流式响应。
-            exchange.sendResponseHeaders(200, 0);
-            try (OutputStream out = exchange.getResponseBody()) {
-                writeChunk(out, "event: started\ndata: {\"mode\":\"STREAMING\"}\n\n");
-                writeChunk(
-                    out,
-                    "event: proposal_preview\ndata: {\"recommendations\":[{\"skuId\":\"sku-oolong-01\",\"quantity\":2," +
-                        "\"reason\":\"校园自习低糖解腻\"}],\"note\":\"初步锁定 1 款热销乌龙茶\"}\n\n"
-                );
-                writeChunk(out, "event: progress\ndata: {\"bytes\":48}\n\n");
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.getResponseHeaders().set("Cache-Control", "no-cache");
+                // 0 表示 HTTP/1.1 Transfer-Encoding: chunked，确保逐帧刷出真实流式响应。
+                exchange.sendResponseHeaders(200, 0);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    writeChunk(out, "event: started\ndata: {\"mode\":\"STREAMING\"}\n\n");
+                    writeChunk(
+                        out,
+                        "event: proposal_preview\ndata: {\"recommendations\":[{\"skuId\":\"sku-oolong-01\",\"quantity\":2," +
+                            "\"reason\":\"校园自习低糖解腻\"}],\"note\":\"初步锁定 1 款热销乌龙茶\"}\n\n"
+                    );
+                    writeChunk(out, "event: progress\ndata: {\"bytes\":48}\n\n");
 
-                // 故意将多字节 UTF-8 中文文本分多次刷写，并把单个汉字拆跨两个网络分片，验证流式解码器不丢字不乱码。
-                writeChunk(out, "event: delta\ndata: {\"text\":\"推荐这款\"}\n\n");
-                byte[] splitFrame = "event: delta\ndata: {\"text\":\"校园冰镇乌龙茶，\"}\n\n".getBytes(StandardCharsets.UTF_8);
-                int splitAt = 24;
-                out.write(splitFrame, 0, splitAt);
-                out.flush();
-                out.write(splitFrame, splitAt, splitFrame.length - splitAt);
-                out.flush();
-                writeChunk(out, "event: delta\ndata: {\"text\":\"低糖解腻很适合晚自习！\"}\n\n");
+                    // 故意将多字节 UTF-8 中文文本分多次刷写，并把单个 3 字节汉字“校”拆跨三个网络分片，验证流式解码器不丢字不乱码。
+                    writeChunk(out, "event: delta\ndata: {\"text\":\"推荐这款\"}\n\n");
+                    String prefix = "event: delta\ndata: {\"text\":\"";
+                    byte[] splitFrame = (prefix + "校园冰镇乌龙茶，\"}\n\n").getBytes(StandardCharsets.UTF_8);
+                    int hanziStart = prefix.getBytes(StandardCharsets.UTF_8).length;
+                    int splitAt1 = hanziStart + 1;
+                    int splitAt2 = hanziStart + 2;
+                    assertEquals(0x80, splitFrame[splitAt1] & 0xC0, "第一处切分必须落在汉字 UTF-8 续字节上");
+                    assertEquals(0x80, splitFrame[splitAt2] & 0xC0, "第二处切分必须落在汉字 UTF-8 续字节上");
+                    out.write(splitFrame, 0, splitAt1);
+                    out.flush();
+                    out.write(splitFrame, splitAt1, splitAt2 - splitAt1);
+                    out.flush();
+                    out.write(splitFrame, splitAt2, splitFrame.length - splitAt2);
+                    out.flush();
+                    writeChunk(out, "event: delta\ndata: {\"text\":\"低糖解腻很适合晚自习！\"}\n\n");
 
-                writeChunk(out, "event: progress\ndata: {\"bytes\":128}\n\n");
-                writeChunk(
-                    out,
-                    "event: completed\ndata: {" +
-                        "\"answer\":\"推荐这款校园冰镇乌龙茶，低糖解腻很适合晚自习！\"," +
-                        "\"mode\":\"LLM\"," +
-                        "\"retrievalMode\":\"REMOTE_EMBEDDING\"," +
-                        "\"rewrittenQuery\":\"校园 低糖 乌龙茶\"," +
-                        "\"warning\":null," +
-                        "\"citations\":[{\"documentId\":\"doc-tea-1\",\"chunkId\":\"chunk-1\",\"title\":\"饮品选品指南\"," +
-                        "\"snippet\":\"无糖与低糖茶饮适合晚自习提神\",\"score\":0.94,\"documentVersion\":2,\"ordinal\":0,\"contentHash\":\"sha256-tea\"}]," +
-                        "\"recommendations\":[{\"skuId\":\"sku-oolong-01\",\"quantity\":2,\"reason\":\"校园自习低糖解腻\"}]," +
-                        "\"latencyMs\":42" +
-                        "}\n\n"
-                );
-            } finally {
-                exchange.close();
+                    writeChunk(out, "event: progress\ndata: {\"bytes\":128}\n\n");
+                    writeChunk(
+                        out,
+                        "event: completed\ndata: {" +
+                            "\"answer\":\"推荐这款校园冰镇乌龙茶，低糖解腻很适合晚自习！\"," +
+                            "\"mode\":\"LLM\"," +
+                            "\"retrievalMode\":\"REMOTE_EMBEDDING\"," +
+                            "\"rewrittenQuery\":\"校园 低糖 乌龙茶\"," +
+                            "\"warning\":null," +
+                            "\"citations\":[{\"documentId\":\"doc-tea-1\",\"chunkId\":\"chunk-1\",\"title\":\"饮品选品指南\"," +
+                            "\"snippet\":\"无糖与低糖茶饮适合晚自习提神\",\"score\":0.94,\"documentVersion\":2,\"ordinal\":0,\"contentHash\":\"sha256-tea\"}]," +
+                            "\"recommendations\":[{\"skuId\":\"sku-oolong-01\",\"quantity\":2,\"reason\":\"校园自习低糖解腻\"}]," +
+                            "\"latencyMs\":42" +
+                            "}\n\n"
+                    );
+                }
             }
         });
 
@@ -259,50 +277,67 @@ class FullStackGatewayIntegrationTest {
         AtomicInteger streamModeStatus = new AtomicInteger(422);
         AtomicInteger streamHits = new AtomicInteger(0);
 
+        AtomicReference<CountDownLatch> recallProbeEntered = new AtomicReference<>();
+        AtomicReference<CountDownLatch> recallProbeRelease = new AtomicReference<>();
+
         HttpServer server = startLoopbackServer();
         server.createContext("/v1/recall", exchange -> {
-            exchange.getRequestBody().readAllBytes();
-            recallHits.incrementAndGet();
-            int status = recallModeStatus.get();
-            byte[] body = (status == 200 ? "{\"query\":\"校园笔记本\",\"terms\":[\"校园\",\"笔记本\"]}" : "{\"detail\":\"upstream overloaded\"}").getBytes(
-                StandardCharsets.UTF_8
-            );
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                recallHits.incrementAndGet();
+                CountDownLatch entered = recallProbeEntered.getAndSet(null);
+                CountDownLatch release = recallProbeRelease.getAndSet(null);
+                if (entered != null) {
+                    entered.countDown();
+                }
+                if (release != null) {
+                    try {
+                        release.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                int status = recallModeStatus.get();
+                byte[] body = (status == 200 ? "{\"query\":\"校园笔记本\",\"terms\":[\"校园\",\"笔记本\"]}" : "{\"detail\":\"upstream overloaded\"}").getBytes(
+                    StandardCharsets.UTF_8
+                );
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
+                exchange.getResponseBody().write(body);
+            }
         });
         server.createContext("/v1/extract", exchange -> {
-            exchange.getRequestBody().readAllBytes();
-            extractHits.incrementAndGet();
-            int status = extractModeStatus.get();
-            byte[] body = (status == 200 ? "{\"text\":\"提取出的合规文档正文\"}" : "{\"detail\":\"invalid upload\"}").getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                extractHits.incrementAndGet();
+                int status = extractModeStatus.get();
+                byte[] body = (status == 200 ? "{\"text\":\"提取出的合规文档正文\"}" : "{\"detail\":\"invalid upload\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
+                exchange.getResponseBody().write(body);
+            }
         });
         server.createContext("/v1/query/stream", exchange -> {
-            exchange.getRequestBody().readAllBytes();
-            streamHits.incrementAndGet();
-            int status = streamModeStatus.get();
-            if (status != 200) {
-                byte[] err = "{\"detail\":\"schema mismatch\"}".getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(status, err.length);
-                exchange.getResponseBody().write(err);
-                exchange.close();
-                return;
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                streamHits.incrementAndGet();
+                int status = streamModeStatus.get();
+                if (status != 200) {
+                    byte[] err = "{\"detail\":\"schema mismatch\"}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(status, err.length);
+                    exchange.getResponseBody().write(err);
+                    return;
+                }
+                byte[] sse = (
+                    "event: started\ndata: {\"mode\":\"STREAMING\"}\n\n" +
+                    "event: completed\ndata: {\"answer\":\"流式恢复成功\",\"mode\":\"LLM\",\"retrievalMode\":\"REMOTE_EMBEDDING\"," +
+                    "\"rewrittenQuery\":\"恢复\",\"warning\":null,\"citations\":[],\"recommendations\":[],\"latencyMs\":9}\n\n"
+                ).getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write(sse);
             }
-            byte[] sse = (
-                "event: started\ndata: {\"mode\":\"STREAMING\"}\n\n" +
-                "event: completed\ndata: {\"answer\":\"流式恢复成功\",\"mode\":\"LLM\",\"retrievalMode\":\"REMOTE_EMBEDDING\"," +
-                "\"rewrittenQuery\":\"恢复\",\"warning\":null,\"citations\":[],\"recommendations\":[],\"latencyMs\":9}\n\n"
-            ).getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-            exchange.sendResponseHeaders(200, 0);
-            exchange.getResponseBody().write(sse);
-            exchange.close();
         });
 
         AiGatewayService gateway = newGateway(server);
@@ -335,10 +370,33 @@ class FullStackGatewayIntegrationTest {
         assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
         assertEquals(2L, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot().openCount());
 
-        // 4. 再次推进时钟越过熔断窗口并将下游切为 200，半开单探测成功后恢复 CLOSED。
+        // 4. 再次推进时钟越过熔断窗口并将下游切为 200，验证 HALF_OPEN 期间并发请求被本地快速拒绝，单探测成功后恢复 CLOSED。
         clock.advance(Duration.ofSeconds(15));
         recallModeStatus.set(200);
-        AiGatewayDTO.RecallResponse recovered = gateway.recall(recallReq);
+        CountDownLatch probeEntered = new CountDownLatch(1);
+        CountDownLatch releaseProbe = new CountDownLatch(1);
+        recallProbeEntered.set(probeEntered);
+        recallProbeRelease.set(releaseProbe);
+        ExecutorService probeExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            Thread t = new Thread(runnable, "wave2-half-open-probe");
+            t.setDaemon(true);
+            return t;
+        });
+        startedExecutors.add(probeExecutor);
+        AiGatewayDTO.RecallResponse recovered;
+        try {
+            Future<AiGatewayDTO.RecallResponse> probeFuture = probeExecutor.submit(() -> gateway.recall(recallReq));
+            assertTrue(probeEntered.await(5, TimeUnit.SECONDS), "半开单探测必须进入回环下游");
+            assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+            AppException concurrentRejected = assertThrows(AppException.class, () -> gateway.recall(recallReq));
+            assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), concurrentRejected.getCode());
+            assertEquals(5, recallHits.get(), "HALF_OPEN 探测在途期间不得放行第二个并发请求");
+            assertEquals(3L, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot().rejectedCount());
+            releaseProbe.countDown();
+            recovered = probeFuture.get(5, TimeUnit.SECONDS);
+        } finally {
+            releaseProbe.countDown();
+        }
         assertEquals("校园笔记本", recovered.query());
         assertEquals(List.of("校园", "笔记本"), recovered.terms());
         assertEquals(5, recallHits.get());
@@ -376,9 +434,7 @@ class FullStackGatewayIntegrationTest {
         // 6. /v1/query/stream 返回 HTTP 422（协议降级信号）同样不得误触发 query 熔断器打开。
         AiGatewayDTO.Query streamReq = new AiGatewayDTO.Query("测试", List.of(), List.of(), List.of(), "测试", List.of(), List.of());
         for (int i = 0; i < 4; i++) {
-            AiGatewayService.RemoteStatusException ex = assertThrows(AiGatewayService.RemoteStatusException.class, () ->
-                gateway.queryStream(streamReq, null)
-            );
+            AiGatewayService.RemoteStatusException ex = assertThrows(AiGatewayService.RemoteStatusException.class, () -> gateway.queryStream(streamReq, null));
             assertEquals(422, ex.status());
         }
         assertEquals(4, streamHits.get());
@@ -398,9 +454,7 @@ class FullStackGatewayIntegrationTest {
         // 使用真实 H2 MySQL 模式 + MyBatis Mapper + AccessRepository + AccessServiceImpl + AuditQueryCaseImpl。
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         try (Connection conn = ds.getConnection(); var stmt = conn.createStatement()) {
-            stmt.execute(
-                "CREATE TABLE iam_platform_role (user_id VARCHAR(36) NOT NULL, role VARCHAR(32) NOT NULL, PRIMARY KEY (user_id, role))"
-            );
+            stmt.execute("CREATE TABLE iam_platform_role (user_id VARCHAR(36) NOT NULL, role VARCHAR(32) NOT NULL, PRIMARY KEY (user_id, role))");
             stmt.execute(
                 "CREATE TABLE iam_merchant_membership (" +
                     "merchant_id VARCHAR(36) NOT NULL, user_id VARCHAR(36) NOT NULL, role VARCHAR(32) NOT NULL, " +
@@ -582,7 +636,8 @@ class FullStackGatewayIntegrationTest {
                 .perform(get("/api/v1/admin/observability/metrics").principal(admin))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(content().contentTypeCompatibleWith("text/plain"))
+                .andExpect(header().string("Content-Type", containsString("text/plain")))
+                .andExpect(header().string("Content-Type", containsString("version=0.0.4")))
                 .andReturn();
             String promBody = promResult.getResponse().getContentAsString();
             assertFalse(promBody.contains("\r"), "Prometheus 0.0.4 文本不应包含 CR 字符");
@@ -591,6 +646,7 @@ class FullStackGatewayIntegrationTest {
             assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.5\"}"));
             assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.95\"}"));
             assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.99\"}"));
+            assertTrue(promBody.contains("campus_http_inflight_requests "));
             assertTrue(promBody.contains("campus_jvm_memory_used_bytes{area=\"heap\"}"));
             assertTrue(promBody.contains("campus_jvm_threads_live "));
 
@@ -632,10 +688,10 @@ class FullStackGatewayIntegrationTest {
             t.setDaemon(true);
             return t;
         });
-        server.setExecutor(executor);
-        server.start();
         startedExecutors.add(executor);
         startedServers.add(server);
+        server.setExecutor(executor);
+        server.start();
         return server;
     }
 

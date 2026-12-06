@@ -32,10 +32,14 @@ W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2}
 ZERO_TRACE_ID = "0" * 32
 ZERO_SPAN_ID = "0" * 16
 UUID_SEGMENT_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+PROM_LABEL_PAIR_SRC = r'[a-zA-Z_][a-zA-Z0-9_]*="(?:\\.|[^"\\])*"'
 PROM_SAMPLE_RE = re.compile(
-    r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{((?:[a-zA-Z_][a-zA-Z0-9_]*="(?:\\.|[^"\\])*"(?:\s*,\s*)?)*)\})?\s+([-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)$'
+    rf'^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{{(\s*(?:{PROM_LABEL_PAIR_SRC}(?:\s*,\s*{PROM_LABEL_PAIR_SRC})*\s*,?\s*)?)\}})?\s+([-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)$'
 )
 PROM_LABEL_RE = re.compile(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:\\.|[^"\\])*)"')
+AUDIT_CURSOR_RE = re.compile(r"^\d+_.+$")
+SSE_LINE_SPLIT_RE = re.compile(r"\r\n|\n|\r")
+VERIFY_ROOT = (ROOT / "var/verify").resolve()
 
 
 def parse_traceparent(header_value: str | None) -> tuple[str, str, str] | None:
@@ -74,6 +78,10 @@ def mint_traceparent(incoming: str | None) -> tuple[str, str, str]:
     return trace_id, span_id, f"00-{trace_id}-{span_id}-{flags}"
 
 
+def _unescape_prom_label(value: str) -> str:
+    return re.sub(r'\\([\\"n])', lambda m: {"\\": "\\", '"': '"', "n": "\n"}[m.group(1)], value)
+
+
 def parse_prometheus_text(text: str) -> dict[str, Any]:
     """解析 Prometheus 0.0.4 文本协议，校验 HELP/TYPE 与样本数值格式。"""
     if "\r" in text:
@@ -81,7 +89,7 @@ def parse_prometheus_text(text: str) -> dict[str, Any]:
     metric_types: dict[str, str] = {}
     metric_helps: dict[str, str] = {}
     samples: list[dict[str, Any]] = []
-    for raw_line in text.splitlines():
+    for raw_line in text.split("\n"):
         line = raw_line.strip()
         if not line:
             continue
@@ -105,13 +113,13 @@ def parse_prometheus_text(text: str) -> dict[str, Any]:
         labels: dict[str, str] = {}
         if raw_labels:
             for lbl_match in PROM_LABEL_RE.finditer(raw_labels):
-                labels[lbl_match.group(1)] = lbl_match.group(2)
+                labels[lbl_match.group(1)] = _unescape_prom_label(lbl_match.group(2))
         samples.append({"name": name, "labels": labels, "value": float(raw_val)})
     return {"types": metric_types, "helps": metric_helps, "samples": samples}
 
 
 def parse_sse_events(raw_bytes: bytes) -> list[dict[str, Any]]:
-    """按 SSE 规范解析 UTF-8 事件流（event:/data: + 空行分帧）。"""
+    """按 WHATWG SSE 规范解析 UTF-8 事件流（仅按 CRLF/LF/CR 断行 + 空行分帧）。"""
     text = raw_bytes.decode("utf-8")
     events: list[dict[str, Any]] = []
     current_event: str | None = None
@@ -131,16 +139,18 @@ def parse_sse_events(raw_bytes: bytes) -> list[dict[str, Any]]:
         current_event = None
         data_lines = []
 
-    for line in text.splitlines():
+    for line in SSE_LINE_SPLIT_RE.split(text):
         if line == "":
             flush_event()
             continue
         if line.startswith(":"):
             continue
         if line.startswith("event:"):
-            current_event = line[len("event:") :].strip()
+            val = line[len("event:") :]
+            current_event = val[1:] if val.startswith(" ") else val
         elif line.startswith("data:"):
-            data_lines.append(line[len("data:") :].strip())
+            val = line[len("data:") :]
+            data_lines.append(val[1:] if val.startswith(" ") else val)
     flush_event()
     return events
 
@@ -165,7 +175,11 @@ class HttpSmokeClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        # 显式禁用系统与环境 HTTP 代理，防止本机回环请求被宿主机代理拦截。
+        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPCookieProcessor(self.jar),
+        )
         self.csrf_header: str | None = None
         self.csrf_token: str | None = None
 
@@ -212,6 +226,7 @@ class MockWave2State:
         self.lock = threading.Lock()
         self.started_at = time.monotonic()
         self.sessions: dict[str, dict[str, Any]] = {}
+        self.in_flight = 0
         self.total_requests = 0
         self.status_2xx = 0
         self.status_4xx = 0
@@ -307,7 +322,7 @@ class MockWave2State:
             return {
                 "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 "uptimeSeconds": max(1, int(time.monotonic() - self.started_at)),
-                "inFlightRequests": 1,
+                "inFlightRequests": self.in_flight,
                 "totalRequests": total,
                 "status2xxCount": self.status_2xx,
                 "status4xxCount": self.status_4xx,
@@ -355,9 +370,21 @@ class MockWave2State:
                 "# TYPE campus_jvm_memory_used_bytes gauge",
                 f'campus_jvm_memory_used_bytes{{area="heap"}} {snap["heapUsedBytes"]}',
                 f'campus_jvm_memory_used_bytes{{area="nonheap"}} {snap["nonHeapUsedBytes"]}',
+                "# HELP campus_jvm_memory_max_bytes JVM maximum heap memory in bytes.",
+                "# TYPE campus_jvm_memory_max_bytes gauge",
+                f'campus_jvm_memory_max_bytes{{area="heap"}} {snap["heapMaxBytes"]}',
                 "# HELP campus_jvm_threads_live Current live JVM thread count.",
                 "# TYPE campus_jvm_threads_live gauge",
                 f'campus_jvm_threads_live {snap["liveThreads"]}',
+                "# HELP campus_jvm_gc_count_total Total JVM garbage collection count.",
+                "# TYPE campus_jvm_gc_count_total counter",
+                f'campus_jvm_gc_count_total {snap["gcCount"]}',
+                "# HELP campus_jvm_gc_time_ms_total Total JVM garbage collection elapsed milliseconds.",
+                "# TYPE campus_jvm_gc_time_ms_total counter",
+                f'campus_jvm_gc_time_ms_total {snap["gcTimeMs"]}',
+                "# HELP campus_uptime_seconds Application JVM uptime in seconds.",
+                "# TYPE campus_uptime_seconds gauge",
+                f'campus_uptime_seconds {snap["uptimeSeconds"]}',
             ]
         )
         return "\n".join(lines) + "\n"
@@ -423,6 +450,8 @@ def start_mock_wave2_server(admin_username: str, admin_password: str) -> tuple[h
             content_len = int(self.headers.get("Content-Length", "0") or "0")
             raw_body = self.rfile.read(content_len) if content_len > 0 else b""
             status_code = 200
+            with state.lock:
+                state.in_flight += 1
 
             try:
                 if method == "GET" and path == "/api/v1/auth/csrf":
@@ -633,12 +662,20 @@ def start_mock_wave2_server(admin_username: str, admin_password: str) -> tuple[h
                     self.send_header("X-Request-ID", request_id)
                     self.send_header("traceparent", out_tp)
                     self.end_headers()
-                    for ev_name, ev_payload in frames:
+                    for idx, (ev_name, ev_payload) in enumerate(frames):
                         chunk_bytes = f"event: {ev_name}\ndata: {json.dumps(ev_payload, ensure_ascii=False)}\n\n".encode("utf-8")
-                        self.wfile.write(f"{len(chunk_bytes):x}\r\n".encode("ascii"))
-                        self.wfile.write(chunk_bytes)
-                        self.wfile.write(b"\r\n")
-                        self.wfile.flush()
+                        if ev_name == "delta" and idx == 4:
+                            # 将多字节 UTF-8 中文 delta 拆跨两个 HTTP chunk，验证流式块重组无乱码。
+                            marker = chunk_bytes.find("校".encode("utf-8"))
+                            split_at = marker + 1 if marker >= 0 else len(chunk_bytes) // 2
+                            parts = (chunk_bytes[:split_at], chunk_bytes[split_at:])
+                        else:
+                            parts = (chunk_bytes,)
+                        for part in parts:
+                            self.wfile.write(f"{len(part):x}\r\n".encode("ascii"))
+                            self.wfile.write(part)
+                            self.wfile.write(b"\r\n")
+                            self.wfile.flush()
                     self.wfile.write(b"0\r\n\r\n")
                     self.wfile.flush()
                     return
@@ -648,6 +685,8 @@ def start_mock_wave2_server(admin_username: str, admin_password: str) -> tuple[h
             finally:
                 elapsed_ms = (time.perf_counter() - started) * 1000.0
                 state.record_metric(method, path, status_code, elapsed_ms)
+                with state.lock:
+                    state.in_flight = max(0, state.in_flight - 1)
 
         def do_GET(self) -> None:
             self._handle("GET")
@@ -670,8 +709,8 @@ def run_smoke(
     timeout: float,
 ) -> dict[str, Any]:
     parsed_url = urllib.parse.urlsplit(base_url)
-    if parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ValueError("出于安全约束，仅允许对本机回环地址（127.0.0.1 / localhost / ::1）执行冒烟测试")
+    if parsed_url.scheme not in {"http", "https"} or parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("出于安全约束，仅允许对本机回环 HTTP/HTTPS 地址（127.0.0.1 / localhost / ::1）执行冒烟测试")
 
     checks: list[dict[str, Any]] = []
 
@@ -681,12 +720,23 @@ def run_smoke(
             entry["detail"] = detail
         checks.append(entry)
 
-    # 0. 本地纯函数防御单测：CRLF 注入与全零 traceparent 必须被解析器拒绝。
+    # 0. 本地纯函数防御单测：CRLF 注入、全零 traceparent 与非法 Prometheus 文本必须被解析器拒绝。
     assert parse_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01") is not None
     assert parse_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\nX-Inject: 1") is None
     assert parse_traceparent(f"00-{ZERO_TRACE_ID}-00f067aa0ba902b7-01") is None
     assert parse_traceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01") is None
-    record("traceparent_sanitizer_unit", "PASS")
+    for bad_prom in (
+        "campus_http_inflight_requests 1\r\n",
+        'campus_http_requests_total{method="GET"route="/a"} 1\n',
+        "# TYPE campus_http_inflight_requests invalid_type\n",
+    ):
+        try:
+            parse_prometheus_text(bad_prom)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"非法 Prometheus 文本未被拒绝: {bad_prom!r}")
+    record("parser_sanitizer_unit", "PASS")
 
     anon = HttpSmokeClient(base_url, timeout=timeout)
 
@@ -720,14 +770,18 @@ def run_smoke(
         raise AssertionError(f"服务端必须忽略伪造 X-Request-ID 并签发新值，实际={echoed_req_id}")
     record("csrf_and_valid_traceparent_echo", "PASS", {"traceIdPreserved": True, "childSpanMinted": True})
 
-    # 2. 非法 / 全零 traceparent 必须被服务端拒绝并签发干净新 trace。
-    for bad_tp in (f"00-{ZERO_TRACE_ID}-{parent_span_id}-01", "not-a-valid-traceparent"):
+    # 2. 非法 / 全零 traceId / 全零 spanId 的 traceparent 必须被服务端拒绝并签发干净新 trace。
+    for bad_tp in (
+        f"00-{ZERO_TRACE_ID}-{parent_span_id}-01",
+        f"00-{incoming_trace_id}-{ZERO_SPAN_ID}-01",
+        "not-a-valid-traceparent",
+    ):
         st, hdrs, _ = anon.request_raw("GET", "/api/v1/categories", headers={"traceparent": bad_tp})
         if st != 200:
             raise AssertionError(f"GET /api/v1/categories 期望 HTTP 200，实际 {st}")
         minted = parse_traceparent(hdrs.get("traceparent"))
-        if minted is None or minted[0] == ZERO_TRACE_ID:
-            raise AssertionError(f"非法入站 traceparent 未被替换为合法新值: {hdrs.get('traceparent')}")
+        if minted is None or minted[0] == ZERO_TRACE_ID or minted[0] == incoming_trace_id:
+            raise AssertionError(f"非法入站 traceparent 未被替换为全新合法 trace: {hdrs.get('traceparent')}")
     record("malformed_traceparent_sanitized", "PASS")
 
     # 3. 匿名访问平台可观测与审计端点必须被严格拒绝。
@@ -741,7 +795,9 @@ def run_smoke(
             if st not in {401, 403} or b"campus_http_requests_total" in body_bytes:
                 raise AssertionError(f"匿名抓取 {path} 未被拒绝或泄露指标: HTTP {st}")
         else:
-            if st not in {401, 403}:
+            if st not in {200, 401, 403}:
+                raise AssertionError(f"匿名访问 {path} 返回异常状态码: HTTP {st}")
+            if st == 200:
                 parsed_err = json.loads(body_bytes.decode("utf-8"))
                 if parsed_err.get("code") not in {"A0004", "A0006"}:
                     raise AssertionError(f"匿名访问 {path} 未返回认证/鉴权拒绝码: HTTP {st} code={parsed_err.get('code')}")
@@ -825,7 +881,11 @@ def run_smoke(
             ("campus_http_request_duration_ms", "gauge"),
             ("campus_http_inflight_requests", "gauge"),
             ("campus_jvm_memory_used_bytes", "gauge"),
+            ("campus_jvm_memory_max_bytes", "gauge"),
             ("campus_jvm_threads_live", "gauge"),
+            ("campus_jvm_gc_count_total", "counter"),
+            ("campus_jvm_gc_time_ms_total", "counter"),
+            ("campus_uptime_seconds", "gauge"),
         ):
             if prom_parsed["types"].get(required_metric) != required_type:
                 raise AssertionError(f"Prometheus 缺少或类型错误指标 {required_metric}: {prom_parsed['types'].get(required_metric)}")
@@ -860,15 +920,17 @@ def run_smoke(
                 if item_id in seen_ids:
                     raise AssertionError(f"审计游标分页出现重复记录: {item_id}")
                 seen_ids.add(item_id)
-                detail = item.get("detail", "")
+                detail = item.get("detail") or ""
                 if re.search(r"Bearer\s+[A-Za-z0-9._-]{6,}", detail):
                     raise AssertionError("审计日志 detail 疑似泄露未脱敏 Bearer 凭证")
             pages_fetched += 1
             if not page.get("hasNext"):
+                if page.get("nextCursor"):
+                    raise AssertionError(f"hasNext=false 时不应返回 nextCursor: {page.get('nextCursor')}")
                 break
             cursor = page.get("nextCursor")
-            if not cursor:
-                raise AssertionError("hasNext=true 但缺少 nextCursor")
+            if not cursor or not AUDIT_CURSOR_RE.fullmatch(cursor):
+                raise AssertionError(f"hasNext=true 但 nextCursor 非法: {cursor!r}")
         if mode == "self-test" and len(seen_ids) != 3:
             raise AssertionError(f"自检审计游标分页应遍历全部 3 条记录，实际 {len(seen_ids)}")
         record("audit_cursor_pagination", "PASS", {"pagesFetched": pages_fetched, "uniqueItems": len(seen_ids)})
@@ -902,8 +964,16 @@ def run_smoke(
             for required_ev in ("started", "proposal_preview", "delta", "completed"):
                 if required_ev not in event_names:
                     raise AssertionError(f"SSE 事件流缺少 {required_ev}: {event_names}")
-            if event_names.index("proposal_preview") >= event_names.index("completed"):
-                raise AssertionError(f"proposal_preview 必须先于 completed: {event_names}")
+            started_idx = event_names.index("started")
+            preview_idx = event_names.index("proposal_preview")
+            first_delta_idx = event_names.index("delta")
+            completed_idx = event_names.index("completed")
+            if not (started_idx < preview_idx < first_delta_idx < completed_idx):
+                raise AssertionError(f"SSE 两阶段事件顺序非法（应为 started -> proposal_preview -> delta -> completed）: {event_names}")
+            preview_ev = next(e for e in events if e["event"] == "proposal_preview")
+            preview_payload = preview_ev["data"]["data"]
+            if preview_payload.get("preview") is not True or not preview_payload.get("items"):
+                raise AssertionError(f"proposal_preview 载荷结构异常: {preview_payload}")
             accumulated = "".join(e["data"]["data"]["text"] for e in events if e["event"] == "delta")
             completed_ev = next(e for e in events if e["event"] == "completed")
             completed_answer = completed_ev["data"]["data"]["answer"]
@@ -925,6 +995,19 @@ def run_smoke(
     }
 
 
+def resolve_verify_output(output: Path | None, default_name: str) -> Path:
+    """严格约束输出文件只落在 var/verify/ 下，避免污染跟踪目录或 docs/testing/evidence/。"""
+    if output is None:
+        candidate = (VERIFY_ROOT / default_name).resolve()
+    else:
+        candidate = (output if output.is_absolute() else (ROOT / output)).resolve()
+    try:
+        candidate.relative_to(VERIFY_ROOT)
+    except ValueError as err:
+        raise ValueError(f"输出路径仅允许位于 var/verify/ 目录下，实际={candidate}") from err
+    return candidate
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Wave 2 全栈回环与实时冒烟验收 CLI（纯 stdlib）")
     target = parser.add_mutually_exclusive_group(required=True)
@@ -933,11 +1016,11 @@ def main() -> int:
     parser.add_argument("--admin-username", default=os.getenv("ADMIN_USERNAME"), help="可选：实时模式下的管理员用户名")
     parser.add_argument("--admin-password", default=os.getenv("ADMIN_PASSWORD"), help="可选：实时模式下的管理员密码")
     parser.add_argument("--timeout", type=float, default=30.0, help="单次 HTTP 请求超时秒数（默认 30）")
-    parser.add_argument("--output", type=Path, help="JSON 汇总输出路径（默认写入 var/verify/）")
+    parser.add_argument("--output", type=Path, help="JSON 汇总输出路径（仅允许写入 var/verify/）")
     args = parser.parse_args()
 
     if args.self_test:
-        out_path = args.output or (ROOT / "var/verify/smoke-wave2-self-test.json")
+        out_path = resolve_verify_output(args.output, "smoke-wave2-self-test.json")
         ephemeral_user = "wave2_self_test_admin"
         ephemeral_pass = secrets.token_urlsafe(18)
         server, thread = start_mock_wave2_server(ephemeral_user, ephemeral_pass)
@@ -955,7 +1038,7 @@ def main() -> int:
             server.server_close()
             thread.join(timeout=5.0)
     else:
-        out_path = args.output or (ROOT / "var/verify/smoke-wave2-live.json")
+        out_path = resolve_verify_output(args.output, "smoke-wave2-live.json")
         report = run_smoke(
             base_url=args.base_url,
             mode="live",
