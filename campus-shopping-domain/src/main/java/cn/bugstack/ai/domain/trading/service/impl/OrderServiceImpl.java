@@ -30,14 +30,17 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Transactional(propagation = Propagation.MANDATORY)
     public String beginCheckout(String user, String key, String fingerprint) {
-        CheckoutRequestVO r = repository.begin(user, text(key, "幂等键", 64), fingerprint);
-        require(fingerprint.equals(r.fingerprint()), ResponseCode.REQUEST_CONFLICT);
+        String cleanUser = cleanId(user, "买家编号", 64);
+        String cleanKey = cleanId(key, "幂等键", 64);
+        String cleanFingerprint = cleanId(fingerprint, "请求指纹", 64);
+        CheckoutRequestVO r = repository.begin(cleanUser, cleanKey, cleanFingerprint);
+        require(cleanFingerprint.equals(r.fingerprint()), ResponseCode.REQUEST_CONFLICT);
         return r.orderId();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void finishCheckout(String user, String key, String orderId) {
-        repository.finishRequest(user, key, orderId);
+        repository.finishRequest(cleanId(user, "买家编号", 64), cleanId(key, "幂等键", 64), cleanId(orderId, "订单编号", 64));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -45,6 +48,7 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
         return create(id, buyer, merchant, store, "", "", items, deadline);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public OrderAggregate create(
         String id,
         String buyer,
@@ -105,13 +109,14 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     }
 
     private OrderAggregate loadOrder(String id, boolean lock) {
-        OrderAggregate o = repository.order(text(id, "订单编号", 64), lock);
+        OrderAggregate o = repository.order(cleanId(id, "订单编号", 64), lock);
         require(o != null, ResponseCode.NOT_FOUND);
         return o;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void save(OrderAggregate order) {
+        require(order != null, ResponseCode.ILLEGAL_PARAMETER);
         repository.save(order);
     }
 
@@ -170,11 +175,16 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordPayment(OrderAggregate o) {
+        require(o != null && o.getTotalCent() > 0, ResponseCode.ILLEGAL_PARAMETER);
+        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
         repository.payment(o.getId(), o.getTotalCent());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordRefund(OrderAggregate o) {
+        require(o != null, ResponseCode.ILLEGAL_PARAMETER);
+        o.requireValidRefundAmount(o.getTotalCent());
+        require(o.state() == OrderStatusEnumVO.PAID || o.state() == OrderStatusEnumVO.REFUNDED, ResponseCode.REFUND_STATE_INVALID);
         repository.refund(o.getId(), o.getTotalCent());
     }
 
@@ -212,7 +222,7 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Override
     public boolean hasOrderReviews(String orderId) {
-        return repository.hasOrderReviews(orderId);
+        return repository.hasOrderReviews(cleanId(orderId, "订单编号", 64));
     }
 
     @Override
@@ -223,5 +233,17 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     @Override
     public Set<String> reviewedOrderIds(List<String> orderIds) {
         return repository.reviewedOrderIds(orderIds);
+    }
+
+    private static String cleanId(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

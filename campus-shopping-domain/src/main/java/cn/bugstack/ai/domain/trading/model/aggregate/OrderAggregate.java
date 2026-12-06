@@ -66,23 +66,23 @@ public final class OrderAggregate {
         Instant deadline,
         Instant createdAt
     ) {
-        this.id = text(id, "订单ID", 64);
-        this.buyerId = text(buyerId, "买家ID", 64);
-        this.merchantId = text(merchantId, "商户ID", 64);
-        this.storeId = text(storeId, "门店ID", 64);
-        this.pickupStoreName = optional(pickupStoreName, 100);
-        this.pickupLocation = optional(pickupLocation, 200);
-        this.buyerRemark = optional(buyerRemark, 200);
+        this.id = cleanId(id, "订单ID", 64);
+        this.buyerId = cleanId(buyerId, "买家ID", 64);
+        this.merchantId = cleanId(merchantId, "商户ID", 64);
+        this.storeId = cleanId(storeId, "门店ID", 64);
+        this.pickupStoreName = cleanOptional(pickupStoreName, 100);
+        this.pickupLocation = cleanOptional(pickupLocation, 200);
+        this.buyerRemark = cleanOptional(buyerRemark, 200);
         this.pickupSlot = PickupSlotPolicy.normalize(pickupSlot);
-        this.paymentChannel = optional(paymentChannel, 24);
-        this.paymentTradeNo = optional(paymentTradeNo, 64);
+        this.paymentChannel = cleanOptional(paymentChannel, 24);
+        this.paymentTradeNo = cleanOptional(paymentTradeNo, 64);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
         Set<String> seen = new HashSet<>();
         List<OrderItemEntity> normalizedItems = new ArrayList<>(items.size());
         long total = 0;
         for (OrderItemEntity item : items) {
             require(item != null, ResponseCode.ILLEGAL_PARAMETER);
-            String cleanSkuId = text(item.skuId(), "SKU", 64);
+            String cleanSkuId = cleanId(item.skuId(), "SKU", 64);
             require(
                 seen.add(cleanSkuId) && item.quantity() > 0 && item.quantity() <= 99 && item.unitPriceCent() > 0 && item.unitPriceCent() <= 100000000L,
                 ResponseCode.ILLEGAL_PARAMETER
@@ -94,6 +94,7 @@ public final class OrderAggregate {
             );
             total = Math.addExact(total, Math.multiplyExact(item.unitPriceCent(), (long) item.quantity()));
         }
+        require(total > 0, ResponseCode.ILLEGAL_PARAMETER);
         this.items = List.copyOf(normalizedItems);
         this.totalCent = total;
         this.status = OrderStatusEnumVO.fromCode(status);
@@ -102,7 +103,31 @@ public final class OrderAggregate {
     }
 
     public void requireBuyer(String actor) {
-        require(buyerId.equals(actor), ResponseCode.AUTH_FORBIDDEN);
+        require(actor != null && buyerId.equals(actor), ResponseCode.AUTH_FORBIDDEN);
+    }
+
+    public void requireMerchant(String merchant) {
+        require(merchant != null && merchantId.equals(merchant), ResponseCode.AUTH_FORBIDDEN);
+    }
+
+    /** 备货与签发自提凭证仅允许在已支付未终态订单上执行。 */
+    public void requirePaidForFulfillment() {
+        require(status == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
+    }
+
+    /** 核销入口仅允许已支付订单执行及已完成订单幂等重放，拒绝待付款/已取消/已退款终态。 */
+    public void requirePickupVerifiable() {
+        require(status == OrderStatusEnumVO.PAID || status == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
+    }
+
+    /** 仅已核销完成订单允许评价。 */
+    public void requireCompletedForReview() {
+        require(status == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
+    }
+
+    /** 退款金额必须严格大于 0 且不得超过订单实付总额。 */
+    public void requireValidRefundAmount(long amountCent) {
+        require(amountCent > 0 && amountCent <= totalCent, ResponseCode.ILLEGAL_PARAMETER);
     }
 
     /**
@@ -114,13 +139,15 @@ public final class OrderAggregate {
 
     public boolean pay(Instant now, String channel, String tradeNo) {
         Objects.requireNonNull(now, "当前时间不能为空");
-        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
+        require(channel == null || !hasControlChar(channel), ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.strip().toUpperCase(Locale.ROOT);
         require(Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD").contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
+        String cleanTradeNo = cleanOptional(tradeNo, 64);
         if (status == OrderStatusEnumVO.PAID || status == OrderStatusEnumVO.COMPLETED) return false;
         require(status == OrderStatusEnumVO.PENDING_PAYMENT, ResponseCode.ORDER_STATE_INVALID);
         require(now.isBefore(deadline), ResponseCode.ORDER_EXPIRED);
         this.paymentChannel = normalizedChannel;
-        this.paymentTradeNo = optional(tradeNo, 64);
+        this.paymentTradeNo = cleanTradeNo;
         status = OrderStatusEnumVO.PAID;
         return true;
     }
@@ -147,6 +174,24 @@ public final class OrderAggregate {
     public void refund() {
         require(status == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
         status = OrderStatusEnumVO.REFUNDED;
+    }
+
+    private static String cleanId(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     public String getId() {

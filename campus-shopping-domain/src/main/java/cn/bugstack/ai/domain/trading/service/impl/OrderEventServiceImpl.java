@@ -31,17 +31,18 @@ public class OrderEventServiceImpl implements IOrderEventService {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String orderId, String afterSaleId, String type, String actorId, String actorRole, String reason) {
-        String order = text(orderId, "订单编号", 64);
-        String eventType = text(type, "事件类型", 32);
+        String order = cleanRequired(orderId, "订单编号", 64);
+        String eventType = cleanRequired(type, "事件类型", 32);
         require(eventType.matches("[A-Z_]{3,32}"), ResponseCode.ILLEGAL_PARAMETER);
-        String sale = optional(afterSaleId, 64);
-        String actor = optional(actorId, 64);
-        String role = optional(actorRole, 24);
-        String detail = optional(reason, 500);
+        String sale = cleanOptional(afterSaleId, 64);
+        String actor = cleanOptional(actorId, 64);
+        String role = cleanOptional(actorRole, 24);
+        String detail = cleanOptional(reason, 500);
+        long round = 0L;
         String dedupe = (sale.isBlank() ? "" : sale + ":") + eventType;
         // 平台驳回后买家可再次介入；同一售后类型的多轮决定用轮次区分，避免 INSERT IGNORE 吞掉后续真实记录。
         if (!sale.isBlank() && (eventType.equals("REFUND_DISPUTED") || eventType.equals("PLATFORM_REJECTED"))) {
-            long round =
+            round =
                 repository
                     .events(order)
                     .stream()
@@ -49,8 +50,9 @@ public class OrderEventServiceImpl implements IOrderEventService {
                     .count() + 1;
             dedupe += ":" + round;
         }
-        if (dedupe.length() > 80) {
-            dedupe = Fingerprints.sha256(dedupe);
+        // 超长键或含分隔符的异常编号统一走域分离且定长前缀编码的 SHA-256 摘要（总长 66 <= 80），杜绝截断与碰撞。
+        if (dedupe.length() > 80 || sale.indexOf(':') >= 0) {
+            dedupe = "h:" + Fingerprints.of(sale, eventType, round);
         }
         repository.append(
             new OrderEventVO(UUID.randomUUID().toString(), order, sale.isBlank() ? null : sale, eventType, clock.instant(), actor, role, detail),
@@ -60,13 +62,35 @@ public class OrderEventServiceImpl implements IOrderEventService {
 
     @Override
     public List<OrderEventVO> events(String orderId) {
-        return repository.events(text(orderId, "订单编号", 64));
+        return repository.events(cleanRequired(orderId, "订单编号", 64));
     }
 
     @Override
     public Map<String, List<OrderEventVO>> eventsByOrders(List<String> orderIds) {
         require(orderIds != null && orderIds.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
-        List<String> ids = orderIds.stream().distinct().toList();
+        List<String> ids = orderIds
+            .stream()
+            .map(id -> cleanRequired(id, "订单编号", 64))
+            .distinct()
+            .toList();
         return ids.isEmpty() ? Map.of() : repository.eventsByOrders(ids).stream().collect(Collectors.groupingBy(OrderEventVO::orderId));
+    }
+
+    private static String cleanRequired(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

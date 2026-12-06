@@ -39,7 +39,7 @@ public class CartCaseImpl implements ICartCase {
     @Transactional(rollbackFor = Exception.class)
     public void set(String user, String sku, int quantity) {
         accounts.requireActive(user);
-        String checked = Checks.text(sku, "SKU", 64);
+        String checked = cleanSku(sku);
         Checks.require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
         // 当前读复用购物车行锁；缺货、下架和停业后仍允许减少原数量。
@@ -55,6 +55,7 @@ public class CartCaseImpl implements ICartCase {
         var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
         Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
         var offer = lockedOffers.get(0);
+        Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
         var stocks = inventory.stocksForConfirmation(List.of(checked));
         Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
         Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
@@ -64,7 +65,7 @@ public class CartCaseImpl implements ICartCase {
     @Transactional(rollbackFor = Exception.class)
     public void add(String user, String sku, int quantity) {
         accounts.requireActive(user);
-        String checked = Checks.text(sku, "SKU", 64);
+        String checked = cleanSku(sku);
         Checks.require(quantity > 0 && quantity <= 99, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
         var hints = catalog.saleOffers(List.of(checked));
@@ -74,18 +75,32 @@ public class CartCaseImpl implements ICartCase {
         var lockedOffers = catalog.saleOffersForUpdate(List.of(checked));
         Checks.require(!lockedOffers.isEmpty(), ResponseCode.PRODUCT_UNAVAILABLE);
         var offer = lockedOffers.get(0);
+        Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
         var stocks = inventory.stocksForConfirmation(List.of(checked));
+        Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
+        Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= quantity, ResponseCode.STOCK_NOT_ENOUGH);
         // 与 AI 确认共用锁内累计能力；并发标签页不能用旧快照覆盖其他请求的增量。
         int total = trading.addCart(user, offer.merchantId(), checked, quantity);
-        Checks.require(stocks.size() <= 1, ResponseCode.STOCK_STATE_INVALID);
-        Checks.require(!stocks.isEmpty() && stocks.get(0).onHand() - stocks.get(0).reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
+        Checks.require(stocks.get(0).onHand() - stocks.get(0).reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void delete(String user, String sku) {
         accounts.requireActive(user);
-        String checked = Checks.text(sku, "SKU", 64);
+        String checked = cleanSku(sku);
         trading.lockCart(user);
         trading.deleteCart(user, checked);
+    }
+
+    private static String cleanSku(String sku) {
+        Checks.require(sku != null && !hasControlChar(sku), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.text(sku, "SKU", 64);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }
