@@ -9,6 +9,8 @@ import jakarta.annotation.Resource;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +19,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** 每条候选在独立用例事务中重新检查截止时间和状态，多个实例重复扫描仍安全；配置 Redis 时额外加分布式锁减少争抢。 */
+/**
+ * 订单超时关闭兜底定时任务：
+ * 本类不开启跨批次数据库事务，每条候选在独立用例事务（{@link IOrderLifecycleCase#expire(String)}）中重新检查截止时间与状态；
+ * 配置 Redis 时额外通过分布式锁减少多实例争抢，并通过有界毒单指数退避表（上限 512）防止坏单阻塞健康订单。
+ */
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "campus.jobs.enabled", havingValue = "true", matchIfMissing = true)
@@ -50,6 +56,7 @@ public class OrderExpiryJob {
     private final AtomicLong scans = new AtomicLong();
     private final AtomicLong expiredCount = new AtomicLong();
     private final AtomicLong skippedBackoffCount = new AtomicLong();
+    private final AtomicLong evictedBackoffCount = new AtomicLong();
     private final AtomicLong lastScanDurationMs = new AtomicLong();
     private final ConcurrentHashMap<String, FailureBackoff> failureBackoffs = new ConcurrentHashMap<>();
 
@@ -63,6 +70,10 @@ public class OrderExpiryJob {
 
     public long skippedBackoffCount() {
         return skippedBackoffCount.get();
+    }
+
+    public long evictedBackoffCount() {
+        return evictedBackoffCount.get();
     }
 
     public long lastScanDurationMs() {
@@ -98,17 +109,23 @@ public class OrderExpiryJob {
                     lastScanDurationMs.get()
                 );
             }
-            if (redisHub != null && (cursor == null || cursor.isEmpty())) {
-                String saved = redisHub.loadExpiryCursor();
+            if (cursor == null || cursor.isEmpty()) {
+                String saved = loadExpiryCursorSafe();
                 if (saved != null && !saved.isEmpty()) cursor = saved;
             }
             if (cursor == null || cursor.isEmpty()) {
                 fullLocalSweepInProgress = true;
             }
-            // 每轮最多2000笔；游标跨轮保留，连续失败毒单进入指数退避冷却，不阻塞后续健康订单关单。
+            // 每轮最多 2000 笔；游标跨轮保留，每笔订单在独立用例事务内执行，连续失败毒单进入指数退避冷却。
             for (int batch = 0; batch < 20; batch++) {
-                var ids = trading.expiredAfter(cursor, 100);
+                List<String> ids = trading.expiredAfter(cursor, 100);
+                if (ids == null) {
+                    ids = List.of();
+                }
                 for (String id : ids) {
+                    if (id == null || id.isBlank()) {
+                        continue;
+                    }
                     Instant now = now();
                     FailureBackoff backoff = failureBackoffs.get(id);
                     if (backoff != null && now.isBefore(backoff.nextRetryAt())) {
@@ -136,14 +153,14 @@ public class OrderExpiryJob {
                     }
                     cursor = id;
                 }
-                if (redisHub != null) redisHub.saveExpiryCursor(cursor);
+                saveExpiryCursorSafe(cursor);
                 if (ids.size() < 100) {
                     cursor = "";
-                    if (redisHub != null) redisHub.saveExpiryCursor("");
+                    saveExpiryCursorSafe("");
                     if (fullLocalSweepInProgress) {
                         long completedSweep = sweepGeneration;
                         // 本实例完整扫完一轮后，未再出现的退避项已支付/取消或由延时队列关闭，直接回收避免幽灵占用。
-                        failureBackoffs.entrySet().removeIf(entry -> entry.getValue().lastSeenSweep() < completedSweep);
+                        pruneResolvedBackoffEntries(completedSweep);
                         sweepGeneration++;
                         fullLocalSweepInProgress = false;
                     }
@@ -171,9 +188,9 @@ public class OrderExpiryJob {
             return updated;
         }
         if (failureBackoffs.size() >= MAX_BACKOFF_ENTRIES) {
-            evictStaleBackoffEntries(now);
+            evictStaleOrEldestExpired(now);
         }
-        // 容量仍满说明已有 512 条活跃毒单被追踪；不驱逐活跃项以避免全量抖动导致所有毒单都无法进入退避。
+        // 容量仍满说明已有 512 条当轮/冷却期内活跃毒单被追踪；不驱逐活跃项以避免全量抖动导致活锁。
         if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
             failureBackoffs.put(orderId, updated);
         }
@@ -188,14 +205,76 @@ public class OrderExpiryJob {
         return Math.min(INITIAL_BACKOFF_SECONDS << shift, MAX_BACKOFF_SECONDS);
     }
 
-    /** 退避表受 512 条上限约束；容量满时仅清理已过陈旧窗口或旧轮次非冷却项，避免误清当轮毒单记录。 */
-    private void evictStaleBackoffEntries(Instant now) {
+    /**
+     * 退避表受 512 条上限约束：
+     * 1) 优先清理超过陈旧宽限窗口（nextRetryAt + 300s）的过期项；
+     * 2) 若仍满载，仅按最老轮次/最早到期/最早失败顺序驱逐 1 条旧轮次已到期项，
+     *    避免一次性清空整表引发其余毒单失去退避历史与全表抖动活锁。
+     */
+    private void evictStaleOrEldestExpired(Instant now) {
+        int beforeStale = failureBackoffs.size();
         failureBackoffs.entrySet().removeIf(entry -> now.isAfter(entry.getValue().nextRetryAt().plusSeconds(MAX_BACKOFF_SECONDS)));
+        int removedStale = beforeStale - failureBackoffs.size();
+        if (removedStale > 0) {
+            evictedBackoffCount.addAndGet(removedStale);
+        }
         if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
             return;
         }
         long activeSweep = sweepGeneration;
-        failureBackoffs.entrySet().removeIf(entry -> entry.getValue().lastSeenSweep() < activeSweep && !now.isBefore(entry.getValue().nextRetryAt()));
+        String eldestKey = null;
+        FailureBackoff eldest = null;
+        for (Map.Entry<String, FailureBackoff> entry : failureBackoffs.entrySet()) {
+            FailureBackoff candidate = entry.getValue();
+            // 仅淘汰早于上一轮完整扫描（lastSeenSweep < activeSweep - 1）且冷却已到期的最老条目，
+            // 避免字典序靠前的新毒单在当轮刚开始时把上一轮活跃的 512 条毒单链式挤出引发活锁。
+            if (candidate.lastSeenSweep() < activeSweep - 1 && !now.isBefore(candidate.nextRetryAt())) {
+                if (eldest == null || isOlder(candidate, eldest)) {
+                    eldest = candidate;
+                    eldestKey = entry.getKey();
+                }
+            }
+        }
+        if (eldestKey != null && failureBackoffs.remove(eldestKey, eldest)) {
+            evictedBackoffCount.incrementAndGet();
+        }
+    }
+
+    private void pruneResolvedBackoffEntries(long completedSweep) {
+        int before = failureBackoffs.size();
+        failureBackoffs.entrySet().removeIf(entry -> entry.getValue().lastSeenSweep() < completedSweep);
+        int removed = before - failureBackoffs.size();
+        if (removed > 0) {
+            evictedBackoffCount.addAndGet(removed);
+        }
+    }
+
+    private static boolean isOlder(FailureBackoff candidate, FailureBackoff currentEldest) {
+        int sweepCmp = Long.compare(candidate.lastSeenSweep(), currentEldest.lastSeenSweep());
+        if (sweepCmp != 0) return sweepCmp < 0;
+        int retryCmp = candidate.nextRetryAt().compareTo(currentEldest.nextRetryAt());
+        if (retryCmp != 0) return retryCmp < 0;
+        return candidate.lastFailedAt().isBefore(currentEldest.lastFailedAt());
+    }
+
+    private String loadExpiryCursorSafe() {
+        if (redisHub == null) return "";
+        try {
+            String saved = redisHub.loadExpiryCursor();
+            return saved == null ? "" : saved;
+        } catch (RuntimeException error) {
+            log.debug("order_expiry_cursor_load_degraded diagnostic={}", FailureDiagnostics.describe(error));
+            return "";
+        }
+    }
+
+    private void saveExpiryCursorSafe(String value) {
+        if (redisHub == null) return;
+        try {
+            redisHub.saveExpiryCursor(value);
+        } catch (RuntimeException error) {
+            log.debug("order_expiry_cursor_save_degraded diagnostic={}", FailureDiagnostics.describe(error));
+        }
     }
 
     private Instant now() {
