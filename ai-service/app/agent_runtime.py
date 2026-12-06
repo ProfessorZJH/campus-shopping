@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import json
 import math
+import queue
 import re
 import threading
 import time
@@ -29,6 +31,8 @@ MAX_STREAM_TOOL_CALLS = 16
 MAX_STREAM_ARGUMENTS_BYTES = 65_536
 MAX_STREAM_CONTENT_BYTES = 262_144
 MAX_SEEN_EVENT_IDS = 4096
+MAX_TOOL_CALL_ID_LEN = 128
+MAX_TOOL_NAME_LEN = 64
 DEFAULT_MAX_RUN_SECONDS = 60.0
 MAX_RUN_SECONDS_LIMIT = 600.0
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -101,7 +105,15 @@ class _PartialToolCall:
             payload = json.loads("".join(self.arguments))
         except (TypeError, ValueError):
             raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS") from None
-        if not isinstance(payload, dict) or not self.name or not self.call_id:
+        if (
+            not isinstance(payload, dict)
+            or not self.name
+            or len(self.name) > MAX_TOOL_NAME_LEN
+            or _CONTROL_CHAR_RE.search(self.name)
+            or not self.call_id
+            or len(self.call_id) > MAX_TOOL_CALL_ID_LEN
+            or _CONTROL_CHAR_RE.search(self.call_id)
+        ):
             raise AgentContractError("INVALID_STREAM_TOOL_CALL")
         return ToolCall(self.call_id, self.name, payload)
 
@@ -122,7 +134,7 @@ class ToolCallAccumulator:
             raise AgentContractError("INVALID_STREAM_CHUNK")
         event_id = chunk.get("_event_id")
         if event_id is not None:
-            if not isinstance(event_id, str) or not event_id or len(event_id) > 256:
+            if not isinstance(event_id, str) or not event_id or len(event_id) > 256 or _CONTROL_CHAR_RE.search(event_id):
                 raise AgentContractError("INVALID_STREAM_EVENT_ID")
             if event_id in self._seen_event_ids:
                 return
@@ -170,9 +182,13 @@ class ToolCallAccumulator:
             call_id = call.get("id")
             name = function.get("name")
             fragment = function.get("arguments", "")
-            if call_id is not None and not isinstance(call_id, str):
+            if call_id is not None and (
+                not isinstance(call_id, str) or len(call_id) > MAX_TOOL_CALL_ID_LEN or _CONTROL_CHAR_RE.search(call_id)
+            ):
                 raise AgentContractError("INVALID_STREAM_TOOL_CALL")
-            if name is not None and not isinstance(name, str):
+            if name is not None and (
+                not isinstance(name, str) or len(name) > MAX_TOOL_NAME_LEN or _CONTROL_CHAR_RE.search(name)
+            ):
                 raise AgentContractError("INVALID_STREAM_TOOL_CALL")
             if not isinstance(fragment, str):
                 raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS")
@@ -239,6 +255,8 @@ def _tool_calls(message: Mapping[str, Any]) -> list[ToolCall]:
     raw_calls = message.get("tool_calls") or []
     if not isinstance(raw_calls, list):
         raise AgentModelError("INVALID_MODEL_TOOL_CALLS")
+    if len(raw_calls) > MAX_STREAM_TOOL_CALLS:
+        raise AgentModelError("TOOL_CALL_LIMIT")
     result = []
     for index, raw in enumerate(raw_calls):
         if not isinstance(raw, Mapping):
@@ -246,10 +264,13 @@ def _tool_calls(message: Mapping[str, Any]) -> list[ToolCall]:
         if raw.get("type") != "function":
             raise AgentModelError("INVALID_MODEL_TOOL_CALL")
         function = raw.get("function") or {}
-        if not isinstance(function, Mapping) or not isinstance(function.get("name"), str):
+        fn_name = function.get("name") if isinstance(function, Mapping) else None
+        if not isinstance(fn_name, str) or not fn_name or len(fn_name) > MAX_TOOL_NAME_LEN or _CONTROL_CHAR_RE.search(fn_name):
             raise AgentModelError("INVALID_MODEL_TOOL_CALL")
         arguments = function.get("arguments", {})
         if isinstance(arguments, str):
+            if len(arguments.encode("utf-8")) > MAX_STREAM_ARGUMENTS_BYTES:
+                raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
             try:
                 arguments = json.loads(arguments)
             except (TypeError, ValueError):
@@ -257,9 +278,9 @@ def _tool_calls(message: Mapping[str, Any]) -> list[ToolCall]:
         if not isinstance(arguments, dict):
             raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
         call_id = raw.get("id")
-        if not isinstance(call_id, str) or not call_id:
+        if not isinstance(call_id, str) or not call_id or len(call_id) > MAX_TOOL_CALL_ID_LEN or _CONTROL_CHAR_RE.search(call_id):
             raise AgentModelError("INVALID_MODEL_TOOL_CALL")
-        result.append(ToolCall(call_id, function["name"], arguments))
+        result.append(ToolCall(call_id, fn_name, arguments))
     return result
 
 
@@ -402,6 +423,8 @@ class AgentRuntime:
             remaining = deadline_mono - self._clock()
             if cancel_event is not None and cancel_event.is_set():
                 raise AgentModelError("RUN_CANCELLED")
+            if scope.turn_expires_at is not None and datetime.now(timezone.utc).timestamp() >= float(scope.turn_expires_at):
+                scope.assert_active()
             if remaining <= 0:
                 scope.assert_active()
                 raise AgentModelError("RUN_DEADLINE_EXCEEDED")
@@ -435,7 +458,7 @@ class AgentRuntime:
             self._assert_budget(scope, deadline_mono, cancel_event)
             for step in range(self.max_tool_calls + 1):
                 self._assert_budget(scope, deadline_mono, cancel_event)
-                step_meta = self._metadata(run_id, step, deadline_mono)
+                step_meta = self._metadata(run_id, step, deadline_mono, scope)
                 response = self._call_with_budget(
                     lambda msgs=list(messages), defs=self.registry.definitions(), meta=step_meta: self.model.complete(
                         messages=msgs,
@@ -530,33 +553,99 @@ class AgentRuntime:
             for step in range(self.max_tool_calls + 1):
                 self._assert_budget(scope, deadline_mono, cancel_event)
                 accumulator = ToolCallAccumulator()
-                stream_iter = iter(
-                    self.model.stream(
-                        messages=list(messages),
-                        tools=self.registry.definitions(),
-                        metadata=self._metadata(run_id, step, deadline_mono),
-                    )
-                )
-                sentinel = object()
+                step_meta = self._metadata(run_id, step, deadline_mono, scope)
+                step_messages = list(messages)
+                step_tools = self.registry.definitions()
+                chunk_queue: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=64)
+                stop_event = threading.Event()
+                closed_event = threading.Event()
+                ctx = contextvars.copy_context()
+
+                def _stream_worker(
+                    _msgs=step_messages,
+                    _tools=step_tools,
+                    _meta=step_meta,
+                    _queue=chunk_queue,
+                    _stop=stop_event,
+                    _closed=closed_event,
+                ) -> None:
+                    stream_iter = None
+                    try:
+                        stream_iter = iter(
+                            self.model.stream(
+                                messages=_msgs,
+                                tools=_tools,
+                                metadata=_meta,
+                            )
+                        )
+                        for item in stream_iter:
+                            if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
+                                break
+                            while not _stop.is_set():
+                                if cancel_event is not None and cancel_event.is_set():
+                                    break
+                                try:
+                                    _queue.put(("chunk", item), timeout=0.02)
+                                    break
+                                except queue.Full:
+                                    continue
+                            if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
+                                break
+                        if not _stop.is_set() and not (cancel_event is not None and cancel_event.is_set()):
+                            while not _stop.is_set():
+                                if cancel_event is not None and cancel_event.is_set():
+                                    break
+                                try:
+                                    _queue.put(("done", None), timeout=0.02)
+                                    break
+                                except queue.Full:
+                                    continue
+                    except BaseException as exc:  # noqa: BLE001
+                        if not _stop.is_set():
+                            try:
+                                _queue.put(("error", exc), timeout=0.1)
+                            except queue.Full:
+                                pass
+                    finally:
+                        if stream_iter is not None:
+                            close_fn = getattr(stream_iter, "close", None)
+                            if callable(close_fn):
+                                try:
+                                    close_fn()
+                                except Exception:
+                                    pass
+                        _closed.set()
+
+                reader = threading.Thread(target=ctx.run, args=(_stream_worker,), name="agent-runtime-stream", daemon=True)
+                reader.start()
                 try:
                     while True:
-                        chunk = self._call_with_budget(
-                            lambda it=stream_iter, end=sentinel: next(it, end),
-                            scope=scope,
-                            deadline_mono=deadline_mono,
-                            cancel_event=cancel_event,
-                        )
-                        if chunk is sentinel:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise AgentModelError("RUN_CANCELLED")
+                        if scope.turn_expires_at is not None and datetime.now(timezone.utc).timestamp() >= float(scope.turn_expires_at):
+                            scope.assert_active()
+                        remaining = deadline_mono - self._clock()
+                        if remaining <= 0:
+                            scope.assert_active()
+                            raise AgentModelError("RUN_DEADLINE_EXCEEDED")
+                        try:
+                            kind, item = chunk_queue.get(timeout=min(remaining, 0.02))
+                        except queue.Empty:
+                            continue
+                        if kind == "done":
                             break
-                        accumulator.accept(chunk)
+                        if kind == "error":
+                            raise item
+                        accumulator.accept(item)
                         self._assert_budget(scope, deadline_mono, cancel_event)
                 finally:
-                    close_fn = getattr(stream_iter, "close", None)
-                    if callable(close_fn):
+                    stop_event.set()
+                    while True:
                         try:
-                            close_fn()
-                        except Exception:
-                            pass
+                            chunk_queue.get_nowait()
+                        except queue.Empty:
+                            break
+                    closed_event.wait(timeout=0.05)
                 self._assert_budget(scope, deadline_mono, cancel_event)
                 answer, requested, stream_usage = accumulator.finish()
                 usage = _merge_usage(usage, stream_usage)
@@ -609,8 +698,11 @@ class AgentRuntime:
     def _wire_call(call: ToolCall) -> dict[str, Any]:
         return {"id": call.call_id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False, separators=(",", ":"))}}
 
-    def _metadata(self, run_id: str, step: int, deadline_mono: float) -> dict[str, Any]:
+    def _metadata(self, run_id: str, step: int, deadline_mono: float, scope: AgentScope | None = None) -> dict[str, Any]:
         remaining = max(0.0, deadline_mono - self._clock())
+        if scope is not None and scope.turn_expires_at is not None:
+            lease_remaining = max(0.0, float(scope.turn_expires_at) - datetime.now(timezone.utc).timestamp())
+            remaining = min(remaining, lease_remaining)
         metadata: dict[str, Any] = {
             "runId": run_id,
             "remainingSeconds": remaining,
@@ -639,15 +731,15 @@ class AgentRuntime:
                     self._diag["deadlineExceeded"] += 1
         logger.info(
             "agent_run_finished run_id=%s request_id=%s trace_id=%s span_id=%s model=%s status=%s evidence_status=%s tool_calls=%d duration_ms=%d error_code=%s",
-            result.run_id,
-            obs_request_id.get(),
-            obs_trace_id.get(),
-            obs_span_id.get(),
+            _sanitize_log_token(result.run_id),
+            _sanitize_log_token(obs_request_id.get()),
+            _sanitize_log_token(obs_trace_id.get()),
+            _sanitize_log_token(obs_span_id.get()),
             _sanitize_log_token(self.model_name),
             result.status,
             result.evidence_status,
             len(result.tool_calls),
             result.duration_ms,
-            result.error_code or "",
+            _sanitize_log_token(result.error_code or ""),
         )
         return result

@@ -13,12 +13,14 @@ import math
 import re
 import time
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 import httpx
 
 from .provider import (
     EndpointCircuitBreaker,
     RETRYABLE_HTTP_STATUSES,
+    _CONTENT_LENGTH_RE,
     build_outbound_headers,
     has_control_chars,
 )
@@ -93,9 +95,19 @@ class MilvusRestClient:
         cb_open_seconds: float | None = None,
         clock: Callable[[], float] | None = None,
     ):
-        if not isinstance(uri, str) or not uri or has_control_chars(uri):
+        if not isinstance(uri, str) or not uri or not uri.isascii() or has_control_chars(uri) or any(ch.isspace() for ch in uri):
             raise ValueError("Milvus REST requires a valid endpoint and token")
-        if not isinstance(token, str) or not token or has_control_chars(token):
+        parsed_uri = urlsplit(uri)
+        if (
+            parsed_uri.scheme not in ("http", "https")
+            or not parsed_uri.hostname
+            or parsed_uri.username is not None
+            or parsed_uri.password is not None
+            or parsed_uri.query
+            or parsed_uri.fragment
+        ):
+            raise ValueError("Milvus REST requires a valid endpoint and token")
+        if not isinstance(token, str) or not token or not token.isascii() or has_control_chars(token):
             raise ValueError("Milvus REST requires a valid endpoint and token")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Milvus REST timeout must be positive")
@@ -134,16 +146,21 @@ class MilvusRestClient:
         if attempt >= max_retries:
             return False
         remaining = deadline - self._clock()
-        if remaining <= 0.02:
-            return False
         delay = min(self._retry_base_delay * (2 ** attempt), self._RETRY_MAX_DELAY_SECONDS)
-        if delay >= remaining:
+        if remaining - delay <= 0.02:
             return False
         if delay > 0:
             time.sleep(delay)
         return (deadline - self._clock()) > 0.01
 
-    def _read_bounded_json(self, path: str, payload: dict[str, Any], headers: dict[str, str], remaining: float) -> dict[str, Any]:
+    def _read_bounded_json(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+        remaining: float,
+        deadline: float,
+    ) -> dict[str, Any]:
         req_kwargs: dict[str, Any] = {"json": payload, "headers": headers}
         if isinstance(self._client, _REAL_HTTPX_CLIENT):
             req_kwargs["timeout"] = httpx.Timeout(min(self._timeout, max(0.05, remaining)), read=max(0.05, remaining))
@@ -151,14 +168,19 @@ class MilvusRestClient:
             response.raise_for_status()
             resp_headers = getattr(response, "headers", None)
             if resp_headers is not None:
-                encoding = resp_headers.get("content-encoding", "identity").lower()
+                encoding = resp_headers.get("content-encoding", "identity").strip().lower()
                 if encoding not in ("", "identity"):
                     raise MilvusRestError("Milvus REST returned unsupported content encoding")
                 length = resp_headers.get("content-length")
-                if length is not None and (not length.isdigit() or int(length) > self._max_response_bytes):
+                if length is not None and (
+                    not _CONTENT_LENGTH_RE.fullmatch(length.strip())
+                    or int(length.strip()) > self._max_response_bytes
+                ):
                     raise MilvusRestError("Milvus REST response exceeded size limit")
             data = bytearray()
             for part in response.iter_bytes(chunk_size=65536):
+                if self._clock() >= deadline:
+                    raise httpx.ReadTimeout("deadline exceeded")
                 if len(part) > self._max_response_bytes - len(data):
                     raise MilvusRestError("Milvus REST response exceeded size limit")
                 data.extend(part)
@@ -174,7 +196,7 @@ class MilvusRestClient:
         if operation not in self._PATHS:
             raise ValueError("Unsupported Milvus REST operation")
         try:
-            raw_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            raw_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
         except (TypeError, ValueError):
             raise ValueError("Milvus REST request payload is not serializable") from None
         if raw_size > MAX_MILVUS_REQUEST_BYTES:
@@ -187,7 +209,7 @@ class MilvusRestClient:
         except ValueError:
             raise MilvusRestError("Milvus REST request headers invalid") from None
 
-        self._breaker.acquire(lambda: MilvusCircuitOpenError("Milvus REST circuit breaker is open"))
+        is_probe, cb_gen = self._breaker.acquire_ticket(lambda: MilvusCircuitOpenError("Milvus REST circuit breaker is open"))
         recorded_outcome = False
         # 仅对严格只读幂等操作开启有限次指数退避重试；写入/删改操作绝不盲目重试。
         max_retries = self._max_retries if operation in _IDEMPOTENT_READ_OPERATIONS else 0
@@ -199,43 +221,44 @@ class MilvusRestClient:
             while True:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
-                    self._breaker.record_failure()
+                    self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                     recorded_outcome = True
                     raise MilvusRestError("Milvus REST request timed out") from None
                 try:
-                    body = self._read_bounded_json(path, payload, headers, remaining)
+                    body = self._read_bounded_json(path, payload, headers, remaining, deadline)
                     break
                 except MilvusRestError:
                     raise
                 except httpx.HTTPStatusError as exc:
-                    status = exc.response.status_code
+                    raw_status = getattr(getattr(exc, "response", None), "status_code", None)
+                    status = int(raw_status) if isinstance(raw_status, int) and 100 <= raw_status <= 599 else 502
                     if status in RETRYABLE_HTTP_STATUSES and self._backoff_if_budget_allows(attempt, max_retries, deadline):
                         attempt += 1
                         continue
                     if status == 429 or status >= 500:
-                        self._breaker.record_failure()
+                        self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                         recorded_outcome = True
                     raise MilvusRestError(f"Milvus REST returned HTTP {status}") from None
                 except httpx.TransportError:
                     if self._backoff_if_budget_allows(attempt, max_retries, deadline):
                         attempt += 1
                         continue
-                    self._breaker.record_failure()
+                    self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                     recorded_outcome = True
                     raise MilvusRestError("Milvus REST transport failed") from None
                 except httpx.HTTPError:
-                    self._breaker.record_failure()
+                    self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                     recorded_outcome = True
                     raise MilvusRestError("Milvus REST request failed") from None
 
             if body.get("code") != 0:
                 raise MilvusRestError("Milvus REST request rejected")
-            self._breaker.record_success()
+            self._breaker.record_success(is_probe=is_probe, generation=cb_gen)
             recorded_outcome = True
             return body.get("data")
         finally:
             if not recorded_outcome:
-                self._breaker.release_probe()
+                self._breaker.release_probe(is_probe=is_probe, generation=cb_gen)
 
     @staticmethod
     def _validate_collection_name(collection_name: str) -> str:
@@ -253,6 +276,8 @@ class MilvusRestClient:
     def _validate_output_fields(cls, output_fields: Sequence[str] | None) -> list[str]:
         if output_fields is None:
             return []
+        if isinstance(output_fields, (str, bytes, bytearray)) or not isinstance(output_fields, Sequence):
+            raise ValueError("Milvus output_fields must be a sequence of field names")
         fields = list(output_fields)
         if len(fields) > MAX_MILVUS_OUTPUT_FIELDS:
             raise ValueError("Milvus output_fields exceeds limit")
@@ -304,10 +329,9 @@ class MilvusRestClient:
         if not isinstance(metric_type, str) or not re.fullmatch(r"[A-Z0-9_]{1,32}", metric_type):
             raise ValueError("Milvus metric_type is invalid")
         id_kind = str(id_type).lower().replace("_", "")
-        normalized_id_type = {"string": "VarChar", "varchar": "VarChar", "int64": "Int64"}.get(
-            id_kind,
-            id_type,
-        )
+        normalized_id_type = {"string": "VarChar", "varchar": "VarChar", "int64": "Int64"}.get(id_kind)
+        if normalized_id_type is None:
+            raise ValueError("Milvus id_type is invalid")
         params: dict[str, Any] = {}
         if normalized_id_type == "VarChar":
             if isinstance(max_length, bool) or not isinstance(max_length, int) or not 1 <= max_length <= 65535:
@@ -377,11 +401,15 @@ class MilvusRestClient:
         return list(data or [])
 
     def insert(self, collection_name: str, data: Sequence[dict[str, Any]], **kwargs: Any) -> Any:
+        if isinstance(data, (str, bytes, bytearray)) or not isinstance(data, Sequence):
+            raise ValueError("Milvus insert data must be a sequence")
         payload = self._collection_payload(collection_name)
         payload["data"] = list(data)
         return self._post("insert", payload)
 
     def upsert(self, collection_name: str, data: Sequence[dict[str, Any]], **kwargs: Any) -> Any:
+        if isinstance(data, (str, bytes, bytearray)) or not isinstance(data, Sequence):
+            raise ValueError("Milvus upsert data must be a sequence")
         payload = self._collection_payload(collection_name)
         payload["data"] = list(data)
         return self._post("upsert", payload)
@@ -401,9 +429,23 @@ class MilvusRestClient:
         clean_filter = self._sanitize_filter(filter)
         clean_fields = self._validate_output_fields(output_fields)
         clean_limit = self._validate_limit(limit)
+        if not isinstance(metric_type, str) or not re.fullmatch(r"[A-Z0-9_]{1,32}", metric_type):
+            raise ValueError("Milvus metric_type is invalid")
+        if isinstance(data, (str, bytes, bytearray)) or not isinstance(data, Sequence) or not data:
+            raise ValueError("Milvus search data must be a non-empty vector sequence")
+        vectors: list[list[float]] = []
+        for vector in data:
+            if isinstance(vector, (str, bytes, bytearray)) or not isinstance(vector, Sequence) or not vector:
+                raise ValueError("Milvus search vector is invalid")
+            cleaned_vec: list[float] = []
+            for value in vector:
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                    raise ValueError("Milvus search vector contains invalid number")
+                cleaned_vec.append(float(value))
+            vectors.append(cleaned_vec)
         payload: dict[str, Any] = {
             "collectionName": self._validate_collection_name(collection_name),
-            "data": [list(vector) for vector in data],
+            "data": vectors,
             "annsField": anns_field,
             "limit": clean_limit,
             "outputFields": clean_fields,
@@ -424,6 +466,8 @@ class MilvusRestClient:
 
     @staticmethod
     def _ids_filter(ids: Sequence[str]) -> str:
+        if isinstance(ids, (str, bytes, bytearray)) or not isinstance(ids, Sequence):
+            raise ValueError("Milvus delete requires a sequence of valid ids")
         values = list(dict.fromkeys(ids))
         if (
             not values

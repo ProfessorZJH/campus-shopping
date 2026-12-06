@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import hmac
 import json
 import math
+import secrets
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .agent_contract import AgentContractError, SearchProductsArguments
@@ -30,7 +33,9 @@ MAX_ROUND_TRIPS = 4
 MAX_BODY_TEXT = 12000
 MAX_CACHED_STATES = 512
 MAX_TOOL_RESULT_BYTES = 65_536
+MAX_TOOL_ARGUMENTS_BYTES = 65_536
 DEFAULT_MAX_TURN_SECONDS = 60.0
+MAX_TURN_SECONDS_LIMIT = 600.0
 _HEX_CHARS = frozenset("0123456789abcdef")
 
 
@@ -86,6 +91,13 @@ class RuntimeScope(StrictModel):
     @classmethod
     def safe_scope_ids(cls, value: str | None) -> str | None:
         return _reject_control_chars(value, "scope identifier")
+
+    @field_validator("authorizedMerchantIds", "permissions")
+    @classmethod
+    def safe_scope_lists(cls, values: list[str]) -> list[str]:
+        for item in values:
+            _reject_control_chars(item, "scope list item")
+        return values
 
     @field_validator("turnExpiresAt")
     @classmethod
@@ -207,10 +219,17 @@ class RuntimeBridge:
         max_cached_states: int = MAX_CACHED_STATES,
         max_turn_seconds: float = DEFAULT_MAX_TURN_SECONDS,
     ):
+        if (
+            isinstance(max_turn_seconds, bool)
+            or not isinstance(max_turn_seconds, (int, float))
+            or not math.isfinite(max_turn_seconds)
+            or not 0 < float(max_turn_seconds) <= MAX_TURN_SECONDS_LIMIT
+        ):
+            raise ValueError("max_turn_seconds must be a finite value in (0, 600]")
         self.settings = settings
         self.model = model or OpenAICompatibleToolModel(settings)
         self._max_cached_states = max(1, max_cached_states)
-        self._max_turn_seconds = max(0.05, float(max_turn_seconds))
+        self._max_turn_seconds = float(max_turn_seconds)
         self._lock = threading.RLock()
         self._continuations: dict[str, _Continuation] = {}
         self._responses: dict[tuple[str, str], tuple[float, str, RuntimeBridgeResponse]] = {}
@@ -270,6 +289,7 @@ class RuntimeBridge:
         if (
             not isinstance(configured_key, str)
             or not configured_key
+            or has_control_chars(configured_key)
             or not isinstance(service_key, str)
             or not service_key
             or has_control_chars(service_key)
@@ -319,6 +339,49 @@ class RuntimeBridge:
 
     def _response(self, request: RuntimeBridgeRequest, **kwargs: Any) -> RuntimeBridgeResponse:
         return RuntimeBridgeResponse(runId=request.runId, requestId=request.requestId, **kwargs)
+
+    def _call_model_with_budget(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        metadata: dict[str, Any],
+        turn_expires_at: float,
+        deadline_mono: float,
+        cancel_event: threading.Event | None,
+    ) -> Any:
+        """在独立守护线程中执行模型调用，确保慢模型/阻塞调用严格受截止时间、租约过期与取消信号约束。"""
+        done = threading.Event()
+        outcome: dict[str, Any] = {}
+        ctx = contextvars.copy_context()
+
+        def _worker() -> None:
+            try:
+                outcome["value"] = ctx.run(
+                    lambda: self.model.complete(messages=messages, tools=tools, metadata=metadata)
+                )
+            except BaseException as exc:  # noqa: BLE001
+                outcome["error"] = exc
+            finally:
+                done.set()
+
+        thread = threading.Thread(target=_worker, name="runtime-bridge-model", daemon=True)
+        thread.start()
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeBridgeError("RUN_CANCELLED", 499)
+            if turn_expires_at <= datetime.now(timezone.utc).timestamp():
+                raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
+            remaining = deadline_mono - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeBridgeError("UPSTREAM_TIMEOUT", 503)
+            if done.wait(timeout=min(remaining, 0.02)):
+                break
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeBridgeError("RUN_CANCELLED", 499)
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["value"]
 
     def turn(
         self,
@@ -376,7 +439,7 @@ class RuntimeBridge:
                 except RuntimeBridgeError:
                     self._turns_failed += 1
                     raise
-                continuation_id = hashlib.sha256(f"{request.runId}|{request.requestId}|{time.time_ns()}".encode()).hexdigest()[:32]
+                continuation_id = secrets.token_hex(16)
                 prior_tool_calls = 0
                 next_rounds = 1
                 expected_state: _Continuation | None = None
@@ -429,7 +492,23 @@ class RuntimeBridge:
                 self._inflight_continuations.add(continuation_id)
 
         evidence_status = self._evidence_status()
-        turn_budget = self._max_turn_seconds if deadline_seconds is None else max(0.05, float(deadline_seconds))
+        if deadline_seconds is None:
+            turn_budget = self._max_turn_seconds
+        else:
+            if (
+                isinstance(deadline_seconds, bool)
+                or not isinstance(deadline_seconds, (int, float))
+                or not math.isfinite(deadline_seconds)
+                or not 0 < float(deadline_seconds) <= MAX_TURN_SECONDS_LIMIT
+            ):
+                with self._lock:
+                    self._inflight_requests.discard(key)
+                    self._inflight_starts.discard(key)
+                    if request.phase == "CONTINUE":
+                        self._inflight_continuations.discard(continuation_id)
+                    self._turns_failed += 1
+                raise ValueError("deadline_seconds must be a finite value in (0, 600]")
+            turn_budget = float(deadline_seconds)
         remaining_lease = max(0.0, request.scope.turnExpiresAt - datetime.now(timezone.utc).timestamp())
         effective_budget = min(turn_budget, remaining_lease)
         deadline_mono = time.monotonic() + effective_budget
@@ -447,7 +526,14 @@ class RuntimeBridge:
                 raise RuntimeBridgeError("RUN_CANCELLED", 499)
             if effective_budget <= 0:
                 raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
-            raw = self.model.complete(messages=candidate_messages, tools=tools, metadata=model_metadata)
+            raw = self._call_model_with_budget(
+                messages=candidate_messages,
+                tools=tools,
+                metadata=model_metadata,
+                turn_expires_at=request.scope.turnExpiresAt,
+                deadline_mono=deadline_mono,
+                cancel_event=cancel_event,
+            )
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeBridgeError("RUN_CANCELLED", 499)
             if request.scope.turnExpiresAt <= datetime.now(timezone.utc).timestamp():
@@ -459,7 +545,13 @@ class RuntimeBridge:
             if choice.get("finish_reason") == "length":
                 raise RuntimeBridgeError("UPSTREAM_TRUNCATED", 502)
             message = choice.get("message", {}) if isinstance(choice.get("message"), Mapping) else {}
-            calls = message.get("tool_calls") or []
+            raw_calls = message.get("tool_calls")
+            if raw_calls is None:
+                calls: list[Any] = []
+            elif isinstance(raw_calls, list):
+                calls = raw_calls
+            else:
+                raise RuntimeBridgeError("INVALID_MODEL_RESPONSE", 422)
             usage = raw.get("usage", {}) if isinstance(raw, Mapping) and isinstance(raw.get("usage"), Mapping) else {}
             safe_usage = {
                 key_name: value
@@ -470,6 +562,8 @@ class RuntimeBridge:
                 and value >= 0
             }
             if calls:
+                if prior_tool_calls + len(calls) > MAX_TOOL_CALLS:
+                    raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
                 parsed: list[RuntimeToolCall] = []
                 prior_call_ids: set[str] = {
                     tc.get("id")
@@ -480,12 +574,17 @@ class RuntimeBridge:
                 }
                 seen_call_ids: set[str] = set()
                 for call in calls:
-                    fn = call.get("function", {}) if isinstance(call, Mapping) else {}
-                    name, arguments, call_id = fn.get("name"), fn.get("arguments", {}), call.get("id") if isinstance(call, Mapping) else None
+                    if not isinstance(call, Mapping) or call.get("type") != "function":
+                        raise RuntimeBridgeError("INVALID_TOOL_CALL", 422)
+                    fn = call.get("function")
+                    if not isinstance(fn, Mapping):
+                        raise RuntimeBridgeError("INVALID_TOOL_CALL", 422)
+                    name, arguments, call_id = fn.get("name"), fn.get("arguments", {}), call.get("id")
                     if (
                         name not in ("search_products",)
                         or not isinstance(call_id, str)
                         or not call_id
+                        or len(call_id) > 128
                         or has_control_chars(call_id)
                         or call_id in seen_call_ids
                         or call_id in prior_call_ids
@@ -493,7 +592,12 @@ class RuntimeBridge:
                         raise RuntimeBridgeError("INVALID_TOOL_CALL", 422)
                     seen_call_ids.add(call_id)
                     if isinstance(arguments, str):
-                        arguments = json.loads(arguments)
+                        if len(arguments.encode("utf-8")) > MAX_TOOL_ARGUMENTS_BYTES:
+                            raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
+                        try:
+                            arguments = json.loads(arguments)
+                        except (TypeError, ValueError):
+                            raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422) from None
                     if not isinstance(arguments, dict):
                         raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
                     try:
@@ -565,13 +669,23 @@ class RuntimeBridge:
                 self._turns_failed += 1
             code = str(getattr(error, "code", "AI_UNAVAILABLE"))
             status = (
-                429
+                499
+                if code == "RUN_CANCELLED"
+                else 429
                 if code == "UPSTREAM_429"
                 else 503
                 if code in ("UPSTREAM_5XX", "UPSTREAM_TIMEOUT", "UPSTREAM_CONNECTION", "UPSTREAM_CIRCUIT_OPEN", "RUN_DEADLINE_EXCEEDED")
                 else 422
             )
             raise RuntimeBridgeError(code, status) from None
+        except (httpx.TimeoutException, TimeoutError):
+            with self._lock:
+                self._turns_failed += 1
+            raise RuntimeBridgeError("UPSTREAM_TIMEOUT", 503) from None
+        except httpx.HTTPError:
+            with self._lock:
+                self._turns_failed += 1
+            raise RuntimeBridgeError("UPSTREAM_CONNECTION", 503) from None
         except (ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError):
             with self._lock:
                 self._turns_failed += 1

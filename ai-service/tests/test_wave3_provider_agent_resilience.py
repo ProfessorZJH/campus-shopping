@@ -1117,3 +1117,509 @@ def test_runtime_bridge_post_model_lease_expiry_oversized_tool_result_and_log_re
         )
     assert big_err.value.code == "TOOL_RESULT_TOO_LARGE" and big_err.value.status == 422
 
+
+
+# ---------------------------------------------------------------------------
+# 4. Adversarial review regression tests (Track 3G)
+# ---------------------------------------------------------------------------
+
+
+def test_circuit_breaker_ignores_stale_generation_and_non_probe_release_under_concurrency():
+    clock = {"now": 100.0}
+    breaker = EndpointCircuitBreaker(threshold=2, window_seconds=30.0, open_seconds=10.0, clock=lambda: clock["now"])
+
+    # Two concurrent CLOSED requests acquire generation 0.
+    stale_probe, stale_gen = breaker.acquire_ticket(lambda: LlmCircuitOpenError("open"))
+    assert stale_probe is False
+
+    # Two failures open the circuit; a third late failure while already OPEN must NOT pollute window or shift open_until.
+    breaker.record_failure(is_probe=False, generation=stale_gen)
+    breaker.record_failure(is_probe=False, generation=stale_gen)
+    assert breaker.snapshot()["state"] == "OPEN"
+    clock["now"] += 3.0
+    breaker.record_failure(is_probe=False, generation=stale_gen)
+    snap_open = breaker.snapshot()
+    assert snap_open["state"] == "OPEN"
+    assert snap_open["failuresInWindow"] == 0
+    assert snap_open["openRemainingSeconds"] == pytest.approx(7.0, abs=0.05)
+
+    # A stale CLOSED-epoch success arriving while OPEN must NOT prematurely close the circuit.
+    breaker.record_success(is_probe=False, generation=stale_gen)
+    assert breaker.snapshot()["state"] == "OPEN"
+
+    # Cooldown elapses -> single HALF_OPEN probe starts on a newer generation.
+    clock["now"] += 7.5
+    probe_flag, probe_gen = breaker.acquire_ticket(lambda: LlmCircuitOpenError("open"))
+    assert probe_flag is True
+    assert probe_gen > stale_gen
+
+    # Stale non-probe 4xx (release_probe), 5xx (record_failure), and 200 (record_success) must ALL be ignored.
+    breaker.release_probe(is_probe=stale_probe, generation=stale_gen)
+    assert breaker.snapshot()["probeInFlight"] is True
+    breaker.record_failure(is_probe=stale_probe, generation=stale_gen)
+    assert breaker.snapshot()["state"] == "HALF_OPEN" and breaker.snapshot()["probeInFlight"] is True
+    breaker.record_success(is_probe=stale_probe, generation=stale_gen)
+    assert breaker.snapshot()["state"] == "HALF_OPEN" and breaker.snapshot()["probeInFlight"] is True
+
+    # Concurrent caller is still rejected while probe is in flight.
+    with pytest.raises(LlmCircuitOpenError):
+        breaker.acquire_ticket(lambda: LlmCircuitOpenError("open"))
+
+    # Real probe succeeds -> closes circuit; stale failure afterwards cannot poison the recovered generation.
+    breaker.record_success(is_probe=probe_flag, generation=probe_gen)
+    assert breaker.snapshot()["state"] == "CLOSED"
+    breaker.record_failure(is_probe=stale_probe, generation=stale_gen)
+    assert breaker.snapshot()["failuresInWindow"] == 0
+
+
+def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_agent_and_milvus(tmp_path, monkeypatch):
+    statuses = [400, 401, 403, 404, 422]
+    idx = {"i": 0}
+
+    def client_err_handler(request: httpx.Request) -> httpx.Response:
+        code = statuses[idx["i"] % len(statuses)]
+        idx["i"] += 1
+        return httpx.Response(code, text="client-bad-request-secret")
+
+    original = httpx.Client
+    cfg = _make_settings(tmp_path)
+    provider = Provider(cfg)
+    provider._core._CB_THRESHOLD = 2
+    provider._core._MAX_RETRIES = 0
+    agent_model = OpenAICompatibleToolModel(cfg, cb_threshold=2, max_retries=0)
+    milvus_http = httpx.Client(base_url="https://milvus.test", transport=httpx.MockTransport(client_err_handler))
+    milvus = MilvusRestClient(
+        "https://milvus.test",
+        "tenant:milvus-4xx-token",
+        client=milvus_http,
+        cb_threshold=2,
+        max_retries=0,
+    )
+    try:
+        monkeypatch.setattr(
+            "app.provider.httpx.Client",
+            lambda **kwargs: original(transport=httpx.MockTransport(client_err_handler), **kwargs),
+        )
+        monkeypatch.setattr(
+            "app.agent_provider.httpx.Client",
+            lambda **kwargs: original(transport=httpx.MockTransport(client_err_handler), **kwargs),
+        )
+        for _ in range(5):
+            with pytest.raises(httpx.HTTPStatusError):
+                provider.complete("sys", {"question": "q"})
+            with pytest.raises(AgentModelError, match="UPSTREAM_HTTP_ERROR"):
+                agent_model.complete(messages=[{"role": "user", "content": "q"}], tools=AGENT_TOOLS, metadata={})
+            with pytest.raises(MilvusRestError):
+                milvus.search("campus_products_v1", [[0.1, 0.2]])
+
+        assert provider.circuit_breaker_snapshot()["llm"]["state"] == "CLOSED"
+        assert provider.circuit_breaker_snapshot()["llm"]["failuresInWindow"] == 0
+        assert agent_model.circuit_breaker_snapshot()["state"] == "CLOSED"
+        assert agent_model.circuit_breaker_snapshot()["failuresInWindow"] == 0
+        assert milvus.circuit_breaker_snapshot()["state"] == "CLOSED"
+        assert milvus.circuit_breaker_snapshot()["failuresInWindow"] == 0
+
+        # Tripping LLM circuit must NOT cross-pollute the independent embedding circuit.
+        def llm_503_handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/embeddings"):
+                return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.5, 0.5]}]})
+            return httpx.Response(503, text="llm-outage")
+
+        monkeypatch.setattr(
+            "app.provider.httpx.Client",
+            lambda **kwargs: original(transport=httpx.MockTransport(llm_503_handler), **kwargs),
+        )
+        for _ in range(2):
+            with pytest.raises(httpx.HTTPStatusError):
+                provider.complete("sys", {"question": "q"})
+        with pytest.raises(LlmCircuitOpenError):
+            provider.complete("sys", {"question": "q"})
+        assert provider.circuit_breaker_snapshot()["llm"]["state"] == "OPEN"
+        assert provider.circuit_breaker_snapshot()["embedding"]["state"] == "CLOSED"
+        assert provider.embed(["isolated-embed"]) == [[0.5, 0.5]]
+    finally:
+        provider.close()
+        agent_model.close()
+        milvus_http.close()
+
+
+def test_sse_streams_abort_single_unbounded_line_without_buffering_entire_stream(tmp_path, monkeypatch):
+    class EndlessNoNewlineStream(httpx.SyncByteStream):
+        def __init__(self):
+            self.chunks_read = 0
+            self.closed = False
+
+        def __iter__(self):
+            for _ in range(500):
+                self.chunks_read += 1
+                yield b"x" * 16_384
+
+        def close(self):
+            self.closed = True
+
+    original = httpx.Client
+    cfg = _make_settings(tmp_path)
+
+    # 1) Provider.stream_complete aborts after ~5 chunks instead of buffering 8 MB single line.
+    p_stream = EndlessNoNewlineStream()
+    monkeypatch.setattr(
+        "app.provider.httpx.Client",
+        lambda **kwargs: original(
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=p_stream)),
+            **kwargs,
+        ),
+    )
+    provider = Provider(cfg)
+    provider._core._MAX_RETRIES = 0
+    try:
+        with pytest.raises(ValueError, match="流式行超限"):
+            list(provider.stream_complete("sys", {"question": "oom"}))
+        assert p_stream.chunks_read <= 6
+        assert p_stream.closed
+    finally:
+        provider.close()
+
+    # 2) OpenAICompatibleToolModel.stream aborts after ~5 chunks and closes stream cleanly.
+    a_stream = EndlessNoNewlineStream()
+    monkeypatch.setattr(
+        "app.agent_provider.httpx.Client",
+        lambda **kwargs: original(
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=a_stream)),
+            **kwargs,
+        ),
+    )
+    model = OpenAICompatibleToolModel(cfg, max_retries=0)
+    try:
+        with pytest.raises(AgentModelError, match="STREAM_LINE_TOO_LARGE"):
+            list(model.stream(messages=[{"role": "user", "content": "oom"}], tools=AGENT_TOOLS, metadata={}))
+        assert a_stream.chunks_read <= 6
+        assert a_stream.closed
+    finally:
+        model.close()
+
+
+def test_provider_outbound_headers_reject_spoofing_non_ascii_and_malformed_200_does_not_close_breaker(tmp_path, monkeypatch):
+    # Reject non-ASCII tokens, whitespace-padded tokens, header spoofing, and invalid header names without echoing secrets.
+    secret_non_ascii = "sk-secret-密钥-123"
+    with pytest.raises(ValueError) as err_non_ascii:
+        build_outbound_headers(secret_non_ascii)
+    assert secret_non_ascii not in str(err_non_ascii.value)
+
+    with pytest.raises(ValueError):
+        build_outbound_headers(" sk-padded ")
+    with pytest.raises(ValueError):
+        build_outbound_headers("valid-token", extra={"Authorization": "Bearer evil"})
+    with pytest.raises(ValueError):
+        build_outbound_headers("valid-token", extra={"Traceparent": VALID_TRACEPARENT})
+    with pytest.raises(ValueError):
+        build_outbound_headers("valid-token", extra={"X-Bad: Header": "1"})
+    with pytest.raises(ValueError):
+        build_outbound_headers("valid-token", extra={"X-Custom": "非ASCII值"})
+
+    # Malformed 200 payload during HALF_OPEN probe must raise clean ValueError and NOT close the circuit breaker.
+    clock = {"now": 50.0}
+    mode = {"bad200": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if mode["bad200"]:
+            return httpx.Response(200, json={"error": {"message": "hidden-upstream-error"}})
+        return httpx.Response(503, text="outage")
+
+    original = httpx.Client
+    monkeypatch.setattr(
+        "app.provider.httpx.Client",
+        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    provider = Provider(_make_settings(tmp_path))
+    provider._core._clock = lambda: clock["now"]
+    provider._core._llm_breaker = EndpointCircuitBreaker(threshold=1, window_seconds=30.0, open_seconds=5.0, clock=lambda: clock["now"])
+    provider._core._CB_THRESHOLD = 1
+    provider._core._CB_OPEN_SECONDS = 5.0
+    provider._core._MAX_RETRIES = 0
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            provider.complete("sys", {"question": "trip"})
+        assert provider.circuit_breaker_snapshot()["llm"]["state"] == "OPEN"
+
+        clock["now"] += 6.0
+        mode["bad200"] = True
+        with pytest.raises(ValueError, match="无效"):
+            provider.complete("sys", {"question": "probe"})
+        # Breaker must NOT be CLOSED after malformed 200, and probe lock must be released (not wedged).
+        snap = provider.circuit_breaker_snapshot()["llm"]
+        assert snap["state"] != "CLOSED"
+        assert snap["probeInFlight"] is False
+    finally:
+        provider.close()
+
+
+def test_agent_provider_preflight_expired_deadline_does_not_trip_circuit_breaker_and_sanitizes_list_content(tmp_path, monkeypatch):
+    from app.agent_provider import _sanitize_messages
+
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    original = httpx.Client
+    monkeypatch.setattr(
+        "app.agent_provider.httpx.Client",
+        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    model = OpenAICompatibleToolModel(_make_settings(tmp_path), cb_threshold=1, max_retries=0)
+    try:
+        with pytest.raises(AgentModelError, match="UPSTREAM_TIMEOUT"):
+            model.complete(messages=[{"role": "user", "content": "expired"}], tools=AGENT_TOOLS, metadata={"remainingSeconds": 0.0})
+        with pytest.raises(AgentModelError, match="UPSTREAM_TIMEOUT"):
+            list(model.stream(messages=[{"role": "user", "content": "expired"}], tools=AGENT_TOOLS, metadata={"remainingSeconds": 0.0}))
+        assert calls["n"] == 0
+        assert model.circuit_breaker_snapshot()["state"] == "CLOSED"
+        assert model.circuit_breaker_snapshot()["failuresInWindow"] == 0
+    finally:
+        model.close()
+
+    cleaned = _sanitize_messages(
+        [{"role": "user", "content": [{"type": "text", "text": "联系我 13812345678 或 user@campus.edu.cn"}]}]
+    )
+    serialized = json.dumps(cleaned, ensure_ascii=False)
+    assert "13812345678" not in serialized
+    assert "user@campus.edu.cn" not in serialized
+    assert "[已脱敏]" in serialized
+
+
+def test_milvus_rest_rejects_string_sequence_splitting_bad_uri_and_slow_drip_timeout():
+    # Reject URI with embedded credentials or non-ASCII token without echoing secrets.
+    with pytest.raises(ValueError) as cred_err:
+        MilvusRestClient("https://user:supersecret@milvus.test", "valid-token")
+    assert "supersecret" not in str(cred_err.value)
+    with pytest.raises(ValueError) as tok_err:
+        MilvusRestClient("https://milvus.test", "secret-非ASCII")
+    assert "secret-非ASCII" not in str(tok_err.value)
+
+    clock = {"now": 10.0}
+
+    class SlowDripStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'{"code":0,'
+            clock["now"] += 10.0
+            yield b'"data":[]}'
+
+    http_client = httpx.Client(
+        base_url="https://milvus.test",
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=SlowDripStream())),
+    )
+    client = MilvusRestClient(
+        "https://milvus.test",
+        "tenant:valid-token",
+        timeout=2.0,
+        client=http_client,
+        max_retries=0,
+        clock=lambda: clock["now"],
+    )
+    try:
+        # String passed where Sequence is expected must NEVER silently split into single-char IDs/fields.
+        with pytest.raises(ValueError):
+            client.delete("campus_products_v1", ids="p-123")
+        with pytest.raises(ValueError):
+            client.query("campus_products_v1", output_fields="id")
+        with pytest.raises(ValueError):
+            client.insert("campus_products_v1", "not-a-list")
+        with pytest.raises(ValueError):
+            client.search("campus_products_v1", [[float("nan"), 0.5]])
+        with pytest.raises(ValueError):
+            client.search("campus_products_v1", [[0.1, 0.2]], metric_type="COSINE;DROP")
+        with pytest.raises(ValueError):
+            client.create_collection("campus_products_v1", 3, id_type="EvilType")
+
+        # Slow-drip body read exceeding deadline aborts cleanly.
+        with pytest.raises(MilvusRestError, match="transport failed"):
+            client.search("campus_products_v1", [[0.1, 0.2]])
+    finally:
+        http_client.close()
+
+
+def test_agent_runtime_run_stream_aborts_hung_stream_and_preserves_contextvars_and_lease_expiry():
+    # 1) run_stream preserves ContextVars inside the streaming generator.
+    seen_trace: list[str] = []
+
+    class ContextTraceStreamModel:
+        def complete(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+        def stream(self, *, messages, tools, metadata):
+            seen_trace.append(obs_trace_id.get())
+            yield {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
+
+    tok = obs_trace_id.set(VALID_TRACE_ID)
+    try:
+        res_ok = AgentRuntime(ContextTraceStreamModel(), default_registry(_searcher), evidence_status="STUB").run_stream(
+            "ctx", _agent_scope()
+        )
+        assert res_ok.status == "COMPLETED"
+        assert seen_trace == [VALID_TRACE_ID]
+    finally:
+        obs_trace_id.reset(tok)
+
+    # 2) run_stream aborts hung stream promptly at deadline AND closes generator cleanly when unblocked (no generator-already-executing leak).
+    unblock = threading.Event()
+    stream_closed = threading.Event()
+
+    class HungStreamModel:
+        def complete(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+        def stream(self, *, messages, tools, metadata):
+            try:
+                yield {"choices": [{"delta": {"content": "part"}}]}
+                unblock.wait(timeout=3.0)
+                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+            finally:
+                stream_closed.set()
+
+    runtime_stream = AgentRuntime(HungStreamModel(), default_registry(_searcher), max_run_seconds=0.12, evidence_status="STUB")
+    try:
+        started = time.perf_counter()
+        res_timeout = runtime_stream.run_stream("挂起流测试", _agent_scope())
+        elapsed = time.perf_counter() - started
+        assert res_timeout.status == "FAILED"
+        assert res_timeout.error_code == "RUN_DEADLINE_EXCEEDED"
+        assert elapsed < 1.0
+        assert runtime_stream.diagnostics()["activeRuns"] == 0
+    finally:
+        unblock.set()
+    assert stream_closed.wait(timeout=1.0)
+
+    # 3) run() aborts promptly on turn lease expiry even when max_run_seconds is large (60s).
+    unblock_lease = threading.Event()
+
+    class LongHungModel:
+        def complete(self, *, messages, tools, metadata):
+            unblock_lease.wait(timeout=5.0)
+            return {"message": {"role": "assistant", "content": "late"}, "finish_reason": "stop"}
+
+        def stream(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+    runtime_lease = AgentRuntime(LongHungModel(), default_registry(_searcher), max_run_seconds=60.0, evidence_status="STUB")
+    try:
+        started = time.perf_counter()
+        res_lease = runtime_lease.run("租约过期测试", _agent_scope(expires=time.time() + 0.08))
+        elapsed = time.perf_counter() - started
+        assert res_lease.status == "FAILED"
+        assert res_lease.error_code == "TURN_LEASE_EXPIRED"
+        assert elapsed < 1.0
+    finally:
+        unblock_lease.set()
+
+    # 4) Non-streaming _tool_calls enforces call count cap and rejects control chars in call_id.
+    class TooManyCallsModel:
+        def complete(self, *, messages, tools, metadata):
+            return {
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": f"c-{i}",
+                            "type": "function",
+                            "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
+                        }
+                        for i in range(20)
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+
+        def stream(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+    res_cap = AgentRuntime(TooManyCallsModel(), default_registry(_searcher), evidence_status="STUB").run("超限", _agent_scope())
+    assert res_cap.status == "FAILED" and res_cap.error_code == "TOOL_CALL_LIMIT"
+
+
+def test_runtime_bridge_aborts_hung_model_on_deadline_and_cancel_and_rejects_malformed_tool_calls(tmp_path):
+    cap = "cap-bridge-hang"
+    dig = hashlib.sha256(cap.encode()).hexdigest()
+
+    # 1) Hung model aborts promptly on deadline_seconds and cleans up inflight tracking.
+    release_deadline = threading.Event()
+
+    class HungBridgeModel:
+        def complete(self, **kwargs):
+            release_deadline.wait(timeout=5.0)
+            return {"choices": [{"message": {"content": "too late"}}]}
+
+    bridge = RuntimeBridge(_make_settings(tmp_path), model=HungBridgeModel())
+    req1 = _bridge_request(request_id="req-hang-deadline")
+    sig1 = capability_signature(SERVICE_KEY, req1.runId, req1.requestId, req1.scope.turnExpiresAt)
+    try:
+        started = time.perf_counter()
+        with pytest.raises(RuntimeBridgeError) as err_to:
+            bridge.turn(req1, service_key=SERVICE_KEY, capability=cap, signature=sig1, capability_digest=dig, deadline_seconds=0.12)
+        elapsed = time.perf_counter() - started
+        assert err_to.value.code == "UPSTREAM_TIMEOUT" and err_to.value.status == 503
+        assert elapsed < 1.0
+        assert bridge.diagnostics()["inflightRequests"] == 0
+    finally:
+        release_deadline.set()
+
+    # 2) Hung model aborts promptly when cancel_event fires mid-call.
+    entered = threading.Event()
+    release_cancel = threading.Event()
+    cancel_ev = threading.Event()
+
+    class CancellableBridgeModel:
+        def complete(self, **kwargs):
+            entered.set()
+            release_cancel.wait(timeout=5.0)
+            return {"choices": [{"message": {"content": "too late"}}]}
+
+    bridge_cancel = RuntimeBridge(_make_settings(tmp_path), model=CancellableBridgeModel())
+    req2 = _bridge_request(request_id="req-hang-cancel")
+    sig2 = capability_signature(SERVICE_KEY, req2.runId, req2.requestId, req2.scope.turnExpiresAt)
+
+    def _trigger_cancel() -> None:
+        if entered.wait(timeout=2.0):
+            cancel_ev.set()
+
+    canceller = threading.Thread(target=_trigger_cancel, daemon=True)
+    canceller.start()
+    try:
+        started = time.perf_counter()
+        with pytest.raises(RuntimeBridgeError) as err_c:
+            bridge_cancel.turn(req2, service_key=SERVICE_KEY, capability=cap, signature=sig2, capability_digest=dig, cancel_event=cancel_ev)
+        elapsed = time.perf_counter() - started
+        assert err_c.value.code == "RUN_CANCELLED" and err_c.value.status == 499
+        assert elapsed < 1.0
+        assert bridge_cancel.diagnostics()["inflightRequests"] == 0
+    finally:
+        release_cancel.set()
+        canceller.join(timeout=1.0)
+
+    # 3) Malformed tool_calls (non-mapping function, non-function type, non-list tool_calls) and invalid deadline/scope rejected cleanly.
+    for bad_resp, expected_code in [
+        ({"choices": [{"message": {"tool_calls": "not-a-list"}}]}, "INVALID_MODEL_RESPONSE"),
+        ({"choices": [{"message": {"tool_calls": [{"id": "c1", "type": "custom", "function": {"name": "search_products", "arguments": "{}"}}]}}]}, "INVALID_TOOL_CALL"),
+        ({"choices": [{"message": {"tool_calls": [{"id": "c1", "type": "function", "function": "not-a-dict"}]}}]}, "INVALID_TOOL_CALL"),
+    ]:
+        b = RuntimeBridge(_make_settings(tmp_path), model=type("M", (), {"complete": lambda self, **kw: bad_resp})())
+        r = _bridge_request(request_id=f"req-bad-{expected_code}")
+        s = capability_signature(SERVICE_KEY, r.runId, r.requestId, r.scope.turnExpiresAt)
+        with pytest.raises(RuntimeBridgeError) as bad_err:
+            b.turn(r, service_key=SERVICE_KEY, capability=cap, signature=s, capability_digest=dig)
+        assert bad_err.value.code == expected_code and bad_err.value.status == 422
+
+    with pytest.raises(ValueError):
+        RuntimeBridge(_make_settings(tmp_path), max_turn_seconds=float("nan"))
+    with pytest.raises(ValueError):
+        bridge.turn(req1, service_key=SERVICE_KEY, capability=cap, signature=sig1, capability_digest=dig, deadline_seconds=float("inf"))
+    with pytest.raises(Exception):
+        RuntimeScope(
+            userId="u-1",
+            identityKind="consumer",
+            authorizedMerchantIds=["m-1\r\nX-Evil: 1"],
+            permissions=["catalog.product.search"],
+            conversationId="c-1",
+            turnToken="tok",
+            turnExpiresAt=time.time() + 100,
+        )

@@ -43,6 +43,8 @@ MAX_EMBED_RESPONSE_BYTES = 8_388_608
 MAX_STREAM_LINE_BYTES = 65_536
 MAX_STREAM_RESPONSE_BYTES = 4 * 1024 * 1024
 _W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_CONTENT_LENGTH_RE = re.compile(r"^[0-9]+$")
 _REAL_HTTPX_CLIENT = httpx.Client
 
 
@@ -86,14 +88,25 @@ def build_outbound_headers(
     extra: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """构造带鉴权与安全 W3C traceparent 透传的外发请求头，阻断 CRLF 注入且不回显凭据。"""
-    if not isinstance(auth_token, str) or not auth_token or has_control_chars(auth_token):
+    if (
+        not isinstance(auth_token, str)
+        or not auth_token
+        or auth_token.strip() != auth_token
+        or not auth_token.isascii()
+        or has_control_chars(auth_token)
+    ):
         raise ValueError("上游访问凭据格式无效")
     headers: dict[str, str] = {"Authorization": "Bearer " + auth_token}
     if extra:
         for key, value in extra.items():
-            if not isinstance(key, str) or not key or has_control_chars(key):
+            if (
+                not isinstance(key, str)
+                or not key
+                or not _HEADER_NAME_RE.fullmatch(key)
+                or key.lower() in ("authorization", "traceparent")
+            ):
                 raise ValueError("外发请求头名称无效")
-            if not isinstance(value, str) or has_control_chars(value):
+            if not isinstance(value, str) or not value.isascii() or has_control_chars(value):
                 raise ValueError("外发请求头内容无效")
             headers[key] = value
     clean_tp = current_traceparent(traceparent)
@@ -104,10 +117,81 @@ def build_outbound_headers(
 
 def assert_payload_size(payload: Any, max_bytes: int, label: str = "上游请求体") -> int:
     """严格校验外发 JSON 载荷字节数，防止超大请求放大下游/内存压力。"""
-    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
     if size > max_bytes:
         raise ValueError(f"{label}超过容量限制")
     return size
+
+
+def iter_bounded_sse_lines(
+    response: Any,
+    *,
+    max_line_bytes: int,
+    max_total_bytes: int,
+    deadline: float,
+    clock: Callable[[], float],
+    line_error: Callable[[], BaseException],
+    total_error: Callable[[], BaseException],
+    timeout_error: Callable[[], BaseException],
+):
+    """按有界原始字节块读取 SSE 文本行，彻底阻断无换行超大单行触发的 OOM。"""
+    total_raw_bytes = 0
+    iter_bytes_fn = getattr(response, "iter_bytes", None)
+    if callable(iter_bytes_fn):
+        buf = bytearray()
+        for chunk in iter_bytes_fn():
+            if clock() >= deadline:
+                raise timeout_error() from None
+            if not chunk:
+                continue
+            total_raw_bytes += len(chunk)
+            if total_raw_bytes > max_total_bytes:
+                raise total_error()
+            pos = 0
+            chunk_len = len(chunk)
+            while pos < chunk_len:
+                nl = chunk.find(b"\n", pos)
+                if nl == -1:
+                    rem = chunk_len - pos
+                    # 允许末尾仅多 1 字节的 '\r' 等待下个 chunk 的 '\n'
+                    if len(buf) + rem > max_line_bytes + 1:
+                        raise line_error()
+                    buf.extend(chunk[pos:])
+                    break
+                seg_len = nl - pos
+                if len(buf) + seg_len > max_line_bytes + 1:
+                    raise line_error()
+                buf.extend(chunk[pos:nl])
+                if buf.endswith(b"\r"):
+                    del buf[-1]
+                if len(buf) > max_line_bytes:
+                    raise line_error()
+                line = bytes(buf).decode("utf-8", "replace")
+                buf.clear()
+                yield line
+                if clock() >= deadline:
+                    raise timeout_error() from None
+                pos = nl + 1
+        if buf:
+            if buf.endswith(b"\r"):
+                del buf[-1]
+            if len(buf) > max_line_bytes:
+                raise line_error()
+            yield bytes(buf).decode("utf-8", "replace")
+        return
+
+    for line in response.iter_lines():
+        if clock() >= deadline:
+            raise timeout_error() from None
+        if isinstance(line, bytes):
+            line = line.decode("utf-8", "replace")
+        line_bytes = len(line.encode("utf-8"))
+        if line_bytes > max_line_bytes:
+            raise line_error()
+        total_raw_bytes += line_bytes
+        if total_raw_bytes > max_total_bytes:
+            raise total_error()
+        yield line
 
 
 def sanitized_http_error(error: BaseException, operation: str) -> BaseException:
@@ -161,6 +245,33 @@ class EndpointCircuitBreaker:
         self._failure_times: list[float] = []
         self._open_until: float = 0.0
         self._probe_in_flight: bool = False
+        self._generation: int = 0
+
+    def acquire_ticket(
+        self,
+        error_factory: Callable[[], BaseException],
+        *,
+        threshold: int | None = None,
+        window_seconds: float | None = None,
+        open_seconds: float | None = None,
+    ) -> tuple[bool, int]:
+        """检查是否允许发起调用；返回 (是否为半开探针, 状态代际)，避免陈旧/非探针请求误改半开状态。"""
+        with self._lock:
+            now = self._clock()
+            if self._state == "OPEN":
+                if now < self._open_until:
+                    raise error_factory()
+                self._state = "HALF_OPEN"
+                self._probe_in_flight = True
+                self._generation += 1
+                return True, self._generation
+            if self._state == "HALF_OPEN":
+                if self._probe_in_flight:
+                    raise error_factory()
+                self._probe_in_flight = True
+                self._generation += 1
+                return True, self._generation
+            return False, self._generation
 
     def acquire(
         self,
@@ -171,26 +282,33 @@ class EndpointCircuitBreaker:
         open_seconds: float | None = None,
     ) -> bool:
         """检查是否允许发起调用；返回 True 表示本次调用获得半开单次探测资格。"""
-        now = self._clock()
-        with self._lock:
-            if self._state == "OPEN":
-                if now < self._open_until:
-                    raise error_factory()
-                self._state = "HALF_OPEN"
-                self._probe_in_flight = True
-                return True
-            if self._state == "HALF_OPEN":
-                if self._probe_in_flight:
-                    raise error_factory()
-                self._probe_in_flight = True
-                return True
-            return False
+        is_probe, _ = self.acquire_ticket(
+            error_factory,
+            threshold=threshold,
+            window_seconds=window_seconds,
+            open_seconds=open_seconds,
+        )
+        return is_probe
 
-    def record_success(self) -> None:
+    def record_success(
+        self,
+        *,
+        is_probe: bool | None = None,
+        generation: int | None = None,
+    ) -> None:
         with self._lock:
+            if generation is not None:
+                if self._state == "OPEN":
+                    return
+                if self._state == "HALF_OPEN" and (not is_probe or generation != self._generation):
+                    return
+                if self._state == "CLOSED" and generation != self._generation:
+                    return
             self._failure_times.clear()
             self._open_until = 0.0
             self._probe_in_flight = False
+            if self._state != "CLOSED":
+                self._generation += 1
             self._state = "CLOSED"
 
     def record_failure(
@@ -199,17 +317,26 @@ class EndpointCircuitBreaker:
         threshold: int | None = None,
         window_seconds: float | None = None,
         open_seconds: float | None = None,
+        is_probe: bool | None = None,
+        generation: int | None = None,
     ) -> None:
         eff_threshold = max(1, int(threshold if threshold is not None else self._threshold))
         eff_window = max(0.01, float(window_seconds if window_seconds is not None else self._window_seconds))
         eff_open = max(0.01, float(open_seconds if open_seconds is not None else self._open_seconds))
-        now = self._clock()
         with self._lock:
+            now = self._clock()
+            if self._state == "OPEN":
+                return
             if self._state == "HALF_OPEN":
+                if generation is not None and (not is_probe or generation != self._generation):
+                    return
                 self._state = "OPEN"
                 self._open_until = now + eff_open
                 self._probe_in_flight = False
                 self._failure_times.clear()
+                self._generation += 1
+                return
+            if generation is not None and generation != self._generation:
                 return
             cutoff = now - eff_window
             self._failure_times = [t for t in self._failure_times if t >= cutoff]
@@ -218,15 +345,26 @@ class EndpointCircuitBreaker:
                 self._state = "OPEN"
                 self._open_until = now + eff_open
                 self._failure_times.clear()
+                self._generation += 1
 
-    def release_probe(self) -> None:
+    def release_probe(
+        self,
+        *,
+        is_probe: bool | None = None,
+        generation: int | None = None,
+    ) -> None:
         """当半开探测因非可用性异常或提前中止退出时释放探测锁，避免熔断器卡死。"""
-        now = self._clock()
         with self._lock:
+            if is_probe is False:
+                return
+            if generation is not None and generation != self._generation:
+                return
+            now = self._clock()
             if self._state == "HALF_OPEN" and self._probe_in_flight:
                 self._probe_in_flight = False
                 self._state = "OPEN"
                 self._open_until = now
+                self._generation += 1
 
     def reset(self) -> None:
         with self._lock:
@@ -234,10 +372,11 @@ class EndpointCircuitBreaker:
             self._failure_times.clear()
             self._open_until = 0.0
             self._probe_in_flight = False
+            self._generation += 1
 
     def snapshot(self) -> dict[str, Any]:
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             cutoff = now - self._window_seconds
             recent = [t for t in self._failure_times if t >= cutoff]
             state = self._state
@@ -634,50 +773,52 @@ class _ProviderCore:
         ns = (self.settings.redis_namespace or 'cs:dev').strip() or 'cs:dev'
         return f"{ns}:ai:emb:v1:{composite}"
 
-    def _check_embed_circuit(self) -> bool:
-        return self._embed_breaker.acquire(
+    def _check_embed_circuit(self) -> tuple[bool, int]:
+        return self._embed_breaker.acquire_ticket(
             lambda: EmbeddingCircuitOpenError('远端向量嵌入软熔断开启'),
             threshold=self._CB_THRESHOLD,
             window_seconds=self._CB_WINDOW_SECONDS,
             open_seconds=self._CB_OPEN_SECONDS,
         )
 
-    def _record_embed_success(self) -> None:
-        self._embed_breaker.record_success()
+    def _record_embed_success(self, *, is_probe: bool | None = None, generation: int | None = None) -> None:
+        self._embed_breaker.record_success(is_probe=is_probe, generation=generation)
 
-    def _record_embed_failure(self) -> None:
+    def _record_embed_failure(self, *, is_probe: bool | None = None, generation: int | None = None) -> None:
         self._embed_breaker.record_failure(
             threshold=self._CB_THRESHOLD,
             window_seconds=self._CB_WINDOW_SECONDS,
             open_seconds=self._CB_OPEN_SECONDS,
+            is_probe=is_probe,
+            generation=generation,
         )
 
-    def _check_llm_circuit(self) -> bool:
-        return self._llm_breaker.acquire(
+    def _check_llm_circuit(self) -> tuple[bool, int]:
+        return self._llm_breaker.acquire_ticket(
             lambda: LlmCircuitOpenError('远端模型软熔断开启'),
             threshold=self._CB_THRESHOLD,
             window_seconds=self._CB_WINDOW_SECONDS,
             open_seconds=self._CB_OPEN_SECONDS,
         )
 
-    def _record_llm_success(self) -> None:
-        self._llm_breaker.record_success()
+    def _record_llm_success(self, *, is_probe: bool | None = None, generation: int | None = None) -> None:
+        self._llm_breaker.record_success(is_probe=is_probe, generation=generation)
 
-    def _record_llm_failure(self) -> None:
+    def _record_llm_failure(self, *, is_probe: bool | None = None, generation: int | None = None) -> None:
         self._llm_breaker.record_failure(
             threshold=self._CB_THRESHOLD,
             window_seconds=self._CB_WINDOW_SECONDS,
             open_seconds=self._CB_OPEN_SECONDS,
+            is_probe=is_probe,
+            generation=generation,
         )
 
     def _backoff_if_budget_allows(self, attempt: int, max_retries: int, deadline: float) -> bool:
         if attempt >= max_retries:
             return False
         remaining = deadline - self._clock()
-        if remaining <= 0.02:
-            return False
         delay = min(max(0.0, float(self._RETRY_DELAY_SECONDS)) * (2 ** attempt), self._RETRY_MAX_DELAY_SECONDS)
-        if delay >= remaining:
+        if remaining - delay <= 0.02:
             return False
         if delay > 0:
             time.sleep(delay)
@@ -774,7 +915,7 @@ class _ProviderCore:
             else:
                 unique_order[pos][2].append(orig_idx)
 
-        self._check_embed_circuit()
+        embed_is_probe, embed_gen = self._check_embed_circuit()
         recorded_outcome = False
         to_cache: list[tuple[str, list[float]]] = []
         deadline = self._clock() + 25.0
@@ -801,27 +942,34 @@ class _ProviderCore:
                             single_payload['input'] = [text]
                             audit(s.embedding_url, 'embedding.' + input_type, 1, single_payload)
                             data.extend(self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline))
+                    if any(
+                        not isinstance(item, dict)
+                        or isinstance(item.get('index'), bool)
+                        or not isinstance(item.get('index'), int)
+                        for item in data
+                    ):
+                        raise ValueError('向量嵌入响应格式无效')
                     data.sort(key=lambda x: x['index'])
                     if len(data) != len(batch):
                         raise ValueError('向量数量不匹配')
                     for (_, cache_key, orig_indices), item in zip(slice_items, data):
-                        vector = item['embedding']
+                        vector = item.get('embedding')
                         if not _valid_vector(vector):
                             raise ValueError('非法向量结果')
                         for orig_idx in orig_indices:
                             resolved[orig_idx] = vector
                         if real_http and cache_key:
                             to_cache.append((cache_key, vector))
-            self._record_embed_success()
+            self._record_embed_success(is_probe=embed_is_probe, generation=embed_gen)
             recorded_outcome = True
         except httpx.HTTPError as error:
             if _is_circuit_failure(error):
-                self._record_embed_failure()
+                self._record_embed_failure(is_probe=embed_is_probe, generation=embed_gen)
                 recorded_outcome = True
             raise sanitized_http_error(error, 'embedding') from None
         finally:
             if not recorded_outcome:
-                self._embed_breaker.release_probe()
+                self._embed_breaker.release_probe(is_probe=embed_is_probe, generation=embed_gen)
         if to_cache:
             self.redis_cache.set_json_many(to_cache, ttl_seconds=86400)
 
@@ -845,8 +993,9 @@ class _ProviderCore:
         headers = build_outbound_headers(s.llm_key)
         audit(s.llm_url, 'completion', len(payload.get('authorizedEvidence', [])), payload)
 
-        self._check_llm_circuit()
+        llm_is_probe, llm_gen = self._check_llm_circuit()
         recorded_outcome = False
+        attempted = False
         deadline = self._clock() + max(0.05, float(s.llm_timeout_seconds))
         url = s.llm_url + '/chat/completions'
         try:
@@ -855,6 +1004,7 @@ class _ProviderCore:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
                     raise sanitized_http_error(httpx.ReadTimeout('timeout'), 'llm') from None
+                attempted = True
                 try:
                     with self._http_client('llm', read_timeout=remaining) as client:
                         req_kwargs: dict[str, Any] = {'headers': headers, 'json': data}
@@ -873,22 +1023,25 @@ class _ProviderCore:
                         attempt += 1
                         continue
                     raise
-            self._record_llm_success()
-            recorded_outcome = True
-            content = result['choices'][0]['message']['content']
+            try:
+                content = result['choices'][0]['message']['content']
+            except (KeyError, IndexError, TypeError):
+                raise ValueError('模型输出无效或超限') from None
             if not isinstance(content, str) or len(content) > 20000:
                 raise ValueError('模型输出无效或超限')
+            self._record_llm_success(is_probe=llm_is_probe, generation=llm_gen)
+            recorded_outcome = True
             return self.parse_json_content(content)
         except httpx.HTTPError as error:
-            if _is_circuit_failure(error):
-                self._record_llm_failure()
+            if attempted and _is_circuit_failure(error):
+                self._record_llm_failure(is_probe=llm_is_probe, generation=llm_gen)
                 recorded_outcome = True
             raise sanitized_http_error(error, 'llm') from None
         except json.JSONDecodeError:
             raise ValueError('模型输出不是合法 JSON') from None
         finally:
             if not recorded_outcome:
-                self._llm_breaker.release_probe()
+                self._llm_breaker.release_probe(is_probe=llm_is_probe, generation=llm_gen)
 
     def stream_complete(self, system: str, payload: dict[str, Any]):
         """读取 OpenAI 兼容供应商的真实 SSE 分块；调用方负责消费到结束或主动关闭。"""
@@ -898,6 +1051,9 @@ class _ProviderCore:
         s = self.settings
         recorded_outcome = False
         circuit_acquired = False
+        llm_is_probe = False
+        llm_gen: int | None = None
+        attempted = False
         try:
             if not s.llm_key:
                 raise RuntimeError('未配置真实模型')
@@ -910,18 +1066,19 @@ class _ProviderCore:
             headers = build_outbound_headers(s.llm_key, extra={'Accept-Encoding': 'identity'})
             audit(s.llm_url, 'completion.stream', len(payload.get('authorizedEvidence', [])), payload)
 
-            self._check_llm_circuit()
+            llm_is_probe, llm_gen = self._check_llm_circuit()
             circuit_acquired = True
             deadline = self._clock() + max(0.05, float(s.llm_timeout_seconds))
             url = s.llm_url + '/chat/completions'
             streaming_started = False
-            total = 0; total_raw_bytes = 0; finish_reason = None; saw_done = False
+            total = 0; finish_reason = None; saw_done = False
 
             attempt = 0
             while True:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
                     raise sanitized_http_error(httpx.ReadTimeout('timeout'), 'llm') from None
+                attempted = True
                 try:
                     with self._http_client('llm', read_timeout=remaining) as client:
                         req_kwargs: dict[str, Any] = {'headers': headers, 'json': data}
@@ -931,25 +1088,27 @@ class _ProviderCore:
                             response.raise_for_status()
                             resp_headers = getattr(response, 'headers', None)
                             if resp_headers is not None:
-                                encoding = resp_headers.get('content-encoding', 'identity').lower()
+                                encoding = resp_headers.get('content-encoding', 'identity').strip().lower()
                                 if encoding not in ('', 'identity'):
                                     raise ValueError('供应商响应编码不受支持')
                                 length = resp_headers.get('content-length')
-                                if length is not None and (not length.isdigit() or int(length) > MAX_STREAM_RESPONSE_BYTES):
+                                if length is not None and (
+                                    not _CONTENT_LENGTH_RE.fullmatch(length.strip())
+                                    or int(length.strip()) > MAX_STREAM_RESPONSE_BYTES
+                                ):
                                     raise ValueError('供应商响应超过容量限制')
                             # 响应头确认成功后进入流式正文消费，后续禁止重试。
                             streaming_started = True
-                            for line in response.iter_lines():
-                                if self._clock() >= deadline:
-                                    raise sanitized_http_error(httpx.ReadTimeout('stream timeout'), 'llm') from None
-                                if isinstance(line, bytes):
-                                    line = line.decode('utf-8', 'replace')
-                                line_bytes = len(line.encode('utf-8'))
-                                if line_bytes > MAX_STREAM_LINE_BYTES:
-                                    raise ValueError('模型流式行超限')
-                                total_raw_bytes += line_bytes
-                                if total_raw_bytes > MAX_STREAM_RESPONSE_BYTES:
-                                    raise ValueError('供应商响应超过容量限制')
+                            for line in iter_bounded_sse_lines(
+                                response,
+                                max_line_bytes=MAX_STREAM_LINE_BYTES,
+                                max_total_bytes=MAX_STREAM_RESPONSE_BYTES,
+                                deadline=deadline,
+                                clock=self._clock,
+                                line_error=lambda: ValueError('模型流式行超限'),
+                                total_error=lambda: ValueError('供应商响应超过容量限制'),
+                                timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout('stream timeout'), 'llm'),
+                            ):
                                 if not line or line.startswith(':'):
                                     continue
                                 if not line.startswith('data:'):
@@ -973,7 +1132,10 @@ class _ProviderCore:
                                     if reason != 'stop':
                                         raise ValueError('模型流式未正常结束')
                                     finish_reason = reason
-                                raw_content = (choice.get('delta') or {}).get('content')
+                                raw_delta = choice.get('delta')
+                                if raw_delta is not None and not isinstance(raw_delta, dict):
+                                    raise ValueError('模型流式数据无效')
+                                raw_content = (raw_delta or {}).get('content')
                                 content = '' if raw_content is None else raw_content
                                 if not isinstance(content, str):
                                     raise ValueError('模型流式内容无效')
@@ -996,13 +1158,13 @@ class _ProviderCore:
                     raise
             if finish_reason != 'stop' or not saw_done:
                 raise ValueError('模型流式未正常结束')
-            self._record_llm_success()
+            self._record_llm_success(is_probe=llm_is_probe, generation=llm_gen)
             recorded_outcome = True
             succeeded = True
         except httpx.HTTPError as error:
             safe_error = sanitized_http_error(error, 'llm')
-            if circuit_acquired and _is_circuit_failure(safe_error):
-                self._record_llm_failure()
+            if circuit_acquired and attempted and _is_circuit_failure(safe_error):
+                self._record_llm_failure(is_probe=llm_is_probe, generation=llm_gen)
                 recorded_outcome = True
             failure(operation, safe_error)
             raise safe_error from None
@@ -1011,7 +1173,7 @@ class _ProviderCore:
             raise
         finally:
             if circuit_acquired and not recorded_outcome:
-                self._llm_breaker.release_probe()
+                self._llm_breaker.release_probe(is_probe=llm_is_probe, generation=llm_gen)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             with lock:
                 if succeeded:

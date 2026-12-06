@@ -23,8 +23,11 @@ from .provider import (
     LlmCircuitOpenError,
     MAX_LLM_REQUEST_BYTES,
     RETRYABLE_HTTP_STATUSES,
+    _CONTENT_LENGTH_RE,
     assert_payload_size,
     build_outbound_headers,
+    iter_bounded_sse_lines,
+    sanitized_http_error,
 )
 
 
@@ -55,6 +58,8 @@ def _sanitize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             copied["content"] = minimized(content, "question")
         elif isinstance(content, str):
             copied["content"] = redact_pii(content)
+        elif isinstance(content, (list, dict)):
+            copied["content"] = minimized(content, "question" if role == "user" else "")
         tool_calls = copied.get("tool_calls")
         if isinstance(tool_calls, list):
             cleaned_calls = []
@@ -205,10 +210,8 @@ class OpenAICompatibleToolModel:
         if attempt >= self._max_retries:
             return False
         remaining = deadline - self._clock()
-        if remaining <= 0.02:
-            return False
         delay = min(self._retry_base_delay * (2 ** attempt), self._RETRY_MAX_DELAY_SECONDS)
-        if delay >= remaining:
+        if remaining - delay <= 0.02:
             return False
         if delay > 0:
             time.sleep(delay)
@@ -216,20 +219,22 @@ class OpenAICompatibleToolModel:
 
     def complete(self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], metadata: dict[str, Any]) -> Mapping[str, Any]:
         self._validate()
-        payload = self._payload(messages, tools, stream=False, tool_choice=metadata.get("toolChoice", "auto"))
+        tool_choice = metadata.get("toolChoice", "auto") if isinstance(metadata, Mapping) else "auto"
+        payload = self._payload(messages, tools, stream=False, tool_choice=tool_choice)
         headers = self._headers(metadata)
         deadline = self._deadline(metadata)
         with lock:
             counts["agent.llm.calls"] += 1
             counts["llm.calls"] += 1
         try:
-            self._breaker.acquire(lambda: LlmCircuitOpenError("Agent LLM 软熔断开启"))
+            is_probe, cb_gen = self._breaker.acquire_ticket(lambda: LlmCircuitOpenError("Agent LLM 软熔断开启"))
         except LlmCircuitOpenError as error:
             failure("agent.llm", error)
             failure("llm", error)
             raise AgentModelError("UPSTREAM_CIRCUIT_OPEN") from None
 
         recorded_outcome = False
+        attempted = False
         try:
             url = self.settings.llm_url + "/chat/completions"
             attempt = 0
@@ -237,13 +242,14 @@ class OpenAICompatibleToolModel:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
                     raise TimeoutError("deadline exceeded")
+                attempted = True
                 try:
                     with self._http_client(remaining) as (client, is_pooled):
                         req_kwargs: dict[str, Any] = {"headers": headers, "json": payload}
                         if is_pooled:
                             req_kwargs["timeout"] = httpx.Timeout(min(30.0, max(0.05, remaining)), read=max(0.05, remaining))
                         result = bounded_json(client, "POST", url, limit=262_144, **req_kwargs)
-                    self._breaker.record_success()
+                    self._breaker.record_success(is_probe=is_probe, generation=cb_gen)
                     recorded_outcome = True
                     now = time.time()
                     with lock:
@@ -263,23 +269,28 @@ class OpenAICompatibleToolModel:
                     raise
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
+            safe_error = sanitized_http_error(error, "agent.llm")
             if status == 429 or status >= 500:
-                self._breaker.record_failure()
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                 recorded_outcome = True
-            failure("agent.llm", error)
-            failure("llm", error)
+            failure("agent.llm", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_429" if status == 429 else "UPSTREAM_5XX" if status >= 500 else "UPSTREAM_HTTP_ERROR") from None
         except (httpx.TimeoutException, TimeoutError) as error:
-            self._breaker.record_failure()
-            recorded_outcome = True
-            failure("agent.llm", error)
-            failure("llm", error)
+            safe_error = sanitized_http_error(error, "agent.llm")
+            if attempted:
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
+                recorded_outcome = True
+            failure("agent.llm", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_TIMEOUT") from None
         except httpx.HTTPError as error:
-            self._breaker.record_failure()
-            recorded_outcome = True
-            failure("agent.llm", error)
-            failure("llm", error)
+            safe_error = sanitized_http_error(error, "agent.llm")
+            if attempted:
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
+                recorded_outcome = True
+            failure("agent.llm", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_CONNECTION") from None
         except (TypeError, ValueError, KeyError) as error:
             failure("agent.llm", error)
@@ -287,24 +298,26 @@ class OpenAICompatibleToolModel:
             raise AgentModelError("INVALID_MODEL_RESPONSE") from None
         finally:
             if not recorded_outcome:
-                self._breaker.release_probe()
+                self._breaker.release_probe(is_probe=is_probe, generation=cb_gen)
 
     def stream(self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], metadata: dict[str, Any]) -> Iterable[Mapping[str, Any]]:
         self._validate()
-        payload = self._payload(messages, tools, stream=True, tool_choice=metadata.get("toolChoice", "auto"))
+        tool_choice = metadata.get("toolChoice", "auto") if isinstance(metadata, Mapping) else "auto"
+        payload = self._payload(messages, tools, stream=True, tool_choice=tool_choice)
         headers = self._headers(metadata, extra={"Accept-Encoding": "identity"})
         deadline = self._deadline(metadata)
         with lock:
             counts["agent.llm.stream.calls"] += 1
             counts["llm.calls"] += 1
         try:
-            self._breaker.acquire(lambda: LlmCircuitOpenError("Agent LLM 软熔断开启"))
+            is_probe, cb_gen = self._breaker.acquire_ticket(lambda: LlmCircuitOpenError("Agent LLM 软熔断开启"))
         except LlmCircuitOpenError as error:
             failure("agent.llm.stream", error)
             failure("llm", error)
             raise AgentModelError("UPSTREAM_CIRCUIT_OPEN") from None
 
         recorded_outcome = False
+        attempted = False
         streaming_started = False
         try:
             url = self.settings.llm_url + "/chat/completions"
@@ -313,6 +326,7 @@ class OpenAICompatibleToolModel:
                 remaining = deadline - self._clock()
                 if remaining <= 0:
                     raise TimeoutError("deadline exceeded")
+                attempted = True
                 try:
                     with self._http_client(remaining) as (client, is_pooled):
                         req_kwargs: dict[str, Any] = {"headers": headers, "json": payload}
@@ -322,28 +336,29 @@ class OpenAICompatibleToolModel:
                             response.raise_for_status()
                             resp_headers = getattr(response, "headers", None)
                             if resp_headers is not None:
-                                encoding = resp_headers.get("content-encoding", "identity").lower()
+                                encoding = resp_headers.get("content-encoding", "identity").strip().lower()
                                 if encoding not in ("", "identity"):
                                     raise AgentModelError("INVALID_MODEL_RESPONSE")
                                 content_len = resp_headers.get("content-length")
-                                if content_len is not None and (not content_len.isdigit() or int(content_len) > MAX_STREAM_RESPONSE_BYTES):
+                                if content_len is not None and (
+                                    not _CONTENT_LENGTH_RE.fullmatch(content_len.strip())
+                                    or int(content_len.strip()) > MAX_STREAM_RESPONSE_BYTES
+                                ):
                                     raise AgentModelError("STREAM_RESPONSE_TOO_LARGE")
                             # 响应头确认成功即进入流式读取阶段，后续禁止重试避免重复吐块。
                             streaming_started = True
-                            total_bytes = 0
                             saw_done = False
                             event_id: str | None = None
-                            for line in response.iter_lines():
-                                if self._clock() >= deadline:
-                                    raise TimeoutError("stream deadline exceeded")
-                                if isinstance(line, bytes):
-                                    line = line.decode("utf-8", "replace")
-                                line_bytes = len(line.encode("utf-8"))
-                                if line_bytes > MAX_STREAM_LINE_BYTES:
-                                    raise AgentModelError("STREAM_LINE_TOO_LARGE")
-                                total_bytes += line_bytes
-                                if total_bytes > MAX_STREAM_RESPONSE_BYTES:
-                                    raise AgentModelError("STREAM_RESPONSE_TOO_LARGE")
+                            for line in iter_bounded_sse_lines(
+                                response,
+                                max_line_bytes=MAX_STREAM_LINE_BYTES,
+                                max_total_bytes=MAX_STREAM_RESPONSE_BYTES,
+                                deadline=deadline,
+                                clock=self._clock,
+                                line_error=lambda: AgentModelError("STREAM_LINE_TOO_LARGE"),
+                                total_error=lambda: AgentModelError("STREAM_RESPONSE_TOO_LARGE"),
+                                timeout_error=lambda: TimeoutError("stream deadline exceeded"),
+                            ):
                                 if not line or line.startswith(":"):
                                     continue
                                 if line.startswith("id:"):
@@ -354,7 +369,7 @@ class OpenAICompatibleToolModel:
                                 body = line[5:].strip()
                                 if body == "[DONE]":
                                     saw_done = True
-                                    self._breaker.record_success()
+                                    self._breaker.record_success(is_probe=is_probe, generation=cb_gen)
                                     recorded_outcome = True
                                     now = time.time()
                                     with lock:
@@ -370,6 +385,8 @@ class OpenAICompatibleToolModel:
                                 if event_id is not None:
                                     chunk["_event_id"] = event_id
                                     event_id = None
+                                elif isinstance(chunk, dict):
+                                    chunk.pop("_event_id", None)
                                 yield chunk
                             if not saw_done:
                                 raise AgentModelError("STREAM_NOT_TERMINATED")
@@ -391,24 +408,29 @@ class OpenAICompatibleToolModel:
             raise
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
+            safe_error = sanitized_http_error(error, "agent.llm.stream")
             if status == 429 or status >= 500:
-                self._breaker.record_failure()
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
                 recorded_outcome = True
-            failure("agent.llm.stream", error)
-            failure("llm", error)
+            failure("agent.llm.stream", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_429" if status == 429 else "UPSTREAM_5XX" if status >= 500 else "UPSTREAM_HTTP_ERROR") from None
         except (httpx.TimeoutException, TimeoutError) as error:
-            self._breaker.record_failure()
-            recorded_outcome = True
-            failure("agent.llm.stream", error)
-            failure("llm", error)
+            safe_error = sanitized_http_error(error, "agent.llm.stream")
+            if attempted:
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
+                recorded_outcome = True
+            failure("agent.llm.stream", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_TIMEOUT") from None
         except httpx.HTTPError as error:
-            self._breaker.record_failure()
-            recorded_outcome = True
-            failure("agent.llm.stream", error)
-            failure("llm", error)
+            safe_error = sanitized_http_error(error, "agent.llm.stream")
+            if attempted:
+                self._breaker.record_failure(is_probe=is_probe, generation=cb_gen)
+                recorded_outcome = True
+            failure("agent.llm.stream", safe_error)
+            failure("llm", safe_error)
             raise AgentModelError("UPSTREAM_CONNECTION") from None
         finally:
             if not recorded_outcome:
-                self._breaker.release_probe()
+                self._breaker.release_probe(is_probe=is_probe, generation=cb_gen)
