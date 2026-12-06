@@ -149,14 +149,7 @@ export default {
     );
     const canOwner = computed(() => isOwner());
     const can = computed(() => (code) => hasPermission(code));
-    const canAudit = computed(
-      () =>
-        preview ||
-        canOwner.value ||
-        hasPermission('role.manage') ||
-        hasPermission('team.manage') ||
-        hasPermission('store.manage'),
-    );
+    const canAudit = computed(() => preview || canOwner.value || hasPermission('team.manage'));
     const roles = ref([]);
     const routePermission = {
       '/merchant': 'order.read',

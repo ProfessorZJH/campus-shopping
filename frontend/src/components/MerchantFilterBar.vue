@@ -100,10 +100,6 @@ function onSortChange(event: Event) {
 function resetFilters() {
   clearTimeout(debounceTimer);
   draftSearch.value = '';
-  emit('update:search', '');
-  emit('update:category', '');
-  emit('update:status', '');
-  emit('update:sort', 'NEWEST');
   emit('reset');
 }
 </script>

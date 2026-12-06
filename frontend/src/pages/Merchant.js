@@ -200,6 +200,29 @@ export default {
       { flush: 'sync' },
     );
 
+    function resetFilters() {
+      const changed =
+        search.value !== '' ||
+        category.value !== '' ||
+        status.value !== '' ||
+        sort.value !== 'NEWEST' ||
+        page.value !== 1;
+      resettingPage = true;
+      search.value = '';
+      category.value = '';
+      status.value = '';
+      sort.value = 'NEWEST';
+      page.value = 1;
+      resettingPage = false;
+      if (!changed) return;
+      if (!preview) {
+        invalidateMerchantSearch();
+        scope.begin();
+        store.loading = true;
+      }
+      refreshPage();
+    }
+
     function openCreate() {
       createImageUploading.value = false;
       createImageInvalid.value = false;
@@ -543,6 +566,7 @@ export default {
       replenish,
       saveInfo,
       savePrice,
+      resetFilters,
     };
   },
   template: `
@@ -560,7 +584,7 @@ export default {
       </section>
       <section class="product-workspace">
         <div class="product-list-panel">
-          <MerchantFilterBar v-model:search="search" v-model:category="category" v-model:status="status" v-model:sort="sort" :categories="store.categories" :preview="preview" :count="count" :merchant-total="store.merchantPage.total" :filtered-count="filtered.length" />
+          <MerchantFilterBar v-model:search="search" v-model:category="category" v-model:status="status" v-model:sort="sort" :categories="store.categories" :preview="preview" :count="count" :merchant-total="store.merchantPage.total" :filtered-count="filtered.length" @reset="resetFilters" />
           <div class="product-table-scroll">
             <table class="product-table">
               <thead><tr><th>商品</th><th>规格</th><th>分类</th><th class="t-right">售价</th><th class="t-right">可售</th><th>状态</th><th class="t-right">操作</th></tr></thead>

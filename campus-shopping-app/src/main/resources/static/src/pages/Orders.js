@@ -5,6 +5,13 @@ import ProductImage from '../components/ProductImage.js';
 import StatusPanel from '../components/StatusPanel.vue';
 import QrCodeSvg from '../components/QrCodeSvg.vue';
 import { api, query } from '../services/api.js';
+import {
+  OFFLINE_PICKUP_WARNING,
+  getPickupSnapshot,
+  listPickupSnapshots,
+  syncOrdersPickupCache,
+  upsertPickupSnapshot,
+} from '../services/offline-pickup-cache';
 import { store, go, money, preview, notify } from '../services/store.js';
 import { DEMO_ORDERS } from '../services/pages-demo.js';
 import {
@@ -60,7 +67,9 @@ export default {
       reviewOpen = ref(false),
       reviewRating = ref(5),
       reviewTags = ref([]),
-      reviewContent = ref('');
+      reviewContent = ref(''),
+      offlineSnapshots = ref([]),
+      offlineTokenFallback = ref(null);
     let tickTimer = null;
 
     const id = computed(() => {
@@ -92,6 +101,8 @@ export default {
       loading.value = true;
       error.value = '';
       token.value = null;
+      offlineSnapshots.value = [];
+      offlineTokenFallback.value = null;
       refundOpen.value = false;
       reviewOpen.value = false;
       if (preview) {
@@ -107,6 +118,11 @@ export default {
           const result = await api('/orders/' + pathId(target), { signal: request.signal });
           if (!request.current()) return false;
           detail.value = result;
+          if (store.user?.userId && result) {
+            syncOrdersPickupCache(store.user.userId, [result], {
+              resolveStoreName: (o) => merchantName(o.merchantId, o),
+            });
+          }
         } else {
           detail.value = null;
           const result = await api(
@@ -117,10 +133,27 @@ export default {
           if (!request.current()) return false;
           orders.value = result.items || [];
           pageInfo.value = result;
+          if (store.user?.userId && orders.value.length) {
+            syncOrdersPickupCache(store.user.userId, orders.value, {
+              resolveStoreName: (o) => merchantName(o.merchantId, o),
+            });
+          }
         }
         return true;
       } catch (e) {
-        if (request.current()) error.value = e.message;
+        if (request.current()) {
+          error.value = e.message;
+          if (!preview && store.user?.userId && ['NETWORK', 'TIMEOUT'].includes(e?.code)) {
+            if (id.value) {
+              const cached = getPickupSnapshot(store.user.userId, id.value);
+              if (cached) offlineSnapshots.value = [cached];
+            } else if (tab.value === 'ALL' || tab.value === 'PAID') {
+              offlineSnapshots.value = listPickupSnapshots(store.user.userId).filter(
+                (item) => item.status === 'READY' || item.pickupCode,
+              );
+            }
+          }
+        }
         return false;
       } finally {
         if (request.current()) loading.value = false;
@@ -157,6 +190,18 @@ export default {
         if (!current() || detail.value?.orderId !== orderId) return { ok: false };
         if (endpoint === '/pickup-token') {
           token.value = result;
+          offlineTokenFallback.value = null;
+          if (store.user?.userId && detail.value) {
+            upsertPickupSnapshot(store.user.userId, {
+              orderId: detail.value.orderId,
+              pickupStoreName:
+                detail.value.pickupStoreName || merchantName(detail.value.merchantId, detail.value),
+              pickupLocation: detail.value.pickupLocation || '',
+              pickupCode: result?.pickupCode || detail.value.pickup?.pickupCode || '',
+              status: detail.value.pickup?.status || 'READY',
+              expiresAt: result?.expiresAt || detail.value.pickup?.expiresAt || null,
+            });
+          }
           return { ok: true, refreshed: true };
         }
         notify('操作成功');
@@ -165,7 +210,17 @@ export default {
         if (!refreshed) notify('操作成功，但页面刷新失败，请稍后手动刷新');
         return { ok: true, refreshed };
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) {
+          if (
+            endpoint === '/pickup-token' &&
+            store.user?.userId &&
+            ['NETWORK', 'TIMEOUT'].includes(e?.code)
+          ) {
+            const cached = getPickupSnapshot(store.user.userId, orderId);
+            if (cached) offlineTokenFallback.value = cached;
+          }
+          notify(e.message);
+        }
         return { ok: false };
       } finally {
         if (current()) busy.value = false;
@@ -293,6 +348,9 @@ export default {
       reviewRating,
       reviewTags,
       reviewContent,
+      offlineSnapshots,
+      offlineTokenFallback,
+      OFFLINE_PICKUP_WARNING,
       id,
       preview,
       go,
@@ -341,7 +399,30 @@ export default {
     </div>
 
     <StatusPanel v-if="loading" state="loading" message="正在加载订单…" />
-    <StatusPanel v-else-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load" />
+    <template v-else-if="error">
+      <StatusPanel state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load" />
+      <section v-if="offlineSnapshots.length" class="offline-pickup-panel" aria-label="离线自提缓存快照">
+        <div class="offline-pickup-warning" role="alert">
+          <Icon name="alert" :size="16" />
+          <span>{{ OFFLINE_PICKUP_WARNING }}</span>
+        </div>
+        <div class="offline-pickup-list">
+          <article v-for="snap in offlineSnapshots" :key="snap.orderId" class="offline-pickup-card">
+            <div class="offline-pickup-top">
+              <div>
+                <span class="offline-pickup-eyebrow">离线自提短码</span>
+                <strong class="offline-pickup-code">{{ snap.pickupCode || '待门店分配' }}</strong>
+              </div>
+              <span class="pickup-queue-badge">{{ snap.status === 'READY' ? '待自提快照' : '已支付快照' }}</span>
+            </div>
+            <div class="offline-pickup-meta">
+              <p><Icon name="store" :size="14" /> {{ snap.pickupStoreName || '校内自提门店' }}<template v-if="snap.pickupLocation"> · {{ snap.pickupLocation }}</template></p>
+              <small>订单 #{{ shortId(snap.orderId) }} · 缓存于 {{ dateTime(new Date(snap.cachedAt).toISOString()) }}</small>
+            </div>
+          </article>
+        </div>
+      </section>
+    </template>
 
     <template v-else-if="!id">
       <div class="order-tabs tmall-order-tabs">
@@ -518,6 +599,24 @@ export default {
                 </div>
               </div>
               <code class="sr-only sr-token-code">{{ token.token }}</code>
+            </div>
+            <div v-else-if="offlineTokenFallback" class="offline-pickup-inline">
+              <div class="offline-pickup-warning" role="alert">
+                <Icon name="alert" :size="16" />
+                <span>{{ OFFLINE_PICKUP_WARNING }}</span>
+              </div>
+              <div class="offline-pickup-card">
+                <div class="offline-pickup-top">
+                  <div>
+                    <span class="offline-pickup-eyebrow">离线自提短码</span>
+                    <strong class="offline-pickup-code">{{ offlineTokenFallback.pickupCode || detail.pickup?.pickupCode || '待门店分配' }}</strong>
+                  </div>
+                  <span class="pickup-queue-badge">待自提快照</span>
+                </div>
+                <div class="offline-pickup-meta">
+                  <p><Icon name="pin" :size="14" /> {{ offlineTokenFallback.pickupStoreName || '自提门店' }}<template v-if="offlineTokenFallback.pickupLocation"> · {{ offlineTokenFallback.pickupLocation }}</template></p>
+                </div>
+              </div>
             </div>
             <div v-else class="pickup-code placeholder-code">
               <Icon name="scan" :size="28" />

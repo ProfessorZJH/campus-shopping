@@ -1020,7 +1020,7 @@
 
 /* ---------- 6. Crisp Floating / Sticky 24px Rounded Capsule Composer ---------- */
 .chat-composer-placeholder {
-  height: 80px;
+  display: none;
 }
 
 .chat-composer {
@@ -1339,6 +1339,12 @@
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .guide-shell {
+    padding-bottom: 152px;
+  }
 }
 
 @media (max-width: 560px) {

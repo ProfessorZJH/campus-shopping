@@ -3,6 +3,67 @@ import { api, query, stream } from './api.js';
 const conversationPath = (id, suffix) => '/ai/conversations/' + encodeURIComponent(id) + suffix;
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+export const GUIDE_STAGE_LABELS = Object.freeze({
+  recall: '正在检索商品与知识…',
+  generating: '正在生成导购建议…',
+  verifying: '正在实时核验价格与库存…',
+});
+
+export function guideStageLabel(stage) {
+  const normalized = String(stage || '')
+    .trim()
+    .toLowerCase();
+  if (normalized === 'recall' || normalized === 'retrieving' || normalized === 'retrieval') {
+    return GUIDE_STAGE_LABELS.recall;
+  }
+  if (normalized === 'generating' || normalized === 'generation' || normalized === 'answering') {
+    return GUIDE_STAGE_LABELS.generating;
+  }
+  if (
+    normalized === 'verifying' ||
+    normalized === 'verification' ||
+    normalized === 'revalidating'
+  ) {
+    return GUIDE_STAGE_LABELS.verifying;
+  }
+  return '正在为你挑选商品…';
+}
+
+export function normalizeProposalPreview(payload) {
+  const raw = payload?.data && typeof payload.data === 'object' ? payload.data : payload || {};
+  const rawItems = Array.isArray(raw.items)
+    ? raw.items
+    : Array.isArray(raw.proposal?.items)
+      ? raw.proposal.items
+      : [];
+  const rawCitations = Array.isArray(raw.citations) ? raw.citations : [];
+  return {
+    conversationId: payload?.conversationId || raw.conversationId || null,
+    proposalId: raw.proposalId || raw.proposal?.id || null,
+    items: rawItems.map((item) => ({ ...item })),
+    citations: rawCitations.map((citation) => ({
+      documentId: citation?.documentId || '',
+      title: citation?.title || '',
+      snippet: citation?.snippet || '',
+    })),
+    expiresAt: raw.expiresAt || raw.proposal?.expiresAt || null,
+  };
+}
+
+export function reconcileStreamedAnswer(streamedText, completedPayload) {
+  const draft = String(streamedText ?? '');
+  const base = completedPayload && typeof completedPayload === 'object' ? completedPayload : {};
+  const explicit = typeof base.answer === 'string' ? base.answer : '';
+  const hasExplicit = explicit.trim().length > 0;
+  const answer = hasExplicit ? explicit : draft || '暂时没有找到合适答案';
+  const overridden = Boolean(hasExplicit && draft.trim() && draft.trim() !== explicit.trim());
+  return {
+    answerPayload: { ...base, answer },
+    answer,
+    overridden,
+  };
+}
+
 function hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, knownCount = null) {
   if (!expectedQuestion) return true;
   const lastQuestion = messageHistory.length - 2;
@@ -129,6 +190,7 @@ export function createGuideConversationTransport({
     onConversationId,
     onStage,
     onProgress,
+    onProposalPreview,
     onDelta,
     onCompleted,
     onCancelled,
@@ -136,6 +198,8 @@ export function createGuideConversationTransport({
     let activeConversationId = conversationId || null;
     let completed = false;
     let cancelled = false;
+    let streamedText = '';
+    let latestPreview = null;
     await streamRequest('/ai/chat/stream', {
       signal,
       body: { question, conversationId: conversationId || null },
@@ -147,15 +211,27 @@ export function createGuideConversationTransport({
           onConversationId?.(id);
         }
         if (event === 'stage') {
-          onStage?.(String(payload?.data?.stage || payload?.stage || ''));
+          const nextStage = String(payload?.data?.stage || payload?.stage || '');
+          onStage?.(nextStage, guideStageLabel(nextStage));
         } else if (event === 'progress') {
           onProgress?.(Number(payload?.data?.bytes || payload?.bytes || 0));
+        } else if (event === 'proposal_preview') {
+          latestPreview = normalizeProposalPreview(payload);
+          onProposalPreview?.(latestPreview);
         } else if (event === 'delta') {
           const chunk = String(payload?.data?.text ?? payload?.text ?? '');
-          if (chunk) onDelta?.(chunk);
+          if (chunk) {
+            streamedText += chunk;
+            onDelta?.(chunk, streamedText);
+          }
         } else if (event === 'completed') {
           completed = true;
-          await onCompleted?.(payload?.data);
+          const reconciled = reconcileStreamedAnswer(streamedText, payload?.data);
+          await onCompleted?.(reconciled.answerPayload, {
+            streamedText,
+            overridden: reconciled.overridden,
+            preview: latestPreview,
+          });
         } else if (event === 'cancelled') {
           cancelled = true;
           onCancelled?.();

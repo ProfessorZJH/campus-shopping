@@ -44,7 +44,7 @@ const {
   syncOrdersPickupCache,
   upsertPickupSnapshot,
 } = await import('../src/services/offline-pickup-cache.ts');
-const { replaceSession, store } = await import('../src/services/store.js');
+const { loadSession, replaceSession, store } = await import('../src/services/store.js');
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -325,4 +325,73 @@ test('recovers gracefully from malformed storage JSON, quota errors, and order c
     { storage, now: now + 1000 },
   );
   assert.equal(getPickupSnapshot('u-sync', 'o-ready', { storage, now: now + 1000 }), null);
+});
+
+test('evicts future-tampered cachedAt, expired sync entries, and purges cache on 401 when store.user is null', async () => {
+  const storage = createMemoryStorage();
+  const now = 1_700_000_000_000;
+
+  // 篡改远未来 cachedAt 不得长期驻留
+  storage.setItem(
+    PICKUP_CACHE_KEY_PREFIX + 'u-skew',
+    JSON.stringify([
+      {
+        orderId: 'o-future',
+        pickupStoreName: '测试店',
+        pickupLocation: '一楼',
+        pickupCode: 'F-01',
+        status: 'READY',
+        expiresAt: null,
+        cachedAt: now + 60 * 60 * 1000,
+      },
+    ]),
+  );
+  assert.equal(getPickupSnapshot('u-skew', 'o-future', { storage, now }), null);
+  assert.equal(storage.getItem(PICKUP_CACHE_KEY_PREFIX + 'u-skew'), null);
+
+  // syncOrdersPickupCache 收到已过期的 READY 订单时，主动清理原有缓存
+  upsertPickupSnapshot(
+    'u-exp',
+    { orderId: 'o-exp', pickupCode: 'E-01', pickupStoreName: '测试店', status: 'READY' },
+    { storage, now },
+  );
+  syncOrdersPickupCache(
+    'u-exp',
+    [
+      {
+        orderId: 'o-exp',
+        status: 'PAID',
+        pickup: {
+          status: 'READY',
+          pickupCode: 'E-01',
+          expiresAt: new Date(now - 1000).toISOString(),
+        },
+      },
+    ],
+    { storage, now },
+  );
+  assert.equal(getPickupSnapshot('u-exp', 'o-exp', { storage, now }), null);
+
+  // store.user 为 null 时，服务端明确返回 401/A0004 也必须清空遗留自提缓存
+  const previousLocalStorage = globalThis.localStorage;
+  const previousFetch = globalThis.fetch;
+  globalThis.localStorage = storage;
+  try {
+    upsertPickupSnapshot(
+      'u-stale',
+      { orderId: 'o-stale', pickupCode: 'S-01', pickupStoreName: '旧门店', status: 'READY' },
+      { now },
+    );
+    store.user = null;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ code: 'A0004', info: '请先登录', data: null }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    await loadSession();
+    assert.equal(listPickupSnapshots('u-stale', { now }).length, 0);
+  } finally {
+    globalThis.localStorage = previousLocalStorage;
+    globalThis.fetch = previousFetch;
+  }
 });

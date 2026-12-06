@@ -104,6 +104,7 @@ onUnauthorized(() => {
     store.cartCount
   )
     replaceSession(null);
+  else clearAllPickupCache();
 });
 setIdentityGuard({
   currentActor: () => actorId(store.user),
@@ -318,6 +319,8 @@ export async function loadSession() {
   try {
     const user = await api('/auth/me');
     if (stamp === sessionEpoch && actorId(store.user) === original) {
+      const next = actorId(user);
+      if (original && next && original !== next) clearUserPickupCache(original);
       store.user = user;
       if (user) warmCsrf();
     }
@@ -326,10 +329,11 @@ export async function loadSession() {
     if (
       stamp === sessionEpoch &&
       actorId(store.user) === original &&
-      store.user &&
       (err.status === 401 || err.code === 'A0004')
-    )
-      replaceSession(null);
+    ) {
+      if (store.user) replaceSession(null);
+      else clearAllPickupCache();
+    }
   }
 }
 /** Workspace permissions are a display hint only; every Java write endpoint rechecks current DB state. */

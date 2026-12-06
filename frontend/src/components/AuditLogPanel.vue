@@ -116,11 +116,12 @@ const timeRange = ref<'ALL' | '24H' | '7D' | '30D'>('ALL');
 
 const items = ref<AuditLogResponseDTO[]>([]);
 const nextCursor = ref<string | null>(null);
-const hasMore = ref(false);
+const hasNext = ref(false);
 const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
 const degraded = ref(false);
+const forbidden = ref(false);
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let loadVersion = 0;
@@ -164,10 +165,14 @@ function normalizeAuditRow(raw: Record<string, unknown>, idx: number): AuditLogR
 
 function normalizePagePayload(raw: unknown): AuditLogPageResponseDTO {
   if (Array.isArray(raw)) {
+    const normalized = raw.map((row, idx) =>
+      normalizeAuditRow((row || {}) as Record<string, unknown>, idx),
+    );
     return {
-      items: raw.map((row, idx) => normalizeAuditRow((row || {}) as Record<string, unknown>, idx)),
+      items: normalized,
+      size: normalized.length,
+      hasNext: false,
       nextCursor: null,
-      hasMore: false,
     };
   }
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -178,28 +183,35 @@ function normalizePagePayload(raw: unknown): AuditLogPageResponseDTO {
       : typeof obj.cursor === 'string' && obj.cursor.trim()
         ? obj.cursor.trim()
         : null;
-  const moreFlag =
-    typeof obj.hasMore === 'boolean'
-      ? obj.hasMore
-      : typeof obj.hasNext === 'boolean'
-        ? obj.hasNext
+  const nextFlag =
+    typeof obj.hasNext === 'boolean'
+      ? obj.hasNext
+      : typeof obj.hasMore === 'boolean'
+        ? obj.hasMore
         : Boolean(cursor);
+  const normalized = rawItems.map((row, idx) =>
+    normalizeAuditRow((row || {}) as Record<string, unknown>, idx),
+  );
   return {
-    items: rawItems.map((row, idx) =>
-      normalizeAuditRow((row || {}) as Record<string, unknown>, idx),
-    ),
+    items: normalized,
+    size: typeof obj.size === 'number' && Number.isFinite(obj.size) ? obj.size : normalized.length,
+    hasNext: Boolean(cursor && nextFlag),
     nextCursor: cursor,
-    hasMore: Boolean(cursor && moreFlag),
   };
 }
 
 const visibleItems = computed(() => {
+  if (!preview) {
+    // 真实模式下服务端已完成条件与游标过滤，前端仅保留商户作用域防串扰守卫。
+    if (props.mode === 'merchant' && props.merchantId) {
+      return items.value.filter((row) => !row.merchantId || row.merchantId === props.merchantId);
+    }
+    return items.value;
+  }
   const startIso = computeStartIso();
   const startMs = startIso ? Date.parse(startIso) : NaN;
   return items.value.filter((row) => {
-    if (props.mode === 'merchant' && props.merchantId && row.merchantId !== props.merchantId) {
-      if (preview && row.merchantId !== 'preview-m1') return false;
-    }
+    if (props.mode === 'merchant' && row.merchantId !== 'preview-m1') return false;
     if (
       props.mode === 'platform' &&
       merchantFilter.value &&
@@ -225,10 +237,10 @@ async function fetchLogs(reset = true) {
   if (props.mode === 'merchant' && !preview && !props.merchantId) {
     items.value = [];
     nextCursor.value = null;
-    hasMore.value = false;
+    hasNext.value = false;
     return;
   }
-  if (!reset && (!hasMore.value || !nextCursor.value || loadingMore.value)) return;
+  if (!reset && (!hasNext.value || !nextCursor.value || loadingMore.value)) return;
 
   const stamp = ++loadVersion;
   const actor = currentActorId();
@@ -240,9 +252,10 @@ async function fetchLogs(reset = true) {
       props.mode === 'merchant' ? row.merchantId === 'preview-m1' : true,
     );
     nextCursor.value = null;
-    hasMore.value = false;
+    hasNext.value = false;
     error.value = '';
     degraded.value = false;
+    forbidden.value = false;
     loading.value = false;
     loadingMore.value = false;
     return;
@@ -252,6 +265,7 @@ async function fetchLogs(reset = true) {
     loading.value = true;
     error.value = '';
     degraded.value = false;
+    forbidden.value = false;
   } else {
     loadingMore.value = true;
   }
@@ -265,7 +279,6 @@ async function fetchLogs(reset = true) {
           action: actionFilter.value,
           targetId: targetFilter.value.trim(),
           from: fromIso,
-          startTime: fromIso,
           cursor: reset ? '' : nextCursor.value || '',
           size: 20,
         })
@@ -276,7 +289,6 @@ async function fetchLogs(reset = true) {
           action: actionFilter.value,
           targetId: targetFilter.value.trim(),
           from: fromIso,
-          startTime: fromIso,
           cursor: reset ? '' : nextCursor.value || '',
           size: 20,
         });
@@ -301,20 +313,39 @@ async function fetchLogs(reset = true) {
       items.value = [...merged.values()];
     }
     nextCursor.value = page.nextCursor;
-    hasMore.value = page.hasMore;
+    hasNext.value = page.hasNext;
   } catch (err: unknown) {
-    if (stamp !== loadVersion) return;
-    const e = err as { status?: number; message?: string };
-    if (e?.status === 404 || e?.status === 501 || e?.status === 503) {
+    const e = err as { name?: string; code?: string; status?: number; message?: string };
+    if (stamp !== loadVersion || e?.name === 'AbortError') return;
+    if (e?.status === 403 || e?.code === 'A0003' || e?.status === 401 || e?.code === 'A0004') {
+      forbidden.value = true;
       degraded.value = true;
-      error.value = e?.message || '审计查询服务暂未就绪，稍后可重试刷新';
-    } else {
-      error.value = e?.message || '加载审计日志失败';
-    }
-    if (reset) {
+      error.value = e?.message || '当前账号无权查看该作用域的审计日志';
       items.value = [];
       nextCursor.value = null;
-      hasMore.value = false;
+      hasNext.value = false;
+    } else if (
+      e?.code === 'NETWORK' ||
+      e?.code === 'TIMEOUT' ||
+      e?.status === 0 ||
+      e?.status === 404 ||
+      e?.status === 501 ||
+      e?.status === 503
+    ) {
+      degraded.value = true;
+      error.value = e?.message || '审计查询服务暂不可用或网络异常，稍后可重试刷新';
+      if (reset) {
+        items.value = [];
+        nextCursor.value = null;
+        hasNext.value = false;
+      }
+    } else {
+      error.value = e?.message || '加载审计日志失败';
+      if (reset) {
+        items.value = [];
+        nextCursor.value = null;
+        hasNext.value = false;
+      }
     }
   } finally {
     if (stamp === loadVersion) {
@@ -453,12 +484,20 @@ onUnmounted(() => {
       :class="{ 'is-warn': degraded }"
       role="alert"
     >
-      <Icon :name="degraded ? 'info' : 'alert'" :size="18" />
+      <Icon :name="forbidden ? 'shield' : degraded ? 'info' : 'alert'" :size="18" />
       <div>
-        <strong>{{ degraded ? '审计查询当前处于降级状态' : '审计日志读取未完成' }}</strong>
+        <strong>{{
+          forbidden
+            ? '无权查看审计日志'
+            : degraded
+              ? '审计查询当前处于降级状态'
+              : '审计日志读取未完成'
+        }}</strong>
         <p>{{ error }}</p>
       </div>
-      <button type="button" class="outline-button small" @click="fetchLogs(true)">重试</button>
+      <button v-if="!forbidden" type="button" class="outline-button small" @click="fetchLogs(true)">
+        重试
+      </button>
     </div>
 
     <template v-else>
@@ -505,7 +544,7 @@ onUnmounted(() => {
         <span>当前筛选条件下暂无匹配的审计记录</span>
       </div>
 
-      <div v-if="hasMore" class="governance-load-more">
+      <div v-if="hasNext" class="governance-load-more">
         <button
           type="button"
           class="outline-button small"

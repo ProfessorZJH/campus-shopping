@@ -10,6 +10,7 @@ export { PICKUP_CACHE_KEY_PREFIX };
 
 export const PICKUP_CACHE_TTL_MS = 30 * 60 * 1000;
 export const PICKUP_CACHE_MAX_ENTRIES = 20;
+const PICKUP_CACHE_MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const OFFLINE_PICKUP_WARNING =
   '当前网络不可用，以下为离线缓存自提快照，最终核销以门店实时状态为准';
 
@@ -116,7 +117,11 @@ export function isPickupSnapshotExpired(
   now: number,
   ttlMs: number = PICKUP_CACHE_TTL_MS,
 ): boolean {
-  if (!Number.isFinite(entry.cachedAt) || now - entry.cachedAt >= ttlMs) {
+  if (
+    !Number.isFinite(entry.cachedAt) ||
+    now - entry.cachedAt >= ttlMs ||
+    entry.cachedAt - now > PICKUP_CACHE_MAX_FUTURE_SKEW_MS
+  ) {
     return true;
   }
   if (entry.expiresAt) {
@@ -372,6 +377,8 @@ export function syncOrdersPickupCache(
 
     if (!isPickupSnapshotExpired(snapshot, now, ttlMs)) {
       current = [snapshot, ...current.filter((item) => item.orderId !== orderId)];
+    } else {
+      current = current.filter((item) => item.orderId !== orderId);
     }
   }
 

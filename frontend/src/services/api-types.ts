@@ -89,33 +89,41 @@ export interface AuditLogResponseDTO {
 
 export interface AuditLogPageResponseDTO {
   items: AuditLogResponseDTO[];
+  size: number;
+  hasNext: boolean;
   nextCursor: string | null;
-  hasMore: boolean;
-  size?: number;
 }
 
 export interface RouteMetricResponseDTO {
+  method: string;
   route: string;
-  method?: string;
   count: number;
-  p50Ms: number;
-  p95Ms: number;
-  p99Ms: number;
-  count4xx: number;
-  count5xx: number;
+  status2xx: number;
+  status4xx: number;
+  status5xx: number;
+  avgLatencyMs: number;
+  p50LatencyMs: number;
+  p95LatencyMs: number;
+  p99LatencyMs: number;
+  maxLatencyMs: number;
 }
 
 export interface ObservabilitySnapshotResponseDTO {
-  totalRequests: number;
-  total4xx?: number;
-  total5xx?: number;
-  errorRate5xx: number;
+  generatedAt: string;
+  uptimeSeconds: number;
   inFlightRequests: number;
+  totalRequests: number;
+  status2xxCount: number;
+  status4xxCount: number;
+  status5xxCount: number;
+  errorRate: number;
   heapUsedBytes: number;
   heapMaxBytes: number;
-  heapUsageRatio?: number;
+  nonHeapUsedBytes: number;
   liveThreads: number;
-  uptimeSeconds: number;
-  generatedAt?: string;
+  peakThreads: number;
+  gcCount: number;
+  gcTimeMs: number;
   routes: RouteMetricResponseDTO[];
+  customCounters: Record<string, number>;
 }

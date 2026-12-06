@@ -1,5 +1,6 @@
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
+import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
 const { reactive } = Vue;
 export const preview =
   window.__CAMPUS_TEST_DEMO__ === true ||
@@ -44,6 +45,14 @@ let merchantEpoch = 0,
 const actorId = (user) => user?.userId || user?.id || user?.username || '';
 // 身份和商户发生切换后，任何已发出的旧请求都不得回写新上下文。
 export function replaceSession(user) {
+  const previousActor = actorId(store.user);
+  const nextActor = actorId(user);
+  if (!user) {
+    if (previousActor) clearUserPickupCache(previousActor);
+    clearAllPickupCache();
+  } else if (previousActor && previousActor !== nextActor) {
+    clearUserPickupCache(previousActor);
+  }
   resetCsrf();
   ++store.identityVersion;
   ++sessionEpoch;
@@ -95,6 +104,7 @@ onUnauthorized(() => {
     store.cartCount
   )
     replaceSession(null);
+  else clearAllPickupCache();
 });
 setIdentityGuard({
   currentActor: () => actorId(store.user),
@@ -309,6 +319,8 @@ export async function loadSession() {
   try {
     const user = await api('/auth/me');
     if (stamp === sessionEpoch && actorId(store.user) === original) {
+      const next = actorId(user);
+      if (original && next && original !== next) clearUserPickupCache(original);
       store.user = user;
       if (user) warmCsrf();
     }
@@ -317,10 +329,11 @@ export async function loadSession() {
     if (
       stamp === sessionEpoch &&
       actorId(store.user) === original &&
-      store.user &&
       (err.status === 401 || err.code === 'A0004')
-    )
-      replaceSession(null);
+    ) {
+      if (store.user) replaceSession(null);
+      else clearAllPickupCache();
+    }
   }
 }
 /** Workspace permissions are a display hint only; every Java write endpoint rechecks current DB state. */
