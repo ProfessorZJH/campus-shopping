@@ -259,15 +259,18 @@ class DomainCoreInvariantsHardeningTest {
             )
         );
 
-        // 非正价格 / 超限价格 / 非正数量 / 超限数量 / 控制字符 / 空时间戳 / 非法存储支付渠道
+        // 非正价格 / 超限价格 / 非正数量 / 超限数量 / 控制字符 / 空时间戳 / 非法存储支付渠道 / 非法状态串
         for (OrderItemEntity badItem : List.of(
             new OrderItemEntity("sku-1", "笔", "黑", 0L, 1),
             new OrderItemEntity("sku-1", "笔", "黑", -1L, 1),
+            new OrderItemEntity("sku-1", "笔", "黑", Long.MIN_VALUE, 1),
             new OrderItemEntity("sku-1", "笔", "黑", OrderAggregate.MAX_UNIT_PRICE_CENT + 1L, 1),
             new OrderItemEntity("sku-1", "笔", "黑", Long.MAX_VALUE, 2),
             new OrderItemEntity("sku-1", "笔", "黑", 100L, 0),
             new OrderItemEntity("sku-1", "笔", "黑", 100L, -3),
+            new OrderItemEntity("sku-1", "笔", "黑", 100L, Integer.MIN_VALUE),
             new OrderItemEntity("sku-1", "笔", "黑", 100L, 100),
+            new OrderItemEntity("sku-1", "笔", "黑", 100L, Integer.MAX_VALUE),
             new OrderItemEntity("sku\n1", "笔", "黑", 100L, 1),
             new OrderItemEntity("sku-1", "笔\r", "黑", 100L, 1),
             new OrderItemEntity("sku-1", "笔", "黑\0", 100L, 1),
@@ -276,6 +279,9 @@ class DomainCoreInvariantsHardeningTest {
             assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> new OrderAggregate("o1", "b1", "m1", "s1", List.of(badItem), "PENDING_PAYMENT", DEADLINE, NOW));
         }
         List<OrderItemEntity> validItems = List.of(new OrderItemEntity("sku-1", "笔", "黑", 100L, 1));
+        for (String badStatus : Arrays.asList(null, "", "   ", "UNKNOWN", "PAID\n", " PAID ", "paid")) {
+            assertThrows(IllegalStateException.class, () -> new OrderAggregate("o1", "b1", "m1", "s1", validItems, badStatus, DEADLINE, NOW));
+        }
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> new OrderAggregate("o1", "b1", "m1", "s1", validItems, "PENDING_PAYMENT", null, NOW));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> new OrderAggregate("o1", "b1", "m1", "s1", validItems, "PENDING_PAYMENT", DEADLINE, null));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
@@ -492,11 +498,39 @@ class DomainCoreInvariantsHardeningTest {
         verifyNoInteractions(roleRepo);
 
         when(repo.member("owner-1", "m-1", true)).thenReturn(new MembershipVO("m-1", "owner-1", "OWNER", "ACTIVE"));
+        when(repo.member("owner-1", "m-1", false)).thenReturn(new MembershipVO("m-1", "owner-1", "OWNER", "ACTIVE"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.revoke("owner-1", "m-1", "owner-1"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.revoke("owner-1", "m-1", " clerk-1 "));
         when(repo.member("owner-2", "m-1", false)).thenReturn(new MembershipVO("m-1", "owner-2", "owner", "ACTIVE"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.revoke("owner-1", "m-1", "owner-2"));
         verify(repo, never()).revoke(anyString(), anyString());
+
+        // 跨商户越权检查：m-1 的 OWNER 访问 m-2 必须默拒 AUTH_FORBIDDEN
+        assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requireMember("owner-1", "m-2", false));
+        assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requirePermission("owner-1", "m-2", MerchantPermissions.ORDER_READ));
+        assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.merchantAuditLogs("owner-1", "m-2", null, null, null, null, null, 20));
+
+        // 自定义角色直接经 permissions/requirePermission 检查时，受污染的治理权限与控制字符权限必须全部剥离
+        when(repo.member("custom-u", "m-1", false)).thenReturn(new MembershipVO("m-1", "custom-u", "CUSTOM_R1", "ACTIVE"));
+        when(roleRepo.customPermissions("m-1", "CUSTOM_R1")).thenReturn(
+            new HashSet<>(
+                Arrays.asList(
+                    MerchantPermissions.ORDER_READ,
+                    MerchantPermissions.TEAM_MANAGE,
+                    MerchantPermissions.STORE_MANAGE,
+                    MerchantPermissions.ROLE_MANAGE,
+                    " order.prepare ",
+                    "product.read\n",
+                    "unknown.perm",
+                    null
+                )
+            )
+        );
+        assertEquals(Set.of(MerchantPermissions.ORDER_READ), access.permissions("custom-u", "m-1"));
+        assertDoesNotThrow(() -> access.requirePermission("custom-u", "m-1", MerchantPermissions.ORDER_READ));
+        for (String governancePerm : List.of(MerchantPermissions.TEAM_MANAGE, MerchantPermissions.STORE_MANAGE, MerchantPermissions.ROLE_MANAGE)) {
+            assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> access.requirePermission("custom-u", "m-1", governancePerm));
+        }
 
         // 5) workspacePermissions 对陈旧撤销快照一票否决，对重复冲突角色取最小权限交集（绝不升级为 OWNER）
         when(repo.activeCustomPermissions("u-ws")).thenReturn(
@@ -591,7 +625,11 @@ class DomainCoreInvariantsHardeningTest {
         }
         verifyNoInteractions(repo, queries, images, media);
 
-        // 3) 确定性升序 SKU 去重加锁与升序结果返回（防死锁）
+        // 3) 确定性升序 SKU 去重加锁与升序结果返回（防死锁），兼顾单 SKU、非售加锁读与非锁空集合兼容
+        assertTrue(service.offers(List.of()).isEmpty());
+        assertTrue(service.saleOffers(List.of()).isEmpty());
+        verifyNoInteractions(repo);
+
         when(repo.offers(List.of("sku-a", "sku-m", "sku-z"), true)).thenReturn(
             List.of(
                 offer("sku-z", "PUBLISHED", "ACTIVE", 300L, 1L),
@@ -605,6 +643,15 @@ class DomainCoreInvariantsHardeningTest {
         verify(repo).offers(lockOrderCaptor.capture(), eq(true));
         assertEquals(List.of("sku-a", "sku-m", "sku-z"), lockOrderCaptor.getValue());
         assertEquals(List.of("sku-a", "sku-m", "sku-z"), locked.stream().map(SkuOfferVO::skuId).toList());
+
+        when(repo.offers(List.of("sku-only"), true)).thenReturn(List.of(offer("sku-only", "PUBLISHED", "ACTIVE", 500L, 0L)));
+        assertEquals(List.of("sku-only"), service.saleOffersForUpdate(List.of("sku-only")).stream().map(SkuOfferVO::skuId).toList());
+
+        when(repo.offers(List.of("sku-d1", "sku-d2"), true)).thenReturn(
+            List.of(offer("sku-d2", "DRAFT", "INACTIVE", 200L, 0L), offer("sku-d1", "UNPUBLISHED", "ACTIVE", 100L, 1L))
+        );
+        List<SkuOfferVO> nonSaleLocked = service.offersForUpdate(List.of("sku-d2", "sku-d1", "sku-d2"));
+        assertEquals(List.of("sku-d1", "sku-d2"), nonSaleLocked.stream().map(SkuOfferVO::skuId).toList());
 
         // 仓储返回异常（null / 重复行凑数 / 非可售状态 / 越界价格 / 负版本）全部默拒 PRODUCT_UNAVAILABLE
         when(repo.offers(List.of("sku-dup-1", "sku-dup-2"), true)).thenReturn(
