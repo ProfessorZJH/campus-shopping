@@ -50,7 +50,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         ICatalogService catalog,
         IInventoryService inventory
     ) {
-        this(proposals, accounts, trading, merchants, catalog, inventory, null);
+        this(proposals, accounts, trading, merchants, catalog, inventory, Clock.systemUTC());
     }
 
     @Autowired
@@ -69,7 +69,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         this.merchants = merchants;
         this.catalog = catalog;
         this.inventory = inventory;
-        this.clock = clock;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     @Override
@@ -85,15 +85,13 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             ProposalVO replayed = proposals.proposal(cleanActor, cleanProposalId);
             require(replayed != null, ResponseCode.NOT_FOUND);
             require(cleanActor.equals(replayed.userId()), ResponseCode.AUTH_FORBIDDEN);
+            require(replayed.state() == ProposalStatusEnumVO.CONFIRMED, ResponseCode.STATE_CONFLICT);
             return replayed;
         }
         // 在任何购物车/交易写入前再次复核买家归属、状态与有效期，阻断越权或陈旧快照穿透。
         require(cleanActor.equals(p.userId()), ResponseCode.AUTH_FORBIDDEN);
         require(p.state() == ProposalStatusEnumVO.PENDING, ResponseCode.STATE_CONFLICT);
-        require(p.expiresAt() != null, ResponseCode.PROPOSAL_EXPIRED);
-        if (clock != null) {
-            require(clock.instant().isBefore(p.expiresAt()), ResponseCode.PROPOSAL_EXPIRED);
-        }
+        require(p.expiresAt() != null && clock.instant().isBefore(p.expiresAt()), ResponseCode.PROPOSAL_EXPIRED);
 
         Map<String, ProposalItemVO> proposed = indexProposedItems(p.items());
         TreeSet<String> merchantIds = new TreeSet<>();
@@ -137,6 +135,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             StockVO stock = stocks.get(sku);
             require(stock != null, ResponseCode.STOCK_NOT_ENOUGH);
             require(offer.merchantId().equals(stock.merchantId()), ResponseCode.STOCK_STATE_INVALID);
+            require(stock.onHand() >= 0 && stock.reserved() >= 0, ResponseCode.STOCK_STATE_INVALID);
             require(stock.onHand() - stock.reserved() >= item.quantity(), ResponseCode.STOCK_NOT_ENOUGH);
         }
 
@@ -146,13 +145,14 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             SkuOfferVO offer = offers.get(sku);
             StockVO stock = stocks.get(sku);
             int total = trading.addCart(cleanActor, offer.merchantId(), sku, item.quantity());
-            require(total <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
+            require(total >= item.quantity() && total <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
             require(stock.onHand() - stock.reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
         }
 
         ProposalVO confirmed = proposals.proposal(cleanActor, cleanProposalId);
         require(confirmed != null, ResponseCode.NOT_FOUND);
         require(cleanActor.equals(confirmed.userId()), ResponseCode.AUTH_FORBIDDEN);
+        require(confirmed.state() == ProposalStatusEnumVO.CONFIRMED, ResponseCode.STATE_CONFLICT);
         return confirmed;
     }
 
@@ -170,7 +170,14 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         require(items != null && !items.isEmpty(), ResponseCode.STATE_CONFLICT);
         Map<String, ProposalItemVO> proposed = new HashMap<>(Math.max(4, items.size() * 2));
         for (ProposalItemVO item : items) {
-            require(item != null && item.skuId() != null && !item.skuId().isBlank() && !hasControlChar(item.skuId()), ResponseCode.STATE_CONFLICT);
+            require(
+                item != null &&
+                    item.skuId() != null &&
+                    !item.skuId().isBlank() &&
+                    item.skuId().equals(item.skuId().strip()) &&
+                    !hasControlChar(item.skuId()),
+                ResponseCode.STATE_CONFLICT
+            );
             require(proposed.putIfAbsent(item.skuId(), item) == null, ResponseCode.STATE_CONFLICT);
         }
         return proposed;

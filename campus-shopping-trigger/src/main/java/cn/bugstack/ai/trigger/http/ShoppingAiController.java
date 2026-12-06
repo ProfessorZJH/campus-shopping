@@ -206,7 +206,7 @@ public class ShoppingAiController implements IShoppingAiApi {
         if (!"assistant".equals(message.role())) return "NONE";
         if (!message.citationsRecorded()) return "MISSING";
         if (!message.citationsVisible()) return "HIDDEN";
-        return message.citations().isEmpty() ? "NONE" : "AVAILABLE";
+        return message.citations() == null || message.citations().isEmpty() ? "NONE" : "AVAILABLE";
     }
 
     /** 本人会话产生的提案。 */

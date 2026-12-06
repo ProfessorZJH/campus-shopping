@@ -45,7 +45,16 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         String cleanActor = cleanId(actor, "用户编号");
         String cleanConversationId = cleanOptionalId(conversationId, "会话编号");
         String cleanQuestion = cleanPrompt(question, "问题", MAX_QUESTION_LENGTH);
-        return conversations.beginTurn(cleanActor, cleanConversationId, cleanQuestion);
+        if (cleanConversationId != null) {
+            requireConversationOwner(cleanActor, cleanConversationId, "开始会话轮次");
+        }
+        ConversationTurnVO turn = conversations.beginTurn(cleanActor, cleanConversationId, cleanQuestion);
+        ConversationTurnVO canonicalTurn = cleanTurn(turn);
+        require(cleanActor.equals(canonicalTurn.userId()), ResponseCode.AUTH_FORBIDDEN);
+        if (cleanConversationId != null) {
+            require(cleanConversationId.equals(canonicalTurn.conversationId()), ResponseCode.STATE_CONFLICT);
+        }
+        return canonicalTurn;
     }
 
     /** 查询本人会话轮次状态；跨用户读取直接拒绝。 */
@@ -54,7 +63,7 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         String cleanConversationId = cleanId(conversationId, "会话编号");
         requireConversationOwner(cleanActor, cleanConversationId, "会话状态");
         ConversationTurnStatusVO status = conversations.turnStatus(cleanActor, cleanConversationId);
-        require(status != null, ResponseCode.NOT_FOUND);
+        require(status != null && cleanConversationId.equals(status.conversationId()), ResponseCode.NOT_FOUND);
         return status;
     }
 
@@ -64,7 +73,7 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         String cleanConversationId = cleanId(conversationId, "会话编号");
         requireConversationOwner(cleanActor, cleanConversationId, "取消会话轮次");
         ConversationTurnStatusVO status = conversations.requestTurnCancel(cleanActor, cleanConversationId);
-        require(status != null, ResponseCode.NOT_FOUND);
+        require(status != null && cleanConversationId.equals(status.conversationId()), ResponseCode.NOT_FOUND);
         return status;
     }
 
@@ -117,7 +126,9 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         String cleanConversationId = cleanId(turn.conversationId(), "会话编号");
         String cleanUserId = cleanId(turn.userId(), "用户编号");
         String cleanToken = cleanId(turn.token(), "轮次租约令牌");
-        if (cleanConversationId.equals(turn.conversationId()) && cleanUserId.equals(turn.userId()) && cleanToken.equals(turn.token())) {
+        // 租约令牌必须精确匹配，禁止通过裁剪前后空白伪装有效 fencing token。
+        require(cleanToken.equals(turn.token()), ResponseCode.ILLEGAL_PARAMETER);
+        if (cleanConversationId.equals(turn.conversationId()) && cleanUserId.equals(turn.userId())) {
             return turn;
         }
         return new ConversationTurnVO(cleanConversationId, cleanUserId, cleanToken);

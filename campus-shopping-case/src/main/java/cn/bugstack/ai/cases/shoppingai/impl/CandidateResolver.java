@@ -213,7 +213,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         sanitizeSnapshots(catalog.candidateRecallByIds(missingSemanticIds)).forEach(p -> byProduct.putIfAbsent(p.productId(), p));
         Set<String> semanticProductIds = semanticIds.stream().filter(byProduct::containsKey).collect(Collectors.toSet());
         Map<String, Integer> semanticRankByProduct = new LinkedHashMap<>();
-        for (SemanticProductRankVO rank : semanticRanks) semanticRankByProduct.putIfAbsent(rank.productId(), rank.rank());
+        for (SemanticProductRankVO rank : semanticRanks) semanticRankByProduct.merge(rank.productId(), rank.rank(), Math::min);
         List<ProductCandidateSnapshot> products = RecommendationPolicy.fuse(
             lexical.stream().map(ProductCandidateSnapshot::productId).toList(),
             semanticRankByProduct
@@ -228,11 +228,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         List<AiOfferVO> candidates = offers
             .stream()
             .map(o -> {
-                StockVO stock = stocks.get(o.skuId());
-                long availableQty = 0L;
-                if (stock != null && (stock.merchantId() == null || o.merchantId().equals(stock.merchantId()))) {
-                    availableQty = Math.max(0L, stock.onHand() - stock.reserved());
-                }
+                long availableQty = safeAvailableStock(stocks.get(o.skuId()), o.merchantId());
                 return new AiOfferVO(o.skuId(), o.merchantId(), o.title(), o.specKey(), o.description(), o.priceCent(), availableQty);
             })
             .filter(o -> o.available() > 0)
@@ -242,10 +238,14 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         long cheaperThan = Long.MAX_VALUE;
         if (prior != null && prior.items() != null && !prior.items().isEmpty()) {
             if (REPLACE_PATTERN.matcher(safeQuestion).find()) {
-                prior.items().forEach(item -> excludedSkuIds.add(item.skuId()));
+                for (ProposalItemVO item : prior.items()) {
+                    if (item != null && item.skuId() != null) excludedSkuIds.add(item.skuId());
+                }
             }
             if (CHEAPER_PATTERN.matcher(safeQuestion).find()) {
-                for (ProposalItemVO item : prior.items()) cheaperThan = Math.min(cheaperThan, item.priceCent());
+                for (ProposalItemVO item : prior.items()) {
+                    if (item != null && item.priceCent() > 0) cheaperThan = Math.min(cheaperThan, item.priceCent());
+                }
             }
         }
         final long cheaperLimit = cheaperThan;
@@ -264,8 +264,8 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             .stream()
             .map(o -> new ProposalItemVO(o.skuId(), o.merchantId(), o.title(), o.specKey(), o.priceCent(), o.version(), 1, o.imageUrl(), o.productId()))
             .toList();
-        Map<String, Long> available = new HashMap<>();
-        stocks.forEach((id, stock) -> available.put(id, Math.max(0L, stock.onHand() - stock.reserved())));
+        Map<String, Long> available = new HashMap<>(Math.max(8, candidates.size() * 2));
+        candidates.forEach(c -> available.put(c.skuId(), c.available()));
         return new CandidateSnapshot(candidates, quotes, available, semanticSkuIds);
     }
 
@@ -290,12 +290,29 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         if (raw == null || raw.isEmpty()) return List.of();
         List<SemanticProductRankVO> result = new ArrayList<>(raw.size());
         for (SemanticProductRankVO rank : raw) {
-            if (rank == null || rank.productId() == null || rank.productId().isBlank() || rank.productId().length() > 64 || rank.rank() <= 0) {
+            if (rank == null || rank.productId() == null || rank.rank() <= 0) {
+                continue;
+            }
+            String productId = rank.productId();
+            if (productId.isBlank() || productId.length() > 64 || !productId.equals(productId.strip()) || hasControlChar(productId)) {
                 continue;
             }
             result.add(rank);
         }
         return result;
+    }
+
+    private static long safeAvailableStock(StockVO stock, String offerMerchantId) {
+        if (stock == null || stock.onHand() < 0 || stock.reserved() < 0) return 0L;
+        if (stock.merchantId() != null && !offerMerchantId.equals(stock.merchantId())) return 0L;
+        return Math.max(0L, stock.onHand() - stock.reserved());
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     /** 兜底过滤下架商品、停用规格及异常报价，确保候选快照只保留可售 SKU。 */

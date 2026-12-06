@@ -160,10 +160,20 @@ class ProposalAndTurnLeaseHardeningTest {
         assertAppCode(ResponseCode.STOCK_NOT_ENOUGH, () -> useCase.confirm("buyer-1", "prop-1", List.of("sku-2", "sku-1")));
         verify(trading, never()).addCart(anyString(), anyString(), anyString(), anyInt());
 
-        // 5) 购物车累加后超过实时可售库存 -> STOCK_NOT_ENOUGH（触发 @Transactional 整体回滚）。
+        // 5) 异常负库存（reserved < 0 试图虚增可售量）-> STOCK_STATE_INVALID（I0002），零加购。
+        when(inventory.stocksForConfirmation(List.of("sku-1"))).thenReturn(List.of(stock("m-1", "sku-1", 0, -5)));
+        assertAppCode(ResponseCode.STOCK_STATE_INVALID, () -> useCase.confirm("buyer-1", "prop-1", List.of("sku-1")));
+        verify(trading, never()).addCart(anyString(), anyString(), anyString(), anyInt());
+
+        // 6) 购物车累加后超过实时可售库存 -> STOCK_NOT_ENOUGH（触发 @Transactional 整体回滚）。
         when(inventory.stocksForConfirmation(List.of("sku-1"))).thenReturn(List.of(stock("m-1", "sku-1", 3, 0)));
         when(trading.addCart("buyer-1", "m-1", "sku-1", 2)).thenReturn(4);
         assertAppCode(ResponseCode.STOCK_NOT_ENOUGH, () -> useCase.confirm("buyer-1", "prop-1", List.of("sku-1")));
+
+        // 7) 异常 addCart 返回值（< item.quantity() 或 > 99）-> CART_QUANTITY_LIMIT（T0005）。
+        when(inventory.stocksForConfirmation(List.of("sku-1"))).thenReturn(List.of(stock("m-1", "sku-1", 10, 0)));
+        when(trading.addCart("buyer-1", "m-1", "sku-1", 2)).thenReturn(1);
+        assertAppCode(ResponseCode.CART_QUANTITY_LIMIT, () -> useCase.confirm("buyer-1", "prop-1", List.of("sku-1")));
     }
 
     @Test
@@ -191,10 +201,20 @@ class ProposalAndTurnLeaseHardeningTest {
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> useCase.confirm("attacker", "prop-1", List.of("sku-1")));
         verifyNoInteractions(trading, merchants, catalog, inventory);
 
-        // 3) 过期提案（now >= expiresAt）被 ProposalConfirmationCaseImpl 时钟复核拦截 -> AI0002。
+        // 2b) 幂等重放路径若读回非 CONFIRMED 状态（如仍为 PENDING/REJECTED）-> STATE_CONFLICT（G0002）。
+        when(proposals.confirmSelection("buyer-owner", "prop-1", List.of("sku-1"))).thenReturn(null);
+        when(proposals.proposal("buyer-owner", "prop-1")).thenReturn(ownerProposal);
+        assertAppCode(ResponseCode.STATE_CONFLICT, () -> useCase.confirm("buyer-owner", "prop-1", List.of("sku-1")));
+        verifyNoInteractions(trading, merchants, catalog, inventory);
+
+        // 3) 过期提案（now >= expiresAt）被 ProposalConfirmationCaseImpl 时钟复核拦截 -> AI0002；6 参构造默认启用系统时钟同样不得跳过过期复核。
         ProposalVO expired = new ProposalVO("prop-exp", "buyer-owner", "conv-1", "PENDING", List.of(validItem), null, BASE_TIME);
         when(proposals.confirmSelection("buyer-owner", "prop-exp", List.of("sku-1"))).thenReturn(expired);
         assertAppCode(ResponseCode.PROPOSAL_EXPIRED, () -> useCase.confirm("buyer-owner", "prop-exp", List.of("sku-1")));
+        var defaultClockCase = new ProposalConfirmationCaseImpl(proposals, accounts, trading, merchants, catalog, inventory);
+        ProposalVO longExpired = new ProposalVO("prop-old", "buyer-owner", "conv-1", "PENDING", List.of(validItem), null, Instant.EPOCH);
+        when(proposals.confirmSelection("buyer-owner", "prop-old", List.of("sku-1"))).thenReturn(longExpired);
+        assertAppCode(ResponseCode.PROPOSAL_EXPIRED, () -> defaultClockCase.confirm("buyer-owner", "prop-old", List.of("sku-1")));
         verifyNoInteractions(trading, merchants, catalog, inventory);
 
         // 4) 非法数量边界（0 或 100，超出 1..99）被拦截 -> 0002，零加购。
@@ -451,6 +471,34 @@ class ProposalAndTurnLeaseHardeningTest {
             turnCase.complete(cancelledTurn, "待取消问题", "迟到回答", List.of(), List.of(), clock.instant().plusSeconds(600), "fp")
         );
         assertEquals(2, repo.messages(convId, 20).size(), "已取消轮次不得追加消息");
+
+        // 5) 非法提案项（数量越界/重复 SKU/缺 expiresAt）必须在 appendTurn 之前被拦截，不消耗租约也不落消息；
+        //    带前后空白的伪造 fencing token 必须直接拒绝（0002）。
+        turnCase.releaseTurn("buyer-1", cancelledTurn);
+        ConversationTurnVO activeTurn = turnCase.beginTurn("buyer-1", convId, "提案失败验证");
+        ConversationTurnVO paddedToken = new ConversationTurnVO(activeTurn.conversationId(), activeTurn.userId(), " " + activeTurn.token() + " ");
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            turnCase.complete(paddedToken, "提案失败验证", "回答", List.of(), List.of(), clock.instant().plusSeconds(600), "fp")
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> turnCase.releaseTurn("buyer-1", paddedToken));
+        ProposalItemVO badQty = new ProposalItemVO("sku-1", "m-1", "笔", "黑色", 500, 1L, 100, "", "prod-1");
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(badQty), List.of(citation), clock.instant().plusSeconds(600), "fp")
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(item, item), List.of(citation), clock.instant().plusSeconds(600), "fp")
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> turnCase.complete(activeTurn, "提案失败验证", "回答", List.of(item), List.of(citation), null, "fp"));
+        assertEquals(activeTurn.token(), repo.activeToken(convId), "前置参数拦截不得提前消耗轮次租约");
+        assertEquals(2, repo.messages(convId, 20).size(), "前置参数拦截不得写入消息");
+
+        // 6) 若提案落库抛出异常，complete 必须原样抛出异常触发 @Transactional(rollbackFor=Exception.class) 整体回滚。
+        IProposalService failingProposals = mock(IProposalService.class);
+        when(failingProposals.create(anyString(), anyString(), anyList(), any())).thenThrow(new AppException(ResponseCode.STATE_CONFLICT));
+        var failingCase = new ConversationTurnCaseImpl(conversationService, failingProposals);
+        assertAppCode(ResponseCode.STATE_CONFLICT, () ->
+            failingCase.complete(activeTurn, "提案失败验证", "回答", List.of(item), List.of(citation), clock.instant().plusSeconds(600), "fp")
+        );
     }
 
     @Test
@@ -461,13 +509,16 @@ class ProposalAndTurnLeaseHardeningTest {
 
         ConversationVO ownerConv = new ConversationVO("conv-1", "buyer-owner", "我的会话", BASE_TIME);
         ConversationTurnVO ownerTurn = new ConversationTurnVO("conv-1", "buyer-owner", "tok-1");
+        when(conversations.conversation("attacker", "conv-1", "开始会话轮次")).thenReturn(ownerConv);
         when(conversations.conversation("attacker", "conv-1", "取消会话轮次")).thenReturn(ownerConv);
         when(conversations.conversation("attacker", "conv-1", "会话状态")).thenReturn(ownerConv);
 
-        // 跨用户取消、跨用户读取状态、跨用户释放租约 -> 全部 AUTH_FORBIDDEN（A0006），绝不触发底层修改！
+        // 跨用户开轮次、跨用户取消、跨用户读取状态、跨用户释放租约 -> 全部 AUTH_FORBIDDEN（A0006），绝不触发底层修改！
+        assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> turnCase.beginTurn("attacker", "conv-1", "劫持会话"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> turnCase.cancelTurn("attacker", "conv-1"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> turnCase.turnStatus("attacker", "conv-1"));
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> turnCase.releaseTurn("attacker", ownerTurn));
+        verify(conversations, never()).beginTurn(anyString(), any(), anyString());
         verify(conversations, never()).requestTurnCancel(anyString(), anyString());
         verify(conversations, never()).turnStatus(anyString(), anyString());
         verify(conversations, never()).releaseTurn(any());
@@ -513,12 +564,13 @@ class ProposalAndTurnLeaseHardeningTest {
             offers.add(offer(skuId, prodId, "m-1", 500L + i, 1L, "PUBLISHED", "ACTIVE"));
             stocks.add(stock("m-1", skuId, 5, 0));
         }
-        // 混入不可售 SKU：下架商品、草稿商品、停用 SKU、零库存、全预占、缺失库存、跨商户库存错配。
+        // 混入不可售 SKU：下架商品、草稿商品、停用 SKU、零库存、全预占、负预占损坏库存、缺失库存、跨商户库存错配。
         offers.add(offer("sku-unpub", "p-unpub", "m-1", 500, 1L, "UNPUBLISHED", "ACTIVE"));
         offers.add(offer("sku-draft", "p-draft", "m-1", 500, 1L, "DRAFT", "ACTIVE"));
         offers.add(offer("sku-inactive", "p-inact", "m-1", 500, 1L, "PUBLISHED", "INACTIVE"));
         offers.add(offer("sku-oos", "p-oos", "m-1", 500, 1L, "PUBLISHED", "ACTIVE"));
         offers.add(offer("sku-reserved-all", "p-res", "m-1", 500, 1L, "PUBLISHED", "ACTIVE"));
+        offers.add(offer("sku-neg-reserved", "p-negres", "m-1", 500, 1L, "PUBLISHED", "ACTIVE"));
         offers.add(offer("sku-no-stock", "p-nostock", "m-1", 500, 1L, "PUBLISHED", "ACTIVE"));
         offers.add(offer("sku-wrong-merchant", "p-wrongm", "m-1", 500, 1L, "PUBLISHED", "ACTIVE"));
         stocks.add(stock("m-1", "sku-unpub", 10, 0));
@@ -526,11 +578,15 @@ class ProposalAndTurnLeaseHardeningTest {
         stocks.add(stock("m-1", "sku-inactive", 10, 0));
         stocks.add(stock("m-1", "sku-oos", 0, 0));
         stocks.add(stock("m-1", "sku-reserved-all", 5, 5));
+        stocks.add(stock("m-1", "sku-neg-reserved", 0, -5));
         stocks.add(stock("m-other", "sku-wrong-merchant", 10, 0));
 
         when(catalog.candidateRecall(List.of("文具"), CandidateResolver.LEXICAL_RECALL_LIMIT)).thenReturn(all150);
         when(catalog.candidateRecallByIds(List.of())).thenReturn(List.of());
-        when(engine.semanticProductRanks("校园文具", CandidateResolver.SEMANTIC_RECALL_LIMIT)).thenReturn(List.of());
+        // 同时注入含控制字符和空白包裹的异常语义商品 ID，验证不会穿透到 MySQL 回查。
+        when(engine.semanticProductRanks("校园文具", CandidateResolver.SEMANTIC_RECALL_LIMIT)).thenReturn(
+            List.of(new SemanticProductRankVO("p-bad\n", 1), new SemanticProductRankVO(" p-pad ", 2), new SemanticProductRankVO("p-001", 3))
+        );
         when(catalog.availableOffers(anyList())).thenReturn(offers);
         when(inventory.stocks(anyList())).thenReturn(stocks);
 
@@ -538,11 +594,23 @@ class ProposalAndTurnLeaseHardeningTest {
             CandidateResolver.CandidateSnapshot snap = resolver.resolve("推荐校园文具", new AiRecallVO("校园文具", List.of("文具")), null);
 
             verify(catalog).candidateRecall(List.of("文具"), 200);
+            verify(catalog).candidateRecallByIds(List.of());
             assertEquals(150, snap.candidates().size(), "应完整保留 150 个可售商品（不得截断为 100），且过滤全部不可售 SKU");
             assertTrue(snap.candidates().stream().anyMatch(c -> "sku-145".equals(c.skuId())), "超过 100 条的老商品必须保留在候选集");
-            Set<String> forbidden = Set.of("sku-unpub", "sku-draft", "sku-inactive", "sku-oos", "sku-reserved-all", "sku-no-stock", "sku-wrong-merchant");
+            Set<String> forbidden = Set.of(
+                "sku-unpub",
+                "sku-draft",
+                "sku-inactive",
+                "sku-oos",
+                "sku-reserved-all",
+                "sku-neg-reserved",
+                "sku-no-stock",
+                "sku-wrong-merchant"
+            );
             assertTrue(snap.candidates().stream().noneMatch(c -> forbidden.contains(c.skuId())));
             assertTrue(snap.quotes().stream().noneMatch(q -> forbidden.contains(q.skuId())));
+            assertTrue(snap.available().keySet().stream().noneMatch(forbidden::contains), "available 映射不得泄露不可售或跨商户异常库存");
+            assertEquals(150, snap.available().size());
         }
     }
 
@@ -676,8 +744,21 @@ class ProposalAndTurnLeaseHardeningTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
-        // 4) POST /ai/proposals/{proposalId}/confirm：空白 proposalId、重复/空白重复/控制字符/空 SKU 列表 -> 0002。
-        for (List<String> badSkus : List.of(List.<String>of(), List.of("sku-1", "sku-1"), List.of("sku-1", " sku-1 "), List.of("  "), List.of("sku-1\n"))) {
+        // 4) POST /ai/proposals/{proposalId}/confirm：空白 proposalId、重复/空白重复/控制字符/空/含 null/超 20 个 SKU 列表 -> 0002。
+        List<String> twentyOneSkus = new ArrayList<>();
+        for (int i = 1; i <= 21; i++) twentyOneSkus.add("sku-" + i);
+        List<String> withNullSku = new ArrayList<>();
+        withNullSku.add("sku-1");
+        withNullSku.add(null);
+        for (List<String> badSkus : List.of(
+            List.<String>of(),
+            List.of("sku-1", "sku-1"),
+            List.of("sku-1", " sku-1 "),
+            List.of("  "),
+            List.of("sku-1\n"),
+            withNullSku,
+            twentyOneSkus
+        )) {
             mvc
                 .perform(
                     post("/api/v1/ai/proposals/{proposalId}/confirm", "prop-1")
