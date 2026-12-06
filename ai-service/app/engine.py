@@ -103,8 +103,9 @@ _TRACEBACK_RE = re.compile(
 )
 _OUTPUT_SECRET_RE = re.compile(
     r'(?i)\bBearer\s+\S+|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}|'
-    r'(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)\s*[:=]\s*\S+|'
-    r'(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)\s*(?:[:=]\s*["\']?[A-Za-z0-9-]{4,16}|\s+\d{6}\b)|'
+    r'[a-z][a-z0-9+.-]*://[^/\s@]+@|'
+    r'["\']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)["\']?\s*[:=]\s*\S+|'
+    r'["\']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["\']?\s*(?:[:=]\s*["\']?[A-Za-z0-9-]{4,16}["\']?|\s+\d{6}\b)|'
     r'(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)'
 )
 
@@ -112,11 +113,12 @@ FAKE_EXEC_REASON = re.compile(r'已下单|已付款|已支付|已扣款|已退�
 FAKE_EXEC_ANSWER = re.compile(r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功')
 _STREAM_ANSWER_GUARD_RE = re.compile(
     FAKE_EXEC_ANSWER.pattern
-    + r'|Traceback \(|\.py", line \d+'
+    + r'|Traceback \(|\bFile\s+"[^"\r\n]+|\.py", line \d+'
     + r'|(?i:\bBearer\s+\S)'
     + r'|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}'
-    + r'|(?i:(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)\s*[:=])'
-    + r'|(?i:(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)\s*(?:[:=]|\s+\d{6}\b))'
+    + r'|[a-z][a-z0-9+.-]*://[^/\s@]+@'
+    + r'|(?i:["\']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)["\']?\s*[:=])'
+    + r'|(?i:["\']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["\']?\s*(?:[:=]|\s+\d{6}\b))'
     + r'|(?:取件码|自提码|核销码)\s*(?:[:：=]|\s+\d{6}\b)'
 )
 CLOSED_MERCHANT_EXCLUSIVE = re.compile(
@@ -497,14 +499,37 @@ def _build_preview_payload(
     allowed_egress = egress if egress is not None else set()
     if allowed_document_ids is not None:
         allowed_egress = allowed_egress & allowed_document_ids
-    safe_recs = [
-        r
-        for r in (recommendations or [])
-        if isinstance(r, dict)
-        and isinstance(r.get('skuId'), str)
-        and (valid_sku_ids is None or r['skuId'] in valid_sku_ids)
-    ]
+    safe_recs: list[dict[str, Any]] = []
+    seen_skus: set[str] = set()
+    for r in recommendations or []:
+        if not isinstance(r, dict):
+            continue
+        sku_id = r.get('skuId')
+        if not isinstance(sku_id, str) or not sku_id or sku_id in seen_skus:
+            continue
+        if valid_sku_ids is not None and sku_id not in valid_sku_ids:
+            continue
+        qty = r.get('quantity', 1)
+        if isinstance(qty, bool) or not isinstance(qty, int) or not 1 <= qty <= 99:
+            continue
+        seen_skus.add(sku_id)
+        item: dict[str, Any] = {'skuId': sku_id, 'quantity': qty}
+        raw_reason = r.get('reason')
+        if isinstance(raw_reason, str):
+            clean_reason = ' '.join(_CONTROL_OR_SURROGATE_RE.sub('', raw_reason).split())
+            if (
+                clean_reason
+                and len(clean_reason) <= 120
+                and not FAKE_EXEC_REASON.search(clean_reason)
+                and not _OUTPUT_SECRET_RE.search(clean_reason)
+                and not _TRACEBACK_RE.search(clean_reason)
+            ):
+                item['reason'] = clean_reason
+            else:
+                item['reason'] = '数量、库存和预算已校验'
+        safe_recs.append(item)
     citation_meta: list[dict[str, Any]] = []
+    seen_citations: set[tuple[str, str]] = set()
     for c in evidence or []:
         if not isinstance(c, dict):
             continue
@@ -513,6 +538,11 @@ def _build_preview_payload(
             continue
         if allowed_document_ids is not None and doc_id not in allowed_document_ids:
             continue
+        chunk_id = c.get('chunkId')
+        dedup_key = (doc_id, str(chunk_id) if chunk_id is not None else '')
+        if dedup_key in seen_citations:
+            continue
+        seen_citations.add(dedup_key)
         raw_title = c.get('title', '')
         safe_title = (
             _CONTROL_OR_SURROGATE_RE.sub('', raw_title) if isinstance(raw_title, str) else ''
@@ -520,7 +550,7 @@ def _build_preview_payload(
         citation_meta.append(
             {
                 'documentId': doc_id,
-                'chunkId': c.get('chunkId'),
+                'chunkId': chunk_id,
                 'title': safe_title if doc_id in allowed_egress else INTERNAL_TITLE,
                 'documentVersion': c.get('documentVersion'),
                 'ordinal': c.get('ordinal'),
@@ -1037,12 +1067,13 @@ def answer(
                     total_stream_bytes = 0
                     # 仅当无硬规格约束且调用方启用文本流式时，启用增量安全 JSON answer 提取器实时流式输出。
                     live_extractor = (
-                        IncrementalAnswerExtractor(guard_pattern=_STREAM_ANSWER_GUARD_RE)
+                        IncrementalAnswerExtractor(lookahead=24, guard_pattern=_STREAM_ANSWER_GUARD_RE)
                         if (_stream_delta is not None and not specs.active)
                         else None
                     )
                     streamed_any_delta = False
-                    stream_iter = iter(store.provider.stream_complete(ANSWER_SYSTEM, model_payload))
+                    raw_stream = store.provider.stream_complete(ANSWER_SYSTEM, model_payload)
+                    stream_iter = iter(raw_stream)
                     try:
                         for fragment in stream_iter:
                             if not isinstance(fragment, str):
@@ -1053,7 +1084,8 @@ def answer(
                                 raise ValueError('流式响应超出容量限制')
                             fragments.append(fragment)
                             if live_extractor is not None:
-                                safe_piece = live_extractor.feed(fragment)
+                                raw_piece = live_extractor.feed(fragment)
+                                safe_piece = _CONTROL_OR_SURROGATE_RE.sub('', raw_piece) if raw_piece else ''
                                 if safe_piece:
                                     streamed_any_delta = True
                                     if _stream_delta(safe_piece, False):
@@ -1063,12 +1095,13 @@ def answer(
                                 if _stream_progress(frag_bytes):
                                     raise StreamCancelled()
                     finally:
-                        close_fn = getattr(stream_iter, 'close', None)
-                        if callable(close_fn):
-                            try:
-                                close_fn()
-                            except BaseException:
-                                pass
+                        for obj in (stream_iter, raw_stream) if raw_stream is not stream_iter else (stream_iter,):
+                            close_fn = getattr(obj, 'close', None)
+                            if callable(close_fn):
+                                try:
+                                    close_fn()
+                                except BaseException:
+                                    pass
                     result = store.provider.parse_json_content(''.join(fragments))
             finally:
                 llm_ms += (time.perf_counter() - t_llm) * 1000.0

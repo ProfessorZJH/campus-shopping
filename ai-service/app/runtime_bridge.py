@@ -48,13 +48,44 @@ _PICKUP_PIN_RE = re.compile(
     r"""|(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b))"""
 )
 _PREF_KEY_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}")
+MAX_JSON_DEPTH = 64
 _SENSITIVE_ANSWER_RE = re.compile(
     r"(?i)\bBearer\s+\S+|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}|"
-    r"(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)\s*[:=]\s*\S+|"
+    r"[\"']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)[\"']?\s*[:=]\s*\S+|"
     r"[a-z][a-z0-9+.-]*://[^/\s@]+@|"
-    r"(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)\s*(?:[:=]\s*[\"']?[A-Za-z0-9-]{4,16}|\s+\d{6}\b)|"
+    r"[\"']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)[\"']?\s*(?:[:=]\s*[\"']?[A-Za-z0-9-]{4,16}[\"']?|\s+\d{6}\b)|"
     r"(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)"
 )
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"forbidden json constant: {token}")
+
+
+def _assert_max_json_depth(value: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
+    """迭代校验 JSON 容器嵌套深度，避免深层嵌套载荷绕过容量限制或触发 RecursionError。"""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError("json nesting depth exceeded")
+        if isinstance(current, dict):
+            next_depth = depth + 1
+            for item in current.values():
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+        elif isinstance(current, list):
+            next_depth = depth + 1
+            for item in current:
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+
+
+def _message_utf8_bytes(message: Mapping[str, Any]) -> int:
+    _assert_max_json_depth(message)
+    return len(
+        json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    )
 
 
 def _is_safe_ascii_secret(value: Any) -> bool:
@@ -485,10 +516,19 @@ class RuntimeBridge:
             raise RuntimeBridgeError("RUN_CANCELLED", 499)
 
         key = (request.runId, request.requestId)
-        fingerprint = hashlib.sha256(
-            (request.model_dump_json() + "|" + (capability_digest or "")).encode("utf-8")
-        ).hexdigest()
-        scope_fingerprint = _fingerprint(request.scope, request.allowedTools)
+        try:
+            for tool_def in request.allowedTools:
+                _assert_max_json_depth(tool_def.parameters)
+            for tool_res in request.toolResults:
+                _assert_max_json_depth(tool_res.result)
+            fingerprint = hashlib.sha256(
+                (request.model_dump_json() + "|" + (capability_digest or "")).encode("utf-8")
+            ).hexdigest()
+            scope_fingerprint = _fingerprint(request.scope, request.allowedTools)
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            with self._lock:
+                self._turns_failed += 1
+            raise RuntimeBridgeError("INVALID_CONTINUE" if request.phase == "CONTINUE" else "INVALID_START", 422) from None
 
         with self._lock:
             now_lock = datetime.now(timezone.utc).timestamp()
@@ -557,13 +597,15 @@ class RuntimeBridge:
                     self._turns_failed += 1
                     raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
                 candidate_messages = list(state.messages)
-                total_msg_bytes = sum(
-                    len(json.dumps(m, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-                    for m in candidate_messages
-                )
+                try:
+                    total_msg_bytes = sum(_message_utf8_bytes(m) for m in candidate_messages)
+                except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+                    self._turns_failed += 1
+                    raise RuntimeBridgeError("INVALID_CONTINUE", 422) from None
                 for expected_id, _ in state.pending_calls:
                     matched = results_by_id[expected_id]
                     try:
+                        _assert_max_json_depth(matched.result)
                         serialized_result = json.dumps(
                             matched.result,
                             ensure_ascii=False,
@@ -571,14 +613,21 @@ class RuntimeBridge:
                             allow_nan=False,
                         )
                         encoded_result = serialized_result.encode("utf-8")
-                    except (TypeError, ValueError, UnicodeEncodeError):
+                        tool_msg = {
+                            "role": "tool",
+                            "tool_call_id": matched.callId,
+                            "name": matched.name,
+                            "content": serialized_result,
+                        }
+                        tool_msg_bytes = _message_utf8_bytes(tool_msg)
+                    except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
                         self._turns_failed += 1
                         raise RuntimeBridgeError("INVALID_CONTINUE", 422) from None
-                    if len(encoded_result) > MAX_TOOL_RESULT_BYTES or total_msg_bytes + len(encoded_result) > MAX_CONVERSATION_BYTES:
+                    if len(encoded_result) > MAX_TOOL_RESULT_BYTES or total_msg_bytes + tool_msg_bytes > MAX_CONVERSATION_BYTES:
                         self._turns_failed += 1
                         raise RuntimeBridgeError("TOOL_RESULT_TOO_LARGE", 422)
-                    total_msg_bytes += len(encoded_result)
-                    candidate_messages.append({"role": "tool", "tool_call_id": matched.callId, "name": matched.name, "content": serialized_result})
+                    total_msg_bytes += tool_msg_bytes
+                    candidate_messages.append(tool_msg)
                 tools = list(state.tools)
                 continuation_id = request.continuationId
                 prior_tool_calls = state.tool_calls
@@ -682,6 +731,7 @@ class RuntimeBridge:
                         or not call_id
                         or len(call_id) > 128
                         or has_control_chars(call_id)
+                        or _SURROGATE_OR_NUL_RE.search(call_id)
                         or call_id in seen_call_ids
                         or call_id in prior_call_ids
                     ):
@@ -695,12 +745,13 @@ class RuntimeBridge:
                         if len(arg_bytes) > MAX_TOOL_ARGUMENTS_BYTES:
                             raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
                         try:
-                            arguments = json.loads(arguments)
+                            arguments = json.loads(arguments, parse_constant=_reject_json_constant)
                         except (TypeError, ValueError, RecursionError):
                             raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422) from None
                     if not isinstance(arguments, dict):
                         raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
                     try:
+                        _assert_max_json_depth(arguments)
                         dict_arg_bytes = json.dumps(
                             arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False
                         ).encode("utf-8")
@@ -715,8 +766,24 @@ class RuntimeBridge:
                     parsed.append(RuntimeToolCall(callId=call_id, name=name, arguments=arguments))
                 if prior_tool_calls + len(parsed) > MAX_TOOL_CALLS:
                     raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
+                assistant_msg = {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": call.callId,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": json.dumps(call.arguments, ensure_ascii=False, separators=(",", ":")),
+                            },
+                        }
+                        for call in parsed
+                    ],
+                }
                 committed_messages = list(candidate_messages)
-                committed_messages.append({"role": "assistant", "tool_calls": [{"id": call.callId, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False, separators=(",", ":"))}} for call in parsed]})
+                committed_messages.append(assistant_msg)
+                if sum(_message_utf8_bytes(m) for m in committed_messages) > MAX_CONVERSATION_BYTES:
+                    raise RuntimeBridgeError("CONVERSATION_TOO_LARGE", 422)
                 next_state = _Continuation(
                     run_id=request.runId,
                     scope_fingerprint=scope_fingerprint,

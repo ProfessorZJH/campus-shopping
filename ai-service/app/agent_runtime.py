@@ -51,7 +51,39 @@ _PICKUP_PIN_RE = re.compile(
 )
 _PREF_KEY_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}")
 
+MAX_JSON_DEPTH = 64
 _T = TypeVar("_T")
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"forbidden json constant: {token}")
+
+
+def _assert_max_json_depth(value: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
+    """迭代校验 JSON 容器嵌套深度，避免深层嵌套字典/列表绕过字节校验或触发递归栈溢出。"""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError("json nesting depth exceeded")
+        if isinstance(current, dict):
+            next_depth = depth + 1
+            for item in current.values():
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+        elif isinstance(current, list):
+            next_depth = depth + 1
+            for item in current:
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+
+
+def _message_utf8_bytes(message: Mapping[str, Any]) -> int:
+    _assert_max_json_depth(message)
+    encoded = json.dumps(
+        message, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return len(encoded)
 
 
 def _sanitize_error_code(code: Any, fallback: str = "MODEL_ERROR") -> str:
@@ -122,9 +154,9 @@ class _PartialToolCall:
     arguments: list[str] = field(default_factory=list)
     argument_bytes: int = 0
 
-    def build(self, index: int) -> ToolCall:
+    def build(self, index: int, *, max_arguments_bytes: int = MAX_STREAM_ARGUMENTS_BYTES) -> ToolCall:
         try:
-            payload = json.loads("".join(self.arguments))
+            payload = json.loads("".join(self.arguments), parse_constant=_reject_json_constant)
         except (TypeError, ValueError, RecursionError):
             raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS") from None
         if (
@@ -137,6 +169,15 @@ class _PartialToolCall:
             or _CONTROL_CHAR_RE.search(self.call_id)
         ):
             raise AgentContractError("INVALID_STREAM_TOOL_CALL")
+        try:
+            _assert_max_json_depth(payload)
+            encoded = json.dumps(
+                payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS") from None
+        if len(encoded) > max(64, int(max_arguments_bytes)):
+            raise AgentContractError("STREAM_TOOL_ARGUMENTS_TOO_LARGE")
         return ToolCall(self.call_id, self.name, payload)
 
 
@@ -262,7 +303,10 @@ class ToolCallAccumulator:
     def finish(self) -> tuple[str, list[ToolCall], dict[str, int]]:
         if self.finish_reason not in ("stop", "tool_calls"):
             raise AgentContractError("STREAM_NOT_NORMALLY_TERMINATED")
-        calls = [self.calls[index].build(index) for index in sorted(self.calls)]
+        calls = [
+            self.calls[index].build(index, max_arguments_bytes=self._max_arguments_bytes)
+            for index in sorted(self.calls)
+        ]
         if self.finish_reason == "tool_calls" and not calls:
             raise AgentContractError("STREAM_TOOL_CALL_FINISH_MISMATCH")
         if calls and self.finish_reason != "tool_calls":
@@ -323,12 +367,13 @@ def _tool_calls(
             if len(raw_bytes) > arg_cap:
                 raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
             try:
-                arguments = json.loads(arguments)
+                arguments = json.loads(arguments, parse_constant=_reject_json_constant)
             except (TypeError, ValueError, RecursionError):
                 raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
         if not isinstance(arguments, dict):
             raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
         try:
+            _assert_max_json_depth(arguments)
             encoded_args = json.dumps(arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
             raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
@@ -466,16 +511,43 @@ class AgentRuntime:
             raise AgentContractError("QUESTION_TOO_LARGE")
         return cleaned, size
 
-    def _serialize_tool_result(self, payload: Any, *, current_messages_bytes: int) -> tuple[str, int]:
+    def _serialize_tool_result(
+        self,
+        payload: Any,
+        *,
+        call_id: str = "",
+        name: str = "",
+        current_messages_bytes: int,
+    ) -> tuple[str, int]:
         try:
+            _assert_max_json_depth(payload)
             serialized = json.dumps(payload, ensure_ascii=False, allow_nan=False)
             encoded = serialized.encode("utf-8")
+            tool_msg = {"role": "tool", "tool_call_id": call_id, "name": name, "content": serialized}
+            msg_bytes = _message_utf8_bytes(tool_msg)
         except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
             raise AgentContractError("INVALID_TOOL_RESULT") from None
         size = len(encoded)
-        if size > self.max_tool_result_bytes or current_messages_bytes + size > MAX_TOTAL_MESSAGES_BYTES:
+        if size > self.max_tool_result_bytes or current_messages_bytes + msg_bytes > MAX_TOTAL_MESSAGES_BYTES:
             raise AgentContractError("TOOL_RESULT_TOO_LARGE")
-        return serialized, current_messages_bytes + size
+        return serialized, current_messages_bytes + msg_bytes
+
+    @staticmethod
+    def _append_assistant_tool_calls(
+        messages: list[dict[str, Any]],
+        requested: list[ToolCall],
+        *,
+        current_messages_bytes: int,
+    ) -> int:
+        assistant_msg = {"role": "assistant", "tool_calls": [AgentRuntime._wire_call(call) for call in requested]}
+        try:
+            msg_bytes = _message_utf8_bytes(assistant_msg)
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
+        if current_messages_bytes + msg_bytes > MAX_TOTAL_MESSAGES_BYTES:
+            raise AgentModelError("CONVERSATION_TOO_LARGE")
+        messages.append(assistant_msg)
+        return current_messages_bytes + msg_bytes
 
     def _resolve_deadline(self, deadline_seconds: float | None) -> float:
         budget = self.max_run_seconds if deadline_seconds is None else deadline_seconds
@@ -570,15 +642,15 @@ class AgentRuntime:
             _closed=closed_event,
             _state=worker_state,
         ) -> None:
+            raw_stream = None
             stream_iter = None
             try:
-                stream_iter = iter(
-                    self.model.stream(
-                        messages=_msgs,
-                        tools=_tools,
-                        metadata=_meta,
-                    )
+                raw_stream = self.model.stream(
+                    messages=_msgs,
+                    tools=_tools,
+                    metadata=_meta,
                 )
+                stream_iter = iter(raw_stream)
                 for item in stream_iter:
                     if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
                         break
@@ -614,13 +686,15 @@ class AgentRuntime:
                         except queue.Full:
                             continue
             finally:
-                if stream_iter is not None:
-                    close_fn = getattr(stream_iter, "close", None)
-                    if callable(close_fn):
-                        try:
-                            close_fn()
-                        except BaseException:
-                            pass
+                targets = (stream_iter, raw_stream) if raw_stream is not stream_iter else (stream_iter,)
+                for obj in targets:
+                    if obj is not None:
+                        close_fn = getattr(obj, "close", None)
+                        if callable(close_fn):
+                            try:
+                                close_fn()
+                            except BaseException:
+                                pass
                 _closed.set()
 
         reader = threading.Thread(target=ctx.run, args=(_stream_worker,), name="agent-runtime-stream", daemon=True)
@@ -686,8 +760,10 @@ class AgentRuntime:
             self._diag["runs"] += 1
             self._diag["activeRuns"] += 1
         try:
-            clean_question, messages_bytes = self._normalize_question(question)
-            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
+            clean_question, _ = self._normalize_question(question)
+            user_msg: dict[str, Any] = {"role": "user", "content": clean_question}
+            messages: list[dict[str, Any]] = [user_msg]
+            messages_bytes = _message_utf8_bytes(user_msg)
             self._assert_budget(scope, deadline_mono, cancel_event)
             for step in range(self.max_steps):
                 self._assert_budget(scope, deadline_mono, cancel_event)
@@ -717,7 +793,13 @@ class AgentRuntime:
                     answer = message.get("content", "")
                     if not isinstance(answer, str) or not answer.strip():
                         raise AgentModelError("EMPTY_MODEL_ANSWER")
-                    if len(answer.encode("utf-8", errors="replace")) > MAX_STREAM_CONTENT_BYTES:
+                    if _SURROGATE_OR_NUL_RE.search(answer):
+                        raise AgentModelError("INVALID_MODEL_RESPONSE")
+                    try:
+                        answer_bytes = len(answer.encode("utf-8"))
+                    except UnicodeEncodeError:
+                        raise AgentModelError("INVALID_MODEL_RESPONSE") from None
+                    if answer_bytes > MAX_STREAM_CONTENT_BYTES:
                         raise AgentModelError("MODEL_ANSWER_TOO_LARGE")
                     if not calls and _looks_like_plain_text_tool_call(answer):
                         raise AgentModelError("PLAIN_TEXT_TOOL_CALL_REJECTED")
@@ -728,7 +810,9 @@ class AgentRuntime:
                 requested_ids = [call.call_id for call in requested]
                 if len(set(requested_ids)) != len(requested_ids) or any(item.call_id in requested_ids for item in calls):
                     raise AgentModelError("DUPLICATE_TOOL_CALL")
-                messages.append({"role": "assistant", "tool_calls": [self._wire_call(call) for call in requested]})
+                messages_bytes = self._append_assistant_tool_calls(
+                    messages, requested, current_messages_bytes=messages_bytes
+                )
                 for call in requested:
                     self._assert_budget(scope, deadline_mono, cancel_event)
                     if any(item.call_id == call.call_id for item in calls):
@@ -743,6 +827,8 @@ class AgentRuntime:
                         self._assert_budget(scope, deadline_mono, cancel_event)
                         serialized_payload, messages_bytes = self._serialize_tool_result(
                             payload,
+                            call_id=call.call_id,
+                            name=call.name,
                             current_messages_bytes=messages_bytes,
                         )
                     except AgentContractError as error:
@@ -793,8 +879,10 @@ class AgentRuntime:
             self._diag["runs"] += 1
             self._diag["activeRuns"] += 1
         try:
-            clean_question, messages_bytes = self._normalize_question(question)
-            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
+            clean_question, _ = self._normalize_question(question)
+            user_msg: dict[str, Any] = {"role": "user", "content": clean_question}
+            messages: list[dict[str, Any]] = [user_msg]
+            messages_bytes = _message_utf8_bytes(user_msg)
             self._assert_budget(scope, deadline_mono, cancel_event)
             for step in range(self.max_steps):
                 self._assert_budget(scope, deadline_mono, cancel_event)
@@ -834,7 +922,9 @@ class AgentRuntime:
                 requested_ids = [call.call_id for call in requested]
                 if len(set(requested_ids)) != len(requested_ids) or any(item.call_id in requested_ids for item in calls):
                     raise AgentModelError("DUPLICATE_TOOL_CALL")
-                messages.append({"role": "assistant", "tool_calls": [self._wire_call(call) for call in requested]})
+                messages_bytes = self._append_assistant_tool_calls(
+                    messages, requested, current_messages_bytes=messages_bytes
+                )
                 for call in requested:
                     self._assert_budget(scope, deadline_mono, cancel_event)
                     if any(item.call_id == call.call_id for item in calls):
@@ -849,6 +939,8 @@ class AgentRuntime:
                         self._assert_budget(scope, deadline_mono, cancel_event)
                         serialized_payload, messages_bytes = self._serialize_tool_result(
                             payload,
+                            call_id=call.call_id,
+                            name=call.name,
                             current_messages_bytes=messages_bytes,
                         )
                     except AgentContractError as error:
@@ -898,6 +990,12 @@ class AgentRuntime:
             )
             finished = True
             yield {"type": "result", "result": result.as_dict()}
+        except BaseException:
+            if not finished:
+                finished = True
+                with self._diag_lock:
+                    self._diag["failed"] += 1
+            raise
         finally:
             with self._diag_lock:
                 self._diag["activeRuns"] = max(0, self._diag["activeRuns"] - 1)
@@ -919,8 +1017,10 @@ class AgentRuntime:
             self._diag["runs"] += 1
             self._diag["activeRuns"] += 1
         try:
-            clean_question, messages_bytes = self._normalize_question(question)
-            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
+            clean_question, _ = self._normalize_question(question)
+            user_msg: dict[str, Any] = {"role": "user", "content": clean_question}
+            messages: list[dict[str, Any]] = [user_msg]
+            messages_bytes = _message_utf8_bytes(user_msg)
             self._assert_budget(scope, deadline_mono, cancel_event)
             for step in range(self.max_steps):
                 self._assert_budget(scope, deadline_mono, cancel_event)
@@ -954,7 +1054,9 @@ class AgentRuntime:
                 requested_ids = [call.call_id for call in requested]
                 if len(set(requested_ids)) != len(requested_ids) or any(item.call_id in requested_ids for item in calls):
                     raise AgentModelError("DUPLICATE_TOOL_CALL")
-                messages.append({"role": "assistant", "tool_calls": [self._wire_call(call) for call in requested]})
+                messages_bytes = self._append_assistant_tool_calls(
+                    messages, requested, current_messages_bytes=messages_bytes
+                )
                 for call in requested:
                     self._assert_budget(scope, deadline_mono, cancel_event)
                     if any(item.call_id == call.call_id for item in calls):
@@ -969,6 +1071,8 @@ class AgentRuntime:
                         self._assert_budget(scope, deadline_mono, cancel_event)
                         serialized_payload, messages_bytes = self._serialize_tool_result(
                             payload,
+                            call_id=call.call_id,
+                            name=call.name,
                             current_messages_bytes=messages_bytes,
                         )
                     except AgentContractError as error:

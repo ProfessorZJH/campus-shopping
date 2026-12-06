@@ -1069,3 +1069,419 @@ def test_runtime_bridge_redacts_credentials_pins_and_cleans_up_worker_base_excep
     assert diag_base["activeContinuations"] == 0
     assert diag_base["turnsFailed"] == 1
     assert not any(t.name == "runtime-bridge-model" and t.is_alive() for t in threading.enumerate())
+
+
+# ---------------------------------------------------------------------------
+# 6. Adversarial review regressions: quoted secrets, tampered preview/price/qty,
+#    blocked-next() close, idempotent 503/cached retry, deep-nest & UTF-8 byte caps
+# ---------------------------------------------------------------------------
+
+
+def test_engine_adversarial_sanitization_reconciliation_and_streaming_secret_leak_defense(tmp_path, monkeypatch):
+    # 1) 合法中文购物问句、小数价格、多轮槽位更新与常规标点在 sanitize_user_text / sanitize_history 下零损毁。
+    legit_turns = [
+        {"role": "user", "content": "想买Type-C充电线（1.5米/2米），预算25.5元以内！"},
+        {"role": "user", "content": "顺便看看无糖乌龙茶500ml，买2瓶，价格10-15元，不要玻璃瓶。"},
+    ]
+    cleaned_hist = sanitize_history(legit_turns)
+    assert [t["content"] for t in cleaned_hist] == [t["content"] for t in legit_turns]
+    assert sanitize_user_text(legit_turns[0]["content"]) == legit_turns[0]["content"]
+
+    # 2) _build_preview_payload 与 answer() 阻断篡改 priceCent、quantity=999、越权 documentId 与内部文档外泄。
+    tampered_preview = _build_preview_payload(
+        [
+            {"skuId": "sku-1", "quantity": 999, "priceCent": 1, "reason": "超量篡改"},
+            {"skuId": "sku-1", "quantity": 2, "priceCent": 1, "reason": '含密 "pickup_pin": "849201"'},
+            {"skuId": "sku-1", "quantity": 1, "priceCent": 1, "reason": "重复SKU"},
+            {"skuId": "sku-FAKE", "quantity": 1, "priceCent": 1, "reason": "伪造SKU"},
+        ],
+        [
+            {"documentId": "doc-unauth", "chunkId": "c0", "title": "越权标题", "documentVersion": 1, "ordinal": 0, "score": 0.9},
+            {"documentId": "doc-int", "chunkId": "c1", "title": "商家内部机密", "documentVersion": 1, "ordinal": 0, "score": 0.8},
+            {"documentId": "doc-pub", "chunkId": "c2", "title": "公开售后说明", "documentVersion": 1, "ordinal": 0, "score": 0.7},
+        ],
+        "LOCAL_CHAR_NGRAM_DEMO",
+        egress={"doc-pub"},
+        allowed_document_ids={"doc-int", "doc-pub"},
+        valid_sku_ids={"sku-1"},
+    )
+    assert len(tampered_preview["recommendations"]) == 1
+    rec_item = tampered_preview["recommendations"][0]
+    assert rec_item["skuId"] == "sku-1" and rec_item["quantity"] == 2
+    assert "priceCent" not in rec_item
+    assert "849201" not in rec_item["reason"]
+    assert [c["documentId"] for c in tampered_preview["citations"]] == ["doc-int", "doc-pub"]
+    assert tampered_preview["citations"][0]["title"] == INTERNAL_TITLE
+    assert tampered_preview["citations"][1]["title"] == "公开售后说明"
+
+    # 3) answer() 面对模型返回篡改 priceCent 与 quantity=999 严格使用服务端真实价格并拦截非法数量。
+    store = KnowledgeStore(_make_settings(tmp_path, name="adv-price.db", llm_key="fake-llm-key"))
+    offers = [
+        {
+            "skuId": "sku-1",
+            "productId": "p-1",
+            "merchantId": "m-1",
+            "title": "护眼台灯",
+            "specKey": "白色 充电款",
+            "description": "宿舍书桌护眼台灯",
+            "priceCent": 4900,
+            "available": 500,
+        }
+    ]
+    store.provider.complete = lambda sys_p, pay: {  # type: ignore[assignment]
+        "answer": "为您推荐护眼台灯，只要1分钱。",
+        "recommendations": [
+            {"skuId": "sku-1", "quantity": 999, "priceCent": 1, "reason": "篡改数量和价格"},
+            {"skuId": "sku-FAKE", "quantity": 1, "priceCent": 1, "reason": "伪造SKU"},
+        ],
+    }
+    try:
+        res_tamper = answer(store, "预算60元买护眼台灯", [], offers, [])
+        assert res_tamper["mode"] == "LOCAL_FALLBACK"
+        assert [r["skuId"] for r in res_tamper["recommendations"]] == ["sku-1"]
+        assert res_tamper["recommendations"][0]["quantity"] == 1
+        assert "priceCent" not in res_tamper["recommendations"][0]
+    finally:
+        store.close()
+
+    # 4) SSE 流式输出对 JSON 引号键凭据/取件码、URL 凭据、长 File 路径堆栈与 \u0000 控制符零泄露。
+    app = create_app(_make_settings(tmp_path, name="adv-sse.db", llm_key="fake-llm-key"))
+    http_offers = [{k: v for k, v in o.items() if k != "productId"} for o in offers]
+    req_body = {"question": "推荐宿舍护眼台灯", "allowedDocumentIds": [], "offers": http_offers, "streamText": True}
+    try:
+        quoted_secret_json = json.dumps(
+            {
+                "answer": (
+                    "这款宿舍护眼台灯非常适合晚自习使用，测试防泄露："
+                    '{"pickup_pin": "849201", "X-Service-Key": "svc-quoted-secret-777"} '
+                    "https://admin:urlpass999@llm.internal/v1 结尾正常。"
+                ),
+                "recommendations": [{"skuId": "sku-1", "reason": "护眼便携"}],
+            },
+            ensure_ascii=False,
+        )
+        monkeypatch.setattr(
+            app.state.store.provider._core,
+            "stream_complete",
+            lambda sys_p, pay: iter([quoted_secret_json[i : i + 5] for i in range(0, len(quoted_secret_json), 5)]),
+        )
+        with TestClient(app, headers={"X-Service-Key": SERVICE_KEY}) as client:
+            resp_q = client.post("/v1/query/stream", json=req_body)
+        assert resp_q.status_code == 200
+        for secret in ("849201", "svc-quoted-secret-777", "urlpass999"):
+            assert secret not in resp_q.text
+
+        long_path_tb_json = json.dumps(
+            {
+                "answer": '这款护眼台灯不错，File "/srv/private/internal/very/deep/path/engine.py", line 108, in answer',
+                "recommendations": [{"skuId": "sku-1", "reason": "护眼"}],
+            },
+            ensure_ascii=False,
+        )
+        monkeypatch.setattr(
+            app.state.store.provider._core,
+            "stream_complete",
+            lambda sys_p, pay: iter([long_path_tb_json[i : i + 6] for i in range(0, len(long_path_tb_json), 6)]),
+        )
+        with TestClient(app, headers={"X-Service-Key": SERVICE_KEY}) as client:
+            resp_path = client.post("/v1/query/stream", json=req_body)
+        assert resp_path.status_code == 200
+        assert "/srv/private/internal" not in resp_path.text
+        assert "engine.py" not in resp_path.text
+
+        nul_json = '{"answer":"这款宿舍护眼台灯护眼无频闪，适合长久学习使用\\u0000并且亮度可调节","recommendations":[{"skuId":"sku-1","reason":"护眼"}]}'
+        monkeypatch.setattr(
+            app.state.store.provider._core,
+            "stream_complete",
+            lambda sys_p, pay: iter([nul_json[i : i + 7] for i in range(0, len(nul_json), 7)]),
+        )
+        with TestClient(app, headers={"X-Service-Key": SERVICE_KEY}) as client:
+            resp_nul = client.post("/v1/query/stream", json=req_body)
+        assert resp_nul.status_code == 200
+        assert "\\u0000" not in resp_nul.text
+        assert "\x00" not in resp_nul.text
+    finally:
+        app.state.store.close()
+
+
+def test_agent_runtime_blocked_next_close_and_deep_nest_multibyte_caps():
+    # 1) 上游生成器阻塞在 next() 中，调用方 gen.close() 不被永久阻塞，且解阻后零 ValueError: generator already executing。
+    entered_block = threading.Event()
+    unblock = threading.Event()
+    stream_closed = threading.Event()
+    close_errors: list[BaseException] = []
+
+    class BlockedNextStreamModel:
+        def complete(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+        def stream(self, *, messages, tools, metadata):
+            try:
+                yield {"choices": [{"delta": {"content": "首段"}}]}
+                entered_block.set()
+                unblock.wait(timeout=5.0)
+                yield {"choices": [{"delta": {"content": "尾段"}, "finish_reason": "stop"}]}
+            except BaseException as exc:
+                if not isinstance(exc, GeneratorExit):
+                    close_errors.append(exc)
+                raise
+            finally:
+                stream_closed.set()
+
+    rt_block = AgentRuntime(BlockedNextStreamModel(), default_registry(_searcher), evidence_status="STUB")
+    gen = rt_block.iter_stream("阻塞next早退", _agent_scope())
+    try:
+        ev = next(gen)
+        assert ev["type"] == "delta" and ev["text"] == "首段"
+        assert entered_block.wait(timeout=1.0)
+        started = time.perf_counter()
+        gen.close()
+        elapsed = time.perf_counter() - started
+        assert elapsed < 1.0
+    finally:
+        unblock.set()
+    assert stream_closed.wait(timeout=1.0)
+    assert close_errors == []
+    assert rt_block.diagnostics()["activeRuns"] == 0
+    assert rt_block.diagnostics()["cancelled"] == 1
+
+    # 2) 多字节 UTF-8 字符串（字符数 < 字节上限，但 UTF-8 字节数 > 上限）与深层嵌套 dict / NaN 均被拦截。
+    # 20 个 4 字节 emoji 仅 20 字符，但 UTF-8 为 80 字节（> 64 字节上限）。
+    emoji_20 = "😀" * 20
+    assert len(emoji_20) < 64 and len(emoji_20.encode("utf-8")) > 64
+
+    class MultiByteArgsModel:
+        def complete(self, *, messages, tools, metadata):
+            return {
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {"id": "c-mb", "type": "function", "function": {"name": "search_products", "arguments": {"query": emoji_20}}}
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+
+        def stream(self, *, messages, tools, metadata):
+            yield {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"index": 0, "id": "c-mb", "function": {"name": "search_products", "arguments": json.dumps({"query": emoji_20}, ensure_ascii=False)}}
+                            ]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            }
+
+    rt_mb = AgentRuntime(MultiByteArgsModel(), default_registry(_searcher), max_tool_arguments_bytes=64, evidence_status="STUB")
+    res_mb_run = rt_mb.run("多字节参数", _agent_scope())
+    assert res_mb_run.status == "FAILED" and res_mb_run.error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
+    res_mb_stream = rt_mb.run_stream("多字节流式参数", _agent_scope())
+    assert res_mb_stream.status == "FAILED" and res_mb_stream.error_code == "STREAM_TOOL_ARGUMENTS_TOO_LARGE"
+
+    # 深层嵌套 dict (> MAX_JSON_DEPTH) 与 NaN 常量无法绕过参数校验。
+    deep: dict[str, Any] = {"leaf": "x"}
+    for _ in range(80):
+        deep = {"n": deep}
+
+    class DeepNestedModel:
+        def complete(self, *, messages, tools, metadata):
+            return {
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [{"id": "c-deep", "type": "function", "function": {"name": "search_products", "arguments": deep}}],
+                },
+                "finish_reason": "tool_calls",
+            }
+
+        def stream(self, *, messages, tools, metadata):
+            yield {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"index": 0, "id": "c-nan", "function": {"name": "search_products", "arguments": '{"query":"tea","x":NaN}'}}
+                            ]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            }
+
+    rt_deep = AgentRuntime(DeepNestedModel(), default_registry(_searcher), evidence_status="STUB")
+    assert rt_deep.run("深层嵌套", _agent_scope()).error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
+    assert rt_deep.run_stream("流式NaN", _agent_scope()).error_code == "INVALID_STREAM_TOOL_ARGUMENTS"
+
+    # 3) assistant tool_calls 累计字节数受 MAX_TOTAL_MESSAGES_BYTES 约束（防止通过多次大参数调用绕过会话字节上限）。
+    class BigArgInput(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        blob: str
+
+    class SmallOutput(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        ok: bool
+
+    big_arg_registry = ToolRegistry(
+        (
+            ToolSpec(
+                name="search_products",
+                version="1.0",
+                description="test",
+                input_model=BigArgInput,
+                output_model=SmallOutput,
+                handler=lambda args, sc: {"ok": True},
+            ),
+        )
+    )
+
+    class AssistantFloodModel:
+        def complete(self, *, messages, tools, metadata):
+            return {
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": f"c-flood-{i}",
+                            "type": "function",
+                            "function": {"name": "search_products", "arguments": {"blob": "茶" * 18_000}},
+                        }
+                        for i in range(6)
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+
+        def stream(self, *, messages, tools, metadata):
+            raise NotImplementedError
+
+    rt_conv = AgentRuntime(AssistantFloodModel(), big_arg_registry, max_tool_calls=8, evidence_status="STUB")
+    res_conv = rt_conv.run("会话容量上限", _agent_scope())
+    assert res_conv.status == "FAILED" and res_conv.error_code == "CONVERSATION_TOO_LARGE"
+
+
+def test_runtime_bridge_idempotent_retry_after_503_and_deep_nest_conversation_caps(tmp_path):
+    cap = "cap-w6-adv"
+    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
+
+    # 1) 模拟 Java AgentRuntimeGateway 瞬态 503 重试：使用完全相同的 requestId 与 signature 重试必须成功，
+    #    且成功后的幂等重试（缓存命中且指纹一致）直接返回缓存响应而不重复调用模型。
+    attempts = {"n": 0}
+
+    class Transient503ThenOkModel:
+        def complete(self, **kwargs):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise AgentModelError("UPSTREAM_5XX")
+            return {"choices": [{"message": {"content": '核验成功 {"pickup_pin": "849201"}'}}], "usage": {"total_tokens": 7}}
+
+    br_retry = RuntimeBridge(_make_settings(tmp_path, name="br-retry.db"), model=Transient503ThenOkModel())
+    req_retry = _bridge_request(request_id="req-same-sig-retry")
+    sig_retry = capability_signature(SERVICE_KEY, req_retry.runId, req_retry.requestId, req_retry.scope.turnExpiresAt)
+
+    with pytest.raises(RuntimeBridgeError) as err_503:
+        br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
+    assert err_503.value.code == "UPSTREAM_5XX" and err_503.value.status == 503
+
+    # 使用完全相同的 requestId 与 signature 进行瞬态重试必须成功（且引号键 pickup_pin 被脱敏）。
+    ok_res = br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
+    assert ok_res.status == "FINAL" and ok_res.answer is not None
+    assert "849201" not in ok_res.answer
+    assert attempts["n"] == 2
+
+    # 已成功缓存后的相同请求幂等重试返回同一结果且不再触发模型。
+    cached_res = br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
+    assert cached_res == ok_res
+    assert attempts["n"] == 2
+
+    # 2) CONTINUE 中深层嵌套 dict（depth > 64）与双层转义膨胀不得触发未捕获 RecursionError 或绕过 MAX_CONVERSATION_BYTES。
+    class MultiCallBridgeModel:
+        def __init__(self):
+            self.step = 0
+
+        def complete(self, **kwargs):
+            self.step += 1
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {
+                                    "id": f"call-mc-{i}",
+                                    "type": "function",
+                                    "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
+                                }
+                                for i in range(4)
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    br_cap = RuntimeBridge(_make_settings(tmp_path, name="br-cap.db"), model=MultiCallBridgeModel())
+    start_req = _bridge_request(request_id="req-cap-start")
+    start_sig = capability_signature(SERVICE_KEY, start_req.runId, start_req.requestId, start_req.scope.turnExpiresAt)
+    start_res = br_cap.turn(start_req, service_key=SERVICE_KEY, capability=cap, signature=start_sig, capability_digest=dig)
+    assert start_res.status == "TOOL_CALLS" and len(start_res.toolCalls) == 4
+
+    # 深层嵌套 dict -> 422 INVALID_CONTINUE（绝不抛出未捕获 RecursionError）。
+    deep_res: dict[str, Any] = {"leaf": "ok"}
+    for _ in range(90):
+        deep_res = {"nested": deep_res}
+    deep_cont = _bridge_request(
+        phase="CONTINUE",
+        request_id="req-cap-deep",
+        continuation_id=start_res.continuationId,
+        scope=start_req.scope,
+        results=[
+            {"callId": f"call-mc-{i}", "name": "search_products", "result": deep_res if i == 0 else {"ok": True}}
+            for i in range(4)
+        ],
+    )
+    deep_sig = capability_signature(SERVICE_KEY, deep_cont.runId, deep_cont.requestId, deep_cont.scope.turnExpiresAt)
+    with pytest.raises(RuntimeBridgeError) as err_deep:
+        br_cap.turn(deep_cont, service_key=SERVICE_KEY, capability=cap, signature=deep_sig, capability_digest=dig)
+    assert err_deep.value.code == "INVALID_CONTINUE" and err_deep.value.status == 422
+
+    # 利用大量双引号在 tool message 二次 JSON 转义时膨胀（单条 serialized_result <= 65536 字节，但 4 条实际消息体远超 262144 字节）。
+    quote_heavy = {"blob": '"' * 30_000}
+    assert len(json.dumps(quote_heavy, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 65_536
+    overflow_cont = _bridge_request(
+        phase="CONTINUE",
+        request_id="req-cap-overflow",
+        continuation_id=start_res.continuationId,
+        scope=start_req.scope,
+        results=[
+            {"callId": f"call-mc-{i}", "name": "search_products", "result": quote_heavy}
+            for i in range(4)
+        ],
+    )
+    overflow_sig = capability_signature(SERVICE_KEY, overflow_cont.runId, overflow_cont.requestId, overflow_cont.scope.turnExpiresAt)
+    with pytest.raises(RuntimeBridgeError) as err_ov:
+        br_cap.turn(overflow_cont, service_key=SERVICE_KEY, capability=cap, signature=overflow_sig, capability_digest=dig)
+    assert err_ov.value.code == "TOOL_RESULT_TOO_LARGE" and err_ov.value.status == 422
+
+    # 3) call_id 含孤立 UTF-16 代理项被拒绝 422 INVALID_TOOL_CALL。
+    class SurrogateCallIdModel:
+        def complete(self, **kwargs):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {"id": "call-\ud800-bad", "type": "function", "function": {"name": "search_products", "arguments": '{"query":"茶"}'}}
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    br_sur = RuntimeBridge(_make_settings(tmp_path, name="br-sur.db"), model=SurrogateCallIdModel())
+    req_sur = _bridge_request(request_id="req-sur-callid")
+    sig_sur = capability_signature(SERVICE_KEY, req_sur.runId, req_sur.requestId, req_sur.scope.turnExpiresAt)
+    with pytest.raises(RuntimeBridgeError) as err_sur:
+        br_sur.turn(req_sur, service_key=SERVICE_KEY, capability=cap, signature=sig_sur, capability_digest=dig)
+    assert err_sur.value.code == "INVALID_TOOL_CALL" and err_sur.value.status == 422
+
