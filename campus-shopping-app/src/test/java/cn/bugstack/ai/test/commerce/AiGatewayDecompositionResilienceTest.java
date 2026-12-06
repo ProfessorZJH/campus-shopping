@@ -33,6 +33,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -611,6 +612,145 @@ class AiGatewayDecompositionResilienceTest {
         assertTrue(elapsedMs < 3500L, "响应头挂起应在 ~1s 内触发超时中止，实际 elapsedMs=" + elapsedMs);
         assertEquals(0, permitRepo.inFlight(), "超时中止后必须立即释放共享并发许可");
         assertEquals(1, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
+    }
+
+    @Test
+    void serviceKeyCrlfMalformedUrlAndCorrelationHeadersAreSanitizedWithoutLeaksOrFalseBreakerTrips() throws Exception {
+        String dirtyKey = "secret-service-key-9876543210\r\nX-Injected: evil";
+        String dirtyUrl = "http://secret-host-9988:bad port/path\r\n";
+        AtomicInteger serverHits = new AtomicInteger();
+        AtomicReference<String> seenRequestId = new AtomicReference<>();
+        AtomicReference<String> seenTraceparent = new AtomicReference<>();
+
+        HttpServer server = startLoopbackServer();
+        server.createContext("/v1/recall", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                serverHits.incrementAndGet();
+                seenRequestId.set(exchange.getRequestHeaders().getFirst("X-Request-ID"));
+                seenTraceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
+                byte[] body = "{\"query\":\"茶\",\"terms\":[\"茶\"]}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+
+        Logger gatewayLogger = (Logger) LoggerFactory.getLogger(AiGatewayService.class);
+        Level originalLevel = gatewayLogger.getLevel();
+        gatewayLogger.setLevel(Level.DEBUG);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        gatewayLogger.addAppender(appender);
+
+        try {
+            TrackingPermitRepository permitRepo = new TrackingPermitRepository(2);
+            AiGatewayService gateway = newGateway(server.getAddress().getPort(), permitRepo, 6);
+            MutableClock clock = new MutableClock(BASE_TIME);
+            gateway.configureCircuitBreakers(true, 2, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ZERO, clock);
+
+            // 1. 含 CRLF 控制字符的服务密钥必须在发请求前被拦截，cause == null，不触发熔断也不泄露密钥。
+            ReflectionTestUtils.setField(gateway, "key", dirtyKey);
+            AppException jsonKeyErr = assertThrows(AppException.class, () -> gateway.query(sampleQuery("test")));
+            AppException sseKeyErr = assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("test"), null));
+            assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), jsonKeyErr.getCode());
+            assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), sseKeyErr.getCode());
+            assertNull(jsonKeyErr.getCause(), "含控制字符服务密钥失败不得挂载原始 cause");
+            assertNull(sseKeyErr.getCause(), "SSE 含控制字符服务密钥失败不得挂载原始 cause");
+            assertEquals(0, serverHits.get());
+            assertEquals(0, permitRepo.inFlight());
+            assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
+
+            // 2. 非法 URI 与空白 baseUrl 均返回脱敏 AI_UNAVAILABLE（cause == null），不泄露 URL 且不计入下游熔断。
+            ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
+            ReflectionTestUtils.setField(gateway, "url", dirtyUrl);
+            AppException jsonUrlErr = assertThrows(AppException.class, () -> gateway.query(sampleQuery("test")));
+            AppException sseUrlErr = assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("test"), null));
+            assertNull(jsonUrlErr.getCause(), "非法 URI 不得通过 IllegalArgumentException cause 泄露地址");
+            assertNull(sseUrlErr.getCause(), "SSE 非法 URI 不得通过 IllegalArgumentException cause 泄露地址");
+
+            ReflectionTestUtils.setField(gateway, "url", "   ");
+            AppException blankJsonErr = assertThrows(AppException.class, () -> gateway.query(sampleQuery("test")));
+            AppException blankSseErr = assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("test"), null));
+            assertNull(blankJsonErr.getCause());
+            assertNull(blankSseErr.getCause());
+            assertEquals(0, permitRepo.inFlight());
+            assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
+
+            // 3. MDC 中含 CRLF/控制字符的 requestId 与 traceparent 被严格消毒，合法 W3C traceparent 透传。
+            ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:" + server.getAddress().getPort());
+            MDC.put("requestId", "bad-req\r\nX-Injected: 1");
+            MDC.put("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\nX-Evil: 1");
+            AiGatewayDTO.RecallResponse ok = gateway.recall(new AiGatewayDTO.RecallRequest("茶", List.of()));
+            assertEquals("茶", ok.query());
+            assertNotNull(seenRequestId.get());
+            assertDoesNotThrow(() -> UUID.fromString(seenRequestId.get()), "含 CRLF 的 requestId 必须替换为合法 UUID");
+            assertNull(seenTraceparent.get(), "含 CRLF 的 traceparent 必须被丢弃");
+
+            String validTrace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+            MDC.put("requestId", "safe-req-4a-01");
+            MDC.put("traceparent", validTrace);
+            gateway.recall(new AiGatewayDTO.RecallRequest("茶", List.of()));
+            assertEquals("safe-req-4a-01", seenRequestId.get());
+            assertEquals(validTrace, seenTraceparent.get());
+
+            for (ILoggingEvent event : appender.list) {
+                String msg = event.getFormattedMessage();
+                assertFalse(msg.contains("secret-service-key-9876543210"), "日志不得泄露非法服务密钥: " + msg);
+                assertFalse(msg.contains("secret-host-9988"), "日志不得泄露非法 URL: " + msg);
+            }
+        } finally {
+            gatewayLogger.detachAppender(appender);
+            gatewayLogger.setLevel(originalLevel);
+        }
+    }
+
+    @Test
+    void malformedProposalPreviewFloodAbortsEvenWithoutPreviewListenerAndSinglePacketEofNeverDropsFinalChunk() throws Exception {
+        AtomicInteger malformedCount = new AtomicInteger(17);
+        HttpServer server = startLoopbackServer();
+        server.createContext("/v1/query/stream", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < malformedCount.get(); i++) {
+                    sb.append("event: proposal_preview\ndata: {broken-preview-").append(i).append("\n\n");
+                }
+                sb.append(
+                    "event: completed\ndata: {\"answer\":\"预览洪泛恢复\",\"mode\":\"LLM\",\"retrievalMode\":\"LOCAL_CHAR_NGRAM_DEMO\"," +
+                        "\"rewrittenQuery\":\"q\",\"warning\":null,\"citations\":[],\"recommendations\":[],\"latencyMs\":3}\n\n"
+                );
+                byte[] payload = sb.toString().getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.sendResponseHeaders(200, payload.length);
+                exchange.getResponseBody().write(payload);
+            }
+        });
+
+        TrackingPermitRepository permitRepo = new TrackingPermitRepository(2);
+        AiGatewayService gateway = newGateway(server.getAddress().getPort(), permitRepo, 8);
+        gateway.configureCircuitBreakers(false, 5, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ZERO, Clock.systemUTC());
+
+        // 1. 即使 proposalPreviewListener == null，超过 16 个畸形 proposal_preview 帧也必须立即中止。
+        malformedCount.set(17);
+        assertEquals(
+            ResponseCode.AI_UNAVAILABLE.getCode(),
+            assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("preview-flood"), null)).getCode()
+        );
+        assertEquals(0, permitRepo.inFlight());
+
+        // 2. 16 个畸形 proposal_preview 帧仍在容忍边界内，应正常收敛。
+        malformedCount.set(16);
+        assertEquals("预览洪泛恢复", gateway.queryStream(sampleQuery("preview-ok"), null).answer());
+        assertEquals(0, permitRepo.inFlight());
+
+        // 3. 连续 30 次单包 completed + 立即 EOF，验证 StreamChunkQueue.poll 在 eofReceived 竞态下绝不丢弃末分片。
+        malformedCount.set(0);
+        for (int i = 0; i < 30; i++) {
+            AiGatewayDTO.Answer ans = gateway.queryStream(sampleQuery("eof-race-" + i), null);
+            assertEquals("预览洪泛恢复", ans.answer());
+        }
+        assertEquals(0, permitRepo.inFlight());
     }
 
     // ==================== Test Fixtures ====================

@@ -211,7 +211,7 @@ final class AiSseStreamParser {
                 state.event = name;
             }
             case "data" -> {
-                int projected = state.data.length() + (state.hasData ? 1 : 0) + value.length();
+                long projected = (long) state.data.length() + (state.hasData ? 1L : 0L) + value.length();
                 if (projected > eventLimit) throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 if (state.hasData) state.data.append('\n');
                 state.data.append(value);
@@ -250,13 +250,11 @@ final class AiSseStreamParser {
         }
         return switch (event) {
             case "proposal_preview" -> {
-                if (proposalPreviewListener != null) {
-                    JsonNode previewNode = parseNonTerminalObjectFrame(mapper, state, "proposal_preview", data);
-                    if (previewNode != null) {
-                        AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
-                        if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
-                            proposalPreviewListener.accept(preview);
-                        }
+                JsonNode previewNode = parseNonTerminalObjectFrame(mapper, state, "proposal_preview", data);
+                if (previewNode != null && proposalPreviewListener != null) {
+                    AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
+                    if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
+                        proposalPreviewListener.accept(preview);
                     }
                 }
                 yield null;
@@ -494,14 +492,20 @@ final class AiSseStreamParser {
             if (immediate != null) return unwrapItem(immediate);
             Throwable error = terminalError;
             if (error != null) throw toIoException(error);
-            if (eofReceived) return null;
+            if (eofReceived) {
+                Object trailing = queue.poll();
+                return trailing == null ? null : unwrapItem(trailing);
+            }
             long remaining = deadlineNanos - System.nanoTime();
             if (remaining <= 0) throw new IOException("AI stream timeout");
             Object item = queue.poll(remaining, TimeUnit.NANOSECONDS);
             if (item == null) {
                 Throwable lateError = terminalError;
                 if (lateError != null) throw toIoException(lateError);
-                if (eofReceived) return null;
+                if (eofReceived) {
+                    Object trailing = queue.poll();
+                    return trailing == null ? null : unwrapItem(trailing);
+                }
                 throw new IOException("AI stream timeout");
             }
             return unwrapItem(item);

@@ -72,9 +72,30 @@ final class AiGatewayHttpTransport {
     }
 
     void requireServiceKey(String key) {
-        if (key == null || key.length() < MIN_SERVICE_KEY_LENGTH) {
+        if (!isValidServiceKey(key)) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
+    }
+
+    private static boolean isValidServiceKey(String key) {
+        return key != null && key.length() >= MIN_SERVICE_KEY_LENGTH && isSafeHeaderToken(key);
+    }
+
+    private static boolean isSafeHeaderToken(String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch <= 0x20 || ch >= 0x7f) return false;
+        }
+        return true;
+    }
+
+    private static boolean isSafeHeaderValue(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch < 0x20 || ch >= 0x7f) return false;
+        }
+        return true;
     }
 
     int clampTimeoutSeconds(int timeoutSeconds) {
@@ -111,7 +132,15 @@ final class AiGatewayHttpTransport {
                 releaseBreakerNeutral(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
-            HttpRequest request = buildJsonPostRequest(baseUrl, path, key, requestBody, null, timeout, requestId);
+            HttpRequest request;
+            try {
+                request = buildJsonPostRequest(baseUrl, path, key, requestBody, null, timeout, requestId);
+            } catch (AppException | IllegalArgumentException e) {
+                failureType = e.getClass().getSimpleName();
+                log.debug("ai_request_build_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                releaseBreakerNeutral(breaker, breakerPermit);
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             pending = client.sendAsync(request, responseInfo ->
                 responseInfo.statusCode() / 100 == 2
                     ? new BoundedHttpBodySubscriber(MAX_JSON_RESPONSE_BYTES)
@@ -150,10 +179,20 @@ final class AiGatewayHttpTransport {
             Thread.currentThread().interrupt();
             releaseBreakerNeutral(breaker, breakerPermit);
             throw unavailable(e);
-        } catch (IOException | IllegalArgumentException | ExecutionException | TimeoutException e) {
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() instanceof Exception ex ? ex : e;
+            failureType = cause.getClass().getSimpleName();
+            recordBreakerFailure(breaker, breakerPermit);
+            throw unavailable(cause instanceof Exception ex ? ex : e);
+        } catch (IOException | TimeoutException e) {
             failureType = e.getClass().getSimpleName();
             recordBreakerFailure(breaker, breakerPermit);
             throw unavailable(e);
+        } catch (IllegalArgumentException e) {
+            failureType = e.getClass().getSimpleName();
+            log.debug("ai_request_invalid operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+            releaseBreakerNeutral(breaker, breakerPermit);
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
         } finally {
             releaseBreakerNeutral(breaker, breakerPermit);
             if (pending != null && !pending.isDone()) pending.cancel(true);
@@ -209,14 +248,23 @@ final class AiGatewayHttpTransport {
                     throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 }
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
-                HttpRequest httpRequest = buildJsonPostRequest(baseUrl, path, key, requestBody, "text/event-stream", timeout, requestId);
+                HttpRequest httpRequest;
+                try {
+                    httpRequest = buildJsonPostRequest(baseUrl, path, key, requestBody, "text/event-stream", timeout, requestId);
+                } catch (AppException | IllegalArgumentException e) {
+                    failureType = e.getClass().getSimpleName();
+                    log.debug("ai_request_build_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
                 future = client.sendAsync(httpRequest, responseInfo -> {
                     // 非 2xx 响应无需缓冲错误正文，直接有界丢弃并保持连接干净。
                     AiSseStreamParser.StreamChunkQueue subscriber = new AiSseStreamParser.StreamChunkQueue(
                         responseInfo.statusCode() / 100 != 2,
                         MAX_ERROR_DRAIN_BYTES
                     );
-                    createdStream.set(subscriber);
+                    AiSseStreamParser.StreamChunkQueue previous = createdStream.getAndSet(subscriber);
+                    if (previous != null) previous.close();
                     if (aborted.get()) subscriber.close();
                     return subscriber;
                 });
@@ -269,10 +317,15 @@ final class AiGatewayHttpTransport {
                 // 停机或上游取消引发的线程中断不计为下游健康故障。
                 releaseBreakerNeutral(breaker, breakerPermit);
                 throw unavailable(e);
-            } catch (IOException | IllegalArgumentException e) {
+            } catch (IOException e) {
                 failureType = e.getClass().getSimpleName();
                 recordBreakerFailure(breaker, breakerPermit);
                 throw unavailable(e);
+            } catch (IllegalArgumentException e) {
+                failureType = e.getClass().getSimpleName();
+                log.debug("ai_request_invalid operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                releaseBreakerNeutral(breaker, breakerPermit);
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
             } catch (RuntimeException e) {
                 if (e instanceof AiGatewayService.RemoteStatusException) {
                     failureType = "RemoteStatus";
@@ -309,7 +362,7 @@ final class AiGatewayHttpTransport {
     }
 
     HttpRequest buildJsonPostRequest(String baseUrl, String path, String key, String requestBody, String acceptHeader, int timeoutSeconds, String requestId) {
-        if (baseUrl == null || baseUrl.isBlank()) {
+        if (baseUrl == null || baseUrl.isBlank() || !isValidServiceKey(key)) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/$", "") + path))
@@ -317,6 +370,9 @@ final class AiGatewayHttpTransport {
             .header("Content-Type", "application/json")
             .header("X-Service-Key", key);
         if (acceptHeader != null && !acceptHeader.isBlank()) {
+            if (!isSafeHeaderValue(acceptHeader)) {
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             builder.header("Accept", acceptHeader);
         }
         applyCorrelationHeaders(builder, requestId);
@@ -350,22 +406,19 @@ final class AiGatewayHttpTransport {
 
     /** 校验 MDC 中的 requestId，严格拒绝控制字符与头注入内容；无效时生成新 UUID。 */
     String resolveRequestId() {
-        String raw = MDC.get("requestId");
-        if (raw == null || raw.isEmpty() || raw.length() > MAX_REQUEST_ID_LENGTH) {
+        return sanitizeRequestId(MDC.get("requestId"));
+    }
+
+    String sanitizeRequestId(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_REQUEST_ID_LENGTH || !isSafeHeaderToken(raw)) {
             return UUID.randomUUID().toString();
-        }
-        for (int i = 0; i < raw.length(); i++) {
-            char ch = raw.charAt(i);
-            if (ch <= 0x20 || ch >= 0x7f) {
-                return UUID.randomUUID().toString();
-            }
         }
         return raw;
     }
 
     /** 向下游透传安全请求 ID 与符合 W3C Trace Context Level 1 的 traceparent（严格拒绝 CRLF/控制字符）。 */
     void applyCorrelationHeaders(HttpRequest.Builder builder, String requestId) {
-        builder.header("X-Request-ID", requestId);
+        builder.header("X-Request-ID", sanitizeRequestId(requestId));
         String traceparent = validTraceparent(MDC.get("traceparent"));
         if (traceparent != null) {
             builder.header("traceparent", traceparent);
