@@ -106,8 +106,9 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
     @Override
     public AgentKnowledgeQaResultVO knowledgeQa(String actor, AgentKnowledgeQaRequestVO request) {
-        String user = text(actor, "用户", 64);
+        String user = requireCleanIdentifier(actor, "用户", 64);
         require(request != null, ResponseCode.ILLEGAL_PARAMETER);
+        require(request.question() != null && request.question().indexOf('\0') < 0, ResponseCode.ILLEGAL_PARAMETER);
         accounts.requireActive(user);
         long started = System.nanoTime();
 
@@ -154,15 +155,18 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
     @Override
     public AgentMyOrdersResultVO myOrders(String actor, AgentMyOrdersRequestVO request) {
-        String user = text(actor, "用户", 64);
+        String user = requireCleanIdentifier(actor, "用户", 64);
         require(request != null, ResponseCode.ILLEGAL_PARAMETER);
         accounts.requireActive(user);
         OrderPage page = orders.mine(user, request.state(), request.page(), request.size());
-        List<AgentOrderSummaryVO> summaries = page
-            .items()
-            .stream()
-            .map(order -> summary(user, order))
-            .toList();
+        require(page != null && page.items() != null, ResponseCode.STATE_CONFLICT);
+        List<AgentOrderSummaryVO> summaries = new ArrayList<>(Math.min(page.items().size(), request.size()));
+        for (OrderReadModel order : page.items()) {
+            AgentOrderSummaryVO summary = summary(user, order);
+            if (summaries.size() < request.size()) {
+                summaries.add(summary);
+            }
+        }
         return new AgentMyOrdersResultVO(
             AgentMyOrdersRequestVO.TOOL,
             AgentMyOrdersRequestVO.VERSION,
@@ -171,78 +175,106 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             request.page(),
             request.size(),
             page.total(),
-            summaries
+            List.copyOf(summaries)
         );
     }
 
     @Override
     public AgentPickupReadinessResultVO checkPickupReadiness(String actor, AgentPickupReadinessRequestVO request) {
-        String user = text(actor, "用户", 64);
+        String user = requireCleanIdentifier(actor, "用户", 64);
         require(request != null, ResponseCode.ILLEGAL_PARAMETER);
+        String requestedOrderId =
+            request.orderId() == null ? null : requireCleanIdentifier(request.orderId(), "订单编号", AgentPickupReadinessRequestVO.MAX_ORDER_ID_LENGTH);
         accounts.requireActive(user);
 
         // 消费者自提就绪查询严格限定为当前登录买家本人订单，即便该账号兼有商户/管理员角色也不得读取他人订单。
-        if (request.orderId() != null) {
-            OrderReadModel order = orders.detail(user, request.orderId());
+        if (requestedOrderId != null) {
+            OrderReadModel order = orders.detail(user, requestedOrderId);
             require(order != null, ResponseCode.NOT_FOUND);
-            require(request.orderId().equals(order.orderId()), ResponseCode.STATE_CONFLICT);
+            // 先校验买家归属，再校验订单号与读取自提状态，防止任何越权订单属性或自提记录被探知。
+            require(user.equals(order.buyerId()), ResponseCode.AUTH_FORBIDDEN);
+            require(requestedOrderId.equals(order.orderId()), ResponseCode.STATE_CONFLICT);
             return new AgentPickupReadinessResultVO(
                 AgentPickupReadinessRequestVO.TOOL,
                 AgentPickupReadinessRequestVO.VERSION,
                 true,
-                request.orderId(),
+                requestedOrderId,
                 request.limit(),
                 List.of(pickupReadinessItem(user, order))
             );
         }
 
         OrderPage page = orders.mine(user, "PAID", 1, request.limit());
-        require(page != null, ResponseCode.STATE_CONFLICT);
-        List<AgentPickupReadinessItemVO> items = page
-            .items()
-            .stream()
-            .map(order -> pickupReadinessItem(user, order))
-            .toList();
-        return new AgentPickupReadinessResultVO(AgentPickupReadinessRequestVO.TOOL, AgentPickupReadinessRequestVO.VERSION, true, null, request.limit(), items);
+        require(page != null && page.items() != null, ResponseCode.STATE_CONFLICT);
+        List<AgentPickupReadinessItemVO> items = new ArrayList<>(Math.min(page.items().size(), request.limit()));
+        for (OrderReadModel order : page.items()) {
+            AgentPickupReadinessItemVO item = pickupReadinessItem(user, order);
+            if (items.size() < request.limit()) {
+                items.add(item);
+            }
+        }
+        return new AgentPickupReadinessResultVO(
+            AgentPickupReadinessRequestVO.TOOL,
+            AgentPickupReadinessRequestVO.VERSION,
+            true,
+            null,
+            request.limit(),
+            List.copyOf(items)
+        );
     }
 
     @Override
     public AgentCompareOffersResultVO comparePublicProductOffers(String actor, AgentCompareOffersRequestVO request) {
-        String user = text(actor, "用户", 64);
+        String user = requireCleanIdentifier(actor, "用户", 64);
         require(request != null, ResponseCode.ILLEGAL_PARAMETER);
+        List<String> rawProducts = request.productIds() == null ? List.of() : request.productIds();
+        List<String> rawSkus = request.skuIds() == null ? List.of() : request.skuIds();
+        int rawTotal = rawProducts.size() + rawSkus.size();
+        require(rawTotal >= 1 && rawTotal <= AgentCompareOffersRequestVO.MAX_IDS, ResponseCode.ILLEGAL_PARAMETER);
+        List<String> normalizedProducts = sanitizeIdList(
+            rawProducts,
+            "商品编号",
+            AgentCompareOffersRequestVO.MAX_IDS,
+            AgentCompareOffersRequestVO.MAX_ID_LENGTH
+        );
+        List<String> normalizedSkus = sanitizeIdList(rawSkus, "规格编号", AgentCompareOffersRequestVO.MAX_IDS, AgentCompareOffersRequestVO.MAX_ID_LENGTH);
+        require(!normalizedProducts.isEmpty() || !normalizedSkus.isEmpty(), ResponseCode.ILLEGAL_PARAMETER);
+
         accounts.requireActive(user);
         require(catalog != null && inventory != null && merchants != null, ResponseCode.AI_UNAVAILABLE);
 
-        Set<String> requestedProducts = Set.copyOf(request.productIds());
-        Set<String> requestedSkus = Set.copyOf(request.skuIds());
+        Set<String> requestedProducts = Set.copyOf(normalizedProducts);
+        Set<String> requestedSkus = Set.copyOf(normalizedSkus);
         LinkedHashSet<String> resolvedSkuIds = new LinkedHashSet<>();
 
         // 先保留显式请求的 SKU（至多 5 个），再展开商品下的有效 SKU，避免单个多规格商品挤掉显式 SKU。
-        for (String skuId : request.skuIds()) {
+        for (String skuId : normalizedSkus) {
             if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
             resolvedSkuIds.add(skuId);
         }
-        if (!request.productIds().isEmpty()) {
-            List<ProductCandidateSnapshot> snapshots = catalog.candidateRecallByIds(request.productIds());
+        if (!normalizedProducts.isEmpty()) {
+            List<ProductCandidateSnapshot> snapshots = catalog.candidateRecallByIds(normalizedProducts);
             if (snapshots != null) {
                 for (ProductCandidateSnapshot snapshot : snapshots) {
-                    if (snapshot == null || !requestedProducts.contains(snapshot.productId())) continue;
+                    if (snapshot == null || snapshot.productId() == null || !requestedProducts.contains(snapshot.productId())) continue;
+                    if (snapshot.activeSkuIds() == null) continue;
                     for (String skuId : snapshot.activeSkuIds()) {
                         if (resolvedSkuIds.size() >= AgentCompareOffersResultVO.MAX_OFFERS) break;
-                        if (skuId != null && !skuId.isBlank()) {
-                            resolvedSkuIds.add(skuId.strip());
+                        String cleanSku = cleanOptionalIdentifier(skuId, AgentCompareOffersRequestVO.MAX_ID_LENGTH);
+                        if (cleanSku != null) {
+                            resolvedSkuIds.add(cleanSku);
                         }
                     }
                 }
             }
         }
         if (resolvedSkuIds.isEmpty()) {
-            return emptyComparison(request);
+            return emptyComparison(normalizedProducts, normalizedSkus);
         }
 
         List<SkuOfferVO> rawOffers = catalog.availableOffers(List.copyOf(resolvedSkuIds));
         if (rawOffers == null || rawOffers.isEmpty()) {
-            return emptyComparison(request);
+            return emptyComparison(normalizedProducts, normalizedSkus);
         }
 
         // 二次核验商品发布状态、规格激活状态和请求归属，防止过期投影或越界报价混入比价表。
@@ -251,6 +283,10 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             .filter(
                 offer ->
                     offer != null &&
+                    offer.productId() != null &&
+                    offer.skuId() != null &&
+                    offer.merchantId() != null &&
+                    offer.storeId() != null &&
                     offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED &&
                     offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE &&
                     offer.priceCent() > 0 &&
@@ -258,7 +294,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             )
             .toList();
         if (eligibleOffers.isEmpty()) {
-            return emptyComparison(request);
+            return emptyComparison(normalizedProducts, normalizedSkus);
         }
 
         List<String> eligibleSkuIds = eligibleOffers.stream().map(SkuOfferVO::skuId).distinct().toList();
@@ -283,11 +319,10 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
         Map<String, AgentCompareOfferItemVO> verifiedBySku = new LinkedHashMap<>();
         for (SkuOfferVO offer : eligibleOffers) {
-            if (offer.merchantId() == null || offer.storeId() == null) continue;
             MerchantVO merchant = activeMerchants.get(offer.merchantId());
             if (merchant == null) continue;
             StockVO stock = stocks.get(offer.skuId());
-            if (stock == null || stock.onHand() <= stock.reserved()) continue;
+            if (stock == null || stock.onHand() < 0 || stock.reserved() < 0 || stock.onHand() <= stock.reserved()) continue;
             if (!offer.merchantId().equals(stock.merchantId()) || !offer.storeId().equals(stock.storeId())) continue;
             long available = stock.onHand() - stock.reserved();
             String storeName = merchant.storeName() == null || merchant.storeName().isBlank() ? merchant.name() : merchant.storeName().strip();
@@ -312,7 +347,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             );
         }
         if (verifiedBySku.isEmpty()) {
-            return emptyComparison(request);
+            return emptyComparison(normalizedProducts, normalizedSkus);
         }
 
         List<AgentCompareOfferItemVO> sorted = new ArrayList<>(verifiedBySku.values());
@@ -330,8 +365,8 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
             AgentCompareOffersRequestVO.TOOL,
             AgentCompareOffersRequestVO.VERSION,
             true,
-            request.productIds(),
-            request.skuIds(),
+            normalizedProducts,
+            normalizedSkus,
             lowestPriceCent,
             highestPriceCent,
             sorted
@@ -340,19 +375,22 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
 
     private AgentPickupReadinessItemVO pickupReadinessItem(String actor, OrderReadModel order) {
         require(order != null, ResponseCode.STATE_CONFLICT);
+        // 严格先校验买家归属，未通过前绝不读取自提记录或透出订单细节。
         require(actor.equals(order.buyerId()), ResponseCode.AUTH_FORBIDDEN);
+        String rawOrderStatus = order.status() == null ? "" : order.status().strip();
+        String normalizedOrderStatus = normalizeOrderStatus(rawOrderStatus);
         PickupVO pickup = order.pickup();
         if (pickup != null) {
             // 自提任务记录必须与本人订单严格一致，绝不读取或透出动态 PIN、随机令牌或哈希摘要。
             require(actor.equals(pickup.buyerId()) && order.orderId().equals(pickup.orderId()), ResponseCode.AUTH_FORBIDDEN);
         }
-        String pickupStatus = mapPickupStatus(order.status(), pickup);
+        String pickupStatus = mapPickupStatus(rawOrderStatus, pickup);
         String storeName = order.pickupStoreName() == null || order.pickupStoreName().isBlank() ? order.merchantName() : order.pickupStoreName().strip();
         String location = order.pickupLocation() == null ? "" : order.pickupLocation().strip();
-        String queueCode = pickup == null || pickup.pickupCode() == null ? "" : pickup.pickupCode().strip();
+        String queueCode = isTerminalClosedOrderStatus(rawOrderStatus) ? "" : sanitizeQueueCode(pickup == null ? null : pickup.pickupCode());
         return new AgentPickupReadinessItemVO(
             order.orderId(),
-            order.status(),
+            normalizedOrderStatus,
             pickupStatus,
             "READY".equals(pickupStatus),
             storeName,
@@ -367,7 +405,7 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
     private String mapPickupStatus(String orderStatus, PickupVO pickup) {
         // 订单主状态优先裁决终态与未支付态，避免异常或陈旧自提记录误报为 READY。
         if ("COMPLETED".equals(orderStatus)) return "PICKED_UP";
-        if ("CANCELED".equals(orderStatus) || "REFUNDED".equals(orderStatus)) return "CANCELED";
+        if (isTerminalClosedOrderStatus(orderStatus)) return "CANCELED";
         if (!"PAID".equals(orderStatus)) return "NOT_READY";
         if (pickup != null) {
             PickupStatusEnumVO state = pickup.state();
@@ -378,17 +416,64 @@ public class AgentConsumerReadToolCaseImpl implements IAgentConsumerReadToolCase
         return "PREPARING";
     }
 
-    private AgentCompareOffersResultVO emptyComparison(AgentCompareOffersRequestVO request) {
+    private static boolean isTerminalClosedOrderStatus(String orderStatus) {
+        return "CANCELED".equals(orderStatus) || "CANCELLED".equals(orderStatus) || "EXPIRED".equals(orderStatus) || "REFUNDED".equals(orderStatus);
+    }
+
+    private static String normalizeOrderStatus(String orderStatus) {
+        if ("CANCELLED".equals(orderStatus) || "EXPIRED".equals(orderStatus)) {
+            return "CANCELED";
+        }
+        return orderStatus;
+    }
+
+    private static String sanitizeQueueCode(String rawCode) {
+        if (rawCode == null || rawCode.isBlank()) return "";
+        if (containsControlChars(rawCode)) return "";
+        String stripped = rawCode.strip();
+        return stripped.length() <= 16 ? stripped : "";
+    }
+
+    private AgentCompareOffersResultVO emptyComparison(List<String> productIds, List<String> skuIds) {
         return new AgentCompareOffersResultVO(
             AgentCompareOffersRequestVO.TOOL,
             AgentCompareOffersRequestVO.VERSION,
             true,
-            request.productIds(),
-            request.skuIds(),
+            productIds,
+            skuIds,
             null,
             null,
             List.of()
         );
+    }
+
+    private static String requireCleanIdentifier(String value, String field, int max) {
+        require(value != null && !containsControlChars(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptionalIdentifier(String value, int max) {
+        if (value == null || value.isBlank() || containsControlChars(value)) return null;
+        String stripped = value.strip();
+        return stripped.length() <= max ? stripped : null;
+    }
+
+    private static List<String> sanitizeIdList(List<String> source, String field, int maxCount, int maxLength) {
+        if (source == null || source.isEmpty()) return List.of();
+        require(source.size() <= maxCount, ResponseCode.ILLEGAL_PARAMETER);
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String item : source) {
+            unique.add(requireCleanIdentifier(item, field, maxLength));
+        }
+        return List.copyOf(unique);
+    }
+
+    private static boolean containsControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch < 0x20 || ch == 0x7f) return true;
+        }
+        return false;
     }
 
     private AgentKnowledgeCitationVO citation(AiCitationVO citation) {
