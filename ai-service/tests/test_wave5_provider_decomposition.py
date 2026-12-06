@@ -604,3 +604,350 @@ def test_provider_stream_complete_end_to_end_with_1byte_chinese_chunks_and_monke
         assert json.loads(collected)["answer"] == "推荐无糖乌龙茶与护眼台灯"
     finally:
         provider.close()
+
+
+# ---------------------------------------------------------------------------
+# 5. Adversarial review regressions (Track 5E)
+# ---------------------------------------------------------------------------
+
+
+def test_adversarial_crlf_split_does_not_prematurely_flush_sse_event():
+    # \r at the exact end of chunk 1 and \n at byte 0 of chunk 2 must NOT create
+    # a spurious empty line that splits one multi-line SSE event into two.
+    parser = IncrementalStreamParser(mode="sse", max_line_bytes=256, max_event_bytes=1024, max_total_bytes=4096)
+    chunks = [
+        b"event: message\r",
+        b"\ndata: part-one\r",
+        b"\ndata: part-two\r",
+        b"\n\r",
+        b"\n",
+    ]
+    events = []
+    for chunk in chunks:
+        events.extend(parser.feed_bytes(chunk))
+    events.extend(parser.finish())
+    assert len(events) == 1
+    assert events[0].event == "message"
+    assert events[0].data == "part-one\npart-two"
+
+
+def test_adversarial_multibyte_utf8_1byte_split_at_exact_max_line_bytes_boundary():
+    # 4-byte emoji + 1-byte prefix = 5 bytes; 3-byte Chinese + 2-byte prefix = 5 bytes.
+    emoji_line = b"a" + "🚀".encode("utf-8") + b"\n"
+    cjk_line = b"ab" + "茶".encode("utf-8") + b"\n"
+    assert len(emoji_line) == 6 and len(cjk_line) == 6
+
+    exact = BoundedUtf8LineDecoder(max_line_bytes=5, max_total_bytes=64, errors="strict")
+    out: list[str] = []
+    for wire in (emoji_line, cjk_line):
+        for i in range(len(wire)):
+            out.extend(exact.feed(wire[i : i + 1]))
+    assert out == ["a🚀", "ab茶"]
+
+    # Exceeding max_line_bytes by 1 byte right inside a 4-byte emoji rejects immediately.
+    tight = BoundedUtf8LineDecoder(max_line_bytes=4, max_total_bytes=64, errors="strict")
+    for i in range(4):
+        assert tight.feed(emoji_line[i : i + 1]) == []
+    with pytest.raises(ValueError, match="流式行超限"):
+        tight.feed(emoji_line[4:5])
+
+
+def test_adversarial_hostile_keepalive_and_empty_line_flood_enforces_raw_wire_cap():
+    # 1) 10,000 SSE comment keepalive lines must abort strictly on raw wire bytes.
+    parser = IncrementalStreamParser(mode="sse", max_line_bytes=256, max_event_bytes=1024, max_total_bytes=1024)
+    fed = 0
+    with pytest.raises(ValueError, match="容量限制"):
+        for _ in range(10_000):
+            fed += 1
+            parser.feed_bytes(b": keepalive\n")
+    assert fed <= 86  # 1024 / 12 = 85.33
+
+    # 2) Millions of bare empty lines must abort on BOTH iter_bytes and iter_lines fallback.
+    class EmptyLinesOnlyResp:
+        def __init__(self):
+            self.pulled = 0
+
+        def iter_lines(self):
+            for _ in range(1_000_000):
+                self.pulled += 1
+                yield ""
+
+    fallback_resp = EmptyLinesOnlyResp()
+    with pytest.raises(ValueError, match="容量限制"):
+        list(
+            iter_bounded_sse_lines(
+                fallback_resp,
+                max_line_bytes=64,
+                max_total_bytes=128,
+                deadline=9999.0,
+                clock=lambda: 1.0,
+                line_error=lambda: ValueError("line"),
+                total_error=lambda: ValueError("容量限制"),
+                timeout_error=lambda: httpx.ReadTimeout("timeout"),
+            )
+        )
+    assert fallback_resp.pulled == 129
+
+    # 3) Hostile SSE retry values (Unicode superscript digit and >4300-digit int) must not crash.
+    safe_parser = IncrementalStreamParser(mode="sse", max_line_bytes=8192, max_event_bytes=8192, max_total_bytes=32768)
+    safe_parser.feed_bytes(("retry: ²\nretry: " + "9" * 5000 + "\ndata: ok\n\n").encode("utf-8"))
+    evs = safe_parser.finish()
+    assert evs == []  # already dispatched on blank line
+
+
+def test_adversarial_done_stops_reading_immediately_without_pulling_trailing_chunks():
+    pulled = {"count": 0}
+
+    class InfiniteAfterDoneResp:
+        def iter_bytes(self):
+            pulled["count"] += 1
+            yield b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n'
+            pulled["count"] += 1
+            yield b"data: [DONE]\n"
+            # Must NEVER be pulled after [DONE].
+            pulled["count"] += 1
+            raise AssertionError("stream pulled chunk after [DONE]")
+
+    chunks = list(
+        iter_openai_chat_stream(
+            InfiniteAfterDoneResp(),
+            deadline=9999.0,
+            clock=lambda: 1.0,
+            timeout_error=lambda: httpx.ReadTimeout("timeout"),
+        )
+    )
+    assert chunks == ["ok"]
+    assert pulled["count"] == 2
+
+
+def test_adversarial_json_and_incremental_extractor_immune_to_escaped_quotes_braces_and_fences():
+    # 1) Escaped quotes, escaped backslashes, nested braces, fake nested "answer" keys, and } ``` inside strings.
+    tricky_answer = '引用："价格 {10} 元" \\ 反斜杠结尾 \\" 闭合括号 } ``` 仍在字符串内'
+    payload_obj = {
+        "meta": {"answer": 'FAKE " } { \\" nested', "note": 'escaped \\"quote\\" and } brace \\\\'},
+        "arr": [{"answer": "FAKE2"}, 'str with } , " \\\\'],
+        "answer": tricky_answer,
+        "recommendations": [],
+    }
+    raw_json = json.dumps(payload_obj, ensure_ascii=False)
+
+    # Stream 1 character at a time into IncrementalAnswerExtractor.
+    extractor = IncrementalAnswerExtractor(lookahead=8)
+    emitted: list[str] = []
+    for ch in raw_json:
+        piece = extractor.feed(ch)
+        if piece:
+            emitted.append(piece)
+    tail, blocked = extractor.finalize()
+    if tail:
+        emitted.append(tail)
+    assert blocked is False
+    assert "".join(emitted) == tricky_answer
+
+    # 2) parse_json_content with prose + markdown fence where the JSON string itself contains } ```!
+    wrapped = f"以下为结构化推荐：\n```JSON\n{raw_json}\n```\n说明完毕。"
+    parsed = parse_json_content(wrapped)
+    assert parsed == payload_obj
+
+    # Multiple fenced JSON objects must still be rejected.
+    with pytest.raises(ValueError, match="多个|残缺"):
+        parse_json_content('说明：\n```json\n{"a":1}\n```\n```json\n{"b":2}\n```')
+
+
+def test_adversarial_half_open_probe_unexpected_runtime_and_base_exception_never_wedge_circuit(tmp_path: Path, monkeypatch):
+    clock = {"now": 100.0}
+    provider = Provider(_make_settings(tmp_path))
+    provider._core._clock = lambda: clock["now"]
+    provider._core._llm_breaker = EndpointCircuitBreaker(
+        threshold=1, window_seconds=30.0, open_seconds=5.0, clock=lambda: clock["now"]
+    )
+
+    # Trip circuit to OPEN.
+    _, g0 = provider._core._llm_breaker.acquire_ticket(lambda: LlmCircuitOpenError("open"))
+    provider._core._llm_breaker.record_failure(is_probe=False, generation=g0)
+    assert provider.circuit_breaker_snapshot()["llm"]["state"] == "OPEN"
+
+    # Cooldown elapses -> HALF_OPEN probe raises unexpected RuntimeError, then KeyboardInterrupt (BaseException).
+    clock["now"] += 6.0
+    original = httpx.Client
+
+    for exc_factory in (lambda: RuntimeError("unexpected crash"), lambda: KeyboardInterrupt("ctrl-c")):
+        def crashing_handler(_req: httpx.Request) -> httpx.Response:
+            raise exc_factory()
+
+        monkeypatch.setattr(
+            "app.provider.httpx.Client",
+            lambda **kwargs: original(transport=httpx.MockTransport(crashing_handler), **kwargs),
+        )
+        with pytest.raises((RuntimeError, KeyboardInterrupt)):
+            provider.complete("sys", {"question": "probe"})
+
+        snap = provider.circuit_breaker_snapshot()["llm"]
+        assert snap["probeInFlight"] is False
+        assert snap["state"] == "HALF_OPEN"
+
+    # Next caller immediately acquires a fresh probe and closes the circuit cleanly.
+    def ok_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"answer":"ok"}'}}]})
+
+    monkeypatch.setattr(
+        "app.provider.httpx.Client",
+        lambda **kwargs: original(transport=httpx.MockTransport(ok_handler), **kwargs),
+    )
+    assert provider.complete("sys", {"question": "recover"}) == {"answer": "ok"}
+    assert provider.circuit_breaker_snapshot()["llm"]["state"] == "CLOSED"
+    provider.close()
+
+
+def test_adversarial_open_stream_with_retry_never_retries_after_deltas_or_non_retryable_errors(tmp_path: Path, monkeypatch):
+    provider = Provider(_make_settings(tmp_path))
+    original = httpx.Client
+
+    # 1) Mid-stream ReadTimeout AFTER first delta is yielded -> MUST NOT retry!
+    mid_stream_calls = {"n": 0}
+
+    class PartialCrashStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"partial"}}]}\n'
+            raise httpx.ReadTimeout("connection dropped mid-stream")
+
+    def partial_handler(_req: httpx.Request) -> httpx.Response:
+        mid_stream_calls["n"] += 1
+        return httpx.Response(200, stream=PartialCrashStream())
+
+    monkeypatch.setattr(
+        "app.provider.httpx.Client",
+        lambda **kwargs: original(transport=httpx.MockTransport(partial_handler), **kwargs),
+    )
+    seen: list[str] = []
+    with pytest.raises(httpx.ReadTimeout):
+        with open_stream_with_retry(
+            lambda rem: provider._core._http_client("llm", read_timeout=rem),
+            method="POST",
+            url="https://llm.wave5.test/v1/chat/completions",
+            headers=build_outbound_headers("sk-wave5-token"),
+            json_body={"model": "m"},
+            deadline=9999.0,
+            max_retries=2,
+            base_delay=0.001,
+            max_delay=0.01,
+            max_response_bytes=MAX_STREAM_RESPONSE_BYTES,
+            operation="llm",
+            clock=lambda: 1.0,
+            sleeper=lambda _: None,
+        ) as resp:
+            for part in iter_openai_chat_stream(
+                resp,
+                deadline=9999.0,
+                clock=lambda: 1.0,
+                timeout_error=lambda: httpx.ReadTimeout("timeout"),
+            ):
+                seen.append(part)
+    assert seen == ["partial"]
+    assert mid_stream_calls["n"] == 1
+
+    # 2) Non-retryable statuses (429, 500, 400, 401) and LocalProtocolError MUST NOT retry.
+    for failure_mode in (429, 500, 400, 401, "local_proto"):
+        attempts = {"n": 0}
+
+        def non_retryable_handler(_req: httpx.Request) -> httpx.Response:
+            attempts["n"] += 1
+            if failure_mode == "local_proto":
+                raise httpx.LocalProtocolError("bad local framing")
+            return httpx.Response(int(failure_mode), text="fail")
+
+        monkeypatch.setattr(
+            "app.provider.httpx.Client",
+            lambda **kwargs: original(transport=httpx.MockTransport(non_retryable_handler), **kwargs),
+        )
+        with pytest.raises((httpx.HTTPStatusError, httpx.LocalProtocolError)):
+            with open_stream_with_retry(
+                lambda rem: provider._core._http_client("llm", read_timeout=rem),
+                method="POST",
+                url="https://llm.wave5.test/v1/chat/completions",
+                headers=build_outbound_headers("sk-wave5-token"),
+                json_body={"model": "m"},
+                deadline=9999.0,
+                max_retries=2,
+                base_delay=0.001,
+                max_delay=0.01,
+                max_response_bytes=MAX_STREAM_RESPONSE_BYTES,
+                operation="llm",
+                clock=lambda: 1.0,
+                sleeper=lambda _: None,
+            ):
+                pass
+        assert attempts["n"] == 1, f"unexpected retry for {failure_mode}"
+    provider.close()
+
+
+def test_adversarial_ssrf_url_validation_and_secret_redaction():
+    # Cloud metadata, link-local, IPv6 ULA, IPv4-mapped IPv6, obfuscated IPs, credentials MUST be rejected.
+    ssrf_targets = [
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/latest/meta-data",
+        "https://100.100.100.200/latest/meta-data",
+        "https://[fd00::]/v1",
+        "https://[fd00:ec2::254]/v1",
+        "https://[fe80::1]/v1",
+        "https://[::ffff:127.0.0.1]/v1",
+        "http://[::ffff:127.0.0.1]:8080/v1",
+        "https://[::ffff:169.254.169.254]/v1",
+        "https://[2002:a9fe:a9fe::]/v1",
+        "https://metadata.goog/computeMetadata/v1",
+        "https://metadata.goog./computeMetadata/v1",
+        "https://metadata.google.internal/computeMetadata/v1",
+        "https://0.0.0.0/v1",
+        "https://[::]/v1",
+        "https://127.0.0.2/v1",
+        "https://sub.localhost/v1",
+        "https://2130706433/v1",
+        "https://0x7f000001/v1",
+        "https://0177.0.0.1/v1",
+        "https://10.0.0.1/v1",
+        "https://user:pass@api.example.com/v1",
+        "https://secret-token@api.example.com/v1",
+    ]
+    for bad_url in ssrf_targets:
+        with pytest.raises(ValueError, match="."):
+            validate_outbound_url(bad_url, "/chat/completions")
+
+    # Explicit loopback blocking (allow_loopback=False) rejects localhost/127.0.0.1/::1,
+    # while default allow_loopback=True keeps local test servers working.
+    for loop_url in ("http://127.0.0.1:8080/v1", "http://localhost:9999", "http://[::1]:8101/v1"):
+        assert validate_outbound_url(loop_url, "/v1")
+        with pytest.raises(ValueError):
+            validate_outbound_url(loop_url, "/v1", allow_loopback=False)
+
+    # Comprehensive redaction including X-Service-Key, quoted JSON headers, Basic auth, and single-token URL userinfo.
+    leaked = (
+        'headers={"Authorization": "Bearer sk-proj-SecretBearer999", "X-Service-Key": "svc-key-topsecret-2026"} '
+        "X-Service-Key: raw-svc-key-8888 Authorization: Basic dXNlcjpwYXNz "
+        "url=https://soloTokenSecret@llm.test/v1?api_key=qKey111&x-service-key=qSvc222"
+    )
+    cleaned = redact_secrets(leaked)
+    for secret in (
+        "sk-proj-SecretBearer999",
+        "svc-key-topsecret-2026",
+        "raw-svc-key-8888",
+        "dXNlcjpwYXNz",
+        "soloTokenSecret",
+        "qKey111",
+        "qSvc222",
+    ):
+        assert secret not in cleaned
+
+    # sanitized_http_error strips prompt/downstream JSON bodies, X-Service-Key, Bearer, and query params.
+    req = httpx.Request(
+        "POST",
+        "https://vendor.test/v1/chat?api_key=sk-leak123",
+        headers={"Authorization": "Bearer sk-leak123", "X-Service-Key": "svc-leak456"},
+    )
+    resp = httpx.Response(503, json={"error": "secret prompt body", "messages": [{"content": "private prompt"}]}, request=req)
+    safe = sanitized_http_error(httpx.HTTPStatusError("X-Service-Key: svc-leak456 sk-leak123", request=req, response=resp), "llm")
+    assert isinstance(safe, httpx.HTTPStatusError)
+    for forbidden in ("sk-leak123", "svc-leak456", "secret prompt body", "private prompt", "vendor.test"):
+        assert forbidden not in str(safe)
+        assert forbidden not in safe.response.text
+        assert forbidden not in str(safe.request.url)
+

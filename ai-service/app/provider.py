@@ -27,7 +27,7 @@ from .provider_http import (
     _is_circuit_failure, _is_real_httpx_client as _http_is_real_client,
     assert_payload_size, backoff_if_budget_allows, build_chat_request_payload, build_outbound_headers,
     current_traceparent, extract_embedding_vectors, has_control_chars, is_circuit_failure,
-    is_retryable_status, is_valid_vector as _valid_vector, open_stream_with_retry,
+    is_retryable_status, is_retryable_transport_error, is_valid_vector as _valid_vector, open_stream_with_retry,
     read_bounded_json, read_bounded_response_bytes, redact_secrets, redact_url_for_log,
     remaining_timeout, run_with_retry, sanitize_traceparent, sanitized_http_error,
     validate_outbound_url, validate_stream_response_headers,

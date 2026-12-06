@@ -188,15 +188,23 @@ def iter_bounded_sse_lines(
         if clock() >= deadline:
             raise timeout_error() from None
         if isinstance(line, bytes):
-            line = line.decode("utf-8", "replace")
-        if line.endswith("\r"):
-            line = line[:-1]
-        line_bytes = len(line.encode("utf-8"))
-        if line_bytes > max_line_bytes:
-            raise line_error()
-        total_raw_bytes += line_bytes
-        if total_raw_bytes > max_total_bytes:
-            raise total_error()
+            raw_wire_len = len(line) + 1
+            raw_content = line[:-1] if line.endswith(b"\r") else line
+            total_raw_bytes += raw_wire_len
+            if total_raw_bytes > max_total_bytes:
+                raise total_error()
+            if len(raw_content) > max_line_bytes:
+                raise line_error()
+            line = raw_content.decode("utf-8", "replace")
+        else:
+            if line.endswith("\r"):
+                line = line[:-1]
+            line_bytes = len(line.encode("utf-8"))
+            total_raw_bytes += line_bytes + 1
+            if total_raw_bytes > max_total_bytes:
+                raise total_error()
+            if line_bytes > max_line_bytes:
+                raise line_error()
         yield line
 
 
@@ -298,7 +306,7 @@ class IncrementalStreamParser:
                         self._event_id = value
                     return []
                 if field == "retry":
-                    if value.isdigit():
+                    if value.isascii() and value.isdigit() and len(value) <= 18:
                         self._retry_ms = int(value)
                     return []
             if self.mode == "sse":
@@ -456,21 +464,27 @@ def parse_json_content(content: str) -> dict[str, Any]:
     """容错提取模型返回的单个 JSON 对象，拒绝多对象、截断、非对象与孤立代理字符。"""
     content = content.strip()
     if content.startswith("```"):
-        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content).strip()
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE).strip()
     try:
         result = json.loads(content)
     except json.JSONDecodeError:
-        fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", content, re.DOTALL)
-        if fenced:
+        decoder = json.JSONDecoder()
+        fence_match = re.search(r"```(?:json)?\s*(?=\{)", content, re.IGNORECASE)
+        if fence_match is not None:
             try:
-                result = json.loads(fenced.group(1))
+                result, end = decoder.raw_decode(content, fence_match.end())
             except json.JSONDecodeError:
                 raise ValueError("模型输出不是合法 JSON") from None
+            after = content[end:].lstrip()
+            if not after.startswith("```"):
+                raise ValueError("模型输出不是合法 JSON") from None
+            trailing = after[3:].strip()
+            if trailing and ("{" in trailing or "}" in trailing):
+                raise ValueError("模型返回多个或残缺 JSON 对象")
         else:
             start = content.find("{")
             if start < 0:
                 raise ValueError("模型输出不是合法 JSON") from None
-            decoder = json.JSONDecoder()
             try:
                 result, end = decoder.raw_decode(content, start)
             except json.JSONDecodeError:
@@ -627,6 +641,7 @@ class IncrementalAnswerExtractor:
                     self._key_buf = []
                     self._escape = False
                     self._unicode_buf = None
+                    self._high_surrogate = None
                     self._state = "top_key_str"
                 elif ch == "}":
                     self._depth = 0

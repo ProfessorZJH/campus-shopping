@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv6Address, ip_address
 import json
 import math
 import re
@@ -47,19 +48,42 @@ _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _CONTENT_LENGTH_RE = re.compile(r"^[0-9]+$")
 _REAL_HTTPX_CLIENT = httpx.Client
 
-# 凭据与 URL 令牌脱敏模式（不回显 API Key、Bearer Token、内嵌口令或查询参数密钥）。
-_AUTH_BEARER_HEADER_RE = re.compile(r"(Authorization\s*:\s*Bearer\s+)[^\s,;'\"]+", re.IGNORECASE)
+# 凭据与 URL 令牌脱敏模式（不回显 API Key、Bearer/Basic/Token、X-Service-Key、内嵌口令或查询参数密钥）。
+_AUTH_BEARER_HEADER_RE = re.compile(
+    r"""(["']?authorization["']?\s*[:=]\s*["']?(?:(?:Bearer|Basic|Token)\s+)?)[^\s,;'"}\]]+""",
+    re.IGNORECASE,
+)
 _BEARER_TOKEN_RE = re.compile(r"\b(Bearer\s+)[A-Za-z0-9._~+/=-]{4,}", re.IGNORECASE)
 _API_KEY_TOKEN_RE = re.compile(r"\b(?:sk|rk|pk|nvapi)-[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])")
 _QUERY_SECRET_RE = re.compile(
-    r"([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|key|secret|password|passwd|auth|sig|signature)=)[^&#\s'\"]+",
+    r"([?&](?:api[_-]?key|x-api-key|x-service-key|service[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|key|secret|password|passwd|auth|sig|signature)=)[^&#\s'\"]+",
     re.IGNORECASE,
 )
-_URL_USERINFO_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@?#]+):([^/\s@?#]+)@")
+_URL_USERINFO_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@?#]+)@")
 _KV_SECRET_RE = re.compile(
-    r"((?:x-api-key|api[_-]?key|secret[_-]?key|access[_-]?token)\s*[:=]\s*[\"']?)[^\s\"',;}{&#]+",
+    r"""(["']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|milvus[_-]?token|password|passwd)["']?\s*[:=]\s*["']?)[^\s"',;}{&#\]]+""",
     re.IGNORECASE,
 )
+
+_BLOCKED_METADATA_HOSTS = frozenset(
+    {
+        "metadata",
+        "metadata.goog",
+        "metadata.google.internal",
+        "instance-data",
+        "instance-data.ec2.internal",
+    }
+)
+_BLOCKED_METADATA_IPS = frozenset(
+    {
+        ip_address("169.254.169.254"),
+        ip_address("100.100.100.200"),
+        ip_address("192.0.0.192"),
+        ip_address("fd00:ec2::254"),
+    }
+)
+_ALLOWED_LOOPBACK_IPS = frozenset({IPv4Address("127.0.0.1"), IPv6Address("::1")})
+_OBFUSCATED_IP_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|0[0-7]+|[0-9]+)$", re.IGNORECASE)
 
 
 def has_control_chars(value: str) -> bool:
@@ -129,11 +153,70 @@ def build_outbound_headers(
     return headers
 
 
+def _is_obfuscated_ip_hostname(host: str) -> bool:
+    """拦截十进制、十六进制或前导零八进制 IP 混淆主机名，防止绕过字面量 IP 校验。"""
+    if host.isdigit():
+        return True
+    labels = host.split(".")
+    return 1 <= len(labels) <= 4 and all(_OBFUSCATED_IP_LABEL_RE.fullmatch(label) for label in labels)
+
+
+def _validate_ssrf_host(
+    host: str,
+    *,
+    trusted_http_hosts: tuple[str, ...],
+    allow_loopback: bool,
+    label: str,
+) -> None:
+    if not host or "%" in host:
+        raise ValueError(f"{label} 连接地址主机非法")
+    host_lower = host.rstrip(".").lower()
+    if not host_lower:
+        raise ValueError(f"{label} 连接地址主机非法")
+    if (
+        host_lower in _BLOCKED_METADATA_HOSTS
+        or host_lower.endswith(".metadata.google.internal")
+        or host_lower.endswith(".metadata.goog")
+    ):
+        raise ValueError(f"{label} 连接地址不允许访问云元数据主机")
+    trusted_set = {item.strip().rstrip(".").lower() for item in trusted_http_hosts if isinstance(item, str) and item.strip()}
+    try:
+        ip = ip_address(host_lower)
+    except ValueError:
+        if host_lower == "localhost":
+            if not allow_loopback:
+                raise ValueError(f"{label} 连接地址不允许访问回环主机")
+            return
+        if host_lower.endswith(".localhost") or _is_obfuscated_ip_hostname(host_lower):
+            raise ValueError(f"{label} 连接地址主机存在 SSRF 风险")
+        return
+
+    if (
+        ip in _BLOCKED_METADATA_IPS
+        or ip.is_link_local
+        or ip.is_unspecified
+        or ip.is_multicast
+        or getattr(ip, "ipv4_mapped", None) is not None
+        or getattr(ip, "sixtofour", None) is not None
+        or getattr(ip, "teredo", None) is not None
+    ):
+        raise ValueError(f"{label} 连接地址不允许访问链路本地、元数据或映射 IP")
+    if ip.is_loopback:
+        if allow_loopback and ip in _ALLOWED_LOOPBACK_IPS:
+            return
+        raise ValueError(f"{label} 连接地址不允许访问回环地址")
+    if ip.is_reserved:
+        raise ValueError(f"{label} 连接地址不允许访问保留网段 IP")
+    if (ip.is_private or not ip.is_global) and host_lower not in trusted_set:
+        raise ValueError(f"{label} 连接地址不允许访问未授信内网 IP")
+
+
 def validate_outbound_url(
     base_url: str,
     path: str = "",
     *,
     trusted_http_hosts: tuple[str, ...] = (),
+    allow_loopback: bool = True,
     label: str = "上游服务",
 ) -> str:
     """校验出站基础地址与相对路径，防止 SSRF、权威部走私、路径穿越或控制字符注入。"""
@@ -142,6 +225,12 @@ def validate_outbound_url(
     normalized_base = base_url.rstrip("/")
     validate_service_url(normalized_base, label, trusted_http_hosts)
     base_parts = urlsplit(normalized_base)
+    _validate_ssrf_host(
+        base_parts.hostname or "",
+        trusted_http_hosts=trusted_http_hosts,
+        allow_loopback=allow_loopback,
+        label=label,
+    )
     if path:
         if (
             not isinstance(path, str)
@@ -246,20 +335,26 @@ def read_bounded_json(
         return result
 
 
+def _redact_url_userinfo(match: re.Match[str]) -> str:
+    prefix, userinfo = match.group(1), match.group(2)
+    if ":" in userinfo:
+        return f"{prefix}[REDACTED]:[REDACTED]@"
+    return f"{prefix}[REDACTED]@"
+
+
 def redact_secrets(text: str, *, extra_secrets: Iterable[str] = ()) -> str:
-    """脱敏文本中的 API 密钥、Bearer 令牌、URL 查询令牌与内嵌凭据，防止日志/错误泄露。"""
+    """脱敏文本中的 API 密钥、Bearer/Basic/Token、X-Service-Key、URL 查询令牌与内嵌凭据，防止日志/错误泄露。"""
     if not isinstance(text, str) or not text:
         return ""
-    cleaned = text
+    cleaned = _AUTH_BEARER_HEADER_RE.sub(r"\1[REDACTED]", text)
+    cleaned = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = _API_KEY_TOKEN_RE.sub("[REDACTED_KEY]", cleaned)
+    cleaned = _URL_USERINFO_RE.sub(_redact_url_userinfo, cleaned)
+    cleaned = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
+    cleaned = _KV_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
     literals = sorted({s for s in extra_secrets if isinstance(s, str) and s}, key=len, reverse=True)
     for secret in literals:
         cleaned = cleaned.replace(secret, "[REDACTED]")
-    cleaned = _AUTH_BEARER_HEADER_RE.sub(r"\1[REDACTED]", cleaned)
-    cleaned = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", cleaned)
-    cleaned = _API_KEY_TOKEN_RE.sub("[REDACTED_KEY]", cleaned)
-    cleaned = _URL_USERINFO_RE.sub(r"\1[REDACTED]:[REDACTED]@", cleaned)
-    cleaned = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
-    cleaned = _KV_SECRET_RE.sub(r"\1[REDACTED]", cleaned)
     return cleaned
 
 
@@ -299,6 +394,13 @@ def sanitized_http_error(error: BaseException, operation: str) -> BaseException:
 def is_retryable_status(status: Any) -> bool:
     """仅对瞬态网关/过载 5xx（502/503/504）允许重试，4xx/429 绝不自动重试。"""
     return isinstance(status, int) and not isinstance(status, bool) and status in RETRYABLE_HTTP_STATUSES
+
+
+def is_retryable_transport_error(error: BaseException) -> bool:
+    """仅对瞬态网络/远端传输异常允许重试，本地协议错误与不支持协议绝不重试。"""
+    return isinstance(error, httpx.TransportError) and not isinstance(
+        error, (httpx.UnsupportedProtocol, httpx.LocalProtocolError)
+    )
 
 
 def is_circuit_failure(error: BaseException) -> bool:
@@ -486,9 +588,10 @@ def run_with_retry(
                 attempt += 1
                 continue
             raise
-        except httpx.TransportError:
+        except httpx.TransportError as error:
             if (
                 (can_retry is None or can_retry())
+                and is_retryable_transport_error(error)
                 and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
             ):
                 attempt += 1
@@ -548,9 +651,10 @@ def open_stream_with_retry(
                 attempt += 1
                 continue
             raise
-        except httpx.TransportError:
+        except httpx.TransportError as error:
             if (
                 not streaming_started
+                and is_retryable_transport_error(error)
                 and policy.wait_if_budget_allows(attempt, deadline, clock=eff_clock, sleeper=sleeper)
             ):
                 attempt += 1
