@@ -14,6 +14,7 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.security.Principal;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -74,6 +75,9 @@ public class AuthController implements IAuthApi {
             }
             // 绝对不要记录 request 整体：它包含明文密码。
             UserAccountAggregate account = userAccountService.register(request.getUsername(), request.getPassword(), request.getDisplayName());
+            // 若匿名阶段已存在会话，注册成功后轮换会话 ID，防范注册前会话固定（保留既有 CSRF 会话属性以兼容紧随其后的登录）。
+            rotateSessionIdIfPresent();
+            markNoStore();
 
             log.info("用户注册成功 userId={}", account.getUserId());
             RegisterResponseDTO dto = RegisterResponseDTO.builder().userId(account.getUserId()).build();
@@ -94,17 +98,21 @@ public class AuthController implements IAuthApi {
             if (request == null) {
                 throw new AppException(ResponseCode.AUTH_BAD_CREDENTIALS);
             }
-            if (rateLimitEnabled && request.getUsername() != null) {
+            if (rateLimitEnabled && quotas != null && request.getUsername() != null) {
                 long retry;
                 try {
                     retry = quotas.acquire("login-account", request.getUsername().strip().toLowerCase(java.util.Locale.ROOT), 30, 60);
                 } catch (RuntimeException failure) {
-                    servletResponse.setStatus(503);
+                    if (servletResponse != null) {
+                        servletResponse.setStatus(503);
+                    }
                     return failure(ResponseCode.UN_ERROR.getCode(), ResponseCode.UN_ERROR.getInfo());
                 }
                 if (retry > 0) {
-                    servletResponse.setStatus(429);
-                    servletResponse.setHeader("Retry-After", Long.toString(retry));
+                    if (servletResponse != null) {
+                        servletResponse.setStatus(429);
+                        servletResponse.setHeader("Retry-After", Long.toString(retry));
+                    }
                     return failure(ResponseCode.AUTH_RATE_LIMITED.getCode(), ResponseCode.AUTH_RATE_LIMITED.getInfo());
                 }
             }
@@ -116,21 +124,30 @@ public class AuthController implements IAuthApi {
                 null,
                 AuthorityUtils.createAuthorityList("ROLE_USER")
             );
-            // 3. 更换会话 ID，清除登录前的 CSRF 令牌。
-            sessionAuthenticationStrategy.onAuthentication(authentication, servletRequest, servletResponse);
+            // 3. 更换会话 ID，清除登录前的 CSRF 令牌；若策略未更换已存在会话 ID，则强制补轮换。
+            String preLoginSessionId = existingSessionId();
+            if (sessionAuthenticationStrategy != null) {
+                sessionAuthenticationStrategy.onAuthentication(authentication, servletRequest, servletResponse);
+            }
+            if (preLoginSessionId != null && preLoginSessionId.equals(existingSessionId())) {
+                rotateSessionIdIfPresent();
+            }
             // 4. Spring Security 6 需显式保存上下文，不只是设置当前线程。
             SecurityContext context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
-            securityContextRepository.saveContext(context, servletRequest, servletResponse);
+            if (securityContextRepository != null) {
+                securityContextRepository.saveContext(context, servletRequest, servletResponse);
+            }
+            markNoStore();
             log.info("用户登录成功 userId={}", account.getUserId());
             return success(toResponse(account));
         } catch (AppException e) {
             ControllerFailures.record(log, e);
             return failure(e.getCode(), e.getInfo());
         } catch (Exception e) {
-            // 会话建立中途失败，清理可能已写入的认证上下文。
-            logoutHandler.logout(servletRequest, servletResponse, SecurityContextHolder.getContext().getAuthentication());
+            // 会话建立中途失败，清理可能已写入的认证上下文并兜底清空线程上下文。
+            clearSessionSafely();
             ControllerFailures.unexpected(log, e);
             return failure(ResponseCode.UN_ERROR.getCode(), ResponseCode.UN_ERROR.getInfo());
         }
@@ -140,9 +157,10 @@ public class AuthController implements IAuthApi {
     @GetMapping("/me")
     public Response<CurrentUserResponseDTO> me(Principal principal) {
         try {
-            if (principal == null) {
+            if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
                 throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
             }
+            markNoStore();
             return success(toResponse(userAccountService.requireActive(principal.getName())));
         } catch (AppException e) {
             return failure(e.getCode(), e.getInfo());
@@ -155,8 +173,9 @@ public class AuthController implements IAuthApi {
     @Override
     @PostMapping("/logout")
     public Response<Void> logout() {
-        // SecurityContextLogoutHandler 清理会话，同时清理 CSRF 与 Cookie。
-        logoutHandler.logout(servletRequest, servletResponse, SecurityContextHolder.getContext().getAuthentication());
+        // SecurityContextLogoutHandler 清理会话，同时清理 CSRF 与 Cookie；兜底确保线程上下文与会话彻底销毁。
+        clearSessionSafely();
+        markNoStore();
         return success(null);
     }
 
@@ -169,6 +188,48 @@ public class AuthController implements IAuthApi {
         }
         servletResponse.setHeader("Cache-Control", "no-store");
         return success(CsrfTokenResponseDTO.builder().headerName(token.getHeaderName()).token(token.getToken()).build());
+    }
+
+    private String existingSessionId() {
+        if (servletRequest == null) {
+            return null;
+        }
+        HttpSession session = servletRequest.getSession(false);
+        return session == null ? null : session.getId();
+    }
+
+    private void rotateSessionIdIfPresent() {
+        if (servletRequest == null) {
+            return;
+        }
+        HttpSession session = servletRequest.getSession(false);
+        if (session != null) {
+            servletRequest.changeSessionId();
+        }
+    }
+
+    private void clearSessionSafely() {
+        try {
+            Authentication current = SecurityContextHolder.getContext().getAuthentication();
+            if (logoutHandler != null) {
+                logoutHandler.logout(servletRequest, servletResponse, current);
+            } else if (servletRequest != null) {
+                HttpSession session = servletRequest.getSession(false);
+                if (session != null) {
+                    session.invalidate();
+                }
+            }
+        } catch (RuntimeException cleanupFailure) {
+            ControllerFailures.unexpected(log, cleanupFailure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void markNoStore() {
+        if (servletResponse != null) {
+            servletResponse.setHeader("Cache-Control", "no-store");
+        }
     }
 
     private CurrentUserResponseDTO toResponse(UserAccountAggregate account) {
