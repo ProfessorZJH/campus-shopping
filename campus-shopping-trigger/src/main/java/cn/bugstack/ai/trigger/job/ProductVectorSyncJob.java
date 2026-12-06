@@ -6,6 +6,7 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
+import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,8 +32,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class ProductVectorSyncJob {
 
     private static final int BATCH_SIZE = 40;
+    private static final int MAX_PAGES_PER_RUN = 100;
     private static final int MAX_DIRTY_QUEUE_SIZE = 2048;
     private static final int MAX_INCREMENTAL_RETRIES = 3;
+    private static final int MAX_PRODUCT_ID_LENGTH = 64;
 
     private volatile Instant lastSuccess;
     private volatile Instant lastFailure;
@@ -53,6 +56,14 @@ public class ProductVectorSyncJob {
         return incrementalSynced.get();
     }
 
+    public long overlapSkips() {
+        return overlapSkips.get();
+    }
+
+    public boolean isStopping() {
+        return stopping.get();
+    }
+
     public int pendingDirtyCount() {
         synchronized (dirtyLock) {
             return dirtyProductIds.size();
@@ -67,7 +78,11 @@ public class ProductVectorSyncJob {
     private final IAiEnginePort ai;
     private final AtomicLong failures = new AtomicLong();
     private final AtomicLong incrementalSynced = new AtomicLong();
+    private final AtomicLong overlapSkips = new AtomicLong();
     private final AtomicBoolean fullSweepRequested = new AtomicBoolean(false);
+    private final AtomicBoolean drainInProgress = new AtomicBoolean(false);
+    private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
+    private final AtomicBoolean stopping = new AtomicBoolean(false);
     private final Object dirtyLock = new Object();
     private final LinkedHashSet<String> dirtyProductIds = new LinkedHashSet<>();
     private final HashMap<String, Integer> dirtyRetryCounts = new HashMap<>();
@@ -77,10 +92,31 @@ public class ProductVectorSyncJob {
         this.ai = ai;
     }
 
+    /** 容器停机时停止接受新批次并清理内存队列与重试计数，防止遗留悬挂后台状态。 */
+    @PreDestroy
+    public void stop() {
+        if (!stopping.compareAndSet(false, true)) {
+            return;
+        }
+        int droppedPending;
+        synchronized (dirtyLock) {
+            droppedPending = dirtyProductIds.size();
+            dirtyProductIds.clear();
+            dirtyRetryCounts.clear();
+        }
+        fullSweepRequested.set(false);
+        log.info(
+            "product_vector_sync_stopping dropped_pending={} drain_in_progress={} refresh_in_progress={}",
+            droppedPending,
+            drainInProgress.get(),
+            refreshInProgress.get()
+        );
+    }
+
     /** 仅在商品写事务提交后入队脏商品 ID；队列满时降级标记全量核对，避免无界内存增长。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onProductCatalogChanged(ProductCatalogChangedEvent event) {
-        if (event == null) {
+        if (event == null || stopping.get()) {
             return;
         }
         enqueueDirty(event.productId(), true);
@@ -91,50 +127,89 @@ public class ProductVectorSyncJob {
         fixedDelayString = "${campus.ai.product-sync.incremental-delay-ms:3000}"
     )
     public void drainDirty() {
-        List<String> ids = pollDirtyBatch(BATCH_SIZE);
-        if (ids.isEmpty()) {
-            if (fullSweepRequested.get() && resources != null) {
-                refresh();
-            }
+        if (stopping.get() || Thread.currentThread().isInterrupted()) {
             return;
         }
-        long started = System.nanoTime();
-        String previous = MDC.get("requestId");
-        MDC.put("requestId", UUID.randomUUID().toString());
+        if (!drainInProgress.compareAndSet(false, true)) {
+            log.info("product_vector_incremental_sync_skipped reason=OVERLAPPING_RUN skip_total={}", overlapSkips.incrementAndGet());
+            return;
+        }
+        boolean triggerFullSweep = false;
         try {
-            syncIds(ids);
-            clearRetryCounts(ids);
-            incrementalSynced.addAndGet(ids.size());
-            lastSuccess = Instant.now();
-            lastFailure = null;
-            log.info(
-                "product_vector_incremental_sync_completed count={} pending={} duration_ms={}",
-                ids.size(),
-                pendingDirtyCount(),
-                (System.nanoTime() - started) / 1_000_000
-            );
-        } catch (RuntimeException error) {
-            lastFailure = Instant.now();
-            int requeued = requeueFailed(ids);
-            // 商品索引失败不得更新成功时间，且不打印下游异常正文，避免密钥或商品内容进入日志。
-            log.error(
-                "product_vector_incremental_sync_failed count={} requeued={} diagnostic={} failure_total={} duration_ms={} last_success={}",
-                ids.size(),
-                requeued,
-                FailureDiagnostics.describe(error),
-                failures.incrementAndGet(),
-                (System.nanoTime() - started) / 1_000_000,
-                lastSuccess
-            );
+            List<String> ids = pollDirtyBatch(BATCH_SIZE);
+            if (ids.isEmpty()) {
+                triggerFullSweep = fullSweepRequested.get() && resources != null && !stopping.get();
+                return;
+            }
+            long started = System.nanoTime();
+            String previous = MDC.get("requestId");
+            MDC.put("requestId", UUID.randomUUID().toString());
+            try {
+                syncIds(ids);
+                clearRetryCounts(ids);
+                incrementalSynced.addAndGet(ids.size());
+                lastSuccess = Instant.now();
+                lastFailure = null;
+                log.info(
+                    "product_vector_incremental_sync_completed count={} pending={} duration_ms={}",
+                    ids.size(),
+                    pendingDirtyCount(),
+                    (System.nanoTime() - started) / 1_000_000
+                );
+            } catch (RuntimeException error) {
+                restoreInterruptIfNeeded(error);
+                lastFailure = Instant.now();
+                int requeued = requeueFailed(ids);
+                // 商品索引失败不得更新成功时间，且不打印下游异常正文，避免密钥或商品内容进入日志。
+                log.error(
+                    "product_vector_incremental_sync_failed count={} requeued={} diagnostic={} failure_total={} duration_ms={} last_success={}",
+                    ids.size(),
+                    requeued,
+                    FailureDiagnostics.describe(error),
+                    failures.incrementAndGet(),
+                    (System.nanoTime() - started) / 1_000_000,
+                    lastSuccess
+                );
+            } finally {
+                if (previous == null) MDC.remove("requestId");
+                else MDC.put("requestId", previous);
+            }
         } finally {
-            if (previous == null) MDC.remove("requestId");
-            else MDC.put("requestId", previous);
+            drainInProgress.set(false);
+        }
+        if (triggerFullSweep && !stopping.get() && !Thread.currentThread().isInterrupted()) {
+            refresh();
         }
     }
 
     @Scheduled(initialDelayString = "${campus.ai.product-sync.initial-delay-ms:60000}", fixedDelayString = "${campus.ai.product-sync.period-ms:600000}")
     public void refresh() {
-        resources.coordinateProductSync(this::refreshCoordinated);
+        if (stopping.get() || Thread.currentThread().isInterrupted()) {
+            return;
+        }
+        if (!refreshInProgress.compareAndSet(false, true)) {
+            log.info("product_vector_sync_skipped reason=LOCAL_OVERLAP skip_total={}", overlapSkips.incrementAndGet());
+            return;
+        }
+        try {
+            if (resources == null) {
+                refreshCoordinated();
+            } else {
+                resources.coordinateProductSync(this::refreshCoordinated);
+            }
+        } catch (RuntimeException error) {
+            restoreInterruptIfNeeded(error);
+            lastFailure = Instant.now();
+            // 协调器或锁异常不得终止调度线程，也不得推进成功时间或泄露异常正文。
+            log.error(
+                "product_vector_sync_coordination_failed diagnostic={} failure_total={} last_success={}",
+                FailureDiagnostics.describe(error),
+                failures.incrementAndGet(),
+                lastSuccess
+            );
+        } finally {
+            refreshInProgress.set(false);
+        }
     }
 
     @Resource
@@ -148,24 +223,51 @@ public class ProductVectorSyncJob {
         boolean resetForFullSweep = fullSweepRequested.compareAndSet(true, false);
         boolean cursorResetPending = resetForFullSweep;
         try {
-            String cursor = resetForFullSweep ? "" : resources.productSyncCursor();
+            String cursor = resetForFullSweep ? "" : readCursor();
             if (resetForFullSweep) {
-                resources.saveProductSyncCursor("");
+                saveCursor("");
                 cursorResetPending = false;
             }
-            for (int page = 1; page <= 100; page++) {
+            for (int page = 1; page <= MAX_PAGES_PER_RUN; page++) {
+                if (stopping.get() || Thread.currentThread().isInterrupted()) {
+                    if (cursorResetPending) {
+                        fullSweepRequested.set(true);
+                    }
+                    log.info("product_vector_sync_interrupted scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
+                    return;
+                }
                 // 当前商品业务只做上下架，不物理删除目录行；全目录扫描也覆盖失效索引。
-                var ids = catalog.scanIdsAfter(cursor, BATCH_SIZE);
+                List<String> rawIds = catalog.scanIdsAfter(cursor, BATCH_SIZE);
+                if (rawIds == null) {
+                    rawIds = List.of();
+                }
+                boolean reachedEnd = rawIds.size() < BATCH_SIZE;
+                List<String> boundedRaw = rawIds;
+                if (rawIds.size() > BATCH_SIZE) {
+                    log.warn("product_vector_sync_batch_capped raw_size={} cap={}", rawIds.size(), BATCH_SIZE);
+                    boundedRaw = rawIds.subList(0, BATCH_SIZE);
+                }
+                List<String> ids = sanitizeBatchIds(boundedRaw);
                 if (!ids.isEmpty()) {
                     syncIds(ids);
                 }
                 scanned += ids.size();
-                if (!ids.isEmpty()) {
-                    cursor = ids.get(ids.size() - 1);
-                    resources.saveProductSyncCursor(cursor);
+                String nextCursor = lastCursorId(boundedRaw);
+                if (nextCursor.isEmpty()) {
+                    if (!reachedEnd) {
+                        log.warn("product_vector_sync_cursor_stalled scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
+                        return;
+                    }
+                } else {
+                    if (nextCursor.equals(cursor) && !reachedEnd) {
+                        log.warn("product_vector_sync_cursor_stalled scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
+                        return;
+                    }
+                    cursor = nextCursor;
+                    saveCursor(cursor);
                 }
-                if (ids.size() < BATCH_SIZE) {
-                    resources.saveProductSyncCursor("");
+                if (reachedEnd) {
+                    saveCursor("");
                     lastSuccess = Instant.now();
                     lastFailure = null;
                     log.info("product_vector_sync_completed scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
@@ -174,7 +276,8 @@ public class ProductVectorSyncJob {
             }
             log.info("product_vector_sync_checkpoint scanned={} duration_ms={}", scanned, (System.nanoTime() - started) / 1_000_000);
         } catch (RuntimeException error) {
-            if (cursorResetPending) {
+            restoreInterruptIfNeeded(error);
+            if (cursorResetPending && !stopping.get()) {
                 fullSweepRequested.set(true);
             }
             lastFailure = Instant.now();
@@ -193,60 +296,155 @@ public class ProductVectorSyncJob {
         }
     }
 
-    private void syncIds(List<String> ids) {
-        var active = catalog.recallByIds(ids);
-        var liveIds = new HashSet<>(
-            active
+    private void syncIds(List<String> rawIds) {
+        List<String> sanitized = sanitizeBatchIds(rawIds);
+        if (sanitized.isEmpty()) {
+            return;
+        }
+        for (int start = 0; start < sanitized.size(); start += BATCH_SIZE) {
+            if (stopping.get() || Thread.currentThread().isInterrupted()) {
+                throw new IllegalStateException("vector_sync_interrupted");
+            }
+            List<String> chunk = sanitized.subList(start, Math.min(start + BATCH_SIZE, sanitized.size()));
+            HashSet<String> chunkSet = new HashSet<>(chunk);
+            var recalled = catalog.recallByIds(chunk);
+            var active = recalled == null
+                ? List.<cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate>of()
+                : recalled
+                      .stream()
+                      .filter(product ->
+                          product != null &&
+                          product.getId() != null &&
+                          "PUBLISHED".equals(product.getStatus()) &&
+                          chunkSet.contains(product.getId())
+                      )
+                      .toList();
+            var liveIds = new HashSet<>(
+                active
+                    .stream()
+                    .map(product -> product.getId())
+                    .toList()
+            );
+            var stale = chunk
                 .stream()
-                .map(product -> product.getId())
-                .toList()
-        );
-        var stale = ids
-            .stream()
-            .filter(id -> !liveIds.contains(id))
-            .toList();
-        var batch = active
-            .stream()
-            .map(product ->
-                new ProductIndexVO(
-                    product.getId(),
-                    product.getMerchantId(),
-                    product.getTitle(),
-                    product.getDescription(),
-                    product.getCategoryCode(),
-                    product
-                        .getSkus()
-                        .stream()
-                        .filter(sku -> "ACTIVE".equals(sku.status()))
-                        .map(sku -> sku.specKey())
-                        .toList()
-                )
-            )
-            .toList();
-        if (!batch.isEmpty()) ai.indexProducts(batch);
-        if (!stale.isEmpty()) ai.deleteProducts(stale);
+                .filter(id -> !liveIds.contains(id))
+                .toList();
+            var batch = active
+                .stream()
+                .map(product -> {
+                    var skus = product.getSkus();
+                    List<String> activeSpecs = skus == null
+                        ? List.of()
+                        : skus
+                              .stream()
+                              .filter(sku -> sku != null && "ACTIVE".equals(sku.status()) && sku.specKey() != null)
+                              .map(sku -> sku.specKey())
+                              .toList();
+                    return new ProductIndexVO(
+                        product.getId(),
+                        product.getMerchantId(),
+                        product.getTitle(),
+                        product.getDescription(),
+                        product.getCategoryCode(),
+                        activeSpecs
+                    );
+                })
+                .toList();
+            if (!batch.isEmpty()) ai.indexProducts(batch);
+            if (!stale.isEmpty()) ai.deleteProducts(stale);
+        }
+    }
+
+    private String readCursor() {
+        if (resources == null) {
+            return "";
+        }
+        String value = resources.productSyncCursor();
+        return value == null ? "" : value;
+    }
+
+    private void saveCursor(String cursor) {
+        if (resources != null) {
+            resources.saveProductSyncCursor(cursor == null ? "" : cursor);
+        }
+    }
+
+    private static List<String> sanitizeBatchIds(List<String> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String id : rawIds) {
+            if (isSafeProductId(id)) {
+                unique.add(id.strip());
+            }
+        }
+        return List.copyOf(unique);
+    }
+
+    private static String lastCursorId(List<String> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return "";
+        }
+        for (int i = rawIds.size() - 1; i >= 0; i--) {
+            String candidate = rawIds.get(i);
+            if (isSafeProductId(candidate)) {
+                return candidate.strip();
+            }
+        }
+        return "";
+    }
+
+    private static boolean isSafeProductId(String productId) {
+        if (productId == null || productId.isBlank() || containsControlChar(productId)) {
+            return false;
+        }
+        return productId.strip().length() <= MAX_PRODUCT_ID_LENGTH;
+    }
+
+    private static boolean containsControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void restoreInterruptIfNeeded(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            if (current instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private boolean enqueueDirty(String productId, boolean resetRetry) {
-        if (productId == null || productId.isBlank()) {
+        if (stopping.get() || !isSafeProductId(productId)) {
             return false;
         }
+        String normalizedId = productId.strip();
         boolean overflowed = false;
         synchronized (dirtyLock) {
-            if (resetRetry) {
-                dirtyRetryCounts.remove(productId);
+            if (stopping.get()) {
+                return false;
             }
-            if (dirtyProductIds.contains(productId)) {
+            if (resetRetry) {
+                dirtyRetryCounts.remove(normalizedId);
+            }
+            if (dirtyProductIds.contains(normalizedId)) {
                 return true;
             }
             if (dirtyProductIds.size() >= MAX_DIRTY_QUEUE_SIZE) {
                 overflowed = true;
             } else {
-                dirtyProductIds.add(productId);
+                dirtyProductIds.add(normalizedId);
                 return true;
             }
         }
-        if (overflowed && fullSweepRequested.compareAndSet(false, true)) {
+        if (overflowed && !stopping.get() && fullSweepRequested.compareAndSet(false, true)) {
             log.warn("product_vector_sync_dirty_overflow max_size={}", MAX_DIRTY_QUEUE_SIZE);
         }
         return false;
@@ -277,9 +475,15 @@ public class ProductVectorSyncJob {
 
     /** 失败批次按单品重试上限回队；超限或队列满时交由周期全量核对兜底，避免热队列死循环。 */
     private int requeueFailed(List<String> ids) {
+        if (stopping.get()) {
+            return 0;
+        }
         int requeued = 0;
         boolean needFullSweep = false;
         synchronized (dirtyLock) {
+            if (stopping.get()) {
+                return 0;
+            }
             for (String id : ids) {
                 int nextRetry = dirtyRetryCounts.getOrDefault(id, 0) + 1;
                 if (nextRetry > MAX_INCREMENTAL_RETRIES) {
@@ -302,7 +506,7 @@ public class ProductVectorSyncJob {
                 requeued++;
             }
         }
-        if (needFullSweep) {
+        if (needFullSweep && !stopping.get()) {
             fullSweepRequested.set(true);
         }
         return requeued;
