@@ -15,17 +15,24 @@ public record ProductImageRef(String provider, String objectKey, String url) {
     public static final String PROVIDER_LOCAL = "LOCAL";
     public static final String PROVIDER_QINIU = "QINIU";
 
+    public static final int MAX_URL_LENGTH = 255;
+
     /** 旧地址保持原白名单：/media/{合法object_key}.png，不借机收紧历史输入。 */
-    private static final Pattern LOCAL = Pattern.compile("^/media/([a-f0-9-]+)\\.png$");
-    private static final Pattern QINIU_UUID = Pattern.compile("^/media/qiniu/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.png$");
+    private static final Pattern LOCAL = Pattern.compile("\\A/media/([a-f0-9-]+)\\.png\\z");
+    private static final Pattern QINIU_UUID = Pattern.compile(
+        "\\A/media/qiniu/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.png\\z"
+    );
 
     public ProductImageRef {
         if (provider == null || objectKey == null || url == null) throw new IllegalArgumentException("图片引用不能为空");
+        if (url.length() > MAX_URL_LENGTH || hasControlChar(provider) || hasControlChar(objectKey) || hasControlChar(url)) {
+            throw new IllegalArgumentException("图片引用包含非法字符或超出长度上限");
+        }
     }
 
     /** 解析客户端提交或数据库中保存的图片地址；非法地址也用于拒绝伪造引用。 */
     public static ProductImageRef of(String url) {
-        if (url != null) {
+        if (url != null && url.length() <= MAX_URL_LENGTH && !hasControlChar(url)) {
             Matcher qiniu = QINIU_UUID.matcher(url);
             if (qiniu.matches()) return new ProductImageRef(PROVIDER_QINIU, "qiniu/" + qiniu.group(1) + ".png", url);
             Matcher local = LOCAL.matcher(url);
@@ -35,8 +42,15 @@ public record ProductImageRef(String provider, String objectKey, String url) {
     }
 
     public static boolean accepts(String url) {
-        if (url == null) return false;
+        if (url == null || url.length() > MAX_URL_LENGTH || hasControlChar(url)) return false;
         return QINIU_UUID.matcher(url).matches() || LOCAL.matcher(url).matches();
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     /** 新上传对象使用 UUID 作为对象名，保证可直接从地址推导 object_key。 */

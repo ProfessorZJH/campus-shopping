@@ -11,9 +11,15 @@ import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** 商品聚合统一约束规格唯一、售价和发布状态；历史 SKU 不物理删除。 */
 public final class ProductAggregate {
+
+    public static final long MIN_PRICE_CENT = 1L;
+    /** 单价上限 100 万元（分），乘以单品最大购买量 99 与最大明细数 20 绝不溢出 long。 */
+    public static final long MAX_PRICE_CENT = 100_000_000L;
+    public static final int MAX_SKU_COUNT = 20;
 
     private final String id, merchantId, storeId;
     private String title, description, categoryCode, imageUrl;
@@ -33,13 +39,13 @@ public final class ProductAggregate {
         long version,
         List<ProductSkuEntity> skus
     ) {
-        this.id = text(id, "商品ID", 36);
-        this.merchantId = text(merchantId, "商户ID", 36);
-        this.storeId = text(storeId, "门店ID", 36);
-        this.title = text(title, "商品名称", 100);
-        this.description = optional(description, 5000);
-        this.categoryCode = text(categoryCode, "类别", 32);
-        this.imageUrl = optional(imageUrl, 255);
+        this.id = cleanText(id, "商品ID", 36);
+        this.merchantId = cleanText(merchantId, "商户ID", 36);
+        this.storeId = cleanText(storeId, "门店ID", 36);
+        this.title = cleanText(title, "商品名称", 100);
+        this.description = cleanOptional(description, 5000);
+        this.categoryCode = cleanText(categoryCode, "类别", 32);
+        this.imageUrl = cleanOptional(imageUrl, ProductImageRef.MAX_URL_LENGTH);
         require(this.imageUrl.isEmpty() || ProductImageRef.accepts(this.imageUrl), ResponseCode.ILLEGAL_PARAMETER);
         require(version >= 0, ResponseCode.STATE_CONFLICT);
         this.status = ProductStatusEnumVO.fromCode(status);
@@ -53,19 +59,24 @@ public final class ProductAggregate {
     }
 
     public void addSku(ProductSkuEntity sku) {
-        require(sku != null && skus.size() < 20, ResponseCode.ILLEGAL_PARAMETER);
+        require(sku != null && skus.size() < MAX_SKU_COUNT, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanSkuId = cleanText(sku.id(), "SKU", 64);
+        require(sku.version() >= 0, ResponseCode.STATE_CONFLICT);
         validatePrice(sku.priceCent());
-        String key = text(sku.specKey(), "规格", 100);
-        require(skus.stream().noneMatch(s -> s.specKey().equals(key)), ResponseCode.SKU_DUPLICATE);
-        skus.add(new ProductSkuEntity(sku.id(), key, sku.priceCent(), sku.status(), sku.version()));
+        String key = cleanText(sku.specKey(), "规格", 100);
+        String normalizedKey = normalizeSpecKey(key);
+        require(skus.stream().noneMatch(s -> normalizeSpecKey(s.specKey()).equals(normalizedKey)), ResponseCode.SKU_DUPLICATE);
+        skus.add(new ProductSkuEntity(cleanSkuId, key, sku.priceCent(), sku.status(), sku.version()));
     }
 
     public void changePrice(String skuId, long price, long expectedVersion) {
+        require(expectedVersion >= 0, ResponseCode.ILLEGAL_PARAMETER);
         require(version == expectedVersion, ResponseCode.STATE_CONFLICT);
+        String cleanSkuId = cleanText(skuId, "SKU", 64);
         validatePrice(price);
         for (int i = 0; i < skus.size(); i++) {
             ProductSkuEntity s = skus.get(i);
-            if (s.id().equals(skuId)) {
+            if (s.id().equals(cleanSkuId)) {
                 skus.set(i, new ProductSkuEntity(s.id(), s.specKey(), price, s.status(), s.version() + 1));
                 return;
             }
@@ -75,10 +86,11 @@ public final class ProductAggregate {
 
     public boolean changeSkuStatus(String skuId, boolean active, long expectedVersion) {
         require(expectedVersion >= 0, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanSkuId = cleanText(skuId, "SKU", 64);
         SkuStatusEnumVO target = active ? SkuStatusEnumVO.ACTIVE : SkuStatusEnumVO.INACTIVE;
         for (int i = 0; i < skus.size(); i++) {
             ProductSkuEntity sku = skus.get(i);
-            if (!sku.id().equals(skuId)) continue;
+            if (!sku.id().equals(cleanSkuId)) continue;
             // 同目标重放不更新商品或 SKU 版本；不同目标必须匹配当前聚合版本。
             if (sku.state() == target) return false;
             require(version == expectedVersion, ResponseCode.STATE_CONFLICT);
@@ -98,11 +110,12 @@ public final class ProductAggregate {
     }
 
     public void changeInfo(String title, String desc, String category, String image, long expected) {
+        require(expected >= 0, ResponseCode.ILLEGAL_PARAMETER);
         require(expected == version, ResponseCode.STATE_CONFLICT);
-        String checkedTitle = text(title, "商品名称", 100);
-        String checkedDescription = optional(desc, 5000);
-        String checkedCategory = text(category, "类别", 32);
-        String checkedImage = optional(image, 255);
+        String checkedTitle = cleanText(title, "商品名称", 100);
+        String checkedDescription = cleanOptional(desc, 5000);
+        String checkedCategory = cleanText(category, "类别", 32);
+        String checkedImage = cleanOptional(image, ProductImageRef.MAX_URL_LENGTH);
         require(checkedImage.isEmpty() || ProductImageRef.accepts(checkedImage), ResponseCode.ILLEGAL_PARAMETER);
         // 聚合校验失败时保留原状态；不依赖数据库回滚来修复内存中的半更新。
         this.title = checkedTitle;
@@ -121,7 +134,29 @@ public final class ProductAggregate {
     }
 
     public static void validatePrice(long p) {
-        require(p > 0 && p <= 100000000L, ResponseCode.ILLEGAL_PARAMETER);
+        require(p >= MIN_PRICE_CENT && p <= MAX_PRICE_CENT, ResponseCode.ILLEGAL_PARAMETER);
+    }
+
+    private static String normalizeSpecKey(String specKey) {
+        return specKey.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    private static String cleanText(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     public String getId() {

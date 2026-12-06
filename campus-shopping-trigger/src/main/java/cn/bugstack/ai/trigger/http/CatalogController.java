@@ -94,10 +94,10 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "NEWEST") String sort
     ) {
         return execute(() -> {
-            if (redisHub != null && q != null && !q.isBlank()) {
-                redisHub.recordSearchKeyword(q);
-            }
             var result = catalogQuery.publicPage(merchantId, q, category, minPriceCent, maxPriceCent, page, size, sort);
+            if (redisHub != null && q != null && !q.isBlank()) {
+                redisHub.recordSearchKeyword(q.strip());
+            }
             return PageResponseDTO.of(products(result.items()), page, size, result.total());
         });
     }
@@ -185,6 +185,7 @@ public class CatalogController implements ICatalogApi {
     @PostMapping("/merchants/{merchantId}/products")
     public Response<ProductResponseDTO> create(@PathVariable("merchantId") String merchantId, @RequestBody ProductRequestDTO request, Principal principal) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
             required(request.getSkus());
             var skus = request
@@ -193,7 +194,7 @@ public class CatalogController implements ICatalogApi {
                 .map(s -> new ProductSkuEntity(null, required(s).getSpecKey(), required(s.getPriceCent()), "ACTIVE", 0))
                 .toList();
             var product = catalogCase.createProduct(
-                actor(principal),
+                actor,
                 merchantId,
                 new ProductCreateCommandEntity(
                     request.getTitle(),
@@ -218,9 +219,10 @@ public class CatalogController implements ICatalogApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
             catalogCase.editProduct(
-                actor(principal),
+                actor,
                 merchantId,
                 productId,
                 request.getTitle(),
@@ -244,10 +246,9 @@ public class CatalogController implements ICatalogApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
-            return ApiViews.product(
-                catalogCase.addSkuToProduct(actor(principal), merchantId, productId, request.getSpecKey(), required(request.getPriceCent()))
-            );
+            return ApiViews.product(catalogCase.addSkuToProduct(actor, merchantId, productId, request.getSpecKey(), required(request.getPriceCent())));
         });
     }
 
@@ -262,9 +263,10 @@ public class CatalogController implements ICatalogApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
             catalogCase.changeSkuPrice(
-                actor(principal),
+                actor,
                 merchantId,
                 productId,
                 skuId,
@@ -286,8 +288,9 @@ public class CatalogController implements ICatalogApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
-            catalogCase.changeSkuStatus(actor(principal), merchantId, productId, skuId, required(request.getActive()), required(request.getExpectedVersion()));
+            catalogCase.changeSkuStatus(actor, merchantId, productId, skuId, required(request.getActive()), required(request.getExpectedVersion()));
             return null;
         });
     }
@@ -316,8 +319,9 @@ public class CatalogController implements ICatalogApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             return ProductImageUploadDTO.builder()
-                .url(catalogCase.uploadProductImage(actor(principal), merchantId, file(required(request).getBase64())))
+                .url(catalogCase.uploadProductImage(actor, merchantId, file(required(request).getBase64())))
                 .build();
         });
     }
@@ -337,8 +341,9 @@ public class CatalogController implements ICatalogApi {
     @PostMapping("/admin/categories")
     public Response<Void> category(@RequestBody CategoryRequestDTO request, Principal principal) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
-            catalogCase.upsertCategory(actor(principal), request.getCode(), request.getName(), required(request.getActive()));
+            catalogCase.upsertCategory(actor, request.getCode(), request.getName(), required(request.getActive()));
             return null;
         });
     }

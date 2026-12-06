@@ -26,17 +26,23 @@ public class InventoryServiceImpl implements IInventoryService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void initialize(String merchant, String store, String sku) {
-        repository.initialize(merchant, store, sku);
-        StockVO existing = required(store, sku);
-        require(merchant.equals(existing.merchantId()) && store.equals(existing.storeId()), ResponseCode.AUTH_FORBIDDEN);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        String cleanStore = cleanText(store, "门店编号", 64);
+        String cleanSku = cleanText(sku, "SKU", 64);
+        repository.initialize(cleanMerchant, cleanStore, cleanSku);
+        StockVO existing = required(cleanStore, cleanSku);
+        require(cleanMerchant.equals(existing.merchantId()) && cleanStore.equals(existing.storeId()), ResponseCode.AUTH_FORBIDDEN);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void replenish(String merchant, String store, String sku, int quantity, String requestKey) {
-        String key = text(requestKey, "补货请求标识", 64);
-        StockVO s = required(store, sku);
-        require(merchant.equals(s.merchantId()), ResponseCode.AUTH_FORBIDDEN);
-        Integer previous = repository.movementQuantity(store, sku, StockMovementTypeEnumVO.REPLENISH.getCode(), key);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        String cleanStore = cleanText(store, "门店编号", 64);
+        String cleanSku = cleanText(sku, "SKU", 64);
+        String key = cleanText(requestKey, "补货请求标识", 64);
+        StockVO s = required(cleanStore, cleanSku);
+        require(cleanMerchant.equals(s.merchantId()) && cleanStore.equals(s.storeId()), ResponseCode.AUTH_FORBIDDEN);
+        Integer previous = repository.movementQuantity(cleanStore, cleanSku, StockMovementTypeEnumVO.REPLENISH.getCode(), key);
         if (previous != null) {
             require(previous == quantity, ResponseCode.REQUEST_CONFLICT);
             return;
@@ -49,15 +55,15 @@ public class InventoryServiceImpl implements IInventoryService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void reserve(String order, String merchant, String store, List<SkuQuantityVO> items) {
-        String cleanOrder = text(order, "订单编号", 64);
-        String cleanMerchant = text(merchant, "商户编号", 64);
-        String cleanStore = text(store, "门店编号", 64);
+        String cleanOrder = cleanText(order, "订单编号", 64);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        String cleanStore = cleanText(store, "门店编号", 64);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        // 统一去空白校验、拒绝重复 SKU，并按 skuId 严格升序加锁，消除多 SKU 并发预占 AB-BA 死锁。
+        // 统一去空白与控制字符校验、拒绝重复 SKU，并按 skuId 严格升序加锁，消除多 SKU 并发预占 AB-BA 死锁。
         Map<String, SkuQuantityVO> canonical = new TreeMap<>();
         for (SkuQuantityVO item : items) {
             require(item != null && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
-            String skuId = text(item.skuId(), "SKU", 64);
+            String skuId = cleanText(item.skuId(), "SKU", 64);
             require(canonical.putIfAbsent(skuId, new SkuQuantityVO(skuId, item.quantity())) == null, ResponseCode.ILLEGAL_PARAMETER);
         }
         for (SkuQuantityVO item : canonical.values()) reserveOne(cleanOrder, cleanMerchant, cleanStore, item);
@@ -65,7 +71,7 @@ public class InventoryServiceImpl implements IInventoryService {
 
     private void reserveOne(String order, String merchant, String store, SkuQuantityVO item) {
         StockVO s = required(store, item.skuId());
-        require(merchant.equals(s.merchantId()), ResponseCode.AUTH_FORBIDDEN);
+        require(merchant.equals(s.merchantId()) && store.equals(s.storeId()), ResponseCode.AUTH_FORBIDDEN);
         ReservationVO old = repository.reservation(order, item.skuId());
         if (old != null) {
             require(
@@ -92,25 +98,37 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     private void finish(String order, boolean consumed) {
-        String cleanOrder = text(order, "订单编号", 64);
+        String cleanOrder = cleanText(order, "订单编号", 64);
         List<ReservationVO> reservations = repository.reservations(cleanOrder);
         require(reservations != null && !reservations.isEmpty(), ResponseCode.STOCK_STATE_INVALID);
         ReservationStatusEnumVO next = consumed ? ReservationStatusEnumVO.CONSUMED : ReservationStatusEnumVO.RELEASED;
         // 即使仓储返回乱序或异常重复记录，也先校验唯一性并按 skuId 升序重排后再依次加库存行锁。
         Map<String, ReservationVO> canonical = new TreeMap<>();
         for (ReservationVO r : reservations) {
-            require(r != null && r.skuId() != null && !r.skuId().isBlank() && r.storeId() != null && !r.storeId().isBlank(), ResponseCode.STOCK_STATE_INVALID);
+            require(
+                r != null &&
+                    r.skuId() != null &&
+                    !r.skuId().isBlank() &&
+                    !hasControlChar(r.skuId()) &&
+                    r.storeId() != null &&
+                    !r.storeId().isBlank() &&
+                    !hasControlChar(r.storeId()) &&
+                    r.quantity() > 0,
+                ResponseCode.STOCK_STATE_INVALID
+            );
             require(canonical.putIfAbsent(r.skuId().strip(), r) == null, ResponseCode.STOCK_STATE_INVALID);
         }
-        for (ReservationVO r : canonical.values()) {
+        for (Map.Entry<String, ReservationVO> entry : canonical.entrySet()) {
+            String cleanSku = entry.getKey();
+            ReservationVO r = entry.getValue();
             if (next == r.state()) continue;
             require(r.state() == ReservationStatusEnumVO.RESERVED, ResponseCode.STOCK_STATE_INVALID);
-            StockVO s = required(r.storeId(), r.skuId());
+            StockVO s = required(r.storeId().strip(), cleanSku);
             StockBalanceAggregate balance = new StockBalanceAggregate(s.onHand(), s.reserved());
             if (consumed) balance.consume(r.quantity());
             else balance.release(r.quantity());
             save(s, balance);
-            repository.transition(cleanOrder, r.skuId(), next.getCode());
+            repository.transition(cleanOrder, cleanSku, next.getCode());
             repository.movement(s, consumed ? StockMovementTypeEnumVO.CONSUME.getCode() : StockMovementTypeEnumVO.RELEASE.getCode(), r.quantity(), cleanOrder);
         }
     }
@@ -134,18 +152,20 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     public long countStocks(String merchant, String q, Integer availableBelow) {
-        require(availableBelow == null || (availableBelow >= 0 && availableBelow <= 1_000_000), ResponseCode.ILLEGAL_PARAMETER);
-        String normalized = optional(q, 100);
-        return availableBelow == null ? queries.countStocks(merchant, normalized) : queries.countStocks(merchant, normalized, availableBelow);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        require(availableBelow == null || (availableBelow >= 0 && availableBelow <= StockBalanceAggregate.MAX_QUANTITY_PER_OP), ResponseCode.ILLEGAL_PARAMETER);
+        String normalized = cleanOptional(q, 100);
+        return availableBelow == null ? queries.countStocks(cleanMerchant, normalized) : queries.countStocks(cleanMerchant, normalized, availableBelow);
     }
 
     public long countMovements(String merchant) {
-        return repository.countMovements(merchant);
+        return repository.countMovements(cleanText(merchant, "商户编号", 64));
     }
 
     public long countMovements(String merchant, String q) {
-        String normalized = optional(q, 100);
-        return normalized.isEmpty() ? repository.countMovements(merchant) : queries.countMovements(merchant, normalized);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        String normalized = cleanOptional(q, 100);
+        return normalized.isEmpty() ? repository.countMovements(cleanMerchant) : queries.countMovements(cleanMerchant, normalized);
     }
 
     public List<StockVO> stocks(List<String> ids) {
@@ -167,7 +187,7 @@ public class InventoryServiceImpl implements IInventoryService {
         require(ids != null && ids.size() <= maxSize && (allowEmpty || !ids.isEmpty()), ResponseCode.ILLEGAL_PARAMETER);
         if (ids.isEmpty()) return List.of();
         TreeSet<String> sorted = new TreeSet<>();
-        for (String id : ids) sorted.add(text(id, "SKU", 64));
+        for (String id : ids) sorted.add(cleanText(id, "SKU", 64));
         return List.copyOf(sorted);
     }
 
@@ -180,11 +200,12 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     public List<StockVO> list(String merchant, int page, int size, String q, Integer availableBelow) {
-        require(availableBelow == null || (availableBelow >= 0 && availableBelow <= 1_000_000), ResponseCode.ILLEGAL_PARAMETER);
-        String normalized = optional(q, 100);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        require(availableBelow == null || (availableBelow >= 0 && availableBelow <= StockBalanceAggregate.MAX_QUANTITY_PER_OP), ResponseCode.ILLEGAL_PARAMETER);
+        String normalized = cleanOptional(q, 100);
         return availableBelow == null
-            ? queries.list(merchant, offset(page, size), size, normalized)
-            : queries.list(merchant, offset(page, size), size, normalized, availableBelow);
+            ? queries.list(cleanMerchant, offset(page, size), size, normalized)
+            : queries.list(cleanMerchant, offset(page, size), size, normalized, availableBelow);
     }
 
     public List<StockMovementVO> movements(String merchant, int page, int size) {
@@ -192,9 +213,28 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     public List<StockMovementVO> movements(String merchant, int page, int size, String q) {
-        String normalized = optional(q, 100);
+        String cleanMerchant = cleanText(merchant, "商户编号", 64);
+        String normalized = cleanOptional(q, 100);
         return normalized.isEmpty()
-            ? repository.movements(merchant, offset(page, size), size)
-            : queries.movements(merchant, offset(page, size), size, normalized);
+            ? repository.movements(cleanMerchant, offset(page, size), size)
+            : queries.movements(cleanMerchant, offset(page, size), size, normalized);
+    }
+
+    private static String cleanText(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

@@ -84,53 +84,60 @@ public class CatalogServiceImpl implements ICatalogService {
 
     private void validateRecallIds(List<String> ids) {
         require(
-            ids != null && ids.size() <= 100 && ids.stream().allMatch(id -> id != null && id.length() > 0 && id.length() <= 64),
+            ids != null &&
+                ids.size() <= 100 &&
+                ids.stream().allMatch(id -> id != null && !id.isBlank() && id.length() <= 64 && !hasControlChar(id)),
             ResponseCode.ILLEGAL_PARAMETER
         );
     }
 
     public ProductAggregate create(String merchant, String store, ProductCreateCommandEntity c) {
-        require(c != null && c.skus() != null && !c.skus().isEmpty(), ResponseCode.ILLEGAL_PARAMETER);
-        validCategory(c.categoryCode());
-        List<ProductSkuEntity> skus = c
-            .skus()
-            .stream()
-            .map(s -> new ProductSkuEntity(UUID.randomUUID().toString(), s.specKey(), s.priceCent(), SkuStatusEnumVO.ACTIVE.getCode(), 0))
-            .toList();
+        String cleanMerchant = cleanText(merchant, "商户编号", 36);
+        String cleanStore = cleanText(store, "门店编号", 36);
+        require(c != null && c.skus() != null && !c.skus().isEmpty() && c.skus().size() <= ProductAggregate.MAX_SKU_COUNT, ResponseCode.ILLEGAL_PARAMETER);
+        String cleanCategory = cleanText(c.categoryCode(), "类别", 32);
+        validCategory(cleanCategory);
+        List<ProductSkuEntity> skus = new ArrayList<>(c.skus().size());
+        for (ProductSkuEntity s : c.skus()) {
+            require(s != null, ResponseCode.ILLEGAL_PARAMETER);
+            skus.add(new ProductSkuEntity(UUID.randomUUID().toString(), s.specKey(), s.priceCent(), SkuStatusEnumVO.ACTIVE.getCode(), 0));
+        }
         List<String> imageUrls = checkedImages(c.imageUrls(), c.imageUrl());
         ProductAggregate p = new ProductAggregate(
             UUID.randomUUID().toString(),
-            merchant,
-            store,
+            cleanMerchant,
+            cleanStore,
             c.title(),
             c.description(),
-            c.categoryCode(),
+            cleanCategory,
             imageUrls.isEmpty() ? "" : imageUrls.get(0),
             ProductStatusEnumVO.DRAFT.getCode(),
             0,
             skus
         );
         repository.insert(p);
-        images.insertInitial(p.getId(), merchant, imageUrls);
+        images.insertInitial(p.getId(), cleanMerchant, imageUrls);
         return p;
     }
 
     public ProductAggregate findForDisplay(String id) {
-        ProductAggregate p = repository.findForDisplay(id);
+        ProductAggregate p = repository.findForDisplay(cleanText(id, "商品编号", 64));
         require(p != null, ResponseCode.NOT_FOUND);
         return p;
     }
 
     public ProductAggregate find(String id) {
-        ProductAggregate p = repository.find(id, false);
+        ProductAggregate p = repository.find(cleanText(id, "商品编号", 64), false);
         require(p != null, ResponseCode.NOT_FOUND);
         return p;
     }
 
     private ProductAggregate owned(String merchant, String id) {
-        ProductAggregate p = repository.find(id, true);
+        String cleanMerchant = cleanText(merchant, "商户编号", 36);
+        String cleanId = cleanText(id, "商品编号", 64);
+        ProductAggregate p = repository.find(cleanId, true);
         require(p != null, ResponseCode.NOT_FOUND);
-        p.requireOwner(merchant);
+        p.requireOwner(cleanMerchant);
         return p;
     }
 
@@ -139,7 +146,7 @@ public class CatalogServiceImpl implements ICatalogService {
         p.addSku(new ProductSkuEntity(UUID.randomUUID().toString(), spec, price, SkuStatusEnumVO.ACTIVE.getCode(), 0));
         repository.save(p);
         // 已持有商品及规格锁；写响应必须取得当前聚合和递增后的版本。
-        return repository.find(id, true);
+        return repository.find(p.getId(), true);
     }
 
     public void changeSkuStatus(String merchant, String id, String sku, boolean active, long expectedVersion) {
@@ -154,17 +161,19 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public void edit(String merchant, String id, String title, String desc, String category, String image, List<String> imageUrls, long expected) {
-        validCategory(category);
+        // 先锁定商品并校验商户归属，再校验类目、相册与次级字段，避免越权方探测次级校验结果。
         ProductAggregate p = owned(merchant, id);
+        String cleanCategory = cleanText(category, "类别", 32);
+        validCategory(cleanCategory);
         boolean hadImages = !p.getImageUrl().isEmpty();
         // null 表示本次未提供图片变更，保持现有相册；空列表表示显式清空。
-        List<String> album = resolveAlbum(id, p.getImageUrl(), imageUrls, image);
-        p.changeInfo(title, desc, category, album == null ? p.getImageUrl() : album.isEmpty() ? "" : album.get(0), expected);
+        List<String> album = resolveAlbum(p.getId(), p.getImageUrl(), imageUrls, image);
+        p.changeInfo(title, desc, cleanCategory, album == null ? p.getImageUrl() : album.isEmpty() ? "" : album.get(0), expected);
         repository.save(p);
         if (album == null) return;
         // 商品行已锁定；原本无图时不做空范围删除，避免不同商品的间隙锁互相阻塞。
-        if (hadImages) images.replace(id, merchant, album);
-        else if (!album.isEmpty()) images.insertInitial(id, merchant, album);
+        if (hadImages) images.replace(p.getId(), p.getMerchantId(), album);
+        else if (!album.isEmpty()) images.insertInitial(p.getId(), p.getMerchantId(), album);
     }
 
     /**
@@ -207,7 +216,7 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public void forceUnpublish(String id) {
-        ProductAggregate p = repository.find(id, true);
+        ProductAggregate p = repository.find(cleanText(id, "商品编号", 64), true);
         require(p != null, ResponseCode.NOT_FOUND);
         p.unpublish();
         repository.save(p);
@@ -219,12 +228,21 @@ public class CatalogServiceImpl implements ICatalogService {
 
     public List<ProductAggregate> search(String merchant, String q, String category, boolean pub, int page, int size, Long minPriceCent, Long maxPriceCent) {
         checkedPriceRange(minPriceCent, maxPriceCent);
-        return queries.search(merchant, Checks.optional(q, 100), category, pub, Checks.offset(page, size), size, minPriceCent, maxPriceCent);
+        return queries.search(
+            cleanNullable(merchant, 64),
+            cleanOptional(q, 100),
+            cleanNullable(category, 32),
+            pub,
+            Checks.offset(page, size),
+            size,
+            minPriceCent,
+            maxPriceCent
+        );
     }
 
     public List<String> scanIdsAfter(String after, int limit) {
         require(limit >= 1 && limit <= 100, ResponseCode.ILLEGAL_PARAMETER);
-        return queries.scanIdsAfter(after == null ? "" : after, limit);
+        return queries.scanIdsAfter(cleanOptional(after, 64), limit);
     }
 
     private String checkedSort(String sort) {
@@ -249,9 +267,9 @@ public class CatalogServiceImpl implements ICatalogService {
     ) {
         checkedPriceRange(minPriceCent, maxPriceCent);
         return queries.searchSorted(
-            merchant,
-            Checks.optional(q, 100),
-            category,
+            cleanNullable(merchant, 64),
+            cleanOptional(q, 100),
+            cleanNullable(category, 32),
             pub,
             Checks.offset(page, size),
             size,
@@ -262,7 +280,15 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<ProductAggregate> searchManagedSorted(String merchant, String q, String cat, String status, int page, int size, String sort) {
-        return queries.searchManagedSorted(merchant, Checks.optional(q, 100), cat, managedFilter(status), Checks.offset(page, size), size, checkedSort(sort));
+        return queries.searchManagedSorted(
+            cleanNullable(merchant, 64),
+            cleanOptional(q, 100),
+            cleanNullable(cat, 32),
+            managedFilter(status),
+            Checks.offset(page, size),
+            size,
+            checkedSort(sort)
+        );
     }
 
     public long count(String merchant, String q, String category, boolean pub) {
@@ -271,7 +297,7 @@ public class CatalogServiceImpl implements ICatalogService {
 
     public long count(String merchant, String q, String category, boolean pub, Long minPriceCent, Long maxPriceCent) {
         checkedPriceRange(minPriceCent, maxPriceCent);
-        return queries.count(merchant, Checks.optional(q, 100), category, pub, minPriceCent, maxPriceCent);
+        return queries.count(cleanNullable(merchant, 64), cleanOptional(q, 100), cleanNullable(category, 32), pub, minPriceCent, maxPriceCent);
     }
 
     /** 价格筛选只接受整数分；区间端点包含在内，下限不得高于上限。 */
@@ -284,7 +310,14 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<ProductAggregate> searchManaged(String merchant, String q, String category, String status, int page, int size) {
-        return queries.searchManaged(merchant, Checks.optional(q, 100), category, managedFilter(status), Checks.offset(page, size), size);
+        return queries.searchManaged(
+            cleanNullable(merchant, 64),
+            cleanOptional(q, 100),
+            cleanNullable(category, 32),
+            managedFilter(status),
+            Checks.offset(page, size),
+            size
+        );
     }
 
     /** LOW_STOCK 是查询条件，不能作为商品的持久化状态。 */
@@ -293,16 +326,18 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public long countManaged(String merchant, String q, String category, String status) {
-        return queries.countManaged(merchant, Checks.optional(q, 100), category, managedFilter(status));
+        return queries.countManaged(cleanNullable(merchant, 64), cleanOptional(q, 100), cleanNullable(category, 32), managedFilter(status));
     }
 
     public List<SkuOfferVO> availableOffers(List<String> ids) {
-        require(ids != null && ids.size() <= 300, ResponseCode.ILLEGAL_PARAMETER);
-        return repository
-            .offers(ids.stream().distinct().sorted().toList(), false)
-            .stream()
-            .filter(o -> "PUBLISHED".equals(o.productStatus()) && "ACTIVE".equals(o.skuStatus()))
-            .toList();
+        List<String> unique = canonicalSkuIds(ids, 300);
+        return unique.isEmpty()
+            ? List.of()
+            : repository
+                .offers(unique, false)
+                .stream()
+                .filter(o -> "PUBLISHED".equals(o.productStatus()) && "ACTIVE".equals(o.skuStatus()))
+                .toList();
     }
 
     @Override
@@ -313,11 +348,8 @@ public class CatalogServiceImpl implements ICatalogService {
     /** 历史提案只需要恢复仍存在的 SKU 关联，不能因单个失效 SKU 让整批读取失败。 */
     @Override
     public List<SkuOfferVO> resolveOffers(List<String> ids) {
-        require(
-            ids != null && ids.size() <= 1000 && ids.stream().allMatch(id -> id != null && !id.isBlank() && id.length() <= 64),
-            ResponseCode.ILLEGAL_PARAMETER
-        );
-        return ids.isEmpty() ? List.of() : repository.offers(ids.stream().distinct().sorted().toList(), false);
+        List<String> unique = canonicalSkuIds(ids, 1000);
+        return unique.isEmpty() ? List.of() : repository.offers(unique, false);
     }
 
     @Override
@@ -338,16 +370,20 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     private List<SkuOfferVO> loadOffers(List<String> ids, boolean sale, boolean lock) {
-        require(
-            ids != null && ids.size() <= 1000 && ids.stream().allMatch(id -> id != null && !id.isBlank() && id.length() <= 64),
-            ResponseCode.ILLEGAL_PARAMETER
-        );
-        List<String> unique = ids.stream().distinct().sorted().toList();
+        List<String> unique = canonicalSkuIds(ids, 1000);
         List<SkuOfferVO> offers = repository.offers(unique, lock);
         require(offers.size() == unique.size(), ResponseCode.PRODUCT_UNAVAILABLE);
         if (sale) for (SkuOfferVO o : offers)
             require(o.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && o.skuStatusEnum() == SkuStatusEnumVO.ACTIVE, ResponseCode.PRODUCT_UNAVAILABLE);
         return offers;
+    }
+
+    private List<String> canonicalSkuIds(List<String> ids, int maxSize) {
+        require(ids != null && ids.size() <= maxSize, ResponseCode.ILLEGAL_PARAMETER);
+        if (ids.isEmpty()) return List.of();
+        List<String> cleaned = new ArrayList<>(ids.size());
+        for (String id : ids) cleaned.add(cleanText(id, "SKU", 64));
+        return cleaned.stream().distinct().sorted().toList();
     }
 
     public List<CategoryVO> categories() {
@@ -356,22 +392,22 @@ public class CatalogServiceImpl implements ICatalogService {
 
     @Override
     public void addFavorite(String userId, String productId) {
-        repository.addFavorite(Checks.text(userId, "用户编号", 64), Checks.text(productId, "商品编号", 64));
+        repository.addFavorite(cleanText(userId, "用户编号", 64), cleanText(productId, "商品编号", 64));
     }
 
     @Override
     public void removeFavorite(String userId, String productId) {
-        repository.removeFavorite(Checks.text(userId, "用户编号", 64), Checks.text(productId, "商品编号", 64));
+        repository.removeFavorite(cleanText(userId, "用户编号", 64), cleanText(productId, "商品编号", 64));
     }
 
     @Override
     public List<String> favoriteProductIds(String userId, int limit) {
-        return repository.favoriteProductIds(Checks.text(userId, "用户编号", 64), Math.max(1, Math.min(limit, 100)));
+        return repository.favoriteProductIds(cleanText(userId, "用户编号", 64), Math.max(1, Math.min(limit, 100)));
     }
 
     @Override
     public boolean isFavorited(String userId, String productId) {
-        return repository.isFavorited(Checks.text(userId, "用户编号", 64), Checks.text(productId, "商品编号", 64));
+        return repository.isFavorited(cleanText(userId, "用户编号", 64), cleanText(productId, "商品编号", 64));
     }
 
     @Override
@@ -405,22 +441,53 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public void category(String code, String name, boolean active) {
-        String c = Checks.text(code, "类目编码", 32);
+        String c = cleanText(code, "类目编码", 32);
         require(c.matches("[a-z0-9_-]+"), ResponseCode.ILLEGAL_PARAMETER);
-        repository.category(c, Checks.text(name, "类目名称", 50), active);
+        repository.category(c, cleanText(name, "类目名称", 50), active);
     }
 
     public String storeImage(String merchantId, byte[] data) {
-        require(merchantId != null && !merchantId.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        return images.storeImage(data, merchantId);
+        String cleanMerchant = cleanText(merchantId, "商户编号", 36);
+        require(data != null && data.length > 0, ResponseCode.UPLOAD_INVALID);
+        return images.storeImage(data, cleanMerchant);
     }
 
     private List<String> checkedImages(List<String> values, String legacy) {
-        List<String> requested = values == null ? (legacy == null || legacy.isBlank() ? List.of() : List.of(legacy)) : values;
+        List<String> requested;
+        if (values == null) {
+            if (legacy != null) require(!hasControlChar(legacy), ResponseCode.ILLEGAL_PARAMETER);
+            requested = legacy == null || legacy.isBlank() ? List.of() : List.of(legacy);
+        } else {
+            requested = values;
+        }
         require(requested.size() <= 8, ResponseCode.ILLEGAL_PARAMETER);
         require(requested.stream().allMatch(ProductImageRef::accepts), ResponseCode.ILLEGAL_PARAMETER);
         require(requested.stream().distinct().count() == requested.size(), ResponseCode.ILLEGAL_PARAMETER);
         // URL 只作为客户端引用；适配器还要核验对象存在，不能伪造 /media 地址写入图片表。
         return List.copyOf(requested);
+    }
+
+    private static String cleanText(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.optional(value, max);
+    }
+
+    private static String cleanNullable(String value, int max) {
+        if (value == null) return null;
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return Checks.optional(value, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }
