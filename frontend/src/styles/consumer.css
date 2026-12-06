@@ -6027,6 +6027,23 @@
   font-size: 15px;
 }
 
+.account-security-card {
+  margin-bottom: 14px;
+}
+
+.account-security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.account-security-actions .teal-button {
+  margin-top: 0;
+  min-height: 40px;
+  font-size: 14px;
+}
+
 .invitation-line {
   display: flex;
   justify-content: space-between;
