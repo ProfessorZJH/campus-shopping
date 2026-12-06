@@ -73,6 +73,10 @@ CONTROLLER_FOLDERS: dict[str, tuple[str, str]] = {
         '16-商户经营洞察',
         '商户与平台管理员只读查询门店经营健康度、在售规格补货紧急度 Top 10、履约与售后压力及可执行建议。',
     ),
+    'PlatformGovernanceController.java': (
+        '17-平台治理总览',
+        '平台管理员只读查询全站商户经营、入驻待审、商品上架、售后争议与知识库索引健康治理总览与风险告警。',
+    ),
 }
 
 ACCESS_LABELS: dict[str, str] = {
@@ -229,6 +233,9 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
 
     # 16-商户经营洞察 (1)
     'GET /api/v1/merchants/{merchantId}/insights': ('商户查询经营健康度与补货洞察', '基于真实交易、库存、履约与售后数据确定性计算指定窗口天数（1～30 天）内的门店健康状态、补货告警 Top 10 与可执行经营建议；需平台管理员或具备 dashboard.read 实时权限的商户成员访问。'),
+
+    # 17-平台治理总览 (1)
+    'GET /api/v1/admin/governance/overview': ('平台获取运营治理健康总览', '平台管理员只读聚合查询全站商户、入驻待审、商品发布、售后争议与知识库索引状态，确定性输出健康等级、风险告警与中文治理建议（默认窗口 7 天，合法范围 1～30 天）。'),
 }
 
 # 公共请求参数（path / query / header）中文说明
@@ -242,7 +249,7 @@ PARAM_DOCS: dict[str, str] = {
     'code': '商户自定义角色编码',
     'conversationId': 'AI 导购会话 ID（UUID）',
     'cursor': '游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）',
-    'days': '经营洞察回顾窗口天数（默认 7，合法范围 1～30）',
+    'days': '统计回顾窗口天数（默认 7，合法范围 1～30）',
     'documentId': '知识文档版本 ID（UUID）',
     'from': '起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）',
     'id': '邀请记录 ID（UUID）',
@@ -293,6 +300,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'DocumentUploadRequestDTO': '知识文档上传请求体（Base64）',
     'FavoriteStatusResponseDTO': '商品收藏状态响应',
     'FileUploadRequestDTO': '图片文件上传请求体（Base64）',
+    'GovernanceRiskAlertResponseDTO': '平台治理单条风险告警响应',
     'ImageResponseDTO': '商品图片明细响应',
     'InvitationRequestDTO': '发起商户成员邀请请求体',
     'InvitationResponseDTO': '商户成员邀请详情响应',
@@ -317,6 +325,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'PageResponseDTO': '标准分页响应包装结构',
     'PermissionResponseDTO': '商户 RBAC 权限项定义响应',
     'PickupResponseDTO': '到店自提履约状态响应',
+    'PlatformGovernanceOverviewResponseDTO': '平台运营治理健康总览快照响应',
     'PriceRequestDTO': 'SKU 改价请求体',
     'ProductImageUploadDTO': '图片上传成功地址响应',
     'ProductRecommendationsResponseDTO': '商详关联推荐响应（买了又买 + 本店热卖）',
@@ -580,6 +589,20 @@ FIELD_DOCS: dict[str, str] = {
     'estimatedDaysOfCover': '按窗口日均销量估算的当前可售天数（近期无销量时为 null）',
     'suggestedRestockQuantity': '建议补货数量（按 7 天安全可售覆盖目标计算，零库存时至少 10 件）',
     'urgency': '补货告警紧急度等级（CRITICAL 紧急 / LOW 低库存 / WATCH 关注）',
+    'healthLevel': '平台运营治理健康等级（HEALTHY 健康 / ATTENTION 需关注 / CRITICAL 严重告警）',
+    'totalMerchants': '全平台商户总数',
+    'activeMerchants': '全平台正常营业商户数',
+    'suspendedMerchants': '全平台暂停经营商户数',
+    'pendingApplications': '全平台待审核商户入驻申请数',
+    'totalProducts': '全平台商品总数（含草稿/上架/下架）',
+    'publishedProducts': '全平台正常营业商户已上架商品数',
+    'openAfterSales': '全平台未完结售后单总数（待商户处理 REQUESTED + 待平台裁决 DISPUTED）',
+    'platformReviewAfterSales': '全平台待平台最终裁决的争议售后单数（DISPUTED）',
+    'failedKnowledgeDocs': '全平台索引失败的知识文档数（FAILED）',
+    'indexingKnowledgeDocs': '全平台待索引或索引中的知识文档数（PENDING）',
+    'riskAlerts': '按严重度降序、计数降序与编码升序排列的平台风险告警列表（最多 10 条）',
+    'severity': '风险告警严重度等级（HIGH 高危 / MEDIUM 中危 / LOW 低危）',
+    'targetRoute': '该风险告警对应的前端治理跳转路由路径（如 /admin/disputes、/admin/applications、/admin/merchants、/admin/knowledge）',
 }
 
 # 按 "DTO.field" 精细覆写存在语境差异的同名字段
@@ -596,6 +619,13 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'ConversationTurnStatusResponseDTO.status': '导购轮次运行态（IDLE / RUNNING / CANCELING）',
     'MerchantInsightsResponseDTO.generatedAt': '经营洞察快照生成时间（ISO-8601 UTC）',
     'MerchantInsightsResponseDTO.refundRate': '统计窗口内退款率（0.0～1.0；已支付订单数为 0 时为 null）',
+    'PlatformGovernanceOverviewResponseDTO.windowDays': '本次平台治理总览统计窗口天数（默认 7，合法范围 1～30）',
+    'PlatformGovernanceOverviewResponseDTO.generatedAt': '平台治理总览快照生成时间（ISO-8601 UTC 字符串）',
+    'PlatformGovernanceOverviewResponseDTO.actionHints': '基于平台治理指标确定性生成的中文可执行治理建议列表（最多 6 条）',
+    'GovernanceRiskAlertResponseDTO.code': '平台风险告警编码（如 PLATFORM_DISPUTES / KNOWLEDGE_INDEX_FAILURES / PENDING_APPLICATIONS / SUSPENDED_MERCHANTS / OPEN_AFTER_SALES / STALE_INDEXING_DOCS）',
+    'GovernanceRiskAlertResponseDTO.title': '平台风险告警中文标题',
+    'GovernanceRiskAlertResponseDTO.count': '该风险告警对应的异常或积压实体计数',
+    'GovernanceRiskAlertResponseDTO.detail': '面向平台管理员的安全中文风险摘要（绝不包含个人隐私、凭据或异常堆栈）',
 }
 
 

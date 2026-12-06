@@ -79,6 +79,10 @@
     {
       "name": "16-商户经营洞察",
       "description": "商户与平台管理员只读查询门店经营健康度、在售规格补货紧急度 Top 10、履约与售后压力及可执行建议。"
+    },
+    {
+      "name": "17-平台治理总览",
+      "description": "平台管理员只读查询全站商户经营、入驻待审、商品上架、售后争议与知识库索引健康治理总览与风险告警。"
     }
   ],
   "paths": {
@@ -21812,7 +21816,7 @@
               "format": "int32",
               "default": 7
             },
-            "description": "经营洞察回顾窗口天数（默认 7，合法范围 1～30）"
+            "description": "统计回顾窗口天数（默认 7，合法范围 1～30）"
           }
         ],
         "responses": {
@@ -21841,6 +21845,173 @@
                         },
                         "data": {
                           "$ref": "#/components/schemas/MerchantInsightsResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/governance/overview": {
+      "get": {
+        "tags": [
+          "17-平台治理总览"
+        ],
+        "x-apifox-folder": "17-平台治理总览",
+        "summary": "平台获取运营治理健康总览",
+        "description": "平台管理员只读聚合查询全站商户、入驻待审、商品发布、售后争议与知识库索引状态，确定性输出健康等级、风险告警与中文治理建议（默认窗口 7 天，合法范围 1～30 天）。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "PlatformGovernanceController_overview",
+        "x-java-controller": "PlatformGovernanceController.java",
+        "x-java-method": "overview",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "统计回顾窗口天数（默认 7，合法范围 1～30）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PlatformGovernanceOverviewResponseDTO"
                         }
                       }
                     },
@@ -22947,6 +23118,52 @@
         "x-constraint-source": "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/RequestInputs.java",
         "additionalProperties": true,
         "title": "图片文件上传请求体（Base64）"
+      },
+      "GovernanceRiskAlertResponseDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "平台风险告警编码（如 PLATFORM_DISPUTES / KNOWLEDGE_INDEX_FAILURES / PENDING_APPLICATIONS / SUSPENDED_MERCHANTS / OPEN_AFTER_SALES / STALE_INDEXING_DOCS）"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ],
+            "description": "风险告警严重度等级（HIGH 高危 / MEDIUM 中危 / LOW 低危）"
+          },
+          "title": {
+            "type": "string",
+            "description": "平台风险告警中文标题"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该风险告警对应的异常或积压实体计数"
+          },
+          "detail": {
+            "type": "string",
+            "description": "面向平台管理员的安全中文风险摘要（绝不包含个人隐私、凭据或异常堆栈）"
+          },
+          "targetRoute": {
+            "type": "string",
+            "description": "该风险告警对应的前端治理跳转路由路径（如 /admin/disputes、/admin/applications、/admin/merchants、/admin/knowledge）"
+          }
+        },
+        "description": "平台治理单条风险告警响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/GovernanceRiskAlertResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "code",
+          "severity",
+          "title",
+          "count",
+          "detail",
+          "targetRoute"
+        ],
+        "x-nullable-fields": [],
+        "title": "平台治理单条风险告警响应"
       },
       "ImageResponseDTO": {
         "type": "object",
@@ -24306,6 +24523,113 @@
           "expiresAt"
         ],
         "title": "到店自提履约状态响应"
+      },
+      "PlatformGovernanceOverviewResponseDTO": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本次平台治理总览统计窗口天数（默认 7，合法范围 1～30）"
+          },
+          "generatedAt": {
+            "type": "string",
+            "description": "平台治理总览快照生成时间（ISO-8601 UTC 字符串）"
+          },
+          "healthLevel": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "ATTENTION",
+              "CRITICAL"
+            ],
+            "description": "平台运营治理健康等级（HEALTHY 健康 / ATTENTION 需关注 / CRITICAL 严重告警）"
+          },
+          "totalMerchants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台商户总数"
+          },
+          "activeMerchants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台正常营业商户数"
+          },
+          "suspendedMerchants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台暂停经营商户数"
+          },
+          "pendingApplications": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台待审核商户入驻申请数"
+          },
+          "totalProducts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台商品总数（含草稿/上架/下架）"
+          },
+          "publishedProducts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台正常营业商户已上架商品数"
+          },
+          "openAfterSales": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台未完结售后单总数（待商户处理 REQUESTED + 待平台裁决 DISPUTED）"
+          },
+          "platformReviewAfterSales": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台待平台最终裁决的争议售后单数（DISPUTED）"
+          },
+          "failedKnowledgeDocs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台索引失败的知识文档数（FAILED）"
+          },
+          "indexingKnowledgeDocs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "全平台待索引或索引中的知识文档数（PENDING）"
+          },
+          "riskAlerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GovernanceRiskAlertResponseDTO"
+            },
+            "description": "按严重度降序、计数降序与编码升序排列的平台风险告警列表（最多 10 条）"
+          },
+          "actionHints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "基于平台治理指标确定性生成的中文可执行治理建议列表（最多 6 条）"
+          }
+        },
+        "description": "平台运营治理健康总览快照响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/PlatformGovernanceOverviewResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "windowDays",
+          "generatedAt",
+          "healthLevel",
+          "totalMerchants",
+          "activeMerchants",
+          "suspendedMerchants",
+          "pendingApplications",
+          "totalProducts",
+          "publishedProducts",
+          "openAfterSales",
+          "platformReviewAfterSales",
+          "failedKnowledgeDocs",
+          "indexingKnowledgeDocs",
+          "riskAlerts",
+          "actionHints"
+        ],
+        "x-nullable-fields": [],
+        "title": "平台运营治理健康总览快照响应"
       },
       "PriceRequestDTO": {
         "type": "object",

@@ -18,6 +18,7 @@ FIELDS = {
     'CurrentUserResponseDTO': ('userId username displayName status', ''),
     'DiscoveryHomeResponseDTO': ('hotKeywords hotProducts recommendedProducts recentProducts favoriteProductIds', ''),
     'FavoriteStatusResponseDTO': ('productId favorited', ''),
+    'GovernanceRiskAlertResponseDTO': ('code severity title count detail targetRoute', ''),
     'ImageResponseDTO': ('url imageId provider sortOrder', ''),
     'InvitationResponseDTO': ('id merchantId targetUserId status expiresAt', ''),
     'KnowledgeBaseResponseDTO': ('id name visibility', 'merchantId'),
@@ -36,6 +37,7 @@ FIELDS = {
     'PageResponseDTO': ('items page size total hasNext', ''),
     'PermissionResponseDTO': ('code label grantable', ''),
     'PickupResponseDTO': ('status pickupCode', 'expiresAt'),
+    'PlatformGovernanceOverviewResponseDTO': ('windowDays generatedAt healthLevel totalMerchants activeMerchants suspendedMerchants pendingApplications totalProducts publishedProducts openAfterSales platformReviewAfterSales failedKnowledgeDocs indexingKnowledgeDocs riskAlerts actionHints', ''),
     'ProductImageUploadDTO': ('url', ''),
     'ProductRecommendationsResponseDTO': ('boughtTogether sameStoreHot', ''),
     'ProductResponseDTO': ('productId merchantId merchantName merchantStoreName merchantLocation storeId title description categoryCode imageUrl status version skus images', ''),
@@ -109,6 +111,8 @@ def merge_response_rules(schemas, root):
         'type': 'object', 'additionalProperties': {'type': 'array', 'items': {'type': 'string'}, 'uniqueItems': True}}
     schemas['MerchantInsightsResponseDTO']['properties']['healthStatus']['enum'] = ['HEALTHY', 'WATCH', 'ACTION_REQUIRED']
     schemas['RestockAlertResponseDTO']['properties']['urgency']['enum'] = ['CRITICAL', 'LOW', 'WATCH']
+    schemas['PlatformGovernanceOverviewResponseDTO']['properties']['healthLevel']['enum'] = ['HEALTHY', 'ATTENTION', 'CRITICAL']
+    schemas['GovernanceRiskAlertResponseDTO']['properties']['severity']['enum'] = ['HIGH', 'MEDIUM', 'LOW']
 
 
 def success_data(row, schema):
