@@ -22,7 +22,10 @@ import java.time.*;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 每页固定批量加载，权限检查先于批量明细读取；同事务保持一致读快照。 */
@@ -31,6 +34,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     private static final Duration PLATFORM_ORDER_WINDOW = Duration.ofDays(365);
+    private static final ZoneId STATISTICS_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final Duration OPERATIONS_STATS_CACHE_TTL = Duration.ofSeconds(15);
+    private static final int MAX_OPERATIONS_STATS_CACHE_ENTRIES = 128;
+    private static final String SCOPE_PLATFORM = "PLATFORM";
+    private static final String SCOPE_MERCHANT = "MERCHANT";
+
+    private record OperationsStatsCacheKey(
+        String scopeType,
+        String scopeId,
+        int periodDays,
+        Instant periodStart,
+        Instant periodEnd,
+        String timezone,
+        boolean rollingNow
+    ) {}
+
+    private record CachedOperationsStats(OperationsStatisticsVO snapshot, Instant expiresAt) {}
 
     private final IOrderQueryService orders;
     private final IAfterSaleQueryService afterSales;
@@ -39,6 +59,10 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     private final IMerchantService merchants;
     private final IAccessService access;
     private final IUserAccountService accounts;
+    private final Clock clock;
+    private final Object statsCacheLock = new Object();
+    private final LinkedHashMap<OperationsStatsCacheKey, CachedOperationsStats> operationsStatsCache;
+    private long statsInvalidationVersion;
 
     public OrderQueryCaseImpl(
         IOrderQueryService orders,
@@ -49,6 +73,19 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         IAccessService access,
         IUserAccountService accounts
     ) {
+        this(orders, afterSales, fulfillment, events, merchants, access, accounts, Clock.systemUTC());
+    }
+
+    public OrderQueryCaseImpl(
+        IOrderQueryService orders,
+        IAfterSaleQueryService afterSales,
+        IFulfillmentService fulfillment,
+        IOrderEventService events,
+        IMerchantService merchants,
+        IAccessService access,
+        IUserAccountService accounts,
+        Clock clock
+    ) {
         this.orders = orders;
         this.afterSales = afterSales;
         this.fulfillment = fulfillment;
@@ -56,6 +93,36 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         this.merchants = merchants;
         this.access = access;
         this.accounts = accounts;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.operationsStatsCache = new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<OperationsStatsCacheKey, CachedOperationsStats> eldest) {
+                return size() > MAX_OPERATIONS_STATS_CACHE_ENTRIES;
+            }
+        };
+    }
+
+    @Autowired
+    public OrderQueryCaseImpl(
+        IOrderQueryService orders,
+        IAfterSaleQueryService afterSales,
+        IFulfillmentService fulfillment,
+        IOrderEventService events,
+        IMerchantService merchants,
+        IAccessService access,
+        IUserAccountService accounts,
+        ObjectProvider<Clock> clockProvider
+    ) {
+        this(
+            orders,
+            afterSales,
+            fulfillment,
+            events,
+            merchants,
+            access,
+            accounts,
+            clockProvider == null ? Clock.systemUTC() : clockProvider.getIfAvailable(Clock::systemUTC)
+        );
     }
 
     public OrderPage mine(String actor, String state, int page, int size) {
@@ -76,7 +143,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     public OrderPage platform(String actor, String state, int page, int size, String q) {
         access.requireAdmin(actor);
-        Instant since = Instant.now().minus(PLATFORM_ORDER_WINDOW);
+        Instant since = clock.instant().minus(PLATFORM_ORDER_WINDOW);
         return new OrderPage(views(orders.orders(null, null, state, page, size, q, since)), orders.countOrders(null, null, state, q, since));
     }
 
@@ -111,21 +178,104 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         return orders.statistics(merchant);
     }
 
+    @Override
     public OperationsStatisticsVO operationsStatistics(String actor, String merchant, int periodDays, String to) {
+        return operationsStatistics(actor, merchant, periodDays, to, false);
+    }
+
+    /**
+     * 经营统计只读投影查询（15s 有界短 TTL，上限 128 项）。
+     * 每次调用必须先执行实时 RBAC 鉴权，严禁缓存鉴权结论；缓存键严格区分平台/商户作用域、统计窗口与时区，杜绝跨商户串读。
+     */
+    public OperationsStatisticsVO operationsStatistics(String actor, String merchant, int periodDays, String to, boolean bypassCache) {
         if (merchant == null) access.requireAdmin(actor);
         else access.requirePermission(actor, merchant, "dashboard.read");
         Checks.require(periodDays == 7 || periodDays == 30, ResponseCode.ILLEGAL_PARAMETER);
-        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        boolean rollingNow = to == null || to.isBlank();
+        Instant now = clock.instant();
         Instant end;
         try {
-            end = to == null || to.isBlank() ? ZonedDateTime.now(zone).toInstant() : parseStatisticsEnd(to);
+            end = rollingNow ? now : parseStatisticsEnd(to);
         } catch (DateTimeParseException e) {
             throw new cn.bugstack.ai.types.exception.AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
-        Instant now = Instant.now();
         Checks.require(!end.isAfter(now.plusSeconds(5)), ResponseCode.ILLEGAL_PARAMETER);
-        Instant start = end.atZone(zone).minusDays(periodDays).toInstant();
-        return orders.operationsStatistics(merchant, start, end, now, zone.getId());
+        Instant start = end.atZone(STATISTICS_ZONE).minusDays(periodDays).toInstant();
+
+        String scopeType = merchant == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
+        String scopeId = merchant == null ? SCOPE_PLATFORM : merchant;
+        OperationsStatsCacheKey cacheKey = new OperationsStatsCacheKey(
+            scopeType,
+            scopeId,
+            periodDays,
+            rollingNow ? null : start,
+            rollingNow ? null : end,
+            STATISTICS_ZONE.getId(),
+            rollingNow
+        );
+        if (!bypassCache) {
+            OperationsStatisticsVO cached = readCachedOperationsStats(cacheKey, now);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        long expectedInvalidationVersion = currentStatsInvalidationVersion();
+
+        // 在锁外执行聚合 SQL，避免阻塞其他商户或平台的缓存读写。
+        OperationsStatisticsVO fresh = orders.operationsStatistics(merchant, start, end, now, STATISTICS_ZONE.getId());
+        if (fresh != null) {
+            storeCachedOperationsStats(cacheKey, fresh, now, expectedInvalidationVersion);
+        }
+        return fresh;
+    }
+
+    /** 清空全部经营统计只读快照缓存。 */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void invalidateOperationsStatistics() {
+        synchronized (statsCacheLock) {
+            statsInvalidationVersion++;
+            operationsStatsCache.clear();
+        }
+    }
+
+    /** 按平台（merchantOrNull == null）或指定商户作用域清空经营统计缓存。 */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void invalidateOperationsStatistics(String merchantOrNull) {
+        String scopeType = merchantOrNull == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
+        String scopeId = merchantOrNull == null ? SCOPE_PLATFORM : merchantOrNull;
+        synchronized (statsCacheLock) {
+            statsInvalidationVersion++;
+            operationsStatsCache.keySet().removeIf(key -> scopeType.equals(key.scopeType()) && scopeId.equals(key.scopeId()));
+        }
+    }
+
+    private long currentStatsInvalidationVersion() {
+        synchronized (statsCacheLock) {
+            return statsInvalidationVersion;
+        }
+    }
+
+    private OperationsStatisticsVO readCachedOperationsStats(OperationsStatsCacheKey key, Instant now) {
+        synchronized (statsCacheLock) {
+            CachedOperationsStats entry = operationsStatsCache.get(key);
+            if (entry == null) {
+                return null;
+            }
+            if (!now.isBefore(entry.expiresAt())) {
+                operationsStatsCache.remove(key);
+                return null;
+            }
+            return entry.snapshot();
+        }
+    }
+
+    private void storeCachedOperationsStats(OperationsStatsCacheKey key, OperationsStatisticsVO snapshot, Instant now, long expectedInvalidationVersion) {
+        synchronized (statsCacheLock) {
+            if (statsInvalidationVersion != expectedInvalidationVersion) {
+                return;
+            }
+            operationsStatsCache.put(key, new CachedOperationsStats(snapshot, now.plus(OPERATIONS_STATS_CACHE_TTL)));
+        }
     }
 
     private Instant parseStatisticsEnd(String value) {
