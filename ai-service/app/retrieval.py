@@ -20,11 +20,30 @@ INTERNAL_SNIPPET='内部资料来源，原文片段不公开展示'
 
 _ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]+")
 _CJK_SEQ_RE = re.compile(r"[\u3400-\u9fff]+")
+_LEADING_CJK_RE = re.compile(r"[\u3400-\u9fff]+")
 _CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！？!?\n]+")
+_TURN_SPLIT_RE = re.compile(r"(?<=[？?。！!])\s+")
+_PASSAGE_SENT_SPLIT_RE = re.compile(r"[。；;！？!?\n]+")
+_DOC_HEADER_ECHO_RE = re.compile(
+    r"^(?:\s*【[^】]{1,40}】\s*)*(?:\s*《[^》]{1,80}》\s*)?"
+)
+_SECTION_HEADING_RE = re.compile(
+    r"(?:^|[\s。；;！？!?])("
+    r"第[一二三四五六七八九十百\d]+[条章节款项]\s*[^：:\n。；;]{2,48}"
+    r"|[一二三四五六七八九十]+、[^：:\n。；;]{2,48}"
+    r")[：:]"
+    r"|(?:^|\n)#{1,4}\s+([^\n]{2,64})"
+)
+_GENERIC_SUBJECT_PREFIX_RE = re.compile(r"^(?:校园|全站|平台|学生|智能|通用|系统|内部|商户|门店|后台|运营|风控)")
 _SERVICE_FOCUS_RE = re.compile(
     r"规则|规定|政策|须知|说明|流程|办法|细则|规范|指南|标准|质保|保修|换新|调换|退换|退款|退货|售后|"
-    r"自提|取货|分单|拆单|营业|配送|支付|付款|发票|条件|要求|限制|时限|时间|费用|"
+    r"自提|取货|代领|代取|延时|核销|分单|拆单|不同门店|跨店|多门店|营业|配送|快递|邮寄|支付|付款|发票|"
+    r"限电|功率|用电|温控|保质|仲裁|风控|举证|隐私|不外发|条件|要求|限制|时限|时间|费用|"
     r"顺便|另外|请问|怎么|如何|怎样|多久|几点|多少|在哪|哪里|位置|地址|能否|是否|能不能|可以吗|吗$|呢$"
+)
+_PURE_KNOWLEDGE_CLAUSE_RE = re.compile(
+    r"请问|多久|过期|失效|怎么规定|什么规定|怎么算|怎么走|怎么处理|怎么执行|"
+    r"有这回事|支持吗|能不能用|是否合规|合不合规|怎么写|怎么界定|是不是|听说|求证|赔付|赔偿"
 )
 _KNOWLEDGE_NOISE_PHRASES = (
     "请问", "一下", "帮我", "给我", "顺便", "另外", "同时", "问下", "查下", "确认下", "看看",
@@ -58,13 +77,52 @@ def _phrase_tokens(text: str) -> Counter[str]:
     return bag
 
 
+def _extract_section_headings(body: str) -> str:
+    """提取分片正文中的结构化章节/条款标题（第X条…：/一、…：/Markdown # 标题）。"""
+    headings: list[str] = []
+    for match in _SECTION_HEADING_RE.finditer(body or ""):
+        heading = (match.group(1) or match.group(2) or "").strip()
+        if heading:
+            headings.append(heading)
+    return " ".join(headings)
+
+
+def _strip_doc_header_echo(body: str) -> str:
+    """剥离首片开头重复回显的文档级横幅与书名号总标题，避免 ord0 重复累计文档总标题而压制深层精准条款。"""
+    stripped = _DOC_HEADER_ECHO_RE.sub("", body or "", count=1).strip()
+    return stripped if stripped else (body or "")
+
+
 _SHOPPING_CLAUSE_HINT_RE = re.compile(
-    r"预算|元以内|块钱|想买|要买|帮我买|帮我挑|帮我选|帮我配|搭配买|推荐|对比|比一下|比比|想入|来一|来两|来三|\d+\s*[元块]"
+    r"预算|元以内|块钱|想买|要买|帮我买|帮我挑|帮我选|帮我配|搭配买|想入|"
+    r"买\s*(?:\d+|[一二两三四五六七八九十]+)\s*[个件份瓶盒包本支杯袋斤条双把台张根套箱桶罐卷只副对枚盏筒]|"
+    r"来[一二两三四五六七八九十\d]|对比|比一下|比比|求推荐|帮我推荐|推荐[一几]|"
+    r"有没有.{1,25}(?:东西|穿戴|用品|款式)|\d+\s*[元块](?:以内|以下|之内|左右|整)?"
 )
 
 
+def _is_shopping_clause(clause: str) -> bool:
+    if _PURE_KNOWLEDGE_CLAUSE_RE.search(clause):
+        return False
+    return bool(_SHOPPING_CLAUSE_HINT_RE.search(clause))
+
+
+def _extract_service_focus_query(query: str) -> str:
+    """在“购物+规则”混合提问中提取规则/服务聚焦子句；纯知识问答返回空串以保持全句语义完整。"""
+    clauses = [part.strip() for part in _CLAUSE_SPLIT_RE.split(query) if part.strip()]
+    if len(clauses) < 2 or not any(_is_shopping_clause(c) for c in clauses):
+        return ""
+    focus_clauses = [
+        c for c in clauses
+        if _SERVICE_FOCUS_RE.search(c) and not _is_shopping_clause(c)
+    ]
+    if not focus_clauses or len(focus_clauses) >= len(clauses):
+        return ""
+    return " ".join(focus_clauses)
+
+
 def _query_phrase_weights(query: str) -> dict[str, float]:
-    """为知识检索生成多字词项权重；仅在“购物+规则”混合提问时聚焦规则/服务子句、弱化纯商品描述词。"""
+    """为知识检索生成多字词项权重：混合提问聚焦规则子句，多轮改写对最新追问施加温和近因加权。"""
     cleaned = query.lower()
     for noise in _KNOWLEDGE_NOISE_PHRASES:
         cleaned = cleaned.replace(noise, " ")
@@ -72,26 +130,106 @@ def _query_phrase_weights(query: str) -> dict[str, float]:
     if not base_counts:
         return {}
 
-    weights: dict[str, float] = {term: 1.0 for term in base_counts}
-    clauses = [part.strip() for part in _CLAUSE_SPLIT_RE.split(query) if part.strip()]
-    if len(clauses) >= 2 and any(_SHOPPING_CLAUSE_HINT_RE.search(c) for c in clauses):
-        focus_clauses = [
-            c for c in clauses
-            if _SERVICE_FOCUS_RE.search(c) and not _SHOPPING_CLAUSE_HINT_RE.search(c)
-        ]
-        if focus_clauses and len(focus_clauses) < len(clauses):
-            focus_text = " ".join(focus_clauses).lower()
-            for noise in _KNOWLEDGE_NOISE_PHRASES:
-                focus_text = focus_text.replace(noise, " ")
-            focus_terms = set(_phrase_tokens(focus_text))
-            if focus_terms:
-                weights = {
-                    term: (2.8 if term in focus_terms else 0.45)
-                    for term in base_counts
-                }
-                for term in focus_terms:
-                    weights.setdefault(term, 2.8)
-    return weights
+    focus_query = _extract_service_focus_query(query)
+    if focus_query:
+        focus_text = focus_query.lower()
+        for noise in _KNOWLEDGE_NOISE_PHRASES:
+            focus_text = focus_text.replace(noise, " ")
+        focus_terms = set(_phrase_tokens(focus_text))
+        if focus_terms:
+            weights = {
+                term: (3.0 if term in focus_terms else 0.30)
+                for term in base_counts
+            }
+            for term in focus_terms:
+                weights.setdefault(term, 3.0)
+            return weights
+
+    turns = [t.strip() for t in _TURN_SPLIT_RE.split(query.strip()) if t.strip()]
+    if len(turns) >= 2 and len(turns[-1]) >= 6:
+        latest_text = turns[-1].lower()
+        for noise in _KNOWLEDGE_NOISE_PHRASES:
+            latest_text = latest_text.replace(noise, " ")
+        latest_terms = set(_phrase_tokens(latest_text))
+        if latest_terms:
+            weights = {
+                term: (2.05 if term in latest_terms else 0.60)
+                for term in base_counts
+            }
+            for term in latest_terms:
+                weights.setdefault(term, 2.05)
+            return weights
+
+    return {term: 1.0 for term in base_counts}
+
+
+def _discover_doc_subjects(rows: list[dict[str, Any]]) -> tuple[dict[str, str], tuple[str, ...]]:
+    """从已授权文档标题中自动聚类出独立实体/门店主体名称，用于消解跨主体引用干扰（严格限于已授权集合）。"""
+    doc_titles: dict[str, str] = {}
+    for r in rows:
+        did = r['doc_id']
+        if did not in doc_titles:
+            doc_titles[did] = (r.get('title') or '').strip()
+    n_docs = len(doc_titles)
+    if n_docs < 4:
+        return {}, ()
+    # 剥离标题开头可能存在的【内部】/【公告】等前缀标签后再聚类主体名称。
+    clean_titles: dict[str, str] = {}
+    for did, title in doc_titles.items():
+        clean_titles[did] = _DOC_HEADER_ECHO_RE.sub("", title, count=1).strip() or title
+    prefix_docs: dict[str, set[str]] = {}
+    for did, title in clean_titles.items():
+        m = _LEADING_CJK_RE.match(title)
+        if not m:
+            continue
+        lead = m.group(0)
+        max_len = min(8, len(lead))
+        for length in range(4, max_len + 1):
+            prefix_docs.setdefault(lead[:length], set()).add(did)
+    max_entity_docs = max(4, int(n_docs * 0.16))
+    global_prefixes = {
+        p for p, dids in prefix_docs.items()
+        if len(dids) > max_entity_docs or _GENERIC_SUBJECT_PREFIX_RE.match(p)
+    }
+    candidates = {
+        p: dids for p, dids in prefix_docs.items()
+        if 2 <= len(dids) <= max_entity_docs and not any(p.startswith(gp) for gp in global_prefixes)
+    }
+    if not candidates:
+        return {}, ()
+    maximal: dict[str, set[str]] = {}
+    # 先移除覆盖文档集完全相同的短前缀（保留最完整实体名，如“博雅文具书屋”替代“博雅文具”）。
+    for p, dids in sorted(candidates.items(), key=lambda kv: (-len(kv[0]), kv[0])):
+        if any(long_p.startswith(p) and long_dids == dids for long_p, long_dids in maximal.items()):
+            continue
+        maximal[p] = dids
+    # 再合并子前缀分簇：若某更长前缀（如“<门店名>内部…”）仅为合法父实体前缀的真子集，则归并至父实体，避免把同店内部文档误判为外来实体。
+    merged: dict[str, set[str]] = {}
+    for p, dids in sorted(maximal.items(), key=lambda kv: (len(kv[0]), kv[0])):
+        if any(p.startswith(parent_p) and dids < parent_dids for parent_p, parent_dids in merged.items()):
+            continue
+        merged[p] = dids
+    subjects = tuple(sorted(merged.keys(), key=lambda s: (-len(s), s)))
+    # 按标题包含主体名称归属文档（覆盖“【内部】<门店名>…”等带前缀标题，避免误判为无关主体）。
+    doc_to_subject: dict[str, str] = {}
+    for did, title in doc_titles.items():
+        for subj in subjects:
+            if subj in title:
+                doc_to_subject[did] = subj
+                break
+    return doc_to_subject, subjects
+
+
+def _match_queried_subjects(query: str, subjects: tuple[str, ...]) -> set[str]:
+    if not query or not subjects:
+        return set()
+    matched: set[str] = set()
+    for subj in subjects:
+        if subj in query:
+            matched.add(subj)
+        elif len(subj) >= 5 and re.search(re.escape(subj[:2]) + r"[\u3400-\u9fff]{0,2}" + re.escape(subj[-2:]), query):
+            matched.add(subj)
+    return matched
 
 def local_vector(text: str, size: int=256) -> list[float]:
     values=[0.0]*size
@@ -167,9 +305,13 @@ class KnowledgeStore:
         self._qdrant_lock=threading.Lock();self._qdrant_client: httpx.Client | None=None
         self._chunk_cache_lock=threading.Lock()
         self._retrieval_cache=RetrievalCache()
+        self._subject_cache: OrderedDict[tuple[int, tuple[str, ...]], tuple[dict[str, str], tuple[str, ...]]] = OrderedDict()
         self._chunk_cache: OrderedDict[
             tuple[str, int, str, str, str],
-            tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]],
+            tuple[
+                Counter[str], int, str, list[float] | None, float,
+                Counter[str], int, Counter[str], int, Counter[str], int, tuple[frozenset[str], ...],
+            ],
         ] = OrderedDict()
         db_path = Path(settings.db_path)
         fresh = not db_path.exists()
@@ -194,13 +336,17 @@ class KnowledgeStore:
             stale = [k for k in self._chunk_cache if k[0].startswith(prefix) or k[0] == doc_id]
             for k in stale:
                 self._chunk_cache.pop(k, None)
+            self._subject_cache.clear()
     def _chunk_features(
         self,
         row: dict[str, Any],
         *,
         need_vector: bool,
-    ) -> tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]]:
-        """缓存分片分词频次、内容哈希、已解析向量与标题/正文短语频次（按分片 ID/版本/模型/原文精确命中，避免外部改写脏读）。"""
+    ) -> tuple[
+        Counter[str], int, str, list[float] | None, float,
+        Counter[str], int, Counter[str], int, Counter[str], int, tuple[frozenset[str], ...],
+    ]:
+        """缓存分片分词频次、内容哈希、已解析向量及标题/章节小标题/正文/句级短语特征（精确键命中，避免脏读）。"""
         key = (row['id'], row['document_version'], row['model'], row['title'], row['body'])
         with self._chunk_cache_lock:
             cached = self._chunk_cache.get(key)
@@ -208,20 +354,38 @@ class KnowledgeStore:
                 self._chunk_cache.move_to_end(key)
                 return cached
         if cached is not None:
-            term_counts, term_len, content_hash, _, _, body_phrases, body_phrase_len, title_phrases = cached
+            (
+                term_counts, term_len, content_hash, _, _,
+                body_phrases, body_phrase_len, title_phrases, title_phrase_len,
+                heading_phrases, heading_phrase_len, sentence_phrases,
+            ) = cached
         else:
-            term_counts = Counter(tokens(row['title'] + ' ' + row['body']))
+            body_text = row['body']
+            stripped_body = _strip_doc_header_echo(body_text)
+            term_counts = Counter(tokens(row['title'] + ' ' + body_text))
             term_len = sum(term_counts.values())
-            content_hash = hashlib.sha256(row['body'].encode('utf-8')).hexdigest()
-            body_phrases = _phrase_tokens(row['body'])
+            content_hash = hashlib.sha256(body_text.encode('utf-8')).hexdigest()
+            body_phrases = _phrase_tokens(stripped_body)
             body_phrase_len = sum(body_phrases.values())
             title_phrases = _phrase_tokens(row['title'])
+            title_phrase_len = sum(title_phrases.values())
+            heading_phrases = _phrase_tokens(_extract_section_headings(body_text))
+            heading_phrase_len = sum(heading_phrases.values())
+            sentence_phrases = tuple(
+                frozenset(_phrase_tokens(sent))
+                for sent in _PASSAGE_SENT_SPLIT_RE.split(stripped_body)
+                if sent.strip()
+            )
         vec: list[float] | None = None
         vec_norm = 0.0
         if need_vector and row.get('embedding') is not None:
             vec = json.loads(row['embedding'])
             vec_norm = math.sqrt(sum(x * x for x in vec))
-        entry = (term_counts, term_len, content_hash, vec, vec_norm, body_phrases, body_phrase_len, title_phrases)
+        entry = (
+            term_counts, term_len, content_hash, vec, vec_norm,
+            body_phrases, body_phrase_len, title_phrases, title_phrase_len,
+            heading_phrases, heading_phrase_len, sentence_phrases,
+        )
         with self._chunk_cache_lock:
             self._chunk_cache[key] = entry
             self._chunk_cache.move_to_end(key)
@@ -233,20 +397,28 @@ class KnowledgeStore:
     def _phrase_specificity_ranking(
         query: str,
         rows: list[dict[str, Any]],
-        features: list[tuple[Counter[str], int, str, list[float] | None, float, Counter[str], int, Counter[str]]],
+        features: list[tuple[Any, ...]],
         candidate_indices: list[int],
+        *,
+        entity_terms: set[str] | None = None,
     ) -> list[tuple[int, float]]:
-        """基于多字词项（2/3-gram 与 ASCII 词）的 length-normalized BM25 精排，过滤单字噪声并区分同文档多分片正文。"""
+        """BM25F 分片级精排：融合正文、章节小标题、文档标题与局部窗口覆盖度，同时归一化长实体名二元组权重。"""
         if not candidate_indices:
             return []
         q_weights = _query_phrase_weights(query)
         if not q_weights:
             return []
+        # 长实体名称（如 6 字门店名）会拆出 5 个重叠二元组；温和归一化其单二元组权重，避免旁注提及门店名的无关文档淹没核心主题词。
+        if entity_terms:
+            q_weights = {
+                term: (w * 0.48 if term in entity_terms else w)
+                for term, w in q_weights.items()
+            }
         doc_count = len(rows)
-        # 统计所有授权分片的综合长度与正文长度，避免偏向多片长文档。
-        combined_lens = [f[6] + sum(f[7].values()) for f in features]
-        avg_len = (sum(combined_lens) / doc_count) or 1.0
         avg_body_len = (sum(f[6] for f in features) / doc_count) or 1.0
+        avg_title_len = (sum(f[8] for f in features) / doc_count) or 1.0
+        heading_lens = [f[10] for f in features if f[10] > 0]
+        avg_heading_len = (sum(heading_lens) / len(heading_lens)) if heading_lens else 12.0
         idfs: dict[str, float] = {}
         for term in q_weights:
             df = sum(1 for f in features if term in f[5] or term in f[7])
@@ -254,33 +426,76 @@ class KnowledgeStore:
                 idfs[term] = math.log(1.0 + (doc_count - df + 0.5) / (df + 0.5))
         if not idfs:
             return []
-        scored: list[tuple[int, float]] = []
+        weighted_idfs = {term: q_weights[term] * idf for term, idf in idfs.items()}
+        prelim: list[tuple[int, float, set[str]]] = []
         for i in candidate_indices:
             body_bag = features[i][5]
             body_len = features[i][6]
             title_bag = features[i][7]
-            denom_all = 1.2 * (0.25 + 0.75 * combined_lens[i] / avg_len)
+            title_len = features[i][8]
+            heading_bag = features[i][9]
+            heading_len = features[i][10]
+
             denom_body = 1.2 * (0.25 + 0.75 * body_len / avg_body_len)
-            combined_score = 0.0
-            body_only_score = 0.0
-            for term, idf in idfs.items():
-                w = q_weights[term]
+            denom_title = 1.2 * (0.35 + 0.65 * title_len / avg_title_len)
+            denom_heading = 1.2 * (0.35 + 0.65 * heading_len / avg_heading_len) if heading_len > 0 else 1.2
+
+            body_score = 0.0
+            title_score = 0.0
+            heading_score = 0.0
+            unique_body_idf = 0.0
+            matched_body_terms: set[str] = set()
+            for term, w_idf in weighted_idfs.items():
                 b_tf = body_bag.get(term, 0)
                 t_tf = title_bag.get(term, 0)
-                c_tf = b_tf + t_tf
-                if c_tf:
-                    combined_score += w * idf * (c_tf * 2.2) / (c_tf + denom_all)
+                h_tf = heading_bag.get(term, 0)
                 if b_tf:
-                    body_only_score += w * idf * (b_tf * 2.2) / (b_tf + denom_body)
-            total = combined_score + 0.25 * body_only_score
-            if total > 0.0:
-                scored.append((i, total))
+                    body_score += w_idf * (b_tf * 2.2) / (b_tf + denom_body)
+                if h_tf:
+                    heading_score += w_idf * (h_tf * 2.2) / (h_tf + denom_heading)
+                if t_tf:
+                    title_score += w_idf * (t_tf * 2.2) / (t_tf + denom_title)
+                if b_tf or h_tf:
+                    unique_body_idf += w_idf
+                    matched_body_terms.add(term)
+
+            base_total = (
+                body_score
+                + 0.34 * heading_score
+                + 1.05 * title_score
+                + 0.30 * unique_body_idf
+            )
+            if base_total > 0.0:
+                prelim.append((i, base_total, matched_body_terms))
+
+        if not prelim:
+            return []
+        prelim.sort(key=lambda item: (-item[1], rows[item[0]]['id']))
+        # 仅对初排前 32 个高潜分片计算两句滑动窗口集中度，既精准凸显条款密集分片又保持毫秒级延迟。
+        scored: list[tuple[int, float]] = []
+        for idx_p, (i, base_total, matched_body_terms) in enumerate(prelim):
+            best_window_idf = 0.0
+            if idx_p < 32 and len(matched_body_terms) >= 2:
+                sent_sets = features[i][11]
+                if sent_sets:
+                    n_sent = len(sent_sets)
+                    for s_idx in range(n_sent):
+                        window_terms = sent_sets[s_idx]
+                        if s_idx + 1 < n_sent:
+                            window_terms = window_terms | sent_sets[s_idx + 1]
+                        hits = matched_body_terms & window_terms
+                        if hits:
+                            win_score = sum(weighted_idfs[t] for t in hits)
+                            if win_score > best_window_idf:
+                                best_window_idf = win_score
+            scored.append((i, base_total + 0.35 * best_window_idf))
         scored.sort(key=lambda item: (-item[1], rows[item[0]]['id']))
         return scored[:30]
     def close(self):
         self._retrieval_cache.clear()
         with self._chunk_cache_lock:
             self._chunk_cache.clear()
+            self._subject_cache.clear()
         with self._qdrant_lock:
             if self._qdrant_client is not None and not self._qdrant_client.is_closed:
                 try:self._qdrant_client.close()
@@ -435,7 +650,8 @@ class KnowledgeStore:
             )
             for r in rows
         ]
-        sparse=bm25(query,[],_prepared=[(f[0],f[1]) for f in features])[:30]
+        prepared_bm25=[(f[0],f[1]) for f in features]
+        sparse=bm25(query,[],_prepared=prepared_bm25)[:30]
         by_id={r['id']:i for i,r in enumerate(rows)};dense=[];mode=self.provider.vector_mode
         try:
             if _strategy=='sparse':raise _SparseOnly()
@@ -486,25 +702,91 @@ class KnowledgeStore:
             # 存在真实远端语义向量时保持 BM25 与向量检索均衡融合。
             scores=reciprocal_rank_fusion(sparse,dense,weights=(1.0,1.0))
         else:
-            # 仅本地字符特征向量模式（含内部不可外发文档）：降权低精度 char-ngram 避免稀释 BM25，
-            # 融合多字词项 BM25 精排并保留归一化置信度间隔，防止随机哈希碰撞翻转高置信首条，
-            # 同时在混合提问与多分片文档中凸显深层高相关分片（ordinal>=1）。
+            # 仅本地字符特征向量模式（含内部不可外发文档）：以 BM25F 分片章节精排与聚焦规则子句为主，
+            # 对低精度 char-ngram 向量采用平滑微弱连续加权（消除 top-30 截断断崖导致的随机哈希翻排），
+            # 并结合已授权语料自动聚类的实体主体对齐，兼顾深层分片（ordinal>=1）与跨文档证据召回。
             candidate_pool=list(range(len(rows))) if len(rows)<=256 else list(dict.fromkeys([i for i,_ in sparse]+[i for i,_ in dense]))
-            phrase_rank=self._phrase_specificity_ranking(query,rows,features,candidate_pool)
-            if phrase_rank:
-                scores=reciprocal_rank_fusion(sparse,dense,phrase_rank,weights=(1.0,0.15,1.0))
+            focus_query=_extract_service_focus_query(query)
+            subj_key=(snapshot_epoch,tuple(sorted(allowed)))
+            with self._chunk_cache_lock:
+                cached_subj=self._subject_cache.get(subj_key)
+                if cached_subj is not None:
+                    self._subject_cache.move_to_end(subj_key)
+            if cached_subj is None:
+                cached_subj=_discover_doc_subjects(rows)
+                with self._chunk_cache_lock:
+                    self._subject_cache[subj_key]=cached_subj
+                    self._subject_cache.move_to_end(subj_key)
+                    while len(self._subject_cache)>256:
+                        self._subject_cache.popitem(last=False)
+            doc_to_subject,all_subjects=cached_subj
+            queried_subjects=_match_queried_subjects(focus_query,all_subjects) if focus_query else set()
+            if not queried_subjects and all_subjects:
+                queried_subjects=_match_queried_subjects(query,all_subjects)
+            entity_terms: set[str]=set()
+            for subj in queried_subjects:
+                entity_terms.update(_phrase_tokens(subj).keys())
+            focus_sparse=bm25(focus_query,[],_prepared=prepared_bm25)[:30] if focus_query else []
+            phrase_rank=self._phrase_specificity_ranking(
+                query,rows,features,candidate_pool,entity_terms=entity_terms or None,
+            )
+            if focus_sparse and phrase_rank:
+                scores=reciprocal_rank_fusion(sparse,focus_sparse,phrase_rank,weights=(0.40,1.15,1.40))
+            elif phrase_rank:
+                scores=reciprocal_rank_fusion(sparse,phrase_rank,weights=(1.0,1.30))
+            elif focus_sparse:
+                scores=reciprocal_rank_fusion(sparse,focus_sparse,weights=(0.50,1.15))
             else:
-                scores=reciprocal_rank_fusion(sparse,dense,weights=(1.0,0.15))
+                scores=reciprocal_rank_fusion(sparse,dense,weights=(1.0,0.08))
+            # 多子问/多方面知识检索融合：当纯知识提问包含 2..4 个独立子问句时，为每个子问的头部匹配分片叠加温和的方面覆盖分；
+            # 若为多轮改写查询，对最新追问子句赋予更高近因权重。
+            if not focus_query:
+                turns=[t.strip() for t in _TURN_SPLIT_RE.split(query.strip()) if t.strip()]
+                is_multiturn=len(turns)>=2 and len(turns[-1])>=6
+                latest_turn=turns[-1] if is_multiturn else ''
+                sub_clauses=[
+                    c.strip() for c in _CLAUSE_SPLIT_RE.split(query)
+                    if len(c.strip())>=6 and not _is_shopping_clause(c.strip())
+                ]
+                if 2<=len(sub_clauses)<=4:
+                    n_sub=len(sub_clauses)
+                    for clause in sub_clauses:
+                        recency_mult=(1.55 if clause in latest_turn else 0.45) if is_multiturn else 1.0
+                        aspect_w=(0.55/n_sub)*recency_mult
+                        c_rank=bm25(clause,[],_prepared=prepared_bm25)[:4]
+                        if not c_rank:
+                            continue
+                        c_max=c_rank[0][1] or 1.0
+                        for rank_pos,(idx_c,c_val) in enumerate(c_rank,1):
+                            scores[idx_c]=scores.get(idx_c,0.0)+aspect_w*(1.0/(60+rank_pos))+(0.004*recency_mult)*(c_val/c_max)/n_sub
+            if dense:
+                for i,d_val in dense:
+                    if d_val>0:
+                        scores[i]=scores.get(i,0.0)+0.002*min(1.0,float(d_val))
             if sparse:
                 max_sparse=sparse[0][1]
                 if max_sparse>0:
+                    s_scale=0.004 if focus_sparse else 0.010
                     for i,s_val in sparse:
-                        scores[i]=scores.get(i,0.0)+0.008*(s_val/max_sparse)
+                        scores[i]=scores.get(i,0.0)+s_scale*(s_val/max_sparse)
+            if focus_sparse:
+                max_focus=focus_sparse[0][1]
+                if max_focus>0:
+                    for i,fs_val in focus_sparse:
+                        scores[i]=scores.get(i,0.0)+0.010*(fs_val/max_focus)
             if phrase_rank:
                 max_phrase=phrase_rank[0][1]
                 if max_phrase>0:
+                    p_scale=0.018 if focus_sparse else 0.015
                     for i,p_val in phrase_rank:
-                        scores[i]=scores.get(i,0.0)+0.012*(p_val/max_phrase)
+                        scores[i]=scores.get(i,0.0)+p_scale*(p_val/max_phrase)
+            if queried_subjects:
+                for i in list(scores):
+                    subj=doc_to_subject.get(rows[i]['doc_id'])
+                    if subj in queried_subjects:
+                        scores[i]*=1.08
+                    elif subj is not None and not any(subj.startswith(qs) or qs.startswith(subj) for qs in queried_subjects):
+                        scores[i]*=0.58
         if _strategy=='hybrid':
             scores=_apply_doc_diversity_damping(scores,rows)
         selected=stable_top_k(scores,tie_breaker=lambda i: rows[i]['id'],limit=top_k)

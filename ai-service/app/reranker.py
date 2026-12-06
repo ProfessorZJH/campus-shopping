@@ -54,6 +54,23 @@ _GENERIC_QUERY_BIGRAMS = frozenset({
     "买个", "买一", "来一", "挑一", "选一", "配一", "搭一",
     "晚上", "早上", "中午", "下午", "周末", "明天", "今晚", "下周", "天气",
 })
+_STOP_MORPHEMES = frozenset(
+    "的了是在有和与及或就也都把被给让去来到上下里外中大小多少好很太最能会要想买找选挑换看用做为"
+    "这那它我你他她其个件只条种款类品物东西点子头面边方时天年日早晚间前后左右又还但可否吗呢吧啊呀"
+    "哦嗯啦嘛一二两三四五六七八九十百千万几每各别从向往对跟比着过得地之所因由而则且并却已正将刚"
+    "常平总全半整真假新旧高低长短轻重快慢容易难需急求帮请推单双"
+)
+_GENERIC_CONTAINER_HEADS = frozenset("盒袋瓶罐桶包套组箱装款件个器机品物液水油粉膏")
+_GENERIC_LOCATION_WORDS = ("超市", "商店", "小卖部", "便利店", "专卖店")
+_GENERIC_HEAD_TAILS = (
+    "求推荐", "帮我推荐", "推荐一下", "推荐", "谢谢", "东西", "用品", "工具", "神器",
+    "款式", "商品", "产品", "玩意", "一下", "那种", "这种",
+)
+_SOFT_NEG_SPAN_RE = re.compile(
+    r"(?:(?<!有)没有|无处放|没地方放|放不下|不用|不要|不想|别用|别给|不带|不含|不占|无需)"
+    r"((?:(?![的了着和与或且但能可想要买找来去给把让])[\u3400-\u9fff]){2,6})"
+)
+_POWER_CUT_HINT_RE = re.compile(r"断电|停电|拉闸|没插座|无插座")
 
 
 class RerankerCircuitOpenError(httpx.HTTPError):
@@ -123,6 +140,70 @@ def _has_hard_capability_mismatch(query: str, candidate_text: str) -> bool:
     return False
 
 
+def _extract_negated_features(query: str) -> tuple[set[str], set[str]]:
+    """提取查询中局部否定/缺失语境下的特征词（如“没地方放底座”“不用插电”），避免把被排除特征当作正向匹配。"""
+    q_norm = _norm(query)
+    neg_bigrams: set[str] = set()
+    neg_spec_cues: set[str] = set()
+    for match in _SOFT_NEG_SPAN_RE.finditer(q_norm):
+        span = match.group(1)
+        if len(span) >= 2:
+            for i in range(len(span) - 1):
+                bg = span[i:i + 2]
+                neg_bigrams.add(bg)
+            neg_spec_cues.add(span[:2])
+    if _POWER_CUT_HINT_RE.search(q_norm):
+        neg_spec_cues.add("插电")
+    return neg_bigrams, neg_spec_cues
+
+
+def _extract_content_morphemes(text: str, *, exclude_chars: set[str] | None = None) -> list[str]:
+    """提取中文实义单字词根，先剔除通用背景/场所词与局部否定字，避免背景词和否定特征制造伪命中。"""
+    cleaned = _clean_query_for_product(text)
+    for bg in _GENERIC_QUERY_BIGRAMS:
+        cleaned = cleaned.replace(bg, " ")
+    for loc in _GENERIC_LOCATION_WORDS:
+        cleaned = cleaned.replace(loc, " ")
+    blocked = exclude_chars or set()
+    morphemes: list[str] = []
+    seen: set[str] = set()
+    for seq in _CJK_SEQ_RE.findall(cleaned):
+        for idx, ch in enumerate(seq):
+            if ch in _STOP_MORPHEMES or ch in blocked or ch in seen:
+                continue
+            # 通用汉语否定前缀规则：紧随“不/无/非/免”后的首字处于否定极性（如“不透光”“无糖”“免插电”），不提取为正向单字词根。
+            if idx > 0 and seq[idx - 1] in ("不", "无", "非", "免"):
+                continue
+            seen.add(ch)
+            morphemes.append(ch)
+    return morphemes
+
+
+def _extract_head_noun_morphemes(demand_clause: str) -> tuple[str, ...]:
+    """从清洗后的核心诉求短语末端提取中心名词词根（如“盒装替代奶”→“奶”，“两轮电动代步车”→“车/步”），排除下单/自提等动作尾词。"""
+    cleaned = _clean_query_for_product(demand_clause)
+    cleaned = re.sub(r"[，,。；;！？!?\s]+$", "", cleaned)
+    for tail in _GENERIC_HEAD_TAILS:
+        cleaned = re.sub(re.escape(tail) + r"[吗呢吧呀啊了]*$", "", cleaned).strip(" ，,。；;！？!?的")
+    if not cleaned:
+        return ()
+    if "的" in cleaned:
+        tail_seg = cleaned.rsplit("的", 1)[-1].strip()
+        if 1 <= len(tail_seg) <= 8:
+            cleaned = tail_seg
+    cjk_parts = _CJK_SEQ_RE.findall(cleaned)
+    if not cjk_parts:
+        return ()
+    last_seq = cjk_parts[-1]
+    roots: list[str] = []
+    for ch in reversed(last_seq):
+        if ch not in _STOP_MORPHEMES and ch not in roots:
+            roots.append(ch)
+        if len(roots) >= 2:
+            break
+    return tuple(roots)
+
+
 def _ordered_char_match_ratio(query_cjk: str, title_cjk: str) -> float:
     """温和的容错字符匹配（处理单字口语错别字，如“充点线”→“充电线”）。"""
     if len(query_cjk) < 3 or len(title_cjk) < 3:
@@ -187,6 +268,12 @@ class LocalCrossFeatureReranker:
 
         q_ascii, q_bigrams, q_phrases = _extract_terms(query)
         d_ascii, d_bigrams, d_phrases = _extract_terms(demand_clause) if demand_clause else ([], [], [])
+        neg_bigrams, neg_spec_cues = _extract_negated_features(query)
+        if neg_bigrams:
+            q_bigrams = [bg for bg in q_bigrams if bg not in neg_bigrams]
+            d_bigrams = [bg for bg in d_bigrams if bg not in neg_bigrams]
+            q_phrases = [ph for ph in q_phrases if not any(nb in ph for nb in neg_bigrams)]
+            d_phrases = [ph for ph in d_phrases if not any(nb in ph for nb in neg_bigrams)]
         demand_term_set = set(d_ascii) | set(d_bigrams)
         demand_phrase_set = set(d_phrases)
         has_distinct_demand = bool(
@@ -210,6 +297,18 @@ class LocalCrossFeatureReranker:
 
         all_phrases = list(dict.fromkeys(d_phrases + q_phrases))[:20]
 
+        # 提取实义单字词根及中心名词词根，用于口语意译场景与细粒度规格对齐。
+        neg_chars = {ch for cue in neg_spec_cues for ch in cue if ch not in _STOP_MORPHEMES}
+        q_morphs = _extract_content_morphemes(query, exclude_chars=neg_chars)
+        d_morphs = _extract_content_morphemes(demand_clause, exclude_chars=neg_chars) if demand_clause else []
+        d_morph_set = set(d_morphs)
+        morph_weights: dict[str, float] = {}
+        for ch in q_morphs:
+            morph_weights[ch] = 1.6 if (not has_distinct_demand or ch in d_morph_set) else 0.55
+        for ch in d_morphs:
+            morph_weights[ch] = max(morph_weights.get(ch, 0.0), 1.6)
+        head_morphs = _extract_head_noun_morphemes(demand_clause or query)
+
         # 预处理候选各字段并在当前候选池上计算轻量 IDF，压制所有商品共有的泛化词。
         cand_fields: list[tuple[str, str, str, str]] = []
         for cand in candidates:
@@ -226,6 +325,15 @@ class LocalCrossFeatureReranker:
             df = sum(1 for _, _, _, full_n in cand_fields if term in full_n)
             # 候选池较小时保留温和 IDF 区分，不让全池命中词权重归零。
             term_idfs[term] = 0.65 + math.log(1.0 + (n_cands + 0.5) / (df + 0.5))
+
+        morph_idfs: dict[str, float] = {}
+        spec_morph_idfs: dict[str, float] = {}
+        for ch in morph_weights:
+            df = sum(1 for _, _, _, full_n in cand_fields if ch in full_n)
+            morph_idfs[ch] = 0.35 + math.log(1.0 + (n_cands + 0.5) / (df + 0.5))
+            df_spec = sum(1 for _, spec_n, _, _ in cand_fields if ch in spec_n)
+            spec_morph_idfs[ch] = 0.25 + math.log(1.0 + (n_cands + 0.5) / (df_spec + 0.5))
+        total_morph_weight = sum(morph_weights[c] * morph_idfs[c] for c in morph_weights) or 1.0
 
         total_weight = sum(term_weights[t] * term_idfs[t] for t in term_weights) or 1.0
         demand_total_weight = (
@@ -271,13 +379,83 @@ class LocalCrossFeatureReranker:
                     any_w_hit += tw
                     matched_terms += 1
                     if not has_distinct_demand or term in demand_term_set:
-                        demand_w_hit += tw
+                        # 区分核心诉求词的字段归属：标题/规格命中权重远高于正文偶发命中，避免正文单二元组碰撞压过标题多词根匹配。
+                        field_mult = 1.0 if in_title else (0.88 if in_spec else 0.42)
+                        demand_w_hit += tw * field_mult
 
             title_cov = title_w_hit / total_weight
             spec_cov = spec_w_hit / total_weight
             desc_cov = desc_w_hit / total_weight
-            overall_cov = any_w_hit / total_weight
             demand_cov = demand_w_hit / demand_total_weight
+
+            # 实义中文词根 IDF 覆盖（解决口语意译二元组不重合问题，如“遮蔽布/光线”↔“遮光床帘”，“抽干潮气”↔“防潮除湿袋”）。
+            m_title_w = 0.0
+            m_spec_w = 0.0
+            m_desc_w = 0.0
+            morph_title_hits = 0
+            morph_spec_hits = 0
+            morph_ts_hits = 0
+            demand_morph_ts_hits = 0
+            demand_spec_high_idf_hits = 0
+            for ch, mw in morph_weights.items():
+                w_eff = mw * morph_idfs[ch]
+                in_t = ch in title_n
+                in_s = ch in spec_n
+                in_d = ch in desc_n
+                if in_t:
+                    m_title_w += w_eff
+                    morph_title_hits += 1
+                if in_s:
+                    m_spec_w += w_eff
+                    morph_spec_hits += 1
+                    # 规格区分度基于 spec 字段独立 IDF（同一商品不同变体的正文描述常共享同一领域词，唯有规格字段能区分变体）。
+                    if (not has_distinct_demand or ch in d_morph_set) and spec_morph_idfs[ch] >= 1.20:
+                        demand_spec_high_idf_hits += 1
+                if in_d:
+                    m_desc_w += w_eff
+                if in_t or in_s:
+                    morph_ts_hits += 1
+                    if not has_distinct_demand or ch in d_morph_set:
+                        demand_morph_ts_hits += 1
+            title_morph_cov = m_title_w / total_morph_weight
+            spec_morph_cov = m_spec_w / total_morph_weight
+            desc_morph_cov = m_desc_w / total_morph_weight
+            # 中心名词词根对齐奖励：要求命中短语末位中心语（若末位为“盒/袋/瓶/液”等泛容器词，则须同时命中紧邻修饰语），
+            # 防止仅靠修饰语（如“代步车”里的“步”）或泛容器词（如“伴侣盒”里的“盒”）触发跨品类伪匹配。
+            head_noun_matched = False
+            head_bonus = 0.0
+            if head_morphs:
+                primary_head = head_morphs[0]
+                if primary_head in _GENERIC_CONTAINER_HEADS:
+                    if len(head_morphs) >= 2 and primary_head in title_n and head_morphs[1] in title_n:
+                        head_noun_matched = True
+                        head_bonus = 0.24
+                elif primary_head in title_n:
+                    head_noun_matched = True
+                    head_hits = sum(1 for ch in head_morphs if ch in title_n)
+                    head_bonus = 0.24 * (head_hits / len(head_morphs))
+
+            # 仅当中心名词命中，或标题+规格同时命中 >=3 个高区分度词根且涵盖核心诉求时，才赋予意译词根奖励，
+            # 防止域外词仅凭零散单字碰撞逃逸无匹配拒答门控。
+            morpheme_bonus = 0.0
+            if morph_ts_hits >= 3 and (head_noun_matched or demand_morph_ts_hits >= 3):
+                morpheme_bonus = 0.62 * title_morph_cov + 0.55 * spec_morph_cov + 0.14 * desc_morph_cov
+            elif morph_ts_hits >= 2 and (head_noun_matched or matched_terms >= 1):
+                morpheme_bonus = 0.45 * title_morph_cov + 0.48 * spec_morph_cov + 0.10 * desc_morph_cov
+            elif morph_spec_hits >= 1 and matched_terms >= 1:
+                morpheme_bonus = 0.30 * spec_morph_cov
+            if demand_spec_high_idf_hits >= 1 and (matched_terms >= 1 or morph_title_hits >= 2):
+                # 规格变体精准对齐：同一商品不同变体靠高 IDF 规格词根区分。
+                morpheme_bonus += min(0.36, 0.20 * demand_spec_high_idf_hits)
+
+            # 局部软否定惩罚：若用户明确排除某规格特征或处于断电/无插座场景，对冲突规格温和降权。
+            soft_neg_penalty = 0.0
+            if neg_spec_cues:
+                for cue in neg_spec_cues:
+                    if cue in spec_n:
+                        if cue == "插电" and "充电" in spec_n:
+                            continue
+                        soft_neg_penalty += 0.42
 
             # 连续短语命中（标题与规格权重最高，描述次之）。
             phrase_bonus = 0.0
@@ -291,9 +469,11 @@ class LocalCrossFeatureReranker:
                     phrase_bonus += (0.10 if len(ph) >= 4 else 0.06) * ph_mult
             phrase_bonus = min(phrase_bonus, 1.2)
 
-            # 属性/标题多维共现邻近奖励：标题和规格同时命中时更精准。
+            # 属性/标题多维共现邻近奖励：要求标题有实质覆盖或中心名词对齐，避免单个跨品类修饰词（如“顺滑+盒装”）虚高。
             proximity_bonus = 0.0
-            if title_matched_terms >= 1 and spec_matched_terms >= 1:
+            if title_matched_terms >= 1 and spec_matched_terms >= 1 and (
+                title_matched_terms >= 2 or title_cov >= 0.14 or head_noun_matched
+            ):
                 proximity_bonus += 0.22
             if title_matched_terms >= 2:
                 proximity_bonus += 0.12
@@ -309,15 +489,36 @@ class LocalCrossFeatureReranker:
 
             norm_base = ((cand.base_score - min_base) / base_span) if base_span > 1e-12 else (1.0 if cand.base_score > 0 else 0.0)
 
-            # 域外通用词碰撞惩罚：查询包含有效多字词，但候选既无核心词覆盖又无短语/错别字命中时大幅降权。
+            # 域外通用词碰撞惩罚：查询包含有效多字词，但候选既无核心词/多词根覆盖又无短语/错别字命中时大幅降权。
+            strong_morpheme_hit = (
+                (
+                    morph_ts_hits >= 3
+                    and demand_morph_ts_hits >= 3
+                    and (title_morph_cov + spec_morph_cov) >= 0.16
+                    and (morph_title_hits >= 2 or morph_spec_hits >= 2)
+                )
+                or (head_noun_matched and morph_ts_hits >= 2 and (title_morph_cov + spec_morph_cov) >= 0.20)
+            )
             demand_term_count = len(demand_term_set) if has_distinct_demand else len(term_weights)
             collision_penalty = 0.0
             if term_weights:
-                if matched_terms == 0 and typo_bonus == 0.0:
+                if matched_terms == 0 and typo_bonus == 0.0 and not strong_morpheme_hit:
                     collision_penalty = 0.65
-                elif has_distinct_demand and demand_cov == 0.0 and typo_bonus == 0.0:
+                elif has_distinct_demand and demand_cov == 0.0 and typo_bonus == 0.0 and not strong_morpheme_hit:
                     # 仅命中背景场景词而核心诉求子句零命中时强力压制。
                     collision_penalty = 0.55
+                elif (
+                    demand_term_count >= 5
+                    and not head_noun_matched
+                    and title_matched_terms <= 1
+                    and spec_matched_terms == 0
+                    and title_cov < 0.14
+                    and phrase_bonus == 0.0
+                    and typo_bonus == 0.0
+                    and not strong_morpheme_hit
+                ):
+                    # 长复合商品诉求（如“隐形眼镜护理液和双联伴侣盒”）中心名词零命中且仅标题偶发 1 个修饰词碰撞时压制伪匹配。
+                    collision_penalty = 0.50
                 elif (
                     demand_term_count >= 4
                     and title_matched_terms == 0
@@ -325,10 +526,17 @@ class LocalCrossFeatureReranker:
                     and matched_terms <= 1
                     and phrase_bonus == 0.0
                     and typo_bonus == 0.0
+                    and not strong_morpheme_hit
                 ):
                     # 长复合商品/功能诉求中标题与规格零命中、仅正文偶发单二元组碰撞时压制伪匹配。
                     collision_penalty = 0.45
-                elif matched_terms == 1 and title_matched_terms == 0 and spec_matched_terms == 0 and phrase_bonus == 0.0:
+                elif (
+                    matched_terms == 1
+                    and title_matched_terms == 0
+                    and spec_matched_terms == 0
+                    and phrase_bonus == 0.0
+                    and not strong_morpheme_hit
+                ):
                     collision_penalty = 0.30
 
             relevance = (
@@ -337,22 +545,26 @@ class LocalCrossFeatureReranker:
                 + 0.45 * desc_cov
                 + 0.55 * demand_cov
                 + 0.45 * phrase_bonus
+                + morpheme_bonus
+                + head_bonus
                 + proximity_bonus
                 + typo_bonus
+                - soft_neg_penalty
                 - collision_penalty
             )
             if hard_mismatch:
                 relevance = -1.0
 
             # 将交叉特征相关度与基础 RRF 分数融合，保持在基础分数无区分时的稳定排序。
-            final_score = (0.28 * norm_base + relevance) if not hard_mismatch else (-10.0 + 0.01 * norm_base)
+            final_score = (0.24 * norm_base + relevance) if not hard_mismatch else (-10.0 + 0.01 * norm_base)
+            reported_title_cov = max(title_cov, 0.55 * title_morph_cov if strong_morpheme_hit else 0.0)
             result = RerankResult(
                 item_id=cand.item_id,
                 score=final_score,
                 relevance=max(0.0, relevance) if not hard_mismatch else 0.0,
                 source="LOCAL_CROSS_FEATURE",
-                matched_terms=matched_terms,
-                title_coverage=round(title_cov, 4),
+                matched_terms=matched_terms + (morph_ts_hits if strong_morpheme_hit and matched_terms == 0 else 0),
+                title_coverage=round(reported_title_cov, 4),
                 spec_coverage=round(spec_cov, 4),
                 hard_mismatch=hard_mismatch,
             )
