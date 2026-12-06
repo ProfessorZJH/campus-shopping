@@ -4,6 +4,7 @@ import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -33,6 +34,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.slf4j.Logger;
@@ -51,6 +53,15 @@ public class AiGatewayService {
     public static final String CAPABILITY_PRODUCT_SEARCH = "product_search";
     public static final String CAPABILITY_INDEX = "index";
 
+    private static final int TRACEPARENT_LENGTH = 55;
+    private static final int MAX_REQUEST_ID_LENGTH = 128;
+    private static final int MAX_SSE_EVENT_NAME_CHARS = 64;
+    private static final int DEFAULT_MAX_SSE_LINE_CHARS = 65_536;
+    private static final int DEFAULT_MAX_SSE_EVENT_CHARS = 262_144;
+    private static final long DEFAULT_MAX_SSE_TOTAL_BYTES = 4_194_304L;
+    private static final int MAX_MALFORMED_SSE_FRAMES = 16;
+    private static final int MAX_ERROR_DRAIN_BYTES = 65_536;
+
     @Value("${campus.ai.url:http://127.0.0.1:8100}")
     private String url;
 
@@ -59,6 +70,15 @@ public class AiGatewayService {
 
     @Value("${campus.ai.timeout-seconds:90}")
     private int timeoutSeconds = 90;
+
+    @Value("${campus.ai.stream.max-line-chars:65536}")
+    private int maxSseLineChars = DEFAULT_MAX_SSE_LINE_CHARS;
+
+    @Value("${campus.ai.stream.max-event-chars:262144}")
+    private int maxSseEventChars = DEFAULT_MAX_SSE_EVENT_CHARS;
+
+    @Value("${campus.ai.stream.max-total-bytes:4194304}")
+    private long maxSseTotalBytes = DEFAULT_MAX_SSE_TOTAL_BYTES;
 
     @Value("${campus.ai.circuit-breaker.enabled:true}")
     private boolean circuitBreakerEnabled = true;
@@ -168,8 +188,8 @@ public class AiGatewayService {
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
     ) {
         if (key == null || key.length() < 24) throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        String requestId = MDC.get("requestId");
-        if (requestId == null) requestId = UUID.randomUUID().toString();
+        long started = System.nanoTime();
+        String requestId = resolveRequestId();
         DownstreamCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
         DownstreamCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/query/stream", requestId);
         AiGatewayDTO.Query payload = request.streamText()
@@ -185,9 +205,14 @@ public class AiGatewayService {
                   request.answerPreview(),
                   true
               );
-        int timeout = Math.max(5, Math.min(timeoutSeconds, 120));
+        int timeout = Math.max(1, Math.min(timeoutSeconds, 120));
         CompletableFuture<HttpResponse<StreamChunkQueue>> future = null;
+        AtomicReference<StreamChunkQueue> createdStream = new AtomicReference<>();
         boolean streamOpened = false;
+        int status = 0;
+        boolean success = false;
+        boolean clientCancelled = false;
+        String failureType = "RemoteStatus";
         try (var permit = resources.acquire()) {
             try {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
@@ -198,35 +223,51 @@ public class AiGatewayService {
                     .header("X-Service-Key", key);
                 applyCorrelationHeaders(builder, requestId);
                 HttpRequest httpRequest = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
-                future = client.sendAsync(httpRequest, ignored -> new StreamChunkQueue());
+                future = client.sendAsync(httpRequest, responseInfo -> {
+                    // 非 2xx 响应无需缓冲错误正文，直接有界丢弃并保持连接干净。
+                    StreamChunkQueue subscriber = new StreamChunkQueue(responseInfo.statusCode() / 100 != 2);
+                    createdStream.set(subscriber);
+                    return subscriber;
+                });
                 HttpResponse<StreamChunkQueue> response;
                 try {
                     long remainingNanos = Math.max(1L, deadline - System.nanoTime());
                     response = future.get(remainingNanos, TimeUnit.NANOSECONDS);
                 } catch (TimeoutException e) {
+                    failureType = e.getClass().getSimpleName();
                     future.cancel(true);
                     recordBreakerFailure(breaker, breakerPermit);
                     throw unavailable(e);
                 } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() instanceof Exception ex ? ex : e;
+                    failureType = cause.getClass().getSimpleName();
                     recordBreakerFailure(breaker, breakerPermit);
-                    throw unavailable(e.getCause() instanceof Exception cause ? cause : e);
+                    throw unavailable(cause instanceof Exception ex ? ex : e);
                 }
                 streamOpened = true;
+                status = response.statusCode();
                 try (StreamChunkQueue stream = response.body()) {
-                    if (response.statusCode() == 422) {
+                    if (status == 422) {
                         releaseBreakerNeutral(breaker, breakerPermit);
                         throw new RemoteStatusException(422);
                     }
-                    if (response.statusCode() / 100 != 2) {
-                        recordBreakerFailure(breaker, breakerPermit);
+                    if (status / 100 != 2) {
+                        // 4xx（含 429 限流/背压与参数拒绝）属于调用方或受控背压，不计入下游熔断故障；仅 5xx/非预期状态计入故障。
+                        if (isClientOrRateLimitStatus(status)) {
+                            releaseBreakerNeutral(breaker, breakerPermit);
+                        } else {
+                            recordBreakerFailure(breaker, breakerPermit);
+                        }
                         throw new AppException(ResponseCode.AI_UNAVAILABLE);
                     }
                     AiGatewayDTO.Answer answer = readSseAnswer(stream, deadline, progress, deltaListener, proposalPreviewListener);
                     if (answer != null) {
                         recordBreakerSuccess(breaker, breakerPermit);
+                        success = true;
                         return answer;
                     }
                 }
+                failureType = "IncompleteStream";
                 recordBreakerFailure(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             } catch (AppException e) {
@@ -237,12 +278,22 @@ public class AiGatewayService {
                 }
                 throw e;
             } catch (InterruptedException e) {
+                failureType = e.getClass().getSimpleName();
                 Thread.currentThread().interrupt();
-                recordBreakerFailure(breaker, breakerPermit);
+                // 停机或上游取消引发的线程中断不计为下游健康故障。
+                releaseBreakerNeutral(breaker, breakerPermit);
                 throw unavailable(e);
             } catch (IOException | IllegalArgumentException e) {
+                failureType = e.getClass().getSimpleName();
                 recordBreakerFailure(breaker, breakerPermit);
                 throw unavailable(e);
+            } catch (RuntimeException e) {
+                if (e instanceof RemoteStatusException) {
+                    failureType = "RemoteStatus";
+                } else {
+                    clientCancelled = true;
+                }
+                throw e;
             }
         } finally {
             if (future != null && !streamOpened) {
@@ -251,8 +302,19 @@ public class AiGatewayService {
                     if (late != null && late.body() != null) late.body().close();
                 }
             }
+            StreamChunkQueue subscriber = createdStream.get();
+            if (subscriber != null) subscriber.close();
             // 若因本地准入拥塞或客户端取消等非下游健康原因退出，确保释放半开探测槽且不计入故障。
             releaseBreakerNeutral(breaker, breakerPermit);
+            if (!success && !clientCancelled) {
+                log.warn(
+                    "ai_dependency_failed operation=/v1/query/stream request_id={} http_status={} exception_type={} duration_ms={}",
+                    requestId,
+                    status,
+                    failureType,
+                    (System.nanoTime() - started) / 1_000_000
+                );
+            }
         }
     }
 
@@ -268,13 +330,21 @@ public class AiGatewayService {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE);
+        int lineLimit = Math.max(1024, maxSseLineChars);
+        int eventLimit = Math.max(lineLimit, maxSseEventChars);
+        long totalBytesLimit = Math.max(eventLimit, maxSseTotalBytes);
         StringBuilder currentLine = new StringBuilder(256);
-        String[] state = new String[2];
+        SseParseState state = new SseParseState();
         byte[] carry = EMPTY_BYTES;
         CharBuffer chars = CharBuffer.allocate(1024);
+        long totalBytes = 0L;
         while (true) {
             byte[] chunk = stream.poll(deadline);
             boolean eof = chunk == null;
+            if (!eof) {
+                totalBytes += chunk.length;
+                if (totalBytes > totalBytesLimit) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             ByteBuffer input;
             if (eof) {
                 input = ByteBuffer.wrap(carry);
@@ -291,7 +361,16 @@ public class AiGatewayService {
             while (true) {
                 var result = decoder.decode(input, chars, eof);
                 chars.flip();
-                AiGatewayDTO.Answer answer = drainDecodedChars(chars, currentLine, state, progress, deltaListener, proposalPreviewListener);
+                AiGatewayDTO.Answer answer = drainDecodedChars(
+                    chars,
+                    currentLine,
+                    state,
+                    lineLimit,
+                    eventLimit,
+                    progress,
+                    deltaListener,
+                    proposalPreviewListener
+                );
                 if (answer != null) return answer;
                 chars.clear();
                 if (result.isUnderflow()) break;
@@ -304,7 +383,16 @@ public class AiGatewayService {
                 while (true) {
                     var flushResult = decoder.flush(chars);
                     chars.flip();
-                    AiGatewayDTO.Answer answer = drainDecodedChars(chars, currentLine, state, progress, deltaListener, proposalPreviewListener);
+                    AiGatewayDTO.Answer answer = drainDecodedChars(
+                        chars,
+                        currentLine,
+                        state,
+                        lineLimit,
+                        eventLimit,
+                        progress,
+                        deltaListener,
+                        proposalPreviewListener
+                    );
                     if (answer != null) return answer;
                     chars.clear();
                     if (flushResult.isUnderflow()) break;
@@ -312,10 +400,10 @@ public class AiGatewayService {
                 if (!currentLine.isEmpty()) {
                     String trailing = trimCarriageReturn(currentLine);
                     currentLine.setLength(0);
-                    AiGatewayDTO.Answer last = processSseLine(trailing, state, progress, deltaListener, proposalPreviewListener);
+                    AiGatewayDTO.Answer last = processSseLine(trailing, state, eventLimit, progress, deltaListener, proposalPreviewListener);
                     if (last != null) return last;
                 }
-                return consumeStreamEvent(state[0], state[1], progress, deltaListener, proposalPreviewListener);
+                return consumeStreamEvent(state, progress, deltaListener, proposalPreviewListener);
             }
         }
     }
@@ -323,7 +411,9 @@ public class AiGatewayService {
     private AiGatewayDTO.Answer drainDecodedChars(
         CharBuffer chars,
         StringBuilder currentLine,
-        String[] state,
+        SseParseState state,
+        int lineLimit,
+        int eventLimit,
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
@@ -333,10 +423,10 @@ public class AiGatewayService {
             if (ch == '\n') {
                 String line = trimCarriageReturn(currentLine);
                 currentLine.setLength(0);
-                AiGatewayDTO.Answer answer = processSseLine(line, state, progress, deltaListener, proposalPreviewListener);
+                AiGatewayDTO.Answer answer = processSseLine(line, state, eventLimit, progress, deltaListener, proposalPreviewListener);
                 if (answer != null) return answer;
             } else {
-                if (currentLine.length() >= 65536) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                if (currentLine.length() >= lineLimit) throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 currentLine.append(ch);
             }
         }
@@ -350,72 +440,139 @@ public class AiGatewayService {
 
     private AiGatewayDTO.Answer processSseLine(
         String line,
-        String[] state,
+        SseParseState state,
+        int eventLimit,
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
     ) throws IOException {
         if (line.isEmpty()) {
-            AiGatewayDTO.Answer answer = consumeStreamEvent(state[0], state[1], progress, deltaListener, proposalPreviewListener);
-            state[0] = null;
-            state[1] = null;
+            AiGatewayDTO.Answer answer = consumeStreamEvent(state, progress, deltaListener, proposalPreviewListener);
+            state.resetEvent();
             return answer;
         }
         if (line.startsWith("event:")) {
-            state[0] = line.substring("event:".length()).trim();
+            String name = line.substring("event:".length()).trim();
+            if (name.length() > MAX_SSE_EVENT_NAME_CHARS) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            state.event = name;
         } else if (line.startsWith("data:")) {
             String value = line.substring("data:".length()).trim();
-            state[1] = state[1] == null ? value : state[1] + "\n" + value;
-            if (state[1].length() > 1_000_000) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            int projected = state.data.length() + (state.hasData ? 1 : 0) + value.length();
+            if (projected > eventLimit) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            if (state.hasData) state.data.append('\n');
+            state.data.append(value);
+            state.hasData = true;
         }
         return null;
     }
 
     private AiGatewayDTO.Answer consumeStreamEvent(
-        String event,
-        String data,
+        SseParseState state,
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
     ) throws IOException {
-        if (event == null || data == null || data.isBlank()) return null;
-        if ("proposal_preview".equals(event)) {
-            if (proposalPreviewListener != null) {
-                try {
-                    JsonNode previewNode = mapper.readTree(data);
-                    AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
-                    if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
-                        proposalPreviewListener.accept(preview);
-                    }
-                } catch (Exception ignored) {
-                    log.debug("ai_stream_proposal_preview_ignored diagnostic={}", FailureDiagnostics.describe(ignored));
-                }
-            }
+        String event = state.event;
+        if (event == null || event.isBlank()) return null;
+        // 下游失败事件直接中止，绝不解析或记录原始错误正文。
+        if ("failed".equals(event)) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        if ("started".equals(event)) return null;
+        if (!state.hasData) {
+            if ("completed".equals(event)) throw new AppException(ResponseCode.AI_UNAVAILABLE);
             return null;
         }
-        var node = mapper.readTree(data);
-        if (node == null || !node.isObject()) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        String data = state.data.toString();
+        if (data.isBlank()) {
+            if ("completed".equals(event)) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            return null;
+        }
         return switch (event) {
-            case "started" -> null;
+            case "proposal_preview" -> {
+                if (proposalPreviewListener != null) {
+                    JsonNode previewNode = parseNonTerminalObjectFrame(state, "proposal_preview", data);
+                    if (previewNode != null) {
+                        AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
+                        if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
+                            proposalPreviewListener.accept(preview);
+                        }
+                    }
+                }
+                yield null;
+            }
             case "delta" -> {
-                String text = node.path("text").asText("");
-                if (!text.isEmpty() && deltaListener != null) deltaListener.accept(text);
+                JsonNode node = parseNonTerminalObjectFrame(state, "delta", data);
+                if (node != null && deltaListener != null) {
+                    String text = node.path("text").asText("");
+                    if (!text.isEmpty()) deltaListener.accept(text);
+                }
                 yield null;
             }
             case "progress" -> {
-                long bytes = node.path("bytes").asLong(-1);
-                if (bytes < 0) throw new AppException(ResponseCode.AI_UNAVAILABLE);
-                if (progress != null) progress.accept(bytes);
+                JsonNode node = parseNonTerminalObjectFrame(state, "progress", data);
+                if (node != null) {
+                    long bytes = node.path("bytes").asLong(-1);
+                    if (bytes < 0) {
+                        recordMalformedFrame(state, "progress", null);
+                    } else if (progress != null) {
+                        progress.accept(bytes);
+                    }
+                }
                 yield null;
             }
             case "completed" -> {
-                AiGatewayDTO.Answer answer = mapper.treeToValue(node, AiGatewayDTO.Answer.class);
-                if (answer == null || answer.answer() == null || answer.answer().isBlank()) throw new AppException(ResponseCode.AI_UNAVAILABLE);
-                yield answer;
+                try {
+                    JsonNode node = mapper.readTree(data);
+                    if (node == null || !node.isObject()) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                    AiGatewayDTO.Answer answer = mapper.treeToValue(node, AiGatewayDTO.Answer.class);
+                    if (answer == null || answer.answer() == null || answer.answer().isBlank()) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                    yield answer;
+                } catch (JsonProcessingException error) {
+                    // 仅记录异常类型与调用栈位置，严禁输出下游载荷或提示词正文。
+                    log.debug("ai_stream_completed_malformed diagnostic={}", FailureDiagnostics.describe(error));
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
             }
-            case "failed" -> throw new AppException(ResponseCode.AI_UNAVAILABLE);
             default -> null;
         };
+    }
+
+    /** 隔离非终态坏 JSON 帧，防止单帧格式损坏拖垮流式会话；同时对连续/累计坏帧数设硬上限防止垃圾流空转。 */
+    private JsonNode parseNonTerminalObjectFrame(SseParseState state, String event, String data) {
+        try {
+            JsonNode node = mapper.readTree(data);
+            if (node != null && node.isObject()) return node;
+            recordMalformedFrame(state, event, null);
+            return null;
+        } catch (JsonProcessingException error) {
+            recordMalformedFrame(state, event, error);
+            return null;
+        }
+    }
+
+    private void recordMalformedFrame(SseParseState state, String event, Throwable error) {
+        state.malformedFrames++;
+        if (error != null) {
+            log.debug("ai_stream_frame_ignored event={} count={} diagnostic={}", event, state.malformedFrames, FailureDiagnostics.describe(error));
+        } else {
+            log.debug("ai_stream_frame_ignored event={} count={}", event, state.malformedFrames);
+        }
+        if (state.malformedFrames > MAX_MALFORMED_SSE_FRAMES) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+    }
+
+    private static final class SseParseState {
+
+        private String event;
+        private final StringBuilder data = new StringBuilder(256);
+        private boolean hasData;
+        private int malformedFrames;
+
+        private void resetEvent() {
+            event = null;
+            data.setLength(0);
+            hasData = false;
+        }
     }
 
     /** 兼容多种 Python 预览字段形状（recommendations/items/skuIds），长度与条目数量严格有界。 */
@@ -461,10 +618,19 @@ public class AiGatewayService {
         private static final Object EOF = new Object();
         private static final int WINDOW = 64;
 
+        private final boolean discardOnly;
+        private final Object subLock = new Object();
         private final CompletableFuture<StreamChunkQueue> ready = new CompletableFuture<>();
         private final LinkedBlockingQueue<Object> queue = new LinkedBlockingQueue<>(WINDOW + 2);
-        private volatile Flow.Subscription subscription;
+        private Flow.Subscription subscription;
+        private int discardedBytes;
         private volatile boolean closed;
+        private volatile boolean eofReceived;
+        private volatile Throwable terminalError;
+
+        private StreamChunkQueue(boolean discardOnly) {
+            this.discardOnly = discardOnly;
+        }
 
         @Override
         public CompletionStage<StreamChunkQueue> getBody() {
@@ -473,9 +639,13 @@ public class AiGatewayService {
 
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
-            this.subscription = subscription;
+            boolean shouldCancel;
+            synchronized (subLock) {
+                this.subscription = subscription;
+                shouldCancel = closed;
+            }
             ready.complete(this);
-            if (closed) {
+            if (shouldCancel) {
                 subscription.cancel();
             } else {
                 subscription.request(WINDOW);
@@ -485,6 +655,18 @@ public class AiGatewayService {
         @Override
         public void onNext(List<ByteBuffer> item) {
             if (closed) return;
+            if (discardOnly) {
+                for (ByteBuffer part : item) {
+                    discardedBytes += part.remaining();
+                    part.position(part.limit());
+                    if (discardedBytes > MAX_ERROR_DRAIN_BYTES) {
+                        close();
+                        return;
+                    }
+                }
+                requestOne();
+                return;
+            }
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             for (ByteBuffer part : item) {
                 if (part.hasRemaining()) {
@@ -495,46 +677,134 @@ public class AiGatewayService {
             }
             byte[] payload = buffer.toByteArray();
             if (payload.length == 0) {
-                Flow.Subscription sub = subscription;
-                if (sub != null && !closed) sub.request(1);
+                requestOne();
                 return;
             }
             if (!queue.offer(payload)) {
+                IOException overflow = new IOException("AI stream queue overflow");
+                terminalError = overflow;
                 close();
-                queue.offer(new IOException("AI stream queue overflow"));
+                queue.offer(overflow);
             }
         }
 
         @Override
         public void onError(Throwable throwable) {
-            queue.offer(throwable == null ? new IOException("AI stream error") : throwable);
+            if (discardOnly) {
+                eofReceived = true;
+                return;
+            }
+            Throwable error = throwable == null ? new IOException("AI stream error") : throwable;
+            terminalError = error;
+            if (!queue.offer(error)) {
+                queue.poll();
+                queue.offer(error);
+            }
         }
 
         @Override
         public void onComplete() {
-            queue.offer(EOF);
+            eofReceived = true;
+            if (!discardOnly) {
+                queue.offer(EOF);
+            }
         }
 
         byte[] poll(long deadlineNanos) throws IOException, InterruptedException {
+            Object immediate = queue.poll();
+            if (immediate != null) return unwrapItem(immediate);
+            Throwable error = terminalError;
+            if (error != null) throw toIoException(error);
+            if (eofReceived) return null;
             long remaining = deadlineNanos - System.nanoTime();
             if (remaining <= 0) throw new IOException("AI stream timeout");
             Object item = queue.poll(remaining, TimeUnit.NANOSECONDS);
-            if (item == null) throw new IOException("AI stream timeout");
-            if (item == EOF) return null;
-            if (item instanceof Throwable error) {
-                if (error instanceof IOException io) throw io;
-                throw new IOException("AI stream failed", error);
+            if (item == null) {
+                Throwable lateError = terminalError;
+                if (lateError != null) throw toIoException(lateError);
+                if (eofReceived) return null;
+                throw new IOException("AI stream timeout");
             }
-            Flow.Subscription sub = subscription;
-            if (sub != null && !closed) sub.request(1);
+            return unwrapItem(item);
+        }
+
+        private byte[] unwrapItem(Object item) throws IOException {
+            if (item == EOF) return null;
+            if (item instanceof Throwable error) throw toIoException(error);
+            requestOne();
             return (byte[]) item;
+        }
+
+        private IOException toIoException(Throwable error) {
+            return error instanceof IOException io ? io : new IOException("AI stream failed", error);
+        }
+
+        private void requestOne() {
+            Flow.Subscription sub;
+            synchronized (subLock) {
+                sub = closed ? null : subscription;
+            }
+            if (sub != null) sub.request(1);
         }
 
         @Override
         public void close() {
-            closed = true;
-            Flow.Subscription sub = subscription;
+            Flow.Subscription sub;
+            synchronized (subLock) {
+                closed = true;
+                sub = subscription;
+            }
             if (sub != null) sub.cancel();
+            queue.clear();
+        }
+    }
+
+    /** 有界丢弃非 2xx 错误响应体：避免读取下游正文或被超大错误包拖垮，同时在上限内排空连接复用。 */
+    private static final class BoundedDiscardingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+
+        private final int limit;
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+        private int discarded;
+
+        private BoundedDiscardingBodySubscriber(int limit) {
+            this.limit = Math.max(1, limit);
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (result.isDone()) return;
+            for (ByteBuffer buffer : buffers) {
+                int remaining = buffer.remaining();
+                buffer.position(buffer.limit());
+                if (remaining > limit - discarded) {
+                    if (subscription != null) subscription.cancel();
+                    result.complete(EMPTY_BYTES);
+                    return;
+                }
+                discarded += remaining;
+            }
+        }
+
+        @Override
+        public void onError(Throwable failure) {
+            result.complete(EMPTY_BYTES);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(EMPTY_BYTES);
         }
     }
 
@@ -588,14 +858,13 @@ public class AiGatewayService {
         if (key == null || key.length() < 24) throw new AppException(ResponseCode.AI_UNAVAILABLE);
         CompletableFuture<HttpResponse<byte[]>> pending = null;
         long started = System.nanoTime();
-        String requestId = MDC.get("requestId");
-        if (requestId == null) requestId = UUID.randomUUID().toString();
+        String requestId = resolveRequestId();
         DownstreamCircuitBreaker breaker = breakerFor(capability);
         DownstreamCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, path, requestId);
         int status = 0;
         boolean success = false;
         String failureType = "RemoteStatus";
-        int timeout = Math.max(5, Math.min(timeoutSeconds, 120));
+        int timeout = Math.max(1, Math.min(timeoutSeconds, 120));
         try (var permit = resources.acquire()) {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.replaceAll("/$", "") + path))
                 .timeout(Duration.ofSeconds(timeout))
@@ -603,16 +872,25 @@ public class AiGatewayService {
                 .header("X-Service-Key", key);
             applyCorrelationHeaders(builder, requestId);
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
-            pending = client.sendAsync(request, ignored -> new BoundedHttpBodySubscriber(1_000_000));
+            pending = client.sendAsync(request, responseInfo ->
+                responseInfo.statusCode() / 100 == 2
+                    ? new BoundedHttpBodySubscriber(1_000_000)
+                    : new BoundedDiscardingBodySubscriber(MAX_ERROR_DRAIN_BYTES)
+            );
             HttpResponse<byte[]> response = pending.get(timeout, TimeUnit.SECONDS);
             status = response.statusCode();
-            if (response.statusCode() / 100 != 2) {
+            if (status / 100 != 2) {
                 // 提取服务明确拒绝的文件输入属于用户可纠正的上传错误；不回显远端正文，也不计为下游故障。
-                if (path.equals("/v1/extract") && java.util.Set.of(400, 413, 415, 422).contains(response.statusCode())) {
+                if (path.equals("/v1/extract") && java.util.Set.of(400, 413, 415, 422).contains(status)) {
                     releaseBreakerNeutral(breaker, breakerPermit);
                     throw new AppException(ResponseCode.UPLOAD_INVALID);
                 }
-                recordBreakerFailure(breaker, breakerPermit);
+                // 4xx（含 429 限流/背压与调用方校验失败）不计入下游熔断故障；仅 5xx/非预期状态触发熔断统计。
+                if (isClientOrRateLimitStatus(status)) {
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                } else {
+                    recordBreakerFailure(breaker, breakerPermit);
+                }
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
             T result = mapper.readValue(response.body(), type);
@@ -626,7 +904,7 @@ public class AiGatewayService {
         } catch (InterruptedException e) {
             failureType = e.getClass().getSimpleName();
             Thread.currentThread().interrupt();
-            recordBreakerFailure(breaker, breakerPermit);
+            releaseBreakerNeutral(breaker, breakerPermit);
             throw unavailable(e);
         } catch (IOException | IllegalArgumentException | ExecutionException | TimeoutException e) {
             failureType = e.getClass().getSimpleName();
@@ -644,6 +922,10 @@ public class AiGatewayService {
                 (System.nanoTime() - started) / 1_000_000
             );
         }
+    }
+
+    private static boolean isClientOrRateLimitStatus(int status) {
+        return status >= 400 && status < 500;
     }
 
     private DownstreamCircuitBreaker breakerFor(String capability) {
@@ -673,16 +955,66 @@ public class AiGatewayService {
         if (breaker != null && permit != null) breaker.releaseNeutral(permit);
     }
 
-    /** 向下游透传关联请求 ID 与 W3C traceparent（仅透传安全单行头值）。 */
-    private static void applyCorrelationHeaders(HttpRequest.Builder builder, String requestId) {
-        builder.header("X-Request-ID", requestId);
-        String traceparent = MDC.get("traceparent");
-        if (traceparent != null) {
-            String trimmed = traceparent.trim();
-            if (!trimmed.isEmpty() && trimmed.length() <= 128 && trimmed.indexOf('\r') < 0 && trimmed.indexOf('\n') < 0) {
-                builder.header("traceparent", trimmed);
+    /** 校验 MDC 中的 requestId，严格拒绝控制字符与头注入内容；无效时生成新 UUID。 */
+    private static String resolveRequestId() {
+        String raw = MDC.get("requestId");
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_REQUEST_ID_LENGTH) {
+            return UUID.randomUUID().toString();
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch <= 0x20 || ch >= 0x7f) {
+                return UUID.randomUUID().toString();
             }
         }
+        return raw;
+    }
+
+    /** 向下游透传安全请求 ID 与符合 W3C Trace Context Level 1 的 traceparent（严格拒绝 CRLF/控制字符）。 */
+    private static void applyCorrelationHeaders(HttpRequest.Builder builder, String requestId) {
+        builder.header("X-Request-ID", requestId);
+        String traceparent = validTraceparent(MDC.get("traceparent"));
+        if (traceparent != null) {
+            builder.header("traceparent", traceparent);
+        }
+    }
+
+    /** 校验 W3C traceparent（00-<32位小写hex>-<16位小写hex>-<2位小写hex>），在裁剪前拒绝一切控制字符与非 ASCII。 */
+    private static String validTraceparent(String raw) {
+        if (raw == null) return null;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch < 0x20 || ch >= 0x7f) return null;
+        }
+        String candidate = raw.strip();
+        if (candidate.length() != TRACEPARENT_LENGTH) return null;
+        if (candidate.charAt(2) != '-' || candidate.charAt(35) != '-' || candidate.charAt(52) != '-') return null;
+        if (
+            !isLowerHexRange(candidate, 0, 2) ||
+            !isLowerHexRange(candidate, 3, 35) ||
+            !isLowerHexRange(candidate, 36, 52) ||
+            !isLowerHexRange(candidate, 53, 55)
+        ) {
+            return null;
+        }
+        if (candidate.charAt(0) == 'f' && candidate.charAt(1) == 'f') return null;
+        if (isAllZero(candidate, 3, 35) || isAllZero(candidate, 36, 52)) return null;
+        return candidate;
+    }
+
+    private static boolean isLowerHexRange(String value, int start, int end) {
+        for (int i = start; i < end; i++) {
+            char ch = value.charAt(i);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+        }
+        return true;
+    }
+
+    private static boolean isAllZero(String value, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (value.charAt(i) != '0') return false;
+        }
+        return true;
     }
 
     private AppException unavailable(Exception cause) {

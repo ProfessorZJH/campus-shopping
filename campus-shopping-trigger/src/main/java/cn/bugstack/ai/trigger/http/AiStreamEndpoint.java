@@ -15,9 +15,11 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
+import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +55,12 @@ public class AiStreamEndpoint implements SmartLifecycle {
     private static final int DEFAULT_CORE_POOL_SIZE = 4;
     private static final int DEFAULT_MAX_POOL_SIZE = 32;
     private static final int DEFAULT_DRAIN_SECONDS = 15;
+    private static final int DEFAULT_MAX_STREAMS_PER_USER = 4;
+    private static final int STATE_NEW = 0;
+    private static final int STATE_ACTIVE = 1;
+    private static final int STATE_CLOSED = 2;
+    private static final Pattern SAFE_CONVERSATION_ID = Pattern.compile("^[A-Za-z0-9_-]{1,128}$");
+    private static final Set<String> SAFE_ERROR_CODES = buildSafeErrorCodes();
 
     @Resource
     private IShoppingAiCase shopping;
@@ -64,12 +74,17 @@ public class AiStreamEndpoint implements SmartLifecycle {
     @Value("${campus.ai.stream.drain-seconds:15}")
     private int drainSeconds = DEFAULT_DRAIN_SECONDS;
 
+    @Value("${campus.ai.stream.max-streams-per-user:4}")
+    private int maxStreamsPerUser = DEFAULT_MAX_STREAMS_PER_USER;
+
     private final Object lifecycleLock = new Object();
+    private final Object drainLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean accepting = new AtomicBoolean(false);
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private final AtomicInteger threadSequence = new AtomicInteger(1);
     private final Set<ActiveStream> activeStreams = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, Set<ActiveStream>> userActiveStreams = new ConcurrentHashMap<>();
     private volatile ThreadPoolExecutor executor;
 
     @Autowired
@@ -77,11 +92,25 @@ public class AiStreamEndpoint implements SmartLifecycle {
 
     /** 测试与显式装配构造器：立即启动有界 SSE 执行池。 */
     public AiStreamEndpoint(IShoppingAiCase shopping, int corePoolSize, int maxPoolSize, int drainSeconds) {
+        this(shopping, corePoolSize, maxPoolSize, drainSeconds, DEFAULT_MAX_STREAMS_PER_USER);
+    }
+
+    /** 测试与显式装配构造器：支持配置单用户并发 AI 流上限并立即启动有界执行池。 */
+    public AiStreamEndpoint(IShoppingAiCase shopping, int corePoolSize, int maxPoolSize, int drainSeconds, int maxStreamsPerUser) {
         this.shopping = shopping;
         this.corePoolSize = Math.max(1, corePoolSize);
         this.maxPoolSize = Math.max(this.corePoolSize, maxPoolSize);
         this.drainSeconds = Math.max(1, drainSeconds);
+        this.maxStreamsPerUser = Math.max(1, maxStreamsPerUser);
         start();
+    }
+
+    private static Set<String> buildSafeErrorCodes() {
+        Set<String> codes = Arrays.stream(ResponseCode.values()).map(ResponseCode::getCode).collect(Collectors.toSet());
+        codes.add("AI_STREAM_BUSY");
+        codes.add("CANCELLED");
+        codes.add("UN_ERROR");
+        return Set.copyOf(codes);
     }
 
     @Override
@@ -119,32 +148,35 @@ public class AiStreamEndpoint implements SmartLifecycle {
             this.executor = null;
             if (pool != null) {
                 pool.shutdown();
-            } else if (!running.get()) {
+            } else if (!running.get() && activeStreams.isEmpty()) {
                 return;
             }
         }
-        try {
-            if (pool != null) {
-                int timeoutSeconds = Math.max(1, drainSeconds);
-                boolean drained = false;
-                try {
-                    drained = pool.awaitTermination(timeoutSeconds, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                if (!drained) {
-                    completeRemainingEmitters();
-                    pool.shutdownNow();
+        // 使用独立 drainLock 串行化排水收尾，防止并发 stop() 抢先强制关闭仍在优雅排水的活跃流。
+        synchronized (drainLock) {
+            try {
+                if (pool != null) {
+                    int timeoutSeconds = Math.max(1, drainSeconds);
+                    boolean drained = false;
                     try {
-                        pool.awaitTermination(2L, TimeUnit.SECONDS);
+                        drained = pool.awaitTermination(timeoutSeconds, TimeUnit.SECONDS);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
+                    if (!drained) {
+                        completeRemainingEmitters();
+                        pool.shutdownNow();
+                        try {
+                            pool.awaitTermination(2L, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                 }
+            } finally {
+                completeRemainingEmitters();
+                running.set(false);
             }
-        } finally {
-            completeRemainingEmitters();
-            running.set(false);
         }
     }
 
@@ -178,6 +210,16 @@ public class AiStreamEndpoint implements SmartLifecycle {
         return activeStreams.size();
     }
 
+    public int activeStreamCount(String userId) {
+        if (userId == null) return 0;
+        Set<ActiveStream> userSet = userActiveStreams.get(userId);
+        return userSet == null ? 0 : userSet.size();
+    }
+
+    public int trackedUserCount() {
+        return userActiveStreams.size();
+    }
+
     @PostMapping(value = "/chat/stream", produces = { MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE })
     public Object stream(@RequestBody ChatRequestDTO request, Principal principal) {
         final String actor;
@@ -192,21 +234,18 @@ public class AiStreamEndpoint implements SmartLifecycle {
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(ApiResponses.rejected(failure));
         }
         SseEmitter emitter = createEmitter(120_000L);
-        AtomicBoolean clientGone = new AtomicBoolean(false);
-        ActiveStream active = new ActiveStream(emitter, clientGone);
+        ActiveStream active = new ActiveStream(actor, emitter);
         emitter.onCompletion(() -> {
-            clientGone.set(true);
-            activeStreams.remove(active);
+            active.clientGone.set(true);
+            unregister(active);
         });
         emitter.onTimeout(() -> {
-            if (clientGone.compareAndSet(false, true)) {
-                activeStreams.remove(active);
-                completeQuietly(emitter);
-            }
+            unregister(active);
+            completeOnce(active);
         });
         emitter.onError(error -> {
-            clientGone.set(true);
-            activeStreams.remove(active);
+            active.clientGone.set(true);
+            unregister(active);
             log.debug("ai_stream_client_error diagnostic={}", FailureDiagnostics.describe(error));
         });
 
@@ -214,19 +253,18 @@ public class AiStreamEndpoint implements SmartLifecycle {
         boolean submitted = false;
         synchronized (lifecycleLock) {
             ThreadPoolExecutor pool = ensureRunningPoolLocked();
-            if (accepting.get() && pool != null) {
-                activeStreams.add(active);
+            if (accepting.get() && pool != null && !active.clientGone.get() && tryRegister(active)) {
                 try {
                     // SynchronousQueue + AbortPolicy 非阻塞入池，持锁保证与 stop() 的 pool.shutdown() 原子互斥。
                     pool.execute(() -> runWithMdc(active, actor, request, parentMdc));
                     submitted = true;
                 } catch (RuntimeException rejected) {
-                    activeStreams.remove(active);
+                    unregister(active);
                 }
             }
         }
         if (!submitted) {
-            rejectBusy(emitter, clientGone, request);
+            rejectBusy(active, request);
         }
         return emitter;
     }
@@ -244,18 +282,60 @@ public class AiStreamEndpoint implements SmartLifecycle {
         return this.executor;
     }
 
-    private void rejectBusy(SseEmitter emitter, AtomicBoolean clientGone, ChatRequestDTO request) {
-        send(emitter, clientGone, "failed", envelope(request.getConversationId(), "FULL_RESPONSE", null, "AI_STREAM_BUSY"));
-        if (clientGone.compareAndSet(false, true)) {
-            completeQuietly(emitter);
+    /** 原子登记用户活跃 AI 流；超过单用户并发上限或已关闭时拒绝登记且不留空桶。 */
+    private boolean tryRegister(ActiveStream active) {
+        int cap = Math.max(1, maxStreamsPerUser);
+        AtomicBoolean admitted = new AtomicBoolean(false);
+        userActiveStreams.compute(active.userId, (uid, existing) -> {
+            if (active.registrationState.get() != STATE_NEW) {
+                return existing;
+            }
+            if (existing != null && existing.size() >= cap) {
+                return existing;
+            }
+            if (!active.registrationState.compareAndSet(STATE_NEW, STATE_ACTIVE)) {
+                return existing;
+            }
+            Set<ActiveStream> target = existing != null ? existing : ConcurrentHashMap.newKeySet();
+            target.add(active);
+            activeStreams.add(active);
+            admitted.set(true);
+            return target;
+        });
+        return admitted.get();
+    }
+
+    /** 幂等原子注销活跃流；在 onCompletion / onTimeout / onError / finally / stop 任一路径均可安全重复调用。 */
+    private void unregister(ActiveStream active) {
+        if (active == null) return;
+        if (active.registrationState.getAndSet(STATE_CLOSED) != STATE_ACTIVE) {
+            return;
         }
+        userActiveStreams.computeIfPresent(active.userId, (uid, set) -> {
+            set.remove(active);
+            activeStreams.remove(active);
+            return set.isEmpty() ? null : set;
+        });
+        activeStreams.remove(active);
+    }
+
+    private void rejectBusy(ActiveStream active, ChatRequestDTO request) {
+        send(active, "failed", errorEnvelope(request.getConversationId(), "AI_STREAM_BUSY"));
+        completeOnce(active);
     }
 
     private void completeRemainingEmitters() {
         for (ActiveStream active : List.copyOf(activeStreams)) {
-            activeStreams.remove(active);
-            if (active.clientGone().compareAndSet(false, true)) {
-                completeQuietly(active.emitter());
+            unregister(active);
+            completeOnce(active);
+        }
+        userActiveStreams.clear();
+    }
+
+    private void completeOnce(ActiveStream active) {
+        synchronized (active.sendLock) {
+            if (active.clientGone.compareAndSet(false, true)) {
+                completeQuietly(active.emitter);
             }
         }
     }
@@ -279,8 +359,6 @@ public class AiStreamEndpoint implements SmartLifecycle {
     }
 
     private void run(ActiveStream active, String actor, ChatRequestDTO request) {
-        SseEmitter emitter = active.emitter();
-        AtomicBoolean clientGone = active.clientGone();
         AtomicReference<String> activeConversationId = new AtomicReference<>(request.getConversationId());
         try {
             ChatResult result = shopping.chatStream(
@@ -289,49 +367,67 @@ public class AiStreamEndpoint implements SmartLifecycle {
                 request.getQuestion(),
                 conversationId -> {
                     activeConversationId.set(conversationId);
-                    send(emitter, clientGone, "started", envelope(conversationId, "FULL_RESPONSE", null, null));
+                    send(active, "started", envelope(conversationId, "FULL_RESPONSE", null, null));
                 },
-                stage -> send(emitter, clientGone, "stage", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("stage", stage), null)),
-                delta -> send(emitter, clientGone, "delta", envelope(activeConversationId.get(), "STREAMING", Map.of("text", delta), null)),
+                stage -> send(active, "stage", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("stage", stage), null)),
+                delta -> send(active, "delta", envelope(activeConversationId.get(), "STREAMING", Map.of("text", delta), null)),
                 previewItems -> {
                     if (previewItems != null && !previewItems.isEmpty()) {
                         send(
-                            emitter,
-                            clientGone,
+                            active,
                             "proposal_preview",
                             envelope(activeConversationId.get(), "STREAMING", Map.of("items", proposalItems(previewItems), "preview", true), null)
                         );
                     }
                 },
-                bytes -> send(emitter, clientGone, "progress", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null))
+                bytes -> send(active, "progress", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null))
             );
-            send(emitter, clientGone, "completed", envelope(result.conversationId(), "FULL_RESPONSE", response(result), null));
+            send(active, "completed", envelope(result.conversationId(), "FULL_RESPONSE", response(result), null));
         } catch (AiTurnCancelledException cancelled) {
-            send(emitter, clientGone, "cancelled", envelope(activeConversationId.get(), "FULL_RESPONSE", null, "CANCELLED"));
+            send(active, "cancelled", errorEnvelope(activeConversationId.get(), "CANCELLED"));
         } catch (AppException failure) {
             ControllerFailures.record(log, failure);
-            send(emitter, clientGone, "failed", envelope(activeConversationId.get(), "FULL_RESPONSE", null, failure.getCode()));
+            send(active, "failed", errorEnvelope(activeConversationId.get(), failure.getCode()));
         } catch (RuntimeException failure) {
             ControllerFailures.unexpected(log, failure);
-            send(emitter, clientGone, "failed", envelope(activeConversationId.get(), "FULL_RESPONSE", null, "UN_ERROR"));
+            send(active, "failed", errorEnvelope(activeConversationId.get(), "UN_ERROR"));
+        } catch (Error failure) {
+            log.error("ai_stream_fatal_error diagnostic={}", FailureDiagnostics.describe(failure));
+            send(active, "failed", errorEnvelope(activeConversationId.get(), "UN_ERROR"));
+            throw failure;
         } finally {
-            activeStreams.remove(active);
-            if (clientGone.compareAndSet(false, true)) {
-                completeQuietly(emitter);
+            unregister(active);
+            completeOnce(active);
+        }
+    }
+
+    private void send(ActiveStream active, String event, Object data) {
+        synchronized (active.sendLock) {
+            if (active.clientGone.get()) return;
+            try {
+                active.emitter.send(SseEmitter.event().name(event).data(data));
+            } catch (Exception error) {
+                if (active.clientGone.compareAndSet(false, true)) {
+                    log.debug("ai_stream_send_failed event={} diagnostic={}", event, FailureDiagnostics.describe(error));
+                    unregister(active);
+                    completeQuietly(active.emitter);
+                }
             }
         }
     }
 
-    private void send(SseEmitter emitter, AtomicBoolean clientGone, String event, Object data) {
-        if (clientGone.get()) return;
-        try {
-            emitter.send(SseEmitter.event().name(event).data(data));
-        } catch (Exception error) {
-            if (clientGone.compareAndSet(false, true)) {
-                log.debug("ai_stream_send_failed event={} diagnostic={}", event, FailureDiagnostics.describe(error));
-                completeQuietly(emitter);
-            }
-        }
+    /** 构造受控错误/取消 SSE 信封：仅白名单错误码与安全会话 ID，绝不透出异常消息、堆栈、SQL、URL 或凭据。 */
+    private LinkedHashMap<String, Object> errorEnvelope(String conversationId, String rawErrorCode) {
+        return envelope(sanitizeConversationId(conversationId), "FULL_RESPONSE", null, sanitizeErrorCode(rawErrorCode));
+    }
+
+    private static String sanitizeErrorCode(String rawCode) {
+        return rawCode != null && SAFE_ERROR_CODES.contains(rawCode) ? rawCode : "UN_ERROR";
+    }
+
+    private static String sanitizeConversationId(String rawConversationId) {
+        if (rawConversationId == null || rawConversationId.isEmpty()) return null;
+        return SAFE_CONVERSATION_ID.matcher(rawConversationId).matches() ? rawConversationId : null;
     }
 
     private LinkedHashMap<String, Object> envelope(String conversationId, String mode, Object data, String errorCode) {
@@ -394,5 +490,17 @@ public class AiStreamEndpoint implements SmartLifecycle {
             .toList();
     }
 
-    private record ActiveStream(SseEmitter emitter, AtomicBoolean clientGone) {}
+    private static final class ActiveStream {
+
+        private final String userId;
+        private final SseEmitter emitter;
+        private final AtomicBoolean clientGone = new AtomicBoolean(false);
+        private final AtomicInteger registrationState = new AtomicInteger(STATE_NEW);
+        private final Object sendLock = new Object();
+
+        private ActiveStream(String userId, SseEmitter emitter) {
+            this.userId = userId;
+            this.emitter = emitter;
+        }
+    }
 }

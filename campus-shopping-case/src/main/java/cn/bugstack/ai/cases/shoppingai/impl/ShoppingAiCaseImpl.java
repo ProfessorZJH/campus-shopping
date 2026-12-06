@@ -185,7 +185,8 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         return Integer.MAX_VALUE - 2000;
     }
 
-    /** 复用正式 AI 检索入口的只读调试链路；不创建会话、不产生提案。 */
+    /** 复用正式 AI 检索入口的只读调试链路；不创建会话、不产生提案，且绝不持有数据库事务。 */
+    @Transactional(propagation = Propagation.NEVER)
     @Override
     public KnowledgeDebugResult debugRetrieval(String actor, String question, boolean answerPreview) {
         knowledge.requireDebugAccess(actor);
@@ -237,14 +238,9 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         var turn = conversations.beginTurn(actor, conversationId, normalizedQuestion);
         try {
             return answer(actor, turn, normalizedQuestion, null, null, null, null);
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | Error failure) {
             // 成功提交已经在短事务中释放租约；失败才做 token 条件释放，不能误清除后继请求。
-            try {
-                conversations.releaseTurn(turn);
-            } catch (RuntimeException releaseFailure) {
-                failure.addSuppressed(releaseFailure);
-                log.error("会话租约释放失败 conversationId={} diagnostic={}", turn.conversationId(), FailureDiagnostics.describe(releaseFailure));
-            }
+            releaseTurnSafely(turn, failure);
             throw failure;
         }
     }
@@ -299,13 +295,8 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         try {
             if (conversationReady != null) conversationReady.accept(turn.conversationId());
             return answer(actor, turn, normalizedQuestion, stageListener, deltaListener, proposalPreviewListener, progress);
-        } catch (RuntimeException failure) {
-            try {
-                conversations.releaseTurn(turn);
-            } catch (RuntimeException releaseFailure) {
-                failure.addSuppressed(releaseFailure);
-                log.error("会话租约释放失败 conversationId={} diagnostic={}", turn.conversationId(), FailureDiagnostics.describe(releaseFailure));
-            }
+        } catch (RuntimeException | Error failure) {
+            releaseTurnSafely(turn, failure);
             throw failure;
         }
     }
@@ -358,34 +349,46 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
                 .toList()
         );
         AtomicLong lastCancellationCheck = new AtomicLong(0);
+        Runnable throttledTurnCheck = () -> {
+            long now = System.nanoTime();
+            long previous = lastCancellationCheck.get();
+            if (previous == 0 || now - previous >= 200_000_000L) {
+                if (lastCancellationCheck.compareAndSet(previous, now)) ensureTurnActive(actor, conversation);
+            }
+        };
         LongConsumer guardedProgress =
             progress == null
                 ? null
                 : bytes -> {
-                      long now = System.nanoTime();
-                      long previous = lastCancellationCheck.get();
-                      if (previous == 0 || now - previous >= 200_000_000L) {
-                          if (lastCancellationCheck.compareAndSet(previous, now)) ensureTurnActive(actor, conversation);
-                      }
+                      throttledTurnCheck.run();
                       progress.accept(bytes);
                   };
+        Consumer<String> guardedDelta =
+            deltaListener == null
+                ? null
+                : delta -> {
+                      throttledTurnCheck.run();
+                      deltaListener.accept(delta);
+                  };
+        ensureTurnActive(actor, conversation);
         if (stageListener != null) stageListener.accept("generating");
         boolean knowledgeOnly = ShoppingAnswerPolicy.knowledgeQuestion(question);
         AiAnswerVO answer;
         if (progress == null) {
             answer = engine.query(aiQuery);
         } else if (proposalPreviewListener == null) {
-            answer = engine.queryStream(aiQuery, guardedProgress, deltaListener);
+            answer = engine.queryStream(aiQuery, guardedProgress, guardedDelta);
         } else {
             Map<String, ProposalItemVO> quotesBySku = quotes.stream().collect(Collectors.toMap(ProposalItemVO::skuId, item -> item, (first, second) -> first));
             Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = rawPreview -> {
+                throttledTurnCheck.run();
                 if (knowledgeOnly || rawPreview == null || rawPreview.recommendations().isEmpty()) return;
                 List<ProposalItemVO> verifiedItems = verifyProposalPreview(rawPreview, quotesBySku, available);
                 if (!verifiedItems.isEmpty()) proposalPreviewListener.accept(verifiedItems);
             };
-            answer = engine.queryStream(aiQuery, guardedProgress, deltaListener, verifiedPreviewForwarder);
+            answer = engine.queryStream(aiQuery, guardedProgress, guardedDelta, verifiedPreviewForwarder);
         }
-        if (progress != null) ensureTurnActive(actor, conversation);
+        ensureTurnActive(actor, conversation);
         if (stageListener != null) stageListener.accept("verifying");
         // 远程响应返回前重新校验整个知识授权快照，撤权/撤稿期间不输出已生成内容。
         var current = knowledge.readableScope(actor);
@@ -466,24 +469,8 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             answer.latencyMs()
         );
         require(fingerprint.equals(scope(knowledge.readableScope(actor))), ResponseCode.KNOWLEDGE_NOT_READY);
-        if (progress != null) ensureTurnActive(actor, conversation);
-        ProposalVO proposal;
-        try {
-            proposal = turns.complete(
-                turn,
-                question,
-                safe.answer(),
-                items,
-                citations,
-                clock.instant().plusSeconds(Math.max(1, Math.min(proposalMinutes, 30)) * 60),
-                fingerprint
-            );
-        } catch (AppException failure) {
-            // Cancellation can win between the final status check and finishTurn's conditional UPDATE.
-            var status = conversations.turnStatus(actor, conversation);
-            if (status != null && "CANCEL_REQUESTED".equals(status.status())) throw new AiTurnCancelledException();
-            throw failure;
-        }
+        ensureTurnActive(actor, conversation);
+        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, fingerprint);
         return new ChatResult(conversation, safe, proposal);
     }
 
@@ -567,15 +554,8 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         if (deltaListener != null) deltaListener.accept(summary);
         long latencyMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
         AiAnswerVO safe = new AiAnswerVO(summary, "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", question, "", List.of(), List.of(), latencyMs);
-        ProposalVO proposal = turns.complete(
-            turn,
-            question,
-            summary,
-            List.of(),
-            List.of(),
-            clock.instant().plusSeconds(Math.max(1, Math.min(proposalMinutes, 30)) * 60),
-            fingerprint
-        );
+        ensureTurnActive(actor, turn.conversationId());
+        ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), fingerprint);
         return new ChatResult(turn.conversationId(), safe, proposal);
     }
 
@@ -592,9 +572,61 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         return orderStatus;
     }
 
+    /** 在独立短事务内提交轮次结果与租约释放；迟到/过期/已取消令牌绝不覆盖新轮次。 */
+    private ProposalVO completeTurn(
+        String actor,
+        ConversationTurnVO turn,
+        String question,
+        String answerText,
+        List<ProposalItemVO> items,
+        List<AiCitationVO> citations,
+        String fingerprint
+    ) {
+        try {
+            return turns.complete(
+                turn,
+                question,
+                answerText,
+                items,
+                citations,
+                clock.instant().plusSeconds(Math.max(1, Math.min(proposalMinutes, 30)) * 60),
+                fingerprint
+            );
+        } catch (AppException failure) {
+            // 取消请求可能在最终状态复核与 finishTurn 条件更新之间抢先落库，统一归类为轮次已取消。
+            if (ResponseCode.STATE_CONFLICT.getCode().equals(failure.getCode())) {
+                try {
+                    var status = conversations.turnStatus(actor, turn.conversationId());
+                    if (status != null && "CANCEL_REQUESTED".equals(status.status())) throw new AiTurnCancelledException();
+                } catch (RuntimeException statusCheckFailure) {
+                    failure.addSuppressed(statusCheckFailure);
+                }
+            }
+            throw failure;
+        }
+    }
+
+    /** 按当前 turn_token 条件释放 600 秒租约；临时清理中断标记确保停机/取消中断路径下数据库释放可靠完成。 */
+    private void releaseTurnSafely(ConversationTurnVO turn, Throwable failure) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            conversations.releaseTurn(turn);
+        } catch (RuntimeException releaseFailure) {
+            failure.addSuppressed(releaseFailure);
+            log.error("会话租约释放失败 conversationId={} diagnostic={}", turn.conversationId(), FailureDiagnostics.describe(releaseFailure));
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private void ensureTurnActive(String actor, String conversation) {
         var status = conversations.turnStatus(actor, conversation);
-        if (status != null && "CANCEL_REQUESTED".equals(status.status())) throw new AiTurnCancelledException();
+        if (status == null) return;
+        if ("CANCEL_REQUESTED".equals(status.status())) throw new AiTurnCancelledException();
+        // 租约已过期或已释放（IDLE）时立即中止当前旧轮次，避免继续消费下游配额或写入陈旧结果。
+        if ("IDLE".equals(status.status())) throw new AppException(ResponseCode.STATE_CONFLICT);
     }
 
     private String scope(List<KnowledgeScopeVO> docs) {
