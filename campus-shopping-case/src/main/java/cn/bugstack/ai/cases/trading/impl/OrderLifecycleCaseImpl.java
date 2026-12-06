@@ -407,7 +407,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
-        String orderId = o.getId();
+        String orderId = canonicalOrderId(o, id);
         AfterSaleVO before = afterSales.afterSaleForUpdate(orderId);
         if (before != null && before.state() != AfterSaleStatusEnumVO.DISPUTED) {
             long disputeRounds = events
@@ -492,6 +492,11 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         if (value == null) return "";
         require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
         return optional(value, max);
+    }
+
+    private static String canonicalOrderId(OrderAggregate o, String rawId) {
+        if (o != null && o.getId() != null && !o.getId().isBlank()) return o.getId().strip();
+        return rawId == null ? null : rawId.strip();
     }
 
     private static boolean hasControlChar(String value) {

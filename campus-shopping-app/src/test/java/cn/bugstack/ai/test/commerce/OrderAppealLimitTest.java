@@ -51,6 +51,7 @@ class OrderAppealLimitTest {
         );
 
         OrderAggregate order = mock(OrderAggregate.class);
+        when(order.getId()).thenReturn("ord-1");
         when(trading.orderForUpdate("ord-1")).thenReturn(order);
         AfterSaleVO rejected = new AfterSaleVO("as-1", "ord-1", "u-1", "m-1", AfterSaleStatusEnumVO.REJECTED.getCode(), "原因", "平台驳回", Instant.now());
         AfterSaleVO disputed = new AfterSaleVO("as-1", "ord-1", "u-1", "m-1", AfterSaleStatusEnumVO.DISPUTED.getCode(), "原因", "平台驳回", Instant.now());
