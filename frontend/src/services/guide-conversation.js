@@ -1,7 +1,26 @@
 import { api, query, stream } from './api.js';
 
 const conversationPath = (id, suffix) => '/ai/conversations/' + encodeURIComponent(id) + suffix;
-const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+export function abortableWait(milliseconds, signal) {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve(true);
+    }, milliseconds);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
 
 export const GUIDE_STAGE_LABELS = Object.freeze({
   recall: '正在检索商品与知识…',
@@ -30,22 +49,30 @@ export function guideStageLabel(stage) {
 }
 
 export function normalizeProposalPreview(payload) {
-  const raw = payload?.data && typeof payload.data === 'object' ? payload.data : payload || {};
+  const safePayload = payload && typeof payload === 'object' ? payload : {};
+  const raw =
+    safePayload.data && typeof safePayload.data === 'object' ? safePayload.data : safePayload;
   const rawItems = Array.isArray(raw.items)
     ? raw.items
     : Array.isArray(raw.proposal?.items)
       ? raw.proposal.items
       : [];
   const rawCitations = Array.isArray(raw.citations) ? raw.citations : [];
+  const rawConvId = safePayload.conversationId || raw.conversationId;
+  const rawPropId = raw.proposalId || raw.proposal?.id;
   return {
-    conversationId: payload?.conversationId || raw.conversationId || null,
-    proposalId: raw.proposalId || raw.proposal?.id || null,
-    items: rawItems.map((item) => ({ ...item })),
-    citations: rawCitations.map((citation) => ({
-      documentId: citation?.documentId || '',
-      title: citation?.title || '',
-      snippet: citation?.snippet || '',
-    })),
+    conversationId: typeof rawConvId === 'string' && rawConvId ? rawConvId : null,
+    proposalId: typeof rawPropId === 'string' && rawPropId ? rawPropId : null,
+    items: rawItems
+      .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+      .map((item) => ({ ...item })),
+    citations: rawCitations
+      .filter((citation) => citation && typeof citation === 'object' && !Array.isArray(citation))
+      .map((citation) => ({
+        documentId: String(citation.documentId || ''),
+        title: String(citation.title || ''),
+        snippet: String(citation.snippet || ''),
+      })),
     expiresAt: raw.expiresAt || raw.proposal?.expiresAt || null,
   };
 }
@@ -65,6 +92,7 @@ export function reconcileStreamedAnswer(streamedText, completedPayload) {
 }
 
 function hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, knownCount = null) {
+  if (!Array.isArray(messageHistory)) return false;
   if (!expectedQuestion) return true;
   const lastQuestion = messageHistory.length - 2;
   const tailQuestion = messageHistory[lastQuestion];
@@ -87,7 +115,11 @@ function hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, k
   if (knownLastMessage) {
     for (let index = messageHistory.length - 1; index >= 0; index -= 1) {
       const message = messageHistory[index];
-      if (message.role === knownLastMessage.role && message.content === knownLastMessage.content) {
+      if (
+        message &&
+        message.role === knownLastMessage.role &&
+        message.content === knownLastMessage.content
+      ) {
         knownLastIndex = index;
         break;
       }
@@ -114,32 +146,73 @@ function disconnectedError() {
 export function createGuideConversationTransport({
   request = api,
   streamRequest = stream,
-  sleep = wait,
+  sleep = abortableWait,
 } = {}) {
-  async function loadHistory(page, size = 20) {
-    return request('/ai/conversations' + query({ page, size }));
+  async function sleepWithSignal(ms, signal) {
+    if (signal?.aborted) return false;
+    if (sleep === abortableWait) return abortableWait(ms, signal);
+    if (!signal) {
+      await sleep(ms);
+      return true;
+    }
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const onAbort = () => {
+        if (done) return;
+        done = true;
+        resolve(false);
+      };
+      signal.addEventListener?.('abort', onAbort, { once: true });
+      Promise.resolve(sleep(ms, signal)).then(
+        () => {
+          if (done) return;
+          done = true;
+          signal.removeEventListener?.('abort', onAbort);
+          resolve(true);
+        },
+        (err) => {
+          if (done) return;
+          done = true;
+          signal.removeEventListener?.('abort', onAbort);
+          reject(err);
+        },
+      );
+    });
+  }
+
+  async function loadHistory(page, size = 20, { signal } = {}) {
+    return signal
+      ? request('/ai/conversations' + query({ page, size }), { signal })
+      : request('/ai/conversations' + query({ page, size }));
   }
 
   async function loadSnapshot(
     id,
-    { expectedQuestion = null, knownLastMessage = null, knownCount = null } = {},
+    { expectedQuestion = null, knownLastMessage = null, knownCount = null, signal } = {},
   ) {
+    const reqArgs = signal ? [{ signal }] : [];
     const [history, proposals] = await Promise.all([
-      request(conversationPath(id, '/messages')),
-      request(conversationPath(id, '/proposals')),
+      request(conversationPath(id, '/messages'), ...reqArgs),
+      request(conversationPath(id, '/proposals'), ...reqArgs),
     ]);
-    const messageHistory = history || [];
+    const messageHistory = Array.isArray(history)
+      ? history.filter((item) => item && typeof item === 'object')
+      : [];
     if (!hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, knownCount))
       return false;
+    const proposalList = Array.isArray(proposals)
+      ? proposals.filter((item) => item && typeof item === 'object')
+      : [];
     return {
       id,
       messages: messageHistory,
-      proposal: (proposals || []).find((item) => item.status === 'PENDING') || null,
+      proposal: proposalList.find((item) => item.status === 'PENDING') || null,
     };
   }
 
   async function recoverAfterDisconnect({
     id,
+    signal,
     isCurrent = () => true,
     expectedQuestion = null,
     knownLastMessage = null,
@@ -147,32 +220,45 @@ export function createGuideConversationTransport({
     onCancelRequested,
   }) {
     if (!id) return false;
-    if (!isCurrent()) return true;
+    if (!isCurrent() || signal?.aborted) return true;
     for (let attempt = 0; attempt < 60; attempt += 1) {
-      if (!isCurrent()) return true;
+      if (!isCurrent() || signal?.aborted) return true;
       let status;
       try {
-        status = await request(conversationPath(id, '/turn/status'), { timeoutMs: 5000 });
+        status = await request(
+          conversationPath(id, '/turn/status'),
+          signal ? { timeoutMs: 5000, signal } : { timeoutMs: 5000 },
+        );
       } catch (error) {
-        if (!['NETWORK', 'TIMEOUT'].includes(error?.code)) return false;
-        await sleep(500);
+        if (error?.name === 'AbortError' || signal?.aborted || !isCurrent()) return true;
+        if (!['NETWORK', 'TIMEOUT', 'RESPONSE'].includes(error?.code)) return false;
+        await sleepWithSignal(500, signal);
         continue;
       }
+      if (!isCurrent() || signal?.aborted) return true;
       if (status?.status === 'CANCEL_REQUESTED') {
         onCancelRequested?.();
-        await sleep(500);
+        await sleepWithSignal(500, signal);
         continue;
       }
       if (status?.status === 'IDLE') {
         try {
-          return await loadSnapshot(id, { expectedQuestion, knownLastMessage, knownCount });
+          const snapshot = await loadSnapshot(id, {
+            expectedQuestion,
+            knownLastMessage,
+            knownCount,
+            signal,
+          });
+          if (!isCurrent() || signal?.aborted) return true;
+          return snapshot;
         } catch (error) {
-          if (!['NETWORK', 'TIMEOUT'].includes(error?.code)) return false;
-          await sleep(500);
+          if (error?.name === 'AbortError' || signal?.aborted || !isCurrent()) return true;
+          if (!['NETWORK', 'TIMEOUT', 'RESPONSE'].includes(error?.code)) return false;
+          await sleepWithSignal(500, signal);
           continue;
         }
       }
-      await sleep(500);
+      await sleepWithSignal(500, signal);
     }
     // 后端仍在执行时保留页面上的待处理用户消息，避免短暂断线被误显示为空轮次。
     return true;
@@ -187,6 +273,9 @@ export function createGuideConversationTransport({
     conversationId = null,
     signal,
     isCurrent = () => true,
+    recoverOnStreamError = false,
+    knownLastMessage = null,
+    knownCount = null,
     onConversationId,
     onStage,
     onProgress,
@@ -198,49 +287,139 @@ export function createGuideConversationTransport({
     let activeConversationId = conversationId || null;
     let completed = false;
     let cancelled = false;
+    let abandoned = false;
     let streamedText = '';
     let latestPreview = null;
-    await streamRequest('/ai/chat/stream', {
-      signal,
-      body: { question, conversationId: conversationId || null },
-      onEvent: async (event, payload) => {
-        if (!isCurrent()) return;
-        const id = payload?.conversationId || payload?.data?.conversationId;
-        if (id) {
-          activeConversationId = id;
-          onConversationId?.(id);
-        }
-        if (event === 'stage') {
-          const nextStage = String(payload?.data?.stage || payload?.stage || '');
-          onStage?.(nextStage, guideStageLabel(nextStage));
-        } else if (event === 'progress') {
-          onProgress?.(Number(payload?.data?.bytes || payload?.bytes || 0));
-        } else if (event === 'proposal_preview') {
-          latestPreview = normalizeProposalPreview(payload);
-          onProposalPreview?.(latestPreview);
-        } else if (event === 'delta') {
-          const chunk = String(payload?.data?.text ?? payload?.text ?? '');
-          if (chunk) {
-            streamedText += chunk;
-            onDelta?.(chunk, streamedText);
+    const turnController = new AbortController();
+    const forwardAbort = () => turnController.abort();
+    signal?.addEventListener?.('abort', forwardAbort, { once: true });
+    if (signal?.aborted) turnController.abort();
+
+    try {
+      await streamRequest('/ai/chat/stream', {
+        signal: turnController.signal,
+        body: { question, conversationId: conversationId || null },
+        onEvent: async (event, payload) => {
+          if (!isCurrent() || signal?.aborted) {
+            abandoned = true;
+            turnController.abort();
+            return;
           }
-        } else if (event === 'completed') {
-          completed = true;
-          const reconciled = reconcileStreamedAnswer(streamedText, payload?.data);
-          await onCompleted?.(reconciled.answerPayload, {
-            streamedText,
-            overridden: reconciled.overridden,
-            preview: latestPreview,
-          });
-        } else if (event === 'cancelled') {
-          cancelled = true;
-          onCancelled?.();
-        } else if (event === 'failed') {
-          throw failedEventError(payload);
+          const safePayload =
+            payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+          const safeData =
+            safePayload.data &&
+            typeof safePayload.data === 'object' &&
+            !Array.isArray(safePayload.data)
+              ? safePayload.data
+              : null;
+          const rawId = safePayload.conversationId || safeData?.conversationId;
+          if (typeof rawId === 'string' && rawId.trim()) {
+            activeConversationId = rawId.trim();
+            if (isCurrent() && !signal?.aborted) onConversationId?.(activeConversationId);
+          }
+          if (event === 'stage') {
+            const nextStage = String(safeData?.stage ?? safePayload.stage ?? '');
+            if (isCurrent() && !signal?.aborted) onStage?.(nextStage, guideStageLabel(nextStage));
+          } else if (event === 'progress') {
+            const rawBytes = Number(safeData?.bytes ?? safePayload.bytes ?? 0);
+            const safeBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
+            if (isCurrent() && !signal?.aborted) onProgress?.(safeBytes);
+          } else if (event === 'proposal_preview') {
+            latestPreview = normalizeProposalPreview(safePayload);
+            if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
+          } else if (event === 'delta') {
+            const chunk = String(safeData?.text ?? safePayload.text ?? '');
+            if (chunk && isCurrent() && !signal?.aborted) {
+              streamedText += chunk;
+              onDelta?.(chunk, streamedText);
+            }
+          } else if (event === 'completed') {
+            completed = true;
+            const reconciled = reconcileStreamedAnswer(streamedText, safeData || {});
+            if (isCurrent() && !signal?.aborted) {
+              await onCompleted?.(reconciled.answerPayload, {
+                streamedText,
+                overridden: reconciled.overridden,
+                preview: latestPreview,
+              });
+            }
+          } else if (event === 'cancelled') {
+            cancelled = true;
+            if (isCurrent() && !signal?.aborted) onCancelled?.();
+          } else if (event === 'failed') {
+            throw failedEventError(safePayload);
+          }
+        },
+      });
+    } catch (err) {
+      if (abandoned && !signal?.aborted) {
+        return { conversationId: activeConversationId, completed: false, cancelled: false };
+      }
+      if (err && typeof err === 'object' && activeConversationId && !err.conversationId) {
+        err.conversationId = activeConversationId;
+      }
+      if (
+        recoverOnStreamError &&
+        activeConversationId &&
+        ['NETWORK', 'RESPONSE'].includes(err?.code) &&
+        isCurrent() &&
+        !signal?.aborted
+      ) {
+        const snapshot = await recoverAfterDisconnect({
+          id: activeConversationId,
+          signal,
+          isCurrent,
+          expectedQuestion: question,
+          knownLastMessage,
+          knownCount,
+        });
+        if (snapshot && snapshot !== true && isCurrent() && !signal?.aborted) {
+          return {
+            conversationId: activeConversationId,
+            completed: true,
+            cancelled: false,
+            recoveredSnapshot: snapshot,
+          };
         }
-      },
-    });
-    if (!completed && !cancelled) throw disconnectedError();
+        if (!isCurrent()) {
+          return { conversationId: activeConversationId, completed: false, cancelled: false };
+        }
+      }
+      throw err;
+    } finally {
+      signal?.removeEventListener?.('abort', forwardAbort);
+    }
+
+    if (abandoned || !isCurrent()) {
+      return { conversationId: activeConversationId, completed: false, cancelled: false };
+    }
+    if (!completed && !cancelled) {
+      const err = disconnectedError();
+      if (activeConversationId) err.conversationId = activeConversationId;
+      if (recoverOnStreamError && activeConversationId && isCurrent() && !signal?.aborted) {
+        const snapshot = await recoverAfterDisconnect({
+          id: activeConversationId,
+          signal,
+          isCurrent,
+          expectedQuestion: question,
+          knownLastMessage,
+          knownCount,
+        });
+        if (snapshot && snapshot !== true && isCurrent() && !signal?.aborted) {
+          return {
+            conversationId: activeConversationId,
+            completed: true,
+            cancelled: false,
+            recoveredSnapshot: snapshot,
+          };
+        }
+        if (!isCurrent()) {
+          return { conversationId: activeConversationId, completed: false, cancelled: false };
+        }
+      }
+      throw err;
+    }
     return { conversationId: activeConversationId, completed, cancelled };
   }
 

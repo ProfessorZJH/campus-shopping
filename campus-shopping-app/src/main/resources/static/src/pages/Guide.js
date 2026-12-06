@@ -12,7 +12,15 @@ import {
   guideStageLabel,
 } from '../services/guide-conversation.js';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
-const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+const { ref, computed, nextTick, onMounted, onUnmounted, watch } = Vue;
+
+export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
+  if (!event || event.key !== 'Enter') return 'noop';
+  if (event.shiftKey) return 'newline';
+  if (event.isComposing) return 'noop';
+  if (disabled || !String(text || '').trim()) return 'prevent';
+  return 'submit';
+}
 
 const prompts = [
   {
@@ -89,9 +97,18 @@ export default {
     const previewCitations = ref([]);
     const reconnecting = ref(false);
     const cancelRequested = ref(false);
+    const lastFailedQuestion = ref('');
+    const retryBtnRef = ref(null);
     let conversationEpoch = 0,
       historyEpoch = 0,
       activeStreamController = null;
+
+    const currentActorId = () => store.user?.userId || store.user?.id || store.user?.username || '';
+
+    const isTurnCurrent = (stamp, identity, actor) =>
+      stamp === conversationEpoch &&
+      identity === store.identityVersion &&
+      (preview || currentActorId() === actor);
 
     const stageLabel = computed(() => guideStageLabel(streamStage.value));
     const examples = computed(() => DEMO_PRODUCTS.slice(0, 3));
@@ -128,41 +145,51 @@ export default {
     }
 
     function stopActiveStream() {
-      activeStreamController?.abort();
+      const controller = activeStreamController;
       activeStreamController = null;
+      try {
+        controller?.abort();
+      } catch {}
+    }
+
+    function onDocKeydown(event) {
+      if (event.key === 'Escape' && historyOpen.value) {
+        historyOpen.value = false;
+      }
     }
 
     // 同一 AI 页面内退出/切换账号时，不能保留上一身份的本地会话与回答。
-    watch(
-      () => store.user?.userId,
-      (now, was) => {
-        if (preview || now === was) return;
-        stopActiveStream();
-        ++conversationEpoch;
-        ++historyEpoch;
-        store.conversationId = '';
-        messages.value = [];
-        conversations.value = [];
-        historyPage.value = 1;
-        historyHasMore.value = false;
-        proposal.value = null;
-        selectedIds.value = [];
-        proposalFeedback.value = '';
-        mode.value = '';
-        error.value = '';
-        input.value = '';
-        thinking.value = false;
-        confirmingProposal.value = false;
-        rejectingProposal.value = false;
-        openingConversation.value = false;
-        loadingHistory.value = false;
-        historyOpen.value = false;
-        resetStreamTransient();
-        if (now) loadHistory();
-      },
-    );
+    watch([() => store.identityVersion, currentActorId], ([nextVer, now], [prevVer, was] = []) => {
+      if (preview || (nextVer === prevVer && now === was)) return;
+      stopActiveStream();
+      ++conversationEpoch;
+      ++historyEpoch;
+      store.conversationId = '';
+      messages.value = [];
+      conversations.value = [];
+      historyPage.value = 1;
+      historyHasMore.value = false;
+      proposal.value = null;
+      selectedIds.value = [];
+      proposalFeedback.value = '';
+      mode.value = '';
+      error.value = '';
+      lastFailedQuestion.value = '';
+      input.value = '';
+      thinking.value = false;
+      confirmingProposal.value = false;
+      rejectingProposal.value = false;
+      openingConversation.value = false;
+      loadingHistory.value = false;
+      historyOpen.value = false;
+      resetStreamTransient();
+      if (now) loadHistory();
+    });
 
     onMounted(() => {
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onDocKeydown);
+      }
       if (!preview) loadHistory();
       if (preview) {
         messages.value = DEMO_CHAT.map((m) => ({ ...m, time: '20:14' }));
@@ -171,9 +198,17 @@ export default {
     });
 
     onUnmounted(() => {
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('keydown', onDocKeydown);
+      }
       stopActiveStream();
       ++conversationEpoch;
       ++historyEpoch;
+      thinking.value = false;
+      openingConversation.value = false;
+      confirmingProposal.value = false;
+      rejectingProposal.value = false;
+      resetStreamTransient();
     });
 
     function applyChatAnswer(answer, stamp) {
@@ -210,57 +245,74 @@ export default {
     async function loadConversationSnapshot(
       id,
       stamp,
+      identity,
+      actor,
       expectedQuestion = null,
       knownLastMessage = null,
+      signal,
     ) {
       const snapshot = await conversationTransport.loadSnapshot(id, {
         expectedQuestion,
         knownLastMessage,
+        signal,
       });
-      if (stamp !== conversationEpoch || !snapshot) return false;
+      if (!isTurnCurrent(stamp, identity, actor) || !snapshot) return false;
       return applyConversationSnapshot(snapshot, id, stamp);
     }
 
     async function recoverAfterDisconnect(
       stamp,
+      identity,
       actor,
       id,
       expectedQuestion,
       knownLastMessage,
       knownCount,
+      signal,
     ) {
-      if (!id || actor !== store.user?.userId) return false;
+      if (!id || !isTurnCurrent(stamp, identity, actor) || signal?.aborted) return false;
       reconnecting.value = true;
       try {
         const recovered = await conversationTransport.recoverAfterDisconnect({
           id,
-          isCurrent: () => stamp === conversationEpoch && actor === store.user?.userId,
+          signal,
+          isCurrent: () => isTurnCurrent(stamp, identity, actor) && !signal?.aborted,
           expectedQuestion,
           knownLastMessage,
           knownCount,
           onCancelRequested: () => {
-            if (stamp === conversationEpoch) cancelRequested.value = true;
+            if (isTurnCurrent(stamp, identity, actor)) cancelRequested.value = true;
           },
         });
+        if (!isTurnCurrent(stamp, identity, actor) || signal?.aborted) return true;
         if (recovered && recovered !== true) applyConversationSnapshot(recovered, id, stamp);
-        else if (recovered === true && stamp === conversationEpoch)
-          notify('后台仍在生成回答，稍后可重新打开当前会话查看结果');
+        else if (recovered === true) notify('后台仍在生成回答，稍后可重新打开当前会话查看结果');
         return recovered;
       } finally {
-        if (stamp === conversationEpoch) reconnecting.value = false;
+        if (isTurnCurrent(stamp, identity, actor)) reconnecting.value = false;
       }
     }
 
     async function cancelTurn() {
       const id = store.conversationId;
       if (preview || !thinking.value || !id || cancelRequested.value) return;
+      const stamp = conversationEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
       cancelRequested.value = true;
       try {
         await conversationTransport.cancelTurn(id);
       } catch (err) {
+        if (!isTurnCurrent(stamp, identity, actor)) return;
         cancelRequested.value = false;
         notify(err?.message || '取消请求未完成，请稍后重试');
       }
+    }
+
+    function retryFailedTurn() {
+      if (thinking.value || openingConversation.value || proposalBusy.value) return;
+      const question = String(input.value || '').trim() || lastFailedQuestion.value;
+      if (question) return ask(question);
     }
 
     async function ask(question = input.value) {
@@ -270,11 +322,15 @@ export default {
         notify('问题不能超过500字');
         return;
       }
+      stopActiveStream();
       const stamp = ++conversationEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
       const knownCount = messages.value.length;
       const knownLastMessage = messages.value[messages.value.length - 1] || null;
       input.value = '';
       error.value = '';
+      lastFailedQuestion.value = '';
       proposalFeedback.value = '';
       messages.value.push({ role: 'user', content: text, time: formatTime() });
       if (preview) {
@@ -292,39 +348,46 @@ export default {
       streamStage.value = 'recall';
       activeStreamController = new AbortController();
       const controller = activeStreamController;
-      const actor = store.user?.userId;
       let streamConversationId = store.conversationId || null;
       let completed = false;
       let cancelled = false;
+      let restoreRetryFocus = false;
       try {
         const result = await conversationTransport.streamTurn({
           question: text,
           conversationId: store.conversationId || null,
           signal: controller.signal,
-          isCurrent: () => stamp === conversationEpoch,
+          isCurrent: () => isTurnCurrent(stamp, identity, actor),
           onConversationId: (id) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             streamConversationId = id;
             store.conversationId = id;
           },
           onStage: (stage) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             streamStage.value = stage;
           },
           onProgress: (bytes) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             streamProgress.value = bytes;
           },
           onProposalPreview: (previewEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             previewItems.value = previewEvent?.items || [];
             previewCitations.value = previewEvent?.citations || [];
           },
           onDelta: (_chunk, accumulated) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             streamingText.value = accumulated;
           },
           onCompleted: (answer) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;
             resetStreamTransient();
             applyChatAnswer(answer, stamp);
           },
           onCancelled: () => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
             cancelled = true;
             cancelRequested.value = true;
             streamingText.value = '';
@@ -334,35 +397,53 @@ export default {
         });
         completed = result.completed;
         cancelled = result.cancelled;
-        if (cancelled && !completed && stamp === conversationEpoch) {
+        if (cancelled && !completed && isTurnCurrent(stamp, identity, actor)) {
           messages.value.pop();
           input.value = text;
           notify('已停止本次生成');
         }
       } catch (err) {
-        if (err?.name === 'AbortError' && (cancelRequested.value || stamp !== conversationEpoch))
+        if (
+          err?.name === 'AbortError' &&
+          (cancelRequested.value || !isTurnCurrent(stamp, identity, actor))
+        )
           return;
-        if (err?.code === 'NETWORK' && streamConversationId) {
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        const knownId = streamConversationId || err?.conversationId || null;
+        if ((err?.code === 'NETWORK' || err?.code === 'RESPONSE') && knownId) {
           const recovered = await recoverAfterDisconnect(
             stamp,
+            identity,
             actor,
-            streamConversationId,
+            knownId,
             text,
             knownLastMessage,
             knownCount,
+            controller.signal,
           );
-          if (recovered) return;
+          if (recovered || !isTurnCurrent(stamp, identity, actor)) return;
         }
-        if (stamp === conversationEpoch && !cancelled) {
+        if (isTurnCurrent(stamp, identity, actor) && !cancelled) {
           error.value = err.status === 401 ? '请先登录账号再使用 AI 导购' : err.message;
+          lastFailedQuestion.value = text;
           messages.value.pop();
           input.value = text;
+          restoreRetryFocus = true;
         }
       } finally {
         if (activeStreamController === controller) activeStreamController = null;
-        if (stamp === conversationEpoch) {
+        if (isTurnCurrent(stamp, identity, actor)) {
           thinking.value = false;
           resetStreamTransient();
+          if (restoreRetryFocus) {
+            await nextTick();
+            if (
+              typeof document !== 'undefined' &&
+              (!document.activeElement || document.activeElement === document.body)
+            ) {
+              retryBtnRef.value?.focus?.();
+            }
+          }
         }
       }
     }
@@ -370,11 +451,17 @@ export default {
     async function loadHistory(reset = true) {
       if (preview || (loadingHistory.value && !reset)) return;
       const stamp = ++historyEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
       const page = reset ? 1 : historyPage.value + 1;
       loadingHistory.value = true;
       try {
         const result = (await conversationTransport.loadHistory(page, 20)) || [];
-        if (stamp === historyEpoch) {
+        if (
+          stamp === historyEpoch &&
+          identity === store.identityVersion &&
+          currentActorId() === actor
+        ) {
           conversations.value = reset
             ? result
             : [...new Map([...conversations.value, ...result].map((c) => [c.id, c])).values()];
@@ -382,28 +469,44 @@ export default {
           historyHasMore.value = result.length === 20;
         }
       } catch {
-        if (stamp === historyEpoch && reset) conversations.value = [];
+        if (
+          stamp === historyEpoch &&
+          identity === store.identityVersion &&
+          currentActorId() === actor &&
+          reset
+        ) {
+          conversations.value = [];
+        }
       } finally {
         if (stamp === historyEpoch) loadingHistory.value = false;
       }
     }
 
     async function openConversation(c) {
-      if (preview || thinking.value || proposalBusy.value || !c?.id) return;
+      if (preview || proposalBusy.value || openingConversation.value || !c?.id) return;
+      stopActiveStream();
       const stamp = ++conversationEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
+      thinking.value = false;
+      resetStreamTransient();
       openingConversation.value = true;
+      activeStreamController = new AbortController();
+      const controller = activeStreamController;
       try {
-        await loadConversationSnapshot(c.id, stamp);
-        if (stamp === conversationEpoch) {
+        await loadConversationSnapshot(c.id, stamp, identity, actor, null, null, controller.signal);
+        if (isTurnCurrent(stamp, identity, actor)) {
           error.value = '';
+          lastFailedQuestion.value = '';
           proposalFeedback.value = '';
           historyOpen.value = false;
           resetStreamTransient();
         }
       } catch (e) {
-        if (stamp === conversationEpoch) notify(e.message);
+        if (e?.name !== 'AbortError' && isTurnCurrent(stamp, identity, actor)) notify(e.message);
       } finally {
-        if (stamp === conversationEpoch) openingConversation.value = false;
+        if (activeStreamController === controller) activeStreamController = null;
+        if (isTurnCurrent(stamp, identity, actor)) openingConversation.value = false;
       }
     }
 
@@ -419,6 +522,7 @@ export default {
       proposalFeedback.value = '';
       mode.value = '';
       error.value = '';
+      lastFailedQuestion.value = '';
       input.value = '';
       thinking.value = false;
       openingConversation.value = false;
@@ -444,18 +548,16 @@ export default {
       go('/product/' + encodeURIComponent(item.productId));
     }
 
-    const currentProposal = (stamp, actor, proposalId) =>
-      stamp === conversationEpoch &&
-      actor === store.user?.userId &&
-      proposal.value?.id === proposalId;
+    const currentProposal = (stamp, identity, actor, proposalId) =>
+      isTurnCurrent(stamp, identity, actor) && proposal.value?.id === proposalId;
 
-    const currentRequest = (stamp, actor) =>
-      stamp === conversationEpoch && actor === store.user?.userId;
+    const currentRequest = (stamp, identity, actor) => isTurnCurrent(stamp, identity, actor);
 
     async function confirm() {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
-        actor = store.user?.userId,
+        identity = store.identityVersion,
+        actor = currentActorId(),
         proposalId = proposal.value.id,
         chosen = [...selectedIds.value];
       if (!selectedIds.value.length) {
@@ -469,13 +571,13 @@ export default {
           method: 'POST',
           body: { selectedSkuIds: chosen },
         });
-        if (currentProposal(stamp, actor, proposalId)) {
+        if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = updated;
           selectedIds.value = chosen;
           notify('已加入，购物车已更新');
         }
       } catch (err) {
-        if (currentProposal(stamp, actor, proposalId)) {
+        if (currentProposal(stamp, identity, actor, proposalId)) {
           proposalFeedback.value =
             PROPOSAL_FAILURE_MESSAGES[err?.code] ||
             err?.message ||
@@ -483,14 +585,15 @@ export default {
           notify(proposalFeedback.value);
         }
       } finally {
-        if (currentProposal(stamp, actor, proposalId)) confirmingProposal.value = false;
+        if (currentProposal(stamp, identity, actor, proposalId)) confirmingProposal.value = false;
       }
     }
 
     async function reject() {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
-        actor = store.user?.userId,
+        identity = store.identityVersion,
+        actor = currentActorId(),
         proposalId = proposal.value.id;
       proposalFeedback.value = '';
       rejectingProposal.value = true;
@@ -498,17 +601,17 @@ export default {
         await api('/ai/proposals/' + encodeURIComponent(proposalId) + '/reject', {
           method: 'POST',
         });
-        if (currentProposal(stamp, actor, proposalId)) {
+        if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = null;
           notify('已收起推荐');
         }
       } catch (err) {
-        if (currentProposal(stamp, actor, proposalId)) {
+        if (currentProposal(stamp, identity, actor, proposalId)) {
           proposalFeedback.value = err?.message || '操作未完成，请稍后重试。';
           notify(proposalFeedback.value);
         }
       } finally {
-        if (currentRequest(stamp, actor)) rejectingProposal.value = false;
+        if (currentRequest(stamp, identity, actor)) rejectingProposal.value = false;
       }
     }
 
@@ -550,6 +653,9 @@ export default {
       previewCitations,
       reconnecting,
       cancelRequested,
+      lastFailedQuestion,
+      retryBtnRef,
+      retryFailedTurn,
       cancelTurn,
       loadHistory,
       openConversation,
@@ -580,6 +686,9 @@ export default {
         <div class="ai-workspace" :class="{'has-proposal': showProposal}">
           <div class="ai-workspace-main">
             <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :stage-label="stageLabel" :streaming-text="streamingText" :error="error" @prompt="ask"/>
+            <div v-if="error && !thinking" class="guide-error-actions">
+              <button ref="retryBtnRef" type="button" class="ghost-button guide-retry-btn" @click="retryFailedTurn">重试提问</button>
+            </div>
             <GuidePreviewStrip :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stage="streamStage" :stage-label="stageLabel" :progress="streamProgress" :items="previewItems" :citations="previewCitations" @detail="openDetail"/>
             <GuideComposer v-model="input" :prompts="prompts" :thinking="thinking" :opening-conversation="openingConversation" :proposal-busy="proposalBusy" :cancel-requested="cancelRequested" :can-cancel="!!store.conversationId" @submit="ask" @cancel="cancelTurn"/>
           </div>
