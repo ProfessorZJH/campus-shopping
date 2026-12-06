@@ -159,43 +159,56 @@ class CatalogAndInventoryHardeningTest {
             );
         }
 
-        // 仅由控制字符构成的空白串必须在 strip() 之前被拒绝，不能被静默视为空主图或空描述。
+        // 仅由控制字符构成的空白串必须在 strip() 之前被拒绝，不能被静默视为空主图或空描述；首尾空格包裹的图片引用也必须拒绝。
         ProductAggregate aggregate = sampleProduct("p-1", MERCHANT_A, STORE_A, 3L);
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述", "stationery", "\r\n", 3L));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述", "stationery", "/media/aaaa1111.png\n", 3L));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述", "stationery", " /media/aaaa1111.png", 3L));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述", "stationery", "/media/aaaa1111.png ", 3L));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题\n", "描述", "stationery", "", 3L));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述\0", "stationery", "", 3L));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题", "描述", "stationery\r", "", 3L));
+        // 即使预期版本过期，带控制字符的非法输入也必须先返回 ILLEGAL_PARAMETER，不被 STATE_CONFLICT 掩盖。
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changeInfo("标题\n", "描述", "stationery", "", 99L));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changePrice("sku-1\n", 100L, 99L));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> aggregate.changePrice("sku-1", -1L, 99L));
         assertEquals("校园中性笔", aggregate.getTitle());
         assertEquals("顺滑速干黑色笔芯", aggregate.getDescription());
         assertEquals("stationery", aggregate.getCategoryCode());
         assertEquals("/media/aaaa1111.png", aggregate.getImageUrl());
 
-        // Service 层的类目维护、强下架、传统单图字段与查询过滤均拒绝控制字符。
+        // Service 层的类目维护、强下架、传统单图字段（含 5 参构造及多图并存）、排序/状态/推荐查询过滤均拒绝控制字符。
         var repo = mock(ICatalogRepository.class);
         var queryRepo = mock(ICatalogQueryRepository.class);
         var imageRepo = mock(IProductImageRepository.class);
         when(repo.categories()).thenReturn(List.of(new CategoryVO("stationery", "文具", true)));
+        when(repo.find("p-1", true)).thenReturn(sampleProduct("p-1", MERCHANT_A, STORE_A, 3L));
         var service = new CatalogServiceImpl(repo, queryRepo, imageRepo, mock(IProductImageMediaPort.class));
+        var validSku = List.of(new ProductSkuEntity("sku-1", "黑", 100L, "ACTIVE", 0L));
 
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.category("food\n", "食品", true));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.category("food", "食品\u0085", true));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.forceUnpublish("p-1\r\n"));
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
-            service.create(
-                MERCHANT_A,
-                STORE_A,
-                new ProductCreateCommandEntity(
-                    "笔",
-                    "描述",
-                    "stationery",
-                    "\r\n",
-                    List.of(new ProductSkuEntity("sku-1", "黑", 100L, "ACTIVE", 0L)),
-                    null
-                )
-            )
+            service.create(MERCHANT_A, STORE_A, new ProductCreateCommandEntity("笔", "描述", "stationery", "\r\n", validSku, null))
         );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            service.create(MERCHANT_A, STORE_A, new ProductCreateCommandEntity("笔", "描述", "stationery", "\r\n", validSku))
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            service.create(MERCHANT_A, STORE_A, new ProductCreateCommandEntity("笔", "描述", "stationery", "/media/aaaa1111.png\n", validSku, List.of()))
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            service.edit(MERCHANT_A, "p-1", "笔", "描述", "stationery", "\r\n", List.of("/media/aaaa1111.png"), 3L)
+        );
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.searchSorted(null, "", null, true, 1, 20, "\r\n"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.searchSorted(null, "", null, true, 1, 20, "NEWEST\n"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.searchManaged(MERCHANT_A, "", null, "\r\n", 1, 20));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.searchManaged(MERCHANT_A, "", null, "PUBLISHED\n", 1, 20));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.homeRecommendationIds("u-1\n", List.of()));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.homeRecommendationIds("u-1", List.of("p-1\0")));
         verify(repo, never()).insert(any());
+        verify(repo, never()).save(any());
         verify(repo, never()).category(anyString(), anyString(), anyBoolean());
     }
 
@@ -206,11 +219,13 @@ class CatalogAndInventoryHardeningTest {
         when(repo.categories()).thenReturn(List.of(new CategoryVO("stationery", "文具", true)));
         var service = new CatalogServiceImpl(repo, mock(ICatalogQueryRepository.class), imageRepo, mock(IProductImageMediaPort.class));
 
-        // 创建批次内大小写、首尾空格与内部多空格归一化冲突均被拦截。
+        // 创建批次内大小写、首尾空格、内部多空格及全角/不换行 Unicode 空白归一化冲突均被拦截。
         List<List<String>> duplicateBatches = List.of(
             List.of("Black M", "black m"),
             List.of("Red", "  RED  "),
             List.of("Size   L", "size l"),
+            List.of("Size\u3000L", "Size L"),
+            List.of("Size\u00A0L", "Size L"),
             List.of("SKU-01", "sku-01 ")
         );
         for (List<String> specs : duplicateBatches) {
@@ -224,9 +239,12 @@ class CatalogAndInventoryHardeningTest {
         }
         verify(repo, never()).insert(any());
 
-        // 已有商品新增 SKU 同样执行大小写与空白归一化查重。
+        // 已有商品新增 SKU 同样执行大小写、Unicode 空白归一化与 SKU ID 唯一性查重，且拒绝纯 NBSP 伪装空白规格。
         ProductAggregate existing = sampleProduct("p-dup", MERCHANT_A, STORE_A, 1L);
         assertAppCode(ResponseCode.SKU_DUPLICATE, () -> existing.addSku(new ProductSkuEntity("sku-2", "  black   m ", 1200L, "ACTIVE", 0L)));
+        assertAppCode(ResponseCode.SKU_DUPLICATE, () -> existing.addSku(new ProductSkuEntity("sku-2", "Black\u3000M", 1200L, "ACTIVE", 0L)));
+        assertAppCode(ResponseCode.SKU_DUPLICATE, () -> existing.addSku(new ProductSkuEntity(" sku-1 ", "全新规格", 1200L, "ACTIVE", 0L)));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> existing.addSku(new ProductSkuEntity("sku-2", "\u00A0\u00A0", 1200L, "ACTIVE", 0L)));
         assertEquals(1, existing.getSkus().size());
 
         // 批次包含 null SKU 或超出 20 个 SKU 或 availableOffers 含 null/控制字符不得变成 NPE。
@@ -352,15 +370,16 @@ class CatalogAndInventoryHardeningTest {
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> useCase.forceUnpublishProduct("intruder", "p-1\n"));
         verifyNoInteractions(catalog, inventory, merchants, images);
 
-        // 跨商户 SKU 补货伪造（商户 B 尝试给商户 A 的 SKU 补货）。
+        // 跨商户 SKU 补货伪造（商户 B 尝试给商户 A 的 SKU 补货）以及 null SKU 不得变为 NPE。
         when(merchants.requireActiveForNewTrade(MERCHANT_B)).thenReturn(merchant(MERCHANT_B, STORE_B));
         when(catalog.offersForUpdate(List.of("sku-of-a"))).thenReturn(
             List.of(new SkuOfferVO("sku-of-a", "p-1", MERCHANT_A, STORE_A, "笔", "黑", 100L, 0L, "PUBLISHED", "ACTIVE", "", ""))
         );
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> useCase.replenishStock("actor-b", MERCHANT_B, "sku-of-a", 10, "req-1"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> useCase.replenishStock("actor-b", MERCHANT_B, null, 10, "req-null"));
         verifyNoInteractions(inventory);
 
-        // 创建多 SKU 商品时，inventory.initialize 必须按 skuId 严格升序调用，避免与并发锁序冲突，并发布事件。
+        // 创建多 SKU 商品及后续全部目录变更用例均按 skuId 升序加锁，并发布 ProductCatalogChangedEvent。
         ProductAggregate multiSku = new ProductAggregate(
             "p-ordered",
             MERCHANT_A,
@@ -379,18 +398,47 @@ class CatalogAndInventoryHardeningTest {
         );
         when(merchants.requireActiveForNewTrade(MERCHANT_A)).thenReturn(merchant(MERCHANT_A, STORE_A));
         when(catalog.create(eq(MERCHANT_A), eq(STORE_A), any())).thenReturn(multiSku);
-        when(images.findAll("p-ordered")).thenReturn(List.of());
-
-        useCase.createProduct(
-            "owner-a",
-            MERCHANT_A,
-            new ProductCreateCommandEntity("套装", "描述", "stationery", "", multiSku.getSkus(), List.of())
+        when(catalog.addSku(MERCHANT_A, "p-ordered", "规格X", 400L)).thenReturn(multiSku);
+        when(inventory.stocksForProductWrite(List.of("sku-a", "sku-m", "sku-z"))).thenReturn(
+            List.of(
+                new StockVO(MERCHANT_A, STORE_A, "sku-a", 0L, 0L, 0L),
+                new StockVO(MERCHANT_A, STORE_A, "sku-m", 0L, 0L, 0L),
+                new StockVO(MERCHANT_A, STORE_A, "sku-z", 0L, 0L, 0L)
+            )
         );
+        when(images.findAll("p-ordered")).thenReturn(List.of());
+        when(images.findAllForUpdate("p-ordered")).thenReturn(List.of());
+
+        useCase.createProduct("owner-a", MERCHANT_A, new ProductCreateCommandEntity("套装", "描述", "stationery", "", multiSku.getSkus(), List.of()));
+        useCase.addSkuToProduct("owner-a", MERCHANT_A, "p-ordered", "规格X", 400L);
+        useCase.changeSkuStatus("owner-a", MERCHANT_A, "p-ordered", "sku-a", false, 0L);
+        useCase.changeSkuPrice("owner-a", MERCHANT_A, "p-ordered", "sku-a", 250L, 1L);
+        useCase.editProduct("owner-a", MERCHANT_A, "p-ordered", "新套装", "新描述", "stationery", "", List.of(), 2L);
+        useCase.setProductPublished("owner-a", MERCHANT_A, "p-ordered", true);
+        useCase.setProductPublished("owner-a", MERCHANT_A, "p-ordered", false);
+        useCase.forceUnpublishProduct("admin-1", "p-ordered");
+
         var order = inOrder(inventory);
         order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-a");
         order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-m");
         order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-z");
-        assertEquals(List.of(new ProductCatalogChangedEvent("p-ordered", "PRODUCT_CREATED")), events);
+        order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-a");
+        order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-m");
+        order.verify(inventory).initialize(MERCHANT_A, STORE_A, "sku-z");
+        order.verify(inventory).stocksForProductWrite(List.of("sku-a", "sku-m", "sku-z"));
+        assertEquals(
+            List.of(
+                new ProductCatalogChangedEvent("p-ordered", "PRODUCT_CREATED"),
+                new ProductCatalogChangedEvent("p-ordered", "SKU_CREATED"),
+                new ProductCatalogChangedEvent("p-ordered", "SKU_STATUS_CHANGED"),
+                new ProductCatalogChangedEvent("p-ordered", "SKU_PRICE_CHANGED"),
+                new ProductCatalogChangedEvent("p-ordered", "PRODUCT_UPDATED"),
+                new ProductCatalogChangedEvent("p-ordered", "PRODUCT_PUBLISHED"),
+                new ProductCatalogChangedEvent("p-ordered", "PRODUCT_UNPUBLISHED"),
+                new ProductCatalogChangedEvent("p-ordered", "PRODUCT_FORCE_UNPUBLISHED")
+            ),
+            events
+        );
     }
 
     @Test
@@ -440,12 +488,25 @@ class CatalogAndInventoryHardeningTest {
         assertEquals(1, repo.movementCount(), "幂等重放不得写入重复库存流水");
 
         assertAppCode(ResponseCode.REQUEST_CONFLICT, () -> service.replenish(MERCHANT_A, STORE_A, "sku-1", 16, "restock-key-1"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.replenish(MERCHANT_A, STORE_A, "sku-1", -5, "restock-key-1"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            service.replenish(MERCHANT_A, STORE_A, "sku-1", StockBalanceAggregate.MAX_QUANTITY_PER_OP + 1, "restock-key-1")
+        );
         assertEquals(35L, repo.snapshot(STORE_A, "sku-1").onHand());
 
         // 接近上限的大额补货通过 Service 路径也被拦截为 ILLEGAL_PARAMETER（绝不泄漏 ArithmeticException）。
         repo.seed(MERCHANT_A, STORE_A, "sku-cap", StockBalanceAggregate.MAX_ON_HAND - 2L, 0L);
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> service.replenish(MERCHANT_A, STORE_A, "sku-cap", 5, "overflow-key"));
         assertEquals(StockBalanceAggregate.MAX_ON_HAND - 2L, repo.snapshot(STORE_A, "sku-cap").onHand());
+
+        // finish 遇到混合损坏预占（RESERVED + CONSUMED）时必须在加任何库存行锁之前快速失败。
+        var mockInvRepo = mock(IInventoryRepository.class);
+        when(mockInvRepo.reservations("corrupt-order")).thenReturn(
+            List.of(new ReservationVO("corrupt-order", STORE_A, "sku-a", 1, "RESERVED"), new ReservationVO("corrupt-order", STORE_A, "sku-b", 1, "CONSUMED"))
+        );
+        var failFastService = new InventoryServiceImpl(mockInvRepo, mock(IInventoryQueryRepository.class));
+        assertAppCode(ResponseCode.STOCK_STATE_INVALID, () -> failFastService.release("corrupt-order"));
+        verify(mockInvRepo, never()).stock(anyString(), anyString(), anyBoolean());
     }
 
     @Test
@@ -463,6 +524,10 @@ class CatalogAndInventoryHardeningTest {
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.edit(MERCHANT_A, "p-1", null, null).getCode());
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.addSku(MERCHANT_A, "p-1", null, null).getCode());
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.price(MERCHANT_A, "p-1", "s-1", null, null).getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.skuStatus(MERCHANT_A, "p-1", "s-1", null, null).getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.publish(MERCHANT_A, "p-1", null, null).getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.image(MERCHANT_A, null, null).getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.forceUnpublish("p-1", null).getCode());
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.category(null, null).getCode());
 
         // 查询校验失败时不得将非法/带控制字符的搜索词写入 Redis 热词榜。
@@ -473,10 +538,11 @@ class CatalogAndInventoryHardeningTest {
         assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), badSearchResp.getCode());
         verifyNoInteractions(redisHub);
 
-        // InventoryController 捕获业务异常与未知运行时异常，绝不回显内部敏感异常消息或堆栈。
+        // InventoryController 同样在校验请求体前先校验登录态，且捕获业务异常与未知运行时异常、绝不回显内部敏感堆栈。
         var inventoryController = new InventoryController();
         ReflectionTestUtils.setField(inventoryController, "catalogCase", catalogCase);
         ReflectionTestUtils.setField(inventoryController, "catalogQuery", catalogQuery);
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), inventoryController.replenish(MERCHANT_A, "sku-a", null, "k-anon", null).getCode());
         Principal actor = () -> "user-1";
 
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(catalogCase).replenishStock("user-1", MERCHANT_B, "sku-a", 10, "k-1");
@@ -491,16 +557,8 @@ class CatalogAndInventoryHardeningTest {
         assertFalse(errResp.getInfo().contains("IllegalStateException"));
 
         // CatalogController 同样屏蔽内部未预期异常正文。
-        doThrow(new IllegalStateException("SECRET_CATALOG_INTERNAL_STACK"))
-            .when(catalogCase)
-            .changeSkuPrice("user-1", MERCHANT_A, "p-1", "sku-1", 500L, 0L);
-        var catalogErr = catalogController.price(
-            MERCHANT_A,
-            "p-1",
-            "sku-1",
-            PriceRequestDTO.builder().priceCent(500L).expectedVersion(0L).build(),
-            actor
-        );
+        doThrow(new IllegalStateException("SECRET_CATALOG_INTERNAL_STACK")).when(catalogCase).changeSkuPrice("user-1", MERCHANT_A, "p-1", "sku-1", 500L, 0L);
+        var catalogErr = catalogController.price(MERCHANT_A, "p-1", "sku-1", PriceRequestDTO.builder().priceCent(500L).expectedVersion(0L).build(), actor);
         assertEquals(ResponseCode.UN_ERROR.getCode(), catalogErr.getCode());
         assertFalse(catalogErr.getInfo().contains("SECRET_CATALOG_INTERNAL_STACK"));
     }
@@ -568,9 +626,7 @@ class CatalogAndInventoryHardeningTest {
                     pool.submit(() -> {
                         ready.countDown();
                         assertTrue(start.await(5, TimeUnit.SECONDS));
-                        List<String> trace = repo.captureLocks(() ->
-                            repo.inTx(() -> service.reserve("live-order-" + idx, MERCHANT_A, STORE_A, items))
-                        );
+                        List<String> trace = repo.captureLocks(() -> repo.inTx(() -> service.reserve("live-order-" + idx, MERCHANT_A, STORE_A, items)));
                         allLockTraces.add(trace);
                         reservedUnitsPerSku.addAndGet(3L);
                         return null;
@@ -697,6 +753,7 @@ class CatalogAndInventoryHardeningTest {
         private final ThreadLocal<List<String>> lockTrace = new ThreadLocal<>();
 
         private static final class TxContext {
+
             final List<ReentrantLock> heldLocks = new ArrayList<>();
             final Map<String, StockVO> stagedStocks = new HashMap<>();
             final Map<String, ReservationVO> stagedReservations = new HashMap<>();

@@ -13,6 +13,13 @@ public record ProductCreateCommandEntity(
     List<String> imageUrls
 ) {
     public ProductCreateCommandEntity(String title, String description, String categoryCode, String imageUrl, List<ProductSkuEntity> skus) {
-        this(title, description, categoryCode, imageUrl, skus, imageUrl == null || imageUrl.isBlank() ? List.of() : List.of(imageUrl));
+        this(
+            title,
+            description,
+            categoryCode,
+            imageUrl,
+            skus,
+            imageUrl == null || (imageUrl.isBlank() && imageUrl.chars().noneMatch(Character::isISOControl)) ? List.of() : List.of(imageUrl)
+        );
     }
 }

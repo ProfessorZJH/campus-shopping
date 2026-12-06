@@ -111,7 +111,7 @@ public class CatalogController implements ICatalogApi {
             if (redisHub != null) {
                 Authentication auth = SecurityContextHolder.getContext().getAuthentication();
                 if (auth != null && auth.isAuthenticated() && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
-                    redisHub.recordFootprint(auth.getName(), productId);
+                    redisHub.recordFootprint(auth.getName(), dto.getProductId());
                 }
             }
             return dto;
@@ -265,14 +265,7 @@ public class CatalogController implements ICatalogApi {
         return execute(() -> {
             String actor = actor(principal);
             required(request);
-            catalogCase.changeSkuPrice(
-                actor,
-                merchantId,
-                productId,
-                skuId,
-                required(request.getPriceCent()),
-                required(request.getExpectedVersion())
-            );
+            catalogCase.changeSkuPrice(actor, merchantId, productId, skuId, required(request.getPriceCent()), required(request.getExpectedVersion()));
             return null;
         });
     }

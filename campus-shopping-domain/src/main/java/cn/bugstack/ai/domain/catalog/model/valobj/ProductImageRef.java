@@ -19,9 +19,7 @@ public record ProductImageRef(String provider, String objectKey, String url) {
 
     /** 旧地址保持原白名单：/media/{合法object_key}.png，不借机收紧历史输入。 */
     private static final Pattern LOCAL = Pattern.compile("\\A/media/([a-f0-9-]+)\\.png\\z");
-    private static final Pattern QINIU_UUID = Pattern.compile(
-        "\\A/media/qiniu/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.png\\z"
-    );
+    private static final Pattern QINIU_UUID = Pattern.compile("\\A/media/qiniu/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\\.png\\z");
 
     public ProductImageRef {
         if (provider == null || objectKey == null || url == null) throw new IllegalArgumentException("图片引用不能为空");

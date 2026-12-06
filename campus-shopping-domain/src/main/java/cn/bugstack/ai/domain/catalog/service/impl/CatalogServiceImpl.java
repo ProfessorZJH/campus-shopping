@@ -60,8 +60,8 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<ProductAggregate> recallByIds(List<String> ids) {
-        validateRecallIds(ids);
-        return ids.isEmpty() ? List.of() : queries.publicByIds(ids.stream().distinct().toList());
+        List<String> cleaned = cleanRecallIds(ids);
+        return cleaned.isEmpty() ? List.of() : queries.publicByIds(cleaned);
     }
 
     @Override
@@ -72,8 +72,8 @@ public class CatalogServiceImpl implements ICatalogService {
 
     @Override
     public List<ProductCandidateSnapshot> candidateRecallByIds(List<String> ids) {
-        validateRecallIds(ids);
-        return ids.isEmpty() ? List.of() : queries.publicCandidatesByIds(ids.stream().distinct().toList());
+        List<String> cleaned = cleanRecallIds(ids);
+        return cleaned.isEmpty() ? List.of() : queries.publicCandidatesByIds(cleaned);
     }
 
     private void validateRecallTerms(List<String> terms, int limit) {
@@ -82,13 +82,15 @@ public class CatalogServiceImpl implements ICatalogService {
             require(term != null && term.length() >= 2 && term.length() <= 20 && term.matches("[\\p{L}\\p{N}_-]+"), ResponseCode.ILLEGAL_PARAMETER);
     }
 
-    private void validateRecallIds(List<String> ids) {
-        require(
-            ids != null &&
-                ids.size() <= 100 &&
-                ids.stream().allMatch(id -> id != null && !id.isBlank() && id.length() <= 64 && !hasControlChar(id)),
-            ResponseCode.ILLEGAL_PARAMETER
-        );
+    private List<String> cleanRecallIds(List<String> ids) {
+        require(ids != null && ids.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        if (ids.isEmpty()) return List.of();
+        List<String> cleaned = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            require(id != null && !hasControlChar(id) && !id.isBlank() && id.length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+            cleaned.add(id.strip());
+        }
+        return cleaned.stream().distinct().toList();
     }
 
     public ProductAggregate create(String merchant, String store, ProductCreateCommandEntity c) {
@@ -183,6 +185,7 @@ public class CatalogServiceImpl implements ICatalogService {
      * 只保留原副图，两种情况都不重复且不超过 8 张。
      */
     private List<String> resolveAlbum(String productId, String currentMain, List<String> imageUrls, String legacy) {
+        if (legacy != null) require(!hasControlChar(legacy), ResponseCode.ILLEGAL_PARAMETER);
         if (imageUrls != null) return checkedImages(imageUrls, null);
         if (legacy == null) return null;
         List<String> requested = checkedImages(null, legacy);
@@ -246,6 +249,7 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     private String checkedSort(String sort) {
+        if (sort != null) require(!hasControlChar(sort), ResponseCode.ILLEGAL_PARAMETER);
         String value = sort == null || sort.isBlank() ? ProductSortEnumVO.NEWEST.getCode() : sort;
         return ProductSortEnumVO.filter(value);
     }
@@ -322,6 +326,7 @@ public class CatalogServiceImpl implements ICatalogService {
 
     /** LOW_STOCK 是查询条件，不能作为商品的持久化状态。 */
     private String managedFilter(String status) {
+        if (status != null) require(!hasControlChar(status), ResponseCode.ILLEGAL_PARAMETER);
         return "LOW_STOCK".equals(status) ? status : ProductStatusEnumVO.filter(status);
     }
 
@@ -334,10 +339,10 @@ public class CatalogServiceImpl implements ICatalogService {
         return unique.isEmpty()
             ? List.of()
             : repository
-                .offers(unique, false)
-                .stream()
-                .filter(o -> "PUBLISHED".equals(o.productStatus()) && "ACTIVE".equals(o.skuStatus()))
-                .toList();
+                  .offers(unique, false)
+                  .stream()
+                  .filter(o -> "PUBLISHED".equals(o.productStatus()) && "ACTIVE".equals(o.skuStatus()))
+                  .toList();
     }
 
     @Override
@@ -417,7 +422,9 @@ public class CatalogServiceImpl implements ICatalogService {
 
     @Override
     public List<String> homeRecommendationIds(String userId, List<String> recentIds) {
-        return queries.homeRecommendationIds(userId, recentIds);
+        String cleanUser = cleanNullable(userId, 64);
+        List<String> cleanRecent = recentIds == null ? null : cleanRecallIds(recentIds);
+        return queries.homeRecommendationIds(cleanUser, cleanRecent);
     }
 
     @Override
@@ -453,9 +460,9 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     private List<String> checkedImages(List<String> values, String legacy) {
+        if (legacy != null) require(!hasControlChar(legacy), ResponseCode.ILLEGAL_PARAMETER);
         List<String> requested;
         if (values == null) {
-            if (legacy != null) require(!hasControlChar(legacy), ResponseCode.ILLEGAL_PARAMETER);
             requested = legacy == null || legacy.isBlank() ? List.of() : List.of(legacy);
         } else {
             requested = values;

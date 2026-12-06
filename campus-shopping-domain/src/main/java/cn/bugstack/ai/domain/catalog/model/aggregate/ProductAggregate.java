@@ -45,8 +45,7 @@ public final class ProductAggregate {
         this.title = cleanText(title, "商品名称", 100);
         this.description = cleanOptional(description, 5000);
         this.categoryCode = cleanText(categoryCode, "类别", 32);
-        this.imageUrl = cleanOptional(imageUrl, ProductImageRef.MAX_URL_LENGTH);
-        require(this.imageUrl.isEmpty() || ProductImageRef.accepts(this.imageUrl), ResponseCode.ILLEGAL_PARAMETER);
+        this.imageUrl = cleanImageUrl(imageUrl);
         require(version >= 0, ResponseCode.STATE_CONFLICT);
         this.status = ProductStatusEnumVO.fromCode(status);
         this.version = version;
@@ -65,15 +64,16 @@ public final class ProductAggregate {
         validatePrice(sku.priceCent());
         String key = cleanText(sku.specKey(), "规格", 100);
         String normalizedKey = normalizeSpecKey(key);
-        require(skus.stream().noneMatch(s -> normalizeSpecKey(s.specKey()).equals(normalizedKey)), ResponseCode.SKU_DUPLICATE);
+        require(!normalizedKey.isEmpty(), ResponseCode.ILLEGAL_PARAMETER);
+        require(skus.stream().noneMatch(s -> s.id().equals(cleanSkuId) || normalizeSpecKey(s.specKey()).equals(normalizedKey)), ResponseCode.SKU_DUPLICATE);
         skus.add(new ProductSkuEntity(cleanSkuId, key, sku.priceCent(), sku.status(), sku.version()));
     }
 
     public void changePrice(String skuId, long price, long expectedVersion) {
         require(expectedVersion >= 0, ResponseCode.ILLEGAL_PARAMETER);
-        require(version == expectedVersion, ResponseCode.STATE_CONFLICT);
         String cleanSkuId = cleanText(skuId, "SKU", 64);
         validatePrice(price);
+        require(version == expectedVersion, ResponseCode.STATE_CONFLICT);
         for (int i = 0; i < skus.size(); i++) {
             ProductSkuEntity s = skus.get(i);
             if (s.id().equals(cleanSkuId)) {
@@ -111,12 +111,11 @@ public final class ProductAggregate {
 
     public void changeInfo(String title, String desc, String category, String image, long expected) {
         require(expected >= 0, ResponseCode.ILLEGAL_PARAMETER);
-        require(expected == version, ResponseCode.STATE_CONFLICT);
         String checkedTitle = cleanText(title, "商品名称", 100);
         String checkedDescription = cleanOptional(desc, 5000);
         String checkedCategory = cleanText(category, "类别", 32);
-        String checkedImage = cleanOptional(image, ProductImageRef.MAX_URL_LENGTH);
-        require(checkedImage.isEmpty() || ProductImageRef.accepts(checkedImage), ResponseCode.ILLEGAL_PARAMETER);
+        String checkedImage = cleanImageUrl(image);
+        require(expected == version, ResponseCode.STATE_CONFLICT);
         // 聚合校验失败时保留原状态；不依赖数据库回滚来修复内存中的半更新。
         this.title = checkedTitle;
         this.description = checkedDescription;
@@ -138,7 +137,15 @@ public final class ProductAggregate {
     }
 
     private static String normalizeSpecKey(String specKey) {
-        return specKey.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return specKey.replaceAll("[\\s\\p{Z}]+", " ").strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static String cleanImageUrl(String value) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        if (value.isBlank()) return "";
+        require(ProductImageRef.accepts(value), ResponseCode.ILLEGAL_PARAMETER);
+        return value;
     }
 
     private static String cleanText(String value, String field, int max) {

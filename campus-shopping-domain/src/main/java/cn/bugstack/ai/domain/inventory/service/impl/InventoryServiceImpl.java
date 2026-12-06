@@ -42,6 +42,7 @@ public class InventoryServiceImpl implements IInventoryService {
         String key = cleanText(requestKey, "补货请求标识", 64);
         StockVO s = required(cleanStore, cleanSku);
         require(cleanMerchant.equals(s.merchantId()) && cleanStore.equals(s.storeId()), ResponseCode.AUTH_FORBIDDEN);
+        require(quantity > 0 && quantity <= StockBalanceAggregate.MAX_QUANTITY_PER_OP, ResponseCode.ILLEGAL_PARAMETER);
         Integer previous = repository.movementQuantity(cleanStore, cleanSku, StockMovementTypeEnumVO.REPLENISH.getCode(), key);
         if (previous != null) {
             require(previous == quantity, ResponseCode.REQUEST_CONFLICT);
@@ -102,7 +103,7 @@ public class InventoryServiceImpl implements IInventoryService {
         List<ReservationVO> reservations = repository.reservations(cleanOrder);
         require(reservations != null && !reservations.isEmpty(), ResponseCode.STOCK_STATE_INVALID);
         ReservationStatusEnumVO next = consumed ? ReservationStatusEnumVO.CONSUMED : ReservationStatusEnumVO.RELEASED;
-        // 即使仓储返回乱序或异常重复记录，也先校验唯一性并按 skuId 升序重排后再依次加库存行锁。
+        // 即使仓储返回乱序或异常重复记录，也先校验唯一性、数量边界与状态一致性，再按 skuId 升序依次加库存行锁。
         Map<String, ReservationVO> canonical = new TreeMap<>();
         for (ReservationVO r : reservations) {
             require(
@@ -113,7 +114,9 @@ public class InventoryServiceImpl implements IInventoryService {
                     r.storeId() != null &&
                     !r.storeId().isBlank() &&
                     !hasControlChar(r.storeId()) &&
-                    r.quantity() > 0,
+                    r.quantity() > 0 &&
+                    r.quantity() <= StockBalanceAggregate.MAX_QUANTITY_PER_OP &&
+                    (r.state() == next || r.state() == ReservationStatusEnumVO.RESERVED),
                 ResponseCode.STOCK_STATE_INVALID
             );
             require(canonical.putIfAbsent(r.skuId().strip(), r) == null, ResponseCode.STOCK_STATE_INVALID);
@@ -122,8 +125,9 @@ public class InventoryServiceImpl implements IInventoryService {
             String cleanSku = entry.getKey();
             ReservationVO r = entry.getValue();
             if (next == r.state()) continue;
-            require(r.state() == ReservationStatusEnumVO.RESERVED, ResponseCode.STOCK_STATE_INVALID);
-            StockVO s = required(r.storeId().strip(), cleanSku);
+            String cleanStore = r.storeId().strip();
+            StockVO s = required(cleanStore, cleanSku);
+            require(cleanStore.equals(s.storeId()), ResponseCode.STOCK_STATE_INVALID);
             StockBalanceAggregate balance = new StockBalanceAggregate(s.onHand(), s.reserved());
             if (consumed) balance.consume(r.quantity());
             else balance.release(r.quantity());

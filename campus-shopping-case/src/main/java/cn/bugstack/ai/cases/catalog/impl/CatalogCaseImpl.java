@@ -81,12 +81,12 @@ public class CatalogCaseImpl implements ICatalogCase {
             .map(sku -> sku.id())
             .sorted(Comparator.naturalOrder())
             .toList();
-        for (String skuId : orderedSkuIds) inventory.initialize(merchant, owner.storeId(), skuId);
+        for (String skuId : orderedSkuIds) inventory.initialize(product.getMerchantId(), owner.storeId(), skuId);
         // 新建库存已知为零；复用事务内取得的商户，提交后不再为响应额外查库。
         Map<String, StockVO> stocks = product
             .getSkus()
             .stream()
-            .collect(java.util.stream.Collectors.toMap(sku -> sku.id(), sku -> new StockVO(merchant, owner.storeId(), sku.id(), 0, 0, 0)));
+            .collect(java.util.stream.Collectors.toMap(sku -> sku.id(), sku -> new StockVO(product.getMerchantId(), owner.storeId(), sku.id(), 0, 0, 0)));
         ProductReadModel readModel = ProductReadModel.from(product, owner.name(), owner.storeName(), owner.location(), stocks, images.findAll(product.getId()));
         publishCatalogChanged(product.getId(), "PRODUCT_CREATED");
         return readModel;
@@ -104,7 +104,7 @@ public class CatalogCaseImpl implements ICatalogCase {
             .map(sku -> sku.id())
             .sorted(Comparator.naturalOrder())
             .toList();
-        for (String skuId : orderedSkuIds) inventory.initialize(merchant, owner.storeId(), skuId);
+        for (String skuId : orderedSkuIds) inventory.initialize(product.getMerchantId(), owner.storeId(), skuId);
         Map<String, StockVO> stocks = inventory
             .stocksForProductWrite(orderedSkuIds)
             .stream()
@@ -183,9 +183,11 @@ public class CatalogCaseImpl implements ICatalogCase {
     public void replenishStock(String actor, String merchant, String sku, int quantity, String key) {
         access.requirePermission(actor, merchant, "stock.replenish");
         MerchantVO owner = merchants.requireActiveForNewTrade(merchant);
+        require(sku != null, ResponseCode.ILLEGAL_PARAMETER);
         SkuOfferVO offer = catalog.offersForUpdate(List.of(sku)).get(0);
-        require(offer.merchantId().equals(merchant) && offer.storeId().equals(owner.storeId()), ResponseCode.AUTH_FORBIDDEN);
-        inventory.replenish(merchant, owner.storeId(), offer.skuId(), quantity, key);
+        String ownerId = owner.id() == null ? merchant : owner.id();
+        require(offer.merchantId().equals(ownerId) && offer.storeId().equals(owner.storeId()), ResponseCode.AUTH_FORBIDDEN);
+        inventory.replenish(ownerId, owner.storeId(), offer.skuId(), quantity, key);
     }
 
     @Override
