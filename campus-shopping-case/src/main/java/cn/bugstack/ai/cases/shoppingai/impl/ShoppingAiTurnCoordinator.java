@@ -159,7 +159,10 @@ final class ShoppingAiTurnCoordinator {
 
     static List<MessageVO> boundHistory(List<MessageVO> rawMessages, int limit) {
         if (rawMessages == null || rawMessages.isEmpty() || limit <= 0) return List.of();
-        List<MessageVO> nonNull = rawMessages.stream().filter(m -> m != null).toList();
+        List<MessageVO> nonNull = rawMessages
+            .stream()
+            .filter(m -> m != null)
+            .toList();
         if (nonNull.size() <= limit) return nonNull;
         return List.copyOf(nonNull.subList(nonNull.size() - limit, nonNull.size()));
     }
@@ -210,7 +213,9 @@ final class ShoppingAiTurnCoordinator {
         boolean safePreviewCopy = isSafeNaturalAnswer(answer.answer());
         String preview = !answerPreview
             ? null
-            : (hasNonPublicCitation || !safePreviewCopy ? ShoppingAnswerPolicy.evidenceAnswer(citations) : answer.answer().trim());
+            : hasNonPublicCitation || !safePreviewCopy
+              ? ShoppingAnswerPolicy.evidenceAnswer(citations)
+              : answer.answer().trim();
         String warning = sanitizeWarning(answer.warning(), question);
         if (!answerPreview && (warning == null || warning.isBlank())) {
             warning = "未请求回答预览；排名仅用于检索调试，不代表答案正确性。";
@@ -275,23 +280,14 @@ final class ShoppingAiTurnCoordinator {
         if (failure instanceof AppException business) {
             return sanitizeOperationalException(business);
         }
-        log.warn(
-            "AI 下游调用异常 stage={} conversationId={} diagnostic={}",
-            stage,
-            safeLogId(conversationId),
-            FailureDiagnostics.describe(failure)
-        );
+        log.warn("AI 下游调用异常 stage={} conversationId={} diagnostic={}", stage, safeLogId(conversationId), FailureDiagnostics.describe(failure));
         return new AppException(ResponseCode.AI_UNAVAILABLE, failure);
     }
 
     private ConversationTurnVO beginOwnedTurn(String cleanActor, String cleanConversationId, String normalizedQuestion) {
         ConversationTurnVO turn = conversations.beginTurn(cleanActor, cleanConversationId, normalizedQuestion);
         require(
-            turn != null &&
-                turn.conversationId() != null &&
-                !turn.conversationId().isBlank() &&
-                turn.token() != null &&
-                !turn.token().isBlank(),
+            turn != null && turn.conversationId() != null && !turn.conversationId().isBlank() && turn.token() != null && !turn.token().isBlank(),
             ResponseCode.STATE_CONFLICT
         );
         if (!cleanActor.equals(turn.userId())) {
@@ -360,10 +356,8 @@ final class ShoppingAiTurnCoordinator {
         ProposalVO prior = Optional.ofNullable(proposals.proposals(actor, conversationId))
             .orElse(List.of())
             .stream()
-            .filter(p ->
-                p != null &&
-                    (p.userId() == null || actor.equals(p.userId())) &&
-                    (p.conversationId() == null || conversationId.equals(p.conversationId()))
+            .filter(
+                p -> p != null && (p.userId() == null || actor.equals(p.userId())) && (p.conversationId() == null || conversationId.equals(p.conversationId()))
             )
             .findFirst()
             .orElse(null);
@@ -377,15 +371,7 @@ final class ShoppingAiTurnCoordinator {
             candidateSnapshot.semanticSkuIds(),
             externalAllowedDocumentIds(documents)
         );
-        return new TurnContext(
-            conversationId,
-            question,
-            fingerprint,
-            history,
-            candidateSnapshot,
-            aiQuery,
-            ShoppingAnswerPolicy.knowledgeQuestion(question)
-        );
+        return new TurnContext(conversationId, question, fingerprint, history, candidateSnapshot, aiQuery, ShoppingAnswerPolicy.knowledgeQuestion(question));
     }
 
     private AiAnswerVO invokeAiEngine(
@@ -448,29 +434,20 @@ final class ShoppingAiTurnCoordinator {
             };
             return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder);
         } catch (RuntimeException ex) {
-            String stage = (progress == null && deltaListener == null && proposalPreviewListener == null) ? "query" : "stream";
+            String stage = progress == null && deltaListener == null && proposalPreviewListener == null ? "query" : "stream";
             throw classifyEngineFailure(stage, context.conversationId(), ex);
         }
     }
 
     /** 提案预览只允许输出经过 Java 报价与实时库存复核的候选 SKU，杜绝模型幻觉 SKU 或伪造价格穿透。 */
-    List<ProposalItemVO> verifyProposalPreview(
-        AiProposalPreviewVO preview,
-        Map<String, ProposalItemVO> quotesBySku,
-        Map<String, Long> available
-    ) {
+    List<ProposalItemVO> verifyProposalPreview(AiProposalPreviewVO preview, Map<String, ProposalItemVO> quotesBySku, Map<String, Long> available) {
         if (preview == null || preview.recommendations() == null || preview.recommendations().isEmpty()) return List.of();
         List<ProposalItemVO> verified = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (AiRecommendationVO rec : preview.recommendations()) {
             if (verified.size() >= MAX_PREVIEW_ITEMS) break;
             if (
-                rec == null ||
-                rec.skuId() == null ||
-                hasAnyControlChar(rec.skuId()) ||
-                rec.quantity() < 1 ||
-                rec.quantity() > 99 ||
-                !seen.add(rec.skuId())
+                rec == null || rec.skuId() == null || hasAnyControlChar(rec.skuId()) || rec.quantity() < 1 || rec.quantity() > 99 || !seen.add(rec.skuId())
             ) continue;
             ProposalItemVO quote = quotesBySku.get(rec.skuId());
             if (!isLiveSellableQuote(quote)) continue;
@@ -637,7 +614,11 @@ final class ShoppingAiTurnCoordinator {
                               .map(i -> i.title() + "×" + i.quantity())
                               .collect(Collectors.joining("、"));
                 String statusLabel = orderStatusLabel(o.status(), o.pickup() == null ? null : o.pickup().status());
-                sb.append(idx + 1).append(". ").append(titles).append(" — ").append(statusLabel);
+                sb.append(idx + 1)
+                    .append(". ")
+                    .append(titles)
+                    .append(" — ")
+                    .append(statusLabel);
                 if (o.pickup() != null && o.pickup().pickupCode() != null && !o.pickup().pickupCode().isBlank()) {
                     sb.append("，取餐号：").append(o.pickup().pickupCode());
                 }
@@ -743,8 +724,7 @@ final class ShoppingAiTurnCoordinator {
 
     private static AppException sanitizeOperationalException(AppException failure) {
         ResponseCode canonical = ResponseCode.fromCode(failure.getCode());
-        boolean unsafeInfo =
-            failure.isOperationalFailure() || hasAnyControlChar(failure.getInfo()) || containsSensitiveDiagnostic(failure.getInfo());
+        boolean unsafeInfo = failure.isOperationalFailure() || hasAnyControlChar(failure.getInfo()) || containsSensitiveDiagnostic(failure.getInfo());
         if (!unsafeInfo || canonical.getInfo().equals(failure.getInfo())) return failure;
         return new AppException(canonical, failure);
     }
@@ -784,12 +764,7 @@ final class ShoppingAiTurnCoordinator {
         if (rawWarning == null) return null;
         if (rawWarning.isBlank()) return "";
         String trimmed = rawWarning.trim();
-        if (
-            trimmed.length() > MAX_WARNING_LENGTH ||
-            hasAnyControlChar(trimmed) ||
-            containsSensitiveDiagnostic(trimmed) ||
-            leaksPrompt(trimmed, question)
-        ) {
+        if (trimmed.length() > MAX_WARNING_LENGTH || hasAnyControlChar(trimmed) || containsSensitiveDiagnostic(trimmed) || leaksPrompt(trimmed, question)) {
             return REDACTED_WARNING_FALLBACK;
         }
         return trimmed;

@@ -101,20 +101,14 @@ class ShoppingAiCaseDecompositionTest {
             "ShoppingAiTurnCoordinator 类级别不得声明 @Transactional"
         );
         for (Method m : coordinatorClass.getDeclaredMethods()) {
-            assertNull(
-                AnnotatedElementUtils.findMergedAnnotation(m, Transactional.class),
-                "ShoppingAiTurnCoordinator 方法不得开启事务: " + m.getName()
-            );
+            assertNull(AnnotatedElementUtils.findMergedAnnotation(m, Transactional.class), "ShoppingAiTurnCoordinator 方法不得开启事务: " + m.getName());
         }
 
         // ShoppingAiCaseImpl 契约与构造器兼容性校验。
         assertTrue(IShoppingAiCase.class.isAssignableFrom(ShoppingAiCaseImpl.class));
         assertTrue(SmartLifecycle.class.isAssignableFrom(ShoppingAiCaseImpl.class));
         assertTrue(DisposableBean.class.isAssignableFrom(ShoppingAiCaseImpl.class));
-        assertNull(
-            AnnotatedElementUtils.findMergedAnnotation(ShoppingAiCaseImpl.class, Transactional.class),
-            "ShoppingAiCaseImpl 类级别不得开启事务"
-        );
+        assertNull(AnnotatedElementUtils.findMergedAnnotation(ShoppingAiCaseImpl.class, Transactional.class), "ShoppingAiCaseImpl 类级别不得开启事务");
 
         Constructor<ShoppingAiCaseImpl> ctor11 = ShoppingAiCaseImpl.class.getConstructor(
             IConversationService.class,
@@ -220,9 +214,7 @@ class ShoppingAiCaseDecompositionTest {
         }
         when(fx.conversations.beginTurn("buyer-1", null, "第一行\n第二行\t补充")).thenReturn(newTurn);
         when(fx.conversations.messages("buyer-1", "conv-new", 12)).thenReturn(oversizedHistory);
-        when(fx.engine.query(any())).thenReturn(
-            new AiAnswerVO("正常回答", "LLM", "REMOTE_EMBEDDING", "第一行", "", List.of(), List.of(), 15)
-        );
+        when(fx.engine.query(any())).thenReturn(new AiAnswerVO("正常回答", "LLM", "REMOTE_EMBEDDING", "第一行", "", List.of(), List.of(), 15));
 
         ChatResult result = useCase.chat("buyer-1", "", "第一行\n第二行\t补充");
         assertEquals("conv-new", result.conversationId());
@@ -317,9 +309,7 @@ class ShoppingAiCaseDecompositionTest {
             .queryStream(any(), any(), any());
 
         try {
-            assertThrows(AiTurnCancelledException.class, () ->
-                useCase.chatStream("buyer-1", "conv-cint", "推荐乌龙茶", id -> {}, s -> {}, d -> {}, b -> {})
-            );
+            assertThrows(AiTurnCancelledException.class, () -> useCase.chatStream("buyer-1", "conv-cint", "推荐乌龙茶", id -> {}, s -> {}, d -> {}, b -> {}));
             assertFalse(interruptedDuringCancelRelease.get());
             assertTrue(Thread.currentThread().isInterrupted());
             verify(fx.conversations).releaseTurn(cancelIntTurn);
@@ -540,14 +530,12 @@ class ShoppingAiCaseDecompositionTest {
             ConversationTurnVO leakTurn = new ConversationTurnVO("conv-leak-ex", "buyer-1", "tok-leak-ex");
             when(fx.conversations.beginTurn("buyer-1", "conv-leak-ex", userPrompt)).thenReturn(leakTurn);
             when(fx.conversations.turnStatus("buyer-1", "conv-leak-ex")).thenReturn(new ConversationTurnStatusVO("conv-leak-ex", "RUNNING", null));
-            doThrow(
-                new IllegalStateException(
-                    "HTTP/1.1 502 Bearer " + secretToken + " url=" + internalUrl + " sql=" + sqlFragment + " prompt=" + userPrompt
-                )
-            )
+            doThrow(new IllegalStateException("HTTP/1.1 502 Bearer " + secretToken + " url=" + internalUrl + " sql=" + sqlFragment + " prompt=" + userPrompt))
                 .when(fx.engine)
                 .query(any());
-            doThrow(new IllegalStateException("pool error " + releaseSecret)).when(fx.conversations).releaseTurn(leakTurn);
+            doThrow(new IllegalStateException("pool error " + releaseSecret))
+                .when(fx.conversations)
+                .releaseTurn(leakTurn);
 
             AppException thrown = assertThrows(AppException.class, () -> useCase.chat("buyer-1", "conv-leak-ex", userPrompt));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), thrown.getCode());
@@ -558,7 +546,9 @@ class ShoppingAiCaseDecompositionTest {
             ConversationTurnVO appLeakTurn = new ConversationTurnVO("conv-app-leak", "buyer-1", "tok-app-leak");
             when(fx.conversations.beginTurn("buyer-1", "conv-app-leak", userPrompt)).thenReturn(appLeakTurn);
             when(fx.conversations.turnStatus("buyer-1", "conv-app-leak")).thenReturn(new ConversationTurnStatusVO("conv-app-leak", "RUNNING", null));
-            doThrow(new AppException(ResponseCode.AI_UNAVAILABLE.getCode(), "raw body Bearer " + secretToken)).when(fx.engine).query(any());
+            doThrow(new AppException(ResponseCode.AI_UNAVAILABLE.getCode(), "raw body Bearer " + secretToken))
+                .when(fx.engine)
+                .query(any());
 
             AppException normalized = assertThrows(AppException.class, () -> useCase.chat("buyer-1", "conv-app-leak", userPrompt));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), normalized.getCode());
@@ -620,7 +610,9 @@ class ShoppingAiCaseDecompositionTest {
             // 5. debugRetrieval 同样对泄露的预览正文与告警做脱敏。
             when(fx.knowledge.readableScope("admin-1")).thenReturn(List.of(new KnowledgeScopeVO("doc-1", "退款说明", "PUBLIC")));
             when(fx.knowledge.citationDocuments("admin-1", List.of("doc-1"))).thenReturn(
-                List.of(new KnowledgeDocumentVO("doc-1", "root-1", "base-1", "退款说明", null, "PUBLIC", 1, "PUBLISHED", "READY", "七天无理由退款", "", BASE_TIME))
+                List.of(
+                    new KnowledgeDocumentVO("doc-1", "root-1", "base-1", "退款说明", null, "PUBLIC", 1, "PUBLISHED", "READY", "七天无理由退款", "", BASE_TIME)
+                )
             );
             doReturn(
                 new AiAnswerVO(
@@ -642,7 +634,10 @@ class ShoppingAiCaseDecompositionTest {
             assertEquals("智能服务已降级为安全模式，未执行任何购物操作。", debugResult.warning());
 
             // 6. 核对全部捕获日志：不得出现密钥、URL、SQL、数据库密码或用户 Prompt 原文。
-            String allLogs = appender.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
+            String allLogs = appender.list
+                .stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + "\n" + b);
             assertFalse(allLogs.isBlank(), "故障路径应记录脱敏诊断日志");
             assertRedacted(allLogs, secretToken, internalUrl, sqlFragment, userPrompt, releaseSecret, "db-secret-xyz");
         } finally {
@@ -739,9 +734,7 @@ class ShoppingAiCaseDecompositionTest {
         // 2b. Check 2 -> Check 3（落库前）撤权。
         ConversationTurnVO revokeCommitTurn = new ConversationTurnVO("conv-revoke-commit", "buyer-1", "tok-revoke-commit");
         when(fx.conversations.beginTurn("buyer-1", "conv-revoke-commit", "退款流程怎么走？")).thenReturn(revokeCommitTurn);
-        when(fx.conversations.turnStatus("buyer-1", "conv-revoke-commit")).thenReturn(
-            new ConversationTurnStatusVO("conv-revoke-commit", "RUNNING", null)
-        );
+        when(fx.conversations.turnStatus("buyer-1", "conv-revoke-commit")).thenReturn(new ConversationTurnStatusVO("conv-revoke-commit", "RUNNING", null));
         when(fx.knowledge.readableScope("buyer-1")).thenReturn(List.of(secretDoc), List.of(secretDoc), List.of());
         assertCode(ResponseCode.KNOWLEDGE_NOT_READY, () -> useCase.chat("buyer-1", "conv-revoke-commit", "退款流程怎么走？"));
         verify(fx.conversations).releaseTurn(revokeCommitTurn);
@@ -793,9 +786,7 @@ class ShoppingAiCaseDecompositionTest {
                     "preview"
                 )
             );
-            previewCb.accept(
-                new AiProposalPreviewVO(List.of(new AiRecommendationVO("sku-live-1", 10, "合法范围但超库存需收敛")), "preview")
-            );
+            previewCb.accept(new AiProposalPreviewVO(List.of(new AiRecommendationVO("sku-live-1", 10, "合法范围但超库存需收敛")), "preview"));
             return new AiAnswerVO(
                 "为你推荐这款无糖乌龙茶（兼容 disk-123456 便携杯套），价格实惠。",
                 "LLM",
@@ -860,9 +851,7 @@ class ShoppingAiCaseDecompositionTest {
         ConversationTurnVO badAppTurn = new ConversationTurnVO("conv-app-cred", "buyer-1", "tok-app-cred");
         when(fx.conversations.beginTurn("buyer-1", "conv-app-cred", "第一行\r\n第二行（含中文标点：？！；《》）")).thenReturn(badAppTurn);
         when(fx.conversations.turnStatus("buyer-1", "conv-app-cred")).thenReturn(new ConversationTurnStatusVO("conv-app-cred", "RUNNING", null));
-        doThrow(new AppException(ResponseCode.KNOWLEDGE_NOT_READY.getCode(), "mysql://root:superpass@10.0.0.3:3306/campus"))
-            .when(fx.engine)
-            .query(any());
+        doThrow(new AppException(ResponseCode.KNOWLEDGE_NOT_READY.getCode(), "mysql://root:superpass@10.0.0.3:3306/campus")).when(fx.engine).query(any());
         AppException sanitizedNonOp = assertThrows(AppException.class, () ->
             useCase.chat("buyer-1", "conv-app-cred", "第一行\r\n第二行（含中文标点：？！；《》）")
         );
@@ -990,7 +979,11 @@ class ShoppingAiCaseDecompositionTest {
 
         @Override
         public List<ConversationVO> conversations(String user, int offset, int size) {
-            return conversations.values().stream().filter(c -> user.equals(c.userId())).toList();
+            return conversations
+                .values()
+                .stream()
+                .filter(c -> user.equals(c.userId()))
+                .toList();
         }
 
         @Override
@@ -1050,7 +1043,11 @@ class ShoppingAiCaseDecompositionTest {
 
         @Override
         public List<ProposalVO> proposals(String actor, String conversation) {
-            return proposals.values().stream().filter(p -> actor.equals(p.userId()) && conversation.equals(p.conversationId())).toList();
+            return proposals
+                .values()
+                .stream()
+                .filter(p -> actor.equals(p.userId()) && conversation.equals(p.conversationId()))
+                .toList();
         }
 
         @Override

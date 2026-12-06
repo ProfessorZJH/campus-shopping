@@ -42,9 +42,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
 
     private static final Logger log = LoggerFactory.getLogger(QiniuObjectGateway.class);
     /** 固定对象键白名单：必须以 qiniu/ 开头、小写 UUID、受支持图片扩展名结尾；使用 \\A...\\z 防止尾部换行绕过。 */
-    private static final Pattern OBJECT_KEY = Pattern.compile(
-        "\\Aqiniu/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\.(png|jpg|jpeg|webp)\\z"
-    );
+    private static final Pattern OBJECT_KEY = Pattern.compile("\\Aqiniu/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\.(png|jpg|jpeg|webp)\\z");
     private static final int MIN_OBJECT_KEY_LENGTH = "qiniu/00000000-0000-0000-0000-000000000000.png".length();
     private static final int MAX_OBJECT_KEY_LENGTH = "qiniu/00000000-0000-0000-0000-000000000000.jpeg".length();
     /** 严格公网 DNS 主机名校验，排除 IP、协议、端口、userinfo、路径及控制字符。 */
@@ -265,16 +263,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         if (data == null || data.length < MIN_WEBP_MAGIC_BYTES) {
             return false;
         }
-        return (
-            data[0] == 'R' &&
-            data[1] == 'I' &&
-            data[2] == 'F' &&
-            data[3] == 'F' &&
-            data[8] == 'W' &&
-            data[9] == 'E' &&
-            data[10] == 'B' &&
-            data[11] == 'P'
-        );
+        return data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P';
     }
 
     /** 校验对象键、载荷大小、扩展名与魔数/完整头部一致性，并拒绝 SVG/HTML/脚本多态伪装。 */
@@ -314,17 +303,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         for (int i = 0; i < host.length(); i++) {
             char ch = host.charAt(i);
             if (
-                ch <= 0x20 ||
-                ch >= 0x7F ||
-                ch == '@' ||
-                ch == ':' ||
-                ch == '/' ||
-                ch == '\\' ||
-                ch == '?' ||
-                ch == '#' ||
-                ch == '[' ||
-                ch == ']' ||
-                ch == '%'
+                ch <= 0x20 || ch >= 0x7F || ch == '@' || ch == ':' || ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '[' || ch == ']' || ch == '%'
             ) {
                 return false;
             }
@@ -399,12 +378,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             if (!isValidWebpHeader(data) || data.length < MIN_COMPLETE_WEBP_BYTES) {
                 return false;
             }
-            return (
-                data[12] == 'V' &&
-                data[13] == 'P' &&
-                data[14] == '8' &&
-                (data[15] == ' ' || data[15] == 'L' || data[15] == 'X')
-            );
+            return data[12] == 'V' && data[13] == 'P' && data[14] == '8' && (data[15] == ' ' || data[15] == 'L' || data[15] == 'X');
         }
         return false;
     }
@@ -493,7 +467,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     }
 
     private static byte toLowerAscii(byte value) {
-        return (value >= 'A' && value <= 'Z') ? (byte) (value + 32) : value;
+        return value >= 'A' && value <= 'Z' ? (byte) (value + 32) : value;
     }
 
     private static byte[] ascii(String value) {
@@ -520,10 +494,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         if (!isValidObjectKey(objectKey)) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         if (png == null || png.length == 0) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
         if (png.length > MAX_UPLOAD_BYTES) throw new AppException(ResponseCode.UPLOAD_INVALID);
-        if (
-            (png.length >= 4 || startsWithImageOrMarkupSignature(png)) &&
-            (!matchesCompleteImageHeader(png, objectKey) || containsActiveMarkupPolyglot(png))
-        ) {
+        if ((png.length >= 4 || startsWithImageOrMarkupSignature(png)) && (!matchesCompleteImageHeader(png, objectKey) || containsActiveMarkupPolyglot(png))) {
             throw new AppException(ResponseCode.UPLOAD_INVALID);
         }
         return executeUpload(png, objectKey, expectedMimeType(objectKey));

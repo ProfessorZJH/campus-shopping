@@ -587,15 +587,7 @@ class GatewayTransportAndMediaHardeningTest {
         assertEquals(AgentRuntimeStatusVO.FINAL, recovered.status());
         assertEquals(2, retryHits.get());
         assertEquals(signatures.get(0), signatures.get(1));
-        assertTrue(
-            AgentRuntimeSignature.verify(
-                SERVICE_KEY,
-                "run-503",
-                "req-503",
-                cmd503.scope().turnExpiresAt().toEpochMilli() / 1000.0,
-                signatures.get(0)
-            )
-        );
+        assertTrue(AgentRuntimeSignature.verify(SERVICE_KEY, "run-503", "req-503", cmd503.scope().turnExpiresAt().toEpochMilli() / 1000.0, signatures.get(0)));
         primaryServer.stop(0);
 
         // 3) 剩余截止时间不足（timeout=1s，首次 503 已耗时 880ms）时放弃重试，不突破整体截止预算。
@@ -675,7 +667,10 @@ class GatewayTransportAndMediaHardeningTest {
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
             assertNull(err.getCause());
 
-            String logText = appender.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
+            String logText = appender.list
+                .stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + "\n" + b);
             String combined = logText + "\n" + output.getAll() + "\n" + gw + "\n" + err.getMessage() + "\n" + err.getInfo();
             assertFalse(combined.contains(SERVICE_KEY), "不得泄露 serviceKey");
             assertFalse(combined.contains(CAPABILITY), "不得泄露 capabilityToken");
@@ -813,18 +808,60 @@ class GatewayTransportAndMediaHardeningTest {
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(webpIframePolyglot, webpKey, "image/webp"));
 
         // 合法二进制压缩流偶然出现未闭合控制字节噪声（如 <svg\0 / <script\x81 / onload=\0）时不得产生误报。
-        byte[] benignBinaryWithNoise = concatBytes(
-            validPng,
-            new byte[] { '<', 'S', 'v', 'g', ' ', 0x00, (byte) 0xFF, '<', 's', 'c', 'r', 'i', 'p', 't', (byte) 0x81, 'o', 'n', 'l', 'o', 'a', 'd', '=', 0x00 }
-        );
+        byte[] benignBinaryWithNoise = concatBytes(validPng, new byte[] {
+            '<',
+            'S',
+            'v',
+            'g',
+            ' ',
+            0x00,
+            (byte) 0xFF,
+            '<',
+            's',
+            'c',
+            'r',
+            'i',
+            'p',
+            't',
+            (byte) 0x81,
+            'o',
+            'n',
+            'l',
+            'o',
+            'a',
+            'd',
+            '=',
+            0x00,
+        });
         assertFalse(QiniuObjectGateway.containsActiveMarkupPolyglot(benignBinaryWithNoise));
         assertTrue(QiniuObjectGateway.isValidImagePayload(benignBinaryWithNoise, pngKey));
 
         // 伪造 0x0 宽高或非法 IHDR 长度的 24 字节 PNG 必须拒绝。
         byte[] zeroDimPng = new byte[] {
-            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            (byte) 0x89,
+            0x50,
+            0x4E,
+            0x47,
+            0x0D,
+            0x0A,
+            0x1A,
+            0x0A,
+            0x00,
+            0x00,
+            0x00,
+            0x0D,
+            'I',
+            'H',
+            'D',
+            'R',
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x00,
+            0x01,
         };
         assertFalse(QiniuObjectGateway.isValidImagePayload(zeroDimPng, pngKey));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(zeroDimPng, pngKey, "image/png"));
@@ -953,7 +990,9 @@ class GatewayTransportAndMediaHardeningTest {
         }
 
         // 构造期与运行期篡改均拦截
-        assertThrows(IllegalStateException.class, () -> new QiniuObjectGateway(qiniuProps("ak-ssrf", "sk-ssrf", "metadata.google.internal", true), FIXED_CLOCK));
+        assertThrows(IllegalStateException.class, () ->
+            new QiniuObjectGateway(qiniuProps("ak-ssrf", "sk-ssrf", "metadata.google.internal", true), FIXED_CLOCK)
+        );
         assertThrows(IllegalStateException.class, () -> new QiniuObjectGateway(qiniuProps("ak-ssrf", "sk-ssrf", "169.254.169.254.nip.io", true), FIXED_CLOCK));
 
         ProductImageStorageProperties mutableProps = qiniuProps("ak-ssrf", "sk-ssrf", "cdn.example.com", true);
@@ -1017,16 +1056,7 @@ class GatewayTransportAndMediaHardeningTest {
         assertEquals(ResponseCode.UN_ERROR.getCode(), dlEx.getCode());
         assertNull(dlEx.getCause());
 
-        String all =
-            output.getAll() +
-            "\n" +
-            gateway +
-            "\n" +
-            uploadEx.getMessage() +
-            "\n" +
-            deleteEx.getMessage() +
-            "\n" +
-            dlEx.getMessage();
+        String all = output.getAll() + "\n" + gateway + "\n" + uploadEx.getMessage() + "\n" + deleteEx.getMessage() + "\n" + dlEx.getMessage();
         assertFalse(all.contains(ak), "严禁泄露七牛 accessKey");
         assertFalse(all.contains(sk), "严禁泄露七牛 secretKey");
         assertFalse(all.contains(capturedUploadToken.get()), "严禁泄露七牛 uploadToken");
@@ -1135,13 +1165,34 @@ class GatewayTransportAndMediaHardeningTest {
 
     private static byte[] validWebp() {
         return new byte[] {
-            'R', 'I', 'F', 'F',
-            0x14, 0x00, 0x00, 0x00,
-            'W', 'E', 'B', 'P',
-            'V', 'P', '8', ' ',
-            0x08, 0x00, 0x00, 0x00,
-            0x30, 0x01, 0x00, (byte) 0x9D,
-            0x01, 0x2A, 0x04, 0x00,
+            'R',
+            'I',
+            'F',
+            'F',
+            0x14,
+            0x00,
+            0x00,
+            0x00,
+            'W',
+            'E',
+            'B',
+            'P',
+            'V',
+            'P',
+            '8',
+            ' ',
+            0x08,
+            0x00,
+            0x00,
+            0x00,
+            0x30,
+            0x01,
+            0x00,
+            (byte) 0x9D,
+            0x01,
+            0x2A,
+            0x04,
+            0x00,
         };
     }
 
