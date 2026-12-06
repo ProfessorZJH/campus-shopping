@@ -71,8 +71,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     private static final Set<String> EXECUTABLE_BRIDGE_TOOLS = Set.of(AgentToolRegistry.SEARCH_PRODUCTS);
     /** 禁止把 AI Runtime 端点配置到云元数据或链路本地地址，防止配置漂移导致 SSRF。 */
     private static final Set<String> FORBIDDEN_METADATA_HOSTS = Set.of(
-        "169.254.169.254",
-        "100.100.100.200",
+        "metadata",
         "metadata.goog",
         "metadata.google.internal",
         "metadata.tencentyun.com",
@@ -80,6 +79,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         "metadata.aliyuncs.com",
         "metadata.oraclecloud.com",
         "metadata.digitalocean.com",
+        "metadata.packet.net",
         "instance-data",
         "instance-data.ec2.internal"
     );
@@ -314,13 +314,13 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 // 所有非 2xx 响应体（含 3xx 重定向与 4xx/5xx 错误）立即零缓存丢弃并取消订阅，
                 // 避免下游正文放大内存、泄露敏感信息或拖慢重试预算。
                 if (status / 100 != 2) {
-                    return new ImmediateDiscardingBodySubscriber();
+                    return new TerminalBodySubscriber(null);
                 }
                 if (!hasAcceptableJsonContentType(responseInfo.headers().allValues("Content-Type"))) {
-                    return new RejectingBodySubscriber("AI 响应内容类型非法");
+                    return new TerminalBodySubscriber("AI 响应内容类型非法");
                 }
                 if (!hasValidDeclaredContentLength(responseInfo.headers().allValues("Content-Length"))) {
-                    return new RejectingBodySubscriber("AI 响应超过允许大小");
+                    return new TerminalBodySubscriber("AI 响应超过允许大小");
                 }
                 return new BoundedHttpBodySubscriber(MAX_RESPONSE_BYTES);
             });
@@ -381,44 +381,31 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     }
 
     private static boolean hasAcceptableJsonContentType(List<String> headerValues) {
-        if (headerValues == null || headerValues.isEmpty()) {
-            return true;
-        }
+        if (headerValues == null || headerValues.isEmpty()) return true;
         for (String raw : headerValues) {
-            if (raw == null || raw.isBlank() || containsControlChars(raw)) {
-                return false;
-            }
+            if (raw == null || raw.isBlank() || containsControlChars(raw)) return false;
             int semicolon = raw.indexOf(';');
             String mediaType = (semicolon >= 0 ? raw.substring(0, semicolon) : raw).strip().toLowerCase(Locale.ROOT);
-            boolean jsonType = "application/json".equals(mediaType) || (mediaType.startsWith("application/") && mediaType.endsWith("+json"));
-            if (!jsonType) {
-                return false;
-            }
+            boolean jsonType =
+                "application/json".equals(mediaType) ||
+                (mediaType.startsWith("application/") && mediaType.endsWith("+json") && mediaType.length() > "application/+json".length());
+            if (!jsonType) return false;
         }
         return true;
     }
 
     private static boolean hasValidDeclaredContentLength(List<String> headerValues) {
-        if (headerValues == null || headerValues.isEmpty()) {
-            return true;
-        }
+        if (headerValues == null || headerValues.isEmpty()) return true;
         long expected = -1L;
         for (String raw : headerValues) {
-            if (raw == null || raw.isBlank() || containsControlChars(raw)) {
-                return false;
-            }
+            if (raw == null || raw.isBlank() || containsControlChars(raw)) return false;
             long parsed;
             try {
                 parsed = Long.parseLong(raw.strip());
             } catch (NumberFormatException error) {
                 return false;
             }
-            if (parsed < 0L || parsed > MAX_RESPONSE_BYTES) {
-                return false;
-            }
-            if (expected >= 0L && expected != parsed) {
-                return false;
-            }
+            if (parsed < 0L || parsed > MAX_RESPONSE_BYTES || (expected >= 0L && expected != parsed)) return false;
             expected = parsed;
         }
         return true;
@@ -528,19 +515,14 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         if (status != AgentRuntimeStatusVO.TOOL_CALLS && dto.toolCalls() != null && !dto.toolCalls().isEmpty()) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
-        if (dto.continuationId() != null && !isSafeHeaderValue(dto.continuationId(), 128)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.errorCode() != null && !isSafeHeaderValue(dto.errorCode(), 64)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.evidenceStatus() != null && !isSafeHeaderValue(dto.evidenceStatus(), 64)) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.answer() != null && dto.answer().indexOf('\0') >= 0) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        }
-        if (dto.durationMs() < 0L) {
+        if (
+            (dto.continuationId() != null && !isSafeHeaderValue(dto.continuationId(), 128)) ||
+            (dto.errorCode() != null && !isSafeHeaderValue(dto.errorCode(), 64)) ||
+            (dto.evidenceStatus() != null && !isSafeHeaderValue(dto.evidenceStatus(), 64)) ||
+            (dto.answer() != null && dto.answer().indexOf('\0') >= 0) ||
+            dto.durationMs() < 0L ||
+            (dto.toolCalls() != null && dto.toolCalls().size() > MAX_TOOL_CALLS_PER_TURN)
+        ) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         if (dto.usage() != null) {
@@ -555,9 +537,6 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                     throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 }
             }
-        }
-        if (dto.toolCalls() != null && dto.toolCalls().size() > MAX_TOOL_CALLS_PER_TURN) {
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         Set<String> seenCallIds = new HashSet<>();
         List<AgentRuntimeToolCallVO> calls =
@@ -708,34 +687,72 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
     private static boolean isForbiddenMetadataHost(String rawHost) {
         String host = rawHost.toLowerCase(Locale.ROOT);
-        if (host.startsWith("[") && host.endsWith("]")) {
-            host = host.substring(1, host.length() - 1);
-        }
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
         int zoneIndex = host.indexOf('%');
-        if (zoneIndex >= 0) {
-            host = host.substring(0, zoneIndex);
+        if (zoneIndex >= 0) host = host.substring(0, zoneIndex);
+        while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        if (host.isEmpty()) return true;
+        for (String forbidden : FORBIDDEN_METADATA_HOSTS) {
+            if (host.equals(forbidden) || host.endsWith("." + forbidden)) return true;
         }
-        if (FORBIDDEN_METADATA_HOSTS.contains(host) || host.endsWith(".metadata.goog")) {
-            return true;
+        if (host.indexOf(':') >= 0) {
+            return isForbiddenIpv6(host, false) || isForbiddenIpv6(host, true);
         }
-        if (host.startsWith("fe80:") || host.startsWith("169.254.") || host.contains("::ffff:169.254.") || host.contains("::ffff:100.100.100.200")) {
-            return true;
-        }
-        if (host.contains("::ffff:a9fe:") || host.contains("::ffff:6464:64c8")) {
-            return true;
-        }
-        // 拦截十进制/十六进制/八进制混淆后的云元数据地址（169.254.169.254 / 100.100.100.200）。
-        Long ipv4 = parseObfuscatedIpv4(host);
-        if (ipv4 != null) {
-            long value = ipv4;
-            if ((value & 0xFFFF0000L) == 0xA9FE0000L || value == 0x646464C8L) {
-                return true;
-            }
-        }
-        return false;
+        // 拦截十进制/十六进制/八进制/前导零十进制与短格式混淆后的云元数据地址（169.254.0.0/16 与 100.100.100.200）。
+        Long octalFirst = parseObfuscatedIpv4(host, true);
+        if (octalFirst != null && isMetadataIpv4(octalFirst)) return true;
+        Long decimalFallback = parseObfuscatedIpv4(host, false);
+        return decimalFallback != null && isMetadataIpv4(decimalFallback);
     }
 
-    private static Long parseObfuscatedIpv4(String host) {
+    private static boolean isForbiddenIpv6(String host, boolean octalLeadingZero) {
+        int[] h = parseIpv6Hextets(host, octalLeadingZero);
+        if (h == null) return !octalLeadingZero && parseIpv6Hextets(host, true) == null;
+        if ((h[0] & 0xFFC0) == 0xFE80) return true;
+        if (h[0] == 0xFD00 && h[1] == 0x0EC2 && h[2] == 0 && h[3] == 0 && h[4] == 0 && h[5] == 0 && h[6] == 0 && h[7] == 0x0254) return true;
+        boolean ipv4Embedded =
+            (h[0] == 0 && h[1] == 0 && h[2] == 0 && h[3] == 0 && ((h[4] == 0 && (h[5] == 0 || h[5] == 0xFFFF)) || (h[4] == 0xFFFF && h[5] == 0))) ||
+            (h[0] == 0x0064 && h[1] == 0xFF9B && h[2] <= 1 && h[3] == 0 && h[4] == 0 && h[5] == 0);
+        return ipv4Embedded && isMetadataIpv4(((long) h[6] << 16) | h[7]);
+    }
+
+    private static boolean isMetadataIpv4(long value) {
+        return (value & 0xFFFF0000L) == 0xA9FE0000L || value == 0x646464C8L;
+    }
+
+    private static int[] parseIpv6Hextets(String raw, boolean octalLeadingZero) {
+        int lastColon = raw.lastIndexOf(':');
+        String tail = raw.substring(lastColon + 1);
+        if (tail.indexOf('.') >= 0) {
+            Long v4 = parseObfuscatedIpv4(tail, octalLeadingZero);
+            if (v4 == null) return null;
+            raw = raw.substring(0, lastColon + 1) + Long.toHexString((v4 >>> 16) & 0xFFFFL) + ":" + Long.toHexString(v4 & 0xFFFFL);
+        }
+        int dc = raw.indexOf("::");
+        if (dc >= 0 && raw.indexOf("::", dc + 2) >= 0) return null;
+        int[] hextets = new int[8];
+        if (dc < 0) {
+            String[] groups = raw.split(":", -1);
+            return groups.length == 8 && parseHextetGroups(groups, hextets, 0) ? hextets : null;
+        }
+        String leftPart = raw.substring(0, dc);
+        String rightPart = raw.substring(dc + 2);
+        String[] left = leftPart.isEmpty() ? new String[0] : leftPart.split(":", -1);
+        String[] right = rightPart.isEmpty() ? new String[0] : rightPart.split(":", -1);
+        if (left.length + right.length >= 8) return null;
+        return parseHextetGroups(left, hextets, 0) && parseHextetGroups(right, hextets, 8 - right.length) ? hextets : null;
+    }
+
+    private static boolean parseHextetGroups(String[] groups, int[] target, int offset) {
+        for (int i = 0; i < groups.length; i++) {
+            String g = groups[i];
+            if (g.isEmpty() || g.length() > 4 || !isLowerHexRange(g, 0, g.length())) return false;
+            target[offset + i] = Integer.parseInt(g, 16);
+        }
+        return true;
+    }
+
+    private static Long parseObfuscatedIpv4(String host, boolean octalLeadingZero) {
         String[] parts = host.split("\\.", -1);
         if (parts.length < 1 || parts.length > 4) return null;
         long[] nums = new long[parts.length];
@@ -746,7 +763,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 if (part.startsWith("0x")) {
                     if (part.length() <= 2) return null;
                     nums[i] = Long.parseLong(part.substring(2), 16);
-                } else if (part.length() > 1 && part.startsWith("0")) {
+                } else if (octalLeadingZero && part.length() > 1 && part.startsWith("0")) {
                     nums[i] = Long.parseLong(part.substring(1), 8);
                 } else {
                     nums[i] = Long.parseLong(part, 10);
@@ -805,11 +822,16 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         return clean.toString();
     }
 
-    /** 非 2xx 响应体的零缓存立即丢弃订阅器；订阅瞬间完成空字节并取消下游流，零保留下游正文且杜绝慢响应拖垮重试预算。 */
-    private static final class ImmediateDiscardingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+    /** 非 2xx 丢弃或 2xx 非法头快速拒绝的零缓存终止订阅器：订阅瞬间完成并取消下游流，避免正文放大内存或拖慢重试预算。 */
+    private static final class TerminalBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
 
         private static final byte[] EMPTY = new byte[0];
+        private final String rejectReason;
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+
+        private TerminalBodySubscriber(String rejectReason) {
+            this.rejectReason = rejectReason;
+        }
 
         @Override
         public CompletionStage<byte[]> getBody() {
@@ -818,7 +840,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
-            result.complete(EMPTY);
+            finish();
             subscription.cancel();
         }
 
@@ -831,47 +853,18 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
         @Override
         public void onError(Throwable failure) {
-            result.complete(EMPTY);
+            if (rejectReason == null) result.complete(EMPTY);
+            else result.completeExceptionally(failure);
         }
 
         @Override
         public void onComplete() {
-            result.complete(EMPTY);
-        }
-    }
-
-    /** 2xx 响应声明的 Content-Length 超过上限时，在读取任何字节前直接失败并取消订阅。 */
-    private static final class RejectingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
-
-        private final String reason;
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-
-        private RejectingBodySubscriber(String reason) {
-            this.reason = reason;
+            finish();
         }
 
-        @Override
-        public CompletionStage<byte[]> getBody() {
-            return result;
-        }
-
-        @Override
-        public void onSubscribe(Flow.Subscription subscription) {
-            result.completeExceptionally(new IOException(reason));
-            subscription.cancel();
-        }
-
-        @Override
-        public void onNext(List<ByteBuffer> item) {}
-
-        @Override
-        public void onError(Throwable throwable) {
-            result.completeExceptionally(throwable);
-        }
-
-        @Override
-        public void onComplete() {
-            result.completeExceptionally(new IOException(reason));
+        private void finish() {
+            if (rejectReason == null) result.complete(EMPTY);
+            else result.completeExceptionally(new IOException(rejectReason));
         }
     }
 }

@@ -49,7 +49,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     private static final int MAX_OBJECT_KEY_LENGTH = "qiniu/00000000-0000-0000-0000-000000000000.jpeg".length();
     /** 严格公网 DNS 主机名校验，排除 IP、协议、端口、userinfo、路径及控制字符。 */
     private static final Pattern SAFE_PUBLIC_DNS = Pattern.compile("\\A([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\z");
-    /** 禁止指向回环、云元数据或常见 DNS 重绑定别名主机，防范 SSRF / 内网地址重定向。 */
+    /** 禁止指向回环、云元数据或常见 DNS 重绑定别名主机（含其子域），防范 SSRF / 内网地址重定向。 */
     private static final Set<String> FORBIDDEN_EXACT_HOSTS = Set.of(
         "localhost",
         "ip6-localhost",
@@ -69,15 +69,15 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         "nip.io",
         "sslip.io",
         "xip.io",
+        "rbndr.us",
         "localtest.me",
         "lvh.me",
         "vcap.me",
         "traefik.me",
         "localho.st"
     );
-    /** 禁止指向本机、局域网、反向解析、云元数据或泛解析内网服务保留后缀。 */
+    /** 禁止指向本机、局域网、反向解析或内网服务保留后缀。 */
     private static final Set<String> FORBIDDEN_HOST_SUFFIXES = Set.of(
-        ".localhost",
         ".local",
         ".internal",
         ".arpa",
@@ -89,16 +89,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         ".private",
         ".svc",
         ".cluster",
-        ".invalid",
-        ".metadata.goog",
-        ".nip.io",
-        ".sslip.io",
-        ".xip.io",
-        ".localtest.me",
-        ".lvh.me",
-        ".vcap.me",
-        ".traefik.me",
-        ".localho.st"
+        ".invalid"
     );
     /** 仅允许服务端受控图片内容类型（默认 PNG，并支持显式扩展名匹配的 JPEG/WEBP）。 */
     public static final String ALLOWED_CONTENT_TYPE = "image/png";
@@ -112,8 +103,8 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     private static final int MIN_COMPLETE_JPEG_BYTES = 4;
     private static final int MIN_WEBP_MAGIC_BYTES = 12;
     private static final int MIN_COMPLETE_WEBP_BYTES = 16;
-    /** 主动标记/脚本多态载荷特征，直接基于字节做零拷贝 ASCII 大小写无关扫描。 */
-    private static final byte[][] POLYGLOT_UNCONDITIONAL_SIGNATURES = new byte[][] {
+    /** 主动标记/脚本多态载荷特征，直接基于字节做零拷贝 ASCII 大小写无关扫描，避免合法压缩像素字节误报。 */
+    private static final byte[][] POLYGLOT_TAG_SIGNATURES = new byte[][] {
         ascii("<script"),
         ascii("</script"),
         ascii("<!doctype"),
@@ -121,11 +112,13 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         ascii("<object"),
         ascii("<embed"),
         ascii("<foreignobject"),
-        ascii("javascript:"),
-        ascii("onload="),
-        ascii("onerror="),
+        ascii("<svg"),
+        ascii("<html"),
+        ascii("<body"),
     };
-    private static final byte[][] POLYGLOT_DELIMITED_TAG_SIGNATURES = new byte[][] { ascii("<svg"), ascii("<html"), ascii("<body") };
+    private static final byte[][] POLYGLOT_EVENT_ATTR_SIGNATURES = new byte[][] { ascii("onload="), ascii("onerror=") };
+    private static final byte[] POLYGLOT_JS_SCHEME = ascii("javascript:");
+    private static final int MAX_TAG_CLOSURE_SCAN_BYTES = 2048;
     /** 有界等待异步上传结果；先固定 60 秒，后续按配置项收敛。 */
     private static final long UPLOAD_TIMEOUT_SECONDS = 60L;
 
@@ -292,18 +285,21 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         return matchesCompleteImageHeader(data, objectKey) && !containsActiveMarkupPolyglot(data);
     }
 
-    /** 零拷贝检测伪装为图片的 SVG/HTML/脚本多态载荷。 */
+    /** 零拷贝检测伪装为图片的 SVG/HTML/脚本多态载荷，结合标签定界、闭合尖括号与属性上下文降低压缩二进制图片误报。 */
     public static boolean containsActiveMarkupPolyglot(byte[] data) {
-        if (data == null || data.length < 4) {
+        if (data == null || data.length < 5) {
             return false;
         }
-        for (byte[] signature : POLYGLOT_UNCONDITIONAL_SIGNATURES) {
-            if (indexOfAsciiIgnoreCase(data, signature) >= 0) {
+        if (indexOfAsciiIgnoreCase(data, POLYGLOT_JS_SCHEME) >= 0) {
+            return true;
+        }
+        for (byte[] tag : POLYGLOT_TAG_SIGNATURES) {
+            if (containsClosedMarkupTagIgnoreCase(data, tag)) {
                 return true;
             }
         }
-        for (byte[] tag : POLYGLOT_DELIMITED_TAG_SIGNATURES) {
-            if (containsDelimitedTagIgnoreCase(data, tag)) {
+        for (byte[] attr : POLYGLOT_EVENT_ATTR_SIGNATURES) {
+            if (containsEventAttributeIgnoreCase(data, attr)) {
                 return true;
             }
         }
@@ -337,8 +333,10 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         if (isObfuscatedIpLiteral(lower)) {
             return false;
         }
-        if (FORBIDDEN_EXACT_HOSTS.contains(lower)) {
-            return false;
+        for (String forbidden : FORBIDDEN_EXACT_HOSTS) {
+            if (lower.equals(forbidden) || lower.endsWith("." + forbidden)) {
+                return false;
+            }
         }
         for (String suffix : FORBIDDEN_HOST_SUFFIXES) {
             if (lower.endsWith(suffix)) {
@@ -376,14 +374,23 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
 
     private static boolean matchesCompleteImageHeader(byte[] data, String objectKey) {
         if (objectKey.endsWith(".png")) {
-            return (
-                isValidPngHeader(data) &&
-                data.length >= MIN_COMPLETE_PNG_BYTES &&
-                data[12] == 'I' &&
-                data[13] == 'H' &&
-                data[14] == 'D' &&
-                data[15] == 'R'
-            );
+            if (
+                !isValidPngHeader(data) ||
+                data.length < MIN_COMPLETE_PNG_BYTES ||
+                data[8] != 0 ||
+                data[9] != 0 ||
+                data[10] != 0 ||
+                data[11] != 13 ||
+                data[12] != 'I' ||
+                data[13] != 'H' ||
+                data[14] != 'D' ||
+                data[15] != 'R'
+            ) {
+                return false;
+            }
+            int width = ((data[16] & 0xFF) << 24) | ((data[17] & 0xFF) << 16) | ((data[18] & 0xFF) << 8) | (data[19] & 0xFF);
+            int height = ((data[20] & 0xFF) << 24) | ((data[21] & 0xFF) << 16) | ((data[22] & 0xFF) << 8) | (data[23] & 0xFF);
+            return width > 0 && height > 0;
         }
         if (objectKey.endsWith(".jpg") || objectKey.endsWith(".jpeg")) {
             return isValidJpegHeader(data);
@@ -429,24 +436,60 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         return -1;
     }
 
-    private static boolean containsDelimitedTagIgnoreCase(byte[] haystack, byte[] lowerTag) {
-        int max = haystack.length - lowerTag.length;
+    private static boolean containsClosedMarkupTagIgnoreCase(byte[] haystack, byte[] lowerTag) {
+        int max = haystack.length - lowerTag.length - 1;
         for (int i = 0; i <= max; i++) {
             int j = 0;
             while (j < lowerTag.length && toLowerAscii(haystack[i + j]) == lowerTag[j]) {
                 j++;
             }
             if (j == lowerTag.length) {
-                if (i + lowerTag.length == haystack.length) {
+                int after = i + lowerTag.length;
+                int delimiter = haystack[after] & 0xFF;
+                if (delimiter == '>') {
                     return true;
                 }
-                int next = haystack[i + lowerTag.length] & 0xFF;
-                if (next == '>' || next == '/' || next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+                if (delimiter == '/' || delimiter == ' ' || delimiter == '\t' || delimiter == '\r' || delimiter == '\n' || delimiter == '\f') {
+                    int limit = Math.min(haystack.length, after + MAX_TAG_CLOSURE_SCAN_BYTES);
+                    for (int k = after + 1; k < limit; k++) {
+                        int b = haystack[k] & 0xFF;
+                        if (b == '>') {
+                            return true;
+                        }
+                        if (isBinaryControlByte(b)) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsEventAttributeIgnoreCase(byte[] haystack, byte[] lowerAttr) {
+        int max = haystack.length - lowerAttr.length - 1;
+        for (int i = 0; i <= max; i++) {
+            int j = 0;
+            while (j < lowerAttr.length && toLowerAscii(haystack[i + j]) == lowerAttr[j]) {
+                j++;
+            }
+            if (j == lowerAttr.length) {
+                boolean validPrefix = i == 0 || isMarkupAttrBoundary(haystack[i - 1] & 0xFF);
+                int next = haystack[i + lowerAttr.length] & 0xFF;
+                if (validPrefix && next >= 0x20 && next <= 0x7E) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static boolean isMarkupAttrBoundary(int b) {
+        return b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '\f' || b == '/' || b == '"' || b == '\'' || b == '<';
+    }
+
+    private static boolean isBinaryControlByte(int b) {
+        return (b < 0x20 && b != '\t' && b != '\r' && b != '\n' && b != '\f') || b == 0x7F;
     }
 
     private static byte toLowerAscii(byte value) {

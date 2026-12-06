@@ -28,6 +28,7 @@ import cn.bugstack.ai.domain.shoppingai.model.agent.AgentScopeVO;
 import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeSignature;
+import cn.bugstack.ai.infrastructure.gateway.BoundedHttpBodySubscriber;
 import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -47,10 +48,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -63,8 +66,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -76,7 +82,9 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Wave 6 网关传输与媒体安全加固测试：覆盖 AgentRuntimeGateway 有界读取、重定向阻断、
@@ -199,6 +207,120 @@ class GatewayTransportAndMediaHardeningTest {
     }
 
     @Test
+    void boundedHttpBodySubscriberPreservesSplitUtf8AcrossByteBuffersAndCancelsOnOverflow() throws Exception {
+        // 1) 多字节 UTF-8（中文与 emoji）跨 ByteBuffer 边界与多次 onNext 完整保留，绝不出现乱码截断。
+        String text = "校园导购🍵推荐🎉多字节UTF8";
+        byte[] raw = text.getBytes(StandardCharsets.UTF_8);
+        BoundedHttpBodySubscriber okSub = new BoundedHttpBodySubscriber(raw.length);
+        AtomicBoolean okCancelled = new AtomicBoolean();
+        okSub.onSubscribe(
+            new Flow.Subscription() {
+                @Override
+                public void request(long n) {}
+
+                @Override
+                public void cancel() {
+                    okCancelled.set(true);
+                }
+            }
+        );
+        // 故意在第 1/2/4/7 字节等 UTF-8 多字节字符中间切分，单次 onNext 传多块 List<ByteBuffer>。
+        okSub.onNext(List.of(ByteBuffer.wrap(raw, 0, 1), ByteBuffer.wrap(raw, 1, 3), ByteBuffer.wrap(raw, 4, 5)));
+        okSub.onNext(List.of(ByteBuffer.wrap(raw, 9, raw.length - 9)));
+        okSub.onComplete();
+        assertFalse(okCancelled.get());
+        assertEquals(text, new String(okSub.getBody().toCompletableFuture().get(), StandardCharsets.UTF_8));
+
+        // 2) List<ByteBuffer> 中途越界时立即调用 subscription.cancel() 并停止缓冲后续 ByteBuffer。
+        BoundedHttpBodySubscriber overSub = new BoundedHttpBodySubscriber(10);
+        AtomicBoolean overCancelled = new AtomicBoolean();
+        overSub.onSubscribe(
+            new Flow.Subscription() {
+                @Override
+                public void request(long n) {}
+
+                @Override
+                public void cancel() {
+                    overCancelled.set(true);
+                }
+            }
+        );
+        ByteBuffer first = ByteBuffer.wrap(new byte[6]);
+        ByteBuffer second = ByteBuffer.wrap(new byte[5]);
+        ByteBuffer third = ByteBuffer.wrap(new byte[1024]);
+        overSub.onNext(List.of(first, second, third));
+        assertTrue(overCancelled.get(), "超限时必须立即取消订阅");
+        assertEquals(5, second.remaining(), "越界 buffer 不得被读取缓冲");
+        assertEquals(1024, third.remaining(), "越界后的剩余 buffer 不得被读取缓冲");
+        ExecutionException ex = assertThrows(ExecutionException.class, () -> overSub.getBody().toCompletableFuture().get());
+        assertTrue(ex.getCause() instanceof IOException);
+    }
+
+    @Test
+    void agentRuntimeGatewayAllowsLoopbackEndpointsHandlesSplitUtf8ChunksAndHasZeroTransactionalAnnotations() throws Exception {
+        // 验证 AgentRuntimeGateway 类与全部方法均不含 @Transactional 注解。
+        assertFalse(AnnotatedElementUtils.hasAnnotation(AgentRuntimeGateway.class, Transactional.class));
+        for (Method method : AgentRuntimeGateway.class.getDeclaredMethods()) {
+            assertFalse(
+                AnnotatedElementUtils.hasAnnotation(method, Transactional.class),
+                "AgentRuntimeGateway 方法不得声明 @Transactional: " + method.getName()
+            );
+        }
+
+        // 验证 http://127.0.0.1:<port> 与 http://localhost:<port> 回环地址均可正常工作，且跨块拆分的多字节 UTF-8 响应正确解码。
+        String utf8Json =
+            "{\"protocolVersion\":\"1.0\",\"runId\":\"run-utf8\",\"requestId\":\"req-utf8\",\"status\":\"FINAL\"," +
+            "\"continuationId\":\"cont-utf8\",\"answer\":\"校园台灯🍵推荐🎉\",\"evidenceStatus\":\"STUB\",\"usage\":{\"total_tokens\":4},\"durationMs\":6}";
+        byte[] jsonBytes = utf8Json.getBytes(StandardCharsets.UTF_8);
+        ExecutorService executor = Executors.newCachedThreadPool();
+        try (ServerSocket socketServer = new ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))) {
+            executor.submit(() -> {
+                for (int conn = 0; conn < 2; conn++) {
+                    try (Socket socket = socketServer.accept()) {
+                        drainHttpHeaders(socket.getInputStream());
+                        OutputStream out = socket.getOutputStream();
+                        out.write(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".getBytes(
+                                StandardCharsets.US_ASCII
+                            )
+                        );
+                        // 按 5 字节块切分，强制在 3/4 字节 UTF-8 字符中间断开。
+                        for (int offset = 0; offset < jsonBytes.length; offset += 5) {
+                            int len = Math.min(5, jsonBytes.length - offset);
+                            out.write((Integer.toHexString(len) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                            out.write(jsonBytes, offset, len);
+                            out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                            out.flush();
+                        }
+                        out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        out.flush();
+                    } catch (IOException ignored) {
+                        break;
+                    }
+                }
+            });
+
+            int port = socketServer.getLocalPort();
+            for (String baseUrl : List.of("http://127.0.0.1:" + port, "http://localhost:" + port)) {
+                AgentRuntimeGateway gw = new AgentRuntimeGateway(
+                    mapper,
+                    baseUrl,
+                    SERVICE_KEY,
+                    true,
+                    5,
+                    null,
+                    new DownstreamCircuitBreaker("agent-runtime-w6-loopback")
+                );
+                AgentRuntimeResultVO result = gw.run(runtimeCommand("run-utf8", "req-utf8", CAPABILITY));
+                assertEquals(AgentRuntimeStatusVO.FINAL, result.status());
+                assertEquals("校园台灯🍵推荐🎉", result.answer());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void agentRuntimeGatewayRejectsNonJsonTruncatedTrailingTokensDuplicateKeysAndNanPayloads() throws Exception {
         // 即使外部注入开启了 ALLOW_NON_NUMERIC_NUMBERS 的宽松 ObjectMapper，网关内部也必须拒绝 NaN/Infinity。
         ObjectMapper permissiveMapper = new ObjectMapper();
@@ -300,20 +422,43 @@ class GatewayTransportAndMediaHardeningTest {
         assertFalse(output.getAll().contains("redirect-secret-999"));
         assertFalse(output.getAll().contains("redirect-body-secret-888"));
 
-        // 含 userinfo、query、fragment 或云元数据/混淆元数据地址的 baseUrl 必须在发起任何连接前拒绝。
+        // 含 userinfo、query、fragment 或云元数据/尾随点/IPv6/混淆元数据地址的 baseUrl 必须在发起任何连接前拒绝。
         for (String unsafeBaseUrl : List.of(
             "http://user:pass@127.0.0.1:8100",
             "http://127.0.0.1:8100?evil=1",
             "http://127.0.0.1:8100#frag",
             "http://169.254.169.254",
+            "http://169.254.169.254.",
             "http://100.100.100.200",
+            "http://100.100.100.200.",
             "http://metadata.google.internal",
+            "http://metadata.google.internal.",
             "http://metadata.goog",
+            "http://metadata.goog.",
+            "http://METADATA.GOOG",
+            "http://METADATA.GOOG.",
+            "http://sub.metadata.goog.",
+            "http://sub.metadata.aliyuncs.com",
             "http://2852039166",
+            "http://169.254.43518",
+            "http://169.16689662",
             "http://0xa9fea9fe",
             "http://0251.0376.0251.0376",
+            "http://0169.254.169.254",
+            "http://0169.0254.0169.0254",
             "http://[fe80::1]",
+            "http://[fe80::1%25eth0]",
+            "http://[fe90::1]",
+            "http://[febf::1]",
+            "http://[fd00:ec2::254]",
             "http://[::ffff:169.254.169.254]",
+            "http://[::ffff:0:169.254.169.254]",
+            "http://[0:0:0:0:0:ffff:169.254.169.254]",
+            "http://[0:0:0:0:0:ffff:a9fe:a9fe]",
+            "http://[::ffff:0:a9fe:a9fe]",
+            "http://[::169.254.169.254]",
+            "http://[64:ff9b::169.254.169.254]",
+            "http://[::ffff:0:100.100.100.200]",
             "ftp://127.0.0.1:8100"
         )) {
             AgentRuntimeGateway badGw = new AgentRuntimeGateway(
@@ -649,32 +794,62 @@ class GatewayTransportAndMediaHardeningTest {
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(validJpeg, jpgKey, "image/png"));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(validWebp, webpKey, "image/png"));
 
-        // 4) 伪装为合法 PNG/JPEG/WEBP 的 SVG/HTML/Script 多态载荷全部拒绝。
+        // 4) 伪装为合法 PNG/JPEG/WEBP 的 SVG/HTML/Script 多态载荷全部拒绝；含二进制噪声的合法图片不得误杀。
         byte[] pngScriptPolyglot = concat(validPng, "<script>alert(1)</script>");
         byte[] pngSvgPolyglot = concat(validPng, "<SVG xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>");
+        byte[] pngSlashSvgPolyglot = concat(validPng, "<svg/onload=alert(1)>");
         byte[] jpegHtmlPolyglot = concat(validJpeg, "<!DOCTYPE html><html><body onerror=alert(1)></body></html>");
         byte[] webpIframePolyglot = concat(validWebp, "<iframe src=\"javascript:alert(1)\"></iframe>");
 
         assertTrue(QiniuObjectGateway.containsActiveMarkupPolyglot(pngScriptPolyglot));
         assertTrue(QiniuObjectGateway.containsActiveMarkupPolyglot(pngSvgPolyglot));
+        assertTrue(QiniuObjectGateway.containsActiveMarkupPolyglot(pngSlashSvgPolyglot));
         assertTrue(QiniuObjectGateway.containsActiveMarkupPolyglot(jpegHtmlPolyglot));
         assertTrue(QiniuObjectGateway.containsActiveMarkupPolyglot(webpIframePolyglot));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(pngScriptPolyglot, pngKey));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(pngSvgPolyglot, pngKey, "image/png"));
+        assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(pngSlashSvgPolyglot, pngKey, "image/png"));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(jpegHtmlPolyglot, jpgKey, "image/jpeg"));
         assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(webpIframePolyglot, webpKey, "image/webp"));
+
+        // 合法二进制压缩流偶然出现未闭合控制字节噪声（如 <svg\0 / <script\x81 / onload=\0）时不得产生误报。
+        byte[] benignBinaryWithNoise = concatBytes(
+            validPng,
+            new byte[] { '<', 'S', 'v', 'g', ' ', 0x00, (byte) 0xFF, '<', 's', 'c', 'r', 'i', 'p', 't', (byte) 0x81, 'o', 'n', 'l', 'o', 'a', 'd', '=', 0x00 }
+        );
+        assertFalse(QiniuObjectGateway.containsActiveMarkupPolyglot(benignBinaryWithNoise));
+        assertTrue(QiniuObjectGateway.isValidImagePayload(benignBinaryWithNoise, pngKey));
+
+        // 伪造 0x0 宽高或非法 IHDR 长度的 24 字节 PNG 必须拒绝。
+        byte[] zeroDimPng = new byte[] {
+            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        };
+        assertFalse(QiniuObjectGateway.isValidImagePayload(zeroDimPng, pngKey));
+        assertCode(ResponseCode.UPLOAD_INVALID, () -> gateway.upload(zeroDimPng, pngKey, "image/png"));
 
         verifyNoInteractions(uploadManager);
         assertEquals(0, gateway.uploadCircuitBreaker().snapshot().recentFailures());
 
-        // 5) 合法 PNG / JPEG / WEBP 魔数 + 匹配扩展名 + 匹配 MIME 均可通过并传递精确 MIME。
+        // 5) 合法 1x1 与常规 PNG / JPEG / WEBP（VP8/VP8L/VP8X）魔数 + 匹配扩展名 + 匹配 MIME 均可通过并传递精确 MIME。
+        byte[] tinyPng1x1 = realPng(1, 1);
+        byte[] tinyJpeg1x1 = realJpeg(1, 1);
+        byte[] vp8lWebp = Arrays.copyOf(validWebp, validWebp.length);
+        vp8lWebp[15] = 'L';
+        byte[] vp8xWebp = Arrays.copyOf(validWebp, validWebp.length);
+        vp8xWebp[15] = 'X';
         assertTrue(QiniuObjectGateway.isValidPngHeader(validPng));
         assertTrue(QiniuObjectGateway.isValidJpegHeader(validJpeg));
         assertTrue(QiniuObjectGateway.isValidWebpHeader(validWebp));
         assertTrue(QiniuObjectGateway.isValidImagePayload(validPng, pngKey));
+        assertTrue(QiniuObjectGateway.isValidImagePayload(tinyPng1x1, pngKey));
         assertTrue(QiniuObjectGateway.isValidImagePayload(validJpeg, jpgKey));
+        assertTrue(QiniuObjectGateway.isValidImagePayload(tinyJpeg1x1, jpgKey));
         assertTrue(QiniuObjectGateway.isValidImagePayload(validJpeg, jpegKey));
         assertTrue(QiniuObjectGateway.isValidImagePayload(validWebp, webpKey));
+        assertTrue(QiniuObjectGateway.isValidImagePayload(vp8lWebp, webpKey));
+        assertTrue(QiniuObjectGateway.isValidImagePayload(vp8xWebp, webpKey));
 
         doAnswer(inv -> {
             String key = inv.getArgument(1);
@@ -705,20 +880,26 @@ class GatewayTransportAndMediaHardeningTest {
     @Test
     void qiniuGatewayBlocksMetadataIpv6MappedObfuscatedIpsUserinfoAndDnsRebindingWhileKeepingStubCompat() {
         List<String> blockedHosts = List.of(
-            // 云元数据
+            // 云元数据（含尾随点、大写与子域）
             "169.254.169.254",
             "100.100.100.200",
             "metadata.goog",
+            "metadata.goog.",
+            "METADATA.GOOG",
+            "METADATA.GOOG.",
             "sub.metadata.goog",
             "metadata.google.internal",
             "metadata.tencentyun.com",
             "metadata.azure.com",
             "metadata.aliyuncs.com",
+            "sub.metadata.aliyuncs.com",
             "instance-data.ec2.internal",
-            // IPv6 链路本地 / ULA / IPv4-mapped / 回环
+            // IPv6 链路本地（含 zone ID）/ ULA / IPv4-mapped & IPv4-translated / 回环
             "fe80::1",
             "[fe80::1]",
             "fe80::1%eth0",
+            "fe80::1%25eth0",
+            "[fe80::1%25eth0]",
             "fd00::1",
             "[fd00::1]",
             "fc00::1",
@@ -728,6 +909,8 @@ class GatewayTransportAndMediaHardeningTest {
             "[::ffff:127.0.0.1]",
             "::ffff:169.254.169.254",
             "[::ffff:169.254.169.254]",
+            "::ffff:0:169.254.169.254",
+            "[::ffff:0:169.254.169.254]",
             // DNS 重绑定后缀与根域
             "nip.io",
             "127.0.0.1.nip.io",
@@ -735,6 +918,8 @@ class GatewayTransportAndMediaHardeningTest {
             "169.254.169.254.sslip.io",
             "xip.io",
             "10.0.0.1.xip.io",
+            "rbndr.us",
+            "7f000001.a9fea9fe.rbndr.us",
             "localtest.me",
             "sub.localtest.me",
             "sub.lvh.me",
@@ -743,6 +928,7 @@ class GatewayTransportAndMediaHardeningTest {
             "sub.localho.st",
             // URL userinfo 与定界符走私
             "user:pass@cdn.example.com",
+            "https://user:pass@cdn.example.com",
             "cdn.example.com@169.254.169.254",
             "https://cdn.example.com",
             "cdn.example.com:443",
@@ -752,6 +938,7 @@ class GatewayTransportAndMediaHardeningTest {
             "2852039166",
             "1684300900",
             "0x7f000001",
+            "0X7F000001",
             "0xa9fea9fe",
             "0x7f.0x0.0x0.0x1",
             "0xa9.0xfe.0xa9.0xfe",
@@ -927,14 +1114,22 @@ class GatewayTransportAndMediaHardeningTest {
     }
 
     private static byte[] realPng() throws IOException {
+        return realPng(4, 4);
+    }
+
+    private static byte[] realPng(int width, int height) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", out);
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", out);
         return out.toByteArray();
     }
 
     private static byte[] realJpeg() throws IOException {
+        return realJpeg(4, 4);
+    }
+
+    private static byte[] realJpeg(int width, int height) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "jpg", out);
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", out);
         return out.toByteArray();
     }
 
@@ -951,7 +1146,10 @@ class GatewayTransportAndMediaHardeningTest {
     }
 
     private static byte[] concat(byte[] prefix, String asciiSuffix) {
-        byte[] suffix = asciiSuffix.getBytes(StandardCharsets.UTF_8);
+        return concatBytes(prefix, asciiSuffix.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] concatBytes(byte[] prefix, byte[] suffix) {
         byte[] merged = Arrays.copyOf(prefix, prefix.length + suffix.length);
         System.arraycopy(suffix, 0, merged, prefix.length, suffix.length);
         return merged;
