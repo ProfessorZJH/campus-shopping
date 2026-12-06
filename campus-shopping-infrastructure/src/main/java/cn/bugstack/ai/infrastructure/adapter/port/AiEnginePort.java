@@ -6,6 +6,7 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
@@ -77,6 +78,41 @@ public class AiEnginePort implements IAiEnginePort {
             if (rejected.status() != 422) throw rejected;
             return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));
         }
+    }
+
+    @Override
+    public AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<AiProposalPreviewVO> previewListener
+    ) {
+        if (previewListener == null) return queryStream(query, progress, deltaListener);
+        AiGatewayDTO.Query request = toRequest(query, true, true);
+        try {
+            return toAnswer(
+                gateway.queryStream(request, progress, deltaListener, rawPreview -> {
+                    AiProposalPreviewVO mapped = toProposalPreview(rawPreview);
+                    if (mapped != null) previewListener.accept(mapped);
+                })
+            );
+        } catch (AiGatewayService.RemoteStatusException rejected) {
+            if (rejected.status() != 422) throw rejected;
+            return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));
+        }
+    }
+
+    private AiProposalPreviewVO toProposalPreview(AiGatewayDTO.ProposalPreview raw) {
+        if (raw == null) return null;
+        List<AiRecommendationVO> recs = raw
+            .recommendations()
+            .stream()
+            .filter(r -> r != null && text(r.skuId(), 64) && r.quantity() >= 1 && r.quantity() <= 99 && optional(r.reason(), 300))
+            .map(r -> new AiRecommendationVO(r.skuId(), r.quantity(), r.reason()))
+            .toList();
+        String note = optional(raw.note(), 300) ? raw.note() : "";
+        if (recs.isEmpty() && note.isBlank()) return null;
+        return new AiProposalPreviewVO(recs, note);
     }
 
     private AiGatewayDTO.Query toRequest(AiQueryEntity query, boolean answerPreview) {

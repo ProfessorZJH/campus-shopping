@@ -38,6 +38,14 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
         return fromProducts(dao.recall(terms, limit));
     }
 
+    @Override
+    public List<ProductCandidateSnapshot> recallCandidates(List<String> terms, int limit) {
+        List<ProductPO> products = terms == null || terms.isEmpty()
+            ? dao.search(null, "", null, true, 0, 30, "NEWEST", null, null)
+            : dao.recall(terms, limit);
+        return toCandidateSnapshots(products);
+    }
+
     public List<String> hotProductIds() {
         return dao.hotProductIds();
     }
@@ -50,6 +58,11 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
     @Override
     public List<ProductAggregate> publicByIds(List<String> ids) {
         return ids.isEmpty() ? List.of() : fromProducts(dao.publicByIds(ids));
+    }
+
+    @Override
+    public List<ProductCandidateSnapshot> publicCandidatesByIds(List<String> ids) {
+        return ids == null || ids.isEmpty() ? List.of() : toCandidateSnapshots(dao.publicByIds(ids));
     }
 
     public List<ProductAggregate> searchSorted(
@@ -70,6 +83,27 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
     public List<ProductAggregate> searchManagedSorted(String m, String q, String cat, String status, int offset, int limit, String sort) {
         List<ProductPO> ps = dao.searchManaged(m, q, cat, status, offset, limit, sort);
         return fromProducts(ps);
+    }
+
+    /** 候选投影直出不可变快照：跳过可变 ProductAggregate 与 SKU 逐条校验装配成本。 */
+    private List<ProductCandidateSnapshot> toCandidateSnapshots(List<ProductPO> products) {
+        if (products == null || products.isEmpty()) return List.of();
+        List<String> productIds = new ArrayList<>(products.size());
+        for (ProductPO product : products) productIds.add(product.getId());
+        List<SkuPO> skus = dao.skus(productIds);
+        Map<String, List<String>> activeSkuIdsByProduct = new HashMap<>(Math.max(16, products.size() * 2));
+        if (skus != null) {
+            for (SkuPO sku : skus) {
+                if ("ACTIVE".equals(sku.getStatus())) {
+                    activeSkuIdsByProduct.computeIfAbsent(sku.getProductId(), k -> new ArrayList<>()).add(sku.getId());
+                }
+            }
+        }
+        List<ProductCandidateSnapshot> snapshots = new ArrayList<>(products.size());
+        for (ProductPO product : products) {
+            snapshots.add(new ProductCandidateSnapshot(product.getId(), activeSkuIdsByProduct.getOrDefault(product.getId(), List.of())));
+        }
+        return List.copyOf(snapshots);
     }
 
     private List<ProductAggregate> fromProducts(List<ProductPO> ps) {

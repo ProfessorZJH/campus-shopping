@@ -30,6 +30,16 @@ public interface IAiEnginePort {
         return queryStream(query, progress);
     }
 
+    /** 流式查询并可选回调提案预览；不支持预览事件时回退为标准增量流式查询。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener
+    ) {
+        return queryStream(query, progress, deltaListener);
+    }
+
     /** 只返回可能相关的商品ID，不包含价格与库存；故障时由调用者降级关键词检索。 */
     java.util.List<String> semanticProducts(String question, int limit);
 
