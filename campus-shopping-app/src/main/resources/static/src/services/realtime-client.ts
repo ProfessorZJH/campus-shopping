@@ -19,12 +19,20 @@ export interface BackoffOptions {
 export interface RealtimeClientOptions {
   url?: string | (() => string);
   merchantId?: string | (() => string);
+  userId?: string | (() => string | null | undefined);
   initialLastEventId?: string;
   baseDelayMs?: number;
   maxDelayMs?: number;
+  maxReconnectAttempts?: number;
   jitterRatio?: number;
   random?: () => number;
   fetchImpl?: typeof fetch;
+  onlineTarget?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null;
+  visibilityTarget?:
+    | (Pick<EventTarget, 'addEventListener' | 'removeEventListener'> & {
+        readonly visibilityState?: string;
+      })
+    | null;
   scheduleTimer?: (callback: () => void, delayMs: number) => unknown;
   cancelTimer?: (handle: unknown) => void;
   canConnect?: () => boolean;
@@ -41,6 +49,7 @@ export interface RealtimeClient {
   readonly status: DeepReadonly<Ref<RealtimeStatus>>;
   getStatus: () => RealtimeStatus;
   getLastEventId: () => string;
+  getReconnectAttempt: () => number;
   isStoppedForAuth: () => boolean;
   connect: () => void;
   disconnect: (options?: DisconnectOptions) => void;
@@ -50,6 +59,7 @@ export interface RealtimeClient {
 const DEFAULT_STREAM_URL = '/api/v1/events/stream';
 const DEFAULT_BASE_DELAY_MS = 1000;
 const DEFAULT_MAX_DELAY_MS = 30000;
+const DEFAULT_MAX_RECONNECT_ATTEMPTS = 10;
 const DEFAULT_JITTER_RATIO = 0.2;
 const MAX_LINE_LENGTH = 65536;
 const MAX_DATA_LENGTH = 512 * 1024;
@@ -102,6 +112,8 @@ export interface SseFrameParser {
 export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
   let buffer = '';
   let trailingCr = false;
+  let droppingLine = false;
+  let oversizedEvent = false;
   let lastEventId = initialLastEventId;
   let eventName = '';
   let dataLines: string[] = [];
@@ -111,9 +123,14 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
     eventName = '';
     dataLines = [];
     dataLength = 0;
+    oversizedEvent = false;
   }
 
   function flushEvent(out: RealtimeEventFrame[]): void {
+    if (oversizedEvent) {
+      resetCurrentEvent();
+      return;
+    }
     if (dataLines.length === 0) {
       eventName = '';
       return;
@@ -136,11 +153,14 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
   }
 
   function consumeLine(line: string, out: RealtimeEventFrame[]): void {
-    if (line.length > MAX_LINE_LENGTH) {
-      throw new Error('SSE 单行长度超过安全上限');
-    }
     if (line === '') {
       flushEvent(out);
+      return;
+    }
+    if (line.length > MAX_LINE_LENGTH) {
+      oversizedEvent = true;
+      dataLines = [];
+      dataLength = 0;
       return;
     }
     if (line.startsWith(':')) {
@@ -159,25 +179,33 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
     }
 
     if (field === 'id') {
-      if (!value.includes('\0')) {
+      if (!oversizedEvent && !value.includes('\0')) {
         lastEventId = value;
       }
     } else if (field === 'event') {
       eventName = value.trim();
     } else if (field === 'data') {
-      dataLength += value.length + (dataLines.length > 0 ? 1 : 0);
-      if (dataLength > MAX_DATA_LENGTH) {
-        throw new Error('SSE 事件负载超过安全上限');
+      if (oversizedEvent) {
+        return;
       }
+      const nextLength = dataLength + value.length + (dataLines.length > 0 ? 1 : 0);
+      if (nextLength > MAX_DATA_LENGTH) {
+        oversizedEvent = true;
+        dataLines = [];
+        dataLength = 0;
+        return;
+      }
+      dataLength = nextLength;
       dataLines.push(value);
     }
   }
 
   return {
     push(chunkText: string, isFinal = false): RealtimeEventFrame[] {
-      if (!chunkText && !isFinal) return [];
+      const safeChunk = typeof chunkText === 'string' ? chunkText : String(chunkText ?? '');
+      if (!safeChunk && !isFinal) return [];
       const frames: RealtimeEventFrame[] = [];
-      let normalized = chunkText;
+      let normalized = safeChunk;
       if (trailingCr) {
         trailingCr = false;
         if (normalized.startsWith('\n')) {
@@ -188,18 +216,50 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
         trailingCr = true;
         normalized = normalized.slice(0, -1) + '\n';
       }
-      buffer += normalized.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-      if (buffer.length > MAX_DATA_LENGTH + MAX_LINE_LENGTH) {
-        throw new Error('SSE 缓冲区超过安全上限');
-      }
+      normalized = normalized.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+      let cursor = 0;
       let nlIndex: number;
-      while ((nlIndex = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, nlIndex);
-        buffer = buffer.slice(nlIndex + 1);
+      while ((nlIndex = normalized.indexOf('\n', cursor)) >= 0) {
+        const segment = normalized.slice(cursor, nlIndex);
+        cursor = nlIndex + 1;
+        if (droppingLine) {
+          droppingLine = false;
+          buffer = '';
+          continue;
+        }
+        if (buffer.length + segment.length > MAX_LINE_LENGTH) {
+          buffer = '';
+          oversizedEvent = true;
+          dataLines = [];
+          dataLength = 0;
+          continue;
+        }
+        const line = buffer + segment;
+        buffer = '';
         consumeLine(line, frames);
       }
+
+      const remainder = normalized.slice(cursor);
+      if (remainder.length > 0) {
+        if (!droppingLine) {
+          if (buffer.length + remainder.length > MAX_LINE_LENGTH) {
+            buffer = '';
+            droppingLine = true;
+            oversizedEvent = true;
+            dataLines = [];
+            dataLength = 0;
+          } else {
+            buffer += remainder;
+          }
+        }
+      }
+
       if (isFinal) {
-        if (buffer.length > 0) {
+        if (droppingLine) {
+          droppingLine = false;
+          buffer = '';
+        } else if (buffer.length > 0) {
           const tail = buffer;
           buffer = '';
           consumeLine(tail, frames);
@@ -217,6 +277,7 @@ export function createSseFrameParser(initialLastEventId = ''): SseFrameParser {
     resetBuffer(): void {
       buffer = '';
       trailingCr = false;
+      droppingLine = false;
       resetCurrentEvent();
     },
   };
@@ -246,11 +307,38 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
   const cancelTimer =
     options.cancelTimer ?? ((handle: unknown) => globalThis.clearTimeout(handle as number));
   const hasCustomFetch = Boolean(options.fetchImpl);
+  const hasUserIdOption = options.userId !== undefined;
+  const maxReconnectAttempts = Math.max(
+    0,
+    Math.floor(options.maxReconnectAttempts ?? DEFAULT_MAX_RECONNECT_ATTEMPTS),
+  );
+  const onlineTarget =
+    options.onlineTarget !== undefined
+      ? options.onlineTarget
+      : typeof window !== 'undefined'
+        ? window
+        : null;
+  const visibilityTarget =
+    options.visibilityTarget !== undefined
+      ? options.visibilityTarget
+      : typeof document !== 'undefined'
+        ? document
+        : null;
+
+  function resolveUserId(): string {
+    if (!hasUserIdOption) return '';
+    const raw = typeof options.userId === 'function' ? options.userId() : options.userId;
+    return String(raw ?? '').trim();
+  }
 
   let runEpoch = 0;
   let active = false;
+  let wantConnected = false;
+  let exhaustedReconnects = false;
   let stoppedForAuth = false;
+  let listenersAttached = false;
   let attempt = 0;
+  let boundUserId = resolveUserId();
   let controller: AbortController | null = null;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let timerHandle: unknown = null;
@@ -285,13 +373,96 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
   }
 
+  function handleOnlineEvent(): void {
+    resumeAfterLifecycleRestore();
+  }
+
+  function handleVisibilityChangeEvent(): void {
+    if (
+      visibilityTarget &&
+      visibilityTarget.visibilityState !== undefined &&
+      visibilityTarget.visibilityState !== 'visible'
+    ) {
+      return;
+    }
+    resumeAfterLifecycleRestore();
+  }
+
+  function attachLifecycleListeners(): void {
+    if (listenersAttached) return;
+    listenersAttached = true;
+    if (typeof onlineTarget?.addEventListener === 'function') {
+      onlineTarget.addEventListener('online', handleOnlineEvent);
+    }
+    if (typeof visibilityTarget?.addEventListener === 'function') {
+      visibilityTarget.addEventListener('visibilitychange', handleVisibilityChangeEvent);
+    }
+  }
+
+  function detachLifecycleListeners(): void {
+    if (!listenersAttached) return;
+    listenersAttached = false;
+    if (typeof onlineTarget?.removeEventListener === 'function') {
+      onlineTarget.removeEventListener('online', handleOnlineEvent);
+    }
+    if (typeof visibilityTarget?.removeEventListener === 'function') {
+      visibilityTarget.removeEventListener('visibilitychange', handleVisibilityChangeEvent);
+    }
+  }
+
+  function performIdentityReset(): void {
+    ++runEpoch;
+    active = false;
+    wantConnected = false;
+    exhaustedReconnects = false;
+    attempt = 0;
+    stoppedForAuth = false;
+    boundUserId = resolveUserId();
+    detachLifecycleListeners();
+    clearScheduledReconnect();
+    abortInFlight();
+    parser.resetBuffer();
+    parser.setLastEventId('');
+    setStatus('disconnected');
+  }
+
+  function isIdentityMismatch(expectedUserId: string): boolean {
+    if (!hasUserIdOption) return false;
+    const liveUserId = resolveUserId();
+    return liveUserId !== expectedUserId || !liveUserId;
+  }
+
+  function resumeAfterLifecycleRestore(): void {
+    if (!wantConnected || stoppedForAuth) return;
+    if (hasUserIdOption) {
+      const currentUserId = resolveUserId();
+      if (currentUserId !== boundUserId || !currentUserId) {
+        performIdentityReset();
+        return;
+      }
+    }
+    if (!exhaustedReconnects && statusRef.value !== 'reconnecting') {
+      return;
+    }
+    exhaustedReconnects = false;
+    active = true;
+    attempt = 0;
+    clearScheduledReconnect();
+    abortInFlight();
+    const epoch = ++runEpoch;
+    void openStream(epoch, true, boundUserId);
+  }
+
   function stopPermanently(authStatus?: number): void {
     ++runEpoch;
     active = false;
+    wantConnected = false;
+    exhaustedReconnects = false;
     const notifyAuth = authStatus === 401 || authStatus === 403;
     if (notifyAuth) {
       stoppedForAuth = true;
     }
+    detachLifecycleListeners();
     clearScheduledReconnect();
     abortInFlight();
     parser.resetBuffer();
@@ -301,9 +472,21 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
   }
 
-  function scheduleNextAttempt(epoch: number): void {
+  function scheduleNextAttempt(epoch: number, expectedUserId: string): void {
     if (!active || stoppedForAuth || epoch !== runEpoch) return;
+    if (isIdentityMismatch(expectedUserId)) {
+      performIdentityReset();
+      return;
+    }
     clearScheduledReconnect();
+    if (attempt >= maxReconnectAttempts) {
+      active = false;
+      exhaustedReconnects = true;
+      abortInFlight();
+      parser.resetBuffer();
+      setStatus('disconnected');
+      return;
+    }
     setStatus('reconnecting');
     const delayMs = computeBackoffDelay(attempt, {
       baseDelayMs: options.baseDelayMs,
@@ -315,19 +498,35 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     timerHandle = scheduleTimer(() => {
       timerHandle = null;
       if (!active || stoppedForAuth || epoch !== runEpoch) return;
-      void openStream(epoch, true);
+      if (isIdentityMismatch(expectedUserId)) {
+        performIdentityReset();
+        return;
+      }
+      void openStream(epoch, true, expectedUserId);
     }, delayMs);
   }
 
-  async function openStream(epoch: number, isReconnect: boolean): Promise<void> {
+  async function openStream(
+    epoch: number,
+    isReconnect: boolean,
+    expectedUserId: string,
+  ): Promise<void> {
     if (!active || stoppedForAuth || epoch !== runEpoch) return;
+    if (isIdentityMismatch(expectedUserId)) {
+      performIdentityReset();
+      return;
+    }
     if (!hasCustomFetch && !isRealtimeStreamSupported()) {
       active = false;
+      wantConnected = false;
+      detachLifecycleListeners();
       setStatus('disconnected');
       return;
     }
     if (options.canConnect && !options.canConnect()) {
       active = false;
+      wantConnected = false;
+      detachLifecycleListeners();
       setStatus('disconnected');
       return;
     }
@@ -358,14 +557,24 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
         cache: 'no-store',
       });
     } catch (err: unknown) {
+      if (isIdentityMismatch(expectedUserId)) {
+        performIdentityReset();
+        return;
+      }
       if (!active || epoch !== runEpoch || (err as { name?: string })?.name === 'AbortError') {
         return;
       }
-      scheduleNextAttempt(epoch);
+      scheduleNextAttempt(epoch, expectedUserId);
       return;
     }
 
+    if (isIdentityMismatch(expectedUserId)) {
+      response.body?.cancel?.().catch(() => {});
+      performIdentityReset();
+      return;
+    }
     if (!active || epoch !== runEpoch) {
+      response.body?.cancel?.().catch(() => {});
       return;
     }
 
@@ -387,6 +596,11 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       if (contentType.includes('application/json')) {
         try {
           const envelope = (await response.json()) as { code?: string };
+          if (isIdentityMismatch(expectedUserId)) {
+            performIdentityReset();
+            return;
+          }
+          if (!active || epoch !== runEpoch) return;
           if (
             envelope?.code === 'A0004' ||
             envelope?.code === 'A0003' ||
@@ -406,8 +620,12 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       } else {
         response.body?.cancel?.().catch(() => {});
       }
+      if (isIdentityMismatch(expectedUserId)) {
+        performIdentityReset();
+        return;
+      }
       if (!active || epoch !== runEpoch) return;
-      scheduleNextAttempt(epoch);
+      scheduleNextAttempt(epoch, expectedUserId);
       return;
     }
 
@@ -423,6 +641,7 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
 
     attempt = 0;
+    exhaustedReconnects = false;
     setStatus('connected');
 
     const reader = response.body.getReader();
@@ -432,22 +651,45 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     try {
       while (active && epoch === runEpoch) {
         const chunk = await reader.read();
+        if (isIdentityMismatch(expectedUserId)) {
+          performIdentityReset();
+          return;
+        }
         if (!active || epoch !== runEpoch) break;
         const decoded = decoder.decode(chunk.value || new Uint8Array(), { stream: !chunk.done });
         const frames = parser.push(decoded, chunk.done);
         for (const frame of frames) {
+          if (isIdentityMismatch(expectedUserId)) {
+            performIdentityReset();
+            return;
+          }
           if (!active || epoch !== runEpoch) break;
-          await options.onEvent?.(frame);
+          try {
+            await options.onEvent?.(frame);
+          } catch {
+            // 隔离单条事件订阅回调异常，避免损坏负载拖垮整个实时流或其他订阅动作。
+          }
+          if (isIdentityMismatch(expectedUserId)) {
+            performIdentityReset();
+            return;
+          }
         }
         if (chunk.done) break;
       }
     } catch (err: unknown) {
+      if (isIdentityMismatch(expectedUserId)) {
+        performIdentityReset();
+        return;
+      }
       if (!active || epoch !== runEpoch || (err as { name?: string })?.name === 'AbortError') {
         return;
       }
-      scheduleNextAttempt(epoch);
+      scheduleNextAttempt(epoch, expectedUserId);
       return;
     } finally {
+      if (controller === currentController) {
+        controller = null;
+      }
       if (activeReader === reader) {
         activeReader = null;
       }
@@ -455,7 +697,7 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
 
     if (active && !stoppedForAuth && epoch === runEpoch) {
-      scheduleNextAttempt(epoch);
+      scheduleNextAttempt(epoch, expectedUserId);
     }
   }
 
@@ -467,27 +709,48 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     getLastEventId(): string {
       return parser.getLastEventId();
     },
+    getReconnectAttempt(): number {
+      return attempt;
+    },
     isStoppedForAuth(): boolean {
       return stoppedForAuth;
     },
     connect(): void {
+      const nextUserId = resolveUserId();
+      if (hasUserIdOption) {
+        if (boundUserId !== nextUserId) {
+          performIdentityReset();
+          boundUserId = nextUserId;
+        }
+        if (!nextUserId) {
+          performIdentityReset();
+          return;
+        }
+      }
       if (stoppedForAuth) return;
       if (!hasCustomFetch && !isRealtimeStreamSupported()) return;
       if (options.canConnect && !options.canConnect()) return;
       if (active && (statusRef.value === 'connecting' || statusRef.value === 'connected')) {
         return;
       }
+      boundUserId = nextUserId;
+      wantConnected = true;
+      exhaustedReconnects = false;
       active = true;
       attempt = 0;
+      attachLifecycleListeners();
       clearScheduledReconnect();
       abortInFlight();
       const epoch = ++runEpoch;
-      void openStream(epoch, false);
+      void openStream(epoch, false, boundUserId);
     },
     disconnect(disconnectOptions: DisconnectOptions = {}): void {
       ++runEpoch;
       active = false;
+      wantConnected = false;
+      exhaustedReconnects = false;
       attempt = 0;
+      detachLifecycleListeners();
       clearScheduledReconnect();
       abortInFlight();
       parser.resetBuffer();
@@ -498,15 +761,7 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       setStatus('disconnected');
     },
     resetIdentity(): void {
-      ++runEpoch;
-      active = false;
-      attempt = 0;
-      stoppedForAuth = false;
-      clearScheduledReconnect();
-      abortInFlight();
-      parser.resetBuffer();
-      parser.setLastEventId('');
-      setStatus('disconnected');
+      performIdentityReset();
     },
   };
 }
