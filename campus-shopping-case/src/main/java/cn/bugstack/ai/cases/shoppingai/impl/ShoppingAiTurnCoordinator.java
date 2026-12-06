@@ -77,16 +77,19 @@ final class ShoppingAiTurnCoordinator {
     private static final Pattern SENSITIVE_DIAGNOSTIC_PATTERN = Pattern.compile(
         "(?is)(?:" +
             "bearer\\s+[a-z0-9._\\-+/=]{4,}" +
-            "|\\bsk-[a-z0-9_\\-]{6,}" +
-            "|(?:api[_-]?key|x-service-key|access[_-]?token|secret[_-]?key|password|authorization)\\s*[:=]" +
-            "|https?://\\S+" +
+            "|(?:^|[^a-z0-9])sk-[a-z0-9_\\-]{6,}" +
+            "|\\bx-service-key\\b" +
+            "|(?:api[_-]?key|access[_-]?token|secret[_-]?key|password|authorization)\\s*[:=]" +
+            "|(?:https?|rediss?|mysql|postgres(?:ql)?|mongodb|amqps?|wss?|ftp)://\\S+" +
+            "|[a-z][a-z0-9+.\\-]*://[^\\s/@]+:[^\\s/@]+@\\S+" +
             "|jdbc:[a-z0-9_:\\-/]+" +
-            "|redis://\\S+" +
             "|\\b(?:127\\.0\\.0\\.1|localhost):\\d+" +
             "|traceback\\s*\\(most recent call last\\)" +
+            "|file\\s+\"[^\"]+\\.py\",\\s*line\\s+\\d+" +
             "|\\bcaused by:" +
             "|\\bat\\s+[a-z0-9_.$]+\\([a-z0-9_.$]+\\.java:\\d+\\)" +
-            "|\\b(?:java|javax|jakarta|org\\.springframework|org\\.apache|com\\.mysql)\\.[a-z0-9_.$]+(?:exception|error)\\b" +
+            "|\\b(?:java|javax|jakarta|org\\.springframework|org\\.apache|com\\.mysql|" +
+            "cn\\.bugstack|org\\.redisson|io\\.lettuce|com\\.zaxxer|org\\.mybatis)\\.[a-z0-9_.$]+(?:exception|error)\\b" +
             "|\\b(?:select\\s+.+\\s+from|insert\\s+into|update\\s+\\S+\\s+set|delete\\s+from)\\b" +
             "|\\bhttp/\\d(?:\\.\\d)?\\s+[45]\\d\\d\\b" +
             "|\"(?:error|detail|stack|trace)\"\\s*:" +
@@ -197,6 +200,7 @@ final class ShoppingAiTurnCoordinator {
         List<KnowledgeScopeVO> current = safeReadableScope(actor);
         require(fingerprint.equals(scopeFingerprint(current)), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> rawCitations = answer.citations() == null ? List.of() : answer.citations();
+        require(rawCitations.stream().allMatch(c -> c != null), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, rawCitations, current);
         Map<String, String> visibilityByDoc = current
             .stream()
@@ -212,7 +216,7 @@ final class ShoppingAiTurnCoordinator {
             warning = "未请求回答预览；排名仅用于检索调试，不代表答案正确性。";
         }
         return new KnowledgeDebugResult(
-            recall.query(),
+            sanitizeRewrittenQuery(recall.query()),
             answer.retrievalMode(),
             answer.mode(),
             preview,
@@ -328,6 +332,7 @@ final class ShoppingAiTurnCoordinator {
         List<KnowledgeScopeVO> current = safeReadableScope(actor);
         require(context.fingerprint().equals(scopeFingerprint(current)), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> rawCitations = answer.citations() == null ? List.of() : answer.citations();
+        require(rawCitations.stream().allMatch(c -> c != null), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, rawCitations, current);
         List<AiRecommendationVO> rawRecommendations = answer.recommendations() == null ? List.of() : answer.recommendations();
         List<ProposalItemVO> items = reconcileProposalItems(context, rawRecommendations);
@@ -407,11 +412,21 @@ final class ShoppingAiTurnCoordinator {
                       throttledTurnCheck.run();
                       progress.accept(bytes);
                   };
+        StringBuilder recentDeltaTail = new StringBuilder();
         Consumer<String> guardedDelta =
             deltaListener == null
                 ? null
                 : delta -> {
                       throttledTurnCheck.run();
+                      if (delta == null || hasDisallowedControlChar(delta)) return;
+                      String window = recentDeltaTail.toString() + delta;
+                      if (containsSensitiveDiagnostic(delta) || containsSensitiveDiagnostic(window)) {
+                          recentDeltaTail.setLength(0);
+                          return;
+                      }
+                      int tailStart = Math.max(0, window.length() - 64);
+                      recentDeltaTail.setLength(0);
+                      recentDeltaTail.append(window, tailStart, window.length());
                       deltaListener.accept(delta);
                   };
         try {
@@ -449,9 +464,16 @@ final class ShoppingAiTurnCoordinator {
         Set<String> seen = new HashSet<>();
         for (AiRecommendationVO rec : preview.recommendations()) {
             if (verified.size() >= MAX_PREVIEW_ITEMS) break;
-            if (rec == null || rec.skuId() == null || hasAnyControlChar(rec.skuId()) || !seen.add(rec.skuId())) continue;
+            if (
+                rec == null ||
+                rec.skuId() == null ||
+                hasAnyControlChar(rec.skuId()) ||
+                rec.quantity() < 1 ||
+                rec.quantity() > 99 ||
+                !seen.add(rec.skuId())
+            ) continue;
             ProposalItemVO quote = quotesBySku.get(rec.skuId());
-            if (quote == null || quote.priceCent() <= 0) continue;
+            if (!isLiveSellableQuote(quote)) continue;
             long avail = available.getOrDefault(rec.skuId(), 0L);
             if (avail <= 0L) continue;
             int qty = Math.max(1, Math.min(rec.quantity(), (int) Math.min(99L, avail)));
@@ -477,6 +499,11 @@ final class ShoppingAiTurnCoordinator {
     /** 最终提案条目必须经过 RecommendationPolicy 与 Java 实时候选快照双重校验，零幻觉 SKU 穿透。 */
     private List<ProposalItemVO> reconcileProposalItems(TurnContext context, List<AiRecommendationVO> rawRecommendations) {
         if (context.knowledgeOnly() || rawRecommendations.isEmpty()) return List.of();
+        List<AiRecommendationVO> cleanRecommendations = rawRecommendations
+            .stream()
+            .filter(r -> r != null && r.skuId() != null && !hasAnyControlChar(r.skuId()))
+            .toList();
+        if (cleanRecommendations.isEmpty()) return List.of();
         List<ProposalItemVO> quotes = context.candidateSnapshot().quotes();
         Map<String, Long> available = context.candidateSnapshot().available();
         List<String> userHistory = context
@@ -485,7 +512,7 @@ final class ShoppingAiTurnCoordinator {
             .filter(m -> "user".equals(m.role()))
             .map(MessageVO::content)
             .toList();
-        List<ProposalItemVO> selected = RecommendationPolicy.select(rawRecommendations, quotes, available, context.question(), userHistory);
+        List<ProposalItemVO> selected = RecommendationPolicy.select(cleanRecommendations, quotes, available, context.question(), userHistory);
         if (selected.isEmpty()) return List.of();
         Map<String, ProposalItemVO> quotesBySku = indexQuotesBySku(quotes);
         List<ProposalItemVO> reconciled = new ArrayList<>(selected.size());
@@ -493,7 +520,7 @@ final class ShoppingAiTurnCoordinator {
         for (ProposalItemVO item : selected) {
             if (item == null || item.skuId() == null || !seen.add(item.skuId())) continue;
             ProposalItemVO live = quotesBySku.get(item.skuId());
-            if (live == null || live.priceCent() <= 0) continue;
+            if (!isLiveSellableQuote(live)) continue;
             long avail = available.getOrDefault(live.skuId(), 0L);
             if (item.quantity() < 1 || item.quantity() > 99 || avail < item.quantity()) continue;
             reconciled.add(
@@ -593,7 +620,7 @@ final class ShoppingAiTurnCoordinator {
         List<KnowledgeScopeVO> documents = safeReadableScope(actor);
         String fingerprint = scopeFingerprint(documents);
         var page = orderQuery.mine(actor, null, 1, 3);
-        List<OrderReadModel> recent = page == null ? List.of() : page.items();
+        List<OrderReadModel> recent = page == null || page.items() == null ? List.of() : page.items();
         String summary;
         if (recent.isEmpty()) {
             summary = "您当前暂无订单记录。如需选购校园好物，可以直接告诉我预算或想要的品类，我会为您推荐并核实实时库存。";
@@ -601,11 +628,14 @@ final class ShoppingAiTurnCoordinator {
             StringBuilder sb = new StringBuilder("为您查到最近 ").append(recent.size()).append(" 笔订单实时进度：\n");
             for (int idx = 0; idx < recent.size(); idx++) {
                 OrderReadModel o = recent.get(idx);
-                String titles = o
-                    .items()
-                    .stream()
-                    .map(i -> i.title() + "×" + i.quantity())
-                    .collect(Collectors.joining("、"));
+                var orderItems = o.items();
+                String titles =
+                    orderItems == null
+                        ? ""
+                        : orderItems
+                              .stream()
+                              .map(i -> i.title() + "×" + i.quantity())
+                              .collect(Collectors.joining("、"));
                 String statusLabel = orderStatusLabel(o.status(), o.pickup() == null ? null : o.pickup().status());
                 sb.append(idx + 1).append(". ").append(titles).append(" — ").append(statusLabel);
                 if (o.pickup() != null && o.pickup().pickupCode() != null && !o.pickup().pickupCode().isBlank()) {
@@ -625,7 +655,8 @@ final class ShoppingAiTurnCoordinator {
         }
         if (deltaListener != null) deltaListener.accept(summary);
         long latencyMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
-        AiAnswerVO safe = new AiAnswerVO(summary, "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", question, "", List.of(), List.of(), latencyMs);
+        String rewritten = sanitizeRewrittenQuery(question.replaceAll("\\s+", " "));
+        AiAnswerVO safe = new AiAnswerVO(summary, "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", rewritten, "", List.of(), List.of(), latencyMs);
         ensureTurnActive(actor, turn.conversationId());
         ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), fingerprint);
         return new ChatResult(turn.conversationId(), safe, proposal);
@@ -711,9 +742,10 @@ final class ShoppingAiTurnCoordinator {
     }
 
     private static AppException sanitizeOperationalException(AppException failure) {
-        if (!failure.isOperationalFailure()) return failure;
         ResponseCode canonical = ResponseCode.fromCode(failure.getCode());
-        if (canonical.getInfo().equals(failure.getInfo())) return failure;
+        boolean unsafeInfo =
+            failure.isOperationalFailure() || hasAnyControlChar(failure.getInfo()) || containsSensitiveDiagnostic(failure.getInfo());
+        if (!unsafeInfo || canonical.getInfo().equals(failure.getInfo())) return failure;
         return new AppException(canonical, failure);
     }
 
@@ -723,6 +755,17 @@ final class ShoppingAiTurnCoordinator {
             .filter(d -> egress.allows(d.visibility(), d.baseId(), d.merchantId()))
             .map(KnowledgeScopeVO::id)
             .toList();
+    }
+
+    private static boolean isLiveSellableQuote(ProposalItemVO quote) {
+        return (
+            quote != null &&
+            quote.priceCent() > 0 &&
+            quote.quoteVersion() >= 0 &&
+            quote.merchantId() != null &&
+            !quote.merchantId().isBlank() &&
+            !hasAnyControlChar(quote.merchantId())
+        );
     }
 
     private static Map<String, ProposalItemVO> indexQuotesBySku(List<ProposalItemVO> quotes) {

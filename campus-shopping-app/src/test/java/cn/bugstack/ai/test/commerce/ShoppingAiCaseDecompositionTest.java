@@ -652,6 +652,247 @@ class ShoppingAiCaseDecompositionTest {
         }
     }
 
+    @Test
+    void releaseTurnDbFailureNeverMasksCancelOrInterruptAndKnowledgeRevocationBlocksOutput() {
+        Fixture fx = new Fixture();
+        fx.stubLiveSku("sku-1", "p-1", 600L, 5);
+        ShoppingAiCaseImpl useCase = fx.newCase11();
+
+        // 1. 取消 + 线程已中断 + releaseTurn 抛出瞬时数据库异常 -> 绝不掩盖 AiTurnCancelledException，也不丢失中断位。
+        ConversationTurnVO cancelDbFailTurn = new ConversationTurnVO("conv-cancel-dbfail", "buyer-1", "tok-cancel-dbfail");
+        when(fx.conversations.beginTurn("buyer-1", "conv-cancel-dbfail", "推荐乌龙茶")).thenReturn(cancelDbFailTurn);
+        AtomicReference<String> turnState = new AtomicReference<>("RUNNING");
+        when(fx.conversations.turnStatus("buyer-1", "conv-cancel-dbfail")).thenAnswer(inv ->
+            new ConversationTurnStatusVO("conv-cancel-dbfail", turnState.get(), null)
+        );
+        AtomicBoolean interruptedDuringDbFail = new AtomicBoolean(true);
+        IllegalStateException transientDbFailure = new IllegalStateException("transient jdbc:mysql://10.0.0.9:3306/campus");
+        doAnswer(inv -> {
+            interruptedDuringDbFail.set(Thread.currentThread().isInterrupted());
+            throw transientDbFailure;
+        })
+            .when(fx.conversations)
+            .releaseTurn(cancelDbFailTurn);
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> deltaCb = inv.getArgument(2);
+            turnState.set("CANCEL_REQUESTED");
+            Thread.currentThread().interrupt();
+            deltaCb.accept("已取消片段");
+            return new AiAnswerVO("不应落库", "LLM", "REMOTE_EMBEDDING", "乌龙茶", "", List.of(), List.of(), 5);
+        })
+            .when(fx.engine)
+            .queryStream(any(), any(), any());
+
+        try {
+            AiTurnCancelledException cancelled = assertThrows(AiTurnCancelledException.class, () ->
+                useCase.chatStream("buyer-1", "conv-cancel-dbfail", "推荐乌龙茶", id -> {}, s -> {}, d -> {}, b -> {})
+            );
+            assertFalse(interruptedDuringDbFail.get(), "释放租约访问数据库时必须临时清除中断标志");
+            assertTrue(Thread.currentThread().isInterrupted(), "releaseTurn 失败后必须恢复原线程中断状态");
+            assertEquals(1, cancelled.getSuppressed().length);
+            assertSame(transientDbFailure, cancelled.getSuppressed()[0]);
+            verifyNoInteractions(fx.turns);
+        } finally {
+            Thread.interrupted();
+        }
+
+        // 2. 轮次中撤销知识 ACL：在“召回后/AI 响应后”与“提交前”任一检查点撤销，均阻断输出、零落库并释放租约。
+        KnowledgeScopeVO secretDoc = new KnowledgeScopeVO("doc-acl-1", "内部退款细则", "MERCHANT_INTERNAL", "base-1", "m-1");
+        KnowledgeDocumentVO secretDocBody = new KnowledgeDocumentVO(
+            "doc-acl-1",
+            "root-acl-1",
+            "base-1",
+            "内部退款细则",
+            "m-1",
+            "MERCHANT_INTERNAL",
+            1,
+            "PUBLISHED",
+            "READY",
+            "仅限授权商户查看的内部核销流程",
+            "",
+            BASE_TIME
+        );
+        when(fx.knowledge.citationDocuments("buyer-1", List.of("doc-acl-1"))).thenReturn(List.of(secretDocBody));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO(
+                "内部规则正文",
+                "LLM",
+                "REMOTE_EMBEDDING",
+                "退款流程",
+                "",
+                List.of(new AiCitationVO("doc-acl-1", "chunk-acl", "内部退款细则", "仅限授权商户查看的内部核销流程", 0.9)),
+                List.of(),
+                12
+            )
+        );
+
+        // 2a. Check 1 -> Check 2 之间撤权。
+        ConversationTurnVO revokeMidTurn = new ConversationTurnVO("conv-revoke-mid", "buyer-1", "tok-revoke-mid");
+        when(fx.conversations.beginTurn("buyer-1", "conv-revoke-mid", "退款流程怎么走？")).thenReturn(revokeMidTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-revoke-mid")).thenReturn(new ConversationTurnStatusVO("conv-revoke-mid", "RUNNING", null));
+        when(fx.knowledge.readableScope("buyer-1")).thenReturn(List.of(secretDoc), List.of());
+        assertCode(ResponseCode.KNOWLEDGE_NOT_READY, () -> useCase.chat("buyer-1", "conv-revoke-mid", "退款流程怎么走？"));
+        verify(fx.conversations).releaseTurn(revokeMidTurn);
+        verifyNoInteractions(fx.turns);
+
+        // 2b. Check 2 -> Check 3（落库前）撤权。
+        ConversationTurnVO revokeCommitTurn = new ConversationTurnVO("conv-revoke-commit", "buyer-1", "tok-revoke-commit");
+        when(fx.conversations.beginTurn("buyer-1", "conv-revoke-commit", "退款流程怎么走？")).thenReturn(revokeCommitTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-revoke-commit")).thenReturn(
+            new ConversationTurnStatusVO("conv-revoke-commit", "RUNNING", null)
+        );
+        when(fx.knowledge.readableScope("buyer-1")).thenReturn(List.of(secretDoc), List.of(secretDoc), List.of());
+        assertCode(ResponseCode.KNOWLEDGE_NOT_READY, () -> useCase.chat("buyer-1", "conv-revoke-commit", "退款流程怎么走？"));
+        verify(fx.conversations).releaseTurn(revokeCommitTurn);
+        verifyNoInteractions(fx.turns);
+
+        // 2c. AI 返回含 null 引用条目时 fail-closed（KNOWLEDGE_NOT_READY），不抛未捕获 NPE。
+        ConversationTurnVO nullCitationTurn = new ConversationTurnVO("conv-null-cit", "buyer-1", "tok-null-cit");
+        when(fx.conversations.beginTurn("buyer-1", "conv-null-cit", "退款流程怎么走？")).thenReturn(nullCitationTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-null-cit")).thenReturn(new ConversationTurnStatusVO("conv-null-cit", "RUNNING", null));
+        when(fx.knowledge.readableScope("buyer-1")).thenReturn(List.of(secretDoc));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO("回答", "LLM", "REMOTE_EMBEDDING", "退款流程", "", Arrays.asList((AiCitationVO) null), List.of(), 8)
+        );
+        assertCode(ResponseCode.KNOWLEDGE_NOT_READY, () -> useCase.chat("buyer-1", "conv-null-cit", "退款流程怎么走？"));
+        verify(fx.conversations).releaseTurn(nullCitationTurn);
+        verifyNoInteractions(fx.turns);
+    }
+
+    @Test
+    void proposalQuantityBoundsNullRecommendationsStreamingDeltaRedactionAndDebugRecallSanitization() {
+        Fixture fx = new Fixture();
+        fx.stubLiveSku("sku-live-1", "p-live-1", 850L, 4);
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+
+        // 1. 预览与最终提案：负数/0/超过 99 的数量、null 推荐项均被剥离，仅合法条目使用 Java 实时候选价格与商户归属。
+        ConversationTurnVO qtyTurn = new ConversationTurnVO("conv-qty", "buyer-1", "tok-qty");
+        when(fx.conversations.beginTurn("buyer-1", "conv-qty", "预算20元以内推荐一款无糖乌龙茶，自习提神")).thenReturn(qtyTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-qty")).thenReturn(new ConversationTurnStatusVO("conv-qty", "RUNNING", null));
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> deltaCb = inv.getArgument(2);
+            @SuppressWarnings("unchecked")
+            Consumer<AiProposalPreviewVO> previewCb = inv.getArgument(3);
+            deltaCb.accept("为你推荐这款无糖乌龙茶，");
+            deltaCb.accept("兼容 disk-123456 便携杯套，");
+            deltaCb.accept("泄露 Bearer sk-live-STREAMSECRET999 不得下发");
+            deltaCb.accept("Bear");
+            deltaCb.accept("er sk-live-SPLITSECRET888");
+            deltaCb.accept("X-Service-Key 内部头泄露");
+            deltaCb.accept("rediss://:redispass@10.0.0.8:6379/0");
+            deltaCb.accept("清爽解腻。");
+            previewCb.accept(
+                new AiProposalPreviewVO(
+                    List.of(
+                        new AiRecommendationVO("sku-live-1", 0, "零数量"),
+                        new AiRecommendationVO("sku-live-1", -3, "负数量"),
+                        new AiRecommendationVO("sku-live-1", 120, "超限数量")
+                    ),
+                    "preview"
+                )
+            );
+            previewCb.accept(
+                new AiProposalPreviewVO(List.of(new AiRecommendationVO("sku-live-1", 10, "合法范围但超库存需收敛")), "preview")
+            );
+            return new AiAnswerVO(
+                "为你推荐这款无糖乌龙茶（兼容 disk-123456 便携杯套），价格实惠。",
+                "LLM",
+                "REMOTE_EMBEDDING",
+                "无糖乌龙茶",
+                "File \"/app/main.py\", line 42, in handle",
+                List.of(),
+                Arrays.asList(
+                    null,
+                    new AiRecommendationVO("sku-live-1", -2, "负数量"),
+                    new AiRecommendationVO("sku-live-1", 0, "零数量"),
+                    new AiRecommendationVO("sku-live-1", 100, "超99数量"),
+                    new AiRecommendationVO("sku-live-1", 2, "key_sk-live-REASONSECRET777")
+                ),
+                18
+            );
+        })
+            .when(fx.engine)
+            .queryStream(any(), any(), any(), any());
+
+        List<String> receivedDeltas = new ArrayList<>();
+        List<List<ProposalItemVO>> receivedPreviews = new ArrayList<>();
+        ChatResult result = useCase.chatStream(
+            "buyer-1",
+            "conv-qty",
+            "预算20元以内推荐一款无糖乌龙茶，自习提神",
+            id -> {},
+            s -> {},
+            receivedDeltas::add,
+            receivedPreviews::add,
+            b -> {}
+        );
+
+        String joinedDeltas = String.join("", receivedDeltas);
+        assertTrue(joinedDeltas.contains("为你推荐这款无糖乌龙茶"), "合法中文流式增量应正常透传");
+        assertTrue(joinedDeltas.contains("disk-123456"), "正常英文编号 disk-123456 不得被误判为 sk- 密钥");
+        assertTrue(joinedDeltas.contains("清爽解腻。"));
+        assertRedacted(joinedDeltas, "STREAMSECRET999", "SPLITSECRET888", "X-Service-Key", "rediss://", "redispass");
+
+        assertEquals(1, receivedPreviews.size(), "全非法数量(<=0 或 >99)的预览批次不得下发");
+        assertEquals(1, receivedPreviews.get(0).size());
+        assertEquals("sku-live-1", receivedPreviews.get(0).get(0).skuId());
+        assertEquals("m-1", receivedPreviews.get(0).get(0).merchantId());
+        assertEquals(850L, receivedPreviews.get(0).get(0).priceCent());
+        assertEquals(4, receivedPreviews.get(0).get(0).quantity(), "合法数量超出实时库存时必须收敛至实时可售库存");
+
+        assertEquals("智能服务已降级为安全模式，未执行任何购物操作。", result.answer().warning());
+        assertTrue(result.answer().answer().contains("disk-123456"));
+        assertEquals(1, result.answer().recommendations().size());
+        assertEquals(2, result.answer().recommendations().get(0).quantity());
+        assertRedacted(result.answer().recommendations().get(0).reason(), "REASONSECRET777", "sk-live");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ProposalItemVO>> finalItemsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(fx.turns).complete(eq(qtyTurn), anyString(), anyString(), finalItemsCaptor.capture(), eq(List.of()), any(), anyString());
+        assertEquals(1, finalItemsCaptor.getValue().size());
+        assertEquals("m-1", finalItemsCaptor.getValue().get(0).merchantId());
+        assertEquals(850L, finalItemsCaptor.getValue().get(0).priceCent());
+        assertEquals(2, finalItemsCaptor.getValue().get(0).quantity());
+
+        // 2. 非运维类 AppException 携带凭据 URL 或控制字符时也必须被归一化脱敏。
+        ConversationTurnVO badAppTurn = new ConversationTurnVO("conv-app-cred", "buyer-1", "tok-app-cred");
+        when(fx.conversations.beginTurn("buyer-1", "conv-app-cred", "第一行\r\n第二行（含中文标点：？！；《》）")).thenReturn(badAppTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-app-cred")).thenReturn(new ConversationTurnStatusVO("conv-app-cred", "RUNNING", null));
+        doThrow(new AppException(ResponseCode.KNOWLEDGE_NOT_READY.getCode(), "mysql://root:superpass@10.0.0.3:3306/campus"))
+            .when(fx.engine)
+            .query(any());
+        AppException sanitizedNonOp = assertThrows(AppException.class, () ->
+            useCase.chat("buyer-1", "conv-app-cred", "第一行\r\n第二行（含中文标点：？！；《》）")
+        );
+        assertEquals(ResponseCode.KNOWLEDGE_NOT_READY.getCode(), sanitizedNonOp.getCode());
+        assertEquals(ResponseCode.KNOWLEDGE_NOT_READY.getInfo(), sanitizedNonOp.getInfo());
+        assertRedacted(sanitizedNonOp.getInfo(), "mysql://", "superpass");
+
+        // 3. debugRetrieval 必须对 recall.query()（rewrittenQuery）中的密钥/凭据 URL 脱敏。
+        when(fx.knowledge.readableScope("admin-1")).thenReturn(List.of(new KnowledgeScopeVO("doc-1", "退款说明", "PUBLIC")));
+        when(fx.knowledge.citationDocuments("admin-1", List.of("doc-1"))).thenReturn(
+            List.of(new KnowledgeDocumentVO("doc-1", "root-1", "base-1", "退款说明", null, "PUBLIC", 1, "PUBLISHED", "READY", "七天无理由退款", "", BASE_TIME))
+        );
+        when(fx.engine.recall(eq("退款规则"), anyList())).thenReturn(new AiRecallVO("postgres://admin:pw123@10.0.0.4:5432/db", List.of("退款")));
+        when(fx.engine.retrieve(any())).thenReturn(
+            new AiAnswerVO(
+                "",
+                "LOCAL_RETRIEVAL_DEMO",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "",
+                "",
+                List.of(new AiCitationVO("doc-1", "c-1", "退款说明", "七天无理由退款", 1.0)),
+                List.of(),
+                5
+            )
+        );
+        KnowledgeDebugResult debugResult = useCase.debugRetrieval("admin-1", "退款规则", false);
+        assertEquals("", debugResult.query());
+        assertRedacted(debugResult.query(), "postgres://", "pw123");
+    }
+
     private static void assertCode(ResponseCode expected, Runnable action) {
         AppException ex = assertThrows(AppException.class, action::run);
         assertEquals(expected.getCode(), ex.getCode());
