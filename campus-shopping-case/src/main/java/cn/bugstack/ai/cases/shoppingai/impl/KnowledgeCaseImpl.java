@@ -10,7 +10,9 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeUploadPayloadVO;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
+import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import java.util.ArrayList;
@@ -99,16 +101,16 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeBaseVO createBase(String actor, String merchant, String name, String visibility) {
         accounts.requireActive(actor);
-        require(state.bases().size() < 1000, ResponseCode.ILLEGAL_PARAMETER);
-        if (merchant == null || merchant.isBlank()) {
+        String normalizedMerchant = merchant == null || merchant.isBlank() ? null : merchant.strip();
+        if (normalizedMerchant == null) {
             access.requireAdmin(actor);
-            merchant = null;
         } else {
-            access.requirePermission(actor, merchant, "knowledge.manage");
-            merchants.find(merchant);
+            access.requirePermission(actor, normalizedMerchant, "knowledge.manage");
+            merchants.find(normalizedMerchant);
         }
-        KnowledgeBaseVO b = state.createBase(name, merchant, visibility, actor);
-        access.audit(actor, "KNOWLEDGE_BASE_CREATED", b.id(), merchant, "创建知识库");
+        require(state.bases().size() < 1000, ResponseCode.ILLEGAL_PARAMETER);
+        KnowledgeBaseVO b = state.createBase(name, normalizedMerchant, visibility, actor);
+        access.audit(actor, "KNOWLEDGE_BASE_CREATED", b.id(), normalizedMerchant, "创建知识库");
         return b;
     }
 
@@ -123,6 +125,7 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     }
 
     public KnowledgeDocumentVO document(String actor, String id) {
+        accounts.requireActive(actor);
         var d = state.document(id);
         manage(actor, d.baseId(), "knowledge.read");
         return d;
@@ -132,16 +135,20 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
     public KnowledgeDocumentVO upload(String actor, String base, String root, String title, String filename, String mime, byte[] bytes) {
         manage(actor, base, "knowledge.manage");
-        require(bytes != null && bytes.length > 0 && bytes.length <= 2000000, ResponseCode.UPLOAD_INVALID);
-        String content = engine.extract(text(filename, "文件名", 120), optional(mime, 100), bytes);
+        String normalizedTitle = text(title, "文档标题", 120);
+        String normalizedRoot = root == null || root.isBlank() ? null : text(root, "文档根标识", 36);
+        KnowledgeUploadPayloadVO payload = KnowledgeUploadPayloadVO.validate(filename, mime, bytes);
+        String extracted = engine.extract(payload.filename(), payload.contentType(), bytes);
+        String content = KnowledgeUploadPayloadVO.requireValidExtractedContent(extracted);
         manage(actor, base, "knowledge.manage");
-        var d = state.createDocument(root == null || root.isBlank() ? null : root, base, title, content);
+        var d = state.createDocument(normalizedRoot, base, normalizedTitle, content);
         return index(actor, d.id());
     }
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
     public KnowledgeDocumentVO index(String actor, String id) {
-        var d = document(actor, id);
+        accounts.requireActive(actor);
+        var d = state.document(id);
         manage(actor, d.baseId(), "knowledge.manage");
         var attempt = state.beginIndex(id);
         boolean indexed = false;
@@ -152,12 +159,16 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
             indexed = true;
         } catch (AppException e) {
             if (!ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
+                log.warn("知识索引构建中断 documentId={} code={} diagnostic={}", id, e.getCode(), FailureDiagnostics.describe(e));
                 state.completeIndex(attempt, false, "索引构建中断，请重试");
                 throw e;
             }
+            String diagnostic = FailureDiagnostics.describe(e);
+            log.error("知识索引构建失败 documentId={} diagnostic={}", id, diagnostic);
             require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
-            log.error("知识索引构建失败 documentId={} diagnostic={}", id, cn.bugstack.ai.types.common.FailureDiagnostics.describe(e));
         } catch (RuntimeException e) {
+            String diagnostic = FailureDiagnostics.describe(e);
+            log.error("知识索引构建异常 documentId={} diagnostic={}", id, diagnostic);
             require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
             throw e;
         }
@@ -169,7 +180,8 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
 
     @Transactional(rollbackFor = Exception.class)
     public void publish(String actor, String id) {
-        var d = document(actor, id);
+        accounts.requireActive(actor);
+        var d = state.document(id);
         manage(actor, d.baseId(), "knowledge.manage");
         state.publish(id);
         access.audit(actor, "KNOWLEDGE_PUBLISHED", id, d.merchantId(), "发布生效知识版本");
@@ -177,7 +189,8 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
 
     @Transactional(rollbackFor = Exception.class)
     public void withdraw(String actor, String id) {
-        var d = document(actor, id);
+        accounts.requireActive(actor);
+        var d = state.document(id);
         manage(actor, d.baseId(), "knowledge.manage");
         state.withdraw(id);
         access.audit(actor, "KNOWLEDGE_WITHDRAWN", id, d.merchantId(), "撤回知识版本，后续检索立即排除");

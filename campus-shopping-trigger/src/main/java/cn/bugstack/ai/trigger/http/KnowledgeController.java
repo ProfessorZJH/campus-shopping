@@ -108,10 +108,11 @@ public class KnowledgeController implements IKnowledgeApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = actor(principal);
             required(request);
             return document(
                 knowledge.upload(
-                    actor(principal),
+                    actor,
                     baseId,
                     request.getRootId(),
                     request.getTitle(),
