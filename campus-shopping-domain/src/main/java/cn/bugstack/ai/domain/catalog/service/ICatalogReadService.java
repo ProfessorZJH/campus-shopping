@@ -2,6 +2,7 @@ package cn.bugstack.ai.domain.catalog.service;
 
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.valobj.CategoryVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
 import java.util.List;
 
@@ -59,6 +60,11 @@ public interface ICatalogReadService {
     List<String> homeRecommendationIds(String userId, List<String> recentIds);
 
     default List<ProductAggregate> publicByIds(List<String> ids) {
+        return List.of();
+    }
+
+    /** 轻量只读投影：仅需公开商品编号与有效规格编号时，避免恢复完整可变商品聚合。 */
+    default List<ProductCandidateSnapshot> publicCandidatesByIds(List<String> ids) {
         return List.of();
     }
 }

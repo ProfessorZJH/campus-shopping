@@ -6,6 +6,7 @@ import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import java.util.List;
 import java.util.function.Consumer;
@@ -38,6 +39,20 @@ public interface IShoppingAiCase {
         LongConsumer progress
     ) {
         return chatStream(actor, conversation, question, conversationReady, stageListener, progress);
+    }
+
+    /** 流式导购并可选透传经 Java 复核的候选提案预览；旧调用方继续复用原有重载。 */
+    default ChatResult chatStream(
+        String actor,
+        String conversation,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        LongConsumer progress
+    ) {
+        return chatStream(actor, conversation, question, conversationReady, stageListener, deltaListener, progress);
     }
 
     List<MessageVO> history(String actor, String conversation);

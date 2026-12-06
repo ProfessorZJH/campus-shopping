@@ -55,28 +55,38 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public List<ProductAggregate> recall(List<String> terms, int limit) {
-        require(terms != null && terms.size() <= 8 && limit >= 1 && limit <= 200, ResponseCode.ILLEGAL_PARAMETER);
-        for (String term : terms)
-            require(term != null && term.length() >= 2 && term.length() <= 20 && term.matches("[\\p{L}\\p{N}_-]+"), ResponseCode.ILLEGAL_PARAMETER);
+        validateRecallTerms(terms, limit);
         return terms.isEmpty() ? search(null, "", null, true, 1, 30) : queries.recall(terms, limit);
     }
 
     public List<ProductAggregate> recallByIds(List<String> ids) {
-        require(
-            ids != null && ids.size() <= 100 && ids.stream().allMatch(id -> id != null && id.length() > 0 && id.length() <= 64),
-            ResponseCode.ILLEGAL_PARAMETER
-        );
+        validateRecallIds(ids);
         return ids.isEmpty() ? List.of() : queries.publicByIds(ids.stream().distinct().toList());
     }
 
     @Override
     public List<ProductCandidateSnapshot> candidateRecall(List<String> terms, int limit) {
-        return recall(terms, limit).stream().map(ProductCandidateSnapshot::from).toList();
+        validateRecallTerms(terms, limit);
+        return queries.recallCandidates(terms, limit);
     }
 
     @Override
     public List<ProductCandidateSnapshot> candidateRecallByIds(List<String> ids) {
-        return recallByIds(ids).stream().map(ProductCandidateSnapshot::from).toList();
+        validateRecallIds(ids);
+        return ids.isEmpty() ? List.of() : queries.publicCandidatesByIds(ids.stream().distinct().toList());
+    }
+
+    private void validateRecallTerms(List<String> terms, int limit) {
+        require(terms != null && terms.size() <= 8 && limit >= 1 && limit <= 200, ResponseCode.ILLEGAL_PARAMETER);
+        for (String term : terms)
+            require(term != null && term.length() >= 2 && term.length() <= 20 && term.matches("[\\p{L}\\p{N}_-]+"), ResponseCode.ILLEGAL_PARAMETER);
+    }
+
+    private void validateRecallIds(List<String> ids) {
+        require(
+            ids != null && ids.size() <= 100 && ids.stream().allMatch(id -> id != null && id.length() > 0 && id.length() <= 64),
+            ResponseCode.ILLEGAL_PARAMETER
+        );
     }
 
     public ProductAggregate create(String merchant, String store, ProductCreateCommandEntity c) {
@@ -377,6 +387,11 @@ public class CatalogServiceImpl implements ICatalogService {
     @Override
     public List<ProductAggregate> publicByIds(List<String> ids) {
         return recallByIds(ids);
+    }
+
+    @Override
+    public List<ProductCandidateSnapshot> publicCandidatesByIds(List<String> ids) {
+        return candidateRecallByIds(ids);
     }
 
     private void validCategory(String code) {

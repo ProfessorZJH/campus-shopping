@@ -7,6 +7,7 @@ import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.qiniu.common.QiniuException;
 import com.qiniu.http.Response;
+import com.qiniu.storage.BucketManager;
 import com.qiniu.storage.Configuration;
 import com.qiniu.storage.DownloadUrl;
 import com.qiniu.storage.Region;
@@ -15,7 +16,10 @@ import com.qiniu.storage.model.DefaultPutRet;
 import com.qiniu.util.Auth;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -46,6 +50,9 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     private final Auth auth;
     // SDK 客户端固定为 final 字段：不继承、不反射改写、不接管全局 stderr。
     private final UploadManager uploadManager;
+    private final BucketManager bucketManager;
+    private final DownstreamCircuitBreaker uploadBreaker;
+    private final DownstreamCircuitBreaker deleteBreaker;
 
     @Autowired
     public QiniuObjectGateway(ProductImageStorageProperties props, Clock clock, QiniuPublicHttpPolicy publicHttpPolicy) {
@@ -64,19 +71,58 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
 
     QiniuObjectGateway(ProductImageStorageProperties props, Clock clock, Configuration stubConfiguration, QiniuPublicHttpPolicy publicHttpPolicy) {
         this.props = props;
-        this.clock = clock;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
         this.publicHttpPolicy = publicHttpPolicy == null ? QiniuPublicHttpPolicy.disabled() : publicHttpPolicy;
         this.configured = props.qiniuEnabled();
         this.uploadEnabled = configured && props.qiniuSelected();
+        this.uploadBreaker = new DownstreamCircuitBreaker(
+            "qiniu.upload",
+            5,
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(15),
+            Duration.ofSeconds(15),
+            this.clock
+        );
+        this.deleteBreaker = new DownstreamCircuitBreaker(
+            "qiniu.delete",
+            5,
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(15),
+            Duration.ofSeconds(15),
+            this.clock
+        );
         if (configured) {
             ProductImageStorageProperties.Qiniu qiniu = props.getQiniu();
             this.auth = Auth.create(qiniu.getAccessKey(), qiniu.getSecretKey());
-            this.uploadManager = uploadEnabled ? new UploadManager(stubConfiguration != null ? stubConfiguration : configuration()) : null;
+            if (uploadEnabled) {
+                Configuration effectiveConfig = stubConfiguration != null ? stubConfiguration : configuration();
+                this.uploadManager = new UploadManager(effectiveConfig);
+                this.bucketManager = new BucketManager(auth, effectiveConfig);
+            } else {
+                this.uploadManager = null;
+                this.bucketManager = null;
+            }
         } else {
             this.auth = null;
             this.uploadManager = null;
+            this.bucketManager = null;
             log.warn("未配置七牛对象存储：/media/qiniu/** 将返回 503；新图片继续使用 LOCAL");
         }
+    }
+
+    public DownstreamCircuitBreaker uploadCircuitBreaker() {
+        return uploadBreaker;
+    }
+
+    public DownstreamCircuitBreaker deleteCircuitBreaker() {
+        return deleteBreaker;
+    }
+
+    public Map<String, DownstreamCircuitBreaker.Snapshot> circuitBreakerSnapshots() {
+        Map<String, DownstreamCircuitBreaker.Snapshot> snapshots = new LinkedHashMap<>();
+        snapshots.put("upload", uploadBreaker.snapshot());
+        snapshots.put("delete", deleteBreaker.snapshot());
+        return Map.copyOf(snapshots);
     }
 
     public boolean configured() {
@@ -95,6 +141,11 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     public String upload(byte[] png, String objectKey) {
         if (!uploadEnabled) throw new IllegalStateException("未启用 QINIU 上传");
         if (png == null || png.length == 0 || !OBJECT_KEY.matcher(objectKey).matches()) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        DownstreamCircuitBreaker.Permit permit = uploadBreaker.tryAcquire();
+        if (permit == null) {
+            log.warn("七牛图片上传熔断器开启");
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
         Response response = null;
         try {
             // 上传凭证限定到确切 object_key，不能复用为其他对象的写入许可。
@@ -102,26 +153,73 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             response = awaitUpload(png, objectKey, token);
             if (response == null || !response.isOK()) {
                 log.warn("七牛图片上传未成功 status={}", response == null ? -1 : response.statusCode);
+                uploadBreaker.recordFailure(permit);
                 throw new AppException(ResponseCode.UN_ERROR);
             }
             // 2xx 也必须核对回执：key 必须与写入对象一致，hash 必须非空，否则视为失败。
             DefaultPutRet putRet = response.jsonToObject(DefaultPutRet.class);
             if (putRet == null || putRet.key == null || !objectKey.equals(putRet.key) || putRet.hash == null || putRet.hash.isBlank()) {
                 log.warn("七牛图片上传回执不匹配");
+                uploadBreaker.recordFailure(permit);
                 throw new AppException(ResponseCode.UN_ERROR);
             }
+            uploadBreaker.recordSuccess(permit);
             return objectKey;
         } catch (QiniuException e) {
             // 不记录 SDK 异常正文、请求 URL、签名或凭据。
             log.warn("七牛图片上传失败 status={}", e.code());
             closeQuietly(e.response);
+            uploadBreaker.recordFailure(permit);
             throw new AppException(ResponseCode.UN_ERROR);
         } catch (AppException e) {
+            uploadBreaker.recordFailure(permit);
             throw e;
         } catch (RuntimeException e) {
             log.warn("七牛图片上传异常 type={}", e.getClass().getSimpleName());
+            uploadBreaker.recordFailure(permit);
             throw new AppException(ResponseCode.UN_ERROR);
         } finally {
+            uploadBreaker.releaseNeutral(permit);
+            closeQuietly(response);
+        }
+    }
+
+    /** 删除服务端登记的七牛对象；使用独立 delete 熔断器隔离上传与删除故障。 */
+    public void delete(String objectKey) {
+        if (!uploadEnabled || bucketManager == null) throw new IllegalStateException("未启用 QINIU 对象存储");
+        if (objectKey == null || !OBJECT_KEY.matcher(objectKey).matches()) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        DownstreamCircuitBreaker.Permit permit = deleteBreaker.tryAcquire();
+        if (permit == null) {
+            log.warn("七牛对象删除熔断器开启");
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
+        Response response = null;
+        try {
+            response = bucketManager.delete(props.getQiniu().getBucket(), objectKey);
+            if (response == null || (!response.isOK() && response.statusCode != 612)) {
+                log.warn("七牛对象删除未成功 status={}", response == null ? -1 : response.statusCode);
+                deleteBreaker.recordFailure(permit);
+                throw new AppException(ResponseCode.UN_ERROR);
+            }
+            deleteBreaker.recordSuccess(permit);
+        } catch (QiniuException e) {
+            closeQuietly(e.response);
+            if (e.code() == 612) {
+                deleteBreaker.recordSuccess(permit);
+                return;
+            }
+            log.warn("七牛对象删除失败 status={}", e.code());
+            deleteBreaker.recordFailure(permit);
+            throw new AppException(ResponseCode.UN_ERROR);
+        } catch (AppException e) {
+            deleteBreaker.recordFailure(permit);
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("七牛对象删除异常 type={}", e.getClass().getSimpleName());
+            deleteBreaker.recordFailure(permit);
+            throw new AppException(ResponseCode.UN_ERROR);
+        } finally {
+            deleteBreaker.releaseNeutral(permit);
             closeQuietly(response);
         }
     }

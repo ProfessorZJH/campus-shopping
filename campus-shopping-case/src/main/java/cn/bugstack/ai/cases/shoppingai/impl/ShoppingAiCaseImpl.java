@@ -19,6 +19,7 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
@@ -40,9 +41,13 @@ import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
@@ -50,15 +55,17 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Java 负责复权、商品事实和用户确认；模型文本从不直接变成写命令。 */
 @Service
-public class ShoppingAiCaseImpl implements IShoppingAiCase {
+public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(ShoppingAiCaseImpl.class);
     private static final Pattern REPLACEMENT_PATTERN = Pattern.compile("换一个|换一款|还有别的|类似的|便宜点|便宜一些|更便宜");
@@ -77,9 +84,25 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
     private final IOrderQueryCase orderQuery;
     private final CandidateResolver candidateResolver;
     private final EvidenceAssembler evidenceAssembler;
+    private final AtomicBoolean recallLifecycleRunning = new AtomicBoolean(false);
 
     @Value("${campus.proposal.minutes:10}")
     private long proposalMinutes = 10;
+
+    @Value("${campus.ai.recall.core-pool-size:4}")
+    private int recallCorePoolSize = 4;
+
+    @Value("${campus.ai.recall.max-pool-size:16}")
+    private int recallMaxPoolSize = 16;
+
+    @Value("${campus.ai.recall.queue-capacity:64}")
+    private int recallQueueCapacity = 64;
+
+    @Value("${campus.ai.recall.semantic-timeout-ms:2500}")
+    private long semanticRecallTimeoutMs = CandidateResolver.DEFAULT_SEMANTIC_TIMEOUT_MS;
+
+    @Value("${campus.ai.recall.shutdown-timeout-seconds:5}")
+    private int recallShutdownTimeoutSeconds = 5;
 
     public ShoppingAiCaseImpl(
         IConversationService conversations,
@@ -126,6 +149,40 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
         this.orderQuery = orderQuery;
         this.candidateResolver = new CandidateResolver(engine, catalog, inventory);
         this.evidenceAssembler = new EvidenceAssembler(knowledge);
+    }
+
+    @Override
+    public void start() {
+        if (recallLifecycleRunning.compareAndSet(false, true)) {
+            candidateResolver.configureManagedExecutor(
+                recallCorePoolSize,
+                recallMaxPoolSize,
+                recallQueueCapacity,
+                semanticRecallTimeoutMs,
+                recallShutdownTimeoutSeconds
+            );
+        }
+    }
+
+    @Override
+    public void stop() {
+        recallLifecycleRunning.set(false);
+        candidateResolver.shutdown();
+    }
+
+    @Override
+    public void destroy() {
+        stop();
+    }
+
+    @Override
+    public boolean isRunning() {
+        return recallLifecycleRunning.get();
+    }
+
+    @Override
+    public int getPhase() {
+        return Integer.MAX_VALUE - 2000;
     }
 
     /** 复用正式 AI 检索入口的只读调试链路；不创建会话、不产生提案。 */
@@ -179,7 +236,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
         String normalizedQuestion = text(question, "问题", 2000);
         var turn = conversations.beginTurn(actor, conversationId, normalizedQuestion);
         try {
-            return answer(actor, turn, normalizedQuestion, null, null, null);
+            return answer(actor, turn, normalizedQuestion, null, null, null, null);
         } catch (RuntimeException failure) {
             // 成功提交已经在短事务中释放租约；失败才做 token 条件释放，不能误清除后继请求。
             try {
@@ -221,12 +278,27 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
         Consumer<String> deltaListener,
         LongConsumer progress
     ) {
+        return chatStream(actor, conversationId, question, conversationReady, stageListener, deltaListener, null, progress);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        LongConsumer progress
+    ) {
         accounts.requireActive(actor);
         String normalizedQuestion = text(question, "问题", 2000);
         var turn = conversations.beginTurn(actor, conversationId, normalizedQuestion);
         try {
             if (conversationReady != null) conversationReady.accept(turn.conversationId());
-            return answer(actor, turn, normalizedQuestion, stageListener, deltaListener, progress);
+            return answer(actor, turn, normalizedQuestion, stageListener, deltaListener, proposalPreviewListener, progress);
         } catch (RuntimeException failure) {
             try {
                 conversations.releaseTurn(turn);
@@ -254,6 +326,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
         String question,
         Consumer<String> stageListener,
         Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
         LongConsumer progress
     ) {
         String conversation = turn.conversationId();
@@ -297,14 +370,29 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
                       progress.accept(bytes);
                   };
         if (stageListener != null) stageListener.accept("generating");
-        AiAnswerVO answer = progress == null ? engine.query(aiQuery) : engine.queryStream(aiQuery, guardedProgress, deltaListener);
+        boolean knowledgeOnly = ShoppingAnswerPolicy.knowledgeQuestion(question);
+        AiAnswerVO answer;
+        if (progress == null) {
+            answer = engine.query(aiQuery);
+        } else if (proposalPreviewListener == null) {
+            answer = engine.queryStream(aiQuery, guardedProgress, deltaListener);
+        } else {
+            Map<String, ProposalItemVO> quotesBySku = quotes
+                .stream()
+                .collect(Collectors.toMap(ProposalItemVO::skuId, item -> item, (first, second) -> first));
+            Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = rawPreview -> {
+                if (knowledgeOnly || rawPreview == null || rawPreview.recommendations().isEmpty()) return;
+                List<ProposalItemVO> verifiedItems = verifyProposalPreview(rawPreview, quotesBySku, available);
+                if (!verifiedItems.isEmpty()) proposalPreviewListener.accept(verifiedItems);
+            };
+            answer = engine.queryStream(aiQuery, guardedProgress, deltaListener, verifiedPreviewForwarder);
+        }
         if (progress != null) ensureTurnActive(actor, conversation);
         if (stageListener != null) stageListener.accept("verifying");
         // 远程响应返回前重新校验整个知识授权快照，撤权/撤稿期间不输出已生成内容。
         var current = knowledge.readableScope(actor);
         require(fingerprint.equals(scope(current)), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, answer.citations(), current);
-        boolean knowledgeOnly = ShoppingAnswerPolicy.knowledgeQuestion(question);
         List<ProposalItemVO> items = knowledgeOnly
             ? List.of()
             : RecommendationPolicy.select(
@@ -399,6 +487,41 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase {
             throw failure;
         }
         return new ChatResult(conversation, safe, proposal);
+    }
+
+    /** 提案预览同样只允许输出经过 Java 报价与库存复核的候选 SKU，杜绝模型伪造价格或越权条目。 */
+    private List<ProposalItemVO> verifyProposalPreview(
+        AiProposalPreviewVO preview,
+        Map<String, ProposalItemVO> quotesBySku,
+        Map<String, Long> available
+    ) {
+        List<ProposalItemVO> verified = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (AiRecommendationVO rec : preview.recommendations()) {
+            if (verified.size() >= 6) break;
+            if (rec == null || rec.skuId() == null || !seen.add(rec.skuId())) continue;
+            ProposalItemVO quote = quotesBySku.get(rec.skuId());
+            if (quote == null) continue;
+            long avail = available.getOrDefault(rec.skuId(), 0L);
+            if (avail <= 0L) continue;
+            int qty = Math.max(1, Math.min(rec.quantity(), (int) Math.min(99L, avail)));
+            String reason = rec.reason() != null && !rec.reason().isBlank() ? rec.reason().trim() : "规格：" + quote.specKey() + "；以当前商品卡片为准";
+            verified.add(
+                new ProposalItemVO(
+                    quote.skuId(),
+                    quote.merchantId(),
+                    quote.title(),
+                    quote.specKey(),
+                    quote.priceCent(),
+                    quote.quoteVersion(),
+                    qty,
+                    quote.imageUrl(),
+                    quote.productId(),
+                    reason
+                )
+            );
+        }
+        return List.copyOf(verified);
     }
 
     private ChatResult answerPersonalOrderInquiry(
