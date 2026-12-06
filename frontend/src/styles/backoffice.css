@@ -4619,3 +4619,170 @@ textarea.admin-input {
   color: var(--color-brand);
   font-weight: 600;
 }
+
+/* ==========================================================================
+   10. 商户经营诊断与智能补货预警看板 (.insights-stack / MerchantInsightsPanel)
+   ========================================================================== */
+.insights-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.insights-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.insights-health-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--admin-radius, 8px);
+  border: 1px solid var(--color-success-border);
+  background: var(--color-success-bg);
+  color: #0d5c24;
+  min-width: 0;
+}
+
+.insights-health-banner.is-watch {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.insights-health-banner.is-action {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-strong);
+}
+
+.insights-health-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.insights-health-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.insights-health-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.insights-health-title-row strong {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.insights-window-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.76);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.insights-health-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.insights-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.insights-hint-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.insights-hint-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--admin-radius, 8px);
+  background: #f7f8fa;
+  border: 1px solid var(--border-default);
+  font-size: 13px;
+  color: #1d2129;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insights-hint-bullet {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.insights-sku-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.insights-sku-cell strong {
+  font-size: 13px;
+  color: #1d2129;
+  overflow-wrap: anywhere;
+}
+
+.insights-sku-cell small {
+  font-size: 11.5px;
+  color: #86909c;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.insights-restock-qty {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .insights-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .insights-health-banner {
+    padding: 12px;
+    gap: 10px;
+  }
+}

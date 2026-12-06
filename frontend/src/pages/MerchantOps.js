@@ -1,10 +1,12 @@
 import AuditLogPanel from '../components/AuditLogPanel.vue';
+import MerchantInsightsPanel from '../components/MerchantInsightsPanel.vue';
 import MerchantOrderTable from '../components/MerchantOrderTable.vue';
 import MerchantInventoryTable from '../components/MerchantInventoryTable.vue';
 import OperationsCharts from '../components/OperationsCharts.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
+import { createRealtimeClient } from '../services/realtime-client';
 import BackofficeShell from '../components/BackofficeShell.js';
 import ProductImage from '../components/ProductImage.js';
 import { api, query, idempotency } from '../services/api.js';
@@ -62,13 +64,17 @@ export default {
     OperationsCharts,
     StatusPanel,
     AuditLogPanel,
+    MerchantInsightsPanel,
   },
   setup() {
     const scope = requestScope();
     const adminTheme = computed(() => designTheme.admin || 'antd');
     const parseOpsView = (raw) => {
       const qs = String(raw || '').split('?')[1] || '';
-      return new URLSearchParams(qs).get('tab') === 'audit' ? 'audit' : 'overview';
+      const tab = new URLSearchParams(qs).get('tab');
+      if (tab === 'audit') return 'audit';
+      if (tab === 'insights') return 'insights';
+      return 'overview';
     };
     const opsView = ref(parseOpsView(store.route));
     const route = computed(() => store.route.split('?')[0] || '/merchant');
@@ -150,6 +156,13 @@ export default {
     const canOwner = computed(() => isOwner());
     const can = computed(() => (code) => hasPermission(code));
     const canAudit = computed(() => preview || canOwner.value || hasPermission('team.manage'));
+    const canInsights = computed(
+      () =>
+        preview ||
+        canOwner.value ||
+        hasPermission('statistics.read') ||
+        hasPermission('dashboard.read'),
+    );
     const roles = ref([]);
     const routePermission = {
       '/merchant': 'order.read',
@@ -303,13 +316,62 @@ export default {
         if (current()) loading.value = false;
       }
     }
-    onMounted(load);
-    watch([() => store.route, canAudit], ([next, allowedAudit]) => {
-      opsView.value = allowedAudit ? parseOpsView(next) : 'overview';
+    let realtimeReloadTimer;
+    const realtime = createRealtimeClient({
+      merchantId: () => store.merchantId,
+      canConnect: () =>
+        !preview &&
+        Boolean(store.user?.userId) &&
+        Boolean(store.merchantId) &&
+        !restricted.value &&
+        ['/merchant', '/merchant/orders', '/merchant/pickup', '/merchant/aftersales'].includes(
+          route.value,
+        ),
+      onEvent: (frame) => {
+        if (busy.value || loading.value) return;
+        if (
+          frame.event.startsWith('ORDER_') ||
+          frame.event.startsWith('PICKUP_') ||
+          frame.event.startsWith('AFTERSALE_') ||
+          frame.event.startsWith('REFUND_')
+        ) {
+          clearTimeout(realtimeReloadTimer);
+          realtimeReloadTimer = setTimeout(() => {
+            if (!busy.value && !loading.value) load();
+          }, 350);
+        }
+      },
     });
+    const resolveAllowedOpsView = (raw) => {
+      const parsed = parseOpsView(raw);
+      if (parsed === 'audit' && !canAudit.value) return 'overview';
+      if (parsed === 'insights' && !canInsights.value) return 'overview';
+      return parsed;
+    };
+    opsView.value = resolveAllowedOpsView(store.route);
+    onMounted(() => {
+      load();
+      realtime.connect();
+    });
+    watch([() => store.route, canAudit, canInsights], ([next]) => {
+      opsView.value = resolveAllowedOpsView(next);
+    });
+    watch(
+      [() => store.identityVersion, () => store.merchantId, route, restricted],
+      ([nextIdentity, nextMid], [prevIdentity, prevMid]) => {
+        if (nextIdentity !== prevIdentity || nextMid !== prevMid) {
+          realtime.resetIdentity();
+        } else {
+          realtime.disconnect();
+        }
+        realtime.connect();
+      },
+    );
     onUnmounted(() => {
       ++loadVersion;
       clearTimeout(searchDelay);
+      clearTimeout(realtimeReloadTimer);
+      realtime.disconnect();
     });
     let searchDelay;
     let resettingPage = false;
@@ -623,6 +685,8 @@ export default {
       adminTheme,
       opsView,
       canAudit,
+      canInsights,
+      realtimeStatus: realtime.status,
       route,
       title,
       filter,
@@ -706,11 +770,13 @@ export default {
   template: `<BackofficeShell role="merchant" :title="title"><template #actions><button class="outline-button small" @click="load"><Icon name="refresh" :size="16"/>刷新</button></template><StatusPanel v-if="loading" state="loading" message="正在加载…"/><StatusPanel v-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load"/>
  <div v-if="restricted" class="ops-card access-denied"><Icon name="shield" :size="32"/><h2>无权限访问</h2></div>
  <template v-else-if="route==='/merchant'">
-  <div v-if="canAudit" class="governance-subnav" role="tablist" aria-label="商户经营视图切换">
+  <div v-if="canAudit||canInsights" class="governance-subnav" role="tablist" aria-label="商户经营视图切换">
     <button type="button" role="tab" :aria-selected="opsView==='overview'" :class="{active:opsView==='overview'}" @click="opsView='overview'"><Icon name="home" :size="15"/>经营概览</button>
-    <button type="button" role="tab" :aria-selected="opsView==='audit'" :class="{active:opsView==='audit'}" @click="opsView='audit'"><Icon name="clipboard" :size="15"/>操作审计</button>
+    <button v-if="canInsights" type="button" role="tab" :aria-selected="opsView==='insights'" :class="{active:opsView==='insights'}" @click="opsView='insights'"><Icon name="trendingUp" :size="15"/>经营诊断</button>
+    <button v-if="canAudit" type="button" role="tab" :aria-selected="opsView==='audit'" :class="{active:opsView==='audit'}" @click="opsView='audit'"><Icon name="clipboard" :size="15"/>操作审计</button>
   </div>
   <AuditLogPanel v-if="canAudit&&opsView==='audit'" mode="merchant" :merchant-id="store.merchantId" :merchant-name="merchantName" />
+  <MerchantInsightsPanel v-else-if="canInsights&&opsView==='insights'" :merchant-id="store.merchantId" :merchant-name="merchantName" />
   <!-- Workbench 1: ByteDance Arco Design Pro Workplace 1:1 Structural Replica -->
   <div v-else-if="adminTheme==='arco'" class="arco-workplace-grid">
     <div class="arco-workplace-main">

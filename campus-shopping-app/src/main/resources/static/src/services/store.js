@@ -344,7 +344,11 @@ export function isOwner() {
   return (
     preview ||
     !!store.workspace?.memberships?.some(
-      (m) => m.merchantId === store.merchantId && m.role === 'OWNER' && m.status === 'ACTIVE',
+      (m) =>
+        m.merchantId === store.merchantId &&
+        m.role === 'OWNER' &&
+        m.status === 'ACTIVE' &&
+        (!m.userId || !store.user?.userId || m.userId === store.user.userId),
     )
   );
 }
