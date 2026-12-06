@@ -82,7 +82,8 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
 
         ProposalVO p = proposals.confirmSelection(cleanActor, cleanProposalId, ids);
         if (p == null) {
-            ProposalVO replayed = proposals.proposal(cleanActor, cleanProposalId);
+            // 并发重放必须通过 FOR UPDATE 当前读回读已提交行，避免 MySQL REPEATABLE READ MVCC 快照读返回并发前的 PENDING 状态。
+            ProposalVO replayed = proposals.lockedProposal(cleanActor, cleanProposalId);
             require(replayed != null, ResponseCode.NOT_FOUND);
             require(cleanActor.equals(replayed.userId()), ResponseCode.AUTH_FORBIDDEN);
             require(replayed.state() == ProposalStatusEnumVO.CONFIRMED, ResponseCode.STATE_CONFLICT);
@@ -147,7 +148,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             require(stock.onHand() - stock.reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
         }
 
-        ProposalVO confirmed = proposals.proposal(cleanActor, cleanProposalId);
+        ProposalVO confirmed = proposals.lockedProposal(cleanActor, cleanProposalId);
         require(confirmed != null, ResponseCode.NOT_FOUND);
         require(cleanActor.equals(confirmed.userId()), ResponseCode.AUTH_FORBIDDEN);
         require(confirmed.state() == ProposalStatusEnumVO.CONFIRMED, ResponseCode.STATE_CONFLICT);

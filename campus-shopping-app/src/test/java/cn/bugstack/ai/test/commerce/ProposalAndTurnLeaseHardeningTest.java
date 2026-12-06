@@ -195,16 +195,18 @@ class ProposalAndTurnLeaseHardeningTest {
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> useCase.confirm("attacker", "prop-1", List.of("sku-1")));
         verifyNoInteractions(trading, merchants, catalog, inventory);
 
-        // 2) 跨用户劫持在幂等重放路径（confirmSelection 返回 null）同样抛 A0006。
+        // 2) 跨用户劫持在幂等重放路径（confirmSelection 返回 null）同样抛 A0006，且必须走 FOR UPDATE 当前读避免 MVCC 旧快照。
         when(proposals.confirmSelection("attacker", "prop-1", List.of("sku-1"))).thenReturn(null);
-        when(proposals.proposal("attacker", "prop-1")).thenReturn(ownerProposal);
+        when(proposals.lockedProposal("attacker", "prop-1")).thenReturn(ownerProposal);
         assertAppCode(ResponseCode.AUTH_FORBIDDEN, () -> useCase.confirm("attacker", "prop-1", List.of("sku-1")));
+        verify(proposals, never()).proposal(anyString(), anyString());
         verifyNoInteractions(trading, merchants, catalog, inventory);
 
-        // 2b) 幂等重放路径若读回非 CONFIRMED 状态（如仍为 PENDING/REJECTED）-> STATE_CONFLICT（G0002）。
+        // 2b) 幂等重放路径若当前读仍返回非 CONFIRMED 状态（如 PENDING/REJECTED）-> STATE_CONFLICT（G0002）。
         when(proposals.confirmSelection("buyer-owner", "prop-1", List.of("sku-1"))).thenReturn(null);
-        when(proposals.proposal("buyer-owner", "prop-1")).thenReturn(ownerProposal);
+        when(proposals.lockedProposal("buyer-owner", "prop-1")).thenReturn(ownerProposal);
         assertAppCode(ResponseCode.STATE_CONFLICT, () -> useCase.confirm("buyer-owner", "prop-1", List.of("sku-1")));
+        verify(proposals, never()).proposal(anyString(), anyString());
         verifyNoInteractions(trading, merchants, catalog, inventory);
 
         // 3) 过期提案（now >= expiresAt）被 ProposalConfirmationCaseImpl 时钟复核拦截 -> AI0002；6 参构造默认启用系统时钟同样不得跳过过期复核。

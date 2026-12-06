@@ -9,6 +9,7 @@ import java.util.List;
 public interface IProposalService {
     ProposalVO create(String actor, String conversation, List<ProposalItemVO> items, Instant expiresAt);
     ProposalVO proposal(String actor, String id);
+    ProposalVO lockedProposal(String actor, String id);
     List<ProposalVO> proposals(String actor, String conversation);
     ProposalVO confirmSelection(String actor, String id, List<String> selected);
     void reject(String actor, String id);
