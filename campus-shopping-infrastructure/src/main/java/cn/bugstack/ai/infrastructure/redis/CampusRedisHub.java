@@ -177,7 +177,12 @@ public class CampusRedisHub implements ICampusRedisPort {
             this.retryScheduler = null;
         }
         if (scheduler != null) {
-            scheduler.shutdownNow();
+            List<Runnable> cancelled = scheduler.shutdownNow();
+            if (!cancelled.isEmpty()) {
+                int dropped = cancelled.size();
+                pendingRetryCount.updateAndGet(current -> Math.max(0, current - dropped));
+                asyncRetryDropped.addAndGet(dropped);
+            }
             try {
                 scheduler.awaitTermination(2L, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -402,8 +407,8 @@ public class CampusRedisHub implements ICampusRedisPort {
         if (productIds == null || productIds.isEmpty()) return;
         List<String> distinct = productIds.stream().filter(Objects::nonNull).distinct().toList();
         if (distinct.isEmpty()) return;
-        Map<String, String> categorySnapshot = categories == null ? Map.of() : Map.copyOf(categories);
-        Map<String, Integer> quantitySnapshot = quantities == null ? Map.of() : Map.copyOf(quantities);
+        Map<String, String> categorySnapshot = copyNullableMap(categories);
+        Map<String, Integer> quantitySnapshot = copyNullableMap(quantities);
         afterCommit(() -> updateSalesRank(distinct, categorySnapshot, quantitySnapshot));
     }
 
@@ -440,7 +445,8 @@ public class CampusRedisHub implements ICampusRedisPort {
             StringCodec.INSTANCE
         );
         for (String pid : distinct) {
-            int qty = Math.max(1, quantities.getOrDefault(pid, 1));
+            Integer rawQty = quantities.get(pid);
+            int qty = rawQty == null ? 1 : Math.max(1, rawQty);
             campusRank.addScoreAsync(pid, qty);
             dailySalesRank.addScoreAsync(pid, qty);
             String cat = categories.get(pid);
@@ -472,7 +478,8 @@ public class CampusRedisHub implements ICampusRedisPort {
     private void updateLocalSalesRank(List<String> distinct, Map<String, Integer> quantities, String utcDay) {
         ConcurrentHashMap<String, Double> dayBucket = localDailySalesRank.computeIfAbsent(utcDay, k -> new ConcurrentHashMap<>());
         for (String pid : distinct) {
-            int qty = Math.max(1, quantities.getOrDefault(pid, 1));
+            Integer rawQty = quantities.get(pid);
+            int qty = rawQty == null ? 1 : Math.max(1, rawQty);
             localSalesRank.merge(pid, (double) qty, Double::sum);
             dayBucket.merge(pid, (double) qty, Double::sum);
         }
@@ -699,8 +706,18 @@ public class CampusRedisHub implements ICampusRedisPort {
     @Override
     public void publishRealtimeEventAfterCommit(String channelKey, Map<String, Object> payload) {
         if (channelKey == null || channelKey.isBlank() || payload == null) return;
-        Map<String, Object> safePayload = Map.copyOf(payload);
+        Map<String, Object> safePayload = copyNullableMap(payload);
         afterCommit(() -> publishRealtimeNow(channelKey, safePayload));
+    }
+
+    /** 允许值为 null 的不可变快照副本，避免在活跃数据库事务内因 Map.copyOf 触发空指针回滚。 */
+    private static <V> Map<String, V> copyNullableMap(Map<String, V> source) {
+        if (source == null || source.isEmpty()) return Map.of();
+        Map<String, V> copy = new LinkedHashMap<>(source.size());
+        source.forEach((k, v) -> {
+            if (k != null) copy.put(k, v);
+        });
+        return Collections.unmodifiableMap(copy);
     }
 
     private void afterCommit(Runnable task) {
@@ -784,29 +801,39 @@ public class CampusRedisHub implements ICampusRedisPort {
         try {
             scheduler.schedule(
                 () -> {
-                    if (shuttingDown.get()) {
-                        pendingRetryCount.decrementAndGet();
-                        asyncRetryDropped.incrementAndGet();
-                        return;
-                    }
-                    boolean ok = false;
+                    boolean rescheduled = false;
                     try {
-                        ok = action.getAsBoolean();
-                    } catch (RuntimeException error) {
-                        log.debug("redis_async_retry_attempt_failed operation={} attempt={} error={}", operation, attempt, error.getClass().getSimpleName());
-                    }
-                    if (ok) {
-                        pendingRetryCount.decrementAndGet();
-                        asyncRetrySucceeded.incrementAndGet();
-                        return;
-                    }
-                    int maxAttempts = Math.max(1, retryMaxAttempts);
-                    if (attempt < maxAttempts && !shuttingDown.get()) {
-                        scheduleRetryAttempt(operation, action, attempt + 1);
-                    } else {
-                        pendingRetryCount.decrementAndGet();
-                        asyncRetryDropped.incrementAndGet();
-                        log.warn("redis_async_retry_exhausted operation={} attempts={}", operation, attempt);
+                        if (shuttingDown.get()) {
+                            asyncRetryDropped.incrementAndGet();
+                            return;
+                        }
+                        boolean ok = false;
+                        try {
+                            ok = action.getAsBoolean();
+                        } catch (RuntimeException error) {
+                            log.debug(
+                                "redis_async_retry_attempt_failed operation={} attempt={} error={}",
+                                operation,
+                                attempt,
+                                error.getClass().getSimpleName()
+                            );
+                        }
+                        if (ok) {
+                            asyncRetrySucceeded.incrementAndGet();
+                            return;
+                        }
+                        int maxAttempts = Math.max(1, retryMaxAttempts);
+                        if (attempt < maxAttempts && !shuttingDown.get()) {
+                            rescheduled = true;
+                            scheduleRetryAttempt(operation, action, attempt + 1);
+                        } else {
+                            asyncRetryDropped.incrementAndGet();
+                            log.warn("redis_async_retry_exhausted operation={} attempts={}", operation, attempt);
+                        }
+                    } finally {
+                        if (!rescheduled) {
+                            pendingRetryCount.decrementAndGet();
+                        }
                     }
                 },
                 delayMs,

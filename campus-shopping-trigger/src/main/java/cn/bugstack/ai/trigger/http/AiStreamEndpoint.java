@@ -116,30 +116,36 @@ public class AiStreamEndpoint implements SmartLifecycle {
             accepting.set(false);
             stopped.set(true);
             pool = this.executor;
-            if (!running.get() && pool == null) return;
-        }
-        if (pool != null) {
-            pool.shutdown();
-            int timeoutSeconds = Math.max(1, drainSeconds);
-            boolean drained = false;
-            try {
-                drained = pool.awaitTermination(timeoutSeconds, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            this.executor = null;
+            if (pool != null) {
+                pool.shutdown();
+            } else if (!running.get()) {
+                return;
             }
-            if (!drained) {
-                completeRemainingEmitters();
-                pool.shutdownNow();
+        }
+        try {
+            if (pool != null) {
+                int timeoutSeconds = Math.max(1, drainSeconds);
+                boolean drained = false;
                 try {
-                    pool.awaitTermination(2L, TimeUnit.SECONDS);
+                    drained = pool.awaitTermination(timeoutSeconds, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-            } else {
-                completeRemainingEmitters();
+                if (!drained) {
+                    completeRemainingEmitters();
+                    pool.shutdownNow();
+                    try {
+                        pool.awaitTermination(2L, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
             }
+        } finally {
+            completeRemainingEmitters();
+            running.set(false);
         }
-        running.set(false);
     }
 
     @Override
@@ -204,17 +210,22 @@ public class AiStreamEndpoint implements SmartLifecycle {
             log.debug("ai_stream_client_error diagnostic={}", FailureDiagnostics.describe(error));
         });
 
-        ThreadPoolExecutor pool = ensureRunningPool();
-        if (!accepting.get() || pool == null) {
-            rejectBusy(emitter, clientGone, request);
-            return emitter;
-        }
-        activeStreams.add(active);
         Map<String, String> parentMdc = MDC.getCopyOfContextMap();
-        try {
-            pool.execute(() -> runWithMdc(active, actor, request, parentMdc));
-        } catch (RuntimeException rejected) {
-            activeStreams.remove(active);
+        boolean submitted = false;
+        synchronized (lifecycleLock) {
+            ThreadPoolExecutor pool = ensureRunningPoolLocked();
+            if (accepting.get() && pool != null) {
+                activeStreams.add(active);
+                try {
+                    // SynchronousQueue + AbortPolicy 非阻塞入池，持锁保证与 stop() 的 pool.shutdown() 原子互斥。
+                    pool.execute(() -> runWithMdc(active, actor, request, parentMdc));
+                    submitted = true;
+                } catch (RuntimeException rejected) {
+                    activeStreams.remove(active);
+                }
+            }
+        }
+        if (!submitted) {
             rejectBusy(emitter, clientGone, request);
         }
         return emitter;
@@ -225,7 +236,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
         return new SseEmitter(timeoutMs);
     }
 
-    private ThreadPoolExecutor ensureRunningPool() {
+    private ThreadPoolExecutor ensureRunningPoolLocked() {
         ThreadPoolExecutor pool = this.executor;
         if (pool != null) return pool;
         if (stopped.get()) return null;

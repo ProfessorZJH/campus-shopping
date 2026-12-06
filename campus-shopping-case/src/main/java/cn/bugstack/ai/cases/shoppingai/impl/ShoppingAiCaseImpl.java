@@ -55,6 +55,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
@@ -64,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Java 负责复权、商品事实和用户确认；模型文本从不直接变成写命令。 */
 @Service
-public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle {
+public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(ShoppingAiCaseImpl.class);
     private static final Pattern REPLACEMENT_PATTERN = Pattern.compile("换一个|换一款|还有别的|类似的|便宜点|便宜一些|更便宜");
@@ -165,9 +166,13 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle {
 
     @Override
     public void stop() {
-        if (recallLifecycleRunning.compareAndSet(true, false)) {
-            candidateResolver.shutdown();
-        }
+        recallLifecycleRunning.set(false);
+        candidateResolver.shutdown();
+    }
+
+    @Override
+    public void destroy() {
+        stop();
     }
 
     @Override

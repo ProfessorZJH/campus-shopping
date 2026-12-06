@@ -85,13 +85,19 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
         return fromProducts(ps);
     }
 
-    /** 候选投影直出不可变快照：跳过可变 ProductAggregate 与 SKU 逐条校验装配成本。 */
+    /** 候选投影直出不可变快照：跳过可变 ProductAggregate 与 SKU 逐条校验装配成本，并兜底过滤非 PUBLISHED 记录。 */
     private List<ProductCandidateSnapshot> toCandidateSnapshots(List<ProductPO> products) {
         if (products == null || products.isEmpty()) return List.of();
+        List<ProductPO> published = new ArrayList<>(products.size());
         List<String> productIds = new ArrayList<>(products.size());
-        for (ProductPO product : products) productIds.add(product.getId());
+        for (ProductPO product : products) {
+            if (product == null || !"PUBLISHED".equals(product.getStatus())) continue;
+            published.add(product);
+            productIds.add(product.getId());
+        }
+        if (productIds.isEmpty()) return List.of();
         List<SkuPO> skus = dao.skus(productIds);
-        Map<String, List<String>> activeSkuIdsByProduct = new HashMap<>(Math.max(16, products.size() * 2));
+        Map<String, List<String>> activeSkuIdsByProduct = new HashMap<>(Math.max(16, published.size() * 2));
         if (skus != null) {
             for (SkuPO sku : skus) {
                 if ("ACTIVE".equals(sku.getStatus())) {
@@ -99,8 +105,8 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
                 }
             }
         }
-        List<ProductCandidateSnapshot> snapshots = new ArrayList<>(products.size());
-        for (ProductPO product : products) {
+        List<ProductCandidateSnapshot> snapshots = new ArrayList<>(published.size());
+        for (ProductPO product : published) {
             snapshots.add(new ProductCandidateSnapshot(product.getId(), activeSkuIdsByProduct.getOrDefault(product.getId(), List.of())));
         }
         return List.copyOf(snapshots);

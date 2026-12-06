@@ -66,11 +66,16 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -835,6 +840,217 @@ class DeepOptimizationJavaCoreTest {
         verify(spiedQueryRepo, times(1)).publicCandidatesByIds(List.of("prod-1"));
         verify(spiedQueryRepo, never()).recall(anyList(), anyInt());
         verify(spiedQueryRepo, never()).publicByIds(anyList());
+    }
+
+    // ==================== 6. Adversarial Concurrency, Shutdown & Invariant Edge Cases ====================
+
+    @Test
+    void candidateResolverDoesNotResurrectPoolAfterShutdownAndRestoresWorkerMdc() throws Exception {
+        var engine = mock(IAiEnginePort.class);
+        var catalog = mock(ICatalogCandidateQuery.class);
+        var inventory = mock(IInventoryService.class);
+
+        when(catalog.candidateRecall(List.of("茶饮"), 200)).thenReturn(List.of(new ProductCandidateSnapshot("p-1", List.of("sku-1"))));
+        when(catalog.candidateRecallByIds(List.of())).thenReturn(List.of());
+        when(catalog.availableOffers(List.of("sku-1"))).thenReturn(List.of(offer("sku-1", "p-1", 500)));
+        when(inventory.stocks(List.of("sku-1"))).thenReturn(List.of(stock("sku-1", 5)));
+
+        // 关闭后再调用 resolve 不得重新拉起内部线程池，直接降级纯词面。
+        CandidateResolver closedFirst = new CandidateResolver(engine, catalog, inventory);
+        closedFirst.shutdown();
+        var afterShutdown = closedFirst.resolve("茶饮", new AiRecallVO("茶饮", List.of("茶饮")), null);
+        assertEquals(1, afterShutdown.candidates().size());
+        verify(engine, never()).semanticProductRanks(anyString(), anyInt());
+        assertNull(ReflectionTestUtils.getField(closedFirst, "recallExecutor"), "停机后不得惰性重建线程池");
+
+        // 即使语义分支抛出异常，外部复用线程上的原有 MDC 也必须在 finally 中恢复。
+        ExecutorService singleThread = Executors.newSingleThreadExecutor();
+        try {
+            singleThread
+                .submit(() -> {
+                    MDC.put("requestId", "pre-existing-worker-req");
+                    return null;
+                })
+                .get(2, TimeUnit.SECONDS);
+
+            doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(engine).semanticProductRanks("茶饮", 80);
+            MDC.put("requestId", "caller-req-999");
+            CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory, singleThread, 1000L);
+            var degraded = resolver.resolve("茶饮", new AiRecallVO("茶饮", List.of("茶饮")), null);
+            assertEquals(1, degraded.candidates().size());
+
+            String workerMdcAfter = singleThread.submit(() -> MDC.get("requestId")).get(2, TimeUnit.SECONDS);
+            assertEquals("pre-existing-worker-req", workerMdcAfter, "工作线程原有 MDC 必须在异常后严格恢复");
+        } finally {
+            singleThread.shutdownNow();
+        }
+    }
+
+    @Test
+    void circuitBreakerEnforcesStrictSingleHalfOpenProbeUnderHighConcurrency() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
+        DownstreamCircuitBreaker breaker = new DownstreamCircuitBreaker(
+            "ai.query",
+            2,
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(15),
+            Duration.ofSeconds(10),
+            clock
+        );
+        for (int i = 0; i < 2; i++) {
+            var p = breaker.tryAcquire();
+            assertNotNull(p);
+            breaker.recordFailure(p);
+        }
+        assertEquals(DownstreamCircuitBreaker.State.OPEN, breaker.state());
+
+        clock.advance(Duration.ofSeconds(15));
+        int threads = 32;
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<DownstreamCircuitBreaker.Permit>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(
+                    pool.submit(() -> {
+                        ready.countDown();
+                        assertTrue(start.await(5, TimeUnit.SECONDS));
+                        return breaker.tryAcquire();
+                    })
+                );
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            List<DownstreamCircuitBreaker.Permit> acquired = new ArrayList<>();
+            for (var f : futures) {
+                var p = f.get(5, TimeUnit.SECONDS);
+                if (p != null) acquired.add(p);
+            }
+            assertEquals(1, acquired.size(), "HALF_OPEN 高并发下只能放行唯一探测请求，严禁惊群");
+            assertTrue(acquired.get(0).halfOpenProbe());
+            assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, breaker.state());
+            assertEquals(threads - 1, breaker.snapshot().rejectedCount());
+
+            // 中性释放后应允许下一次单探测，不可卡死半开状态。
+            breaker.releaseNeutral(acquired.get(0));
+            var nextProbe = breaker.tryAcquire();
+            assertNotNull(nextProbe);
+            assertTrue(nextProbe.halfOpenProbe());
+            breaker.recordSuccess(nextProbe);
+            assertEquals(DownstreamCircuitBreaker.State.CLOSED, breaker.state());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aiGatewayQueryStreamDoesNotTripCircuitBreakerOnLocalAdmissionSaturation() {
+        AiGatewayService gateway = new AiGatewayService();
+        var saturatedResources = mock(cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository.class);
+        when(saturatedResources.acquire()).thenThrow(new AppException(ResponseCode.AI_UNAVAILABLE));
+        ReflectionTestUtils.setField(gateway, "resources", saturatedResources);
+        ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:1");
+        ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
+        ReflectionTestUtils.setField(gateway, "mapper", new ObjectMapper());
+        gateway.configureCircuitBreakers(true, 2, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(10), Clock.systemUTC());
+
+        var query = new AiGatewayDTO.Query("乌龙茶", List.of(), List.of(), List.of(), "乌龙茶", List.of(), List.of());
+        for (int i = 0; i < 4; i++) {
+            assertThrows(AppException.class, () -> gateway.queryStream(query, bytes -> {}));
+        }
+        var snap = gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_QUERY);
+        assertEquals(DownstreamCircuitBreaker.State.CLOSED, snap.state(), "本地/Redis 准入限流不得误判为下游故障而熔断");
+        assertEquals(0, snap.recentFailures());
+        assertEquals(0L, snap.openCount());
+    }
+
+    @Test
+    void aiStreamEndpointStopPreventsPoolResurrectionAndDrainsCleanly() {
+        IShoppingAiCase shopping = mock(IShoppingAiCase.class);
+        List<RecordingSseEmitter> emitters = new CopyOnWriteArrayList<>();
+        AiStreamEndpoint endpoint = new AiStreamEndpoint() {
+            @Override
+            protected SseEmitter createEmitter(long timeoutMs) {
+                RecordingSseEmitter emitter = new RecordingSseEmitter(timeoutMs);
+                emitters.add(emitter);
+                return emitter;
+            }
+        };
+        ReflectionTestUtils.setField(endpoint, "shopping", shopping);
+
+        endpoint.stop();
+        ChatRequestDTO req = new ChatRequestDTO();
+        req.setConversationId("conv-after-stop");
+        req.setQuestion("停机后请求");
+        RecordingSseEmitter rejected = (RecordingSseEmitter) endpoint.stream(req, () -> "buyer-1");
+
+        assertFalse(endpoint.isRunning(), "停机后不得惰性重启执行池");
+        assertFalse(endpoint.isAccepting());
+        assertEquals(0, endpoint.activeStreamCount());
+        assertTrue(rejected.completed.get());
+        assertTrue(rejected.events.stream().anyMatch(e -> e.contains("event:failed") && e.contains("AI_STREAM_BUSY")));
+        verifyNoInteractions(shopping);
+    }
+
+    @Test
+    void campusRedisHubHandlesNullablePayloadMapsAndClearsPendingRetriesOnShutdown() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
+        RedissonClient secClient = mock(RedissonClient.class);
+        RedissonClient cacheClient = mock(RedissonClient.class);
+        RedisClients redisClients = new RedisClients(secClient, cacheClient, "cs:test:edge");
+        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("redisClients", redisClients);
+
+        RTopic topic = mock(RTopic.class);
+        when(cacheClient.getTopic("cs:test:edge:topic:rt", StringCodec.INSTANCE)).thenReturn(topic);
+        when(topic.publish(anyString())).thenThrow(new RuntimeException("transient-outage"));
+
+        CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), new ObjectMapper(), null, clock);
+        hub.configureRetry(16, 3, 5000L);
+        try {
+            // 含 null 值的支付渠道/取餐码或类目映射绝不能触发 Map.copyOf NPE 导致事务回滚。
+            Map<String, Object> nullablePayload = new LinkedHashMap<>();
+            nullablePayload.put("type", "ORDER_PAID");
+            nullablePayload.put("paymentChannel", null);
+            nullablePayload.put("pickupCode", null);
+            assertDoesNotThrow(() -> hub.publishRealtimeEventAfterCommit("user:u-1", nullablePayload));
+
+            Map<String, String> nullableCategories = new HashMap<>();
+            nullableCategories.put("p-1", null);
+            Map<String, Integer> nullableQuantities = new HashMap<>();
+            nullableQuantities.put("p-1", null);
+            RBatch batch = mock(RBatch.class);
+            @SuppressWarnings("unchecked")
+            RScoredSortedSetAsync<String> asyncSet = mock(RScoredSortedSetAsync.class);
+            when(cacheClient.createBatch()).thenReturn(batch);
+            doReturn(asyncSet).when(batch).getScoredSortedSet(anyString(), eq(StringCodec.INSTANCE));
+            when(batch.execute()).thenThrow(new RuntimeException("transient-outage"));
+            assertDoesNotThrow(() -> hub.recordOrderPaid(List.of("p-1"), nullableCategories, nullableQuantities));
+
+            assertEquals(2, hub.pendingAsyncRetries(), "两条延迟重试应处于待执行队列");
+        } finally {
+            hub.shutdown();
+        }
+        assertEquals(0, hub.pendingAsyncRetries(), "@PreDestroy 停机后待重试计数必须清零");
+        assertEquals(2L, hub.asyncRetryDropped(), "被停机取消的排队重试必须计入 asyncRetryDropped");
+    }
+
+    @Test
+    void catalogCandidateReadProjectionFiltersNonPublishedRecordsDefensively() {
+        ICatalogQueryDao dao = mock(ICatalogQueryDao.class);
+        CatalogQueryRepository repo = new CatalogQueryRepository();
+        ReflectionTestUtils.setField(repo, "dao", dao);
+
+        ProductPO published = ProductPO.builder().id("prod-pub").status("PUBLISHED").build();
+        ProductPO draft = ProductPO.builder().id("prod-draft").status("DRAFT").build();
+        when(dao.publicByIds(List.of("prod-pub", "prod-draft"))).thenReturn(List.of(published, draft));
+        when(dao.skus(List.of("prod-pub"))).thenReturn(List.of(SkuPO.builder().id("sku-pub").productId("prod-pub").status("ACTIVE").build()));
+
+        List<ProductCandidateSnapshot> snapshots = repo.publicCandidatesByIds(List.of("prod-pub", "prod-draft"));
+        assertEquals(List.of(new ProductCandidateSnapshot("prod-pub", List.of("sku-pub"))), snapshots);
+        verify(dao).skus(List.of("prod-pub"));
     }
 
     // ==================== Helpers ====================

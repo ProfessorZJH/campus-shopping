@@ -136,8 +136,8 @@ public final class DownstreamCircuitBreaker {
 
     /** 尝试获取下游调用准入凭证；熔断开启或已有半开探测在途时快速拒绝并返回 null。 */
     public Permit tryAcquire() {
-        long now = clock.millis();
         synchronized (lock) {
+            long now = clock.millis();
             if (state == State.CLOSED) {
                 evictExpiredLocked(now);
                 return new Permit(generation, false, now);
@@ -166,20 +166,20 @@ public final class DownstreamCircuitBreaker {
     /** 记录调用成功，并按调用耗时识别慢调用退化。 */
     public void recordSuccess(Permit permit) {
         if (permit == null || !permit.markCompleted()) return;
-        long now = clock.millis();
-        long durationMs = Math.max(0L, now - permit.startedAtMillis);
-        recordSuccessDuration(permit, now, durationMs);
+        recordSuccessDuration(permit, -1L);
     }
 
     /** 记录调用成功并显式指定耗时毫秒，便于精细观测或外部计时接入。 */
     public void recordSuccess(Permit permit, long durationMillis) {
         if (permit == null || !permit.markCompleted()) return;
-        recordSuccessDuration(permit, clock.millis(), Math.max(0L, durationMillis));
+        recordSuccessDuration(permit, Math.max(0L, durationMillis));
     }
 
-    private void recordSuccessDuration(Permit permit, long now, long durationMillis) {
-        boolean slow = slowCallThresholdMillis > 0L && durationMillis >= slowCallThresholdMillis;
+    private void recordSuccessDuration(Permit permit, long explicitDurationMillis) {
         synchronized (lock) {
+            long now = clock.millis();
+            long durationMillis = explicitDurationMillis >= 0L ? explicitDurationMillis : Math.max(0L, now - permit.startedAtMillis);
+            boolean slow = slowCallThresholdMillis > 0L && durationMillis >= slowCallThresholdMillis;
             if (permit.halfOpenProbe) {
                 if (state == State.HALF_OPEN && permit.generation == this.generation) {
                     halfOpenProbeInFlight = false;
@@ -187,6 +187,7 @@ public final class DownstreamCircuitBreaker {
                         tripOpenLocked(now);
                     } else {
                         state = State.CLOSED;
+                        generation++;
                         failureTimestamps.clear();
                         slowCallTimestamps.clear();
                         failureTimestampsSnapshot = EMPTY_TIMESTAMPS;
@@ -211,8 +212,8 @@ public final class DownstreamCircuitBreaker {
     /** 记录下游故障；在窗口内达到失败阈值时打开熔断，或在半开探测失败时立即重开。 */
     public void recordFailure(Permit permit) {
         if (permit == null || !permit.markCompleted()) return;
-        long now = clock.millis();
         synchronized (lock) {
+            long now = clock.millis();
             if (permit.halfOpenProbe) {
                 if (state == State.HALF_OPEN && permit.generation == this.generation) {
                     halfOpenProbeInFlight = false;

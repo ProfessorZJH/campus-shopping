@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -61,6 +62,7 @@ public final class CandidateResolver implements AutoCloseable {
     private volatile ExecutorService recallExecutor;
     private volatile long semanticTimeoutMs;
     private volatile int shutdownTimeoutSeconds;
+    private volatile boolean closed;
 
     public CandidateResolver(IAiEnginePort engine, ICatalogCandidateQuery catalog, IInventoryService inventory) {
         this(engine, catalog, inventory, null, DEFAULT_SEMANTIC_TIMEOUT_MS);
@@ -85,6 +87,7 @@ public final class CandidateResolver implements AutoCloseable {
     /** 由 Spring 生命周期按配置启动独立有界守护线程池，支持优雅停机。 */
     synchronized void configureManagedExecutor(int corePoolSize, int maxPoolSize, int queueCapacity, long timeoutMs, int shutdownSeconds) {
         if (!managesExecutor) return;
+        this.closed = false;
         this.semanticTimeoutMs = Math.max(50L, timeoutMs);
         this.shutdownTimeoutSeconds = Math.max(1, shutdownSeconds);
         ExecutorService previous = this.recallExecutor;
@@ -97,7 +100,9 @@ public final class CandidateResolver implements AutoCloseable {
     /** 关闭内部托管的并发召回线程池；外部注入的执行器由调用方负责生命周期。 */
     public synchronized void shutdown() {
         if (!managesExecutor) return;
+        this.closed = true;
         ExecutorService current = this.recallExecutor;
+        this.recallExecutor = null;
         if (current == null || current.isShutdown()) return;
         current.shutdown();
         try {
@@ -117,9 +122,11 @@ public final class CandidateResolver implements AutoCloseable {
     }
 
     private ExecutorService activeExecutor() {
+        if (managesExecutor && closed) return null;
         ExecutorService current = this.recallExecutor;
         if (current != null) return current;
         synchronized (this) {
+            if (managesExecutor && closed) return null;
             if (this.recallExecutor == null && managesExecutor) {
                 this.recallExecutor = newBoundedExecutor(DEFAULT_CORE_POOL_SIZE, DEFAULT_MAX_POOL_SIZE, DEFAULT_QUEUE_CAPACITY);
             }
@@ -280,6 +287,9 @@ public final class CandidateResolver implements AutoCloseable {
         } catch (TimeoutException timeout) {
             future.cancel(true);
             log.warn("商品语义召回超时降级 timeoutMs={} diagnostic={}", timeoutMs, FailureDiagnostics.describe(timeout));
+            return List.of();
+        } catch (CancellationException cancelled) {
+            log.warn("商品语义召回已取消降级 diagnostic={}", FailureDiagnostics.describe(cancelled));
             return List.of();
         } catch (InterruptedException interrupted) {
             future.cancel(true);

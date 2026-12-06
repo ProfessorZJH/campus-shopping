@@ -186,63 +186,74 @@ public class AiGatewayService {
                   true
               );
         int timeout = Math.max(5, Math.min(timeoutSeconds, 120));
+        CompletableFuture<HttpResponse<StreamChunkQueue>> future = null;
+        boolean streamOpened = false;
         try (var permit = resources.acquire()) {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
-            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.replaceAll("/$", "") + "/v1/query/stream"))
-                .timeout(Duration.ofSeconds(timeout))
-                .header("Content-Type", "application/json")
-                .header("Accept", "text/event-stream")
-                .header("X-Service-Key", key);
-            applyCorrelationHeaders(builder, requestId);
-            HttpRequest httpRequest = builder
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
-                .build();
-            CompletableFuture<HttpResponse<StreamChunkQueue>> future = client.sendAsync(httpRequest, ignored -> new StreamChunkQueue());
-            HttpResponse<StreamChunkQueue> response;
             try {
-                long remainingNanos = Math.max(1L, deadline - System.nanoTime());
-                response = future.get(remainingNanos, TimeUnit.NANOSECONDS);
-            } catch (TimeoutException e) {
-                future.cancel(true);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
+                HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.replaceAll("/$", "") + "/v1/query/stream"))
+                    .timeout(Duration.ofSeconds(timeout))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "text/event-stream")
+                    .header("X-Service-Key", key);
+                applyCorrelationHeaders(builder, requestId);
+                HttpRequest httpRequest = builder
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
+                    .build();
+                future = client.sendAsync(httpRequest, ignored -> new StreamChunkQueue());
+                HttpResponse<StreamChunkQueue> response;
+                try {
+                    long remainingNanos = Math.max(1L, deadline - System.nanoTime());
+                    response = future.get(remainingNanos, TimeUnit.NANOSECONDS);
+                } catch (TimeoutException e) {
+                    future.cancel(true);
+                    recordBreakerFailure(breaker, breakerPermit);
+                    throw unavailable(e);
+                } catch (ExecutionException e) {
+                    recordBreakerFailure(breaker, breakerPermit);
+                    throw unavailable(e.getCause() instanceof Exception cause ? cause : e);
+                }
+                streamOpened = true;
+                try (StreamChunkQueue stream = response.body()) {
+                    if (response.statusCode() == 422) {
+                        releaseBreakerNeutral(breaker, breakerPermit);
+                        throw new RemoteStatusException(422);
+                    }
+                    if (response.statusCode() / 100 != 2) {
+                        recordBreakerFailure(breaker, breakerPermit);
+                        throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                    }
+                    AiGatewayDTO.Answer answer = readSseAnswer(stream, deadline, progress, deltaListener, proposalPreviewListener);
+                    if (answer != null) {
+                        recordBreakerSuccess(breaker, breakerPermit);
+                        return answer;
+                    }
+                }
+                recordBreakerFailure(breaker, breakerPermit);
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            } catch (AppException e) {
+                if (ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
+                    recordBreakerFailure(breaker, breakerPermit);
+                } else {
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                }
+                throw e;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 recordBreakerFailure(breaker, breakerPermit);
                 throw unavailable(e);
-            } catch (ExecutionException e) {
+            } catch (IOException | IllegalArgumentException e) {
                 recordBreakerFailure(breaker, breakerPermit);
-                throw unavailable(e.getCause() instanceof Exception cause ? cause : e);
+                throw unavailable(e);
             }
-            try (StreamChunkQueue stream = response.body()) {
-                if (response.statusCode() == 422) {
-                    releaseBreakerNeutral(breaker, breakerPermit);
-                    throw new RemoteStatusException(422);
-                }
-                if (response.statusCode() / 100 != 2) {
-                    recordBreakerFailure(breaker, breakerPermit);
-                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
-                }
-                AiGatewayDTO.Answer answer = readSseAnswer(stream, deadline, progress, deltaListener, proposalPreviewListener);
-                if (answer != null) {
-                    recordBreakerSuccess(breaker, breakerPermit);
-                    return answer;
-                }
-            }
-            recordBreakerFailure(breaker, breakerPermit);
-            throw new AppException(ResponseCode.AI_UNAVAILABLE);
-        } catch (AppException e) {
-            if (ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
-                recordBreakerFailure(breaker, breakerPermit);
-            } else {
-                releaseBreakerNeutral(breaker, breakerPermit);
-            }
-            throw e;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            recordBreakerFailure(breaker, breakerPermit);
-            throw unavailable(e);
-        } catch (IOException | IllegalArgumentException e) {
-            recordBreakerFailure(breaker, breakerPermit);
-            throw unavailable(e);
         } finally {
-            // 若因客户端取消等非下游健康异常退出，确保释放半开探测槽。
+            if (future != null && !streamOpened) {
+                if (!future.cancel(true) && future.isDone() && !future.isCancelled() && !future.isCompletedExceptionally()) {
+                    HttpResponse<StreamChunkQueue> late = future.getNow(null);
+                    if (late != null && late.body() != null) late.body().close();
+                }
+            }
+            // 若因本地准入拥塞或客户端取消等非下游健康原因退出，确保释放半开探测槽且不计入故障。
             releaseBreakerNeutral(breaker, breakerPermit);
         }
     }
