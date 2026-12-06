@@ -9,6 +9,8 @@ import cn.bugstack.ai.cases.agent.model.AgentToolInvocationCommand;
 import cn.bugstack.ai.cases.agent.model.RunAgentCommand;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAgentRuntimePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAgentRunRepository;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentCompareOffersRequestVO;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentPickupReadinessRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRunVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeCommandVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeResultVO;
@@ -151,6 +153,7 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
     }
 
     private AgentToolInvocationCommand invocationCommand(RunAgentCommand command, String toolName, String invocationKey, Map<String, Object> arguments) {
+        require(arguments != null, ResponseCode.ILLEGAL_PARAMETER);
         if (AgentToolRegistry.SEARCH_PRODUCTS.equals(toolName)) {
             requireKeys(arguments, Set.of("query", "limit", "merchantId"));
             return new AgentToolInvocationCommand(
@@ -180,22 +183,43 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
                 10
             );
         }
-        require(AgentToolRegistry.GET_MY_ORDERS.equals(toolName), ResponseCode.ILLEGAL_PARAMETER);
-        require(arguments.containsKey("page") && arguments.containsKey("size"), ResponseCode.ILLEGAL_PARAMETER);
-        requireKeys(arguments, Set.of("state", "page", "size"));
-        return new AgentToolInvocationCommand(
-            command.actor(),
-            command.runId(),
-            command.capabilityToken(),
-            invocationKey,
-            toolName,
-            null,
-            0,
-            null,
-            optionalState(arguments, "state"),
-            integer(arguments, "page", 1, 10_000, 1),
-            integer(arguments, "size", 1, 20, 10)
+        if (AgentToolRegistry.GET_MY_ORDERS.equals(toolName)) {
+            require(arguments.containsKey("page") && arguments.containsKey("size"), ResponseCode.ILLEGAL_PARAMETER);
+            requireKeys(arguments, Set.of("state", "page", "size"));
+            return new AgentToolInvocationCommand(
+                command.actor(),
+                command.runId(),
+                command.capabilityToken(),
+                invocationKey,
+                toolName,
+                null,
+                0,
+                null,
+                optionalState(arguments, "state"),
+                integer(arguments, "page", 1, 10_000, 1),
+                integer(arguments, "size", 1, 20, 10)
+            );
+        }
+        if (AgentToolRegistry.CHECK_PICKUP_READINESS.equals(toolName)) {
+            requireKeys(arguments, Set.of("orderId", "limit"));
+            return AgentToolInvocationCommand.pickupReadiness(
+                command.actor(),
+                command.runId(),
+                command.capabilityToken(),
+                invocationKey,
+                optionalText(arguments, "orderId", AgentPickupReadinessRequestVO.MAX_ORDER_ID_LENGTH),
+                integer(arguments, "limit", 1, AgentPickupReadinessRequestVO.MAX_LIMIT, AgentPickupReadinessRequestVO.DEFAULT_LIMIT)
+            );
+        }
+        require(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS.equals(toolName), ResponseCode.ILLEGAL_PARAMETER);
+        requireKeys(arguments, Set.of("productIds", "skuIds"));
+        List<String> productIds = optionalIdList(arguments, "productIds", AgentCompareOffersRequestVO.MAX_IDS, AgentCompareOffersRequestVO.MAX_ID_LENGTH);
+        List<String> skuIds = optionalIdList(arguments, "skuIds", AgentCompareOffersRequestVO.MAX_IDS, AgentCompareOffersRequestVO.MAX_ID_LENGTH);
+        require(
+            productIds.size() + skuIds.size() >= 1 && productIds.size() + skuIds.size() <= AgentCompareOffersRequestVO.MAX_IDS,
+            ResponseCode.ILLEGAL_PARAMETER
         );
+        return AgentToolInvocationCommand.compareOffers(command.actor(), command.runId(), command.capabilityToken(), invocationKey, productIds, skuIds);
     }
 
     private void requireKeys(Map<String, Object> arguments, Set<String> allowed) {
@@ -242,6 +266,20 @@ public class AgentRuntimeCaseImpl implements IAgentRuntimeCase {
         if (value == null) return null;
         require(value instanceof String text && !text.isBlank() && text.length() <= max, ResponseCode.ILLEGAL_PARAMETER);
         return ((String) value).strip();
+    }
+
+    private List<String> optionalIdList(Map<String, Object> arguments, String key, int maxCount, int maxLength) {
+        Object value = arguments.get(key);
+        if (value == null) return List.of();
+        require(value instanceof List<?>, ResponseCode.ILLEGAL_PARAMETER);
+        List<?> raw = (List<?>) value;
+        require(raw.size() <= maxCount, ResponseCode.ILLEGAL_PARAMETER);
+        List<String> result = new ArrayList<>(raw.size());
+        for (Object item : raw) {
+            require(item instanceof String text && !text.isBlank() && text.length() <= maxLength, ResponseCode.ILLEGAL_PARAMETER);
+            result.add(((String) item).strip());
+        }
+        return List.copyOf(result);
     }
 
     private int integer(Map<String, Object> arguments, String key, int min, int max, int defaultValue) {

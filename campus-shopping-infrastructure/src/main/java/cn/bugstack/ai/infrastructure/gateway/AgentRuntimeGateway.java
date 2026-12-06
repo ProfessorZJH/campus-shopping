@@ -11,10 +11,13 @@ import cn.bugstack.ai.infrastructure.gateway.dto.AgentRuntimeDTO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -22,9 +25,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +47,11 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
 
     private static final Logger log = LoggerFactory.getLogger(AgentRuntimeGateway.class);
     private static final String PROTOCOL = "1.0";
+    private static final String TRACEPARENT_HEADER = "traceparent";
+    private static final int TRACEPARENT_LENGTH = 55;
+    private static final int MAX_TRANSIENT_RETRIES = 1;
+    private static final long RETRY_BACKOFF_MIN_MS = 50L;
+    private static final long RETRY_BACKOFF_MAX_MS = 100L;
     /** M2 Python Runtime contract; consumer tools remain gated until both sides are released together. */
     private static final Set<String> EXECUTABLE_BRIDGE_TOOLS = Set.of(AgentToolRegistry.SEARCH_PRODUCTS);
     private final ObjectMapper mapper;
@@ -116,22 +130,27 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 .toList()
         );
         long started = System.nanoTime();
+        long deadlineNanos = started + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        String traceparent = validTraceparent(MDC.get(TRACEPARENT_HEADER));
         IAiResourceRepository resourceRepo = resources == null ? null : resources.getIfAvailable();
         try (IAiResourceRepository.Permit ignoredPermit = resourceRepo == null ? () -> {} : resourceRepo.acquire()) {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/$", "") + "/internal/v1/agent/runtime/turn"))
+            // 预先构造唯一请求对象，保证瞬态重试时 X-Request-ID、traceparent、签名和正文完全一致。
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/$", "") + "/internal/v1/agent/runtime/turn"))
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .header("Content-Type", "application/json")
                 .header("X-Service-Key", serviceKey)
                 .header("X-Agent-Capability", command.capabilityToken())
                 .header("X-Agent-Capability-Digest", capabilityDigest(command.capabilityToken()))
                 .header("X-Agent-Capability-Signature", AgentRuntimeSignature.hmacSha256(serviceKey, command.runId(), requestId, expires))
-                .header("X-Request-ID", requestId)
+                .header("X-Request-ID", requestId);
+            if (traceparent != null) {
+                requestBuilder.header(TRACEPARENT_HEADER, traceparent);
+            }
+            HttpRequest request = requestBuilder
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8))
                 .build();
-            HttpResponse<byte[]> response = client
-                .sendAsync(request, ignored -> new BoundedHttpBodySubscriber(1_000_000))
-                .get(timeoutSeconds, TimeUnit.SECONDS);
-            if (response.statusCode() / 100 != 2) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+
+            HttpResponse<byte[]> response = sendWithBoundedRetry(request, requestId, started, deadlineNanos);
             AgentRuntimeDTO.Result dto = mapper.readValue(response.body(), AgentRuntimeDTO.Result.class);
             return toDomain(dto, command);
         } catch (InterruptedException error) {
@@ -141,6 +160,112 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
             if (error instanceof AppException app) throw app;
             throw unavailable(error.getClass().getSimpleName(), requestId, started);
         }
+    }
+
+    private HttpResponse<byte[]> sendWithBoundedRetry(HttpRequest request, String requestId, long started, long deadlineNanos) throws Exception {
+        for (int attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+            long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+            if (remainingMillis <= 0) {
+                throw unavailable("TimeoutException", requestId, started);
+            }
+            AtomicInteger observedStatus = new AtomicInteger(0);
+            CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(request, responseInfo -> {
+                int status = responseInfo.statusCode();
+                observedStatus.set(status);
+                // 502/503/504 响应体无需解析，直接丢弃以免读取下游错误正文或放大内存占用。
+                return isRetryableStatus(status) ? HttpResponse.BodySubscribers.replacing(new byte[0]) : new BoundedHttpBodySubscriber(1_000_000);
+            });
+            try {
+                HttpResponse<byte[]> response = future.get(remainingMillis, TimeUnit.MILLISECONDS);
+                int status = response.statusCode();
+                if (status / 100 == 2) {
+                    return response;
+                }
+                if (
+                    attempt < MAX_TRANSIENT_RETRIES &&
+                    isRetryableStatus(status) &&
+                    sleepBackoffIfBudgetAllows(deadlineNanos, requestId, attempt, "http_" + status)
+                ) {
+                    continue;
+                }
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            } catch (InterruptedException error) {
+                future.cancel(true);
+                throw error;
+            } catch (TimeoutException error) {
+                future.cancel(true);
+                throw unavailable("TimeoutException", requestId, started);
+            } catch (ExecutionException error) {
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                int status = observedStatus.get();
+                // 仅在尚未收到响应体前的传输异常，或明确 502/503/504 网关异常时允许至多一次短退避重试。
+                if (
+                    attempt < MAX_TRANSIENT_RETRIES &&
+                    isRetryableTransportFailure(cause, status) &&
+                    sleepBackoffIfBudgetAllows(deadlineNanos, requestId, attempt, cause.getClass().getSimpleName())
+                ) {
+                    continue;
+                }
+                if (cause instanceof AppException app) throw app;
+                throw unavailable(cause.getClass().getSimpleName(), requestId, started);
+            }
+        }
+        throw new AppException(ResponseCode.AI_UNAVAILABLE);
+    }
+
+    private static boolean isRetryableStatus(int status) {
+        return status == 502 || status == 503 || status == 504;
+    }
+
+    private static boolean isRetryableTransportFailure(Throwable cause, int observedStatus) {
+        if (!(cause instanceof IOException)) return false;
+        if (cause instanceof HttpTimeoutException && !(cause instanceof HttpConnectTimeoutException)) return false;
+        return observedStatus == 0 || isRetryableStatus(observedStatus);
+    }
+
+    private boolean sleepBackoffIfBudgetAllows(long deadlineNanos, String requestId, int attempt, String reason) throws InterruptedException {
+        long backoffMs = ThreadLocalRandom.current().nextLong(RETRY_BACKOFF_MIN_MS, RETRY_BACKOFF_MAX_MS + 1);
+        long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        if (remainingMillis <= backoffMs + 100L) {
+            return false;
+        }
+        log.warn("agent_runtime_retry request_id={} attempt={} reason={} backoff_ms={}", requestId, attempt + 1, reason, backoffMs);
+        Thread.sleep(backoffMs);
+        return true;
+    }
+
+    /** 校验 W3C Trace Context Level 1 的 traceparent 头，拒绝非标准值及潜在头注入字符。 */
+    private static String validTraceparent(String raw) {
+        if (raw == null) return null;
+        String candidate = raw.strip();
+        if (candidate.length() != TRACEPARENT_LENGTH) return null;
+        if (candidate.charAt(2) != '-' || candidate.charAt(35) != '-' || candidate.charAt(52) != '-') return null;
+        if (
+            !isLowerHexRange(candidate, 0, 2) ||
+            !isLowerHexRange(candidate, 3, 35) ||
+            !isLowerHexRange(candidate, 36, 52) ||
+            !isLowerHexRange(candidate, 53, 55)
+        ) {
+            return null;
+        }
+        if (candidate.charAt(0) == 'f' && candidate.charAt(1) == 'f') return null;
+        if (isAllZero(candidate, 3, 35) || isAllZero(candidate, 36, 52)) return null;
+        return candidate;
+    }
+
+    private static boolean isLowerHexRange(String value, int start, int end) {
+        for (int i = start; i < end; i++) {
+            char ch = value.charAt(i);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+        }
+        return true;
+    }
+
+    private static boolean isAllZero(String value, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (value.charAt(i) != '0') return false;
+        }
+        return true;
     }
 
     private Map<String, Object> toolParameters(String name) {

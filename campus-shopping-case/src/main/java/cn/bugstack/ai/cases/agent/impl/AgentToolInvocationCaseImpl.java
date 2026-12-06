@@ -16,8 +16,10 @@ import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAgentRunRepository;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentCompareOffersRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentKnowledgeQaRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentMyOrdersRequestVO;
+import cn.bugstack.ai.domain.shoppingai.model.agent.AgentPickupReadinessRequestVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentProductCandidateVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRunVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentScopeVO;
@@ -201,9 +203,26 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
             AgentKnowledgeQaRequestVO request = new AgentKnowledgeQaRequestVO(command.query());
             return Fingerprints.of(toolName, request.version(), request.question());
         }
-        require(AgentToolRegistry.GET_MY_ORDERS.equals(toolName), ResponseCode.ILLEGAL_PARAMETER);
-        AgentMyOrdersRequestVO request = new AgentMyOrdersRequestVO(command.state(), command.page(), command.size());
-        return Fingerprints.of(toolName, request.version(), request.state(), request.page(), request.size());
+        if (AgentToolRegistry.GET_MY_ORDERS.equals(toolName)) {
+            AgentMyOrdersRequestVO request = new AgentMyOrdersRequestVO(command.state(), command.page(), command.size());
+            return Fingerprints.of(toolName, request.version(), request.state(), request.page(), request.size());
+        }
+        if (AgentToolRegistry.CHECK_PICKUP_READINESS.equals(toolName)) {
+            AgentPickupReadinessRequestVO request = new AgentPickupReadinessRequestVO(command.orderId(), command.limit());
+            return Fingerprints.of(toolName, request.version(), request.orderId(), request.limit());
+        }
+        require(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS.equals(toolName), ResponseCode.ILLEGAL_PARAMETER);
+        AgentCompareOffersRequestVO request = new AgentCompareOffersRequestVO(command.productIds(), command.skuIds());
+        List<Object> parts = new ArrayList<>();
+        parts.add(toolName);
+        parts.add(request.version());
+        parts.add("products");
+        parts.add(request.productIds().size());
+        parts.addAll(request.productIds());
+        parts.add("skus");
+        parts.add(request.skuIds().size());
+        parts.addAll(request.skuIds());
+        return Fingerprints.of(parts.toArray());
     }
 
     private AgentToolInvocationResultVO dispatchConsumer(AgentRunVO run, AgentToolInvocationCommand command) {
@@ -211,9 +230,19 @@ public class AgentToolInvocationCaseImpl implements IAgentToolInvocationCase {
         if (AgentToolRegistry.KNOWLEDGE_QA.equals(command.toolName())) {
             return AgentToolInvocationResultVO.knowledge(consumerReadTools.knowledgeQa(run.userId(), new AgentKnowledgeQaRequestVO(command.query())));
         }
-        require(AgentToolRegistry.GET_MY_ORDERS.equals(command.toolName()), ResponseCode.ILLEGAL_PARAMETER);
-        return AgentToolInvocationResultVO.orders(
-            consumerReadTools.myOrders(run.userId(), new AgentMyOrdersRequestVO(command.state(), command.page(), command.size()))
+        if (AgentToolRegistry.GET_MY_ORDERS.equals(command.toolName())) {
+            return AgentToolInvocationResultVO.orders(
+                consumerReadTools.myOrders(run.userId(), new AgentMyOrdersRequestVO(command.state(), command.page(), command.size()))
+            );
+        }
+        if (AgentToolRegistry.CHECK_PICKUP_READINESS.equals(command.toolName())) {
+            return AgentToolInvocationResultVO.pickupReadiness(
+                consumerReadTools.checkPickupReadiness(run.userId(), new AgentPickupReadinessRequestVO(command.orderId(), command.limit()))
+            );
+        }
+        require(AgentToolRegistry.COMPARE_PUBLIC_PRODUCT_OFFERS.equals(command.toolName()), ResponseCode.ILLEGAL_PARAMETER);
+        return AgentToolInvocationResultVO.compareOffers(
+            consumerReadTools.comparePublicProductOffers(run.userId(), new AgentCompareOffersRequestVO(command.productIds(), command.skuIds()))
         );
     }
 

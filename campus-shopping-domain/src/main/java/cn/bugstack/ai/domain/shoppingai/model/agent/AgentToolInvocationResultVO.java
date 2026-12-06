@@ -111,6 +111,67 @@ public record AgentToolInvocationResultVO(
         return new AgentToolInvocationResultVO(result.tool(), result.version(), result.readOnly(), payload);
     }
 
+    public static AgentToolInvocationResultVO pickupReadiness(AgentPickupReadinessResultVO result) {
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderId", result.orderId());
+        payload.put("limit", result.limit());
+        payload.put(
+            "items",
+            result
+                .items()
+                .stream()
+                .map(item -> {
+                    LinkedHashMap<String, Object> value = new LinkedHashMap<>();
+                    value.put("orderId", item.orderId());
+                    value.put("orderStatus", item.orderStatus());
+                    value.put("pickupStatus", item.pickupStatus());
+                    value.put("readyForPickup", item.readyForPickup());
+                    value.put("pickupStoreName", item.pickupStoreName());
+                    value.put("pickupLocation", item.pickupLocation());
+                    value.put("pickupSlot", item.pickupSlot());
+                    value.put("pickupQueueCode", item.pickupQueueCode());
+                    value.put("merchantName", item.merchantName());
+                    value.put("createdAt", item.createdAt().toString());
+                    return immutableMap(value);
+                })
+                .toList()
+        );
+        return new AgentToolInvocationResultVO(result.tool(), result.version(), result.readOnly(), payload);
+    }
+
+    public static AgentToolInvocationResultVO compareOffers(AgentCompareOffersResultVO result) {
+        LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("requestedProductIds", result.requestedProductIds());
+        payload.put("requestedSkuIds", result.requestedSkuIds());
+        payload.put("lowestPriceCent", result.lowestPriceCent());
+        payload.put("highestPriceCent", result.highestPriceCent());
+        payload.put(
+            "offers",
+            result
+                .offers()
+                .stream()
+                .map(offer -> {
+                    LinkedHashMap<String, Object> value = new LinkedHashMap<>();
+                    value.put("productId", offer.productId());
+                    value.put("skuId", offer.skuId());
+                    value.put("title", offer.title());
+                    value.put("specKey", offer.specKey());
+                    value.put("priceCent", offer.priceCent());
+                    value.put("priceVersion", offer.priceVersion());
+                    value.put("availableQuantity", offer.availableQuantity());
+                    value.put("merchantId", offer.merchantId());
+                    value.put("merchantName", offer.merchantName());
+                    value.put("storeId", offer.storeId());
+                    value.put("storeName", offer.storeName());
+                    value.put("storeLocation", offer.storeLocation());
+                    value.put("factVerified", offer.factVerified());
+                    return immutableMap(value);
+                })
+                .toList()
+        );
+        return new AgentToolInvocationResultVO(result.tool(), result.version(), result.readOnly(), payload);
+    }
+
     /**
      * Returns the payload sent back to Python Runtime. The old search result is
      * projected from its typed candidates when replaying records written before
