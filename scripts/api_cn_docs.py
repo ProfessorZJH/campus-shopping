@@ -69,6 +69,10 @@ CONTROLLER_FOLDERS: dict[str, tuple[str, str]] = {
         '15-可观测性与运行指标',
         '平台管理员获取进程内 HTTP 分位延迟、在途请求与 JVM 内存/线程/GC 健康快照（Prometheus 文本端点另见 GET /api/v1/admin/observability/metrics）。',
     ),
+    'MerchantInsightsController.java': (
+        '16-商户经营洞察',
+        '商户与平台管理员只读查询门店经营健康度、在售规格补货紧急度 Top 10、履约与售后压力及可执行建议。',
+    ),
 }
 
 ACCESS_LABELS: dict[str, str] = {
@@ -222,6 +226,9 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
 
     # 15-可观测性与运行指标 (1)
     'GET /api/v1/admin/observability/snapshot': ('平台获取可观测性与延迟分位快照', '平台管理员查看归一化路由的 P50/P95/P99 延迟、状态码分布、在途请求数与 JVM 内存/线程/GC 健康快照。'),
+
+    # 16-商户经营洞察 (1)
+    'GET /api/v1/merchants/{merchantId}/insights': ('商户查询经营健康度与补货洞察', '基于真实交易、库存、履约与售后数据确定性计算指定窗口天数（1～30 天）内的门店健康状态、补货告警 Top 10 与可执行经营建议；需平台管理员或具备 dashboard.read 实时权限的商户成员访问。'),
 }
 
 # 公共请求参数（path / query / header）中文说明
@@ -235,6 +242,7 @@ PARAM_DOCS: dict[str, str] = {
     'code': '商户自定义角色编码',
     'conversationId': 'AI 导购会话 ID（UUID）',
     'cursor': '游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）',
+    'days': '经营洞察回顾窗口天数（默认 7，合法范围 1～30）',
     'documentId': '知识文档版本 ID（UUID）',
     'from': '起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）',
     'id': '邀请记录 ID（UUID）',
@@ -296,6 +304,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'KnowledgeDocumentResponseDTO': '知识文档版本详情响应',
     'LoginRequestDTO': '账号密码登录请求体',
     'MembershipResponseDTO': '商户成员归属关系响应',
+    'MerchantInsightsResponseDTO': '商户经营健康度与补货洞察快照响应',
     'MerchantProfileRequestDTO': '更新商户与门店资料请求体',
     'MerchantResponseDTO': '商户及自提门店公开/管理详情响应',
     'MessageResponseDTO': '导购会话单条消息响应',
@@ -323,6 +332,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'RegisterRequestDTO': '用户注册请求体',
     'RegisterResponseDTO': '用户注册成功响应',
     'ReplenishRequestDTO': 'SKU 补货入库请求体',
+    'RestockAlertResponseDTO': '单条在售规格补货紧急度告警响应',
     'ReviewRequestDTO': '入驻审核或退款裁决请求体',
     'RoleAssignmentRequestDTO': '分配商户成员角色请求体',
     'RoleRequestDTO': '创建或更新自定义角色请求体',
@@ -555,6 +565,21 @@ FIELD_DOCS: dict[str, str] = {
     'totalRequests': '进程启动以来累计处理的 HTTP 请求总数',
     'uptimeSeconds': 'JVM 进程持续运行秒数',
     'warning': '降级运行或安全提示信息（正常时为 null）',
+    'windowDays': '本次经营洞察统计的回顾窗口天数（1～30）',
+    'healthStatus': '门店经营健康等级（HEALTHY 健康 / WATCH 关注 / ACTION_REQUIRED 需立即处理）',
+    'completedOrders': '统计窗口内已完成（已自提核销）订单数',
+    'pendingPickupCount': '当前已支付且待备货或备货中的自提订单数',
+    'readyPickupCount': '当前已备货完成待核销自提的订单数',
+    'openAfterSaleCount': '当前未完结售后单数（待处理 REQUESTED + 平台争议 DISPUTED）',
+    'activeSkuCount': '当前已上架商品下的有效在售规格（SKU）总数',
+    'zeroStockSkuCount': '当前已售罄（可售库存为 0）的在售规格数',
+    'lowStockSkuCount': '当前处于低库存（可售库存 1～10 件）的在售规格数',
+    'restockAlerts': '按紧急度排序的在售规格补货告警列表（最多返回前 10 条）',
+    'actionHints': '基于真实经营指标确定性生成的中文可执行经营建议列表',
+    'recentSoldQuantity': '统计窗口内该规格在已支付与已完成订单中的累计销量',
+    'estimatedDaysOfCover': '按窗口日均销量估算的当前可售天数（近期无销量时为 null）',
+    'suggestedRestockQuantity': '建议补货数量（按 7 天安全可售覆盖目标计算，零库存时至少 10 件）',
+    'urgency': '补货告警紧急度等级（CRITICAL 紧急 / LOW 低库存 / WATCH 关注）',
 }
 
 # 按 "DTO.field" 精细覆写存在语境差异的同名字段
@@ -569,6 +594,8 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'SkuResponseDTO.status': '单个 SKU 状态（ACTIVE 在售 / INACTIVE 已停用）',
     'ProposalResponseDTO.status': 'AI 提案状态（PENDING / CONFIRMED / REJECTED / EXPIRED）',
     'ConversationTurnStatusResponseDTO.status': '导购轮次运行态（IDLE / RUNNING / CANCELING）',
+    'MerchantInsightsResponseDTO.generatedAt': '经营洞察快照生成时间（ISO-8601 UTC）',
+    'MerchantInsightsResponseDTO.refundRate': '统计窗口内退款率（0.0～1.0；已支付订单数为 0 时为 null）',
 }
 
 

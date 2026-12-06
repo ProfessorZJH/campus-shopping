@@ -75,6 +75,10 @@
     {
       "name": "15-可观测性与运行指标",
       "description": "平台管理员获取进程内 HTTP 分位延迟、在途请求与 JVM 内存/线程/GC 健康快照（Prometheus 文本端点另见 GET /api/v1/admin/observability/metrics）。"
+    },
+    {
+      "name": "16-商户经营洞察",
+      "description": "商户与平台管理员只读查询门店经营健康度、在售规格补货紧急度 Top 10、履约与售后压力及可执行建议。"
     }
   ],
   "paths": {
@@ -21776,6 +21780,183 @@
           }
         ]
       }
+    },
+    "/api/v1/merchants/{merchantId}/insights": {
+      "get": {
+        "tags": [
+          "16-商户经营洞察"
+        ],
+        "x-apifox-folder": "16-商户经营洞察",
+        "summary": "商户查询经营健康度与补货洞察",
+        "description": "基于真实交易、库存、履约与售后数据确定性计算指定窗口天数（1～30 天）内的门店健康状态、补货告警 Top 10 与可执行经营建议；需平台管理员或具备 dashboard.read 实时权限的商户成员访问。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验。",
+        "operationId": "MerchantInsightsController_merchantInsights",
+        "x-java-controller": "MerchantInsightsController.java",
+        "x-java-method": "merchantInsights",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "商户 ID（UUID）"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 7
+            },
+            "description": "经营洞察回顾窗口天数（默认 7，合法范围 1～30）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/MerchantInsightsResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -23234,6 +23415,144 @@
         "x-nullable-fields": [],
         "title": "商户成员归属关系响应"
       },
+      "MerchantInsightsResponseDTO": {
+        "type": "object",
+        "properties": {
+          "merchantId": {
+            "type": "string",
+            "description": "所属商户 ID"
+          },
+          "merchantName": {
+            "type": "string",
+            "description": "商户经营名称"
+          },
+          "windowDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本次经营洞察统计的回顾窗口天数（1～30）"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "经营洞察快照生成时间（ISO-8601 UTC）"
+          },
+          "healthStatus": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "WATCH",
+              "ACTION_REQUIRED"
+            ],
+            "description": "门店经营健康等级（HEALTHY 健康 / WATCH 关注 / ACTION_REQUIRED 需立即处理）"
+          },
+          "totalOrders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "订单总数"
+          },
+          "paidOrders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "统计周期内已支付订单数"
+          },
+          "completedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "统计窗口内已完成（已自提核销）订单数"
+          },
+          "refundedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "统计周期内已退款订单数"
+          },
+          "refundRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "统计窗口内退款率（0.0～1.0；已支付订单数为 0 时为 null）"
+          },
+          "completedAmountCent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已完成订单成交总金额（整数分）"
+          },
+          "pendingPickupCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前已支付且待备货或备货中的自提订单数"
+          },
+          "readyPickupCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前已备货完成待核销自提的订单数"
+          },
+          "openAfterSaleCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前未完结售后单数（待处理 REQUESTED + 平台争议 DISPUTED）"
+          },
+          "activeSkuCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前已上架商品下的有效在售规格（SKU）总数"
+          },
+          "zeroStockSkuCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前已售罄（可售库存为 0）的在售规格数"
+          },
+          "lowStockSkuCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前处于低库存（可售库存 1～10 件）的在售规格数"
+          },
+          "restockAlerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestockAlertResponseDTO"
+            },
+            "description": "按紧急度排序的在售规格补货告警列表（最多返回前 10 条）"
+          },
+          "actionHints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "基于真实经营指标确定性生成的中文可执行经营建议列表"
+          }
+        },
+        "description": "商户经营健康度与补货洞察快照响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MerchantInsightsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "merchantId",
+          "merchantName",
+          "windowDays",
+          "generatedAt",
+          "healthStatus",
+          "totalOrders",
+          "paidOrders",
+          "completedOrders",
+          "refundedOrders",
+          "refundRate",
+          "completedAmountCent",
+          "pendingPickupCount",
+          "readyPickupCount",
+          "openAfterSaleCount",
+          "activeSkuCount",
+          "zeroStockSkuCount",
+          "lowStockSkuCount",
+          "restockAlerts",
+          "actionHints"
+        ],
+        "x-nullable-fields": [
+          "refundRate"
+        ],
+        "title": "商户经营健康度与补货洞察快照响应"
+      },
       "MerchantProfileRequestDTO": {
         "type": "object",
         "properties": {
@@ -24634,6 +24953,78 @@
         "x-constraint-source": "campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/inventory/model/aggregate/StockBalanceAggregate.java",
         "additionalProperties": true,
         "title": "SKU 补货入库请求体"
+      },
+      "RestockAlertResponseDTO": {
+        "type": "object",
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "description": "商品规格 SKU ID"
+          },
+          "productId": {
+            "type": "string",
+            "description": "商品 ID"
+          },
+          "productTitle": {
+            "type": "string",
+            "description": "关联商品标题"
+          },
+          "specKey": {
+            "type": "string",
+            "description": "商品规格名称（如“单盒 250ml”“大杯 400g”，同商品内区分大小写唯一）"
+          },
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前可售库存数量（onHand - reserved）"
+          },
+          "recentSoldQuantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "统计窗口内该规格在已支付与已完成订单中的累计销量"
+          },
+          "estimatedDaysOfCover": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "按窗口日均销量估算的当前可售天数（近期无销量时为 null）"
+          },
+          "suggestedRestockQuantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "建议补货数量（按 7 天安全可售覆盖目标计算，零库存时至少 10 件）"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "LOW",
+              "WATCH"
+            ],
+            "description": "补货告警紧急度等级（CRITICAL 紧急 / LOW 低库存 / WATCH 关注）"
+          }
+        },
+        "description": "单条在售规格补货紧急度告警响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/RestockAlertResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "skuId",
+          "productId",
+          "productTitle",
+          "specKey",
+          "available",
+          "recentSoldQuantity",
+          "estimatedDaysOfCover",
+          "suggestedRestockQuantity",
+          "urgency"
+        ],
+        "x-nullable-fields": [
+          "estimatedDaysOfCover"
+        ],
+        "title": "单条在售规格补货紧急度告警响应"
       },
       "ReviewRequestDTO": {
         "type": "object",

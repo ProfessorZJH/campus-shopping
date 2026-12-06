@@ -25,6 +25,7 @@ FIELDS = {
     'KnowledgeDebugHitResponseDTO': ('documentId title rootId version snippet rank score scoreType', ''),
     'KnowledgeDebugResponseDTO': ('query retrievalMode answerMode hits latencyMs', 'answerPreview warning'),
     'MembershipResponseDTO': ('merchantId userId role status', ''),
+    'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount restockAlerts actionHints', 'refundRate'),
     'MerchantResponseDTO': ('merchantId name category status storeId storeName location description businessHours imageUrl', ''),
     'MessageResponseDTO': ('id role content createdAt citations citationStatus', ''),
     'OrderEventResponseDTO': ('eventId type occurredAt actorRole reason', ''),
@@ -44,6 +45,7 @@ FIELDS = {
     'ProposalResponseDTO': ('id status items expiresAt', ''),
     'RedisTelemetryResponseDTO': ('redisEnabled securityConnected cacheConnected namespace crawlerBlockedCount rateLimitedCount orderBrushBlockedCount pinLockoutCount displayCacheFailures topHotKeywords topSellingProductIds activeRealtimeSubscribers delayedExpiryQueueSize', ''),
     'RegisterResponseDTO': ('userId', ''),
+    'RestockAlertResponseDTO': ('skuId productId productTitle specKey available recentSoldQuantity suggestedRestockQuantity urgency', 'estimatedDaysOfCover'),
     'RoleResponseDTO': ('code name permissions builtin', ''),
     'RouteMetricResponseDTO': ('method route count status2xx status4xx status5xx avgLatencyMs p50LatencyMs p95LatencyMs p99LatencyMs maxLatencyMs', ''),
     'SkuResponseDTO': ('skuId specKey priceCent status quoteVersion available', ''),
@@ -105,6 +107,8 @@ def merge_response_rules(schemas, root):
     schemas['ProposalResponseDTO']['properties']['items'].update(minItems=1, maxItems=3)
     schemas['WorkspaceResponseDTO']['properties']['merchantPermissions'] = {
         'type': 'object', 'additionalProperties': {'type': 'array', 'items': {'type': 'string'}, 'uniqueItems': True}}
+    schemas['MerchantInsightsResponseDTO']['properties']['healthStatus']['enum'] = ['HEALTHY', 'WATCH', 'ACTION_REQUIRED']
+    schemas['RestockAlertResponseDTO']['properties']['urgency']['enum'] = ['CRITICAL', 'LOW', 'WATCH']
 
 
 def success_data(row, schema):
