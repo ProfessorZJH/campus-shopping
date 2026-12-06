@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 import secrets
 import threading
 import time
@@ -20,6 +21,7 @@ from .agent_provider import OpenAICompatibleToolModel
 from .agent_runtime import AgentModelError, _looks_like_plain_text_tool_call
 from .observability import (
     logger,
+    redact_sensitive_text,
     request_id as obs_request_id,
     span_id as obs_span_id,
     trace_id as obs_trace_id,
@@ -34,15 +36,100 @@ MAX_BODY_TEXT = 12000
 MAX_CACHED_STATES = 512
 MAX_TOOL_RESULT_BYTES = 65_536
 MAX_TOOL_ARGUMENTS_BYTES = 65_536
+MAX_CONVERSATION_BYTES = 262_144
 DEFAULT_MAX_TURN_SECONDS = 60.0
 MAX_TURN_SECONDS_LIMIT = 600.0
 _HEX_CHARS = frozenset("0123456789abcdef")
+_SAFE_ERROR_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+_SURROGATE_OR_NUL_RE = re.compile(r"[\x00\ud800-\udfff]")
+_CONTROL_OR_SURROGATE_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+_PICKUP_PIN_RE = re.compile(
+    r"""(?i)(?:["']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["']?\s*(?:[:=]\s*["']?[A-Za-z0-9-]{4,16}["']?|\s+\d{6}\b)"""
+    r"""|(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b))"""
+)
+_PREF_KEY_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}")
+MAX_JSON_DEPTH = 64
+_SENSITIVE_ANSWER_RE = re.compile(
+    r"(?i)\bBearer\s+\S+|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}|"
+    r"[\"']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)[\"']?\s*[:=]\s*\S+|"
+    r"[a-z][a-z0-9+.-]*://[^/\s@]+@|"
+    r"[\"']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)[\"']?\s*(?:[:=]\s*[\"']?[A-Za-z0-9-]{4,16}[\"']?|\s+\d{6}\b)|"
+    r"(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)"
+)
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"forbidden json constant: {token}")
+
+
+def _assert_max_json_depth(value: Any, *, max_depth: int = MAX_JSON_DEPTH) -> None:
+    """迭代校验 JSON 容器嵌套深度，避免深层嵌套载荷绕过容量限制或触发 RecursionError。"""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError("json nesting depth exceeded")
+        if isinstance(current, dict):
+            next_depth = depth + 1
+            for item in current.values():
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+        elif isinstance(current, list):
+            next_depth = depth + 1
+            for item in current:
+                if isinstance(item, (dict, list)):
+                    stack.append((item, next_depth))
+
+
+def _message_utf8_bytes(message: Mapping[str, Any]) -> int:
+    _assert_max_json_depth(message)
+    return len(
+        json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    )
+
+
+def _is_safe_ascii_secret(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value == value.strip()
+        and all(32 <= ord(ch) < 127 for ch in value)
+    )
+
+
+def _sanitize_error_code(code: Any, fallback: str = "AI_UNAVAILABLE") -> str:
+    """只允许稳定大写错误码通过，确保桥接错误响应绝不泄露凭据、取件码或下游正文。"""
+    if isinstance(code, str) and _SAFE_ERROR_CODE_RE.fullmatch(code):
+        return code
+    return fallback
+
+
+def _sanitize_log_field(value: Any, max_len: int = 80) -> str:
+    if value is None:
+        return ""
+    masked = _PICKUP_PIN_RE.sub("[REDACTED]", str(value))
+    masked = _PREF_KEY_TOKEN_RE.sub("[REDACTED]", masked)
+    cleaned = redact_sensitive_text(masked, max_len=max_len)
+    return _CONTROL_OR_SURROGATE_RE.sub(" ", cleaned)[:max_len]
+
+
+def _redact_bridge_answer(value: str) -> str:
+    cleaned = _SURROGATE_OR_NUL_RE.sub("", value)
+    if _SENSITIVE_ANSWER_RE.search(cleaned):
+        redacted_lines: list[str] = []
+        for line in cleaned.splitlines():
+            part = _PICKUP_PIN_RE.sub("[REDACTED]", line)
+            part = _PREF_KEY_TOKEN_RE.sub("[REDACTED]", part)
+            part = redact_sensitive_text(part) if _SENSITIVE_ANSWER_RE.search(part) else part
+            redacted_lines.append(part)
+        cleaned = "\n".join(redacted_lines)
+    return cleaned.strip()
 
 
 def _reject_control_chars(value: str | None, label: str = "field", *, forbid_pipe: bool = False) -> str | None:
     if value is None:
         return None
-    if has_control_chars(value):
+    if has_control_chars(value) or _SURROGATE_OR_NUL_RE.search(value):
         raise ValueError(f"{label} contains forbidden control characters")
     if forbid_pipe and "|" in value:
         raise ValueError(f"{label} contains forbidden delimiter")
@@ -55,8 +142,9 @@ def _is_hex_sha256(value: str | None) -> bool:
 
 class RuntimeBridgeError(RuntimeError):
     def __init__(self, code: str, status: int = 422):
-        super().__init__(code)
-        self.code = code
+        safe_code = _sanitize_error_code(code, fallback="AI_UNAVAILABLE")
+        super().__init__(safe_code)
+        self.code = safe_code
         self.status = status
 
 
@@ -144,9 +232,12 @@ class RuntimeBridgeRequest(StrictModel):
     @field_validator("question")
     @classmethod
     def question_trimmed(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
-            raise ValueError("question required")
-        return value.strip() if value is not None else value
+        if value is not None:
+            cleaned = _SURROGATE_OR_NUL_RE.sub("", value).strip()
+            if not cleaned:
+                raise ValueError("question required")
+            return cleaned
+        return value
 
 
 class RuntimeToolCall(StrictModel):
@@ -186,21 +277,24 @@ def _canonical(run_id: str, request_id: str, expires: float) -> bytes:
         not isinstance(run_id, str)
         or not run_id
         or has_control_chars(run_id)
+        or _SURROGATE_OR_NUL_RE.search(run_id)
         or "|" in run_id
         or not isinstance(request_id, str)
         or not request_id
         or has_control_chars(request_id)
+        or _SURROGATE_OR_NUL_RE.search(request_id)
         or "|" in request_id
         or isinstance(expires, bool)
         or not isinstance(expires, (int, float))
         or not math.isfinite(expires)
+        or float(expires) <= 0
     ):
         raise ValueError("invalid signature canonical input")
     return f"{run_id}|{request_id}|{expires:.6f}".encode("utf-8")
 
 
 def capability_signature(service_key: str, run_id: str, request_id: str, expires: float) -> str:
-    if not isinstance(service_key, str) or not service_key or has_control_chars(service_key):
+    if not _is_safe_ascii_secret(service_key):
         raise ValueError("invalid service key")
     return hmac.new(service_key.encode("utf-8"), _canonical(run_id, request_id, expires), hashlib.sha256).hexdigest()
 
@@ -229,10 +323,12 @@ class RuntimeBridge:
         self.settings = settings
         self.model = model or OpenAICompatibleToolModel(settings)
         self._max_cached_states = max(1, max_cached_states)
+        self._max_consumed_signatures = max(4096, self._max_cached_states * 8)
         self._max_turn_seconds = float(max_turn_seconds)
         self._lock = threading.RLock()
         self._continuations: dict[str, _Continuation] = {}
         self._responses: dict[tuple[str, str], tuple[float, str, RuntimeBridgeResponse]] = {}
+        self._consumed_signatures: dict[str, tuple[float, tuple[str, str], str]] = {}
         self._inflight_requests: set[tuple[str, str]] = set()
         self._inflight_starts: set[tuple[str, str]] = set()
         self._inflight_continuations: set[str] = set()
@@ -269,6 +365,12 @@ class RuntimeBridge:
         while len(self._responses) > self._max_cached_states:
             self._responses.pop(next(iter(self._responses)), None)
 
+        expired_sigs = [sig for sig, item in self._consumed_signatures.items() if item[0] <= now]
+        for sig in expired_sigs:
+            self._consumed_signatures.pop(sig, None)
+        while len(self._consumed_signatures) > self._max_consumed_signatures:
+            self._consumed_signatures.pop(next(iter(self._consumed_signatures)), None)
+
     def _evidence_status(self) -> str:
         llm_url = str(getattr(self.settings, "llm_url", "") or "")
         llm_key = str(getattr(self.settings, "llm_key", "") or "")
@@ -286,33 +388,34 @@ class RuntimeBridge:
         traceparent: str | None = None,
     ) -> str | None:
         configured_key = getattr(self.settings, "api_key", "")
-        if (
-            not isinstance(configured_key, str)
-            or not configured_key
-            or has_control_chars(configured_key)
-            or not isinstance(service_key, str)
-            or not service_key
-            or has_control_chars(service_key)
-            or not hmac.compare_digest(service_key, configured_key)
-        ):
+        expected_valid = _is_safe_ascii_secret(configured_key)
+        supplied_valid = _is_safe_ascii_secret(service_key)
+        expected_key_bytes = configured_key.encode("utf-8") if expected_valid else b""
+        supplied_key_bytes = service_key.encode("utf-8", errors="replace") if isinstance(service_key, str) else b""
+        key_matched = hmac.compare_digest(supplied_key_bytes, expected_key_bytes)
+        if not (expected_valid and supplied_valid and key_matched):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
         if (
             not isinstance(capability, str)
-            or not capability
+            or not capability.strip()
             or len(capability) > 256
             or has_control_chars(capability)
+            or _SURROGATE_OR_NUL_RE.search(capability)
             or not _is_hex_sha256(signature)
             or not _is_hex_sha256(capability_digest)
         ):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
-        expected_digest = hashlib.sha256(capability.encode("utf-8")).hexdigest()
-        if not hmac.compare_digest(expected_digest, capability_digest):
+        try:
+            expected_digest = hashlib.sha256(capability.encode("utf-8")).hexdigest()
+        except UnicodeEncodeError:
+            raise RuntimeBridgeError("AUTH_INVALID", 401) from None
+        if not hmac.compare_digest(expected_digest.encode("ascii"), capability_digest.encode("ascii")):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
         try:
             expected = capability_signature(service_key, request.runId, request.requestId, request.scope.turnExpiresAt)
         except ValueError:
             raise RuntimeBridgeError("AUTH_INVALID", 401) from None
-        if not hmac.compare_digest(expected, signature):
+        if not hmac.compare_digest(expected.encode("ascii"), signature.encode("ascii")):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
         if traceparent is not None:
             clean_tp = sanitize_traceparent(traceparent)
@@ -376,6 +479,7 @@ class RuntimeBridge:
             if remaining <= 0:
                 raise RuntimeBridgeError("UPSTREAM_TIMEOUT", 503)
             if done.wait(timeout=min(remaining, 0.02)):
+                thread.join(timeout=0.05)
                 break
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeBridgeError("RUN_CANCELLED", 499)
@@ -412,17 +516,34 @@ class RuntimeBridge:
             raise RuntimeBridgeError("RUN_CANCELLED", 499)
 
         key = (request.runId, request.requestId)
-        fingerprint = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
-        scope_fingerprint = _fingerprint(request.scope, request.allowedTools)
+        try:
+            for tool_def in request.allowedTools:
+                _assert_max_json_depth(tool_def.parameters)
+            for tool_res in request.toolResults:
+                _assert_max_json_depth(tool_res.result)
+            fingerprint = hashlib.sha256(
+                (request.model_dump_json() + "|" + (capability_digest or "")).encode("utf-8")
+            ).hexdigest()
+            scope_fingerprint = _fingerprint(request.scope, request.allowedTools)
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            with self._lock:
+                self._turns_failed += 1
+            raise RuntimeBridgeError("INVALID_CONTINUE" if request.phase == "CONTINUE" else "INVALID_START", 422) from None
 
         with self._lock:
-            self._prune_locked(datetime.now(timezone.utc).timestamp())
+            now_lock = datetime.now(timezone.utc).timestamp()
+            self._prune_locked(now_lock)
             prior = self._responses.get(key)
             if prior:
                 if prior[1] != fingerprint:
                     self._turns_failed += 1
                     raise RuntimeBridgeError("REQUEST_CONFLICT", 409)
                 return prior[2]
+            if signature is not None:
+                consumed = self._consumed_signatures.get(signature)
+                if consumed is not None and consumed[0] > now_lock:
+                    self._turns_failed += 1
+                    raise RuntimeBridgeError("SIGNATURE_REPLAYED", 409)
             if key in self._inflight_requests:
                 self._turns_failed += 1
                 raise RuntimeBridgeError("REQUEST_IN_PROGRESS", 409)
@@ -476,13 +597,37 @@ class RuntimeBridge:
                     self._turns_failed += 1
                     raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
                 candidate_messages = list(state.messages)
+                try:
+                    total_msg_bytes = sum(_message_utf8_bytes(m) for m in candidate_messages)
+                except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+                    self._turns_failed += 1
+                    raise RuntimeBridgeError("INVALID_CONTINUE", 422) from None
                 for expected_id, _ in state.pending_calls:
                     matched = results_by_id[expected_id]
-                    serialized_result = json.dumps(matched.result, ensure_ascii=False, separators=(",", ":"))
-                    if len(serialized_result.encode("utf-8")) > MAX_TOOL_RESULT_BYTES:
+                    try:
+                        _assert_max_json_depth(matched.result)
+                        serialized_result = json.dumps(
+                            matched.result,
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                            allow_nan=False,
+                        )
+                        encoded_result = serialized_result.encode("utf-8")
+                        tool_msg = {
+                            "role": "tool",
+                            "tool_call_id": matched.callId,
+                            "name": matched.name,
+                            "content": serialized_result,
+                        }
+                        tool_msg_bytes = _message_utf8_bytes(tool_msg)
+                    except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+                        self._turns_failed += 1
+                        raise RuntimeBridgeError("INVALID_CONTINUE", 422) from None
+                    if len(encoded_result) > MAX_TOOL_RESULT_BYTES or total_msg_bytes + tool_msg_bytes > MAX_CONVERSATION_BYTES:
                         self._turns_failed += 1
                         raise RuntimeBridgeError("TOOL_RESULT_TOO_LARGE", 422)
-                    candidate_messages.append({"role": "tool", "tool_call_id": matched.callId, "name": matched.name, "content": serialized_result})
+                    total_msg_bytes += tool_msg_bytes
+                    candidate_messages.append(tool_msg)
                 tools = list(state.tools)
                 continuation_id = request.continuationId
                 prior_tool_calls = state.tool_calls
@@ -586,19 +731,33 @@ class RuntimeBridge:
                         or not call_id
                         or len(call_id) > 128
                         or has_control_chars(call_id)
+                        or _SURROGATE_OR_NUL_RE.search(call_id)
                         or call_id in seen_call_ids
                         or call_id in prior_call_ids
                     ):
                         raise RuntimeBridgeError("INVALID_TOOL_CALL", 422)
                     seen_call_ids.add(call_id)
                     if isinstance(arguments, str):
-                        if len(arguments.encode("utf-8")) > MAX_TOOL_ARGUMENTS_BYTES:
+                        try:
+                            arg_bytes = arguments.encode("utf-8")
+                        except UnicodeEncodeError:
+                            raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422) from None
+                        if len(arg_bytes) > MAX_TOOL_ARGUMENTS_BYTES:
                             raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
                         try:
-                            arguments = json.loads(arguments)
-                        except (TypeError, ValueError):
+                            arguments = json.loads(arguments, parse_constant=_reject_json_constant)
+                        except (TypeError, ValueError, RecursionError):
                             raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422) from None
                     if not isinstance(arguments, dict):
+                        raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
+                    try:
+                        _assert_max_json_depth(arguments)
+                        dict_arg_bytes = json.dumps(
+                            arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+                        ).encode("utf-8")
+                    except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+                        raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422) from None
+                    if len(dict_arg_bytes) > MAX_TOOL_ARGUMENTS_BYTES:
                         raise RuntimeBridgeError("INVALID_TOOL_ARGUMENTS", 422)
                     try:
                         arguments = SearchProductsArguments.model_validate(arguments, strict=True).model_dump(by_alias=True, mode="json")
@@ -607,8 +766,24 @@ class RuntimeBridge:
                     parsed.append(RuntimeToolCall(callId=call_id, name=name, arguments=arguments))
                 if prior_tool_calls + len(parsed) > MAX_TOOL_CALLS:
                     raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
+                assistant_msg = {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": call.callId,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": json.dumps(call.arguments, ensure_ascii=False, separators=(",", ":")),
+                            },
+                        }
+                        for call in parsed
+                    ],
+                }
                 committed_messages = list(candidate_messages)
-                committed_messages.append({"role": "assistant", "tool_calls": [{"id": call.callId, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False, separators=(",", ":"))}} for call in parsed]})
+                committed_messages.append(assistant_msg)
+                if sum(_message_utf8_bytes(m) for m in committed_messages) > MAX_CONVERSATION_BYTES:
+                    raise RuntimeBridgeError("CONVERSATION_TOO_LARGE", 422)
                 next_state = _Continuation(
                     run_id=request.runId,
                     scope_fingerprint=scope_fingerprint,
@@ -625,6 +800,8 @@ class RuntimeBridge:
                         raise RuntimeBridgeError("CONTINUATION_CONFLICT", 409)
                     self._continuations[continuation_id] = next_state
                     self._responses[key] = (request.scope.turnExpiresAt, fingerprint, response)
+                    if signature is not None:
+                        self._consumed_signatures[signature] = (request.scope.turnExpiresAt, key, fingerprint)
                     self._prune_locked(datetime.now(timezone.utc).timestamp())
             else:
                 answer = message.get("content") if isinstance(message, Mapping) else None
@@ -632,19 +809,26 @@ class RuntimeBridge:
                     raise RuntimeBridgeError("EMPTY_MODEL_ANSWER", 422)
                 if _looks_like_plain_text_tool_call(answer):
                     raise RuntimeBridgeError("PLAIN_TEXT_TOOL_CALL_REJECTED", 422)
-                response = self._response(request, status="FINAL", continuationId=continuation_id, answer=answer.strip(), evidenceStatus=evidence_status, usage=safe_usage, durationMs=int((time.perf_counter()-started)*1000))
+                clean_answer = _redact_bridge_answer(answer)
+                if not clean_answer:
+                    raise RuntimeBridgeError("EMPTY_MODEL_ANSWER", 422)
+                if len(clean_answer) > MAX_BODY_TEXT:
+                    raise RuntimeBridgeError("INVALID_MODEL_RESPONSE", 422)
+                response = self._response(request, status="FINAL", continuationId=continuation_id, answer=clean_answer, evidenceStatus=evidence_status, usage=safe_usage, durationMs=int((time.perf_counter()-started)*1000))
                 with self._lock:
                     if expected_state is not None and self._continuations.get(continuation_id) is not expected_state:
                         raise RuntimeBridgeError("CONTINUATION_CONFLICT", 409)
                     self._continuations.pop(continuation_id, None)
                     self._responses[key] = (request.scope.turnExpiresAt, fingerprint, response)
+                    if signature is not None:
+                        self._consumed_signatures[signature] = (request.scope.turnExpiresAt, key, fingerprint)
                     self._prune_locked(datetime.now(timezone.utc).timestamp())
             logger.info(
                 "runtime_bridge_turn run_id=%s request_id=%s trace_id=%s span_id=%s phase=%s status=%s tool_calls=%d duration_ms=%d",
-                request.runId,
-                obs_request_id.get(),
-                obs_trace_id.get(),
-                obs_span_id.get(),
+                _sanitize_log_field(request.runId),
+                _sanitize_log_field(obs_request_id.get()),
+                _sanitize_log_field(obs_trace_id.get()),
+                _sanitize_log_field(obs_span_id.get()),
                 request.phase,
                 response.status,
                 len(response.toolCalls),
@@ -655,19 +839,19 @@ class RuntimeBridge:
                 self._turns_failed += 1
             logger.warning(
                 "runtime_bridge_failed run_id=%s request_id=%s trace_id=%s span_id=%s phase=%s error_code=%s http_status=%d",
-                request.runId,
-                obs_request_id.get(),
-                obs_trace_id.get(),
-                obs_span_id.get(),
+                _sanitize_log_field(request.runId),
+                _sanitize_log_field(obs_request_id.get()),
+                _sanitize_log_field(obs_trace_id.get()),
+                _sanitize_log_field(obs_span_id.get()),
                 request.phase,
-                error.code,
+                _sanitize_error_code(error.code),
                 error.status,
             )
             raise
         except AgentModelError as error:
             with self._lock:
                 self._turns_failed += 1
-            code = str(getattr(error, "code", "AI_UNAVAILABLE"))
+            code = _sanitize_error_code(getattr(error, "code", "AI_UNAVAILABLE"), fallback="AI_UNAVAILABLE")
             status = (
                 499
                 if code == "RUN_CANCELLED"
@@ -690,6 +874,24 @@ class RuntimeBridge:
             with self._lock:
                 self._turns_failed += 1
             raise RuntimeBridgeError("INVALID_MODEL_RESPONSE", 422) from None
+        except Exception as error:  # noqa: BLE001 - 严禁向下游透出未脱敏异常正文或凭据
+            with self._lock:
+                self._turns_failed += 1
+            logger.warning(
+                "runtime_bridge_failed run_id=%s request_id=%s trace_id=%s span_id=%s phase=%s error_code=%s error_type=%s http_status=503",
+                _sanitize_log_field(request.runId),
+                _sanitize_log_field(obs_request_id.get()),
+                _sanitize_log_field(obs_trace_id.get()),
+                _sanitize_log_field(obs_span_id.get()),
+                request.phase,
+                "AI_UNAVAILABLE",
+                _sanitize_log_field(type(error).__name__, max_len=48),
+            )
+            raise RuntimeBridgeError("AI_UNAVAILABLE", 503) from None
+        except BaseException:
+            with self._lock:
+                self._turns_failed += 1
+            raise
         finally:
             with self._lock:
                 self._inflight_requests.discard(key)
