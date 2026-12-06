@@ -127,3 +127,41 @@ export interface ObservabilitySnapshotResponseDTO {
   routes: RouteMetricResponseDTO[];
   customCounters: Record<string, number>;
 }
+
+export type RestockUrgency = 'CRITICAL' | 'LOW' | 'WATCH';
+
+export interface RestockAlertResponseDTO {
+  skuId: string;
+  productId: string;
+  productTitle: string;
+  specKey: string;
+  available: number;
+  recentSoldQuantity: number;
+  estimatedDaysOfCover: number | null;
+  suggestedRestockQuantity: number;
+  urgency: RestockUrgency;
+}
+
+export type MerchantHealthStatus = 'HEALTHY' | 'WATCH' | 'ACTION_REQUIRED';
+
+export interface MerchantInsightsResponseDTO {
+  merchantId: string;
+  merchantName: string;
+  windowDays: number;
+  generatedAt: string;
+  healthStatus: MerchantHealthStatus;
+  totalOrders: number;
+  paidOrders: number;
+  completedOrders: number;
+  refundedOrders: number;
+  refundRate: number | null;
+  completedAmountCent: number;
+  pendingPickupCount: number;
+  readyPickupCount: number;
+  openAfterSaleCount: number;
+  activeSkuCount: number;
+  zeroStockSkuCount: number;
+  lowStockSkuCount: number;
+  restockAlerts: RestockAlertResponseDTO[];
+  actionHints: string[];
+}
