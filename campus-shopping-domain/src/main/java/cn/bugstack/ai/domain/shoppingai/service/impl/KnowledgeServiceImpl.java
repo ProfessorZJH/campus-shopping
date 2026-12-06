@@ -21,6 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class KnowledgeServiceImpl implements IKnowledgeService {
 
+    private static final int MAX_ID_LENGTH = 36;
+    private static final int MAX_BASE_NAME_LENGTH = 100;
+    private static final int MAX_TITLE_LENGTH = 120;
+    private static final int MAX_CONTENT_CHARS = 100_000;
+    private static final int MAX_VISIBLE_SCOPE = 1000;
+    private static final int MAX_CITATION_IDS = 20;
     private static final int MAX_OWNER_DOCUMENTS = 1000;
     private static final long MAX_OWNER_CONTENT_BYTES = 100L * 1024 * 1024;
     private static final int MAX_INDEX_PER_MINUTE = 60;
@@ -35,18 +41,25 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
 
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeBaseVO createBase(String name, String merchant, String visibility, String actor) {
-        require(actor != null && !actor.isBlank() && actor.length() <= 36, ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedActor = requireSafeId(actor);
+        require(merchant == null || !containsControlChar(merchant), ResponseCode.ILLEGAL_PARAMETER);
         String normalizedMerchant = merchant == null || merchant.isBlank() ? null : merchant.strip();
-        require(normalizedMerchant == null || normalizedMerchant.length() <= 36, ResponseCode.ILLEGAL_PARAMETER);
+        require(normalizedMerchant == null || normalizedMerchant.length() <= MAX_ID_LENGTH, ResponseCode.ILLEGAL_PARAMETER);
         require(
             visibility != null &&
+                !containsControlChar(visibility) &&
                 (normalizedMerchant == null
                     ? Set.of("PUBLIC", "PLATFORM_INTERNAL").contains(visibility)
                     : Set.of("PUBLIC", "MERCHANT_INTERNAL").contains(visibility)),
             ResponseCode.ILLEGAL_PARAMETER
         );
-        KnowledgeBaseVO b = new KnowledgeBaseVO(UUID.randomUUID().toString(), text(name, "知识库名称", 100), normalizedMerchant, visibility);
-        repository.createBase(b, actor);
+        KnowledgeBaseVO b = new KnowledgeBaseVO(
+            UUID.randomUUID().toString(),
+            requireSingleLineText(name, "知识库名称", MAX_BASE_NAME_LENGTH),
+            normalizedMerchant,
+            visibility
+        );
+        repository.createBase(b, normalizedActor);
         return b;
     }
 
@@ -55,84 +68,124 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     }
 
     public KnowledgeBaseVO base(String id) {
-        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        var b = repository.base(id);
+        String normalizedId = requireSafeId(id);
+        var b = repository.base(normalizedId);
         require(b != null, ResponseCode.NOT_FOUND);
         return b;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeDocumentVO createDocument(String root, String base, String title, String content) {
-        base(base);
-        String normalizedRoot = root == null || root.isBlank() ? null : text(root, "文档根标识", 36);
-        String normalizedTitle = text(title, "文档标题", 120);
-        String body = text(content, "文档正文", 100000);
-        require(body.indexOf('\0') < 0, ResponseCode.UPLOAD_INVALID);
+        String normalizedBase = requireSafeId(base);
+        base(normalizedBase);
+        require(root == null || !containsControlChar(root), ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedRoot = root == null || root.isBlank() ? null : requireSingleLineText(root, "文档根标识", MAX_ID_LENGTH);
+        String normalizedTitle = requireSingleLineText(title, "文档标题", MAX_TITLE_LENGTH);
+        String body = text(content, "文档正文", MAX_CONTENT_CHARS);
+        require(content.indexOf('\0') < 0 && body.indexOf('\0') < 0, ResponseCode.UPLOAD_INVALID);
         long contentBytes = body.getBytes(StandardCharsets.UTF_8).length;
         require(contentBytes > 0 && contentBytes <= MAX_OWNER_CONTENT_BYTES, ResponseCode.ILLEGAL_PARAMETER);
-        repository.reserveDocumentQuota(base, contentBytes, MAX_OWNER_DOCUMENTS, MAX_OWNER_CONTENT_BYTES);
-        return repository.createDocument(UUID.randomUUID().toString(), normalizedRoot, base, normalizedTitle, body);
+        repository.reserveDocumentQuota(normalizedBase, contentBytes, MAX_OWNER_DOCUMENTS, MAX_OWNER_CONTENT_BYTES);
+        KnowledgeDocumentVO created = repository.createDocument(UUID.randomUUID().toString(), normalizedRoot, normalizedBase, normalizedTitle, body);
+        if (created != null) {
+            // 校验版本链 rootId 一致性与版本号单调递增，防止持久化层异常返回破坏版本链不变量。
+            require(created.version() >= 1, ResponseCode.STATE_CONFLICT);
+            if (normalizedRoot != null) {
+                require(normalizedRoot.equals(created.rootId()) && created.version() >= 2, ResponseCode.STATE_CONFLICT);
+            }
+        }
+        return created;
     }
 
     public KnowledgeDocumentVO document(String id) {
-        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        var d = repository.document(id);
+        String normalizedId = requireSafeId(id);
+        var d = repository.document(normalizedId);
         require(d != null, ResponseCode.NOT_FOUND);
         return d;
     }
 
     public List<KnowledgeDocumentVO> documents(String base, int page, int size) {
-        require(base != null && !base.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        return repository.documents(base, offset(page, size), size);
+        String normalizedBase = requireSafeId(base);
+        return repository.documents(normalizedBase, offset(page, size), size);
     }
 
     public long countDocuments(String base) {
-        require(base != null && !base.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        return repository.countDocuments(base);
+        String normalizedBase = requireSafeId(base);
+        return repository.countDocuments(normalizedBase);
     }
 
     public List<KnowledgeScopeVO> visibleScope(List<String> bases) {
-        List<KnowledgeScopeVO> scope = repository.visibleScope(bases);
-        require(scope.size() <= 1000, ResponseCode.KNOWLEDGE_SCOPE_TOO_LARGE);
+        if (bases == null || bases.isEmpty()) return List.of();
+        List<String> normalizedBases = bases.stream().map(KnowledgeServiceImpl::requireSafeId).distinct().toList();
+        List<KnowledgeScopeVO> scope = repository.visibleScope(normalizedBases);
+        if (scope == null) return List.of();
+        require(scope.size() <= MAX_VISIBLE_SCOPE, ResponseCode.KNOWLEDGE_SCOPE_TOO_LARGE);
         return scope;
     }
 
     public List<KnowledgeDocumentVO> documentsByIds(List<String> ids) {
-        require(ids != null && ids.size() <= 20 && ids.stream().allMatch(id -> id != null && !id.isBlank()), ResponseCode.ILLEGAL_PARAMETER);
-        return ids.isEmpty() ? List.of() : repository.documentsByIds(ids.stream().distinct().toList());
+        require(ids != null && ids.size() <= MAX_CITATION_IDS, ResponseCode.ILLEGAL_PARAMETER);
+        List<String> normalized = ids.stream().map(KnowledgeServiceImpl::requireSafeId).distinct().toList();
+        return normalized.isEmpty() ? List.of() : repository.documentsByIds(normalized);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeIndexAttemptVO beginIndex(String id) {
-        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        repository.reserveIndexQuota(id, MAX_INDEX_PER_MINUTE, MAX_CONCURRENT_INDEXES);
-        var attempt = new KnowledgeIndexAttemptVO(id, UUID.randomUUID().toString());
-        repository.beginIndex(id, attempt.token());
+        String normalizedId = requireSafeId(id);
+        repository.reserveIndexQuota(normalizedId, MAX_INDEX_PER_MINUTE, MAX_CONCURRENT_INDEXES);
+        var attempt = new KnowledgeIndexAttemptVO(normalizedId, UUID.randomUUID().toString());
+        repository.beginIndex(normalizedId, attempt.token());
         return attempt;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public boolean completeIndex(KnowledgeIndexAttemptVO attempt, boolean ready, String error) {
         require(attempt != null, ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedDocId = requireSafeId(attempt.documentId());
+        String normalizedToken = requireSafeId(attempt.token());
+        KnowledgeIndexAttemptVO normalizedAttempt =
+            normalizedDocId.equals(attempt.documentId()) && normalizedToken.equals(attempt.token())
+                ? attempt
+                : new KnowledgeIndexAttemptVO(normalizedDocId, normalizedToken);
         var status = ready ? KnowledgeIndexStatusEnumVO.READY : KnowledgeIndexStatusEnumVO.FAILED;
         String normalizedError = ready ? "" : sanitizeError(error);
-        return repository.completeIndex(attempt, status.getCode(), normalizedError);
+        return repository.completeIndex(normalizedAttempt, status.getCode(), normalizedError);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void publish(String id) {
-        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        var publication = repository.lockPublication(id);
+        String normalizedId = requireSafeId(id);
+        var publication = repository.lockPublication(normalizedId);
         publication.publish();
         repository.savePublication(publication);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void withdraw(String id) {
-        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
-        var publication = repository.lockPublication(id);
+        String normalizedId = requireSafeId(id);
+        var publication = repository.lockPublication(normalizedId);
         publication.withdraw();
         repository.savePublication(publication);
+    }
+
+    private static String requireSafeId(String id) {
+        require(id != null && !id.isBlank() && !containsControlChar(id), ResponseCode.ILLEGAL_PARAMETER);
+        String normalized = id.strip();
+        require(normalized.length() <= MAX_ID_LENGTH, ResponseCode.ILLEGAL_PARAMETER);
+        return normalized;
+    }
+
+    private static String requireSingleLineText(String value, String field, int max) {
+        String normalized = text(value, field, max);
+        require(!containsControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return normalized;
+    }
+
+    private static boolean containsControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static String sanitizeError(String error) {
