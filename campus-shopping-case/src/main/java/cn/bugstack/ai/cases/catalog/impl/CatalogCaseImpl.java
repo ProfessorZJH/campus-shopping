@@ -3,7 +3,9 @@ package cn.bugstack.ai.cases.catalog.impl;
 import static cn.bugstack.ai.types.common.Checks.require;
 
 import cn.bugstack.ai.cases.catalog.ICatalogCase;
+import cn.bugstack.ai.cases.catalog.model.ProductCatalogChangedEvent;
 import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
+import cn.bugstack.ai.domain.catalog.adapter.repository.IProductImageRepository;
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductCreateCommandEntity;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
@@ -13,9 +15,15 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
+import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,24 +31,40 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CatalogCaseImpl implements ICatalogCase {
 
+    private static final Logger log = LoggerFactory.getLogger(CatalogCaseImpl.class);
+
     private final ICatalogService catalog;
     private final IInventoryService inventory;
     private final IMerchantService merchants;
     private final IAccessService access;
-    private final cn.bugstack.ai.domain.catalog.adapter.repository.IProductImageRepository images;
+    private final IProductImageRepository images;
+    private final ApplicationEventPublisher eventPublisher;
 
     public CatalogCaseImpl(
         ICatalogService catalog,
         IInventoryService inventory,
         IMerchantService merchants,
         IAccessService access,
-        cn.bugstack.ai.domain.catalog.adapter.repository.IProductImageRepository images
+        IProductImageRepository images
+    ) {
+        this(catalog, inventory, merchants, access, images, null);
+    }
+
+    @Autowired
+    public CatalogCaseImpl(
+        ICatalogService catalog,
+        IInventoryService inventory,
+        IMerchantService merchants,
+        IAccessService access,
+        IProductImageRepository images,
+        @Nullable ApplicationEventPublisher eventPublisher
     ) {
         this.catalog = catalog;
         this.inventory = inventory;
         this.merchants = merchants;
         this.access = access;
         this.images = images;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -55,7 +79,9 @@ public class CatalogCaseImpl implements ICatalogCase {
             .getSkus()
             .stream()
             .collect(java.util.stream.Collectors.toMap(sku -> sku.id(), sku -> new StockVO(merchant, owner.storeId(), sku.id(), 0, 0, 0)));
-        return ProductReadModel.from(product, owner.name(), owner.storeName(), owner.location(), stocks, images.findAll(product.getId()));
+        ProductReadModel readModel = ProductReadModel.from(product, owner.name(), owner.storeName(), owner.location(), stocks, images.findAll(product.getId()));
+        publishCatalogChanged(product.getId(), "PRODUCT_CREATED");
+        return readModel;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -76,7 +102,16 @@ public class CatalogCaseImpl implements ICatalogCase {
             .stream()
             .collect(java.util.stream.Collectors.toMap(StockVO::skuId, stock -> stock));
         // 商品行已锁定；图片需当前读，不能将旧事务快照混入写操作响应。
-        return ProductReadModel.from(product, owner.name(), owner.storeName(), owner.location(), stocks, images.findAllForUpdate(product.getId()));
+        ProductReadModel readModel = ProductReadModel.from(
+            product,
+            owner.name(),
+            owner.storeName(),
+            owner.location(),
+            stocks,
+            images.findAllForUpdate(product.getId())
+        );
+        publishCatalogChanged(product.getId(), "SKU_CREATED");
+        return readModel;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -85,6 +120,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requirePermission(actor, merchant, "product.write");
         if (active) merchants.requireActiveForNewTrade(merchant);
         catalog.changeSkuStatus(merchant, product, sku, active, version);
+        publishCatalogChanged(product, "SKU_STATUS_CHANGED");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -93,6 +129,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requirePermission(actor, merchant, "product.write");
         merchants.requireActiveForNewTrade(merchant);
         catalog.changePrice(merchant, product, sku, price, version);
+        publishCatalogChanged(product, "SKU_PRICE_CHANGED");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -111,6 +148,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requirePermission(actor, merchant, "product.write");
         merchants.requireActiveForNewTrade(merchant);
         catalog.edit(merchant, product, title, desc, category, image, imageUrls, version);
+        publishCatalogChanged(product, "PRODUCT_UPDATED");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -119,6 +157,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requirePermission(actor, merchant, "product.write");
         if (published) merchants.requireActiveForNewTrade(merchant);
         catalog.publish(merchant, product, published);
+        publishCatalogChanged(product, published ? "PRODUCT_PUBLISHED" : "PRODUCT_UNPUBLISHED");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -127,6 +166,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requireAdmin(actor);
         catalog.forceUnpublish(product);
         access.audit(actor, "PRODUCT_FORCE_UNPUBLISH", product, null, "平台下架商品");
+        publishCatalogChanged(product, "PRODUCT_FORCE_UNPUBLISHED");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -152,5 +192,17 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requireAdmin(actor);
         catalog.category(code, name, active);
         access.audit(actor, "CATEGORY_CHANGED", code, null, "维护平台商品类目");
+    }
+
+    /** 写操作完成后在事务内发布变更事件；监听端仅在提交后处理，且任何通知异常不得回滚主交易事务。 */
+    private void publishCatalogChanged(String productId, String reason) {
+        if (eventPublisher == null || productId == null || productId.isBlank()) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(new ProductCatalogChangedEvent(productId, reason));
+        } catch (RuntimeException error) {
+            log.warn("catalog_change_event_publish_failed diagnostic={}", FailureDiagnostics.describe(error));
+        }
     }
 }
