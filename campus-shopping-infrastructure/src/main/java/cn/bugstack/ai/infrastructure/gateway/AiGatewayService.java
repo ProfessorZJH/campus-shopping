@@ -34,6 +34,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
@@ -208,6 +209,7 @@ public class AiGatewayService {
         int timeout = Math.max(1, Math.min(timeoutSeconds, 120));
         CompletableFuture<HttpResponse<StreamChunkQueue>> future = null;
         AtomicReference<StreamChunkQueue> createdStream = new AtomicReference<>();
+        AtomicBoolean aborted = new AtomicBoolean(false);
         boolean streamOpened = false;
         int status = 0;
         boolean success = false;
@@ -215,6 +217,15 @@ public class AiGatewayService {
         String failureType = "RemoteStatus";
         try (var permit = resources.acquire()) {
             try {
+                String requestBody;
+                try {
+                    requestBody = mapper.writeValueAsString(payload);
+                } catch (JsonProcessingException e) {
+                    failureType = e.getClass().getSimpleName();
+                    log.debug("ai_request_serialize_failed operation=/v1/query/stream diagnostic={}", FailureDiagnostics.describe(e));
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
                 HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.replaceAll("/$", "") + "/v1/query/stream"))
                     .timeout(Duration.ofSeconds(timeout))
@@ -222,11 +233,12 @@ public class AiGatewayService {
                     .header("Accept", "text/event-stream")
                     .header("X-Service-Key", key);
                 applyCorrelationHeaders(builder, requestId);
-                HttpRequest httpRequest = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
+                HttpRequest httpRequest = builder.POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8)).build();
                 future = client.sendAsync(httpRequest, responseInfo -> {
                     // 非 2xx 响应无需缓冲错误正文，直接有界丢弃并保持连接干净。
                     StreamChunkQueue subscriber = new StreamChunkQueue(responseInfo.statusCode() / 100 != 2);
                     createdStream.set(subscriber);
+                    if (aborted.get()) subscriber.close();
                     return subscriber;
                 });
                 HttpResponse<StreamChunkQueue> response;
@@ -296,6 +308,9 @@ public class AiGatewayService {
                 throw e;
             }
         } finally {
+            if (!streamOpened) {
+                aborted.set(true);
+            }
             if (future != null && !streamOpened) {
                 if (!future.cancel(true) && future.isDone() && !future.isCancelled() && !future.isCompletedExceptionally()) {
                     HttpResponse<StreamChunkQueue> late = future.getNow(null);
@@ -657,12 +672,13 @@ public class AiGatewayService {
             if (closed) return;
             if (discardOnly) {
                 for (ByteBuffer part : item) {
-                    discardedBytes += part.remaining();
+                    int remaining = part.remaining();
                     part.position(part.limit());
-                    if (discardedBytes > MAX_ERROR_DRAIN_BYTES) {
+                    if (remaining > MAX_ERROR_DRAIN_BYTES - discardedBytes) {
                         close();
                         return;
                     }
+                    discardedBytes += remaining;
                 }
                 requestOne();
                 return;
@@ -711,6 +727,7 @@ public class AiGatewayService {
         }
 
         byte[] poll(long deadlineNanos) throws IOException, InterruptedException {
+            if (deadlineNanos - System.nanoTime() <= 0) throw new IOException("AI stream timeout");
             Object immediate = queue.poll();
             if (immediate != null) return unwrapItem(immediate);
             Throwable error = terminalError;
@@ -866,12 +883,21 @@ public class AiGatewayService {
         String failureType = "RemoteStatus";
         int timeout = Math.max(1, Math.min(timeoutSeconds, 120));
         try (var permit = resources.acquire()) {
+            String requestBody;
+            try {
+                requestBody = mapper.writeValueAsString(payload);
+            } catch (JsonProcessingException e) {
+                failureType = e.getClass().getSimpleName();
+                log.debug("ai_request_serialize_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                releaseBreakerNeutral(breaker, breakerPermit);
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url.replaceAll("/$", "") + path))
                 .timeout(Duration.ofSeconds(timeout))
                 .header("Content-Type", "application/json")
                 .header("X-Service-Key", key);
             applyCorrelationHeaders(builder, requestId);
-            HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build();
+            HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8)).build();
             pending = client.sendAsync(request, responseInfo ->
                 responseInfo.statusCode() / 100 == 2
                     ? new BoundedHttpBodySubscriber(1_000_000)
@@ -893,7 +919,16 @@ public class AiGatewayService {
                 }
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
-            T result = mapper.readValue(response.body(), type);
+            T result;
+            try {
+                result = mapper.readValue(response.body(), type);
+            } catch (JsonProcessingException e) {
+                // 严禁将含原始下游正文片段的 Jackson 异常挂为 cause 透出。
+                failureType = e.getClass().getSimpleName();
+                log.debug("ai_response_malformed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                recordBreakerFailure(breaker, breakerPermit);
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             if (result == null) {
                 recordBreakerFailure(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);

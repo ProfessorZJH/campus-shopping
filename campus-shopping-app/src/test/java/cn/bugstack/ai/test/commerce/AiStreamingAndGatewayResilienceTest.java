@@ -271,6 +271,24 @@ class AiStreamingAndGatewayResilienceTest {
             AppException floodError = assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery(secretPrompt), null));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), floodError.getCode());
 
+            // 5. JSON 非流式端点（/v1/recall）返回坏 JSON 同样绝不得通过 cause 或日志泄漏下游正文或凭据。
+            HttpServer jsonServer = startLoopbackServer();
+            jsonServer.createContext("/v1/recall", exchange -> {
+                try (exchange) {
+                    exchange.getRequestBody().readAllBytes();
+                    byte[] broken = ("{\"query\":\"" + secretBody + "\",\"api_key\":\"" + SERVICE_KEY + "\" broken").getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, broken.length);
+                    exchange.getResponseBody().write(broken);
+                }
+            });
+            AiGatewayService jsonGateway = newGateway(jsonServer);
+            AppException malformedJson = assertThrows(AppException.class, () -> jsonGateway.recall(new AiGatewayDTO.RecallRequest(secretPrompt, List.of())));
+            assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), malformedJson.getCode());
+            assertNull(malformedJson.getCause(), "坏 JSON 响应不得挂载含下游正文片段的 Jackson 异常为 cause");
+            assertFalse(malformedJson.getInfo().contains(secretBody));
+            assertFalse(malformedJson.getMessage().contains(secretBody));
+
             // 校验 DEBUG 与 WARN 日志全程不含提示词、服务密钥或下游错误正文。
             for (ILoggingEvent event : appender.list) {
                 String msg = event.getFormattedMessage();
@@ -327,6 +345,26 @@ class AiStreamingAndGatewayResilienceTest {
                                 }
                             }
                         }
+                        case "giant_line_no_newline" -> {
+                            byte[] block = "x".repeat(512).getBytes(StandardCharsets.UTF_8);
+                            for (int i = 0; i < 1024; i++) {
+                                out.write(block);
+                                out.flush();
+                            }
+                        }
+                        case "continuous_fast_drip" -> {
+                            byte[] frame = "event: progress\ndata: {\"bytes\":1}\n\n".getBytes(StandardCharsets.UTF_8);
+                            for (int i = 0; i < 400; i++) {
+                                out.write(frame);
+                                out.flush();
+                                try {
+                                    Thread.sleep(10);
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    return;
+                                }
+                            }
+                        }
                         default -> {}
                     }
                 } catch (IOException ignored) {
@@ -345,6 +383,12 @@ class AiStreamingAndGatewayResilienceTest {
         mode.set("oversized_line");
         assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("q"), null)).getCode());
 
+        // 1b. 无任何换行符的超大单行流必须在达到 maxSseLineChars 时立即中止，绝不无限缓冲导致 OOM。
+        mode.set("giant_line_no_newline");
+        ReflectionTestUtils.setField(gateway, "maxSseTotalBytes", 1_000_000L);
+        assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("q"), null)).getCode());
+        ReflectionTestUtils.setField(gateway, "maxSseTotalBytes", 8192L);
+
         // 2. 多行拼接事件载荷超限立即以 AI0001 中止。
         mode.set("oversized_event");
         assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("q"), null)).getCode());
@@ -353,10 +397,10 @@ class AiStreamingAndGatewayResilienceTest {
         mode.set("oversized_total");
         assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("q"), null)).getCode());
 
-        // 4. 慢滴答流必须受总超时预算严格约束并计入熔断器故障。
+        // 4. 慢滴答流与高频持续流均必须受总超时预算严格约束并计入熔断器故障。
         mode.set("slow_drip");
         MutableClock clock = new MutableClock(Instant.parse("2026-12-06T12:00:00Z"));
-        gateway.configureCircuitBreakers(true, 2, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ZERO, clock);
+        gateway.configureCircuitBreakers(true, 3, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ZERO, clock);
         ReflectionTestUtils.setField(gateway, "maxSseTotalBytes", 1_000_000L);
         ReflectionTestUtils.setField(gateway, "timeoutSeconds", 1);
         long started = System.nanoTime();
@@ -365,6 +409,14 @@ class AiStreamingAndGatewayResilienceTest {
         assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), timeoutEx.getCode());
         assertTrue(elapsedMs < 3500L, "流式总超时预算应在 ~1s 内中止，实际 elapsedMs=" + elapsedMs);
         assertEquals(1, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
+
+        mode.set("continuous_fast_drip");
+        long fastStarted = System.nanoTime();
+        AppException fastTimeoutEx = assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("fast"), bytes -> {}));
+        long fastElapsedMs = (System.nanoTime() - fastStarted) / 1_000_000L;
+        assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), fastTimeoutEx.getCode());
+        assertTrue(fastElapsedMs < 3500L, "持续高频块到达时仍必须在总超时预算内中止，实际 elapsedMs=" + fastElapsedMs);
+        assertEquals(2, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
     }
 
     // ==================== 3. Circuit Breaker 4xx/429 vs 5xx & Transport Fault Isolation ====================
@@ -589,6 +641,46 @@ class AiStreamingAndGatewayResilienceTest {
         assertTrue(a3.completed.get());
         assertTrue(a2.events.stream().anyMatch(e -> e.contains("event:completed")));
         assertTrue(a3.events.stream().anyMatch(e -> e.contains("event:completed")));
+
+        // 6. stop() 彻底结束后允许显式 start() 重启恢复服务，并发 burst 仍严格遵守单用户上限且零注册表泄漏。
+        endpoint.start();
+        assertTrue(endpoint.isRunning());
+        assertTrue(endpoint.isAccepting());
+        CountDownLatch burstRelease = new CountDownLatch(1);
+        CountDownLatch burstStarted = new CountDownLatch(2);
+        doAnswer(inv -> {
+            burstStarted.countDown();
+            assertTrue(burstRelease.await(5, TimeUnit.SECONDS));
+            return new ChatResult("conv-burst", new AiAnswerVO("ok", "LLM", "LOCAL_CHAR_NGRAM_DEMO", "q", "", List.of(), List.of(), 2), null);
+        })
+            .when(shopping)
+            .chatStream(any(), any(), any(), any(), any(), any(), any(), any());
+        CountDownLatch go = new CountDownLatch(1);
+        List<ControllableSseEmitter> burstEmitters = new CopyOnWriteArrayList<>();
+        List<Thread> burstThreads = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            Thread t = new Thread(() -> {
+                try {
+                    go.await(3, TimeUnit.SECONDS);
+                    burstEmitters.add((ControllableSseEmitter) endpoint.stream(chatReq("conv-burst-" + idx, "并发问题" + idx), userA));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            burstThreads.add(t);
+            t.start();
+        }
+        go.countDown();
+        for (Thread t : burstThreads) t.join(5000);
+        assertTrue(burstStarted.await(3, TimeUnit.SECONDS));
+        assertEquals(2, endpoint.activeStreamCount("user-A"), "并发突发场景下单用户活跃流绝不得突破上限 2");
+        long busyCount = burstEmitters.stream().filter(e -> e.events.stream().anyMatch(ev -> ev.contains("AI_STREAM_BUSY"))).count();
+        assertEquals(4L, busyCount, "超出的 4 条并发流应立即收到 AI_STREAM_BUSY");
+        burstRelease.countDown();
+        for (ControllableSseEmitter emitter : burstEmitters) awaitCompleted(emitter);
+        assertEquals(0, endpoint.activeStreamCount());
+        assertEquals(0, endpoint.trackedUserCount());
     }
 
     @Test
@@ -753,6 +845,26 @@ class AiStreamingAndGatewayResilienceTest {
 
         assertThrows(AiTurnCancelledException.class, () -> useCase.chatStream("buyer-1", "conv-cancel", "推荐笔记本", id -> {}, s -> {}, d -> {}, b -> {}));
         verify(conversations).releaseTurn(cancelTurn);
+        verifyNoInteractions(turns);
+
+        // 即使 progress 回调为 null，只要提供 deltaListener 仍必须走流式引擎并在取消时释放租约。
+        ConversationTurnVO deltaOnlyTurn = new ConversationTurnVO("conv-delta-only", "buyer-1", "tok-delta-only-1");
+        when(conversations.beginTurn("buyer-1", "conv-delta-only", "推荐笔记本")).thenReturn(deltaOnlyTurn);
+        AtomicReference<String> deltaOnlyStatus = new AtomicReference<>("RUNNING");
+        when(conversations.turnStatus("buyer-1", "conv-delta-only")).thenAnswer(inv ->
+            new ConversationTurnStatusVO("conv-delta-only", deltaOnlyStatus.get(), null)
+        );
+        doAnswer(inv -> {
+            @SuppressWarnings("unchecked")
+            Consumer<String> deltaCb = inv.getArgument(2);
+            deltaOnlyStatus.set("CANCEL_REQUESTED");
+            deltaCb.accept("仅增量流");
+            return new AiAnswerVO("不应到达", "LLM", "LOCAL_CHAR_NGRAM_DEMO", "笔记本", "", List.of(), List.of(), 5);
+        })
+            .when(engine)
+            .queryStream(any(), isNull(), any());
+        assertThrows(AiTurnCancelledException.class, () -> useCase.chatStream("buyer-1", "conv-delta-only", "推荐笔记本", id -> {}, s -> {}, d -> {}, null));
+        verify(conversations).releaseTurn(deltaOnlyTurn);
         verifyNoInteractions(turns);
 
         // 3. 场景 B：线程在下游等待期间被中断（例如停机排水超时 shutdownNow），释放租约时必须临时清除中断位并事后恢复。

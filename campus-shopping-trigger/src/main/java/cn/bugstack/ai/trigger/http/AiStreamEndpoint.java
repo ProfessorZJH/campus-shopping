@@ -115,27 +115,34 @@ public class AiStreamEndpoint implements SmartLifecycle {
 
     @Override
     public void start() {
-        synchronized (lifecycleLock) {
-            if (running.get()) return;
-            int core = Math.max(1, corePoolSize);
-            int max = Math.max(core, maxPoolSize);
-            this.executor = new ThreadPoolExecutor(
-                core,
-                max,
-                30L,
-                TimeUnit.SECONDS,
-                new SynchronousQueue<>(),
-                runnable -> {
-                    Thread thread = new Thread(runnable, "ai-stream-" + threadSequence.getAndIncrement());
-                    thread.setDaemon(true);
-                    return thread;
-                },
-                new ThreadPoolExecutor.AbortPolicy()
-            );
-            stopped.set(false);
-            accepting.set(true);
-            running.set(true);
+        // 统一锁顺序 drainLock -> lifecycleLock，避免 start() 与并发 stop() 排水收尾交错。
+        synchronized (drainLock) {
+            synchronized (lifecycleLock) {
+                startLocked();
+            }
         }
+    }
+
+    private void startLocked() {
+        if (running.get()) return;
+        int core = Math.max(1, corePoolSize);
+        int max = Math.max(core, maxPoolSize);
+        this.executor = new ThreadPoolExecutor(
+            core,
+            max,
+            30L,
+            TimeUnit.SECONDS,
+            new SynchronousQueue<>(),
+            runnable -> {
+                Thread thread = new Thread(runnable, "ai-stream-" + threadSequence.getAndIncrement());
+                thread.setDaemon(true);
+                return thread;
+            },
+            new ThreadPoolExecutor.AbortPolicy()
+        );
+        stopped.set(false);
+        accepting.set(true);
+        running.set(true);
     }
 
     @Override
@@ -174,8 +181,12 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     }
                 }
             } finally {
-                completeRemainingEmitters();
-                running.set(false);
+                synchronized (lifecycleLock) {
+                    if (this.executor == null && stopped.get()) {
+                        completeRemainingEmitters();
+                        running.set(false);
+                    }
+                }
             }
         }
     }
@@ -260,6 +271,10 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     submitted = true;
                 } catch (RuntimeException rejected) {
                     unregister(active);
+                } catch (Error fatal) {
+                    unregister(active);
+                    completeOnce(active);
+                    throw fatal;
                 }
             }
         }
@@ -278,7 +293,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
         ThreadPoolExecutor pool = this.executor;
         if (pool != null) return pool;
         if (stopped.get()) return null;
-        start();
+        startLocked();
         return this.executor;
     }
 
@@ -320,6 +335,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
     }
 
     private void rejectBusy(ActiveStream active, ChatRequestDTO request) {
+        unregister(active);
         send(active, "failed", errorEnvelope(request.getConversationId(), "AI_STREAM_BUSY"));
         completeOnce(active);
     }

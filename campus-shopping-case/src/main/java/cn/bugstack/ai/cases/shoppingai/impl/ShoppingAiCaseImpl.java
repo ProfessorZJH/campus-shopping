@@ -374,7 +374,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         if (stageListener != null) stageListener.accept("generating");
         boolean knowledgeOnly = ShoppingAnswerPolicy.knowledgeQuestion(question);
         AiAnswerVO answer;
-        if (progress == null) {
+        if (progress == null && deltaListener == null && proposalPreviewListener == null) {
             answer = engine.query(aiQuery);
         } else if (proposalPreviewListener == null) {
             answer = engine.queryStream(aiQuery, guardedProgress, guardedDelta);
@@ -608,6 +608,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
 
     /** 按当前 turn_token 条件释放 600 秒租约；临时清理中断标记确保停机/取消中断路径下数据库释放可靠完成。 */
     private void releaseTurnSafely(ConversationTurnVO turn, Throwable failure) {
+        if (turn == null) return;
         boolean interrupted = Thread.interrupted();
         try {
             conversations.releaseTurn(turn);
