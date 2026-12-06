@@ -149,30 +149,64 @@ def recall_terms(store: KnowledgeStore, question: str, history: list[dict]) -> d
     return {'query': query, 'terms': terms}
 
 
-SERVICE_TOPIC = re.compile(r'退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|使用|备货|到货|分单')
+SERVICE_TOPIC = re.compile(
+    r'退款|退货|售后|自提|取货|营业|配送|快递|邮寄|寄送|支付|付款|发票|保修|质保|换新|使用|备货|到货|分单|'
+    r'限电|功率|用电|温控|保质|服务说明|售后说明|风控|仲裁|隐私|核销|(?i:sop)|安全库存|库存预警|库存补货|交接班'
+)
 SHOPPING_CLAUSE = re.compile(
     r'(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|配齐|搭一份|搭一套|入一|'
-    r'对比|比一下|比比|横向比|(?:挑|选)(?:一款|一个|最|便宜|实惠|划算|低价)|来(?=[一二两三四五六七八九十\d]))'
+    r'对比|比一下|比比|横向比|(?:挑|选)(?:一款|一个|最|便宜|实惠|划算|低价)|来(?=[一二两三四五六七八九十\d])|'
+    r'有没有[^，,。；;！？!?]{1,28}(?:东西|穿戴|用品|工具|神器|款式|替代|卖))'
+)
+_HYPOTHETICAL_POLICY_CLAUSE = re.compile(
+    r'听说|求证|核实一下|真的吗|有这回事|'
+    r'(?:买|购买)[^，,。；;！？!?]{1,18}(?:能不能|能否|可以|是否|支持)'
+)
+_PURE_NEG_CLAUSE_RE = re.compile(r'^(?:不要|不用|不想|别买|别选|别推|别给|别用|不接受|不喜欢|不带|不含|非|无|除)')
+_TITLE_COHERENCE_STOP_CHARS = frozenset(
+    '的一是在不了有和与及或就也都把被给让去来到上下里外中大小多少好很太最能会要想买找选挑换看用做为'
+    '这那它我你他她其个件只条种款类品物东西点子头面边方时天年日早晚间前后左右又还但可否吗呢吧啊呀'
+    '一二两三四五六七八九十百千万几每各别防加厚轻便便携标准升级精选经典简约清新原装旗舰高端通用日常校园宿舍寝室'
+    '护眼静音顺滑速干耐磨淡彩安全温和舒适'
 )
 
 
+def _title_head_chars(title: str) -> set[str]:
+    """提取中文商品标题末段核心品类词根（中文名词短语中心语后置，如“阅读台灯”→{阅,读,台,灯}）。"""
+    cjk = [ch for ch in (title or '') if '\u3400' <= ch <= '\u9fff']
+    tail = cjk[-4:] if len(cjk) > 4 else cjk
+    return {ch for ch in tail if ch not in _TITLE_COHERENCE_STOP_CHARS}
+
+
+def _title_content_chars(title: str) -> set[str]:
+    return {
+        ch for ch in (title or '')
+        if '\u3400' <= ch <= '\u9fff' and ch not in _TITLE_COHERENCE_STOP_CHARS
+    }
+
+
 def knowledge_question(question: str) -> bool:
-    """明确服务/操作问答走知识路径；报价命中不是购买意图证据。"""
+    """明确服务/操作问答或政策求证走知识路径；报价命中或假设性政策提问不是购买意图证据。"""
     return bool(
         SERVICE_TOPIC.search(question)
         and not any(
-            SHOPPING_CLAUSE.search(part) and not SERVICE_TOPIC.search(part)
+            SHOPPING_CLAUSE.search(part)
+            and not SERVICE_TOPIC.search(part)
+            and not _HYPOTHETICAL_POLICY_CLAUSE.search(part)
             for part in re.split(r'[，,。；;！？!?]|顺便|另外|同时', question)
         )
-        and re.search(r'怎么|如何|怎样|流程|规则|规定|政策|说明|须知|多久|什么时候|哪里|在哪|多少|能否|是否|能不能', question)
+        and re.search(
+            r'怎么|如何|怎样|流程|规则|规定|政策|说明|须知|多久|什么时候|哪里|在哪|多少|能否|是否|能不能|有这回事|支持吗|吗[？?]?$',
+            question,
+        )
     )
 
 
 def has_service_inquiry(question: str) -> bool:
-    """混合提问（边挑商品边问自提时间/地点/售后/分单）时允许同时附带已授权公开知识摘要。"""
+    """混合提问（边挑商品边问自提时间/地点/售后/分单/限电/快递）时允许同时附带已授权公开知识摘要。"""
     return bool(
-        re.search(r'退款|退货|售后|自提|取货|营业|配送|支付|付款|发票|保修|质保|换新|使用|备货|到货|分单|温控|保质', question)
-        and re.search(r'几点|时间|怎么|如何|怎样|流程|规则|规定|政策|说明|须知|多久|什么时候|哪里|在哪|地址|位置|能否|是否|能不能|什么规定', question)
+        re.search(r'退款|退货|售后|自提|取货|营业|配送|快递|邮寄|支付|付款|发票|保修|质保|换新|使用|备货|到货|分单|温控|保质|限电|功率|用电|延时', question)
+        and re.search(r'几点|时间|怎么|如何|怎样|流程|规则|规定|政策|说明|须知|多久|什么时候|哪里|在哪|地址|位置|能否|是否|能不能|什么规定|有这回事|支持吗|吗[？?]?$', question)
     )
 
 
@@ -462,11 +496,16 @@ def answer(
     if eligible and not combo_resolved:
         ranked = bm25(product_query, offer_texts)
         semantic_rank = {sku_id: rank for rank, sku_id in enumerate(semantic_sku_ids or [], 1)}
-        # 若存在聚焦诉求子句（去掉背景铺垫与尾部规则问句），与全句 BM25 融合提升核心目标召回。
+        effective_demand = (
+            slot.demand_clause
+            if (slot.demand_clause and not _PURE_NEG_CLAUSE_RE.match(slot.demand_clause.strip()))
+            else ''
+        )
+        # 若存在正向聚焦诉求子句（去掉背景铺垫、纯否定尾部与服务问句），与全句 BM25 融合提升核心目标召回。
         rankings: list[list[tuple[int, float]]] = [ranked]
         rrf_weights: list[float] = [1.0]
-        if slot.demand_clause and slot.demand_clause != product_query:
-            demand_ranked = bm25(slot.demand_clause, offer_texts)
+        if effective_demand and effective_demand != product_query:
+            demand_ranked = bm25(effective_demand, offer_texts)
             if demand_ranked:
                 rankings.append(demand_ranked)
                 rrf_weights.append(1.1)
@@ -474,21 +513,22 @@ def answer(
         for i, o in enumerate(eligible):
             if o['skuId'] in semantic_rank:
                 scores[i] = scores.get(i, 0.0) + reciprocal_rank_contribution(semantic_rank[o['skuId']])
+        ngram_source = effective_demand or product_query
         q_ngrams = {
-            product_query[j:j + k]
+            ngram_source[j:j + k]
             for k in (3, 2)
-            for j in range(max(0, len(product_query) - k + 1))
-            if all('\u3400' <= ch <= '\u9fff' for ch in product_query[j:j + k])
+            for j in range(max(0, len(ngram_source) - k + 1))
+            if all('\u3400' <= ch <= '\u9fff' for ch in ngram_source[j:j + k])
         }
         if q_ngrams:
             for i, o in enumerate(eligible):
                 title_text = o.get('title', '')
                 overlap = sum((3 if len(g) == 3 else 1) for g in q_ngrams if g in title_text)
                 if overlap:
-                    scores[i] = scores.get(i, 0.0) + 0.015 * overlap
+                    scores[i] = scores.get(i, 0.0) + 0.006 * overlap
 
-        # 跨店比价时扩大初筛池，避免低价同款在初筛 12 条之外被过早丢弃。
-        pool_limit = 48 if slot.is_price_sort_asc else 24
+        # 跨店比价与泛化导购扩大初筛池，避免低价同款或意译相关商品在进入精排前被过早丢弃。
+        pool_limit = 48 if slot.is_price_sort_asc else 36
         pool_indices = stable_top_k(scores, tie_breaker=lambda i: i, limit=pool_limit)
         if pool_indices:
             rr_candidates = [
@@ -511,7 +551,7 @@ def answer(
                 product_query,
                 rr_candidates,
                 top_k=pool_limit,
-                demand_clause=slot.demand_clause,
+                demand_clause=effective_demand,
             )
             rerank_ms += (time.perf_counter() - t_rerank) * 1000.0
             rerank_map = {eligible[int(r.item_id)]['skuId']: r for r in rerank_results}
@@ -524,8 +564,8 @@ def answer(
                     no_match_rejected = True
                 elif (
                     top_rr.relevance <= 0.05
-                    and top_rr.title_coverage < 0.04
                     and top_rr.spec_coverage == 0.0
+                    and top_rr.title_coverage < 0.14
                     and top_rr.matched_terms <= 1
                 ):
                     # 仅在查询包含明确中文实体词时拒答，不拦截无意义单测占位词（如 "xyz"）。
@@ -552,11 +592,17 @@ def answer(
                 top_results = ordered_results[:12]
                 candidates = [eligible[int(r.item_id)] for r in top_results]
 
-                # 推荐条数与多样化策略：单品/比价返回最准 1 项；组合走 MMR 多样化；其余返回至多 3 项高相关备选。
+                # 推荐条数与多样化策略：单品/比价返回最准 1 项；显式组合/多品搭配走 MMR 多样化；其余返回至多 3 项高相关备选。
                 total = 0
                 seen_local_skus: set[str] = set()
-                generic_combo = requested is None and not slot.is_single_item_intent and bool(COMBO_INTENT.search(question)) and not slot.is_comparison
+                generic_combo = (
+                    requested is None
+                    and not slot.is_single_item_intent
+                    and not slot.is_comparison
+                    and bool(re.search(r'搭配|套餐|组合|配一|配齐|搭一份|搭一套|帮我配|帮我搭|同时买|各一件|各来一|两样|几样', question))
+                )
                 if generic_combo and len(candidates) > 1:
+                    top_rel = top_results[0].relevance if top_results else 0.0
                     cand_scores = {o['skuId']: rerank_map[o['skuId']].score for o in candidates if o['skuId'] in rerank_map}
                     diverse_skus = mmr_category_rerank(
                         [o['skuId'] for o in candidates],
@@ -568,11 +614,15 @@ def answer(
                     cand_lookup = {o['skuId']: o for o in candidates}
                     ordered_for_pick = [cand_lookup[sid] for sid in diverse_skus]
                     seen_groups: set[str] = set()
-                    for o in ordered_for_pick:
+                    for idx_g, o in enumerate(ordered_for_pick):
                         if len(recommendations) >= 3:
                             break
                         if o['skuId'] in seen_local_skus:
                             continue
+                        if idx_g > 0 and not semantic_sku_ids and top_rel >= 0.30:
+                            r_info = rerank_map.get(o['skuId'])
+                            if r_info is not None and (r_info.hard_mismatch or r_info.relevance < max(0.24, top_rel * 0.58)):
+                                continue
                         grp = _offer_category_key(o)
                         if grp in seen_groups:
                             continue
@@ -589,19 +639,23 @@ def answer(
                 else:
                     max_recs = 1 if (requested is not None or slot.is_single_item_intent) else 3
                     top_rel = top_results[0].relevance if top_results else 0.0
+                    top_head_chars = _title_head_chars(candidates[0].get('title', '')) if candidates else set()
                     for idx_c, o in enumerate(candidates):
                         if len(recommendations) >= max_recs:
                             break
                         if o['skuId'] in seen_local_skus:
                             continue
-                        # 备选模式下修剪尾部低相关噪声项（如背景词碰巧命中的无关商品），
-                        # 避免仅为了凑满 3 项而混入不相关 SKU。
+                        # 备选模式下修剪尾部低相关噪声项及与首位高置信商品核心品类（标题末段中心名词）无关的跨品类碰撞项，
+                        # 避免仅为了凑满 3 项而混入不相关 SKU（如“护眼台灯”混入“护眼记号笔”）。
                         if idx_c > 0 and not semantic_sku_ids and top_rel >= 0.30:
                             r_info = rerank_map.get(o['skuId'])
-                            if r_info is not None and (
-                                r_info.hard_mismatch or r_info.relevance < max(0.24, top_rel * 0.58)
-                            ):
-                                continue
+                            if r_info is not None:
+                                if r_info.hard_mismatch or r_info.relevance < max(0.24, top_rel * 0.62):
+                                    continue
+                                if top_rel >= 0.35 and top_head_chars and r_info.relevance < top_rel * 0.85:
+                                    cand_title_chars = _title_content_chars(o.get('title', ''))
+                                    if cand_title_chars and not (top_head_chars & cand_title_chars):
+                                        continue
                         if limit is not None and total + o['priceCent'] * quantity > limit:
                             continue
                         seen_local_skus.add(o['skuId'])
