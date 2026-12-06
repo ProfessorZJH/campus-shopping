@@ -7,6 +7,7 @@ import re
 import time
 from typing import Any
 
+from .observability import record_stage_timings
 from .provider import IncrementalAnswerExtractor
 from .ranking import (
     mmr_category_rerank,
@@ -344,6 +345,7 @@ def answer(
     semantic_sku_ids: list[str] | None = None,
     *,
     _trace: dict | None = None,
+    _timings: dict | None = None,
     external_document_ids: list[str] | None = None,
     _stream_progress=None,
     _stream_preview=None,
@@ -351,10 +353,15 @@ def answer(
     answer_preview: bool = True,
 ) -> dict:
     started = time.perf_counter()
+    retrieval_ms = 0.0
+    rerank_ms = 0.0
+    llm_ms = 0.0
     slot = track_slots(question, history, retrieval_query=retrieval_query)
     query = retrieval_query or (query_rewrite(question, history, store) if slot.is_followup else slot.clean_retrieval_query)
     egress = set(external_document_ids or [])
+    t_retrieval = time.perf_counter()
     evidence, retrieval_mode = store.search(query, allowed, 6, external_document_ids=external_document_ids)
+    retrieval_ms = (time.perf_counter() - t_retrieval) * 1000.0
     if _trace is not None:
         _trace.update(offers=[o['skuId'] for o in offers], eligible=[], candidates=[], selected=[])
 
@@ -373,6 +380,15 @@ def answer(
             if _stream_preview(_build_preview_payload([], evidence, retrieval_mode, egress)):
                 raise StreamCancelled()
         _emit_verified_deltas(ans_text, '', _stream_delta)
+        total_ms = (time.perf_counter() - started) * 1000.0
+        recorded_timings = record_stage_timings(
+            retrieval_ms=retrieval_ms,
+            rerank_ms=rerank_ms,
+            llm_ms=llm_ms,
+            total_ms=total_ms,
+        )
+        if _timings is not None:
+            _timings.update(recorded_timings)
         return {
             'answer': ans_text,
             'mode': 'LOCAL_RETRIEVAL_DEMO',
@@ -381,7 +397,7 @@ def answer(
             'warning': warn_text,
             'citations': evidence,
             'recommendations': [],
-            'latencyMs': round((time.perf_counter() - started) * 1000),
+            'latencyMs': round(total_ms),
         }
 
     if budget_state in ('AMBIGUOUS', 'INVALID'):
@@ -427,6 +443,7 @@ def answer(
     # 1) 明确组合/套餐多槽位搭配：按子需求分槽位召回并在总预算内求解互补最优解。
     combo_resolved = False
     if eligible and slot.is_combo and len(slot.combo_clauses) >= 2:
+        t_rerank = time.perf_counter()
         combo_recs, combo_cands = _select_combo_recommendations(
             eligible,
             offer_texts,
@@ -435,6 +452,7 @@ def answer(
             quantity=quantity,
             local_reranker=local_reranker,
         )
+        rerank_ms += (time.perf_counter() - t_rerank) * 1000.0
         if combo_recs:
             recommendations = combo_recs
             candidates = combo_cands
@@ -488,12 +506,14 @@ def answer(
                 for i in pool_indices
             ]
             rerank_fn = reranker.rerank if isinstance(reranker, CrossEncoderReranker) else local_reranker.rerank
+            t_rerank = time.perf_counter()
             rerank_results = rerank_fn(
                 product_query,
                 rr_candidates,
                 top_k=pool_limit,
                 demand_clause=slot.demand_clause,
             )
+            rerank_ms += (time.perf_counter() - t_rerank) * 1000.0
             rerank_map = {eligible[int(r.item_id)]['skuId']: r for r in rerank_results}
 
             # 无匹配硬门控：无语义命中且全部候选均触发硬能力不匹配，或标题/规格零命中且仅偶发<=1次正文碰撞导致相关度归零时直接拒答。
@@ -617,30 +637,34 @@ def answer(
                 'budgetCent': limit,
                 'requestedQuantity': requested,
             }
-            if _stream_progress is None and _stream_delta is None:
-                result = store.provider.complete(ANSWER_SYSTEM, model_payload)
-            else:
-                fragments: list[str] = []
-                # 仅当无硬规格约束且调用方启用文本流式时，启用增量安全 JSON answer 提取器实时流式输出。
-                live_extractor = (
-                    IncrementalAnswerExtractor(guard_pattern=FAKE_EXEC_ANSWER)
-                    if (_stream_delta is not None and not specs.active)
-                    else None
-                )
-                streamed_any_delta = False
-                for fragment in store.provider.stream_complete(ANSWER_SYSTEM, model_payload):
-                    fragments.append(fragment)
-                    if live_extractor is not None:
-                        safe_piece = live_extractor.feed(fragment)
-                        if safe_piece:
-                            streamed_any_delta = True
-                            if _stream_delta(safe_piece, False):
+            t_llm = time.perf_counter()
+            try:
+                if _stream_progress is None and _stream_delta is None:
+                    result = store.provider.complete(ANSWER_SYSTEM, model_payload)
+                else:
+                    fragments: list[str] = []
+                    # 仅当无硬规格约束且调用方启用文本流式时，启用增量安全 JSON answer 提取器实时流式输出。
+                    live_extractor = (
+                        IncrementalAnswerExtractor(guard_pattern=FAKE_EXEC_ANSWER)
+                        if (_stream_delta is not None and not specs.active)
+                        else None
+                    )
+                    streamed_any_delta = False
+                    for fragment in store.provider.stream_complete(ANSWER_SYSTEM, model_payload):
+                        fragments.append(fragment)
+                        if live_extractor is not None:
+                            safe_piece = live_extractor.feed(fragment)
+                            if safe_piece:
+                                streamed_any_delta = True
+                                if _stream_delta(safe_piece, False):
+                                    raise StreamCancelled()
+                                emitted_live_text += safe_piece
+                        if not streamed_any_delta and _stream_progress is not None:
+                            if _stream_progress(len(fragment.encode('utf-8'))):
                                 raise StreamCancelled()
-                            emitted_live_text += safe_piece
-                    if not streamed_any_delta and _stream_progress is not None:
-                        if _stream_progress(len(fragment.encode('utf-8'))):
-                            raise StreamCancelled()
-                result = store.provider.parse_json_content(''.join(fragments))
+                    result = store.provider.parse_json_content(''.join(fragments))
+            finally:
+                llm_ms += (time.perf_counter() - t_llm) * 1000.0
 
             proposed = result.get('recommendations', [])
             lookup = {o['skuId']: o for o in candidates}
@@ -736,6 +760,15 @@ def answer(
     # 第二阶段流式增量收口：补齐剩余安全尾部，或在安全回滚时发送 reset=True 确定性安全答案。
     _emit_verified_deltas(text, emitted_live_text, _stream_delta)
 
+    total_ms = (time.perf_counter() - started) * 1000.0
+    recorded_timings = record_stage_timings(
+        retrieval_ms=retrieval_ms,
+        rerank_ms=rerank_ms,
+        llm_ms=llm_ms,
+        total_ms=total_ms,
+    )
+    if _timings is not None:
+        _timings.update(recorded_timings)
     if _trace is not None:
         _trace['selected'] = [r['skuId'] for r in recommendations]
     return {
@@ -746,5 +779,5 @@ def answer(
         'warning': warning,
         'citations': evidence,
         'recommendations': recommendations,
-        'latencyMs': round((time.perf_counter() - started) * 1000),
+        'latencyMs': round(total_ms),
     }
