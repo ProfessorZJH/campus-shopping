@@ -95,6 +95,11 @@ class RedisCacheConcurrencyTest {
         assertTrue(bucket.remainTimeToLive() > 0);
         assertEquals(1, cache.failures());
         bucket.set("{broken-again", Duration.ofSeconds(30));
+        // 直接篡改 Redis L2 后清空 L1，并用独立对端实例模拟多实例并发修复（不受同机单飞合流影响）。
+        cache.clearLocal();
+        var peerBeans = new DefaultListableBeanFactory();
+        peerBeans.registerSingleton("clients", clients);
+        var peerCache = new DisplayCache(peerBeans.getBeanProvider(RedisClients.class), new ObjectMapper());
         var read = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var executor = Executors.newSingleThreadExecutor();
@@ -111,7 +116,7 @@ class RedisCacheConcurrencyTest {
                 })
             );
             assertTrue(read.await(5, TimeUnit.SECONDS));
-            assertEquals("current", cache.read("broken", 10, type, () -> "current"));
+            assertEquals("current", peerCache.read("broken", 10, type, () -> "current"));
             release.countDown();
             assertEquals("late", late.get(5, TimeUnit.SECONDS));
             assertEquals("current", cache.read("broken", 10, type, () -> "unexpected"));
