@@ -10,6 +10,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexStatusEnumVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class KnowledgeServiceImpl implements IKnowledgeService {
 
+    private static final int MAX_OWNER_DOCUMENTS = 1000;
+    private static final long MAX_OWNER_CONTENT_BYTES = 100L * 1024 * 1024;
+    private static final int MAX_INDEX_PER_MINUTE = 60;
+    private static final int MAX_CONCURRENT_INDEXES = 4;
+    private static final int MAX_ERROR_LENGTH = 500;
+
     private final IKnowledgeRepository repository;
 
     public KnowledgeServiceImpl(IKnowledgeRepository repository) {
@@ -28,12 +35,16 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
 
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeBaseVO createBase(String name, String merchant, String visibility, String actor) {
+        require(actor != null && !actor.isBlank() && actor.length() <= 36, ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedMerchant = merchant == null || merchant.isBlank() ? null : merchant.strip();
         require(
             visibility != null &&
-                (merchant == null ? Set.of("PUBLIC", "PLATFORM_INTERNAL").contains(visibility) : Set.of("PUBLIC", "MERCHANT_INTERNAL").contains(visibility)),
+                (normalizedMerchant == null
+                    ? Set.of("PUBLIC", "PLATFORM_INTERNAL").contains(visibility)
+                    : Set.of("PUBLIC", "MERCHANT_INTERNAL").contains(visibility)),
             ResponseCode.ILLEGAL_PARAMETER
         );
-        KnowledgeBaseVO b = new KnowledgeBaseVO(UUID.randomUUID().toString(), text(name, "知识库名称", 100), merchant, visibility);
+        KnowledgeBaseVO b = new KnowledgeBaseVO(UUID.randomUUID().toString(), text(name, "知识库名称", 100), normalizedMerchant, visibility);
         repository.createBase(b, actor);
         return b;
     }
@@ -43,6 +54,7 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     }
 
     public KnowledgeBaseVO base(String id) {
+        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         var b = repository.base(id);
         require(b != null, ResponseCode.NOT_FOUND);
         return b;
@@ -51,22 +63,30 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeDocumentVO createDocument(String root, String base, String title, String content) {
         base(base);
+        String normalizedRoot = root == null || root.isBlank() ? null : text(root, "文档根标识", 36);
+        String normalizedTitle = text(title, "文档标题", 120);
         String body = text(content, "文档正文", 100000);
-        repository.reserveDocumentQuota(base, body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length, 1000, 100L * 1024 * 1024);
-        return repository.createDocument(UUID.randomUUID().toString(), root, base, text(title, "文档标题", 120), body);
+        require(body.indexOf('\0') < 0, ResponseCode.UPLOAD_INVALID);
+        long contentBytes = body.getBytes(StandardCharsets.UTF_8).length;
+        require(contentBytes > 0 && contentBytes <= MAX_OWNER_CONTENT_BYTES, ResponseCode.ILLEGAL_PARAMETER);
+        repository.reserveDocumentQuota(base, contentBytes, MAX_OWNER_DOCUMENTS, MAX_OWNER_CONTENT_BYTES);
+        return repository.createDocument(UUID.randomUUID().toString(), normalizedRoot, base, normalizedTitle, body);
     }
 
     public KnowledgeDocumentVO document(String id) {
+        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         var d = repository.document(id);
         require(d != null, ResponseCode.NOT_FOUND);
         return d;
     }
 
     public List<KnowledgeDocumentVO> documents(String base, int page, int size) {
+        require(base != null && !base.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         return repository.documents(base, offset(page, size), size);
     }
 
     public long countDocuments(String base) {
+        require(base != null && !base.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         return repository.countDocuments(base);
     }
 
@@ -83,19 +103,24 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
 
     @Transactional(rollbackFor = Exception.class)
     public KnowledgeIndexAttemptVO beginIndex(String id) {
-        repository.reserveIndexQuota(id, 60, 4);
+        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
+        repository.reserveIndexQuota(id, MAX_INDEX_PER_MINUTE, MAX_CONCURRENT_INDEXES);
         var attempt = new KnowledgeIndexAttemptVO(id, UUID.randomUUID().toString());
         repository.beginIndex(id, attempt.token());
         return attempt;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public boolean completeIndex(KnowledgeIndexAttemptVO attempt, boolean ready, String error) {
+        require(attempt != null, ResponseCode.ILLEGAL_PARAMETER);
         var status = ready ? KnowledgeIndexStatusEnumVO.READY : KnowledgeIndexStatusEnumVO.FAILED;
-        return repository.completeIndex(attempt, status.getCode(), optional(error, 500));
+        String normalizedError = ready ? "" : sanitizeError(error);
+        return repository.completeIndex(attempt, status.getCode(), normalizedError);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void publish(String id) {
+        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         var publication = repository.lockPublication(id);
         publication.publish();
         repository.savePublication(publication);
@@ -103,8 +128,15 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
 
     @Transactional(rollbackFor = Exception.class)
     public void withdraw(String id) {
+        require(id != null && !id.isBlank(), ResponseCode.ILLEGAL_PARAMETER);
         var publication = repository.lockPublication(id);
         publication.withdraw();
         repository.savePublication(publication);
+    }
+
+    private static String sanitizeError(String error) {
+        if (error == null) return "";
+        String cleaned = error.replace('\0', ' ').strip();
+        return cleaned.length() <= MAX_ERROR_LENGTH ? cleaned : cleaned.substring(0, MAX_ERROR_LENGTH);
     }
 }
