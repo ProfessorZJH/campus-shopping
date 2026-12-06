@@ -165,3 +165,30 @@ export interface MerchantInsightsResponseDTO {
   restockAlerts: RestockAlertResponseDTO[];
   actionHints: string[];
 }
+
+export interface GovernanceRiskAlertResponseDTO {
+  code: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW' | string;
+  title: string;
+  count: number;
+  detail: string;
+  targetRoute: string;
+}
+
+export interface PlatformGovernanceOverviewResponseDTO {
+  windowDays: number;
+  generatedAt: string;
+  healthLevel: 'HEALTHY' | 'ATTENTION' | 'CRITICAL' | string;
+  totalMerchants: number;
+  activeMerchants: number;
+  suspendedMerchants: number;
+  pendingApplications: number;
+  totalProducts: number;
+  publishedProducts: number;
+  openAfterSales: number;
+  platformReviewAfterSales: number;
+  failedKnowledgeDocs: number;
+  indexingKnowledgeDocs: number;
+  riskAlerts: GovernanceRiskAlertResponseDTO[];
+  actionHints: string[];
+}
