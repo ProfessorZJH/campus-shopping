@@ -140,7 +140,7 @@ public final class OrderAggregate {
     public boolean pay(Instant now, String channel, String tradeNo) {
         Objects.requireNonNull(now, "当前时间不能为空");
         require(channel == null || !hasControlChar(channel), ResponseCode.ILLEGAL_PARAMETER);
-        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
+        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.strip().toUpperCase(Locale.ROOT);
         require(Set.of("WECHAT_PAY", "ALIPAY", "CAMPUS_CARD").contains(normalizedChannel), ResponseCode.ILLEGAL_PARAMETER);
         String cleanTradeNo = cleanOptional(tradeNo, 64);
         if (status == OrderStatusEnumVO.PAID || status == OrderStatusEnumVO.COMPLETED) return false;

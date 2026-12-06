@@ -68,7 +68,11 @@ public class OrderEventServiceImpl implements IOrderEventService {
     @Override
     public Map<String, List<OrderEventVO>> eventsByOrders(List<String> orderIds) {
         require(orderIds != null && orderIds.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
-        List<String> ids = orderIds.stream().distinct().toList();
+        List<String> ids = orderIds
+            .stream()
+            .map(id -> cleanRequired(id, "订单编号", 64))
+            .distinct()
+            .toList();
         return ids.isEmpty() ? Map.of() : repository.eventsByOrders(ids).stream().collect(Collectors.groupingBy(OrderEventVO::orderId));
     }
 

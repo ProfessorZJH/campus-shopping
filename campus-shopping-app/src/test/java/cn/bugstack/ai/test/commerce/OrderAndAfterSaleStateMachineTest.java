@@ -19,6 +19,7 @@ import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupStatusEnumVO;
 import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupTokenVO;
 import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupVO;
 import cn.bugstack.ai.domain.fulfillment.service.impl.FulfillmentServiceImpl;
+import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.model.aggregate.UserAccountAggregate;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
@@ -44,6 +45,7 @@ import cn.bugstack.ai.domain.trading.model.valobj.CartItemVO;
 import cn.bugstack.ai.domain.trading.model.valobj.CheckoutRequestVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OperationsStatisticsVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderEventVO;
+import cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderStatusEnumVO;
 import cn.bugstack.ai.domain.trading.model.valobj.TradingStatsVO;
 import cn.bugstack.ai.domain.trading.service.impl.AfterSaleServiceImpl;
@@ -65,6 +67,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Wave 3 Track 3C：订单、自提履约与售后状态机全量转移矩阵及多线程并发硬化测试套件。
@@ -386,9 +389,7 @@ class OrderAndAfterSaleStateMachineTest {
                 h.setNow(BASE_NOW);
                 String buyer = "buyer-3way-" + round;
                 String reqKey = "key-3way-" + round;
-                OrderReadModel created = h.tx(() ->
-                    h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-3way", 2, 1500L, 0L)), reqKey)
-                );
+                OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-3way", 2, 1500L, 0L)), reqKey));
                 String orderId = created.orderId();
                 long reservedBefore = h.stock("sku-3way").reserved();
                 boolean pastDeadline = round % 2 == 1;
@@ -508,8 +509,7 @@ class OrderAndAfterSaleStateMachineTest {
                         return "VERIFIED";
                     } catch (AppException e) {
                         assertTrue(
-                            ResponseCode.REFUND_STATE_INVALID.getCode().equals(e.getCode()) ||
-                                ResponseCode.ORDER_STATE_INVALID.getCode().equals(e.getCode()),
+                            ResponseCode.REFUND_STATE_INVALID.getCode().equals(e.getCode()) || ResponseCode.ORDER_STATE_INVALID.getCode().equals(e.getCode()),
                             "Unexpected verify code: " + e.getCode()
                         );
                         return "VERIFY_BLOCKED";
@@ -658,17 +658,18 @@ class OrderAndAfterSaleStateMachineTest {
             // 8 个线程逆序/正序交替下单
             for (int i = 0; i < 8; i++) {
                 final int idx = i;
-                final List<CheckoutItemEntity> items = idx % 2 == 0
-                    ? List.of(
-                          new CheckoutItemEntity("sku-c", 1, 1100L, 0L),
-                          new CheckoutItemEntity("sku-a", 1, 500L, 0L),
-                          new CheckoutItemEntity("sku-b", 1, 800L, 0L)
-                      )
-                    : List.of(
-                          new CheckoutItemEntity("sku-b", 1, 800L, 0L),
-                          new CheckoutItemEntity("sku-c", 1, 1100L, 0L),
-                          new CheckoutItemEntity("sku-a", 1, 500L, 0L)
-                      );
+                final List<CheckoutItemEntity> items =
+                    idx % 2 == 0
+                        ? List.of(
+                              new CheckoutItemEntity("sku-c", 1, 1100L, 0L),
+                              new CheckoutItemEntity("sku-a", 1, 500L, 0L),
+                              new CheckoutItemEntity("sku-b", 1, 800L, 0L)
+                          )
+                        : List.of(
+                              new CheckoutItemEntity("sku-b", 1, 800L, 0L),
+                              new CheckoutItemEntity("sku-c", 1, 1100L, 0L),
+                              new CheckoutItemEntity("sku-a", 1, 500L, 0L)
+                          );
                 futures.add(
                     pool.submit(() -> {
                         ready.countDown();
@@ -781,9 +782,7 @@ class OrderAndAfterSaleStateMachineTest {
         assertAppCode(ResponseCode.CART_QUANTITY_LIMIT, () -> h.tx(() -> h.cartService.addCart("buyer-1", MERCHANT_ID, "sku-b1", 40)));
 
         // 3) 跨租户访问（AUTH_FORBIDDEN）与超长/控制字符原因及核销码
-        OrderReadModel created = h.tx(() ->
-            h.checkout.checkout("buyer-1", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-b1", 1, 600L, 0L)), "k-tenant")
-        );
+        OrderReadModel created = h.tx(() -> h.checkout.checkout("buyer-1", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-b1", 1, 600L, 0L)), "k-tenant"));
         String orderId = created.orderId();
 
         // 其他买家无法支付、取消、签发凭证、申请退款、申诉
@@ -884,6 +883,266 @@ class OrderAndAfterSaleStateMachineTest {
         );
     }
 
+    @Test
+    void whitespacePaddedOrderIdCannotBypassRefundMutexAppealCapOrReviewDedup() {
+        StateMachineHarness h = new StateMachineHarness(BASE_NOW);
+        h.seedSku("sku-ws", "复习资料册", "A4", 1800L, 0L, 10);
+
+        OrderReadModel created = h.tx(() -> h.checkout.checkout("buyer-ws", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-ws", 1, 1800L, 0L)), "k-ws-1"));
+        String orderId = created.orderId();
+        String paddedOrderId = "  " + orderId + "  ";
+
+        h.tx(() -> h.lifecycle.pay("buyer-ws", paddedOrderId, "WECHAT_PAY"));
+        h.tx(() -> {
+            h.lifecycle.startPreparing(OWNER_ID, MERCHANT_ID, paddedOrderId);
+            h.lifecycle.markReady(OWNER_ID, MERCHANT_ID, paddedOrderId);
+            return null;
+        });
+        PickupTokenVO token = h.tx(() -> h.lifecycle.issuePickupToken("buyer-ws", paddedOrderId));
+
+        // 发起退款后，首尾带空白的 orderId 绝不能绕过售后互斥直接签发或核销提货凭证
+        h.tx(() -> h.lifecycle.requestRefund("buyer-ws", paddedOrderId, "课程取消"));
+        // 幂等重放（含空白 orderId）不得写入重复 REFUND_REQUESTED 事件
+        h.tx(() -> h.lifecycle.requestRefund("buyer-ws", paddedOrderId, "课程取消"));
+        assertEquals(
+            1L,
+            h.eventService
+                .events(orderId)
+                .stream()
+                .filter(e -> "REFUND_REQUESTED".equals(e.type()))
+                .count()
+        );
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () -> h.tx(() -> h.lifecycle.issuePickupToken("buyer-ws", paddedOrderId)));
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () -> h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, paddedOrderId, token.token())));
+        assertEquals(OrderStatusEnumVO.PAID, h.orderService.order(orderId).state());
+
+        // 商户使用带空白 orderId 驳回售后应正常匹配同一售后单
+        h.tx(() -> {
+            h.lifecycle.merchantRejectRefund(OWNER_ID, MERCHANT_ID, paddedOrderId, "商品完好");
+            return null;
+        });
+
+        // 连续 3 轮申诉 + 平台驳回：重放 DISPUTED（含空白 orderId）不得刷出重复 REFUND_DISPUTED，且第 4 轮申诉必须被拒绝
+        for (int round = 1; round <= 3; round++) {
+            h.tx(() -> {
+                h.lifecycle.appeal("buyer-ws", paddedOrderId);
+                return null;
+            });
+            // DISPUTED 期间带空白 orderId 的提货核销与重复申诉均须受控
+            assertAppCode(ResponseCode.REFUND_STATE_INVALID, () -> h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, paddedOrderId, token.token())));
+            h.tx(() -> {
+                h.lifecycle.appeal("buyer-ws", paddedOrderId);
+                return null;
+            });
+            assertEquals(
+                round,
+                h.eventService
+                    .events(orderId)
+                    .stream()
+                    .filter(e -> "REFUND_DISPUTED".equals(e.type()))
+                    .count()
+            );
+            final int currentRound = round;
+            h.tx(() -> {
+                h.lifecycle.platformRejectRefund(ADMIN_ID, paddedOrderId, "平台第" + currentRound + "轮驳回");
+                return null;
+            });
+        }
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () ->
+            h.tx(() -> {
+                h.lifecycle.appeal("buyer-ws", paddedOrderId);
+                return null;
+            })
+        );
+
+        // 售后最终停留在 REJECTED 后买家正常核销完成，随后所有逆向终态迁移均被拦截
+        h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, paddedOrderId, token.token()));
+        assertEquals(OrderStatusEnumVO.COMPLETED, h.orderService.order(orderId).state());
+        assertAppCode(ResponseCode.ORDER_STATE_INVALID, () -> h.tx(() -> h.lifecycle.cancel("buyer-ws", paddedOrderId)));
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () -> h.tx(() -> h.lifecycle.requestRefund("buyer-ws", paddedOrderId, "已提货")));
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () ->
+            h.tx(() -> {
+                h.lifecycle.appeal("buyer-ws", paddedOrderId);
+                return null;
+            })
+        );
+        assertAppCode(ResponseCode.REFUND_STATE_INVALID, () ->
+            h.tx(() -> {
+                h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, paddedOrderId, "已核销不可退款");
+                return null;
+            })
+        );
+
+        // 已完成订单提交评价后，带空白 orderId 不得绕过重复评价校验
+        List<OrderReviewVO> reviews = h.tx(() -> h.lifecycle.submitOrderReview("buyer-ws", paddedOrderId, 5, "准时", "体验很好"));
+        assertEquals(1, reviews.size());
+        assertEquals(orderId, reviews.get(0).orderId());
+        assertAppCode(ResponseCode.STATE_CONFLICT, () -> h.tx(() -> h.lifecycle.submitOrderReview("buyer-ws", paddedOrderId, 5, "准时", "重复刷评价")));
+        assertAppCode(ResponseCode.STATE_CONFLICT, () -> h.tx(() -> h.lifecycle.submitOrderReview("buyer-ws", orderId, 5, "准时", "重复刷评价")));
+    }
+
+    @Test
+    void quickVerifyRedisPinFailureRecordsBruteForceAndDomainInputGuardsRejectBadValues() {
+        StateMachineHarness h = new StateMachineHarness(BASE_NOW);
+        h.seedSku("sku-pin", "双面胶", "标准", 400L, 0L, 10);
+
+        OrderReadModel created = h.tx(() -> h.checkout.checkout("buyer-pin", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-pin", 1, 400L, 0L)), "k-pin-1"));
+        String orderId = created.orderId();
+        h.tx(() -> h.lifecycle.pay("buyer-pin", orderId, "WECHAT_PAY"));
+        h.tx(() -> {
+            h.lifecycle.markReady(OWNER_ID, MERCHANT_ID, orderId);
+            return null;
+        });
+        PickupTokenVO issued = h.tx(() -> h.lifecycle.issuePickupToken("buyer-pin", orderId));
+
+        // Redis 6 位短码解析成长令牌后若已过期，quickVerifyPickup 必须严格记录一次失败（不漏记也不双记）
+        ICampusRedisPort redisHub = mock(ICampusRedisPort.class);
+        when(redisHub.peekOrConsumePickupPin(MERCHANT_ID, issued.pinCode(), true)).thenReturn(orderId + "|" + issued.token());
+        ReflectionTestUtils.setField(h.lifecycle, "redisHub", redisHub);
+        h.setNow(BASE_NOW.plusSeconds(1201));
+        assertAppCode(ResponseCode.PICKUP_INVALID, () -> h.tx(() -> h.lifecycle.quickVerifyPickup(OWNER_ID, MERCHANT_ID, issued.pinCode())));
+        verify(redisHub, times(1)).recordPinFailure(MERCHANT_ID, OWNER_ID);
+
+        // 售后凭证图拒绝仅含控制字符的输入；自提短码查询拒绝超长/控制字符商户号；购物车与事件批量查询规范化输入
+        OrderAggregate paidOrder = h.orderService.order(orderId);
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> AfterSaleAggregate.request(paidOrder, "buyer-pin", "有瑕疵", "\n", null, "as-ctrl-1", BASE_NOW));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> AfterSaleAggregate.request(paidOrder, "buyer-pin", "有瑕疵", "\r\t", null, "as-ctrl-2", BASE_NOW));
+        assertNull(h.fulfillmentService.findReadyByMerchantAndPin("m".repeat(65), issued.pinCode()));
+        assertNull(h.fulfillmentService.findReadyByMerchantAndPin(MERCHANT_ID + "\n", issued.pinCode()));
+
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> h.cartService.cart("buyer\n1"));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            h.tx(() -> {
+                h.cartService.lockCart("buyer\u00001");
+                return null;
+            })
+        );
+        h.tx(() -> {
+            h.cartService.lockCart(" buyer-pin ");
+            h.cartService.setCart("buyer-pin", MERCHANT_ID, "sku-pin", 2);
+            return null;
+        });
+        assertEquals(1, h.cartService.cart(" buyer-pin ").size());
+
+        assertEquals(1, h.eventService.eventsByOrders(List.of(orderId, " " + orderId + " ")).size());
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> h.eventService.eventsByOrders(List.of("ord\n1")));
+        assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () ->
+            h.tx(() -> {
+                h.orderService.save(null);
+                return null;
+            })
+        );
+    }
+
+    @Test
+    @Timeout(20)
+    void concurrentApproveVersusRejectAndVerifyReplayMaintainStrictInvariants() throws Exception {
+        StateMachineHarness h = new StateMachineHarness(BASE_NOW);
+        h.seedSku("sku-race", "校园徽章", "金色", 2500L, 0L, 100);
+
+        int threads = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        int approvedWins = 0;
+        int rejectedWins = 0;
+        try {
+            // 1) 商户并发审批同意 vs 驳回竞态：严格单胜者且库存守恒
+            for (int round = 0; round < 16; round++) {
+                String buyer = "buyer-ar-" + round;
+                String reqKey = "k-ar-" + round;
+                OrderReadModel created = h.tx(() -> h.checkout.checkout(buyer, MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 1, 2500L, 0L)), reqKey));
+                String orderId = created.orderId();
+                h.tx(() -> h.lifecycle.pay(buyer, orderId, "WECHAT_PAY"));
+                h.tx(() -> h.lifecycle.requestRefund(buyer, orderId, "换购其他款式"));
+
+                CountDownLatch ready = new CountDownLatch(2);
+                CountDownLatch start = new CountDownLatch(1);
+                Future<String> approveF = pool.submit(() -> {
+                    ready.countDown();
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    try {
+                        h.tx(() -> {
+                            h.lifecycle.merchantApproveRefund(OWNER_ID, MERCHANT_ID, orderId, "同意退款");
+                            return null;
+                        });
+                        return "APPROVED";
+                    } catch (AppException e) {
+                        assertEquals(ResponseCode.REFUND_STATE_INVALID.getCode(), e.getCode());
+                        return "APPROVE_REJECTED";
+                    }
+                });
+                Future<String> rejectF = pool.submit(() -> {
+                    ready.countDown();
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    try {
+                        h.tx(() -> {
+                            h.lifecycle.merchantRejectRefund(OWNER_ID, MERCHANT_ID, orderId, "拒绝退款");
+                            return null;
+                        });
+                        return "REJECTED";
+                    } catch (AppException e) {
+                        assertEquals(ResponseCode.REFUND_STATE_INVALID.getCode(), e.getCode());
+                        return "REJECT_REJECTED";
+                    }
+                });
+
+                assertTrue(ready.await(5, TimeUnit.SECONDS));
+                start.countDown();
+                String appRes = approveF.get(5, TimeUnit.SECONDS);
+                String rejRes = rejectF.get(5, TimeUnit.SECONDS);
+
+                OrderAggregate finalOrder = h.orderService.order(orderId);
+                AfterSaleVO finalSale = h.afterSaleRepo.afterSale(orderId, false);
+                if (finalOrder.state() == OrderStatusEnumVO.REFUNDED) {
+                    approvedWins++;
+                    assertEquals("APPROVED", appRes);
+                    assertEquals("REJECT_REJECTED", rejRes);
+                    assertEquals(AfterSaleStatusEnumVO.APPROVED, finalSale.state());
+                    assertEquals(PickupStatusEnumVO.CANCELED, h.fulfillmentService.pickup(orderId).state());
+                } else {
+                    rejectedWins++;
+                    assertEquals(OrderStatusEnumVO.PAID, finalOrder.state());
+                    assertEquals("REJECTED", rejRes);
+                    assertEquals("APPROVE_REJECTED", appRes);
+                    assertEquals(AfterSaleStatusEnumVO.REJECTED, finalSale.state());
+                }
+            }
+            assertEquals(16, approvedWins + rejectedWins);
+            assertEquals(100L, h.stock("sku-race").onHand());
+            assertEquals((long) rejectedWins, h.stock("sku-race").reserved());
+
+            // 2) 6 线程并发重放合法提货核销：库存只实扣 1 次，PICKED_UP 事件只记录 1 条
+            OrderReadModel ordVerify = h.tx(() ->
+                h.checkout.checkout("buyer-vrep", MERCHANT_ID, List.of(new CheckoutItemEntity("sku-race", 3, 2500L, 0L)), "k-vrep")
+            );
+            String verifyOrderId = ordVerify.orderId();
+            h.tx(() -> h.lifecycle.pay("buyer-vrep", verifyOrderId, "ALIPAY"));
+            h.tx(() -> {
+                h.lifecycle.markReady(OWNER_ID, MERCHANT_ID, verifyOrderId);
+                return null;
+            });
+            PickupTokenVO tok = h.tx(() -> h.lifecycle.issuePickupToken("buyer-vrep", verifyOrderId));
+            long onHandBefore = h.stock("sku-race").onHand();
+            long reservedBefore = h.stock("sku-race").reserved();
+
+            runConcurrent(pool, threads, () -> h.tx(() -> h.lifecycle.verifyPickup(OWNER_ID, MERCHANT_ID, verifyOrderId, tok.token())));
+
+            assertEquals(OrderStatusEnumVO.COMPLETED, h.orderService.order(verifyOrderId).state());
+            assertEquals(PickupStatusEnumVO.COMPLETED, h.fulfillmentService.pickup(verifyOrderId).state());
+            assertEquals(onHandBefore - 3L, h.stock("sku-race").onHand());
+            assertEquals(reservedBefore - 3L, h.stock("sku-race").reserved());
+            assertEquals(
+                1L,
+                h.eventService
+                    .events(verifyOrderId)
+                    .stream()
+                    .filter(e -> "PICKED_UP".equals(e.type()))
+                    .count()
+            );
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private static <T> List<T> runConcurrent(ExecutorService pool, int threads, Callable<T> task) throws Exception {
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch start = new CountDownLatch(1);
@@ -947,27 +1206,26 @@ class OrderAndAfterSaleStateMachineTest {
             this.inventoryService = new InventoryServiceImpl(inventoryRepo, mock(IInventoryQueryRepository.class));
             this.fulfillmentService = new FulfillmentServiceImpl(fulfillmentRepo, clock);
 
-            IUserAccountService accounts = mock(IUserAccountService.class);
-            when(accounts.requireActive(anyString())).thenAnswer(inv -> {
-                UserAccountAggregate acc = mock(UserAccountAggregate.class);
-                when(acc.getDisplayName()).thenReturn("测试同学");
-                return acc;
-            });
+            UserAccountAggregate activeUser = mock(UserAccountAggregate.class, withSettings().stubOnly());
+            when(activeUser.getDisplayName()).thenReturn("测试同学");
 
-            IMerchantService merchants = mock(IMerchantService.class);
+            IUserAccountService accounts = mock(IUserAccountService.class, withSettings().stubOnly());
+            when(accounts.requireActive(anyString())).thenReturn(activeUser);
+
+            IMerchantService merchants = mock(IMerchantService.class, withSettings().stubOnly());
             MerchantVO merchantVO = new MerchantVO(MERCHANT_ID, "app-3c", "校园旗舰店", "文具", "ACTIVE", STORE_ID, "东门自提点", "东门一楼", "", "", "");
             when(merchants.requireActiveForNewTrade(MERCHANT_ID)).thenReturn(merchantVO);
 
-            ICatalogService catalog = mock(ICatalogService.class);
+            ICatalogService catalog = mock(ICatalogService.class, withSettings().stubOnly());
             when(catalog.saleOffers(anyList())).thenAnswer(inv -> resolveCatalogOffers(inv.getArgument(0)));
             when(catalog.saleOffersForUpdate(anyList())).thenAnswer(inv -> resolveCatalogOffers(inv.getArgument(0)));
 
-            IAccessService access = mock(IAccessService.class);
+            IAccessService access = mock(IAccessService.class, withSettings().stubOnly());
             doNothing().when(access).requirePermission(anyString(), anyString(), anyString());
             doNothing().when(access).requireAdmin(anyString());
             doNothing().when(access).audit(anyString(), anyString(), anyString(), anyString(), anyString());
 
-            IOrderQueryCase query = mock(IOrderQueryCase.class);
+            IOrderQueryCase query = mock(IOrderQueryCase.class, withSettings().stubOnly());
             when(query.view(any(OrderAggregate.class))).thenAnswer(inv -> {
                 OrderAggregate o = inv.getArgument(0);
                 return new OrderReadModel(
@@ -1124,6 +1382,7 @@ class OrderAndAfterSaleStateMachineTest {
         final ConcurrentHashMap<String, OrderAggregate> orders = new ConcurrentHashMap<>();
         final Set<String> payments = ConcurrentHashMap.newKeySet();
         final Set<String> refunds = ConcurrentHashMap.newKeySet();
+        final ConcurrentHashMap<String, List<OrderReviewVO>> reviewsByOrder = new ConcurrentHashMap<>();
 
         InMemoryOrderRepository(LockManager locks) {
             this.locks = locks;
@@ -1201,6 +1460,19 @@ class OrderAndAfterSaleStateMachineTest {
         @Override
         public void refund(String order, long amount) {
             if (refunds.add(order)) locks.onRollback(() -> refunds.remove(order));
+        }
+
+        @Override
+        public void insertReview(OrderReviewVO review) {
+            List<OrderReviewVO> bucket = reviewsByOrder.computeIfAbsent(review.orderId(), k -> Collections.synchronizedList(new ArrayList<>()));
+            bucket.add(review);
+            locks.onRollback(() -> bucket.remove(review));
+        }
+
+        @Override
+        public boolean hasOrderReviews(String orderId) {
+            List<OrderReviewVO> bucket = reviewsByOrder.get(orderId);
+            return bucket != null && !bucket.isEmpty();
         }
 
         @Override
@@ -1535,7 +1807,11 @@ class OrderAndAfterSaleStateMachineTest {
 
         @Override
         public int cartSizeForUpdate(String user) {
-            return (int) items.keySet().stream().filter(k -> k.startsWith(user + "|")).count();
+            return (int) items
+                .keySet()
+                .stream()
+                .filter(k -> k.startsWith(user + "|"))
+                .count();
         }
 
         @Override

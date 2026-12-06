@@ -87,11 +87,12 @@ public class FulfillmentServiceImpl implements IFulfillmentService {
             merchant == null ||
             merchant.isBlank() ||
             hasControlChar(merchant) ||
+            merchant.strip().length() > 64 ||
             pinCode == null ||
             hasControlChar(pinCode) ||
-            !pinCode.trim().matches("\\d{6}")
+            !pinCode.strip().matches("\\d{6}")
         ) return null;
-        return repository.findReadyByMerchantAndPinHash(merchant.strip(), Fingerprints.sha256(pinCode.trim()));
+        return repository.findReadyByMerchantAndPinHash(merchant.strip(), Fingerprints.sha256(pinCode.strip()));
     }
 
     private PickupAggregate required(String order) {

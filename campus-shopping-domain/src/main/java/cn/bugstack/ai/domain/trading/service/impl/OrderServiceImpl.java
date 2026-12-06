@@ -48,6 +48,7 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
         return create(id, buyer, merchant, store, "", "", items, deadline);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public OrderAggregate create(
         String id,
         String buyer,
@@ -115,6 +116,7 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void save(OrderAggregate order) {
+        require(order != null, ResponseCode.ILLEGAL_PARAMETER);
         repository.save(order);
     }
 
@@ -220,7 +222,7 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
 
     @Override
     public boolean hasOrderReviews(String orderId) {
-        return repository.hasOrderReviews(orderId);
+        return repository.hasOrderReviews(cleanId(orderId, "订单编号", 64));
     }
 
     @Override

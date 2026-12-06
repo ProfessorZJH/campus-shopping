@@ -23,7 +23,7 @@ public class CartServiceImpl implements ICartService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockCart(String user) {
-        repository.lockCart(user);
+        repository.lockCart(cleanId(user, "用户编号", 64));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -32,7 +32,7 @@ public class CartServiceImpl implements ICartService {
     }
 
     public List<CartItemVO> cart(String user) {
-        return repository.cart(user);
+        return repository.cart(cleanId(user, "用户编号", 64));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

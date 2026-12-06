@@ -73,11 +73,8 @@ public final class PickupAggregate {
 
     public boolean verify(String input, Instant now) {
         Objects.requireNonNull(now, "当前时间不能为空");
-        require(
-            input != null && !input.isBlank() && input.length() <= 200 && !hasControlChar(input) && credentialHash != null,
-            ResponseCode.PICKUP_INVALID
-        );
-        String candidate = input.trim();
+        require(input != null && !input.isBlank() && input.length() <= 200 && !hasControlChar(input) && credentialHash != null, ResponseCode.PICKUP_INVALID);
+        String candidate = input.strip();
         boolean matched = false;
         String qrPrefix = "CS1|" + original.orderId() + "|";
         if (candidate.startsWith(qrPrefix)) {

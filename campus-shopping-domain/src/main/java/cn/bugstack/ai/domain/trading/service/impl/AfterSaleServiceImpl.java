@@ -38,7 +38,7 @@ public class AfterSaleServiceImpl implements IAfterSaleService, IAfterSaleQueryS
 
     @Transactional(propagation = Propagation.MANDATORY)
     public AfterSaleVO afterSaleForUpdate(String order) {
-        return repository.afterSale(order, true);
+        return repository.afterSale(cleanId(order, "订单编号", 64), true);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -49,6 +49,7 @@ public class AfterSaleServiceImpl implements IAfterSaleService, IAfterSaleQueryS
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public AfterSaleVO requestAfterSale(OrderAggregate order, String buyer, String reason, String evidenceImageUrl) {
+        Objects.requireNonNull(order, "订单不能为空");
         AfterSaleVO previous = repository.afterSale(order.getId(), true);
         AfterSaleVO result = AfterSaleAggregate.request(order, buyer, reason, evidenceImageUrl, previous, UUID.randomUUID().toString(), clock.instant());
         if (previous == null) repository.insertAfterSale(result);
@@ -65,6 +66,7 @@ public class AfterSaleServiceImpl implements IAfterSaleService, IAfterSaleQueryS
 
     @Transactional(propagation = Propagation.MANDATORY)
     public AfterSaleVO appeal(OrderAggregate order, String buyer) {
+        Objects.requireNonNull(order, "订单不能为空");
         AfterSaleAggregate aggregate = requireAfterSale(order.getId());
         if (aggregate.appeal(order, buyer)) saveAfterSale(aggregate);
         return aggregate.view();
@@ -79,12 +81,12 @@ public class AfterSaleServiceImpl implements IAfterSaleService, IAfterSaleQueryS
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void requirePickupAllowed(String order) {
-        AfterSaleVO value = repository.afterSale(order, true);
+        AfterSaleVO value = repository.afterSale(cleanId(order, "订单编号", 64), true);
         if (value != null) new AfterSaleAggregate(value).requirePickupAllowed();
     }
 
     private AfterSaleAggregate requireAfterSale(String order) {
-        AfterSaleVO value = repository.afterSale(order, true);
+        AfterSaleVO value = repository.afterSale(cleanId(order, "订单编号", 64), true);
         require(value != null, ResponseCode.NOT_FOUND);
         return new AfterSaleAggregate(value);
     }
@@ -96,5 +98,17 @@ public class AfterSaleServiceImpl implements IAfterSaleService, IAfterSaleQueryS
 
     public List<AfterSaleVO> afterSales(String buyer, String merchant, String status, int page, int size) {
         return repository.afterSales(buyer, merchant, AfterSaleStatusEnumVO.filter(status), offset(page, size), size);
+    }
+
+    private static String cleanId(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

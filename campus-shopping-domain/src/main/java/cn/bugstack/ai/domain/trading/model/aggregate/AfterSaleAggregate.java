@@ -61,7 +61,9 @@ public final class AfterSaleAggregate {
     }
 
     private static String validateEvidenceImage(String value) {
-        if (value == null || value.isBlank()) return "";
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        if (value.isBlank()) return "";
         require(value.length() <= 255 && MEDIA_URL.matcher(value).matches(), ResponseCode.ILLEGAL_PARAMETER);
         return value;
     }
@@ -78,9 +80,7 @@ public final class AfterSaleAggregate {
     public boolean appeal(OrderAggregate order, String buyer) {
         java.util.Objects.requireNonNull(order, "订单不能为空");
         require(
-            original.orderId().equals(order.getId()) &&
-                original.buyerId().equals(order.getBuyerId()) &&
-                original.merchantId().equals(order.getMerchantId()),
+            original.orderId().equals(order.getId()) && original.buyerId().equals(order.getBuyerId()) && original.merchantId().equals(order.getMerchantId()),
             ResponseCode.REFUND_STATE_INVALID
         );
         order.requireBuyer(buyer);
