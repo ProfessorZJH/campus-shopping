@@ -57,9 +57,10 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = trustedActor(principal);
             required(request);
             var a = applications.submitDetailed(
-                actor(principal),
+                actor,
                 new AdmissionCommandEntity(
                     request.getMerchantName(),
                     request.getCategory(),
@@ -83,7 +84,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            return applications.list(actor(principal), null, page, size).stream().map(ApiViews::admission).toList();
+            return applications.list(trustedActor(principal), null, page, size).stream().map(ApiViews::admission).toList();
         });
     }
 
@@ -95,7 +96,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            String actor = actor(principal);
+            String actor = trustedActor(principal);
             return PageResponseDTO.of(
                 applications.list(actor, null, page, size).stream().map(ApiViews::admission).toList(),
                 page,
@@ -115,7 +116,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            access.requireAdmin(actor(principal));
+            access.requireAdmin(trustedActor(principal));
             return applications.list(null, state, page, size).stream().map(ApiViews::admission).toList();
         });
     }
@@ -130,7 +131,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            access.requireAdmin(actor(principal));
+            access.requireAdmin(trustedActor(principal));
             return PageResponseDTO.of(
                 applications.list(null, state, page, size, q).stream().map(ApiViews::admission).toList(),
                 page,
@@ -149,10 +150,12 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = trustedActor(principal);
+            access.requireAdmin(actor);
             required(request);
             boolean approved = required(request.getApproved());
-            if (approved) return ApiViews.merchant(admission.approve(actor(principal), applicationId));
-            admission.reject(actor(principal), applicationId, request.getReason());
+            if (approved) return ApiViews.merchant(admission.approve(actor, applicationId));
+            admission.reject(actor, applicationId, request.getReason());
             return null;
         });
     }
@@ -186,7 +189,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            access.requireAdmin(actor(principal));
+            access.requireAdmin(trustedActor(principal));
             return merchants.list(page, size, false).stream().map(ApiViews::merchant).toList();
         });
     }
@@ -209,7 +212,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
-            access.requireAdmin(actor(principal));
+            access.requireAdmin(trustedActor(principal));
             return PageResponseDTO.of(merchants.list(page, size, false, q).stream().map(ApiViews::merchant).toList(), page, size, merchants.count(false, q));
         });
     }
@@ -219,8 +222,10 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
     @PostMapping("/admin/merchants/{merchantId}/state")
     public Response<Void> merchantState(@PathVariable("merchantId") String merchantId, @RequestBody StateRequestDTO request, Principal principal) {
         return execute(() -> {
+            String actor = trustedActor(principal);
+            access.requireAdmin(actor);
             required(request);
-            admission.setActive(actor(principal), merchantId, required(request.getActive()), request.getReason());
+            admission.setActive(actor, merchantId, required(request.getActive()), request.getReason());
             return null;
         });
     }
@@ -234,10 +239,11 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = trustedActor(principal);
             required(request);
             return ApiViews.merchant(
                 admission.updateProfile(
-                    actor(principal),
+                    actor,
                     merchantId,
                     request.getName(),
                     request.getStoreName(),
@@ -258,11 +264,23 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         Principal principal
     ) {
         return execute(() -> {
+            String actor = trustedActor(principal);
             required(request);
-            return ProductImageUploadDTO.builder()
-                .url(admission.uploadStoreImage(actor(principal), merchantId, file(required(request).getBase64())))
-                .build();
+            return ProductImageUploadDTO.builder().url(admission.uploadStoreImage(actor, merchantId, file(request.getBase64()))).build();
         });
+    }
+
+    private static String trustedActor(Principal principal) {
+        String actor = actor(principal);
+        require(!actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
+        return actor;
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private <T> Response<T> execute(Supplier<T> action) {

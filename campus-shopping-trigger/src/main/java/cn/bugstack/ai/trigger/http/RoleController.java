@@ -1,6 +1,7 @@
 package cn.bugstack.ai.trigger.http;
 
 import static cn.bugstack.ai.trigger.http.RequestInputs.*;
+import static cn.bugstack.ai.types.common.Checks.require;
 
 import cn.bugstack.ai.api.IRoleApi;
 import cn.bugstack.ai.api.dto.PermissionResponseDTO;
@@ -12,6 +13,7 @@ import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.domain.identity.model.valobj.MerchantRoleVO;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IRoleService;
+import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
@@ -36,7 +38,9 @@ public class RoleController implements IRoleApi {
     @GetMapping("/permissions")
     public Response<List<PermissionResponseDTO>> permissions(@PathVariable("merchantId") String merchantId, Principal principal) {
         return exec(() -> {
-            authorization.requirePermission(actor(principal), merchantId, MerchantPermissions.ROLE_MANAGE);
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            authorization.requirePermission(actor, scopedMerchantId, MerchantPermissions.ROLE_MANAGE);
             return MerchantPermissions.LABELS.entrySet()
                 .stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -48,13 +52,23 @@ public class RoleController implements IRoleApi {
     @Override
     @GetMapping("/roles")
     public Response<List<RoleResponseDTO>> roles(@PathVariable("merchantId") String merchantId, Principal principal) {
-        return exec(() -> roleService.roles(actor(principal), merchantId).stream().map(this::view).toList());
+        return exec(() -> {
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            List<MerchantRoleVO> list = roleService.roles(actor, scopedMerchantId);
+            return list == null ? List.of() : list.stream().filter(Objects::nonNull).map(this::view).toList();
+        });
     }
 
     @Override
     @PostMapping("/roles")
     public Response<RoleResponseDTO> createRole(@PathVariable("merchantId") String merchantId, @RequestBody RoleRequestDTO request, Principal principal) {
-        return exec(() -> view(roleService.saveRole(actor(principal), merchantId, null, required(request).getName(), request.getPermissions())));
+        return exec(() -> {
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            RoleRequestDTO body = required(request);
+            return view(roleService.saveRole(actor, scopedMerchantId, null, body.getName(), body.getPermissions()));
+        });
     }
 
     @Override
@@ -65,14 +79,21 @@ public class RoleController implements IRoleApi {
         @RequestBody RoleRequestDTO request,
         Principal principal
     ) {
-        return exec(() -> view(roleService.saveRole(actor(principal), merchantId, code, required(request).getName(), request.getPermissions())));
+        return exec(() -> {
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            RoleRequestDTO body = required(request);
+            return view(roleService.saveRole(actor, scopedMerchantId, code == null ? "" : code, body.getName(), body.getPermissions()));
+        });
     }
 
     @Override
     @DeleteMapping("/roles/{code}")
     public Response<Void> deleteRole(@PathVariable("merchantId") String merchantId, @PathVariable("code") String code, Principal principal) {
         return exec(() -> {
-            roleService.deleteRole(actor(principal), merchantId, code);
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            roleService.deleteRole(actor, scopedMerchantId, code);
             return null;
         });
     }
@@ -86,13 +107,39 @@ public class RoleController implements IRoleApi {
         Principal principal
     ) {
         return exec(() -> {
-            roleService.assignRole(actor(principal), merchantId, userId, required(required(request).getRoleCode()));
+            String actor = trustedActor(principal);
+            String scopedMerchantId = cleanMerchantId(merchantId);
+            RoleAssignmentRequestDTO body = required(request);
+            roleService.assignRole(actor, scopedMerchantId, userId, body.getRoleCode());
             return null;
         });
     }
 
     private RoleResponseDTO view(MerchantRoleVO role) {
-        return RoleResponseDTO.builder().code(role.code()).name(role.name()).permissions(role.permissions()).builtin(role.builtin()).build();
+        return RoleResponseDTO.builder()
+            .code(role.code())
+            .name(role.name())
+            .permissions(role.permissions() == null ? Set.of() : Set.copyOf(role.permissions()))
+            .builtin(role.builtin())
+            .build();
+    }
+
+    private static String trustedActor(Principal principal) {
+        String actor = actor(principal);
+        require(!actor.isBlank() && !hasControlChar(actor), ResponseCode.AUTH_UNAUTHENTICATED);
+        return actor;
+    }
+
+    private static String cleanMerchantId(String merchantId) {
+        require(merchantId != null && !merchantId.isBlank() && !hasControlChar(merchantId), ResponseCode.AUTH_FORBIDDEN);
+        return merchantId.strip();
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private <T> Response<T> exec(Supplier<T> job) {

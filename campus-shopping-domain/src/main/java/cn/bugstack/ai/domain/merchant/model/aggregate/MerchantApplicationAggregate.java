@@ -30,14 +30,14 @@ public final class MerchantApplicationAggregate {
 
     /** 正式提交所需经营资料，老教学记录只读保留，不得凭空补齐资质。 */
     public static MerchantApplicationAggregate submitDetailed(String id, String userId, AdmissionCommandEntity c) {
-        Objects.requireNonNull(c, "入驻资料不能为空");
+        Checks.require(c != null, ResponseCode.ILLEGAL_PARAMETER);
         AdmissionCommandEntity valid = new AdmissionCommandEntity(
-            Checks.text(c.name(), "商户名称", 100),
-            Checks.text(c.category(), "经营类别", 50),
-            Checks.text(c.contactName(), "联系人", 50),
-            Checks.text(c.contactPhone(), "联系电话", 30),
-            Checks.text(c.storeName(), "门店名称", 100),
-            Checks.text(c.location(), "校园位置", 200)
+            requireText(c.name(), "商户名称", 100),
+            requireText(c.category(), "经营类别", 50),
+            requireText(c.contactName(), "联系人", 50),
+            requireText(c.contactPhone(), "联系电话", 30),
+            requireText(c.storeName(), "门店名称", 100),
+            requireText(c.location(), "校园位置", 200)
         );
         MerchantApplicationAggregate a = submit(id, userId, valid.name());
         a.details = valid;
@@ -76,7 +76,7 @@ public final class MerchantApplicationAggregate {
 
     public void attachMerchant(String merchantId) {
         Checks.require(status == MerchantApplicationStatusEnumVO.APPROVED && openedMerchantId == null, ResponseCode.STATE_CONFLICT);
-        openedMerchantId = Checks.text(merchantId, "商户ID", 36);
+        openedMerchantId = requireText(merchantId, "商户ID", 36);
     }
 
     private MerchantApplicationAggregate(String applicationId, String applicantUserId, String merchantName) {
@@ -141,13 +141,20 @@ public final class MerchantApplicationAggregate {
     }
 
     private static String requireText(String value, String name, int limit) {
-        if (value == null || value.isBlank()) {
-            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), name + "不能为空");
+        if (value == null || hasControlChar(value) || value.isBlank()) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), name + "不能为空且不能包含控制字符");
         }
-        String result = value.trim();
+        String result = value.strip();
         if (result.length() > limit) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), name + "长度不能超过 " + limit);
         }
         return result;
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }
