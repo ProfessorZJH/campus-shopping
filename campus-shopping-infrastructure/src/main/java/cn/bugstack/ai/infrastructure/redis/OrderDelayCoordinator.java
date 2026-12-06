@@ -42,6 +42,8 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
     private volatile long maxPollBackoffMs = DEFAULT_MAX_POLL_BACKOFF_MS;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean stopped = new AtomicBoolean(false);
+    private final Object queueLock = new Object();
     private final AtomicLong offeredCount = new AtomicLong();
     private final AtomicLong cancelledCount = new AtomicLong();
     private final AtomicLong expiredHandledCount = new AtomicLong();
@@ -106,31 +108,64 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
         }
         RedisClients redis = clients == null ? null : clients.getIfAvailable();
         if (!jobsEnabled || redis == null) return;
+        stopped.set(false);
         if (!running.compareAndSet(false, true)) return;
+        RDelayedQueue<String> createdQueue = null;
         try {
-            String key = redis.namespace() + ":delay:order-expire";
-            blockingDeque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
-            delayedQueue = redis.cache().getDelayedQueue(blockingDeque);
-            worker = new Thread(this::pollLoop, "order-delay-expiry");
-            worker.setDaemon(true);
-            worker.start();
+            Thread startedWorker;
+            synchronized (queueLock) {
+                if (stopped.get() || !running.get()) {
+                    return;
+                }
+                if (delayedQueue == null || blockingDeque == null) {
+                    String key = redis.namespace() + ":delay:order-expire";
+                    RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
+                    RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
+                    blockingDeque = deque;
+                    delayedQueue = queue;
+                    createdQueue = queue;
+                }
+                startedWorker = new Thread(this::pollLoop, "order-delay-expiry");
+                startedWorker.setDaemon(true);
+                worker = startedWorker;
+            }
+            startedWorker.start();
         } catch (RuntimeException error) {
             running.set(false);
+            synchronized (queueLock) {
+                worker = null;
+                if (createdQueue != null && delayedQueue == createdQueue) {
+                    delayedQueue = null;
+                    blockingDeque = null;
+                }
+            }
+            if (createdQueue != null) {
+                try {
+                    createdQueue.destroy();
+                } catch (RuntimeException ignored) {
+                    // 忽略启动失败回滚清理时的次生异常。
+                }
+            }
             log.warn("order_delay_coordinator_start_degraded diagnostic={}", FailureDiagnostics.describe(error));
         }
     }
 
     @PreDestroy
     public void stop() {
+        stopped.set(true);
         boolean wasRunning = running.getAndSet(false);
-        Thread t = worker;
-        worker = null;
+        Thread t;
+        RDelayedQueue<String> dq;
+        synchronized (queueLock) {
+            t = worker;
+            worker = null;
+            dq = delayedQueue;
+            delayedQueue = null;
+            blockingDeque = null;
+        }
         if (t != null) {
             t.interrupt();
         }
-        RDelayedQueue<String> dq = delayedQueue;
-        delayedQueue = null;
-        blockingDeque = null;
         if (dq != null) {
             try {
                 dq.destroy();
@@ -238,16 +273,26 @@ public class OrderDelayCoordinator implements IOrderDelayScheduler {
     }
 
     private RDelayedQueue<String> ensureQueue() {
-        if (delayedQueue != null) return delayedQueue;
-        RedisClients redis = clients == null ? null : clients.getIfAvailable();
-        if (redis == null) return null;
-        try {
-            String key = redis.namespace() + ":delay:order-expire";
-            blockingDeque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
-            delayedQueue = redis.cache().getDelayedQueue(blockingDeque);
-            return delayedQueue;
-        } catch (RuntimeException ignored) {
-            return null;
+        if (stopped.get()) return null;
+        RDelayedQueue<String> existing = delayedQueue;
+        if (existing != null) return existing;
+        synchronized (queueLock) {
+            if (stopped.get()) return null;
+            if (delayedQueue != null) return delayedQueue;
+            RedisClients redis = clients == null ? null : clients.getIfAvailable();
+            if (redis == null) return null;
+            try {
+                String key = redis.namespace() + ":delay:order-expire";
+                RBlockingDeque<String> deque = redis.cache().getBlockingDeque(key, StringCodec.INSTANCE);
+                RDelayedQueue<String> queue = redis.cache().getDelayedQueue(deque);
+                blockingDeque = deque;
+                delayedQueue = queue;
+                return queue;
+            } catch (RuntimeException ignored) {
+                blockingDeque = null;
+                delayedQueue = null;
+                return null;
+            }
         }
     }
 

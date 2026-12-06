@@ -430,7 +430,7 @@ class EventDrivenSyncAndExpiryTest {
     }
 
     @Test
-    void orderExpiryJobCapsBackoffMemoryAt512Entries() {
+    void orderExpiryJobCapsBackoffMemoryAt512EntriesWithoutThrashingAndPrunesResolvedOrders() {
         var trading = mock(IOrderQueryService.class);
         var lifecycle = mock(IOrderLifecycleCase.class);
         var clock = new MutableClock(Instant.parse("2026-12-06T12:00:00Z"));
@@ -439,7 +439,7 @@ class EventDrivenSyncAndExpiryTest {
         ReflectionTestUtils.setField(job, "lifecycle", lifecycle);
         ReflectionTestUtils.setField(job, "clock", clock);
 
-        List<String> failingOrders = java.util.stream.IntStream.range(0, 600).mapToObj(i -> String.format("p%05d", i)).toList();
+        List<String> failingOrders = new ArrayList<>(java.util.stream.IntStream.range(0, 600).mapToObj(i -> String.format("p%05d", i)).toList());
         when(trading.expiredAfter(anyString(), eq(100))).thenAnswer(call -> {
             String after = call.getArgument(0);
             return failingOrders
@@ -450,9 +450,29 @@ class EventDrivenSyncAndExpiryTest {
         });
         doThrow(new IllegalStateException("controlled poison")).when(lifecycle).expire(anyString());
 
+        // 第 1 轮：600 笔毒单同时失败，表容量严格封顶 512 且不误清当轮记录。
         job.closeExpired();
         assertEquals(600, job.failures());
-        assertTrue(job.backoffTrackedCount() <= 512, "退避表容量必须严格不超过 512");
+        assertEquals(512, job.backoffTrackedCount());
+
+        // 第 2 轮（+15s）：已追踪的 512 笔毒单全部推进到连续失败 2 次并进入 30s 退避。
+        clock.advanceSeconds(15);
+        job.closeExpired();
+        assertEquals(1200, job.failures());
+        assertEquals(512, job.backoffTrackedCount());
+
+        // 第 3 轮（+15s，仍在 30s 冷却期内）：512 笔毒单全部跳过，仅剩余 88 笔触发尝试，杜绝缓存抖动活锁。
+        clock.advanceSeconds(15);
+        job.closeExpired();
+        assertEquals(512, job.skippedBackoffCount());
+        assertEquals(1288, job.failures());
+        assertEquals(512, job.backoffTrackedCount());
+
+        // 所有毒单经外部支付/取消消失后，下一次完整扫描结束立即回收退避表，不留幽灵项。
+        failingOrders.clear();
+        clock.advanceSeconds(15);
+        job.closeExpired();
+        assertEquals(0, job.backoffTrackedCount());
     }
 
     @Test
@@ -568,6 +588,12 @@ class EventDrivenSyncAndExpiryTest {
 
         assertFalse(coordinator.isRunning());
         verify(delayedQueue).destroy();
+
+        // 停机后若仍有在途事务提交触发 offer/cancel，不得重新创建新的 RDelayedQueue 造成后台传输任务泄漏。
+        coordinator.offerNow("ord-after-stop", 60);
+        coordinator.cancelNow("ord-after-stop");
+        assertEquals(1, coordinator.offerDegradedCount());
+        verify(cache, times(1)).getDelayedQueue(deque);
     }
 
     /** 最小内存事务管理器，仅用于验证 Spring @TransactionalEventListener(AFTER_COMMIT) 提交/回滚语义。 */

@@ -44,6 +44,8 @@ public class OrderExpiryJob {
     private Clock clock = Clock.systemUTC();
 
     private String cursor = "";
+    private long sweepGeneration = 0L;
+    private boolean fullLocalSweepInProgress = false;
     private final AtomicLong failures = new AtomicLong();
     private final AtomicLong scans = new AtomicLong();
     private final AtomicLong expiredCount = new AtomicLong();
@@ -100,6 +102,9 @@ public class OrderExpiryJob {
                 String saved = redisHub.loadExpiryCursor();
                 if (saved != null && !saved.isEmpty()) cursor = saved;
             }
+            if (cursor == null || cursor.isEmpty()) {
+                fullLocalSweepInProgress = true;
+            }
             // 每轮最多2000笔；游标跨轮保留，连续失败毒单进入指数退避冷却，不阻塞后续健康订单关单。
             for (int batch = 0; batch < 20; batch++) {
                 var ids = trading.expiredAfter(cursor, 100);
@@ -107,6 +112,9 @@ public class OrderExpiryJob {
                     Instant now = now();
                     FailureBackoff backoff = failureBackoffs.get(id);
                     if (backoff != null && now.isBefore(backoff.nextRetryAt())) {
+                        if (backoff.lastSeenSweep() != sweepGeneration) {
+                            failureBackoffs.put(id, backoff.withLastSeenSweep(sweepGeneration));
+                        }
                         skippedBackoffCount.incrementAndGet();
                         cursor = id;
                         continue;
@@ -132,10 +140,18 @@ public class OrderExpiryJob {
                 if (ids.size() < 100) {
                     cursor = "";
                     if (redisHub != null) redisHub.saveExpiryCursor("");
+                    if (fullLocalSweepInProgress) {
+                        long completedSweep = sweepGeneration;
+                        // 本实例完整扫完一轮后，未再出现的退避项已支付/取消或由延时队列关闭，直接回收避免幽灵占用。
+                        failureBackoffs.entrySet().removeIf(entry -> entry.getValue().lastSeenSweep() < completedSweep);
+                        sweepGeneration++;
+                        fullLocalSweepInProgress = false;
+                    }
                     return;
                 }
             }
         } catch (Exception error) {
+            fullLocalSweepInProgress = false;
             failures.incrementAndGet();
             log.error("order_expiry_scan_failed diagnostic={}", FailureDiagnostics.describe(error));
         } finally {
@@ -149,11 +165,18 @@ public class OrderExpiryJob {
         int consecutive = previous == null ? 1 : previous.consecutiveFailures() + 1;
         long cooldownSeconds = computeCooldownSeconds(consecutive);
         Instant nextRetryAt = cooldownSeconds > 0L ? now.plusSeconds(cooldownSeconds) : now;
-        if (previous == null && failureBackoffs.size() >= MAX_BACKOFF_ENTRIES) {
-            evictBackoffEntries(now);
+        FailureBackoff updated = new FailureBackoff(consecutive, nextRetryAt, now, sweepGeneration);
+        if (previous != null) {
+            failureBackoffs.put(orderId, updated);
+            return updated;
         }
-        FailureBackoff updated = new FailureBackoff(consecutive, nextRetryAt, now);
-        failureBackoffs.put(orderId, updated);
+        if (failureBackoffs.size() >= MAX_BACKOFF_ENTRIES) {
+            evictStaleBackoffEntries(now);
+        }
+        // 容量仍满说明已有 512 条活跃毒单被追踪；不驱逐活跃项以避免全量抖动导致所有毒单都无法进入退避。
+        if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
+            failureBackoffs.put(orderId, updated);
+        }
         return updated;
     }
 
@@ -165,30 +188,16 @@ public class OrderExpiryJob {
         return Math.min(INITIAL_BACKOFF_SECONDS << shift, MAX_BACKOFF_SECONDS);
     }
 
-    /** 退避表受 512 条上限约束；容量满时优先清理陈旧或最早失败的记录，避免异常积压导致内存泄漏。 */
-    private void evictBackoffEntries(Instant now) {
-        failureBackoffs
-            .entrySet()
-            .removeIf(entry -> !now.isBefore(entry.getValue().nextRetryAt()) && entry.getValue().consecutiveFailures() < BACKOFF_ACTIVATION_FAILURES);
+    /** 退避表受 512 条上限约束；容量满时仅清理已过陈旧窗口或旧轮次非冷却项，避免误清当轮毒单记录。 */
+    private void evictStaleBackoffEntries(Instant now) {
+        failureBackoffs.entrySet().removeIf(entry -> now.isAfter(entry.getValue().nextRetryAt().plusSeconds(MAX_BACKOFF_SECONDS)));
         if (failureBackoffs.size() < MAX_BACKOFF_ENTRIES) {
             return;
         }
-        failureBackoffs.entrySet().removeIf(entry -> now.isAfter(entry.getValue().nextRetryAt().plusSeconds(MAX_BACKOFF_SECONDS)));
-        while (failureBackoffs.size() >= MAX_BACKOFF_ENTRIES) {
-            String oldestKey = null;
-            Instant oldestTime = null;
-            for (var entry : failureBackoffs.entrySet()) {
-                Instant failedAt = entry.getValue().lastFailedAt();
-                if (oldestTime == null || failedAt.isBefore(oldestTime)) {
-                    oldestTime = failedAt;
-                    oldestKey = entry.getKey();
-                }
-            }
-            if (oldestKey == null) {
-                break;
-            }
-            failureBackoffs.remove(oldestKey);
-        }
+        long activeSweep = sweepGeneration;
+        failureBackoffs
+            .entrySet()
+            .removeIf(entry -> entry.getValue().lastSeenSweep() < activeSweep && !now.isBefore(entry.getValue().nextRetryAt()));
     }
 
     private Instant now() {
@@ -196,5 +205,9 @@ public class OrderExpiryJob {
         return (activeClock == null ? Clock.systemUTC() : activeClock).instant();
     }
 
-    private record FailureBackoff(int consecutiveFailures, Instant nextRetryAt, Instant lastFailedAt) {}
+    private record FailureBackoff(int consecutiveFailures, Instant nextRetryAt, Instant lastFailedAt, long lastSeenSweep) {
+        private FailureBackoff withLastSeenSweep(long sweep) {
+            return new FailureBackoff(consecutiveFailures, nextRetryAt, lastFailedAt, sweep);
+        }
+    }
 }
