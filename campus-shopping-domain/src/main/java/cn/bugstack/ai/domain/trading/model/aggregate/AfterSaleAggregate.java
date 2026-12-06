@@ -38,18 +38,25 @@ public final class AfterSaleAggregate {
         String id,
         Instant now
     ) {
+        java.util.Objects.requireNonNull(order, "订单不能为空");
+        java.util.Objects.requireNonNull(now, "当前时间不能为空");
         order.requireBuyer(buyer);
         order.requirePaidForRefund();
         String clean = text(reason, "退款原因", 500);
         String cleanEvidence = validateEvidenceImage(evidenceImageUrl);
         if (previous != null) {
             require(
-                previous.state() == AfterSaleStatusEnumVO.REQUESTED && clean.equals(previous.reason()) && cleanEvidence.equals(previous.evidenceImageUrl()),
+                order.getId().equals(previous.orderId()) &&
+                    buyer.equals(previous.buyerId()) &&
+                    previous.state() == AfterSaleStatusEnumVO.REQUESTED &&
+                    clean.equals(previous.reason()) &&
+                    cleanEvidence.equals(previous.evidenceImageUrl()),
                 ResponseCode.REFUND_STATE_INVALID
             );
             return previous;
         }
-        return new AfterSaleVO(id, order.getId(), buyer, order.getMerchantId(), AfterSaleStatusEnumVO.REQUESTED.getCode(), clean, "", now, cleanEvidence);
+        String cleanId = text(id, "售后编号", 64);
+        return new AfterSaleVO(cleanId, order.getId(), buyer, order.getMerchantId(), AfterSaleStatusEnumVO.REQUESTED.getCode(), clean, "", now, cleanEvidence);
     }
 
     private static String validateEvidenceImage(String value) {
@@ -67,6 +74,8 @@ public final class AfterSaleAggregate {
     }
 
     public boolean appeal(OrderAggregate order, String buyer) {
+        java.util.Objects.requireNonNull(order, "订单不能为空");
+        require(original.orderId().equals(order.getId()), ResponseCode.REFUND_STATE_INVALID);
         order.requireBuyer(buyer);
         order.requirePaidForRefund();
         if (status == AfterSaleStatusEnumVO.DISPUTED) return false;
@@ -97,6 +106,14 @@ public final class AfterSaleAggregate {
 
     private void requireReviewable() {
         require(status == AfterSaleStatusEnumVO.REQUESTED || status == AfterSaleStatusEnumVO.DISPUTED, ResponseCode.REFUND_STATE_INVALID);
+    }
+
+    public AfterSaleStatusEnumVO state() {
+        return status;
+    }
+
+    public boolean isTerminal() {
+        return status == AfterSaleStatusEnumVO.APPROVED;
     }
 
     public AfterSaleVO view() {

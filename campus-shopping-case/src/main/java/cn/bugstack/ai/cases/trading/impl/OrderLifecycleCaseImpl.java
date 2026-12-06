@@ -333,8 +333,12 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public AfterSaleVO requestRefund(String buyer, String id, String reason, String evidenceImageUrl) {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
+        AfterSaleVO existing = afterSales.afterSaleForUpdate(id);
         AfterSaleVO result = afterSales.requestAfterSale(o, buyer, reason, evidenceImageUrl);
-        events.record(id, result.id(), "REFUND_REQUESTED", buyer, "BUYER", result.reason());
+        // 仅在首次创建售后申请时写入时间线，避免幂等重试触发重复事件写入。
+        if (existing == null) {
+            events.record(id, result.id(), "REFUND_REQUESTED", buyer, "BUYER", result.reason());
+        }
         return result;
     }
 
@@ -441,18 +445,22 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         if (platform) review.requirePlatformReview();
         else review.requireMerchantReview();
         if (approved) {
-            afterSales.approveAfterSale(id, reason);
+            String cleanReason = text(reason, "审核意见", 500);
+            afterSales.approveAfterSale(id, cleanReason);
             fulfillment.cancel(id);
             inventory.release(id);
             trading.recordRefund(o);
             o.refund();
             trading.save(o);
-            events.record(id, a.id(), platform ? "PLATFORM_APPROVED" : "MERCHANT_APPROVED", actor, platform ? "PLATFORM" : "MERCHANT", reason);
+            events.record(id, a.id(), platform ? "PLATFORM_APPROVED" : "MERCHANT_APPROVED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
             events.record(id, a.id(), "REFUND_COMPLETED", actor, "SYSTEM", "");
-        } else if (!afterSales.rejectAfterSale(id, reason)) return;
-        else {
-            events.record(id, a.id(), platform ? "PLATFORM_REJECTED" : "MERCHANT_REJECTED", actor, platform ? "PLATFORM" : "MERCHANT", reason);
+            access.audit(actor, "REFUND_APPROVED", id, o.getMerchantId(), cleanReason);
+        } else if (!afterSales.rejectAfterSale(id, reason)) {
+            return;
+        } else {
+            String cleanReason = text(reason, "审核意见", 500);
+            events.record(id, a.id(), platform ? "PLATFORM_REJECTED" : "MERCHANT_REJECTED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
+            access.audit(actor, "REFUND_REJECTED", id, o.getMerchantId(), cleanReason);
         }
-        access.audit(actor, approved ? "REFUND_APPROVED" : "REFUND_REJECTED", id, o.getMerchantId(), text(reason, "审核意见", 500));
     }
 }

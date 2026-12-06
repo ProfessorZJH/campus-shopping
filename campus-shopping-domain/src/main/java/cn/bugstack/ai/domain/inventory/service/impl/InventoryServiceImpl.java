@@ -49,11 +49,18 @@ public class InventoryServiceImpl implements IInventoryService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void reserve(String order, String merchant, String store, List<SkuQuantityVO> items) {
+        String cleanOrder = text(order, "订单编号", 64);
+        String cleanMerchant = text(merchant, "商户编号", 64);
+        String cleanStore = text(store, "门店编号", 64);
         require(items != null && !items.isEmpty() && items.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        Set<String> seen = new HashSet<>();
-        for (SkuQuantityVO item : items)
-            require(item != null && seen.add(item.skuId()) && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
-        for (SkuQuantityVO item : items.stream().sorted(Comparator.comparing(SkuQuantityVO::skuId)).toList()) reserveOne(order, merchant, store, item);
+        // 统一去空白校验、拒绝重复 SKU，并按 skuId 严格升序加锁，消除多 SKU 并发预占 AB-BA 死锁。
+        Map<String, SkuQuantityVO> canonical = new TreeMap<>();
+        for (SkuQuantityVO item : items) {
+            require(item != null && item.quantity() > 0 && item.quantity() <= 99, ResponseCode.ILLEGAL_PARAMETER);
+            String skuId = text(item.skuId(), "SKU", 64);
+            require(canonical.putIfAbsent(skuId, new SkuQuantityVO(skuId, item.quantity())) == null, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        for (SkuQuantityVO item : canonical.values()) reserveOne(cleanOrder, cleanMerchant, cleanStore, item);
     }
 
     private void reserveOne(String order, String merchant, String store, SkuQuantityVO item) {
@@ -85,11 +92,17 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     private void finish(String order, boolean consumed) {
-        List<ReservationVO> reservations = repository.reservations(order);
-        require(!reservations.isEmpty(), ResponseCode.STOCK_STATE_INVALID);
+        String cleanOrder = text(order, "订单编号", 64);
+        List<ReservationVO> reservations = repository.reservations(cleanOrder);
+        require(reservations != null && !reservations.isEmpty(), ResponseCode.STOCK_STATE_INVALID);
         ReservationStatusEnumVO next = consumed ? ReservationStatusEnumVO.CONSUMED : ReservationStatusEnumVO.RELEASED;
-        // 当前预占查询已按 skuId 排序；此处再排序，防止仓储实现变更后打乱库存行锁序。
-        for (ReservationVO r : reservations.stream().sorted(Comparator.comparing(ReservationVO::skuId)).toList()) {
+        // 即使仓储返回乱序或异常重复记录，也先校验唯一性并按 skuId 升序重排后再依次加库存行锁。
+        Map<String, ReservationVO> canonical = new TreeMap<>();
+        for (ReservationVO r : reservations) {
+            require(r != null && r.skuId() != null && !r.skuId().isBlank() && r.storeId() != null && !r.storeId().isBlank(), ResponseCode.STOCK_STATE_INVALID);
+            require(canonical.putIfAbsent(r.skuId().strip(), r) == null, ResponseCode.STOCK_STATE_INVALID);
+        }
+        for (ReservationVO r : canonical.values()) {
             if (next == r.state()) continue;
             require(r.state() == ReservationStatusEnumVO.RESERVED, ResponseCode.STOCK_STATE_INVALID);
             StockVO s = required(r.storeId(), r.skuId());
@@ -97,8 +110,8 @@ public class InventoryServiceImpl implements IInventoryService {
             if (consumed) balance.consume(r.quantity());
             else balance.release(r.quantity());
             save(s, balance);
-            repository.transition(order, r.skuId(), next.getCode());
-            repository.movement(s, consumed ? StockMovementTypeEnumVO.CONSUME.getCode() : StockMovementTypeEnumVO.RELEASE.getCode(), r.quantity(), order);
+            repository.transition(cleanOrder, r.skuId(), next.getCode());
+            repository.movement(s, consumed ? StockMovementTypeEnumVO.CONSUME.getCode() : StockMovementTypeEnumVO.RELEASE.getCode(), r.quantity(), cleanOrder);
         }
     }
 
@@ -136,20 +149,26 @@ public class InventoryServiceImpl implements IInventoryService {
     }
 
     public List<StockVO> stocks(List<String> ids) {
-        require(ids != null && ids.size() <= 1000, ResponseCode.ILLEGAL_PARAMETER);
-        return repository.stocks(ids);
+        return repository.stocks(canonicalSkuIds(ids, 1000, true));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public List<StockVO> stocksForProductWrite(List<String> ids) {
-        require(ids != null && !ids.isEmpty() && ids.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        return repository.stocksForUpdate(ids.stream().sorted().toList());
+        return repository.stocksForUpdate(canonicalSkuIds(ids, 20, false));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public List<StockVO> stocksForConfirmation(List<String> ids) {
-        require(ids != null && !ids.isEmpty() && ids.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
-        return repository.stocksForUpdate(ids.stream().sorted().toList());
+        return repository.stocksForUpdate(canonicalSkuIds(ids, 20, false));
+    }
+
+    /** 统一校验、去重并按 skuId 升序排列，避免批量加锁因重复或乱序 SKU 引发死锁或空指针。 */
+    private List<String> canonicalSkuIds(List<String> ids, int maxSize, boolean allowEmpty) {
+        require(ids != null && ids.size() <= maxSize && (allowEmpty || !ids.isEmpty()), ResponseCode.ILLEGAL_PARAMETER);
+        if (ids.isEmpty()) return List.of();
+        TreeSet<String> sorted = new TreeSet<>();
+        for (String id : ids) sorted.add(text(id, "SKU", 64));
+        return List.copyOf(sorted);
     }
 
     public List<StockVO> list(String merchant, int page, int size) {
