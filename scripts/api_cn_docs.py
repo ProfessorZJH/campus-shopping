@@ -61,6 +61,14 @@ CONTROLLER_FOLDERS: dict[str, tuple[str, str]] = {
         '13-AI智能导购',
         'AI 智能导购完整 JSON 问答、历史会话与消息查询、轮次运行状态查询与取消、购物提案确认加购/拒绝及知识检索调试。',
     ),
+    'AuditController.java': (
+        '14-审计日志',
+        '平台管理员与商户管理员只读游标分页查询审计日志（含合规脱敏与租户严格隔离）。',
+    ),
+    'ObservabilityController.java': (
+        '15-可观测性与运行指标',
+        '平台管理员获取进程内 HTTP 分位延迟、在途请求与 JVM 内存/线程/GC 健康快照（Prometheus 文本端点另见 GET /api/v1/admin/observability/metrics）。',
+    ),
 }
 
 ACCESS_LABELS: dict[str, str] = {
@@ -207,10 +215,18 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
     'POST /api/v1/ai/proposals/{proposalId}/confirm': ('确认 AI 推荐提案并原子加购', '由用户显式确认勾选 SKU，Java 重新核验实时价格、库存与上架状态后原子加入购物车（10 分钟有效，同选重放幂等）。'),
     'POST /api/v1/ai/proposals/{proposalId}/reject': ('拒绝 AI 推荐提案', '将待确认提案标记为已拒绝，不再允许后续确认加购。'),
     'POST /api/v1/ai/debug/retrieval': ('知识库检索命中调试', '仅限具备知识管理权限的商户/平台成员测试已发布文档召回效果，不写入导购会话历史。'),
+
+    # 14-审计日志 (2)
+    'GET /api/v1/admin/audit-logs': ('平台游标分页查询全量审计日志', '平台管理员按商户、动作、目标对象与时间范围游标分页查询全量只读审计记录（含平台级无商户动作），detail 已合规脱敏并截断。'),
+    'GET /api/v1/merchants/{merchantId}/audit-logs': ('商户游标分页查询本商户审计日志', '仅限商户 Owner 只读查询本商户审计记录，merchantId 严格取自 URL 路径，绝不返回平台级或其他商户审计日志。'),
+
+    # 15-可观测性与运行指标 (1)
+    'GET /api/v1/admin/observability/snapshot': ('平台获取可观测性与延迟分位快照', '平台管理员查看归一化路由的 P50/P95/P99 延迟、状态码分布、在途请求数与 JVM 内存/线程/GC 健康快照。'),
 }
 
 # 公共请求参数（path / query / header）中文说明
 PARAM_DOCS: dict[str, str] = {
+    'action': '审计动作编码精确筛选（如 REFUND_APPROVED / MERCHANT_SUSPENDED）',
     'applicationId': '商户入驻申请 ID（UUID）',
     'availableBelow': '低库存过滤阈值：仅返回可售库存小于等于该值的 SKU',
     'baseId': '知识库 ID（UUID）',
@@ -218,7 +234,9 @@ PARAM_DOCS: dict[str, str] = {
     'channel': '模拟支付渠道（如 WECHAT_PAY / ALIPAY / CAMPUS_CARD，可省略）',
     'code': '商户自定义角色编码',
     'conversationId': 'AI 导购会话 ID（UUID）',
+    'cursor': '游标分页令牌（格式 epochMillis_id，取自上一页返回的 nextCursor）',
     'documentId': '知识文档版本 ID（UUID）',
+    'from': '起始时间下界（ISO-8601 UTC/带时区时间戳或 YYYY-MM-DD）',
     'id': '邀请记录 ID（UUID）',
     'Idempotency-Key': '客户端生成的请求幂等键（区分大小写，1～64 字符；重试须复用原键，同键异参将报冲突）',
     'limit': '返回条数上限',
@@ -237,7 +255,8 @@ PARAM_DOCS: dict[str, str] = {
     'sort': '全局排序方式：NEWEST（最新）、PRICE_ASC（价格升序）、PRICE_DESC（价格降序）、SALES_DESC（销量降序）、STOCK_DESC（库存降序）',
     'state': '业务状态筛选条件（可选值见枚举）',
     'status': '商品或库存状态筛选（DRAFT / PUBLISHED / UNPUBLISHED / LOW_STOCK 等）',
-    'to': '统计截止日期（ISO 日期 YYYY-MM-DD，默认当天）',
+    'targetId': '审计目标资源 ID 精确筛选',
+    'to': '截止时间或统计截止日期（ISO-8601 时间戳或 YYYY-MM-DD）',
     'userId': '用户 ID（UUID）',
 }
 
@@ -245,6 +264,8 @@ PARAM_DOCS: dict[str, str] = {
 DTO_DESCRIPTIONS: dict[str, str] = {
     'AdmissionResponseDTO': '商户入驻申请详情响应',
     'AfterSaleResponseDTO': '售后退款/争议单详情响应',
+    'AuditLogPageResponseDTO': '审计日志游标分页响应',
+    'AuditLogResponseDTO': '单条只读审计日志响应（detail 已合规脱敏）',
     'CartAddRequestDTO': '加入购物车请求体',
     'CartResponseDTO': '购物车条目响应（含实时核价与可售状态）',
     'CartSetRequestDTO': '设置购物车数量请求体',
@@ -278,6 +299,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'MerchantProfileRequestDTO': '更新商户与门店资料请求体',
     'MerchantResponseDTO': '商户及自提门店公开/管理详情响应',
     'MessageResponseDTO': '导购会话单条消息响应',
+    'ObservabilitySnapshotResponseDTO': '平台可观测性运行快照响应（HTTP 分位延迟与 JVM 指标）',
     'OperationsStatisticsResponseDTO': '经营趋势分析统计响应',
     'OrderEventResponseDTO': '订单生命周期事件记录',
     'OrderItemResponseDTO': '订单商品明细快照',
@@ -305,6 +327,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'RoleAssignmentRequestDTO': '分配商户成员角色请求体',
     'RoleRequestDTO': '创建或更新自定义角色请求体',
     'RoleResponseDTO': '商户角色及权限集合响应',
+    'RouteMetricResponseDTO': '单条归一化 HTTP 路由吞吐与分位延迟指标响应',
     'SkuRequestDTO': '新增商品 SKU 规格请求体',
     'SkuResponseDTO': '商品 SKU 规格报价与实时库存响应',
     'SkuStatusRequestDTO': '单个 SKU 上下架请求体',
@@ -498,6 +521,39 @@ FIELD_DOCS: dict[str, str] = {
     'username': '登录用户名（全局唯一，最长 32 字符）',
     'version': '乐观锁版本号或知识文档递增版本号',
     'visibility': '知识库可见范围（PUBLIC 公开 / MERCHANT_INTERNAL 商户内部 / PLATFORM_INTERNAL 平台内部）',
+    'action': '审计记录对应的业务动作编码（如 REFUND_APPROVED / ROLE_CHANGED）',
+    'actorUserId': '执行该操作的用户 ID',
+    'avgLatencyMs': '该路由平均响应延迟（毫秒）',
+    'count': '该路由累计处理请求总次数',
+    'customCounters': '自定义业务与运行态计数器键值映射',
+    'detail': '合规脱敏并安全截断后的审计操作明细说明',
+    'errorRate': '5xx 服务端错误占总请求数的比例（0.0～1.0）',
+    'gcCount': 'JVM 启动以来累计垃圾回收次数',
+    'gcTimeMs': 'JVM 启动以来累计垃圾回收耗时（毫秒）',
+    'generatedAt': '运行态指标快照生成时间（ISO-8601 UTC）',
+    'heapMaxBytes': 'JVM 堆内存最大可用上限（字节）',
+    'heapUsedBytes': 'JVM 当前已使用堆内存（字节）',
+    'inFlightRequests': '当前正在处理的在途 HTTP 请求并发数',
+    'liveThreads': 'JVM 当前存活线程数',
+    'maxLatencyMs': '该路由历史观测最大响应延迟（毫秒）',
+    'method': '归一化后的 HTTP 请求方法（GET / POST / PUT / DELETE）',
+    'nextCursor': '下一页游标令牌（无下一页时为 null）',
+    'nonHeapUsedBytes': 'JVM 当前已使用非堆内存（字节）',
+    'p50LatencyMs': '该路由 P50 中位响应延迟（毫秒）',
+    'p95LatencyMs': '该路由 P95 响应延迟（毫秒）',
+    'p99LatencyMs': '该路由 P99 响应延迟（毫秒）',
+    'peakThreads': 'JVM 启动以来峰值线程数',
+    'route': '动态 ID 折叠后的归一化路由模板（如 /api/v1/products/{id}）',
+    'routes': '按请求量降序排列的各归一化路由延迟与状态统计列表',
+    'status2xx': '该路由返回 2xx 成功响应的次数',
+    'status2xxCount': '全站累计返回 2xx 成功响应的总次数',
+    'status4xx': '该路由返回 4xx 客户端错误响应的次数',
+    'status4xxCount': '全站累计返回 4xx 客户端错误响应的总次数',
+    'status5xx': '该路由返回 5xx 服务端错误响应的次数',
+    'status5xxCount': '全站累计返回 5xx 服务端错误响应的总次数',
+    'targetId': '审计记录关联的目标实体 ID',
+    'totalRequests': '进程启动以来累计处理的 HTTP 请求总数',
+    'uptimeSeconds': 'JVM 进程持续运行秒数',
     'warning': '降级运行或安全提示信息（正常时为 null）',
 }
 

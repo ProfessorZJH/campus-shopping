@@ -7,8 +7,11 @@ import cn.bugstack.ai.domain.identity.model.valobj.*;
 import cn.bugstack.ai.domain.identity.service.*;
 import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import java.time.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -157,4 +160,136 @@ public class AccessServiceImpl implements IAccessService {
         }
         return result;
     }
+
+    private static final int AUDIT_DETAIL_MAX_DISPLAY = 500;
+    private static final Pattern AUDIT_CURSOR_PATTERN = Pattern.compile("^(\\d{1,16})_([A-Za-z0-9-]{1,36})$");
+    private static final Pattern MOBILE_PATTERN = Pattern.compile("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\.[A-Za-z]{2,})");
+    private static final Pattern BEARER_PATTERN = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]{6,}");
+    private static final Pattern SK_TOKEN_PATTERN = Pattern.compile("(?i)\\bsk-[A-Za-z0-9_-]{6,}\\b");
+    private static final Pattern SECRET_KV_PATTERN = Pattern.compile("(?i)\\b(api[_-]?key|access[_-]?token|secret|password)(\\s*[:=]\\s*)(\\S+)");
+
+    @Override
+    public AuditLogPageVO adminAuditLogs(
+        String actor,
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        String cursor,
+        int size
+    ) {
+        requireAdmin(actor);
+        String scopedMerchant = normalizeOptionalFilter(merchantId, 36);
+        return queryAuditLogs(scopedMerchant, action, targetId, from, to, cursor, size, false);
+    }
+
+    @Override
+    public AuditLogPageVO merchantAuditLogs(
+        String actor,
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        String cursor,
+        int size
+    ) {
+        String scopedMerchant = Checks.text(merchantId, "merchantId", 36);
+        // 仅允许商户 Owner（持有非可转授的 team.manage 权限）只读查询本商户审计日志，不持有行锁。
+        requirePermission(actor, scopedMerchant, MerchantPermissions.TEAM_MANAGE);
+        return queryAuditLogs(scopedMerchant, action, targetId, from, to, cursor, size, true);
+    }
+
+    private AuditLogPageVO queryAuditLogs(
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        String cursor,
+        int size,
+        boolean enforceMerchantMatch
+    ) {
+        int pageSize = Checks.size(size);
+        String normalizedAction = normalizeOptionalFilter(action, 80);
+        String normalizedTarget = normalizeOptionalFilter(targetId, 64);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        AuditCursor parsedCursor = parseAuditCursor(cursor);
+        List<AuditLogVO> fetched = repository.auditLogs(
+            merchantId,
+            normalizedAction,
+            normalizedTarget,
+            from,
+            to,
+            parsedCursor == null ? null : parsedCursor.createdAt(),
+            parsedCursor == null ? null : parsedCursor.id(),
+            pageSize + 1
+        );
+        List<AuditLogVO> scoped = enforceMerchantMatch
+            ? fetched.stream().filter(item -> item != null && merchantId.equals(item.merchantId())).toList()
+            : fetched.stream().filter(Objects::nonNull).toList();
+        boolean hasNext = scoped.size() > pageSize;
+        List<AuditLogVO> pageRows = hasNext ? scoped.subList(0, pageSize) : scoped;
+        List<AuditLogVO> sanitized = pageRows
+            .stream()
+            .map(row ->
+                new AuditLogVO(
+                    row.id(),
+                    row.actorUserId(),
+                    row.action(),
+                    row.targetId(),
+                    row.merchantId(),
+                    sanitizeAuditDetail(row.detail()),
+                    row.createdAt()
+                )
+            )
+            .toList();
+        String nextCursor = null;
+        if (hasNext && !sanitized.isEmpty()) {
+            AuditLogVO last = sanitized.get(sanitized.size() - 1);
+            if (last.createdAt() != null && last.id() != null) {
+                nextCursor = last.createdAt().toEpochMilli() + "_" + last.id();
+            }
+        }
+        return new AuditLogPageVO(sanitized, pageSize, hasNext, nextCursor);
+    }
+
+    private static String normalizeOptionalFilter(String raw, int max) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = Checks.optional(raw, max);
+        return value.isEmpty() ? null : value;
+    }
+
+    private static AuditCursor parseAuditCursor(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        Matcher matcher = AUDIT_CURSOR_PATTERN.matcher(raw);
+        if (!matcher.matches()) throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        try {
+            long epochMillis = Long.parseLong(matcher.group(1));
+            return new AuditCursor(Instant.ofEpochMilli(epochMillis), matcher.group(2));
+        } catch (NumberFormatException | DateTimeException e) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+    }
+
+    /** 确定性审计明细脱敏：屏蔽手机号、邮箱、Bearer/sk- 凭据并安全截断，符合 SDD-R1-REMEDIATION-13。 */
+    public static String sanitizeAuditDetail(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String value = raw;
+        value = BEARER_PATTERN.matcher(value).replaceAll("$1***");
+        value = SK_TOKEN_PATTERN.matcher(value).replaceAll("sk-***");
+        value = SECRET_KV_PATTERN.matcher(value).replaceAll("$1$2***");
+        value = EMAIL_PATTERN.matcher(value).replaceAll("$1***@$2");
+        value = MOBILE_PATTERN.matcher(value).replaceAll("$1****$2");
+        if (value.length() > AUDIT_DETAIL_MAX_DISPLAY) {
+            return value.substring(0, AUDIT_DETAIL_MAX_DISPLAY - 3) + "...";
+        }
+        return value;
+    }
+
+    private record AuditCursor(Instant createdAt, String id) {}
 }

@@ -7,6 +7,7 @@ import cn.bugstack.ai.infrastructure.dao.po.*;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
+import java.time.Instant;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
@@ -87,6 +88,23 @@ public class AccessRepository implements IAccessRepository {
         accsessDao.audit(UUID.randomUUID().toString(), actor, action, target, merchantId, detail);
     }
 
+    public List<AuditLogVO> auditLogs(
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        Instant cursorCreatedAt,
+        String cursorId,
+        int limit
+    ) {
+        return accsessDao
+            .auditLogs(merchantId, action, targetId, from, to, cursorCreatedAt, cursorId, limit)
+            .stream()
+            .map(this::toAuditLog)
+            .toList();
+    }
+
     /** 仅翻译已知的角色名唯一索引，主键等其他冲突不能误报为同名。 */
 
     private MembershipVO toMember(MembershipPO p) {
@@ -95,5 +113,11 @@ public class AccessRepository implements IAccessRepository {
 
     private InvitationVO toInvitation(InvitationPO p) {
         return p == null ? null : new InvitationVO(p.getId(), p.getMerchantId(), p.getTargetUserId(), p.getStatus(), p.getExpiresAt());
+    }
+
+    private AuditLogVO toAuditLog(AuditLogPO p) {
+        return p == null
+            ? null
+            : new AuditLogVO(p.getId(), p.getActorUserId(), p.getAction(), p.getTargetId(), p.getMerchantId(), p.getDetail(), p.getCreatedAt());
     }
 }

@@ -1,6 +1,7 @@
 package cn.bugstack.ai.domain.identity.service;
 
 import cn.bugstack.ai.domain.identity.model.valobj.*;
+import java.time.Instant;
 import java.util.*;
 
 /** 公开身份授权能力，跨领域用例不得直接读成员表。 */
@@ -21,4 +22,24 @@ public interface IAccessService {
     void requirePermission(String actor, String merchantId, String permission);
     Set<String> permissions(String actor, String merchantId);
     Map<String, Set<String>> workspacePermissions(String actor, List<MembershipVO> memberships);
+    AuditLogPageVO adminAuditLogs(
+        String actor,
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        String cursor,
+        int size
+    );
+    AuditLogPageVO merchantAuditLogs(
+        String actor,
+        String merchantId,
+        String action,
+        String targetId,
+        Instant from,
+        Instant to,
+        String cursor,
+        int size
+    );
 }

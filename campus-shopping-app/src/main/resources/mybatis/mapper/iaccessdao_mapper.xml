@@ -48,6 +48,20 @@ UPDATE iam_invitation SET status='CANCELED' WHERE merchant_id=#{merchantId} AND 
     <insert id="audit">
 INSERT INTO sys_audit(id,actor_user_id,action,target_id,merchant_id,detail) VALUES(#{id},#{actor},#{action},#{target},#{merchantId},#{detail})
     </insert>
+    <select id="auditLogs" resultType="cn.bugstack.ai.infrastructure.dao.po.AuditLogPO">
+SELECT id,actor_user_id,action,target_id,merchant_id,detail,created_at
+FROM sys_audit
+<where>
+    <if test="merchantId != null and merchantId != ''">AND merchant_id=#{merchantId}</if>
+    <if test="action != null and action != ''">AND action=#{action}</if>
+    <if test="targetId != null and targetId != ''">AND target_id=#{targetId}</if>
+    <if test="from != null">AND created_at&gt;=#{from}</if>
+    <if test="to != null">AND created_at&lt;=#{to}</if>
+    <if test="cursorCreatedAt != null and cursorId != null">AND (created_at&lt;#{cursorCreatedAt} OR (created_at=#{cursorCreatedAt} AND id&lt;#{cursorId}))</if>
+</where>
+ORDER BY created_at DESC,id DESC
+LIMIT #{limit}
+    </select>
     <select id="roles" resultType="cn.bugstack.ai.infrastructure.dao.po.MerchantRolePO">
 SELECT merchant_id,role_code,name FROM iam_merchant_role WHERE merchant_id=#{merchantId} ORDER BY created_at,role_code
     </select>
