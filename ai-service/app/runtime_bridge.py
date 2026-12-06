@@ -15,6 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .agent_contract import AgentContractError, SearchProductsArguments
 from .agent_provider import OpenAICompatibleToolModel
 from .agent_runtime import AgentModelError, _looks_like_plain_text_tool_call
+from .observability import (
+    logger,
+    request_id as obs_request_id,
+    span_id as obs_span_id,
+    trace_id as obs_trace_id,
+)
+from .provider import current_traceparent, has_control_chars, sanitize_traceparent
 
 PROTOCOL_VERSION = "1.0"
 MAX_QUESTION = 2000
@@ -22,6 +29,23 @@ MAX_TOOL_CALLS = 8
 MAX_ROUND_TRIPS = 4
 MAX_BODY_TEXT = 12000
 MAX_CACHED_STATES = 512
+MAX_TOOL_RESULT_BYTES = 65_536
+DEFAULT_MAX_TURN_SECONDS = 60.0
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _reject_control_chars(value: str | None, label: str = "field", *, forbid_pipe: bool = False) -> str | None:
+    if value is None:
+        return None
+    if has_control_chars(value):
+        raise ValueError(f"{label} contains forbidden control characters")
+    if forbid_pipe and "|" in value:
+        raise ValueError(f"{label} contains forbidden delimiter")
+    return value
+
+
+def _is_hex_sha256(value: str | None) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in _HEX_CHARS for ch in value)
 
 
 class RuntimeBridgeError(RuntimeError):
@@ -41,6 +65,12 @@ class RuntimeToolDefinition(StrictModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
     readOnly: bool = True
 
+    @field_validator("name")
+    @classmethod
+    def safe_name(cls, value: str) -> str:
+        _reject_control_chars(value, "tool name")
+        return value
+
 
 class RuntimeScope(StrictModel):
     userId: str = Field(min_length=1, max_length=64)
@@ -51,6 +81,11 @@ class RuntimeScope(StrictModel):
     conversationId: str = Field(min_length=1, max_length=64)
     turnToken: str = Field(min_length=1, max_length=256)
     turnExpiresAt: float
+
+    @field_validator("userId", "identityId", "conversationId", "turnToken")
+    @classmethod
+    def safe_scope_ids(cls, value: str | None) -> str | None:
+        return _reject_control_chars(value, "scope identifier")
 
     @field_validator("turnExpiresAt")
     @classmethod
@@ -66,6 +101,11 @@ class RuntimeToolResult(StrictModel):
     result: dict[str, Any]
     errorCode: str | None = Field(default=None, max_length=64)
 
+    @field_validator("callId", "name", "errorCode")
+    @classmethod
+    def safe_result_ids(cls, value: str | None) -> str | None:
+        return _reject_control_chars(value, "tool result identifier")
+
 
 class RuntimeBridgeRequest(StrictModel):
     protocolVersion: str = Field(default=PROTOCOL_VERSION, min_length=1, max_length=16)
@@ -77,6 +117,17 @@ class RuntimeBridgeRequest(StrictModel):
     scope: RuntimeScope
     allowedTools: list[RuntimeToolDefinition] = Field(default_factory=list, max_length=8)
     toolResults: list[RuntimeToolResult] = Field(default_factory=list, max_length=8)
+
+    @field_validator("runId", "requestId")
+    @classmethod
+    def safe_canonical_ids(cls, value: str) -> str:
+        _reject_control_chars(value, "canonical identifier", forbid_pipe=True)
+        return value
+
+    @field_validator("protocolVersion", "continuationId")
+    @classmethod
+    def safe_header_fields(cls, value: str | None) -> str | None:
+        return _reject_control_chars(value, "protocol field")
 
     @field_validator("question")
     @classmethod
@@ -119,10 +170,26 @@ class _Continuation:
 
 
 def _canonical(run_id: str, request_id: str, expires: float) -> bytes:
+    if (
+        not isinstance(run_id, str)
+        or not run_id
+        or has_control_chars(run_id)
+        or "|" in run_id
+        or not isinstance(request_id, str)
+        or not request_id
+        or has_control_chars(request_id)
+        or "|" in request_id
+        or isinstance(expires, bool)
+        or not isinstance(expires, (int, float))
+        or not math.isfinite(expires)
+    ):
+        raise ValueError("invalid signature canonical input")
     return f"{run_id}|{request_id}|{expires:.6f}".encode("utf-8")
 
 
 def capability_signature(service_key: str, run_id: str, request_id: str, expires: float) -> str:
+    if not isinstance(service_key, str) or not service_key or has_control_chars(service_key):
+        raise ValueError("invalid service key")
     return hmac.new(service_key.encode("utf-8"), _canonical(run_id, request_id, expires), hashlib.sha256).hexdigest()
 
 
@@ -132,16 +199,45 @@ def _fingerprint(scope: RuntimeScope, tools: list[RuntimeToolDefinition]) -> str
 
 
 class RuntimeBridge:
-    def __init__(self, settings: Any, model: Any | None = None, *, max_cached_states: int = MAX_CACHED_STATES):
+    def __init__(
+        self,
+        settings: Any,
+        model: Any | None = None,
+        *,
+        max_cached_states: int = MAX_CACHED_STATES,
+        max_turn_seconds: float = DEFAULT_MAX_TURN_SECONDS,
+    ):
         self.settings = settings
         self.model = model or OpenAICompatibleToolModel(settings)
         self._max_cached_states = max(1, max_cached_states)
+        self._max_turn_seconds = max(0.05, float(max_turn_seconds))
         self._lock = threading.RLock()
         self._continuations: dict[str, _Continuation] = {}
         self._responses: dict[tuple[str, str], tuple[float, str, RuntimeBridgeResponse]] = {}
         self._inflight_requests: set[tuple[str, str]] = set()
         self._inflight_starts: set[tuple[str, str]] = set()
         self._inflight_continuations: set[str] = set()
+        self._turns_total = 0
+        self._turns_failed = 0
+
+    def close(self) -> None:
+        close_fn = getattr(self.model, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
+
+    def diagnostics(self) -> dict[str, Any]:
+        """返回脱敏后的桥接运行指标，绝不暴露问题、凭据、工具载荷或下游正文。"""
+        with self._lock:
+            return {
+                "activeContinuations": len(self._continuations),
+                "cachedResponses": len(self._responses),
+                "inflightRequests": len(self._inflight_requests),
+                "turnsTotal": self._turns_total,
+                "turnsFailed": self._turns_failed,
+            }
 
     def _prune_locked(self, now: float) -> None:
         expired_cont = [cid for cid, item in self._continuations.items() if item.expires_at <= now]
@@ -161,21 +257,54 @@ class RuntimeBridge:
             return "REAL"
         return "STUB"
 
-    def _auth(self, request: RuntimeBridgeRequest, service_key: str, capability: str | None, signature: str | None, capability_digest: str | None) -> None:
-        if not service_key or not hmac.compare_digest(service_key, self.settings.api_key):
+    def _auth(
+        self,
+        request: RuntimeBridgeRequest,
+        service_key: str,
+        capability: str | None,
+        signature: str | None,
+        capability_digest: str | None,
+        traceparent: str | None = None,
+    ) -> str | None:
+        configured_key = getattr(self.settings, "api_key", "")
+        if (
+            not isinstance(configured_key, str)
+            or not configured_key
+            or not isinstance(service_key, str)
+            or not service_key
+            or has_control_chars(service_key)
+            or not hmac.compare_digest(service_key, configured_key)
+        ):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
-        if not capability or len(capability) > 256 or not signature or not capability_digest:
+        if (
+            not isinstance(capability, str)
+            or not capability
+            or len(capability) > 256
+            or has_control_chars(capability)
+            or not _is_hex_sha256(signature)
+            or not _is_hex_sha256(capability_digest)
+        ):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
         expected_digest = hashlib.sha256(capability.encode("utf-8")).hexdigest()
         if not hmac.compare_digest(expected_digest, capability_digest):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
-        expected = capability_signature(service_key, request.runId, request.requestId, request.scope.turnExpiresAt)
+        try:
+            expected = capability_signature(service_key, request.runId, request.requestId, request.scope.turnExpiresAt)
+        except ValueError:
+            raise RuntimeBridgeError("AUTH_INVALID", 401) from None
         if not hmac.compare_digest(expected, signature):
             raise RuntimeBridgeError("AUTH_INVALID", 401)
+        if traceparent is not None:
+            clean_tp = sanitize_traceparent(traceparent)
+            if clean_tp is None:
+                raise RuntimeBridgeError("INVALID_HEADER", 422)
+        else:
+            clean_tp = current_traceparent()
         if request.protocolVersion != PROTOCOL_VERSION:
             raise RuntimeBridgeError("PROTOCOL_UNSUPPORTED", 422)
         if request.scope.turnExpiresAt <= datetime.now(timezone.utc).timestamp():
             raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
+        return clean_tp
 
     def _tools(self, definitions: list[RuntimeToolDefinition]) -> list[dict[str, Any]]:
         allowed = {"search_products"}
@@ -191,12 +320,34 @@ class RuntimeBridge:
     def _response(self, request: RuntimeBridgeRequest, **kwargs: Any) -> RuntimeBridgeResponse:
         return RuntimeBridgeResponse(runId=request.runId, requestId=request.requestId, **kwargs)
 
-    def turn(self, request: RuntimeBridgeRequest, *, service_key: str, capability: str | None, signature: str | None, capability_digest: str | None = None) -> RuntimeBridgeResponse:
+    def turn(
+        self,
+        request: RuntimeBridgeRequest,
+        *,
+        service_key: str,
+        capability: str | None,
+        signature: str | None,
+        capability_digest: str | None = None,
+        traceparent: str | None = None,
+        deadline_seconds: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> RuntimeBridgeResponse:
         started = time.perf_counter()
         now = datetime.now(timezone.utc).timestamp()
         with self._lock:
             self._prune_locked(now)
-        self._auth(request, service_key, capability, signature, capability_digest)
+            self._turns_total += 1
+        try:
+            clean_tp = self._auth(request, service_key, capability, signature, capability_digest, traceparent=traceparent)
+        except RuntimeBridgeError:
+            with self._lock:
+                self._turns_failed += 1
+            raise
+        if cancel_event is not None and cancel_event.is_set():
+            with self._lock:
+                self._turns_failed += 1
+            raise RuntimeBridgeError("RUN_CANCELLED", 499)
+
         key = (request.runId, request.requestId)
         fingerprint = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
         scope_fingerprint = _fingerprint(request.scope, request.allowedTools)
@@ -206,17 +357,25 @@ class RuntimeBridge:
             prior = self._responses.get(key)
             if prior:
                 if prior[1] != fingerprint:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("REQUEST_CONFLICT", 409)
                 return prior[2]
             if key in self._inflight_requests:
+                self._turns_failed += 1
                 raise RuntimeBridgeError("REQUEST_IN_PROGRESS", 409)
             if request.phase == "START":
                 if request.question is None or request.continuationId is not None or request.toolResults:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("INVALID_START", 422)
                 if len(self._continuations) + len(self._inflight_starts) >= self._max_cached_states:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("RUNTIME_BUSY", 429)
                 candidate_messages: list[dict[str, Any]] = [{"role": "user", "content": request.question}]
-                tools = self._tools(request.allowedTools)
+                try:
+                    tools = self._tools(request.allowedTools)
+                except RuntimeBridgeError:
+                    self._turns_failed += 1
+                    raise
                 continuation_id = hashlib.sha256(f"{request.runId}|{request.requestId}|{time.time_ns()}".encode()).hexdigest()[:32]
                 prior_tool_calls = 0
                 next_rounds = 1
@@ -225,30 +384,42 @@ class RuntimeBridge:
                 self._inflight_starts.add(key)
             else:
                 if not request.continuationId or request.continuationId not in self._continuations:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("CONTINUATION_NOT_FOUND", 409)
                 if request.continuationId in self._inflight_continuations:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("CONTINUATION_IN_PROGRESS", 409)
                 state = self._continuations[request.continuationId]
                 if state.run_id != request.runId or state.scope_fingerprint != scope_fingerprint:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("CONTINUATION_CONFLICT", 409)
                 if request.question is not None or not request.toolResults:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("INVALID_CONTINUE", 422)
                 if not state.pending_calls or len(request.toolResults) != len(state.pending_calls):
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("INVALID_CONTINUE", 422)
                 expected_calls = dict(state.pending_calls)
                 results_by_id: dict[str, RuntimeToolResult] = {}
                 for result in request.toolResults:
                     if result.callId in results_by_id or expected_calls.get(result.callId) != result.name:
+                        self._turns_failed += 1
                         raise RuntimeBridgeError("INVALID_CONTINUE", 422)
                     results_by_id[result.callId] = result
                 if state.rounds >= MAX_ROUND_TRIPS:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("ROUND_TRIP_LIMIT", 422)
                 if state.tool_calls >= MAX_TOOL_CALLS:
+                    self._turns_failed += 1
                     raise RuntimeBridgeError("TOOL_CALL_LIMIT", 422)
                 candidate_messages = list(state.messages)
                 for expected_id, _ in state.pending_calls:
                     matched = results_by_id[expected_id]
-                    candidate_messages.append({"role": "tool", "tool_call_id": matched.callId, "name": matched.name, "content": json.dumps(matched.result, ensure_ascii=False, separators=(",", ":"))})
+                    serialized_result = json.dumps(matched.result, ensure_ascii=False, separators=(",", ":"))
+                    if len(serialized_result.encode("utf-8")) > MAX_TOOL_RESULT_BYTES:
+                        self._turns_failed += 1
+                        raise RuntimeBridgeError("TOOL_RESULT_TOO_LARGE", 422)
+                    candidate_messages.append({"role": "tool", "tool_call_id": matched.callId, "name": matched.name, "content": serialized_result})
                 tools = list(state.tools)
                 continuation_id = request.continuationId
                 prior_tool_calls = state.tool_calls
@@ -258,8 +429,31 @@ class RuntimeBridge:
                 self._inflight_continuations.add(continuation_id)
 
         evidence_status = self._evidence_status()
+        turn_budget = self._max_turn_seconds if deadline_seconds is None else max(0.05, float(deadline_seconds))
+        remaining_lease = max(0.0, request.scope.turnExpiresAt - datetime.now(timezone.utc).timestamp())
+        effective_budget = min(turn_budget, remaining_lease)
+        deadline_mono = time.monotonic() + effective_budget
+        model_metadata: dict[str, Any] = {
+            "runId": request.runId,
+            "phase": request.phase,
+            "remainingSeconds": effective_budget,
+            "deadlineMonotonic": deadline_mono,
+        }
+        if clean_tp:
+            model_metadata["traceparent"] = clean_tp
+
         try:
-            raw = self.model.complete(messages=candidate_messages, tools=tools, metadata={"runId": request.runId, "phase": request.phase})
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeBridgeError("RUN_CANCELLED", 499)
+            if effective_budget <= 0:
+                raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
+            raw = self.model.complete(messages=candidate_messages, tools=tools, metadata=model_metadata)
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeBridgeError("RUN_CANCELLED", 499)
+            if request.scope.turnExpiresAt <= datetime.now(timezone.utc).timestamp():
+                raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
+            if time.monotonic() >= deadline_mono:
+                raise RuntimeBridgeError("UPSTREAM_TIMEOUT", 503)
             choices = raw.get("choices") if isinstance(raw, Mapping) else None
             choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], Mapping) else {}
             if choice.get("finish_reason") == "length":
@@ -267,7 +461,14 @@ class RuntimeBridge:
             message = choice.get("message", {}) if isinstance(choice.get("message"), Mapping) else {}
             calls = message.get("tool_calls") or []
             usage = raw.get("usage", {}) if isinstance(raw, Mapping) and isinstance(raw.get("usage"), Mapping) else {}
-            safe_usage = {key_name: value for key_name, value in usage.items() if key_name in ("prompt_tokens", "completion_tokens", "total_tokens") and isinstance(value, int) and value >= 0}
+            safe_usage = {
+                key_name: value
+                for key_name, value in usage.items()
+                if key_name in ("prompt_tokens", "completion_tokens", "total_tokens")
+                and isinstance(value, int)
+                and not isinstance(value, bool)
+                and value >= 0
+            }
             if calls:
                 parsed: list[RuntimeToolCall] = []
                 prior_call_ids: set[str] = {
@@ -281,7 +482,14 @@ class RuntimeBridge:
                 for call in calls:
                     fn = call.get("function", {}) if isinstance(call, Mapping) else {}
                     name, arguments, call_id = fn.get("name"), fn.get("arguments", {}), call.get("id") if isinstance(call, Mapping) else None
-                    if name not in ("search_products",) or not isinstance(call_id, str) or not call_id or call_id in seen_call_ids or call_id in prior_call_ids:
+                    if (
+                        name not in ("search_products",)
+                        or not isinstance(call_id, str)
+                        or not call_id
+                        or has_control_chars(call_id)
+                        or call_id in seen_call_ids
+                        or call_id in prior_call_ids
+                    ):
                         raise RuntimeBridgeError("INVALID_TOOL_CALL", 422)
                     seen_call_ids.add(call_id)
                     if isinstance(arguments, str):
@@ -327,13 +535,46 @@ class RuntimeBridge:
                     self._continuations.pop(continuation_id, None)
                     self._responses[key] = (request.scope.turnExpiresAt, fingerprint, response)
                     self._prune_locked(datetime.now(timezone.utc).timestamp())
-        except RuntimeBridgeError:
+            logger.info(
+                "runtime_bridge_turn run_id=%s request_id=%s trace_id=%s span_id=%s phase=%s status=%s tool_calls=%d duration_ms=%d",
+                request.runId,
+                obs_request_id.get(),
+                obs_trace_id.get(),
+                obs_span_id.get(),
+                request.phase,
+                response.status,
+                len(response.toolCalls),
+                response.durationMs,
+            )
+        except RuntimeBridgeError as error:
+            with self._lock:
+                self._turns_failed += 1
+            logger.warning(
+                "runtime_bridge_failed run_id=%s request_id=%s trace_id=%s span_id=%s phase=%s error_code=%s http_status=%d",
+                request.runId,
+                obs_request_id.get(),
+                obs_trace_id.get(),
+                obs_span_id.get(),
+                request.phase,
+                error.code,
+                error.status,
+            )
             raise
         except AgentModelError as error:
+            with self._lock:
+                self._turns_failed += 1
             code = str(getattr(error, "code", "AI_UNAVAILABLE"))
-            status = 429 if code == "UPSTREAM_429" else 503 if code in ("UPSTREAM_5XX", "UPSTREAM_TIMEOUT", "UPSTREAM_CONNECTION") else 422
+            status = (
+                429
+                if code == "UPSTREAM_429"
+                else 503
+                if code in ("UPSTREAM_5XX", "UPSTREAM_TIMEOUT", "UPSTREAM_CONNECTION", "UPSTREAM_CIRCUIT_OPEN", "RUN_DEADLINE_EXCEEDED")
+                else 422
+            )
             raise RuntimeBridgeError(code, status) from None
         except (ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError):
+            with self._lock:
+                self._turns_failed += 1
             raise RuntimeBridgeError("INVALID_MODEL_RESPONSE", 422) from None
         finally:
             with self._lock:

@@ -7,15 +7,51 @@ contract and keeping transport failures free of response bodies and secrets.
 """
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
-from typing import Any
+import json
+import math
+import re
+import time
+from typing import Any, Callable
 
 import httpx
+
+from .provider import (
+    EndpointCircuitBreaker,
+    RETRYABLE_HTTP_STATUSES,
+    build_outbound_headers,
+    has_control_chars,
+)
+
+
+MAX_MILVUS_REQUEST_BYTES = 16 * 1024 * 1024
+MAX_MILVUS_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_MILVUS_FILTER_LENGTH = 8192
+MAX_MILVUS_OUTPUT_FIELDS = 64
+MAX_MILVUS_LIMIT = 16384
+MAX_MILVUS_DELETE_IDS = 1000
+
+_COLLECTION_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_REAL_HTTPX_CLIENT = httpx.Client
+_FIELD_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+_FILTER_FORBIDDEN_RE = re.compile(r"(?:;|--|/\*|\*/)")
+_IDEMPOTENT_READ_OPERATIONS = frozenset(
+    {
+        "list_collections",
+        "has_collection",
+        "describe_collection",
+        "query",
+        "search",
+    }
+)
 
 
 class MilvusRestError(RuntimeError):
     """A redacted Milvus REST transport or API error."""
+
+
+class MilvusCircuitOpenError(MilvusRestError):
+    """Milvus REST 软熔断开启，防止下游持续故障耗尽检索工作线程。"""
 
 
 class MilvusRestClient:
@@ -35,44 +71,212 @@ class MilvusRestClient:
         "delete": "/v2/vectordb/entities/delete",
     }
 
-    def __init__(self, uri: str, token: str, timeout: float = 10, client: httpx.Client | None = None):
-        if not uri or not token:
-            raise ValueError("Milvus REST requires an endpoint and token")
+    _CB_THRESHOLD = 3
+    _CB_WINDOW_SECONDS = 30.0
+    _CB_OPEN_SECONDS = 20.0
+    _MAX_RETRIES = 2
+    _RETRY_BASE_DELAY_SECONDS = 0.05
+    _RETRY_MAX_DELAY_SECONDS = 0.5
+
+    def __init__(
+        self,
+        uri: str,
+        token: str,
+        timeout: float = 10,
+        client: httpx.Client | None = None,
+        *,
+        max_response_bytes: int = MAX_MILVUS_RESPONSE_BYTES,
+        max_retries: int | None = None,
+        retry_base_delay: float | None = None,
+        cb_threshold: int | None = None,
+        cb_window_seconds: float | None = None,
+        cb_open_seconds: float | None = None,
+        clock: Callable[[], float] | None = None,
+    ):
+        if not isinstance(uri, str) or not uri or has_control_chars(uri):
+            raise ValueError("Milvus REST requires a valid endpoint and token")
+        if not isinstance(token, str) or not token or has_control_chars(token):
+            raise ValueError("Milvus REST requires a valid endpoint and token")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Milvus REST timeout must be positive")
+        if isinstance(max_response_bytes, bool) or not isinstance(max_response_bytes, int) or max_response_bytes < 64:
+            raise ValueError("Milvus REST max_response_bytes is invalid")
         self._token = token
+        self._timeout = float(timeout)
+        self._max_response_bytes = int(max_response_bytes)
+        self._clock = clock or time.monotonic
+        self._max_retries = self._MAX_RETRIES if max_retries is None else max(0, int(max_retries))
+        self._retry_base_delay = (
+            self._RETRY_BASE_DELAY_SECONDS if retry_base_delay is None else max(0.0, float(retry_base_delay))
+        )
+        self._breaker = EndpointCircuitBreaker(
+            threshold=self._CB_THRESHOLD if cb_threshold is None else cb_threshold,
+            window_seconds=self._CB_WINDOW_SECONDS if cb_window_seconds is None else cb_window_seconds,
+            open_seconds=self._CB_OPEN_SECONDS if cb_open_seconds is None else cb_open_seconds,
+            clock=self._clock,
+        )
         self._owns_client = client is None
         self._client = client or httpx.Client(
             base_url=uri.rstrip("/"),
-            timeout=timeout,
+            timeout=self._timeout,
             trust_env=False,
             follow_redirects=False,
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
         )
 
-    def _post(self, operation: str, payload: dict[str, Any]) -> Any:
-        try:
-            response = self._client.post(
-                self._PATHS[operation],
-                json=payload,
-                headers={
-                    "Authorization": f"Bearer {self._token}",
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            body = response.json()
-        except httpx.HTTPStatusError as exc:
-            raise MilvusRestError(f"Milvus REST returned HTTP {exc.response.status_code}") from None
-        except (httpx.HTTPError, ValueError):
-            raise MilvusRestError("Milvus REST request failed") from None
+    def reset_circuit_breaker(self) -> None:
+        self._breaker.reset()
 
-        if not isinstance(body, dict) or body.get("code") != 0:
-            raise MilvusRestError("Milvus REST request rejected")
-        return body.get("data")
+    def circuit_breaker_snapshot(self) -> dict[str, Any]:
+        return self._breaker.snapshot()
+
+    def _backoff_if_budget_allows(self, attempt: int, max_retries: int, deadline: float) -> bool:
+        if attempt >= max_retries:
+            return False
+        remaining = deadline - self._clock()
+        if remaining <= 0.02:
+            return False
+        delay = min(self._retry_base_delay * (2 ** attempt), self._RETRY_MAX_DELAY_SECONDS)
+        if delay >= remaining:
+            return False
+        if delay > 0:
+            time.sleep(delay)
+        return (deadline - self._clock()) > 0.01
+
+    def _read_bounded_json(self, path: str, payload: dict[str, Any], headers: dict[str, str], remaining: float) -> dict[str, Any]:
+        req_kwargs: dict[str, Any] = {"json": payload, "headers": headers}
+        if isinstance(self._client, _REAL_HTTPX_CLIENT):
+            req_kwargs["timeout"] = httpx.Timeout(min(self._timeout, max(0.05, remaining)), read=max(0.05, remaining))
+        with self._client.stream("POST", path, **req_kwargs) as response:
+            response.raise_for_status()
+            resp_headers = getattr(response, "headers", None)
+            if resp_headers is not None:
+                encoding = resp_headers.get("content-encoding", "identity").lower()
+                if encoding not in ("", "identity"):
+                    raise MilvusRestError("Milvus REST returned unsupported content encoding")
+                length = resp_headers.get("content-length")
+                if length is not None and (not length.isdigit() or int(length) > self._max_response_bytes):
+                    raise MilvusRestError("Milvus REST response exceeded size limit")
+            data = bytearray()
+            for part in response.iter_bytes(chunk_size=65536):
+                if len(part) > self._max_response_bytes - len(data):
+                    raise MilvusRestError("Milvus REST response exceeded size limit")
+                data.extend(part)
+        try:
+            body = json.loads(data)
+        except (TypeError, ValueError):
+            raise MilvusRestError("Milvus REST returned invalid JSON") from None
+        if not isinstance(body, dict):
+            raise MilvusRestError("Milvus REST returned invalid JSON")
+        return body
+
+    def _post(self, operation: str, payload: dict[str, Any]) -> Any:
+        if operation not in self._PATHS:
+            raise ValueError("Unsupported Milvus REST operation")
+        try:
+            raw_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        except (TypeError, ValueError):
+            raise ValueError("Milvus REST request payload is not serializable") from None
+        if raw_size > MAX_MILVUS_REQUEST_BYTES:
+            raise ValueError("Milvus REST request payload exceeded size limit")
+        try:
+            headers = build_outbound_headers(
+                self._token,
+                extra={"Content-Type": "application/json", "Accept-Encoding": "identity"},
+            )
+        except ValueError:
+            raise MilvusRestError("Milvus REST request headers invalid") from None
+
+        self._breaker.acquire(lambda: MilvusCircuitOpenError("Milvus REST circuit breaker is open"))
+        recorded_outcome = False
+        # 仅对严格只读幂等操作开启有限次指数退避重试；写入/删改操作绝不盲目重试。
+        max_retries = self._max_retries if operation in _IDEMPOTENT_READ_OPERATIONS else 0
+        deadline = self._clock() + self._timeout
+        path = self._PATHS[operation]
+        attempt = 0
+
+        try:
+            while True:
+                remaining = deadline - self._clock()
+                if remaining <= 0:
+                    self._breaker.record_failure()
+                    recorded_outcome = True
+                    raise MilvusRestError("Milvus REST request timed out") from None
+                try:
+                    body = self._read_bounded_json(path, payload, headers, remaining)
+                    break
+                except MilvusRestError:
+                    raise
+                except httpx.HTTPStatusError as exc:
+                    status = exc.response.status_code
+                    if status in RETRYABLE_HTTP_STATUSES and self._backoff_if_budget_allows(attempt, max_retries, deadline):
+                        attempt += 1
+                        continue
+                    if status == 429 or status >= 500:
+                        self._breaker.record_failure()
+                        recorded_outcome = True
+                    raise MilvusRestError(f"Milvus REST returned HTTP {status}") from None
+                except httpx.TransportError:
+                    if self._backoff_if_budget_allows(attempt, max_retries, deadline):
+                        attempt += 1
+                        continue
+                    self._breaker.record_failure()
+                    recorded_outcome = True
+                    raise MilvusRestError("Milvus REST transport failed") from None
+                except httpx.HTTPError:
+                    self._breaker.record_failure()
+                    recorded_outcome = True
+                    raise MilvusRestError("Milvus REST request failed") from None
+
+            if body.get("code") != 0:
+                raise MilvusRestError("Milvus REST request rejected")
+            self._breaker.record_success()
+            recorded_outcome = True
+            return body.get("data")
+        finally:
+            if not recorded_outcome:
+                self._breaker.release_probe()
 
     @staticmethod
-    def _collection_payload(collection_name: str) -> dict[str, str]:
-        if not isinstance(collection_name, str) or not collection_name:
-            raise ValueError("Milvus collection name is required")
-        return {"collectionName": collection_name}
+    def _validate_collection_name(collection_name: str) -> str:
+        if not isinstance(collection_name, str) or not _COLLECTION_NAME_RE.fullmatch(collection_name):
+            raise ValueError("Milvus collection name is invalid")
+        return collection_name
+
+    @staticmethod
+    def _validate_field_name(field_name: str, label: str = "field") -> str:
+        if not isinstance(field_name, str) or not _FIELD_NAME_RE.fullmatch(field_name):
+            raise ValueError(f"Milvus {label} name is invalid")
+        return field_name
+
+    @classmethod
+    def _validate_output_fields(cls, output_fields: Sequence[str] | None) -> list[str]:
+        if output_fields is None:
+            return []
+        fields = list(output_fields)
+        if len(fields) > MAX_MILVUS_OUTPUT_FIELDS:
+            raise ValueError("Milvus output_fields exceeds limit")
+        return [cls._validate_field_name(field, "output field") for field in fields]
+
+    @staticmethod
+    def _sanitize_filter(expr: str) -> str:
+        if not isinstance(expr, str):
+            raise ValueError("Milvus filter must be a string")
+        if not expr:
+            return ""
+        if len(expr) > MAX_MILVUS_FILTER_LENGTH or has_control_chars(expr) or _FILTER_FORBIDDEN_RE.search(expr):
+            raise ValueError("Milvus filter expression is invalid")
+        return expr
+
+    @staticmethod
+    def _validate_limit(limit: int) -> int:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_MILVUS_LIMIT:
+            raise ValueError("Milvus limit must be a positive integer within bounds")
+        return limit
+
+    @classmethod
+    def _collection_payload(cls, collection_name: str) -> dict[str, str]:
+        return {"collectionName": cls._validate_collection_name(collection_name)}
 
     def list_collections(self) -> list[str]:
         data = self._post("list_collections", {})
@@ -92,8 +296,13 @@ class MilvusRestClient:
         auto_id: bool = False,
         **kwargs: Any,
     ) -> Any:
-        if not isinstance(dimension, int) or dimension <= 0:
+        name = self._validate_collection_name(collection_name)
+        if isinstance(dimension, bool) or not isinstance(dimension, int) or dimension <= 0 or dimension > 8192:
             raise ValueError("Milvus vector dimension must be positive")
+        primary_field = self._validate_field_name(kwargs.get("primary_field_name", "id"), "primary field")
+        vector_field = self._validate_field_name(kwargs.get("vector_field_name", "vector"), "vector field")
+        if not isinstance(metric_type, str) or not re.fullmatch(r"[A-Z0-9_]{1,32}", metric_type):
+            raise ValueError("Milvus metric_type is invalid")
         id_kind = str(id_type).lower().replace("_", "")
         normalized_id_type = {"string": "VarChar", "varchar": "VarChar", "int64": "Int64"}.get(
             id_kind,
@@ -101,13 +310,15 @@ class MilvusRestClient:
         )
         params: dict[str, Any] = {}
         if normalized_id_type == "VarChar":
+            if isinstance(max_length, bool) or not isinstance(max_length, int) or not 1 <= max_length <= 65535:
+                raise ValueError("Milvus max_length is invalid")
             params["max_length"] = int(max_length)
         payload = {
-            "collectionName": collection_name,
+            "collectionName": name,
             "dimension": dimension,
             "idType": normalized_id_type,
-            "primaryFieldName": kwargs.get("primary_field_name", "id"),
-            "vectorFieldName": kwargs.get("vector_field_name", "vector"),
+            "primaryFieldName": primary_field,
+            "vectorFieldName": vector_field,
             "metricType": metric_type,
             "autoId": bool(auto_id),
             "params": params,
@@ -150,17 +361,30 @@ class MilvusRestClient:
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         payload: dict[str, Any] = self._collection_payload(collection_name)
-        payload.update({"filter": filter, "outputFields": list(output_fields or []), "limit": limit})
+        payload.update(
+            {
+                "filter": self._sanitize_filter(filter),
+                "outputFields": self._validate_output_fields(output_fields),
+                "limit": self._validate_limit(limit),
+            }
+        )
         if kwargs.get("consistency_level") is not None:
-            payload["consistencyLevel"] = kwargs["consistency_level"]
+            level = kwargs["consistency_level"]
+            if not isinstance(level, str) or not re.fullmatch(r"[A-Za-z]{1,32}", level):
+                raise ValueError("Milvus consistency_level is invalid")
+            payload["consistencyLevel"] = level
         data = self._post("query", payload)
         return list(data or [])
 
     def insert(self, collection_name: str, data: Sequence[dict[str, Any]], **kwargs: Any) -> Any:
-        return self._post("insert", {"collectionName": collection_name, "data": list(data)})
+        payload = self._collection_payload(collection_name)
+        payload["data"] = list(data)
+        return self._post("insert", payload)
 
     def upsert(self, collection_name: str, data: Sequence[dict[str, Any]], **kwargs: Any) -> Any:
-        return self._post("upsert", {"collectionName": collection_name, "data": list(data)})
+        payload = self._collection_payload(collection_name)
+        payload["data"] = list(data)
+        return self._post("upsert", payload)
 
     def search(
         self,
@@ -173,17 +397,23 @@ class MilvusRestClient:
         metric_type: str = "COSINE",
         **kwargs: Any,
     ) -> list[list[dict[str, Any]]]:
+        anns_field = self._validate_field_name(kwargs.get("anns_field", "vector"), "anns field")
+        clean_filter = self._sanitize_filter(filter)
+        clean_fields = self._validate_output_fields(output_fields)
+        clean_limit = self._validate_limit(limit)
         payload: dict[str, Any] = {
-            "collectionName": collection_name,
+            "collectionName": self._validate_collection_name(collection_name),
             "data": [list(vector) for vector in data],
-            "annsField": kwargs.get("anns_field", "vector"),
-            "limit": limit,
-            "outputFields": list(output_fields or []),
+            "annsField": anns_field,
+            "limit": clean_limit,
+            "outputFields": clean_fields,
             "searchParams": kwargs.get("search_params", {"metricType": metric_type, "params": {}}),
         }
-        if filter:
-            payload["filter"] = filter
+        if clean_filter:
+            payload["filter"] = clean_filter
         if consistency_level is not None:
+            if not isinstance(consistency_level, str) or not re.fullmatch(r"[A-Za-z]{1,32}", consistency_level):
+                raise ValueError("Milvus consistency_level is invalid")
             payload["consistencyLevel"] = consistency_level
         result = self._post("search", payload)
         if not isinstance(result, list):
@@ -195,7 +425,11 @@ class MilvusRestClient:
     @staticmethod
     def _ids_filter(ids: Sequence[str]) -> str:
         values = list(dict.fromkeys(ids))
-        if not values or any(not isinstance(value, str) or not value for value in values):
+        if (
+            not values
+            or len(values) > MAX_MILVUS_DELETE_IDS
+            or any(not isinstance(value, str) or not value or len(value) > 128 or has_control_chars(value) for value in values)
+        ):
             raise ValueError("Milvus delete requires at least one valid id")
         return "id in " + json.dumps(values, ensure_ascii=False, separators=(",", ":"))
 
@@ -207,11 +441,13 @@ class MilvusRestClient:
         **kwargs: Any,
     ) -> Any:
         if ids is not None:
-            filter = self._ids_filter(ids)
-        if not filter:
+            clean_filter = self._ids_filter(ids)
+        else:
+            clean_filter = self._sanitize_filter(filter)
+        if not clean_filter:
             raise ValueError("Milvus delete requires ids or a filter")
         payload = self._collection_payload(collection_name)
-        payload["filter"] = filter
+        payload["filter"] = clean_filter
         return self._post("delete", payload)
 
     def drop_collection(self, collection_name: str) -> Any:
@@ -223,5 +459,14 @@ class MilvusRestClient:
 
     def close(self) -> None:
         if self._owns_client:
-            self._client.close()
+            try:
+                self._client.close()
+            except Exception:
+                pass
+
+    def __enter__(self) -> MilvusRestClient:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()
 
