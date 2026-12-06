@@ -54,14 +54,20 @@ public class ObservabilityMetricsRegistry {
     private static final Pattern UUID_SEGMENT = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final Pattern NUMERIC_SEGMENT = Pattern.compile("^\\d+$");
     private static final Pattern SAFE_COUNTER_NAME = Pattern.compile("^[a-zA-Z0-9_.-]{1,64}$");
-    private static final Pattern BEARER_OR_BASIC_SECRET = Pattern.compile("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{4,}");
-    private static final Pattern API_KEY_SECRET = Pattern.compile("(?i)\\b(sk|pk|ak)-[A-Za-z0-9_-]{6,}\\b");
-    private static final Pattern JWT_SECRET = Pattern.compile("\\beyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}(?:\\.[A-Za-z0-9_-]*)?\\b");
-    private static final Pattern JSON_SECRET_FIELD = Pattern.compile(
-        "(?i)(\"(?:password|passwd|pwd|secret|token|access_token|refresh_token|client_secret|api_key|apikey|authorization|credential|private_key)\"\\s*:\\s*\")([^\"]*)(\")"
+    private static final String SECRET_KEY_PATTERN =
+        "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,24}(?:password|passwd|pwd|secret|token|api[-_]?key|authorization|credential|private[-_]?key)";
+    private static final Pattern BEARER_SECRET = Pattern.compile("(?i)(?<![A-Za-z0-9])(Bearer)(?:\\s+|%20|[+:._-])[A-Za-z0-9._~+/=%-]{4,}");
+    private static final Pattern BASIC_SECRET = Pattern.compile("(?i)(?<![A-Za-z0-9])(Basic)(?:\\s+|%20|\\+)[A-Za-z0-9._~+/=%-]{4,}");
+    private static final Pattern API_KEY_SECRET = Pattern.compile(
+        "(?i)(?<![A-Za-z0-9])(sk|pk|ak)(?:-[A-Za-z0-9_-]{6,}|_(?:live|test|prod|proj|secret|key)_[A-Za-z0-9_-]{4,})(?![A-Za-z0-9])"
     );
+    private static final Pattern JWT_SECRET = Pattern.compile("\\beyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}(?:\\.[A-Za-z0-9_-]*)?\\b");
+    private static final Pattern URL_CREDENTIAL_SECRET = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]{1,15}://[^/\\s@:]{0,64}:)([^/\\s@]+)(@)");
+    private static final Pattern JSON_SECRET_FIELD = Pattern.compile("(?i)(\"" + SECRET_KEY_PATTERN + "\"\\s*:\\s*\")([^\"]*)(\")");
+    private static final Pattern SINGLE_QUOTED_SECRET_FIELD = Pattern.compile("(?i)('" + SECRET_KEY_PATTERN + "'\\s*:\\s*')([^']*)(')");
+    private static final Pattern QUOTED_KV_SECRET_FIELD = Pattern.compile("(?i)(" + SECRET_KEY_PATTERN + ")(\\s*[:=]\\s*)([\"'])([^\"']*)(\\3)");
     private static final Pattern KV_SECRET_FIELD = Pattern.compile(
-        "(?i)\\b(password|passwd|pwd|secret|token|access_token|refresh_token|client_secret|api_key|apikey|authorization|credential|private_key)(\\s*[:=]\\s*)(?!(?:Bearer|Basic)\\b)([^\\s,;，；\"&]+)"
+        "(?i)(" + SECRET_KEY_PATTERN + ")(\\s*(?:[:=]|%3[dDaA])\\s*)(?!(?:Bearer|Basic)\\s+\\*\\*\\*)([^\\s,;，；\"'&]+)"
     );
 
     private static final Set<String> ENTITY_PARENT_SEGMENTS = Set.of(
@@ -358,7 +364,10 @@ public class ObservabilityMetricsRegistry {
     public static String normalizePath(String rawPath) {
         if (rawPath == null || rawPath.isBlank()) return "/";
         int q = rawPath.indexOf('?');
-        int pathEnd = q >= 0 ? q : rawPath.length();
+        int hash = rawPath.indexOf('#');
+        int pathEnd = rawPath.length();
+        if (q >= 0 && q < pathEnd) pathEnd = q;
+        if (hash >= 0 && hash < pathEnd) pathEnd = hash;
         if (pathEnd == 0) return "/";
         if (pathEnd > MAX_RAW_PATH_LENGTH) return OVERFLOW_ROUTE;
 
@@ -366,6 +375,7 @@ public class ObservabilityMetricsRegistry {
             char c = rawPath.charAt(i);
             if (c < 0x20 || c == 0x7f || Character.isISOControl(c) || c == '\u2028' || c == '\u2029') return OVERFLOW_ROUTE;
         }
+        if (containsEncodedControl(rawPath, pathEnd)) return OVERFLOW_ROUTE;
 
         StringBuilder normalized = new StringBuilder(Math.min(pathEnd, MAX_NORMALIZED_PATH_LENGTH));
         String prev = "";
@@ -449,26 +459,69 @@ public class ObservabilityMetricsRegistry {
         }
     }
 
+    private static boolean containsEncodedControl(String rawPath, int pathEnd) {
+        for (int i = 0; i + 2 < pathEnd; i++) {
+            if (rawPath.charAt(i) == '%' && rawPath.charAt(i + 1) == '0') {
+                char third = rawPath.charAt(i + 2);
+                if (third == '0' || third == 'a' || third == 'A' || third == 'd' || third == 'D') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * 对可能承载错误或诊断文本的字符串执行凭据/令牌/密码脱敏，防止敏感信息泄露到可观测性响应或指标标签中。
      */
     public static String redactSensitive(String raw) {
         if (raw == null || raw.isEmpty()) return raw == null ? "" : raw;
-        String out = BEARER_OR_BASIC_SECRET.matcher(raw).replaceAll("$1 ***");
+        String out = BEARER_SECRET.matcher(raw).replaceAll("$1 ***");
+        out = BASIC_SECRET.matcher(out).replaceAll("$1 ***");
         out = API_KEY_SECRET.matcher(out).replaceAll("$1-***");
         out = JWT_SECRET.matcher(out).replaceAll("***");
+        out = URL_CREDENTIAL_SECRET.matcher(out).replaceAll("$1***$3");
         out = JSON_SECRET_FIELD.matcher(out).replaceAll("$1***$3");
+        out = SINGLE_QUOTED_SECRET_FIELD.matcher(out).replaceAll("$1***$3");
+        out = QUOTED_KV_SECRET_FIELD.matcher(out).replaceAll("$1$2$3***$5");
         out = KV_SECRET_FIELD.matcher(out).replaceAll("$1$2***");
         return out;
+    }
+
+    /**
+     * 对错误提示与可观测性文本字段执行凭据脱敏并剥离 CR/LF 与控制字符，防止响应拆分与敏感凭据外泄。
+     */
+    public static String sanitizeText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String redacted = redactSensitive(raw);
+        StringBuilder out = new StringBuilder(redacted.length());
+        boolean lastWasSpace = false;
+        for (int i = 0; i < redacted.length(); i++) {
+            char c = redacted.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\u2028' || c == '\u2029') {
+                if (!lastWasSpace && out.length() > 0) {
+                    out.append(' ');
+                    lastWasSpace = true;
+                }
+            } else if (c >= 0x20 && c != 0x7f && !Character.isISOControl(c)) {
+                out.append(c);
+                lastWasSpace = c == ' ';
+            }
+        }
+        return out.toString().stripTrailing();
     }
 
     private static boolean isSensitiveToken(String value) {
         if (value == null || value.isEmpty()) return false;
         return (
-            BEARER_OR_BASIC_SECRET.matcher(value).find() ||
+            BEARER_SECRET.matcher(value).find() ||
+            BASIC_SECRET.matcher(value).find() ||
             API_KEY_SECRET.matcher(value).find() ||
             JWT_SECRET.matcher(value).find() ||
+            URL_CREDENTIAL_SECRET.matcher(value).find() ||
             JSON_SECRET_FIELD.matcher(value).find() ||
+            SINGLE_QUOTED_SECRET_FIELD.matcher(value).find() ||
+            QUOTED_KV_SECRET_FIELD.matcher(value).find() ||
             KV_SECRET_FIELD.matcher(value).find()
         );
     }

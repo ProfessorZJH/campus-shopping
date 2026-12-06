@@ -35,6 +35,9 @@ public class ObservabilityMetricsEndpoint {
     public ResponseEntity<String> metrics(Principal principal) {
         try {
             String actorId = actor(principal);
+            if (actorId.isBlank()) {
+                throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
+            }
             if (access == null) {
                 throw new AppException(ResponseCode.AUTH_FORBIDDEN);
             }

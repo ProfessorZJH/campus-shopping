@@ -525,6 +525,329 @@ class DisplayCacheAndObservabilityHardeningTest {
         verifyNoInteractions(uncalled);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void displayCacheHandlesNullLoaderInvalidatedWaitersLosingL2AndOversizedOrInvalidUtf8L2Cleanly() throws Exception {
+        Map<String, String> fakeRedis = new ConcurrentHashMap<>();
+        AtomicBoolean simulateCrossNodeEvictOnLostSet = new AtomicBoolean(false);
+        RedissonClient cacheClient = mock(RedissonClient.class);
+        when(cacheClient.<String>getBucket(anyString(), eq(StringCodec.INSTANCE))).thenAnswer(inv -> {
+            String fullKey = inv.getArgument(0);
+            RBucket<String> bucket = mock(RBucket.class);
+            when(bucket.get()).thenAnswer(g -> {
+                if (fullKey.endsWith(":bad-utf8-throw")) {
+                    throw new RuntimeException("invalid utf-8 sequence in redis payload");
+                }
+                return fakeRedis.get(fullKey);
+            });
+            when(bucket.delete()).thenAnswer(d -> fakeRedis.remove(fullKey) != null);
+            when(bucket.compareAndSet(any(), any())).thenAnswer(c -> {
+                String expected = c.getArgument(0);
+                String next = c.getArgument(1);
+                if (next == null) return fakeRedis.remove(fullKey, expected);
+                return fakeRedis.replace(fullKey, expected, next);
+            });
+            when(bucket.setIfAbsent(anyString(), any(Duration.class))).thenAnswer(s -> {
+                if (fullKey.endsWith(":lost-set-key") && simulateCrossNodeEvictOnLostSet.compareAndSet(true, false)) {
+                    // 模拟另一实例刚占槽又立即驱逐 L2：本次 setIfAbsent 失败且随后 bucket.get() 为 null，绝不能把落败旧值写进 L1。
+                    fakeRedis.remove(fullKey);
+                    return false;
+                }
+                return fakeRedis.putIfAbsent(fullKey, s.getArgument(0)) == null;
+            });
+            return bucket;
+        });
+
+        RedisClients clients = new RedisClients(mock(RedissonClient.class), cacheClient, "cs:test:adv");
+        DisplayCache cache = new DisplayCache(providerOf(clients), mapper, Clock.fixed(BASE_TIME, ZoneOffset.UTC), 5_000L, 64);
+        TypeReference<String> stringType = new TypeReference<>() {};
+
+        // 1. 普通 read（无空哨兵）当 loader 返回 null 时，不得 NPE 也不得毒化 L1/L2；并发等待方同样干净收到 null。
+        CountDownLatch nullEntered = new CountDownLatch(1);
+        CountDownLatch nullRelease = new CountDownLatch(1);
+        CountDownLatch invEntered = new CountDownLatch(1);
+        CountDownLatch invRelease = new CountDownLatch(1);
+        CountDownLatch preIntrEntered = new CountDownLatch(1);
+        CountDownLatch preIntrRelease = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            Future<String> nullLeader = pool.submit(() ->
+                cache.read("null-loader-key", 60, stringType, () -> {
+                    nullEntered.countDown();
+                    try {
+                        assertTrue(nullRelease.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return null;
+                })
+            );
+            assertTrue(nullEntered.await(5, TimeUnit.SECONDS));
+            long beforeNullWait = cache.coalescedWaiters();
+            Future<String> nullWaiter = pool.submit(() -> cache.read("null-loader-key", 60, stringType, () -> "unexpected"));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (cache.coalescedWaiters() <= beforeNullWait && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            nullRelease.countDown();
+            assertNull(nullLeader.get(5, TimeUnit.SECONDS));
+            assertNull(nullWaiter.get(5, TimeUnit.SECONDS));
+            assertEquals(0, cache.l1Size(), "非空哨兵模式 null 结果不得写入 L1");
+            assertNull(fakeRedis.get("cs:test:adv:display:v1:null-loader-key"), "非空哨兵模式 null 结果不得写入 L2");
+
+            // 2. 等待方已挂起在 inFlight 上，在领队返回前发生 invalidateLocal：等待方必须立刻唤醒回源拿到新值，绝不读到失效前的旧值。
+            long beforeInvWait = cache.coalescedWaiters();
+            Future<String> staleLeader = pool.submit(() ->
+                cache.read("waiter-inv-key", 60, stringType, () -> {
+                    invEntered.countDown();
+                    try {
+                        assertTrue(invRelease.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return "stale-before-invalidate";
+                })
+            );
+            assertTrue(invEntered.await(5, TimeUnit.SECONDS));
+            Future<String> invalidatedWaiter = pool.submit(() -> cache.read("waiter-inv-key", 60, stringType, () -> "fresh-after-invalidate"));
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (cache.coalescedWaiters() <= beforeInvWait && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            // 领队仍在阻塞中，立即触发 invalidateLocal。
+            cache.invalidateLocal("waiter-inv-key");
+            // 等待方无需等待过时领队释放，立即返回 fresh-after-invalidate。
+            assertEquals("fresh-after-invalidate", invalidatedWaiter.get(5, TimeUnit.SECONDS));
+            invRelease.countDown();
+            assertEquals("stale-before-invalidate", staleLeader.get(5, TimeUnit.SECONDS));
+            assertEquals(0, cache.l1Size(), "失效后的旧领队不得将旧值写入 L1");
+            assertNull(fakeRedis.get("cs:test:adv:display:v1:waiter-inv-key"), "失效后的旧领队不得将旧值写入 L2");
+
+            // 3. 预先已处于中断态的等待方：恢复中断标记并降级回源，且绝不破坏领队与其他正常等待方的合流。
+            AtomicBoolean preIntrPreserved = new AtomicBoolean(false);
+            long beforePreIntr = cache.coalescedWaiters();
+            Future<String> healthyLeader = pool.submit(() ->
+                cache.read("pre-intr-key", 60, stringType, () -> {
+                    preIntrEntered.countDown();
+                    try {
+                        assertTrue(preIntrRelease.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return "leader-healthy";
+                })
+            );
+            assertTrue(preIntrEntered.await(5, TimeUnit.SECONDS));
+            Future<String> healthyWaiter = pool.submit(() -> cache.read("pre-intr-key", 60, stringType, () -> "should-not-load"));
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (cache.coalescedWaiters() <= beforePreIntr && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            Thread preInterruptedWaiter = new Thread(() -> {
+                Thread.currentThread().interrupt();
+                String fallback = cache.read("pre-intr-key", 60, stringType, () -> {
+                    preIntrPreserved.set(Thread.currentThread().isInterrupted());
+                    return "pre-intr-fallback";
+                });
+                assertEquals("pre-intr-fallback", fallback);
+            });
+            preInterruptedWaiter.start();
+            preInterruptedWaiter.join(5_000L);
+            assertFalse(preInterruptedWaiter.isAlive());
+            assertTrue(preIntrPreserved.get(), "预中断等待方离开 awaitFlight 后必须保留中断标记");
+            preIntrRelease.countDown();
+            assertEquals("leader-healthy", healthyLeader.get(5, TimeUnit.SECONDS));
+            assertEquals("leader-healthy", healthyWaiter.get(5, TimeUnit.SECONDS));
+            assertEquals(0, cache.inFlightSize());
+
+            // 4. L2 setIfAbsent 落败且对端随即驱逐 L2 时，不得将落败旧值写入 L1。
+            cache.clearLocal();
+            simulateCrossNodeEvictOnLostSet.set(true);
+            assertEquals("lost-v1", cache.read("lost-set-key", 60, stringType, () -> "lost-v1"));
+            assertEquals(0, cache.l1Size(), "L2 setIfAbsent 落败后绝不能把落败值写入 L1");
+
+            // 5. L2 含超长负载（>1 MiB）、含原始 NUL/无效 UTF-8 字节或 Redis 解码异常时，自动 CAS 清理并回源修复；
+            //    回源本身产出 >1 MiB 超大负载时跳过 L1/L2 写入并正常返回。
+            String oversizedL2Key = "cs:test:adv:display:v1:oversized-l2";
+            fakeRedis.put(oversizedL2Key, "\"" + "z".repeat(1_200_000) + "\"");
+            assertEquals("repaired-small", cache.read("oversized-l2", 60, stringType, () -> "repaired-small"));
+            assertEquals("\"repaired-small\"", fakeRedis.get(oversizedL2Key), "超长 L2 毒化负载必须被 CAS 清理并修复");
+
+            String badControlL2Key = "cs:test:adv:display:v1:bad-ctrl-l2";
+            fakeRedis.put(badControlL2Key, "\"broken\0\u0007utf8\uFFFD");
+            assertEquals("repaired-utf8", cache.read("bad-ctrl-l2", 60, stringType, () -> "repaired-utf8"));
+            assertEquals("\"repaired-utf8\"", fakeRedis.get(badControlL2Key));
+
+            assertEquals("codec-fallback", cache.read("bad-utf8-throw", 60, stringType, () -> "codec-fallback"));
+
+            String hugeLoaderVal = "m".repeat(1_200_000);
+            cache.clearLocal();
+            assertEquals(hugeLoaderVal, cache.read("huge-loader", 60, stringType, () -> hugeLoaderVal));
+            assertEquals(0, cache.l1Size(), ">1 MiB 负载不得写入 L1");
+            assertNull(fakeRedis.get("cs:test:adv:display:v1:huge-loader"), ">1 MiB 负载不得写入 L2");
+
+            // 6. 并发 clearLocal() 与多路 read() 交错压测：零死锁、零异常、终态槽位归零。
+            List<Future<?>> storm = new ArrayList<>();
+            for (int t = 0; t < 4; t++) {
+                final int tid = t;
+                storm.add(
+                    pool.submit(() -> {
+                        for (int i = 0; i < 40; i++) {
+                            String v = cache.read("storm-" + (i % 5), 60, stringType, () -> "v-" + tid);
+                            assertNotNull(v);
+                            if (i % 7 == 0) {
+                                cache.clearLocal();
+                            }
+                        }
+                    })
+                );
+            }
+            for (Future<?> f : storm) {
+                f.get(10, TimeUnit.SECONDS);
+            }
+            cache.clearLocal();
+            assertEquals(0, cache.l1Size());
+            assertEquals(0, cache.inFlightSize());
+        } finally {
+            nullRelease.countDown();
+            invRelease.countDown();
+            preIntrRelease.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void observabilityBlocksSecretAndCrlfSmugglingAcrossRoutesCountersErrorPayloadsAndBlankPrincipals() throws Exception {
+        ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry();
+
+        // 1. 路由路径中的 query/fragment 密钥、URL 编码 Bearer/KV、驼峰密钥、下划线 API Key、URL 编码 CRLF 全部拦截或脱敏。
+        assertEquals("/api/v1/categories", ObservabilityMetricsRegistry.normalizePath("/api/v1/categories?token=qsSecret999"));
+        assertEquals("/api/v1/categories", ObservabilityMetricsRegistry.normalizePath("/api/v1/categories#token=fragSecret999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/Bearer%20encBearer999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/Bearer+plusBearer999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/password%3DencPass999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/token%3DencTok999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/accessToken=camelTok999"));
+        assertEquals("/api/v1/debug/{redacted}", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/sk_live_stripeSecret999"));
+        assertEquals("/_other", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/bad%0d%0afake_metric"));
+        assertEquals("/_other", ObservabilityMetricsRegistry.normalizePath("/api/v1/debug/bad%00nul"));
+
+        registry.recordHttpRequest("GET", "/api/v1/debug/Bearer%20encBearer999", 200, 1_000_000L);
+        registry.recordHttpRequest("GET", "/api/v1/debug/password%3DencPass999", 200, 1_000_000L);
+        registry.recordHttpRequest("GET", "/api/v1/categories?token=qsSecret999", 200, 1_000_000L);
+        registry.recordHttpRequest("GET", "/api/v1/categories#token=fragSecret999", 200, 1_000_000L);
+        registry.recordHttpRequest("GET", "/api/v1/debug/bad%0d%0afake_metric", 400, 1_000_000L);
+
+        // 2. 自定义计数器中的下划线/前缀 API Key、Bearer 变体、JWT 与 CRLF 注入均被拦截或折叠，同时不误伤正常计数器名。
+        registry.incrementCounter("task_completed_total", 2L);
+        registry.incrementCounter("disk_usage_bytes", 3L);
+        registry.incrementCounter("my_sk-prefixedSecret999", 1L);
+        registry.incrementCounter("sk_live_stripeSecret999", 1L);
+        registry.incrementCounter("Bearer_counterSecret999", 1L);
+        registry.incrementCounter("Bearer.counterDotSecret999", 1L);
+        registry.incrementCounter("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", 1L);
+        registry.incrementCounter("evil\r\nmetric", 1L);
+        registry.incrementCounter("?token=counterQsSecret", 1L);
+        registry.incrementCounter("password=counterPassSecret", 1L);
+
+        ObservabilityMetricsRegistry.Snapshot snap = registry.snapshot();
+        assertEquals(2L, snap.customCounters().get("task_completed_total"));
+        assertEquals(3L, snap.customCounters().get("disk_usage_bytes"));
+        assertEquals(5L, snap.customCounters().get("__other__"));
+
+        // 3. 逐行校验 Prometheus 0.0.4 协议语法与零密钥/零原始 CR 泄露（与 smoke-wave2-full.py 解析器同构）。
+        String prom = registry.renderPrometheus();
+        assertFalse(prom.contains("\r"));
+        for (String leaked : List.of(
+            "encBearer999",
+            "encPass999",
+            "qsSecret999",
+            "fragSecret999",
+            "fake_metric",
+            "prefixedSecret999",
+            "stripeSecret999",
+            "counterSecret999",
+            "counterDotSecret999",
+            "eyJhbGciOiJIUzI1NiJ9",
+            "counterQsSecret",
+            "counterPassSecret"
+        )) {
+            assertFalse(prom.contains(leaked), "Prometheus 输出不得泄露敏感值或注入文本: " + leaked);
+        }
+        java.util.regex.Pattern labelPair = java.util.regex.Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*=\"(?:\\\\.|[^\"\\\\])*\"");
+        java.util.regex.Pattern sampleLine = java.util.regex.Pattern.compile(
+            "^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\\{(\\s*(?:" +
+                labelPair.pattern() +
+                "(?:\\s*,\\s*" +
+                labelPair.pattern() +
+                ")*\\s*,?\\s*)?)\\})?\\s+([0-9]+(?:\\.[0-9]+)?)$"
+        );
+        for (String line : prom.split("\n")) {
+            if (line.isEmpty() || line.startsWith("# HELP ") || line.startsWith("# TYPE ")) continue;
+            assertTrue(sampleLine.matcher(line).matches(), "非法或负值 Prometheus 0.0.4 指标行: " + line);
+        }
+
+        // 4. 复杂错误载荷（引号 KV、单引号 JSON、Bearer-绕过、URL 内嵌凭据、CRLF）全部脱敏并剥离控制字符。
+        String complexSecret =
+            "fail\r\npassword=\"quotedPass123\" {'token':'singleTok123'} password=Bearer-bypassSec123 " +
+            "authorization=Basic-bypassBasic123 https://admin:urlSec123@db.local/p?token=urlTok123 " +
+            "accessToken=camelSec123\nX-Injected: evil";
+        String sanitized = ObservabilityMetricsRegistry.sanitizeText(complexSecret);
+        assertFalse(sanitized.contains("\r"));
+        assertFalse(sanitized.contains("\n"));
+        for (String leaked : List.of("quotedPass123", "singleTok123", "bypassSec123", "bypassBasic123", "urlSec123", "urlTok123", "camelSec123")) {
+            assertFalse(sanitized.contains(leaked), "sanitizeText 不得泄露敏感值: " + leaked + " in " + sanitized);
+        }
+
+        // 5. 空白 Principal、停用管理员与含 CRLF/秘密的 AppException 在 Controller/Endpoint 均失败关闭且不触碰 metrics。
+        IAccessService access = mock(IAccessService.class);
+        doThrow(new AppException(ResponseCode.AUTH_ACCOUNT_DISABLED)).when(access).requireAdmin("disabled-1");
+        doThrow(new AppException("A0006", complexSecret)).when(access).requireAdmin("crlf-leaky");
+
+        ObservabilityMetricsRegistry spyMetrics = spy(new ObservabilityMetricsRegistry());
+        ObservabilityController controller = new ObservabilityController();
+        ReflectionTestUtils.setField(controller, "access", access);
+        ReflectionTestUtils.setField(controller, "metrics", spyMetrics);
+        ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, spyMetrics);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+
+        Principal blankPrincipal = () -> "   ";
+        Principal disabledPrincipal = () -> "disabled-1";
+        Principal crlfLeakyPrincipal = () -> "crlf-leaky";
+
+        mvc.perform(get("/api/v1/admin/observability/snapshot").principal(blankPrincipal))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+        mvc.perform(get("/api/v1/admin/observability/metrics").principal(blankPrincipal))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(content().string(""));
+        mvc.perform(get("/api/v1/admin/observability/snapshot").principal(disabledPrincipal))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
+        mvc.perform(get("/api/v1/admin/observability/metrics").principal(disabledPrincipal))
+            .andExpect(status().isForbidden())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(content().string(""));
+        String crlfResp = mvc
+            .perform(get("/api/v1/admin/observability/snapshot").principal(crlfLeakyPrincipal))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        assertFalse(crlfResp.contains("\\r"), "错误响应 JSON 不得保留原始 CR 转义: " + crlfResp);
+        assertFalse(crlfResp.contains("\\n"), "错误响应 JSON 不得保留原始 LF 转义: " + crlfResp);
+        for (String leaked : List.of("quotedPass123", "singleTok123", "bypassSec123", "bypassBasic123", "urlSec123", "urlTok123", "camelSec123")) {
+            assertFalse(crlfResp.contains(leaked), "Controller 错误载荷不得泄露敏感值: " + leaked);
+        }
+        verify(access, never()).requireAdmin("   ");
+        verifyNoInteractions(spyMetrics);
+    }
+
     private ObjectProvider<RedisClients> providerOf(RedisClients clients) {
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         beans.registerSingleton("redisClients", clients);

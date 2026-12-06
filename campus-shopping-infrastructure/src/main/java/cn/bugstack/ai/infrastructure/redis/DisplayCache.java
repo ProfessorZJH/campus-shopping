@@ -42,6 +42,7 @@ public class DisplayCache {
     private static final int DEFAULT_L1_MAX_ENTRIES = 512;
     private static final int MAX_L1_MAX_ENTRIES = 4_096;
     private static final int MAX_L1_ENTRY_JSON_CHARS = 262_144;
+    private static final int MAX_L2_ENTRY_JSON_CHARS = 1_048_576;
     private static final int MAX_CACHE_KEY_LENGTH = 256;
     private static final int MAX_L2_TTL_SECONDS = 86_400;
     private static final int DEFAULT_MAX_IN_FLIGHT_KEYS = 512;
@@ -167,6 +168,7 @@ public class DisplayCache {
             FlightHandle handle = entry.getValue();
             handle.invalidated.set(true);
             inFlight.remove(entry.getKey(), handle);
+            handle.future.complete(FlightResult.ofInvalidated());
         }
     }
 
@@ -252,13 +254,13 @@ public class DisplayCache {
                         return null;
                     }
                 } else {
-                    T cached = deserializePayloadSafely(data, type);
+                    T cached = data.length() <= MAX_L2_ENTRY_JSON_CHARS ? deserializePayloadSafely(data, type) : null;
                     if (cached != null) {
                         putL1JsonIfEpochMatches(key, data, clampedSeconds, null, epochBeforeL2);
                         l2Hits.incrementAndGet();
                         return cached;
                     }
-                    // 损坏内容或反序列化为 null 时可自愈；只 CAS 删除本次读到的值，保留其他请求已修复的内容。
+                    // 损坏、超长或反序列化为 null 时可自愈；只 CAS 删除本次读到的值，保留其他请求已修复的内容。
                     diagnostic();
                     try {
                         if (bucket != null) {
@@ -374,7 +376,7 @@ public class DisplayCache {
                         return FlightResult.ofNullSentinel();
                     }
                     if (second != null) {
-                        T cached = deserializePayloadSafely(second, type);
+                        T cached = second.length() <= MAX_L2_ENTRY_JSON_CHARS ? deserializePayloadSafely(second, type) : null;
                         if (cached != null) {
                             putL1JsonIfEpochMatches(key, second, seconds, handle, epochBeforeLoad);
                             l2Hits.incrementAndGet();
@@ -426,6 +428,10 @@ public class DisplayCache {
                 diagnostic();
                 return FlightResult.ofRawOnly(value);
             }
+            if (json.length() > MAX_L2_ENTRY_JSON_CHARS) {
+                // 超大负载跳过 L1/L2 缓存写入，防止 Redis 内存放大与堆 OOM，同时正常返回原值。
+                return FlightResult.ofRawOnly(value);
+            }
             if (!isInvalidated(handle, key, epochBeforeLoad)) {
                 boolean writeL1 = true;
                 if (bucket != null) {
@@ -469,8 +475,8 @@ public class DisplayCache {
                 }
                 return true;
             }
-            // 若 L2 已被其他并发写入者抢先写入新值，不把落败的旧值写进 L1，防止 L1/L2 分裂。
-            return bucket.get() == null;
+            // 若 L2 已被其他并发写入者抢先写入新值或随后被异地驱逐，绝不把落败的旧值写进 L1，防止 L1/L2 分裂或脏回填。
+            return false;
         } catch (RuntimeException error) {
             diagnostic();
             return !isInvalidated(handle, key, epochBeforeLoad);
@@ -486,10 +492,16 @@ public class DisplayCache {
 
     private <T> T awaitFlight(FlightHandle existing, TypeReference<T> type, Supplier<T> loader) {
         coalescedWaiters.incrementAndGet();
+        if (existing.invalidated.get()) {
+            return loader.get();
+        }
         try {
             FlightResult result = existing.future.get(DEFAULT_SINGLE_FLIGHT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
             if (result == null) {
                 diagnostic();
+                return loader.get();
+            }
+            if (result.invalidated() || existing.invalidated.get()) {
                 return loader.get();
             }
             if (result.nullSentinel()) return null;
@@ -562,7 +574,7 @@ public class DisplayCache {
         if (payload == null || payload.isBlank()) return null;
         try {
             return mapper.readValue(payload, type);
-        } catch (JsonProcessingException | IllegalArgumentException error) {
+        } catch (JsonProcessingException | RuntimeException error) {
             return null;
         }
     }
@@ -645,6 +657,8 @@ public class DisplayCache {
         if (handle != null) {
             handle.invalidated.set(true);
             inFlight.remove(flightKey, handle);
+            // 立即唤醒已挂起的等待方重新回源，防止其阻塞等待过时领队并读到失效前的旧数据。
+            handle.future.complete(FlightResult.ofInvalidated());
         }
     }
 
@@ -686,21 +700,25 @@ public class DisplayCache {
         final AtomicBoolean invalidated = new AtomicBoolean(false);
     }
 
-    private record FlightResult(String json, boolean nullSentinel, Object rawValue) {
+    private record FlightResult(String json, boolean nullSentinel, boolean invalidated, Object rawValue) {
         static FlightResult ofJson(String json, Object rawValue) {
-            return new FlightResult(json, false, rawValue);
+            return new FlightResult(json, false, false, rawValue);
         }
 
         static FlightResult ofNullSentinel() {
-            return new FlightResult(null, true, null);
+            return new FlightResult(null, true, false, null);
+        }
+
+        static FlightResult ofInvalidated() {
+            return new FlightResult(null, false, true, null);
         }
 
         static FlightResult ofEmpty() {
-            return new FlightResult(null, false, null);
+            return new FlightResult(null, false, false, null);
         }
 
         static FlightResult ofRawOnly(Object rawValue) {
-            return new FlightResult(null, false, rawValue);
+            return new FlightResult(null, false, false, rawValue);
         }
     }
 }

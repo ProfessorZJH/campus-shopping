@@ -41,6 +41,9 @@ public class ObservabilityController implements IObservabilityApi {
     public Response<ObservabilitySnapshotResponseDTO> snapshot(Principal principal) {
         return execute(() -> {
             String actorId = actor(principal);
+            if (actorId.isBlank()) {
+                throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
+            }
             if (access == null) {
                 throw new AppException(ResponseCode.AUTH_FORBIDDEN);
             }
@@ -75,7 +78,7 @@ public class ObservabilityController implements IObservabilityApi {
     private static RouteMetricResponseDTO toRouteDto(ObservabilityMetricsRegistry.RouteSnapshot r) {
         return RouteMetricResponseDTO.builder()
             .method(r.method())
-            .route(ObservabilityMetricsRegistry.redactSensitive(r.route()))
+            .route(ObservabilityMetricsRegistry.sanitizeText(r.route()))
             .count(r.count())
             .status2xx(r.status2xx())
             .status4xx(r.status4xx())
@@ -92,7 +95,7 @@ public class ObservabilityController implements IObservabilityApi {
         if (rawCounters == null || rawCounters.isEmpty()) return Map.of();
         Map<String, Long> sanitized = new LinkedHashMap<>(rawCounters.size());
         for (Map.Entry<String, Long> entry : rawCounters.entrySet()) {
-            String safeKey = ObservabilityMetricsRegistry.redactSensitive(entry.getKey());
+            String safeKey = ObservabilityMetricsRegistry.sanitizeText(entry.getKey());
             long safeVal = entry.getValue() == null ? 0L : Math.max(0L, entry.getValue());
             sanitized.merge(safeKey, safeVal, Long::sum);
         }
@@ -119,7 +122,7 @@ public class ObservabilityController implements IObservabilityApi {
             ControllerFailures.record(log, e);
             return Response.<T>builder()
                 .code(e.getCode())
-                .info(ObservabilityMetricsRegistry.redactSensitive(e.getInfo()))
+                .info(ObservabilityMetricsRegistry.sanitizeText(e.getInfo()))
                 .data(null)
                 .build();
         } catch (Exception e) {
