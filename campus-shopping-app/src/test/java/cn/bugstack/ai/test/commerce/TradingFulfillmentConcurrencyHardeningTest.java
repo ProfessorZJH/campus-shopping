@@ -1379,18 +1379,27 @@ class TradingFulfillmentConcurrencyHardeningTest {
         assertAppCode(ResponseCode.ILLEGAL_PARAMETER, () -> cartCase.add("u-1", "sku\n1", 1));
         verifyNoInteractions(trading, catalog, merchants, inventory);
 
-        // 2) add 累加超 99 或 int 溢出：在调用 addCart 前直接拦截（CART_QUANTITY_LIMIT），零局部写入。
+        // 2) add 累加超 99 或 int 溢出：在商品/商户可售后、调用 addCart 前直接拦截（CART_QUANTITY_LIMIT），零局部写入；若商品已下架仍优先返回 C0001。
+        SkuOfferVO capOffer = offer("sku-cap", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE");
+        when(catalog.saleOffers(List.of("sku-cap"))).thenReturn(List.of(capOffer));
+        when(catalog.saleOffersForUpdate(List.of("sku-cap"))).thenReturn(List.of(capOffer));
         when(trading.cartItemForUpdate("u-1", "sku-cap")).thenReturn(new CartItemVO("u-1", "m-1", "sku-cap", 95));
         assertAppCode(ResponseCode.CART_QUANTITY_LIMIT, () -> cartCase.add("u-1", "sku-cap", 5));
+
+        SkuOfferVO ovfOffer = offer("sku-ovf", "m-1", "s-1", 500L, 0L, "PUBLISHED", "ACTIVE");
+        when(catalog.saleOffers(List.of("sku-ovf"))).thenReturn(List.of(ovfOffer));
+        when(catalog.saleOffersForUpdate(List.of("sku-ovf"))).thenReturn(List.of(ovfOffer));
         when(trading.cartItemForUpdate("u-1", "sku-ovf")).thenReturn(new CartItemVO("u-1", "m-1", "sku-ovf", Integer.MAX_VALUE));
         assertAppCode(ResponseCode.CART_QUANTITY_LIMIT, () -> cartCase.add("u-1", "sku-ovf", 1));
         verify(trading, never()).addCart(anyString(), anyString(), anyString(), anyInt());
-        verifyNoInteractions(catalog, merchants, inventory);
+        verifyNoInteractions(inventory);
 
-        // 3) 商品下架（UNPUBLISHED）与规格停售（INACTIVE）均拒绝（PRODUCT_UNAVAILABLE），不留局部状态。
+        // 3) 商品下架（UNPUBLISHED，含购物车已达 99 件边界）与规格停售（INACTIVE）均优先拒绝（PRODUCT_UNAVAILABLE），不留局部状态。
         when(trading.cartItemForUpdate("u-1", "sku-unpub")).thenReturn(null);
         when(catalog.saleOffers(List.of("sku-unpub"))).thenReturn(List.of(offer("sku-unpub", "m-1", "s-1", 500L, 0L, "UNPUBLISHED", "ACTIVE")));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.set("u-1", "sku-unpub", 1));
+        assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.add("u-1", "sku-unpub", 1));
+        when(trading.cartItemForUpdate("u-1", "sku-unpub")).thenReturn(new CartItemVO("u-1", "m-1", "sku-unpub", 99));
         assertAppCode(ResponseCode.PRODUCT_UNAVAILABLE, () -> cartCase.add("u-1", "sku-unpub", 1));
 
         when(trading.cartItemForUpdate("u-1", "sku-inactive")).thenReturn(null);

@@ -70,18 +70,18 @@ public class CartCaseImpl implements ICartCase {
         String checked = cleanSku(sku);
         Checks.require(quantity > 0 && quantity <= MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
         trading.lockCart(user);
-        // 锁内先基于现有条目核验累计上界与溢出，避免超限或库存不足时产生局部写入。
+        // 保持 SDD-DDD-11 锁序：先在购物车锁内读取现有条目，优先复验商品可售与商户资格（下架返回 C0001），再核验 99 上限与库存。
         var old = trading.cartItemForUpdate(user, checked);
+        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)), checked);
+        merchants.requireActiveForNewTrade(hint.merchantId());
+        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)), checked);
+        Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
         int projected = quantity;
         if (old != null) {
             Checks.require(old.quantity() > 0 && old.quantity() <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
             projected = safeAddQuantity(old.quantity(), quantity);
             Checks.require(projected <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
         }
-        var hint = requireSalableOffer(catalog.saleOffers(List.of(checked)), checked);
-        merchants.requireActiveForNewTrade(hint.merchantId());
-        var offer = requireSalableOffer(catalog.saleOffersForUpdate(List.of(checked)), checked);
-        Checks.require(hint.merchantId().equals(offer.merchantId()), ResponseCode.STATE_CONFLICT);
         long available = availableStock(inventory.stocksForConfirmation(List.of(checked)), offer);
         Checks.require(available >= projected, ResponseCode.STOCK_NOT_ENOUGH);
         // 与 AI 确认共用锁内累计能力；并发标签页不能用旧快照覆盖其他请求的增量。
