@@ -126,25 +126,38 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     }
 
     public OrderPage mine(String actor, String state, int page, int size) {
-        accounts.requireActive(actor);
-        return page(actor, null, state, page, size, "");
+        String cleanActor = requireActor(actor);
+        accounts.requireActive(cleanActor);
+        validatePageBounds(page, size);
+        String cleanState = sanitizeState(state);
+        return page(cleanActor, null, cleanState, page, size, "");
     }
 
     public OrderPage merchant(String actor, String merchant, String state, int page, int size, String q) {
-        access.requirePermission(actor, merchant, "order.read");
-        return page(null, merchant, state, page, size, q);
+        return merchant(actor, merchant, state, page, size, q, "");
     }
 
     @Override
     public OrderPage merchant(String actor, String merchant, String state, int page, int size, String q, String pickupState) {
-        access.requirePermission(actor, merchant, "order.read");
-        return page(null, merchant, state, page, size, q, pickupState);
+        String cleanActor = requireActor(actor);
+        String scopedMerchant = requireMerchantScope(merchant);
+        access.requirePermission(cleanActor, scopedMerchant, "order.read");
+        validatePageBounds(page, size);
+        String cleanState = sanitizeState(state);
+        String cleanQ = sanitizeQuery(q);
+        String cleanPickupState = sanitizePickupState(pickupState);
+        return page(null, scopedMerchant, cleanState, page, size, cleanQ, cleanPickupState);
     }
 
     public OrderPage platform(String actor, String state, int page, int size, String q) {
-        access.requireAdmin(actor);
+        String cleanActor = requireActor(actor);
+        access.requireAdmin(cleanActor);
+        validatePageBounds(page, size);
+        String cleanState = sanitizeState(state);
+        String cleanQ = sanitizeQuery(q);
         Instant since = clock.instant().minus(PLATFORM_ORDER_WINDOW);
-        return new OrderPage(views(orders.orders(null, null, state, page, size, q, since)), orders.countOrders(null, null, state, q, since));
+        List<OrderAggregate> rows = orders.orders(null, null, cleanState, page, size, cleanQ, since);
+        return new OrderPage(views(rows), orders.countOrders(null, null, cleanState, cleanQ, since));
     }
 
     private OrderPage page(String buyer, String merchant, String state, int page, int size, String q) {
@@ -152,30 +165,46 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
     }
 
     private OrderPage page(String buyer, String merchant, String state, int page, int size, String q, String pickupState) {
+        List<OrderAggregate> rows;
+        long total;
         if (pickupState == null || pickupState.isBlank()) {
-            return new OrderPage(views(orders.orders(buyer, merchant, state, page, size, q)), orders.countOrders(buyer, merchant, state, q));
+            rows = orders.orders(buyer, merchant, state, page, size, q);
+            total = orders.countOrders(buyer, merchant, state, q);
+        } else {
+            rows = orders.ordersByPickupState(buyer, merchant, state, page, size, q, pickupState);
+            total = orders.countOrdersByPickupState(buyer, merchant, state, q, pickupState);
         }
-        return new OrderPage(
-            views(orders.ordersByPickupState(buyer, merchant, state, page, size, q, pickupState)),
-            orders.countOrdersByPickupState(buyer, merchant, state, q, pickupState)
-        );
+        List<OrderAggregate> safeRows = rows == null ? List.of() : rows;
+        enforceRowScope(safeRows, buyer, merchant);
+        return new OrderPage(views(safeRows), total);
     }
 
     public OrderReadModel detail(String actor, String id) {
-        accounts.requireActive(actor);
-        OrderAggregate order = orders.order(id);
-        if (!actor.equals(order.getBuyerId()) && !access.isAdmin(actor)) access.requirePermission(actor, order.getMerchantId(), "order.read");
+        String cleanActor = requireActor(actor);
+        accounts.requireActive(cleanActor);
+        String cleanOrderId = cleanId(id);
+        OrderAggregate order = orders.order(cleanOrderId);
+        Checks.require(order != null, ResponseCode.NOT_FOUND);
+        if (!cleanActor.equals(order.getBuyerId()) && !access.isAdmin(cleanActor)) {
+            access.requirePermission(cleanActor, order.getMerchantId(), "order.read");
+        }
         return view(order);
     }
 
     public OrderReadModel view(OrderAggregate order) {
+        Checks.require(order != null, ResponseCode.NOT_FOUND);
         return views(List.of(order)).get(0);
     }
 
     public TradingStatsVO statistics(String actor, String merchant) {
-        if (merchant == null) access.requireAdmin(actor);
-        else access.requirePermission(actor, merchant, "dashboard.read");
-        return orders.statistics(merchant);
+        String cleanActor = requireActor(actor);
+        if (merchant == null) {
+            access.requireAdmin(cleanActor);
+            return orders.statistics(null);
+        }
+        String scopedMerchant = requireMerchantScope(merchant);
+        access.requirePermission(cleanActor, scopedMerchant, "dashboard.read");
+        return orders.statistics(scopedMerchant);
     }
 
     @Override
@@ -188,22 +217,30 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
      * 每次调用必须先执行实时 RBAC 鉴权，严禁缓存鉴权结论；缓存键严格区分平台/商户作用域、统计窗口与时区，杜绝跨商户串读。
      */
     public OperationsStatisticsVO operationsStatistics(String actor, String merchant, int periodDays, String to, boolean bypassCache) {
-        if (merchant == null) access.requireAdmin(actor);
-        else access.requirePermission(actor, merchant, "dashboard.read");
+        String cleanActor = requireActor(actor);
+        String scopedMerchant;
+        if (merchant == null) {
+            access.requireAdmin(cleanActor);
+            scopedMerchant = null;
+        } else {
+            scopedMerchant = requireMerchantScope(merchant);
+            access.requirePermission(cleanActor, scopedMerchant, "dashboard.read");
+        }
         Checks.require(periodDays == 7 || periodDays == 30, ResponseCode.ILLEGAL_PARAMETER);
+        Checks.require(to == null || (!hasControlChar(to) && to.length() <= 64), ResponseCode.ILLEGAL_PARAMETER);
         boolean rollingNow = to == null || to.isBlank();
         Instant now = clock.instant();
         Instant end;
         try {
-            end = rollingNow ? now : parseStatisticsEnd(to);
+            end = rollingNow ? now : parseStatisticsEnd(to.strip());
         } catch (DateTimeParseException e) {
             throw new cn.bugstack.ai.types.exception.AppException(ResponseCode.ILLEGAL_PARAMETER);
         }
         Checks.require(!end.isAfter(now.plusSeconds(5)), ResponseCode.ILLEGAL_PARAMETER);
         Instant start = end.atZone(STATISTICS_ZONE).minusDays(periodDays).toInstant();
 
-        String scopeType = merchant == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
-        String scopeId = merchant == null ? SCOPE_PLATFORM : merchant;
+        String scopeType = scopedMerchant == null ? SCOPE_PLATFORM : SCOPE_MERCHANT;
+        String scopeId = scopedMerchant == null ? SCOPE_PLATFORM : scopedMerchant;
         OperationsStatsCacheKey cacheKey = new OperationsStatsCacheKey(
             scopeType,
             scopeId,
@@ -222,7 +259,7 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
         long expectedInvalidationVersion = currentStatsInvalidationVersion();
 
         // 在锁外执行聚合 SQL，避免阻塞其他商户或平台的缓存读写。
-        OperationsStatisticsVO fresh = orders.operationsStatistics(merchant, start, end, now, STATISTICS_ZONE.getId());
+        OperationsStatisticsVO fresh = orders.operationsStatistics(scopedMerchant, start, end, now, STATISTICS_ZONE.getId());
         if (fresh != null) {
             storeCachedOperationsStats(cacheKey, fresh, now, expectedInvalidationVersion);
         }
@@ -288,74 +325,223 @@ public class OrderQueryCaseImpl implements IOrderQueryCase {
 
     @Override
     public List<AfterSaleVO> merchantAfterSales(String actor, String merchant, String state, int page, int size) {
-        access.requirePermission(actor, merchant, "aftersale.read");
-        return afterSales.afterSales(null, merchant, state, page, size);
+        String cleanActor = requireActor(actor);
+        String scopedMerchant = requireMerchantScope(merchant);
+        access.requirePermission(cleanActor, scopedMerchant, "aftersale.read");
+        validatePageBounds(page, size);
+        String cleanState = sanitizeState(state);
+        List<AfterSaleVO> rows = afterSales.afterSales(null, scopedMerchant, cleanState, page, size);
+        List<AfterSaleVO> safeRows = rows == null ? List.of() : rows;
+        for (AfterSaleVO row : safeRows) {
+            Checks.require(row != null && scopedMerchant.equals(row.merchantId()), ResponseCode.AUTH_FORBIDDEN);
+        }
+        return safeRows;
     }
 
     @Override
     public long countMerchantAfterSales(String actor, String merchant, String state) {
-        access.requirePermission(actor, merchant, "aftersale.read");
-        return afterSales.countAfterSales(null, merchant, state);
+        String cleanActor = requireActor(actor);
+        String scopedMerchant = requireMerchantScope(merchant);
+        access.requirePermission(cleanActor, scopedMerchant, "aftersale.read");
+        return afterSales.countAfterSales(null, scopedMerchant, sanitizeState(state));
     }
 
     /** 售后审阅者只需 aftersale.read 即可读取该订单的真实处理历程，不扩大到订单详情。 */
     @Override
     public List<OrderEventVO> merchantAfterSaleHistory(String actor, String merchant, String orderId) {
-        access.requirePermission(actor, merchant, "aftersale.read");
-        OrderAggregate order = orders.order(orderId);
-        Checks.require(order != null && merchant.equals(order.getMerchantId()), ResponseCode.NOT_FOUND);
-        Checks.require(!afterSales.afterSalesByOrders(List.of(orderId)).isEmpty(), ResponseCode.NOT_FOUND);
-        return events.events(orderId);
+        String cleanActor = requireActor(actor);
+        String scopedMerchant = requireMerchantScope(merchant);
+        access.requirePermission(cleanActor, scopedMerchant, "aftersale.read");
+        String cleanOrderId = cleanId(orderId);
+        OrderAggregate order = orders.order(cleanOrderId);
+        Checks.require(order != null && scopedMerchant.equals(order.getMerchantId()), ResponseCode.NOT_FOUND);
+        List<AfterSaleVO> orderAfterSales = afterSales.afterSalesByOrders(List.of(cleanOrderId));
+        boolean hasMerchantAfterSale =
+            orderAfterSales != null &&
+            orderAfterSales
+                .stream()
+                .anyMatch(a -> a != null && cleanOrderId.equals(a.orderId()) && scopedMerchant.equals(a.merchantId()));
+        Checks.require(hasMerchantAfterSale, ResponseCode.NOT_FOUND);
+        List<OrderEventVO> rawEvents = events.events(cleanOrderId);
+        if (rawEvents == null || rawEvents.isEmpty()) return List.of();
+        return rawEvents
+            .stream()
+            .filter(e -> e != null && (e.orderId() == null || cleanOrderId.equals(e.orderId())))
+            .toList();
     }
 
     @Override
     public List<AfterSaleVO> platformAfterSales(String actor, String state, int page, int size) {
-        access.requireAdmin(actor);
-        return afterSales.afterSales(null, null, state, page, size);
+        String cleanActor = requireActor(actor);
+        access.requireAdmin(cleanActor);
+        validatePageBounds(page, size);
+        return afterSales.afterSales(null, null, sanitizeState(state), page, size);
     }
 
     @Override
     public long countPlatformAfterSales(String actor, String state) {
-        access.requireAdmin(actor);
-        return afterSales.countAfterSales(null, null, state);
+        String cleanActor = requireActor(actor);
+        access.requireAdmin(cleanActor);
+        return afterSales.countAfterSales(null, null, sanitizeState(state));
     }
 
     @Override
     public List<cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO> productReviews(String productId, int limit) {
-        return orders.reviewsByProduct(productId, Math.max(1, Math.min(limit, 100)));
+        String cleanProductId = cleanId(productId);
+        return orders.reviewsByProduct(cleanProductId, Math.max(1, Math.min(limit, 100)));
     }
 
     private List<OrderReadModel> views(List<OrderAggregate> page) {
-        if (page.isEmpty()) return List.of();
+        if (page == null || page.isEmpty()) return List.of();
         var ids = page.stream().map(OrderAggregate::getId).toList();
-        var pickups = fulfillment
-            .pickupsByOrders(ids)
-            .stream()
-            .collect(Collectors.toMap(PickupVO::orderId, p -> p));
-        var refunds = afterSales
-            .afterSalesByOrders(ids)
-            .stream()
-            .collect(Collectors.toMap(AfterSaleVO::orderId, a -> a));
-        var names = merchants
-            .findAll(page.stream().map(OrderAggregate::getMerchantId).distinct().toList())
-            .stream()
-            .collect(Collectors.toMap(MerchantVO::id, MerchantVO::name));
+        var rawPickups = fulfillment.pickupsByOrders(ids);
+        Map<String, PickupVO> pickups = new HashMap<>();
+        if (rawPickups != null) {
+            for (PickupVO p : rawPickups) {
+                if (p != null && p.orderId() != null) {
+                    pickups.putIfAbsent(p.orderId(), p);
+                }
+            }
+        }
+        var rawRefunds = afterSales.afterSalesByOrders(ids);
+        Map<String, AfterSaleVO> refunds = new HashMap<>();
+        if (rawRefunds != null) {
+            for (AfterSaleVO a : rawRefunds) {
+                if (a != null && a.orderId() != null) {
+                    refunds.putIfAbsent(a.orderId(), a);
+                }
+            }
+        }
+        var rawMerchants = merchants.findAll(page.stream().map(OrderAggregate::getMerchantId).distinct().toList());
+        Map<String, String> names = new HashMap<>();
+        if (rawMerchants != null) {
+            for (MerchantVO m : rawMerchants) {
+                if (m != null && m.id() != null) {
+                    names.putIfAbsent(m.id(), m.name());
+                }
+            }
+        }
         var timelines = events.eventsByOrders(ids);
+        Map<String, List<OrderEventVO>> safeTimelines = timelines == null ? Map.of() : timelines;
         Set<String> reviewed = orders.reviewedOrderIds(ids);
         return page
             .stream()
             .map(o -> {
                 String name = names.get(o.getMerchantId());
                 if (name == null) throw new IllegalStateException("订单所属商户丢失");
-                return new OrderReadModel(
-                    o,
-                    name,
-                    pickups.get(o.getId()),
-                    refunds.get(o.getId()),
-                    timelines.getOrDefault(o.getId(), List.of()),
-                    reviewed != null && reviewed.contains(o.getId())
-                );
+                PickupVO pickup = sanitizePickupForReadView(o, pickups.get(o.getId()));
+                AfterSaleVO refund = sanitizeAfterSaleForReadView(o, refunds.get(o.getId()));
+                List<OrderEventVO> orderEvents = safeTimelines
+                    .getOrDefault(o.getId(), List.of())
+                    .stream()
+                    .filter(e -> e != null && (e.orderId() == null || o.getId().equals(e.orderId())))
+                    .toList();
+                return new OrderReadModel(o, name, pickup, refund, orderEvents, reviewed != null && reviewed.contains(o.getId()));
             })
             .toList();
+    }
+
+    /** 只读视图剥离自提凭证摘要与 6 位码摘要，并二次校验归属订单/商户/买家，防止跨租户或敏感摘要泄露。 */
+    private static PickupVO sanitizePickupForReadView(OrderAggregate order, PickupVO pickup) {
+        if (pickup == null) {
+            return null;
+        }
+        if (
+            !order.getId().equals(pickup.orderId()) ||
+            !order.getMerchantId().equals(pickup.merchantId()) ||
+            !order.getBuyerId().equals(pickup.buyerId())
+        ) {
+            return null;
+        }
+        String safeCode = pickup.pickupCode();
+        if (safeCode != null && (hasControlChar(safeCode) || safeCode.length() > 16)) {
+            safeCode = "";
+        }
+        return new PickupVO(
+            pickup.id(),
+            pickup.orderId(),
+            pickup.merchantId(),
+            pickup.storeId(),
+            pickup.buyerId(),
+            pickup.status(),
+            null,
+            pickup.expiresAt(),
+            safeCode,
+            null
+        );
+    }
+
+    /** 二次校验售后记录与订单的租户归属一致，防止关联投影错配泄露跨商户或跨买家信息。 */
+    private static AfterSaleVO sanitizeAfterSaleForReadView(OrderAggregate order, AfterSaleVO afterSale) {
+        if (afterSale == null) {
+            return null;
+        }
+        if (
+            !order.getId().equals(afterSale.orderId()) ||
+            !order.getMerchantId().equals(afterSale.merchantId()) ||
+            !order.getBuyerId().equals(afterSale.buyerId())
+        ) {
+            return null;
+        }
+        return afterSale;
+    }
+
+    private static void enforceRowScope(List<OrderAggregate> rows, String expectedBuyer, String expectedMerchant) {
+        for (OrderAggregate row : rows) {
+            Checks.require(row != null, ResponseCode.AUTH_FORBIDDEN);
+            if (expectedBuyer != null) {
+                Checks.require(expectedBuyer.equals(row.getBuyerId()), ResponseCode.AUTH_FORBIDDEN);
+            }
+            if (expectedMerchant != null) {
+                Checks.require(expectedMerchant.equals(row.getMerchantId()), ResponseCode.AUTH_FORBIDDEN);
+            }
+        }
+    }
+
+    private static String requireActor(String actor) {
+        Checks.require(actor != null && !actor.isBlank() && !hasControlChar(actor) && actor.strip().length() <= 64, ResponseCode.AUTH_UNAUTHENTICATED);
+        return actor.strip();
+    }
+
+    private static String requireMerchantScope(String merchant) {
+        Checks.require(merchant != null && !merchant.isBlank(), ResponseCode.AUTH_FORBIDDEN);
+        Checks.require(!hasControlChar(merchant) && merchant.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        return merchant.strip();
+    }
+
+    private static String cleanId(String id) {
+        Checks.require(id != null && !id.isBlank() && !hasControlChar(id) && id.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        return id.strip();
+    }
+
+    private static void validatePageBounds(int page, int size) {
+        Checks.offset(page, size);
+    }
+
+    private static String sanitizeState(String state) {
+        if (state == null) return null;
+        Checks.require(!hasControlChar(state) && state.strip().length() <= 64, ResponseCode.ILLEGAL_PARAMETER);
+        return state.strip();
+    }
+
+    private static String sanitizeQuery(String q) {
+        if (q == null) return "";
+        Checks.require(!hasControlChar(q) && q.length() <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        return q.strip();
+    }
+
+    private static String sanitizePickupState(String pickupState) {
+        if (pickupState == null) return "";
+        Checks.require(!hasControlChar(pickupState) && pickupState.strip().length() <= 32, ResponseCode.ILLEGAL_PARAMETER);
+        return pickupState.strip();
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

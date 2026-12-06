@@ -5,7 +5,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Enumeration;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
@@ -25,8 +27,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestCorrelationFilter extends OncePerRequestFilter {
 
+    static final String REQUEST_ID_HEADER = "X-Request-ID";
     static final String TRACEPARENT_HEADER = "traceparent";
+    private static final int MAX_REQUEST_ID_LENGTH = 64;
     private static final int MAX_TRACEPARENT_HEADER_LENGTH = 128;
+    private static final Pattern SAFE_REQUEST_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
     private static final Pattern TRACEPARENT_PATTERN = Pattern.compile("^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$");
     private static final String ZERO_TRACE_ID = "00000000000000000000000000000000";
     private static final String ZERO_SPAN_ID = "0000000000000000";
@@ -48,32 +53,32 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
-        String prevRequestId = MDC.get("requestId");
-        String prevTraceId = MDC.get("traceId");
-        String prevSpanId = MDC.get("spanId");
-        String prevTraceparent = MDC.get("traceparent");
-
+        Map<String, String> previousMdc = MDC.getCopyOfContextMap();
         String requestId = UUID.randomUUID().toString();
-        TraceContext trace = resolveTrace(request.getHeader(TRACEPARENT_HEADER));
-
-        MDC.put("requestId", requestId);
-        MDC.put("traceId", trace.traceId());
-        MDC.put("spanId", trace.spanId());
-        MDC.put("traceparent", trace.traceparent());
-        response.setHeader("X-Request-ID", requestId);
-        response.setHeader(TRACEPARENT_HEADER, trace.traceparent());
+        TraceContext trace = resolveTrace(readSingleTraceparentHeader(request));
 
         long startNanos = System.nanoTime();
-        if (metrics != null) metrics.onRequestStart();
+        boolean metricsStarted = false;
         boolean failed = false;
         try {
+            MDC.put("requestId", requestId);
+            MDC.put("traceId", trace.traceId());
+            MDC.put("spanId", trace.spanId());
+            MDC.put("traceparent", trace.traceparent());
+            response.setHeader(REQUEST_ID_HEADER, requestId);
+            response.setHeader(TRACEPARENT_HEADER, trace.traceparent());
+
+            if (metrics != null) {
+                metrics.onRequestStart();
+                metricsStarted = true;
+            }
             chain.doFilter(request, response);
         } catch (ServletException | IOException | RuntimeException | Error e) {
             failed = true;
             throw e;
         } finally {
             try {
-                if (metrics != null) {
+                if (metrics != null && metricsStarted) {
                     try {
                         int status = response.getStatus();
                         if (failed && status < 400) status = HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
@@ -83,12 +88,25 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
                     }
                 }
             } finally {
-                restoreMdc("requestId", prevRequestId);
-                restoreMdc("traceId", prevTraceId);
-                restoreMdc("spanId", prevSpanId);
-                restoreMdc("traceparent", prevTraceparent);
+                restoreMdcContext(previousMdc);
             }
         }
+    }
+
+    /** 仅接受单一 traceparent 请求头；若存在多个冲突头则视为畸形/走私并丢弃。 */
+    private static String readSingleTraceparentHeader(HttpServletRequest request) {
+        Enumeration<String> headers = request.getHeaders(TRACEPARENT_HEADER);
+        if (headers == null) {
+            return request.getHeader(TRACEPARENT_HEADER);
+        }
+        if (!headers.hasMoreElements()) {
+            return null;
+        }
+        String first = headers.nextElement();
+        if (headers.hasMoreElements()) {
+            return null;
+        }
+        return first;
     }
 
     private static String resolvePath(HttpServletRequest request) {
@@ -96,9 +114,24 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         if (uri == null || uri.isEmpty()) return "/";
         String contextPath = request.getContextPath();
         if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
-            return uri.substring(contextPath.length());
+            String stripped = uri.substring(contextPath.length());
+            return stripped.isEmpty() ? "/" : stripped;
         }
         return uri;
+    }
+
+    /** 严格校验请求关联 ID：仅允许有限长度的字母、数字及 -_.，拒绝 CR/LF 与任何控制字符。 */
+    static String sanitizeRequestId(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_REQUEST_ID_LENGTH) {
+            return null;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c < 0x20 || c >= 0x7f) {
+                return null;
+            }
+        }
+        return SAFE_REQUEST_ID_PATTERN.matcher(raw).matches() ? raw : null;
     }
 
     static TraceContext resolveTrace(String incomingHeader) {
@@ -123,12 +156,12 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         return new TraceContext(traceId, localSpanId, "00-" + traceId + "-" + localSpanId + "-" + flags);
     }
 
-    /** 严格拒绝超长或含 CR/LF/控制字符的入站 traceparent，仅允许首尾 HTTP OWS（空格与水平制表符）。 */
+    /** 严格拒绝超长、非 ASCII 或含 CR/LF/控制字符的入站 traceparent，仅允许首尾 HTTP OWS（空格与水平制表符）。 */
     private static String sanitizeIncomingTraceparent(String raw) {
         if (raw == null || raw.isEmpty() || raw.length() > MAX_TRACEPARENT_HEADER_LENGTH) return null;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if ((c < 0x20 && c != '\t') || c == 0x7f) return null;
+            if ((c < 0x20 && c != '\t') || c >= 0x7f) return null;
         }
         int start = 0;
         int end = raw.length();
@@ -157,9 +190,12 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         return String.format(Locale.ROOT, "%016x", value);
     }
 
-    private static void restoreMdc(String key, String previous) {
-        if (previous == null) MDC.remove(key);
-        else MDC.put(key, previous);
+    private static void restoreMdcContext(Map<String, String> previousMdc) {
+        if (previousMdc == null || previousMdc.isEmpty()) {
+            MDC.clear();
+        } else {
+            MDC.setContextMap(previousMdc);
+        }
     }
 
     record TraceContext(String traceId, String spanId, String traceparent) {}

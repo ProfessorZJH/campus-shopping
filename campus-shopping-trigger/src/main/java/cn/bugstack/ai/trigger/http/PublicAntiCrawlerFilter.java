@@ -2,6 +2,7 @@ package cn.bugstack.ai.trigger.http;
 
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.adapter.repository.IRequestQuotaRepository;
+import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -21,7 +22,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * 公开只读目录与发现接口 4 层防爬/防刷盾牌：
  * 1) 恶意爬虫 UA 与标记拦截；
- * 2) 深分页抓取防护（page > 100 或 size > 100）；
+ * 2) 深分页抓取防护（page > 100 或 size/pageSize > 100）；
  * 3) Penalty-Box 临时封禁 IP 拦截；
  * 4) 校园 NAT 友好突发限流（600 次 / 60s），连续触发 3 次升级 300s 封禁。
  *
@@ -34,6 +35,10 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     public static final int DEFAULT_MAX_LOCAL_ENTRIES = 10_000;
 
     private static final Pattern MALICIOUS_UA = Pattern.compile("sqlmap|nikto|masscan|zgrab|scrapy|python-urllib/bot", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SAFE_SUBJECT_KEY = Pattern.compile("^[0-9a-zA-Z.:_-]{1,64}$");
+    private static final Pattern POSITIVE_DIGITS = Pattern.compile("^\\+?\\d+$");
+    private static final int MAX_UA_INSPECT_LENGTH = 2048;
+    private static final int MAX_STORE_KEY_LENGTH = 128;
     private static final int BROWSE_PERMITS = 600;
     private static final int BROWSE_WINDOW_SECONDS = 60;
     private static final int MALICIOUS_UA_RETRY_SECONDS = 60;
@@ -78,7 +83,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         if (!enabled || !"GET".equals(request.getMethod())) return true;
-        String path = RequestPath.applicationPath(request);
+        String path = safeApplicationPath(request);
         return !(
             path.equals("/api/v1/products") ||
             path.startsWith("/api/v1/products/") ||
@@ -96,12 +101,17 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
 
         String ua = request.getHeader("User-Agent");
         String scraperFlag = request.getHeader("X-Scraper-Bot");
-        if ("1".equals(scraperFlag) || (ua != null && MALICIOUS_UA.matcher(ua.toLowerCase(Locale.ROOT)).find())) {
+        if (isMaliciousCrawler(ua, scraperFlag)) {
             recordCrawlerBlockedSafely(ip);
             writeRateLimited(mapper, response, MALICIOUS_UA_RETRY_SECONDS);
             return;
         }
-        if (exceedsPagination(request.getParameter("page"), 100) || exceedsPagination(request.getParameter("size"), 100)) {
+        if (
+            exceedsPagination(request.getParameter("page"), 100) ||
+            exceedsPagination(request.getParameter("size"), 100) ||
+            exceedsPagination(request.getParameter("pageSize"), 100)
+        ) {
+            response.setHeader("Cache-Control", "no-store");
             ApiErrorWriter.write(mapper, response, 400, ResponseCode.ILLEGAL_PARAMETER);
             return;
         }
@@ -179,33 +189,98 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
         }
     }
 
+    private static boolean isMaliciousCrawler(String ua, String scraperFlag) {
+        if (scraperFlag != null && "1".equals(scraperFlag.trim())) {
+            return true;
+        }
+        if (ua == null || ua.isEmpty()) {
+            return false;
+        }
+        String boundedUa = ua.length() > MAX_UA_INSPECT_LENGTH ? ua.substring(0, MAX_UA_INSPECT_LENGTH) : ua;
+        return MALICIOUS_UA.matcher(boundedUa).find();
+    }
+
     private static boolean exceedsPagination(String raw, int max) {
         if (raw == null || raw.isBlank()) return false;
+        String trimmed = raw.trim();
         try {
-            return Long.parseLong(raw.trim()) > max;
+            return Long.parseLong(trimmed) > max;
         } catch (NumberFormatException ignored) {
-            return false;
+            // 防止超大纯数字绕过 Long.parseLong 溢出检测从而逃逸深分页拦截。
+            return POSITIVE_DIGITS.matcher(trimmed).matches();
         }
     }
 
-    /** 仅提取容器已核验的对端地址，忽略 X-Forwarded-For / X-Real-IP / Forwarded 等客户端可伪造头。 */
+    /** 归一化应用内路径：剥离 contextPath、矩阵参数（;...）、重复斜杠与尾部斜杠，防止路径参数绕过限流过滤器。 */
+    static String safeApplicationPath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null || uri.isEmpty()) {
+            return "/";
+        }
+        String contextPath = request.getContextPath();
+        String path = contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath) ? uri.substring(contextPath.length()) : uri;
+        if (path.isEmpty()) {
+            return "/";
+        }
+        StringBuilder normalized = new StringBuilder(Math.min(path.length(), 256));
+        boolean skippingMatrix = false;
+        boolean prevSlash = false;
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (c == '/') {
+                skippingMatrix = false;
+                if (!prevSlash) {
+                    normalized.append('/');
+                    prevSlash = true;
+                }
+            } else if (c == ';') {
+                skippingMatrix = true;
+            } else if (!skippingMatrix) {
+                normalized.append(c);
+                prevSlash = false;
+            }
+        }
+        int len = normalized.length();
+        if (len > 1 && normalized.charAt(len - 1) == '/') {
+            normalized.setLength(len - 1);
+        }
+        return len == 0 ? "/" : normalized.toString();
+    }
+
+    /**
+     * 仅提取容器已核验的对端地址，忽略 X-Forwarded-For / X-Real-IP / Forwarded 等客户端可伪造头；
+     * 统一剥离 IPv6 方括号与作用域后缀并小写化，对畸形/控制字符/超长键做定长确定性摘要，防止内存膨胀或限流绕过。
+     */
     static String safeClientIp(HttpServletRequest request) {
         String remoteAddr = request.getRemoteAddr();
         if (remoteAddr == null) return "unknown";
         String trimmed = remoteAddr.trim();
         if (trimmed.isEmpty()) return "unknown";
+        if (trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length() > 2) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
         int zoneIndex = trimmed.indexOf('%');
         if (zoneIndex > 0) {
-            trimmed = trimmed.substring(0, zoneIndex);
+            trimmed = trimmed.substring(0, zoneIndex).trim();
         }
-        if (trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length() > 2) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1);
+        if (trimmed.isEmpty()) return "unknown";
+        return normalizeSubjectKey(trimmed.toLowerCase(Locale.ROOT));
+    }
+
+    /** 规范化限流主体键：合法短键原样保留，含控制字符/非法字符或超长输入统一折叠为定长安全摘要键。 */
+    static String normalizeSubjectKey(String raw) {
+        if (raw == null) return "unknown";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return "unknown";
+        if (SAFE_SUBJECT_KEY.matcher(trimmed).matches()) {
+            return trimmed;
         }
-        return trimmed.isEmpty() ? "unknown" : trimmed;
+        return "malformed:" + Fingerprints.sha256(trimmed).substring(0, 16);
     }
 
     static void writeRateLimited(ObjectMapper mapper, HttpServletResponse response, long retryAfterSeconds) throws IOException {
         response.setHeader("Retry-After", Long.toString(Math.max(1L, retryAfterSeconds)));
+        response.setHeader("Cache-Control", "no-store");
         ApiErrorWriter.write(mapper, response, 429, ResponseCode.AUTH_RATE_LIMITED);
     }
 
@@ -225,7 +300,8 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
         }
 
         synchronized long acquire(String policy, String subject, int permits, int windowSeconds, long nowMillis) {
-            String key = policy + ":" + subject;
+            int safeWindowSeconds = Math.max(1, windowSeconds);
+            String key = sanitizeStoreKey(policy + ":" + subject);
             WindowEntry existing = entries.get(key);
             if (existing != null && existing.untilMillis > nowMillis) {
                 existing.count++;
@@ -235,35 +311,57 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
                 entries.remove(key);
             }
             ensureCapacityForNewKey(nowMillis);
-            long untilMillis = nowMillis + windowSeconds * 1000L;
+            long untilMillis = nowMillis + safeWindowSeconds * 1000L;
             entries.put(key, new WindowEntry(untilMillis, 1));
             if (untilMillis < earliestUntilMillis) {
                 earliestUntilMillis = untilMillis;
             }
-            return 1 <= permits ? 0L : Math.max(1L, windowSeconds);
+            return 1 <= permits ? 0L : safeWindowSeconds;
         }
 
         synchronized long putDeadline(String key, int durationSeconds, long nowMillis) {
-            entries.remove(key);
+            int safeDurationSeconds = Math.max(1, durationSeconds);
+            String safeKey = sanitizeStoreKey(key);
+            entries.remove(safeKey);
             ensureCapacityForNewKey(nowMillis);
-            long untilMillis = nowMillis + durationSeconds * 1000L;
-            entries.put(key, new WindowEntry(untilMillis, 1));
+            long untilMillis = nowMillis + safeDurationSeconds * 1000L;
+            entries.put(safeKey, new WindowEntry(untilMillis, 1));
             if (untilMillis < earliestUntilMillis) {
                 earliestUntilMillis = untilMillis;
             }
-            return Math.max(1L, durationSeconds);
+            return safeDurationSeconds;
         }
 
         synchronized long remainingSeconds(String key, long nowMillis) {
-            WindowEntry existing = entries.get(key);
+            String safeKey = sanitizeStoreKey(key);
+            WindowEntry existing = entries.get(safeKey);
             if (existing == null) {
                 return 0L;
             }
             if (existing.untilMillis <= nowMillis) {
-                entries.remove(key);
+                entries.remove(safeKey);
                 return 0L;
             }
             return remainingSeconds(existing.untilMillis, nowMillis);
+        }
+
+        private static String sanitizeStoreKey(String raw) {
+            if (raw == null || raw.isEmpty()) {
+                return "empty";
+            }
+            if (raw.length() <= MAX_STORE_KEY_LENGTH && !containsControlChar(raw)) {
+                return raw;
+            }
+            return "hash:" + Fingerprints.sha256(raw).substring(0, 24);
+        }
+
+        private static boolean containsControlChar(String value) {
+            for (int i = 0; i < value.length(); i++) {
+                if (Character.isISOControl(value.charAt(i))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         synchronized int size() {
