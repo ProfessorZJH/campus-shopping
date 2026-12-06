@@ -14,13 +14,14 @@ import queue
 import re
 import threading
 import time
-from typing import Any, Callable, Iterable, Mapping, Protocol, TypeVar
+from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, TypeVar
 import uuid
 
 from .agent_contract import AgentContractError, AgentScope, ToolRegistry
 from .agent_evidence import EVIDENCE_STATUSES, safe_exception_code
 from .observability import (
     logger,
+    redact_sensitive_text,
     request_id as obs_request_id,
     span_id as obs_span_id,
     trace_id as obs_trace_id,
@@ -29,23 +30,44 @@ from .observability import (
 
 MAX_STREAM_TOOL_CALLS = 16
 MAX_STREAM_ARGUMENTS_BYTES = 65_536
+MAX_TOOL_ARGUMENTS_BYTES = MAX_STREAM_ARGUMENTS_BYTES
+MAX_TOOL_RESULT_BYTES = 65_536
+MAX_TOTAL_MESSAGES_BYTES = 262_144
 MAX_STREAM_CONTENT_BYTES = 262_144
+MAX_QUESTION_BYTES = 16_384
 MAX_SEEN_EVENT_IDS = 4096
+MAX_STREAM_CHUNKS = 8192
 MAX_TOOL_CALL_ID_LEN = 128
 MAX_TOOL_NAME_LEN = 64
+MAX_STEPS_LIMIT = 16
 DEFAULT_MAX_RUN_SECONDS = 60.0
 MAX_RUN_SECONDS_LIMIT = 600.0
-_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
+_SURROGATE_OR_NUL_RE = re.compile(r"[\x00\ud800-\udfff]")
+_SAFE_ERROR_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+_PICKUP_PIN_RE = re.compile(
+    r"""(?i)(?:["']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["']?\s*(?:[:=]\s*["']?[A-Za-z0-9-]{4,16}["']?|\s+\d{6}\b)"""
+    r"""|(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b))"""
+)
+_PREF_KEY_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}")
 
 _T = TypeVar("_T")
+
+
+def _sanitize_error_code(code: Any, fallback: str = "MODEL_ERROR") -> str:
+    """只允许稳定大写错误码，阻断凭据、取件码或下游异常正文进入结果与日志。"""
+    if isinstance(code, str) and _SAFE_ERROR_CODE_RE.fullmatch(code):
+        return code
+    return fallback
 
 
 class AgentModelError(RuntimeError):
     """模型适配器可抛出的安全错误；正文不会进入结果或日志。"""
 
     def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
+        safe_code = _sanitize_error_code(code, fallback="MODEL_ERROR")
+        super().__init__(safe_code)
+        self.code = safe_code
 
 
 class AgentModelClient(Protocol):
@@ -103,7 +125,7 @@ class _PartialToolCall:
     def build(self, index: int) -> ToolCall:
         try:
             payload = json.loads("".join(self.arguments))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS") from None
         if (
             not isinstance(payload, dict)
@@ -121,9 +143,19 @@ class _PartialToolCall:
 class ToolCallAccumulator:
     """合并 OpenAI 兼容流式 tool_calls，保留供应商原始分片顺序。"""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_arguments_bytes: int = MAX_STREAM_ARGUMENTS_BYTES,
+        max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
+        max_chunks: int = MAX_STREAM_CHUNKS,
+    ) -> None:
         self.content: list[str] = []
         self._content_bytes: int = 0
+        self._max_arguments_bytes: int = max(64, int(max_arguments_bytes))
+        self._max_content_bytes: int = max(64, int(max_content_bytes))
+        self._max_chunks: int = max(1, int(max_chunks))
+        self._chunk_count: int = 0
         self.calls: dict[int, _PartialToolCall] = {}
         self._seen_event_ids: set[str] = set()
         self.finish_reason: str | None = None
@@ -132,6 +164,9 @@ class ToolCallAccumulator:
     def accept(self, chunk: Mapping[str, Any]) -> None:
         if not isinstance(chunk, Mapping):
             raise AgentContractError("INVALID_STREAM_CHUNK")
+        self._chunk_count += 1
+        if self._chunk_count > self._max_chunks:
+            raise AgentContractError("STREAM_CHUNK_LIMIT")
         event_id = chunk.get("_event_id")
         if event_id is not None:
             if not isinstance(event_id, str) or not event_id or len(event_id) > 256 or _CONTROL_CHAR_RE.search(event_id):
@@ -157,10 +192,14 @@ class ToolCallAccumulator:
             raise AgentContractError("INVALID_STREAM_DELTA")
         content = delta.get("content")
         if content:
-            if not isinstance(content, str):
+            if not isinstance(content, str) or _SURROGATE_OR_NUL_RE.search(content):
                 raise AgentContractError("INVALID_STREAM_CONTENT")
-            self._content_bytes += len(content.encode("utf-8"))
-            if self._content_bytes > MAX_STREAM_CONTENT_BYTES:
+            try:
+                content_bytes = len(content.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise AgentContractError("INVALID_STREAM_CONTENT") from None
+            self._content_bytes += content_bytes
+            if self._content_bytes > self._max_content_bytes:
                 raise AgentContractError("STREAM_CONTENT_TOO_LARGE")
             self.content.append(content)
         calls = delta.get("tool_calls") or []
@@ -190,7 +229,7 @@ class ToolCallAccumulator:
                 not isinstance(name, str) or len(name) > MAX_TOOL_NAME_LEN or _CONTROL_CHAR_RE.search(name)
             ):
                 raise AgentContractError("INVALID_STREAM_TOOL_CALL")
-            if not isinstance(fragment, str):
+            if not isinstance(fragment, str) or _SURROGATE_OR_NUL_RE.search(fragment):
                 raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS")
             if index not in self.calls:
                 if len(self.calls) >= MAX_STREAM_TOOL_CALLS:
@@ -205,8 +244,11 @@ class ToolCallAccumulator:
                 if target.name and target.name != name:
                     raise AgentContractError("STREAM_TOOL_CALL_CONFLICT")
                 target.name = name
-            frag_bytes = len(fragment.encode("utf-8"))
-            if target.argument_bytes + frag_bytes > MAX_STREAM_ARGUMENTS_BYTES:
+            try:
+                frag_bytes = len(fragment.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise AgentContractError("INVALID_STREAM_TOOL_ARGUMENTS") from None
+            if target.argument_bytes + frag_bytes > self._max_arguments_bytes:
                 raise AgentContractError("STREAM_TOOL_ARGUMENTS_TOO_LARGE")
             target.argument_bytes += frag_bytes
             target.arguments.append(fragment)
@@ -251,12 +293,17 @@ def _finish_reason(response: Mapping[str, Any]) -> str | None:
     return reason if isinstance(reason, str) else None
 
 
-def _tool_calls(message: Mapping[str, Any]) -> list[ToolCall]:
+def _tool_calls(
+    message: Mapping[str, Any],
+    *,
+    max_arguments_bytes: int = MAX_TOOL_ARGUMENTS_BYTES,
+) -> list[ToolCall]:
     raw_calls = message.get("tool_calls") or []
     if not isinstance(raw_calls, list):
         raise AgentModelError("INVALID_MODEL_TOOL_CALLS")
     if len(raw_calls) > MAX_STREAM_TOOL_CALLS:
         raise AgentModelError("TOOL_CALL_LIMIT")
+    arg_cap = max(64, int(max_arguments_bytes))
     result = []
     for index, raw in enumerate(raw_calls):
         if not isinstance(raw, Mapping):
@@ -269,13 +316,23 @@ def _tool_calls(message: Mapping[str, Any]) -> list[ToolCall]:
             raise AgentModelError("INVALID_MODEL_TOOL_CALL")
         arguments = function.get("arguments", {})
         if isinstance(arguments, str):
-            if len(arguments.encode("utf-8")) > MAX_STREAM_ARGUMENTS_BYTES:
+            try:
+                raw_bytes = arguments.encode("utf-8")
+            except UnicodeEncodeError:
+                raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
+            if len(raw_bytes) > arg_cap:
                 raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
             try:
                 arguments = json.loads(arguments)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RecursionError):
                 raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
         if not isinstance(arguments, dict):
+            raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
+        try:
+            encoded_args = json.dumps(arguments, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS") from None
+        if len(encoded_args) > arg_cap:
             raise AgentModelError("INVALID_MODEL_TOOL_ARGUMENTS")
         call_id = raw.get("id")
         if not isinstance(call_id, str) or not call_id or len(call_id) > MAX_TOOL_CALL_ID_LEN or _CONTROL_CHAR_RE.search(call_id):
@@ -314,8 +371,13 @@ def _looks_like_plain_text_tool_call(answer: str) -> bool:
     )
 
 
-def _sanitize_log_token(value: str, max_len: int = 80) -> str:
-    return _CONTROL_CHAR_RE.sub(" ", str(value))[:max_len]
+def _sanitize_log_token(value: Any, max_len: int = 80) -> str:
+    if value is None:
+        return ""
+    masked = _PICKUP_PIN_RE.sub("[REDACTED]", str(value))
+    masked = _PREF_KEY_TOKEN_RE.sub("[REDACTED]", masked)
+    cleaned = redact_sensitive_text(masked, max_len=max_len)
+    return _CONTROL_CHAR_RE.sub(" ", cleaned)[:max_len]
 
 
 class AgentRuntime:
@@ -327,14 +389,20 @@ class AgentRuntime:
         model_name: str = "unknown",
         evidence_status: str = "STUB",
         max_tool_calls: int = 3,
+        max_steps: int | None = None,
         first_tool_name: str | None = None,
         max_run_seconds: float = DEFAULT_MAX_RUN_SECONDS,
+        max_tool_arguments_bytes: int = MAX_TOOL_ARGUMENTS_BYTES,
+        max_tool_result_bytes: int = MAX_TOOL_RESULT_BYTES,
         clock: Callable[[], float] | None = None,
     ):
         if evidence_status not in EVIDENCE_STATUSES:
             raise ValueError("非法 Agent 证据状态")
         if isinstance(max_tool_calls, bool) or not isinstance(max_tool_calls, int) or not 1 <= max_tool_calls <= 8:
             raise ValueError("max_tool_calls 必须为 1 至 8")
+        resolved_steps = (max_tool_calls + 1) if max_steps is None else max_steps
+        if isinstance(resolved_steps, bool) or not isinstance(resolved_steps, int) or not 1 <= resolved_steps <= MAX_STEPS_LIMIT:
+            raise ValueError(f"max_steps 必须为 1 至 {MAX_STEPS_LIMIT}")
         if (
             isinstance(max_run_seconds, bool)
             or not isinstance(max_run_seconds, (int, float))
@@ -342,13 +410,28 @@ class AgentRuntime:
             or not 0 < float(max_run_seconds) <= MAX_RUN_SECONDS_LIMIT
         ):
             raise ValueError("max_run_seconds 必须为 (0, 600] 秒内的有限数值")
+        if (
+            isinstance(max_tool_arguments_bytes, bool)
+            or not isinstance(max_tool_arguments_bytes, int)
+            or not 64 <= max_tool_arguments_bytes <= MAX_TOOL_ARGUMENTS_BYTES
+        ):
+            raise ValueError("max_tool_arguments_bytes 越界")
+        if (
+            isinstance(max_tool_result_bytes, bool)
+            or not isinstance(max_tool_result_bytes, int)
+            or not 64 <= max_tool_result_bytes <= MAX_TOOL_RESULT_BYTES * 4
+        ):
+            raise ValueError("max_tool_result_bytes 越界")
         self.model = model
         self.registry = registry
         self.model_name = model_name
         self.evidence_status = evidence_status
         self.max_tool_calls = max_tool_calls
+        self.max_steps = resolved_steps
         self.first_tool_name = first_tool_name
         self.max_run_seconds = float(max_run_seconds)
+        self.max_tool_arguments_bytes = max_tool_arguments_bytes
+        self.max_tool_result_bytes = max_tool_result_bytes
         self._clock = clock or time.monotonic
         self._diag_lock = threading.Lock()
         self._diag: dict[str, int] = {
@@ -368,9 +451,31 @@ class AgentRuntime:
                 "model": _sanitize_log_token(self.model_name),
                 "evidenceStatus": self.evidence_status,
                 "maxToolCalls": self.max_tool_calls,
+                "maxSteps": self.max_steps,
                 "maxRunSeconds": self.max_run_seconds,
                 **self._diag,
             }
+
+    @staticmethod
+    def _normalize_question(question: Any) -> tuple[str, int]:
+        if not isinstance(question, str):
+            raise AgentContractError("INVALID_QUESTION")
+        cleaned = _SURROGATE_OR_NUL_RE.sub("", question)
+        size = len(cleaned.encode("utf-8"))
+        if size > MAX_QUESTION_BYTES:
+            raise AgentContractError("QUESTION_TOO_LARGE")
+        return cleaned, size
+
+    def _serialize_tool_result(self, payload: Any, *, current_messages_bytes: int) -> tuple[str, int]:
+        try:
+            serialized = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+            encoded = serialized.encode("utf-8")
+        except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+            raise AgentContractError("INVALID_TOOL_RESULT") from None
+        size = len(encoded)
+        if size > self.max_tool_result_bytes or current_messages_bytes + size > MAX_TOTAL_MESSAGES_BYTES:
+            raise AgentContractError("TOOL_RESULT_TOO_LARGE")
+        return serialized, current_messages_bytes + size
 
     def _resolve_deadline(self, deadline_seconds: float | None) -> float:
         budget = self.max_run_seconds if deadline_seconds is None else deadline_seconds
@@ -430,12 +535,139 @@ class AgentRuntime:
                 raise AgentModelError("RUN_DEADLINE_EXCEEDED")
             wait_slice = min(remaining, 0.02)
             if done.wait(timeout=wait_slice):
+                thread.join(timeout=0.05)
                 break
         if cancel_event is not None and cancel_event.is_set():
             raise AgentModelError("RUN_CANCELLED")
         if "error" in outcome:
             raise outcome["error"]
         return outcome["value"]
+
+    def _stream_model_step(
+        self,
+        *,
+        step_messages: list[dict[str, Any]],
+        step_tools: list[dict[str, Any]],
+        step_meta: dict[str, Any],
+        scope: AgentScope,
+        deadline_mono: float,
+        cancel_event: threading.Event | None,
+        accumulator: ToolCallAccumulator,
+    ) -> Iterator[str]:
+        """在独立守护线程内消费模型流，并在提前关闭、超时或 BaseException 时安全排空队列并关闭上游生成器。"""
+        chunk_queue: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=64)
+        stop_event = threading.Event()
+        closed_event = threading.Event()
+        worker_state: dict[str, Any] = {"error": None, "done": False}
+        ctx = contextvars.copy_context()
+
+        def _stream_worker(
+            _msgs=step_messages,
+            _tools=step_tools,
+            _meta=step_meta,
+            _queue=chunk_queue,
+            _stop=stop_event,
+            _closed=closed_event,
+            _state=worker_state,
+        ) -> None:
+            stream_iter = None
+            try:
+                stream_iter = iter(
+                    self.model.stream(
+                        messages=_msgs,
+                        tools=_tools,
+                        metadata=_meta,
+                    )
+                )
+                for item in stream_iter:
+                    if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
+                        break
+                    while not _stop.is_set():
+                        if cancel_event is not None and cancel_event.is_set():
+                            break
+                        try:
+                            _queue.put(("chunk", item), timeout=0.02)
+                            break
+                        except queue.Full:
+                            continue
+                    if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
+                        break
+                if not _stop.is_set() and not (cancel_event is not None and cancel_event.is_set()):
+                    _state["done"] = True
+                    while not _stop.is_set():
+                        if cancel_event is not None and cancel_event.is_set():
+                            break
+                        try:
+                            _queue.put(("done", None), timeout=0.02)
+                            break
+                        except queue.Full:
+                            continue
+            except BaseException as exc:  # noqa: BLE001
+                _state["error"] = exc
+                if not _stop.is_set():
+                    for _ in range(5):
+                        if _stop.is_set():
+                            break
+                        try:
+                            _queue.put(("error", exc), timeout=0.02)
+                            break
+                        except queue.Full:
+                            continue
+            finally:
+                if stream_iter is not None:
+                    close_fn = getattr(stream_iter, "close", None)
+                    if callable(close_fn):
+                        try:
+                            close_fn()
+                        except BaseException:
+                            pass
+                _closed.set()
+
+        reader = threading.Thread(target=ctx.run, args=(_stream_worker,), name="agent-runtime-stream", daemon=True)
+        reader.start()
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise AgentModelError("RUN_CANCELLED")
+                if scope.turn_expires_at is not None and datetime.now(timezone.utc).timestamp() >= float(scope.turn_expires_at):
+                    scope.assert_active()
+                remaining = deadline_mono - self._clock()
+                if remaining <= 0:
+                    scope.assert_active()
+                    raise AgentModelError("RUN_DEADLINE_EXCEEDED")
+                try:
+                    kind, item = chunk_queue.get(timeout=min(remaining, 0.02))
+                except queue.Empty:
+                    if closed_event.is_set() and chunk_queue.empty():
+                        if worker_state["error"] is not None:
+                            raise worker_state["error"]
+                        if worker_state["done"]:
+                            break
+                        raise AgentModelError("STREAM_NOT_NORMALLY_TERMINATED")
+                    continue
+                if kind == "done":
+                    break
+                if kind == "error":
+                    raise item
+                prev_len = len(accumulator.content)
+                accumulator.accept(item)
+                self._assert_budget(scope, deadline_mono, cancel_event)
+                if len(accumulator.content) > prev_len:
+                    yield accumulator.content[-1]
+        finally:
+            stop_event.set()
+            while True:
+                try:
+                    chunk_queue.get_nowait()
+                except queue.Empty:
+                    break
+            if closed_event.wait(timeout=0.2):
+                reader.join(timeout=0.2)
+            while True:
+                try:
+                    chunk_queue.get_nowait()
+                except queue.Empty:
+                    break
 
     def run(
         self,
@@ -450,13 +682,14 @@ class AgentRuntime:
         deadline_mono = self._resolve_deadline(deadline_seconds)
         calls: list[ToolCallRecord] = []
         usage: dict[str, int] = {}
-        messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
         with self._diag_lock:
             self._diag["runs"] += 1
             self._diag["activeRuns"] += 1
         try:
+            clean_question, messages_bytes = self._normalize_question(question)
+            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
             self._assert_budget(scope, deadline_mono, cancel_event)
-            for step in range(self.max_tool_calls + 1):
+            for step in range(self.max_steps):
                 self._assert_budget(scope, deadline_mono, cancel_event)
                 step_meta = self._metadata(run_id, step, deadline_mono, scope)
                 response = self._call_with_budget(
@@ -473,7 +706,7 @@ class AgentRuntime:
                 usage = _merge_usage(usage, _usage(response))
                 message = _message(response)
                 finish_reason = _finish_reason(response)
-                requested = _tool_calls(message)
+                requested = _tool_calls(message, max_arguments_bytes=self.max_tool_arguments_bytes)
                 if finish_reason not in ("stop", "tool_calls"):
                     raise AgentModelError("MODEL_NOT_NORMALLY_TERMINATED")
                 if requested and finish_reason != "tool_calls":
@@ -484,6 +717,8 @@ class AgentRuntime:
                     answer = message.get("content", "")
                     if not isinstance(answer, str) or not answer.strip():
                         raise AgentModelError("EMPTY_MODEL_ANSWER")
+                    if len(answer.encode("utf-8", errors="replace")) > MAX_STREAM_CONTENT_BYTES:
+                        raise AgentModelError("MODEL_ANSWER_TOO_LARGE")
                     if not calls and _looks_like_plain_text_tool_call(answer):
                         raise AgentModelError("PLAIN_TEXT_TOOL_CALL_REJECTED")
                     result = AgentRunResult(run_id, answer.strip(), "COMPLETED", self.evidence_status, calls, None, 0, usage)
@@ -506,6 +741,10 @@ class AgentRuntime:
                             cancel_event=cancel_event,
                         )
                         self._assert_budget(scope, deadline_mono, cancel_event)
+                        serialized_payload, messages_bytes = self._serialize_tool_result(
+                            payload,
+                            current_messages_bytes=messages_bytes,
+                        )
                     except AgentContractError as error:
                         calls.append(ToolCallRecord(call.call_id, call.name, "REJECTED", error.code))
                         raise
@@ -513,8 +752,8 @@ class AgentRuntime:
                         calls.append(ToolCallRecord(call.call_id, call.name, "FAILED", safe_exception_code(error)))
                         raise
                     calls.append(ToolCallRecord(call.call_id, call.name, "SUCCEEDED"))
-                    messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(payload, ensure_ascii=False)})
-            raise AgentModelError("TOOL_CALL_LIMIT")
+                    messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": serialized_payload})
+            raise AgentModelError("TOOL_CALL_LIMIT" if len(calls) >= self.max_tool_calls else "MAX_STEPS_EXCEEDED")
         except AgentContractError as error:
             evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
             result = AgentRunResult(run_id, "", "FAILED", evidence_status, calls, error.code, 0, usage)
@@ -527,6 +766,138 @@ class AgentRuntime:
             evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
             result = AgentRunResult(run_id, "", "FAILED", evidence_status, calls, code, 0, usage)
             return self._finish(result, started)
+        except BaseException:
+            with self._diag_lock:
+                self._diag["failed"] += 1
+            raise
+        finally:
+            with self._diag_lock:
+                self._diag["activeRuns"] = max(0, self._diag["activeRuns"] - 1)
+
+    def iter_stream(
+        self,
+        question: str,
+        scope: AgentScope,
+        *,
+        deadline_seconds: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """增量事件流式运行；支持调用方提前 gen.close() 优雅释放后台线程、队列与上游生成器。"""
+        run_id = uuid.uuid4().hex
+        started = time.perf_counter()
+        deadline_mono = self._resolve_deadline(deadline_seconds)
+        calls: list[ToolCallRecord] = []
+        usage: dict[str, int] = {}
+        finished = False
+        with self._diag_lock:
+            self._diag["runs"] += 1
+            self._diag["activeRuns"] += 1
+        try:
+            clean_question, messages_bytes = self._normalize_question(question)
+            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
+            self._assert_budget(scope, deadline_mono, cancel_event)
+            for step in range(self.max_steps):
+                self._assert_budget(scope, deadline_mono, cancel_event)
+                accumulator = ToolCallAccumulator(max_arguments_bytes=self.max_tool_arguments_bytes)
+                step_meta = self._metadata(run_id, step, deadline_mono, scope)
+                step_gen = self._stream_model_step(
+                    step_messages=list(messages),
+                    step_tools=self.registry.definitions(),
+                    step_meta=step_meta,
+                    scope=scope,
+                    deadline_mono=deadline_mono,
+                    cancel_event=cancel_event,
+                    accumulator=accumulator,
+                )
+                try:
+                    for delta_text in step_gen:
+                        yield {"type": "delta", "runId": run_id, "text": delta_text}
+                finally:
+                    step_gen.close()
+                self._assert_budget(scope, deadline_mono, cancel_event)
+                answer, requested, stream_usage = accumulator.finish()
+                usage = _merge_usage(usage, stream_usage)
+                if not requested:
+                    if not answer.strip():
+                        raise AgentModelError("EMPTY_MODEL_ANSWER")
+                    if not calls and _looks_like_plain_text_tool_call(answer):
+                        raise AgentModelError("PLAIN_TEXT_TOOL_CALL_REJECTED")
+                    result = self._finish(
+                        AgentRunResult(run_id, answer.strip(), "COMPLETED", self.evidence_status, calls, None, 0, usage),
+                        started,
+                    )
+                    finished = True
+                    yield {"type": "result", "result": result.as_dict()}
+                    return
+                if len(calls) + len(requested) > self.max_tool_calls:
+                    raise AgentModelError("TOOL_CALL_LIMIT")
+                requested_ids = [call.call_id for call in requested]
+                if len(set(requested_ids)) != len(requested_ids) or any(item.call_id in requested_ids for item in calls):
+                    raise AgentModelError("DUPLICATE_TOOL_CALL")
+                messages.append({"role": "assistant", "tool_calls": [self._wire_call(call) for call in requested]})
+                for call in requested:
+                    self._assert_budget(scope, deadline_mono, cancel_event)
+                    if any(item.call_id == call.call_id for item in calls):
+                        raise AgentModelError("DUPLICATE_TOOL_CALL")
+                    try:
+                        payload = self._call_with_budget(
+                            lambda c=call: self.registry.invoke(c.name, c.arguments, scope),
+                            scope=scope,
+                            deadline_mono=deadline_mono,
+                            cancel_event=cancel_event,
+                        )
+                        self._assert_budget(scope, deadline_mono, cancel_event)
+                        serialized_payload, messages_bytes = self._serialize_tool_result(
+                            payload,
+                            current_messages_bytes=messages_bytes,
+                        )
+                    except AgentContractError as error:
+                        calls.append(ToolCallRecord(call.call_id, call.name, "REJECTED", error.code))
+                        raise
+                    except Exception as error:  # noqa: BLE001 - 对外只保留稳定错误码
+                        calls.append(ToolCallRecord(call.call_id, call.name, "FAILED", safe_exception_code(error)))
+                        raise
+                    calls.append(ToolCallRecord(call.call_id, call.name, "SUCCEEDED"))
+                    messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": serialized_payload})
+                    yield {"type": "tool_call", "runId": run_id, "callId": call.call_id, "name": call.name, "status": "SUCCEEDED"}
+            raise AgentModelError("TOOL_CALL_LIMIT" if len(calls) >= self.max_tool_calls else "MAX_STEPS_EXCEEDED")
+        except GeneratorExit:
+            if not finished:
+                finished = True
+                self._finish(
+                    AgentRunResult(
+                        run_id,
+                        "",
+                        "FAILED",
+                        "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status,
+                        calls,
+                        "RUN_CANCELLED",
+                        0,
+                        usage,
+                    ),
+                    started,
+                )
+            raise
+        except AgentContractError as error:
+            evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
+            result = self._finish(AgentRunResult(run_id, "", "FAILED", evidence_status, calls, error.code, 0, usage), started)
+            finished = True
+            yield {"type": "result", "result": result.as_dict()}
+        except AgentModelError as error:
+            result = self._finish(
+                AgentRunResult(run_id, "", "FAILED", "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status, calls, error.code, 0, usage),
+                started,
+            )
+            finished = True
+            yield {"type": "result", "result": result.as_dict()}
+        except Exception as error:  # noqa: BLE001
+            evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
+            result = self._finish(
+                AgentRunResult(run_id, "", "FAILED", evidence_status, calls, safe_exception_code(error), 0, usage),
+                started,
+            )
+            finished = True
+            yield {"type": "result", "result": result.as_dict()}
         finally:
             with self._diag_lock:
                 self._diag["activeRuns"] = max(0, self._diag["activeRuns"] - 1)
@@ -544,108 +915,31 @@ class AgentRuntime:
         deadline_mono = self._resolve_deadline(deadline_seconds)
         calls: list[ToolCallRecord] = []
         usage: dict[str, int] = {}
-        messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
         with self._diag_lock:
             self._diag["runs"] += 1
             self._diag["activeRuns"] += 1
         try:
+            clean_question, messages_bytes = self._normalize_question(question)
+            messages: list[dict[str, Any]] = [{"role": "user", "content": clean_question}]
             self._assert_budget(scope, deadline_mono, cancel_event)
-            for step in range(self.max_tool_calls + 1):
+            for step in range(self.max_steps):
                 self._assert_budget(scope, deadline_mono, cancel_event)
-                accumulator = ToolCallAccumulator()
+                accumulator = ToolCallAccumulator(max_arguments_bytes=self.max_tool_arguments_bytes)
                 step_meta = self._metadata(run_id, step, deadline_mono, scope)
-                step_messages = list(messages)
-                step_tools = self.registry.definitions()
-                chunk_queue: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=64)
-                stop_event = threading.Event()
-                closed_event = threading.Event()
-                ctx = contextvars.copy_context()
-
-                def _stream_worker(
-                    _msgs=step_messages,
-                    _tools=step_tools,
-                    _meta=step_meta,
-                    _queue=chunk_queue,
-                    _stop=stop_event,
-                    _closed=closed_event,
-                ) -> None:
-                    stream_iter = None
-                    try:
-                        stream_iter = iter(
-                            self.model.stream(
-                                messages=_msgs,
-                                tools=_tools,
-                                metadata=_meta,
-                            )
-                        )
-                        for item in stream_iter:
-                            if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
-                                break
-                            while not _stop.is_set():
-                                if cancel_event is not None and cancel_event.is_set():
-                                    break
-                                try:
-                                    _queue.put(("chunk", item), timeout=0.02)
-                                    break
-                                except queue.Full:
-                                    continue
-                            if _stop.is_set() or (cancel_event is not None and cancel_event.is_set()):
-                                break
-                        if not _stop.is_set() and not (cancel_event is not None and cancel_event.is_set()):
-                            while not _stop.is_set():
-                                if cancel_event is not None and cancel_event.is_set():
-                                    break
-                                try:
-                                    _queue.put(("done", None), timeout=0.02)
-                                    break
-                                except queue.Full:
-                                    continue
-                    except BaseException as exc:  # noqa: BLE001
-                        if not _stop.is_set():
-                            try:
-                                _queue.put(("error", exc), timeout=0.1)
-                            except queue.Full:
-                                pass
-                    finally:
-                        if stream_iter is not None:
-                            close_fn = getattr(stream_iter, "close", None)
-                            if callable(close_fn):
-                                try:
-                                    close_fn()
-                                except Exception:
-                                    pass
-                        _closed.set()
-
-                reader = threading.Thread(target=ctx.run, args=(_stream_worker,), name="agent-runtime-stream", daemon=True)
-                reader.start()
+                step_gen = self._stream_model_step(
+                    step_messages=list(messages),
+                    step_tools=self.registry.definitions(),
+                    step_meta=step_meta,
+                    scope=scope,
+                    deadline_mono=deadline_mono,
+                    cancel_event=cancel_event,
+                    accumulator=accumulator,
+                )
                 try:
-                    while True:
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise AgentModelError("RUN_CANCELLED")
-                        if scope.turn_expires_at is not None and datetime.now(timezone.utc).timestamp() >= float(scope.turn_expires_at):
-                            scope.assert_active()
-                        remaining = deadline_mono - self._clock()
-                        if remaining <= 0:
-                            scope.assert_active()
-                            raise AgentModelError("RUN_DEADLINE_EXCEEDED")
-                        try:
-                            kind, item = chunk_queue.get(timeout=min(remaining, 0.02))
-                        except queue.Empty:
-                            continue
-                        if kind == "done":
-                            break
-                        if kind == "error":
-                            raise item
-                        accumulator.accept(item)
-                        self._assert_budget(scope, deadline_mono, cancel_event)
+                    for _ in step_gen:
+                        pass
                 finally:
-                    stop_event.set()
-                    while True:
-                        try:
-                            chunk_queue.get_nowait()
-                        except queue.Empty:
-                            break
-                    closed_event.wait(timeout=0.05)
+                    step_gen.close()
                 self._assert_budget(scope, deadline_mono, cancel_event)
                 answer, requested, stream_usage = accumulator.finish()
                 usage = _merge_usage(usage, stream_usage)
@@ -673,6 +967,10 @@ class AgentRuntime:
                             cancel_event=cancel_event,
                         )
                         self._assert_budget(scope, deadline_mono, cancel_event)
+                        serialized_payload, messages_bytes = self._serialize_tool_result(
+                            payload,
+                            current_messages_bytes=messages_bytes,
+                        )
                     except AgentContractError as error:
                         calls.append(ToolCallRecord(call.call_id, call.name, "REJECTED", error.code))
                         raise
@@ -680,8 +978,8 @@ class AgentRuntime:
                         calls.append(ToolCallRecord(call.call_id, call.name, "FAILED", safe_exception_code(error)))
                         raise
                     calls.append(ToolCallRecord(call.call_id, call.name, "SUCCEEDED"))
-                    messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": json.dumps(payload, ensure_ascii=False)})
-            raise AgentModelError("TOOL_CALL_LIMIT")
+                    messages.append({"role": "tool", "tool_call_id": call.call_id, "name": call.name, "content": serialized_payload})
+            raise AgentModelError("TOOL_CALL_LIMIT" if len(calls) >= self.max_tool_calls else "MAX_STEPS_EXCEEDED")
         except AgentContractError as error:
             evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
             return self._finish(AgentRunResult(run_id, "", "FAILED", evidence_status, calls, error.code, 0, usage), started)
@@ -690,6 +988,10 @@ class AgentRuntime:
         except Exception as error:  # noqa: BLE001
             evidence_status = "DEGRADED" if self.evidence_status == "REAL" else self.evidence_status
             return self._finish(AgentRunResult(run_id, "", "FAILED", evidence_status, calls, safe_exception_code(error), 0, usage), started)
+        except BaseException:
+            with self._diag_lock:
+                self._diag["failed"] += 1
+            raise
         finally:
             with self._diag_lock:
                 self._diag["activeRuns"] = max(0, self._diag["activeRuns"] - 1)
