@@ -4786,3 +4786,123 @@ textarea.admin-input {
     gap: 10px;
   }
 }
+
+/* ==========================================================================
+   11. 平台治理态势与风险预警看板 (.governance-overview-stack / PlatformGovernancePanel)
+   ========================================================================== */
+.governance-overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gov-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+}
+
+.gov-kpi-card {
+  min-width: 0;
+}
+
+.gov-kpi-card small {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.gov-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gov-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--admin-radius, 8px);
+  background: #fcfcfd;
+  border: 1px solid var(--border-default);
+  min-width: 0;
+}
+
+.gov-alert-main {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gov-alert-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.gov-alert-title-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1d2129;
+  overflow-wrap: anywhere;
+}
+
+.gov-alert-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gov-alert-main p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4e5969;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.gov-alert-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.governance-overview-stack .ops-header-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.governance-overview-stack .governance-degraded,
+.governance-overview-stack .governance-inline-warn {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .gov-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gov-alert-item {
+    padding: 11px 12px;
+  }
+
+  .gov-alert-action {
+    width: 100%;
+    justify-content: center;
+  }
+}
