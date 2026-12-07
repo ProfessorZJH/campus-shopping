@@ -1,13 +1,14 @@
+<script>
 import AccountSecurityPanel from '../components/AccountSecurityPanel.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
-import ConsumerShell from '../components/ConsumerShell.js';
-import AuthDialog from '../components/AuthDialog.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
+import AuthDialog from '../components/AuthDialog.vue';
 import { api, idempotency, query } from '../services/api.js';
 import { store, go, preview, notify, setFavoriteIds, updateFavoriteId } from '../services/store.js';
 import { DEMO_APPLICATIONS } from '../services/pages-demo.js';
 import { applicationStatusLabel } from '../services/page-utils.js';
-const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 export default {
   name: 'Account',
@@ -198,35 +199,130 @@ export default {
       load,
     };
   },
-  template: `<ConsumerShell active="account">
+};
+</script>
+
+<template>
+  <ConsumerShell active="account">
     <div class="mobile-page-top">
-      <button aria-label="返回" @click="go(isApply || isInvite ? '/account' : '/')"><Icon name="arrowLeft" /></button>
+      <button aria-label="返回" @click="go(isApply || isInvite ? '/account' : '/')">
+        <Icon name="arrowLeft" />
+      </button>
       <b>{{ isApply ? '商户入驻' : isInvite ? '收到的邀请' : '个人中心' }}</b>
-      <button v-if="!isApply && !isInvite" :disabled="busy || loading" aria-label="刷新" @click="load"><Icon name="refresh" /></button>
+      <button
+        v-if="!isApply && !isInvite"
+        :disabled="busy || loading"
+        aria-label="刷新"
+        @click="load"
+      >
+        <Icon name="refresh" />
+      </button>
     </div>
     <template v-if="!isApply && !isInvite">
-      <AccountSecurityPanel mode="overview" :user="store.user" :workspace="store.workspace" :invitations="invitations" :favorites="favorites" :recent-products="recentProducts" :busy="busy" :loading="loading" :preview="preview" @open-login="login = true" @favorite-removed="onFavoriteRemoved" />
-      <div class="account-section-head"><h2>入驻记录</h2><button @click="go('/apply')">申请入驻 <Icon name="chevronRight" :size="15" /></button></div>
+      <AccountSecurityPanel
+        mode="overview"
+        :user="store.user"
+        :workspace="store.workspace"
+        :invitations="invitations"
+        :favorites="favorites"
+        :recent-products="recentProducts"
+        :busy="busy"
+        :loading="loading"
+        :preview="preview"
+        @open-login="login = true"
+        @favorite-removed="onFavoriteRemoved"
+      />
+      <div class="account-section-head">
+        <h2>入驻记录</h2>
+        <button @click="go('/apply')">申请入驻 <Icon name="chevronRight" :size="15" /></button>
+      </div>
       <div v-if="error" class="inline-error">{{ error }}</div>
       <div v-for="a in apps" :key="a.applicationId" class="account-application">
-        <div><strong>{{ a.merchantName }}</strong><span>{{ a.storeName }} · {{ a.location }}</span></div>
-        <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{ applicationStatusLabel(a.status) }}</b>
+        <div>
+          <strong>{{ a.merchantName }}</strong
+          ><span>{{ a.storeName }} · {{ a.location }}</span>
+        </div>
+        <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{
+          applicationStatusLabel(a.status)
+        }}</b>
         <p v-if="a.rejectionReason">{{ a.rejectionReason }}</p>
       </div>
       <div v-if="!loading && !apps.length && !error" class="mobile-empty">暂无入驻记录</div>
-      <UiPagination v-if="!preview && pageInfo.total > 0" :page="page" :has-next="pageInfo.hasNext" :busy="loading" @previous="page--" @next="page++">{{ pageInfo.total }} 条</UiPagination>
+      <UiPagination
+        v-if="!preview && pageInfo.total > 0"
+        :page="page"
+        :has-next="pageInfo.hasNext"
+        :busy="loading"
+        @previous="page--"
+        @next="page++"
+        >{{ pageInfo.total }} 条</UiPagination
+      >
     </template>
     <form v-else-if="isApply" class="account-form detail-card" @submit.prevent="submit">
-      <div class="account-form-head"><h2>申请校内商户入驻</h2><p class="muted-short">提交真实经营资料与校内自提点位置，审核通过后即可开通商家工作台。</p></div>
-      <label>经营名称<input v-model.trim="form.merchantName" required maxlength="100" placeholder="例如：学一便利店" /></label>
-      <label>经营品类<select v-model="form.category"><option>便利零售</option><option>水果生鲜</option><option>文具用品</option><option>饮品</option><option>其他</option></select></label>
-      <label>联系人<input v-model.trim="form.contactName" required maxlength="50" placeholder="真实姓名" /></label>
-      <label>联系电话<input v-model.trim="form.contactPhone" required maxlength="30" placeholder="手机号" /></label>
-      <label>首个门店名称<input v-model.trim="form.storeName" required maxlength="100" placeholder="例如：学一食堂店" /></label>
-      <label>自提位置<input v-model.trim="form.location" required maxlength="200" placeholder="如：学一食堂一层东侧" /></label>
-      <button class="teal-button" type="submit" :disabled="preview || busy || !store.user">{{ !store.user && !preview ? '请先登录' : '提交入驻申请' }}</button>
+      <div class="account-form-head">
+        <h2>申请校内商户入驻</h2>
+        <p class="muted-short">提交真实经营资料与校内自提点位置，审核通过后即可开通商家工作台。</p>
+      </div>
+      <label
+        >经营名称<input
+          v-model.trim="form.merchantName"
+          required
+          maxlength="100"
+          placeholder="例如：学一便利店"
+      /></label>
+      <label
+        >经营品类<select v-model="form.category">
+          <option>便利零售</option>
+          <option>水果生鲜</option>
+          <option>文具用品</option>
+          <option>饮品</option>
+          <option>其他</option>
+        </select></label
+      >
+      <label
+        >联系人<input
+          v-model.trim="form.contactName"
+          required
+          maxlength="50"
+          placeholder="真实姓名"
+      /></label>
+      <label
+        >联系电话<input
+          v-model.trim="form.contactPhone"
+          required
+          maxlength="30"
+          placeholder="手机号"
+      /></label>
+      <label
+        >首个门店名称<input
+          v-model.trim="form.storeName"
+          required
+          maxlength="100"
+          placeholder="例如：学一食堂店"
+      /></label>
+      <label
+        >自提位置<input
+          v-model.trim="form.location"
+          required
+          maxlength="200"
+          placeholder="如：学一食堂一层东侧"
+      /></label>
+      <button class="teal-button" type="submit" :disabled="preview || busy || !store.user">
+        {{ !store.user && !preview ? '请先登录' : '提交入驻申请' }}
+      </button>
     </form>
-    <AccountSecurityPanel v-else mode="invitations" :user="store.user" :invitations="invitations" v-model:invite-page="invitePage" :error="error" :busy="busy" :loading="loading" :preview="preview" @refresh="load" />
+    <AccountSecurityPanel
+      v-else
+      mode="invitations"
+      :user="store.user"
+      :invitations="invitations"
+      v-model:invite-page="invitePage"
+      :error="error"
+      :busy="busy"
+      :loading="loading"
+      :preview="preview"
+      @refresh="load"
+    />
     <AuthDialog v-if="login" @close="login = false" />
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

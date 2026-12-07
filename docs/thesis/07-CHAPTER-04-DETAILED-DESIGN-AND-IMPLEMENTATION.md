@@ -391,7 +391,7 @@ sequenceDiagram
 
 ### 4.6.2 零 `!important` 九模块 CSP 样式架构、桌面居中版心锁控与正式版大厂界面锁定
 
-为兼容严格 CSP，前端彻底消除内联 `style`，将 14,889 行样式拆分为 `tokens`、`base`、`app`、`auth`、`consumer`、`backoffice`、`guide`、`responsive`、`themes` 共 **9 个独立 CSS 模块**且保持 **0 处 `!important`**。正式生产版严格锁定单品牌视觉体系：消费端锁定**淘宝 2025 PC 紧凑流**（桌面居中版心 `1240px`，1920/1440 px 呈 6 列、1280 px 呈 5 列、390 px 呈 2 列且全断点零横向溢出，见表 4-3）；商户与平台后台锁定**阿里 Ant Design Pro / 千牛工作台**（56 px `#001529` 深海蓝顶栏、220 px 左侧蓝色指示条侧栏、4 张 KPI `ChartCard`、65/35 趋势与 Top-6 榜单双拼卡及双 Redis 安全/缓存监控大盘）；登录入口 [AuthDialog.js](../../frontend/src/components/AuthDialog.js) 采用 400 px 极简纯白弹窗与 SVG 小眼睛密码切换。[design-theme.js](../../frontend/src/services/design-theme.js) 在正式环境忽略本地实验缓存强制锁定 `taobao` + `antd`（清单 4-9），[DesignVariantSwitcher.js](../../frontend/src/components/DesignVariantSwitcher.js) 默认隐藏，仅在展示入口开放多主题对比。
+为兼容严格 CSP，前端彻底消除内联 `style`，将 14,889 行样式拆分为 `tokens`、`base`、`app`、`auth`、`consumer`、`backoffice`、`guide`、`responsive`、`themes` 共 **9 个独立 CSS 模块**且保持 **0 处 `!important`**。正式生产版严格锁定单品牌视觉体系：消费端锁定**淘宝 2025 PC 紧凑流**（桌面居中版心 `1240px`，1920/1440 px 呈 6 列、1280 px 呈 5 列、390 px 呈 2 列且全断点零横向溢出，见表 4-3）；商户与平台后台锁定**阿里 Ant Design Pro / 千牛工作台**（56 px `#001529` 深海蓝顶栏、220 px 左侧蓝色指示条侧栏、4 张 KPI `ChartCard`、65/35 趋势与 Top-6 榜单双拼卡及双 Redis 安全/缓存监控大盘）；登录入口 [AuthDialog.js](../../frontend/src/components/AuthDialog.vue) 采用 400 px 极简纯白弹窗与 SVG 小眼睛密码切换。[design-theme.js](../../frontend/src/services/design-theme.js) 在正式环境忽略本地实验缓存强制锁定 `taobao` + `antd`（清单 4-9），[DesignVariantSwitcher.js](../../frontend/src/components/DesignVariantSwitcher.vue) 默认隐藏，仅在展示入口开放多主题对比。
 
 ```javascript
 // 清单 4-9：design-theme.js（L177-L197）正式版淘宝2025+AntD千牛锁定与演示模式分流

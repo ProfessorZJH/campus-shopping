@@ -1,12 +1,13 @@
+<script>
 import KnowledgeDocumentList from '../components/KnowledgeDocumentList.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { requestScope } from '../services/request-scope.js';
-import BackofficeShell from '../components/BackofficeShell.js';
+import BackofficeShell from '../components/BackofficeShell.vue';
 import { api } from '../services/api.js';
 import { store, go, preview, notify, hasPermission } from '../services/store.js';
 import { DEMO_BASES } from '../services/pages-demo.js';
 import { knowledgeVisibilityLabel } from '../services/page-utils.js';
-const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 export default {
   name: 'Knowledge',
@@ -184,17 +185,47 @@ export default {
       go,
     };
   },
-  template: `<BackofficeShell :role="role" title="知识库">
+};
+</script>
+
+<template>
+  <BackofficeShell :role="role" title="知识库">
     <template #actions>
       <div v-if="canRead" class="head-actions">
-        <button class="outline-button small" @click="go(role === 'admin' ? '/admin/knowledge/debug' : '/merchant/knowledge/debug')"><Icon name="search" :size="15" />检索测试</button>
-        <button v-if="canManage" class="outline-button small" :disabled="!canManage || busy || loadingBases" @click="newBase = !newBase"><Icon name="plus" :size="16" />新建知识库</button>
-        <button v-if="canManage" class="teal-button" :disabled="!canManage || !active || busy || loadingBases" @click="toggleUpload"><Icon name="plus" :size="17" />上传文档</button>
+        <button
+          class="outline-button small"
+          @click="go(role === 'admin' ? '/admin/knowledge/debug' : '/merchant/knowledge/debug')"
+        >
+          <Icon name="search" :size="15" />检索测试
+        </button>
+        <button
+          v-if="canManage"
+          class="outline-button small"
+          :disabled="!canManage || busy || loadingBases"
+          @click="newBase = !newBase"
+        >
+          <Icon name="plus" :size="16" />新建知识库
+        </button>
+        <button
+          v-if="canManage"
+          class="teal-button"
+          :disabled="!canManage || !active || busy || loadingBases"
+          @click="toggleUpload"
+        >
+          <Icon name="plus" :size="17" />上传文档
+        </button>
       </div>
     </template>
     <div v-if="!canRead" class="ops-card access-denied">当前账号没有知识库查看权限。</div>
     <StatusPanel v-else-if="loadingBases" state="loading" message="正在加载知识库…" />
-    <StatusPanel v-else-if="baseError" state="error" :message="baseError" action-label="重新加载" :busy="loadingBases || busy" @retry="load" />
+    <StatusPanel
+      v-else-if="baseError"
+      state="error"
+      :message="baseError"
+      action-label="重新加载"
+      :busy="loadingBases || busy"
+      @retry="load"
+    />
     <KnowledgeDocumentList
       v-else
       v-model:uploading="uploading"
@@ -208,29 +239,56 @@ export default {
       :preview="preview"
     >
       <template #base-form>
-        <form v-if="newBase" class="ops-card ops-sideform" @submit.prevent="create" @keydown.escape.stop="!busy && (newBase = false)">
+        <form
+          v-if="newBase"
+          class="ops-card ops-sideform"
+          @submit.prevent="create"
+          @keydown.escape.stop="!busy && (newBase = false)"
+        >
           <h2>新建知识库</h2>
           <label class="field-label" for="knowledge-field-1">名称</label>
-          <input id="knowledge-field-1" v-model="baseName" class="admin-input" maxlength="100" required />
+          <input
+            id="knowledge-field-1"
+            v-model="baseName"
+            class="admin-input"
+            maxlength="100"
+            required
+          />
           <label class="field-label" for="knowledge-field-2">可见范围</label>
           <select id="knowledge-field-2" v-model="visibility" class="admin-input">
             <option value="PUBLIC">公开</option>
-            <option :value="role === 'admin' ? 'PLATFORM_INTERNAL' : 'MERCHANT_INTERNAL'">内部</option>
+            <option :value="role === 'admin' ? 'PLATFORM_INTERNAL' : 'MERCHANT_INTERNAL'">
+              内部
+            </option>
           </select>
           <button class="teal-button" type="submit" :disabled="busy || preview">创建</button>
         </form>
       </template>
       <template #base-list>
         <section class="ops-card kb-list">
-          <div class="ops-card-header"><h2>知识库</h2><span>{{ bases.length }}</span></div>
-          <button v-for="b in bases" :key="b.id" class="kb-base" :class="{ active: active === b.id }" :disabled="busy" :aria-pressed="active === b.id" @click="selectBase(b.id)">
+          <div class="ops-card-header">
+            <h2>知识库</h2>
+            <span>{{ bases.length }}</span>
+          </div>
+          <button
+            v-for="b in bases"
+            :key="b.id"
+            class="kb-base"
+            :class="{ active: active === b.id }"
+            :disabled="busy"
+            :aria-pressed="active === b.id"
+            @click="selectBase(b.id)"
+          >
             <span class="mini-icon"><Icon name="book" /></span>
-            <div><strong>{{ b.name }}</strong><small>{{ knowledgeVisibilityLabel(b.visibility) }}</small></div>
+            <div>
+              <strong>{{ b.name }}</strong
+              ><small>{{ knowledgeVisibilityLabel(b.visibility) }}</small>
+            </div>
             <Icon name="chevronRight" :size="16" />
           </button>
           <div v-if="!bases.length" class="admin-empty">暂无知识库</div>
         </section>
       </template>
     </KnowledgeDocumentList>
-  </BackofficeShell>`,
-};
+  </BackofficeShell>
+</template>

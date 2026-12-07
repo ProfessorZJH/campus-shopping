@@ -11,8 +11,8 @@ import StatusPanel from '../components/StatusPanel.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
 import { createRealtimeClient } from '../services/realtime-client';
-import BackofficeShell from '../components/BackofficeShell.js';
-import ProductImage from '../components/ProductImage.js';
+import BackofficeShell from '../components/BackofficeShell.vue';
+import ProductImage from '../components/ProductImage.vue';
 import { api, query, idempotency } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
 import {

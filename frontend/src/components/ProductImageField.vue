@@ -1,8 +1,9 @@
+<script>
 import { requestScope } from '../services/request-scope.js';
 import { uploadedImageUrl } from '../services/media-url.js';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
-const { ref, computed, onBeforeUnmount, watch } = Vue;
+import { ref, computed, onBeforeUnmount, watch } from 'vue';
 const VALID_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif']);
 const MAX_BYTES = 2000000;
 
@@ -133,17 +134,41 @@ export default {
     }
     return { choose, clear, displayed, busy, error, notice };
   },
-  template: `<div class="product-image-field">
-    <div class="product-image-preview"><ProductImage :src="displayed" alt="商品主图预览" loading="eager"/><span v-if="busy" class="product-image-busy">上传中…</span></div>
-    <div class="product-image-controls">
-      <label class="image-upload-button" :class="{disabled:disabled||busy}">
-        <Icon name="upload" :size="15"/>{{modelValue||displayed?'更换主图':'上传主图'}}
-        <input type="file" accept="image/png,image/jpeg,image/gif" aria-label="选择商品主图" :disabled="disabled||busy" @change="choose"/>
-      </label>
-      <button v-if="modelValue||displayed||error" class="image-remove-button" type="button" :disabled="disabled||busy" @click="clear">移除</button>
-      <small>JPG / PNG / GIF · ≤ 2MB</small>
-      <span v-if="error" class="image-field-error" role="alert">{{error}}</span>
-      <span v-else-if="notice" class="image-field-notice" role="status">{{notice}}</span>
-    </div>
-  </div>`,
 };
+</script>
+
+<template>
+  <div class="product-image-field">
+    <div class="product-image-preview">
+      <ProductImage :src="displayed" alt="商品主图预览" loading="eager" /><span
+        v-if="busy"
+        class="product-image-busy"
+        >上传中…</span
+      >
+    </div>
+    <div class="product-image-controls">
+      <label class="image-upload-button" :class="{ disabled: disabled || busy }">
+        <Icon name="upload" :size="15" />{{ modelValue || displayed ? '更换主图' : '上传主图' }}
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/gif"
+          aria-label="选择商品主图"
+          :disabled="disabled || busy"
+          @change="choose"
+        />
+      </label>
+      <button
+        v-if="modelValue || displayed || error"
+        class="image-remove-button"
+        type="button"
+        :disabled="disabled || busy"
+        @click="clear"
+      >
+        移除
+      </button>
+      <small>JPG / PNG / GIF · ≤ 2MB</small>
+      <span v-if="error" class="image-field-error" role="alert">{{ error }}</span>
+      <span v-else-if="notice" class="image-field-notice" role="status">{{ notice }}</span>
+    </div>
+  </div>
+</template>

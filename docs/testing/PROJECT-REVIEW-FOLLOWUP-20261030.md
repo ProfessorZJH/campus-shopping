@@ -28,7 +28,7 @@
 | --- | --- |
 | P2 · 可见知识文档截断 | [iaidao_mapper.xml](../../campus-shopping-app/src/main/resources/mybatis/mapper/iaidao_mapper.xml) 的 `visibleScope` 按 ID 排序并固定 `LIMIT 1000`；[KnowledgeCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/KnowledgeCaseImpl.java) 允许知识库中的文档分页增长，但导购只把前 1000 个已发布文档 ID 交给检索和引用核验。超过该数量时其余文档可能静默退出导购可见范围。需用 1001 份文档验证，或设计完整分页读取/明确上限。 |
 | P3 · 历史会话截断 | [iaidao_mapper.xml](../../campus-shopping-app/src/main/resources/mybatis/mapper/iaidao_mapper.xml) 的 `conversations` 固定 `LIMIT 100`；[ShoppingAiController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ShoppingAiController.java) 无分页参数，[Guide.js](../../frontend/src/pages/Guide.js) 无加载更多。第 101 个及更早会话仍在库中，若用户不知道 ID，无法从页面找回。 |
-| P3 · 邀请列表截断 | [iaccessdao_mapper.xml](../../campus-shopping-app/src/main/resources/mybatis/mapper/iaccessdao_mapper.xml) 的 `invitations` 固定 `LIMIT 100`；[WorkspaceController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/WorkspaceController.java) 和 [Account.js](../../frontend/src/pages/Account.js) 无分页。大量历史邀请会使更早的待处理邀请从界面消失；尚未验证是否能在实际业务规则下累积到该数量。 |
+| P3 · 邀请列表截断 | [iaccessdao_mapper.xml](../../campus-shopping-app/src/main/resources/mybatis/mapper/iaccessdao_mapper.xml) 的 `invitations` 固定 `LIMIT 100`；[WorkspaceController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/WorkspaceController.java) 和 [Account.js](../../frontend/src/pages/Account.vue) 无分页。大量历史邀请会使更早的待处理邀请从界面消失；尚未验证是否能在实际业务规则下累积到该数量。 |
 
 ## 部署边界
 

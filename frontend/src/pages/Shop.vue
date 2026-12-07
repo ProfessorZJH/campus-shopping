@@ -1,12 +1,13 @@
+<script>
 import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { safeDecodeId, priceSku } from '../services/page-utils.js';
-import ConsumerShell from '../components/ConsumerShell.js';
-import ProductImage from '../components/ProductImage.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
+import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
 import { store, go, money, skuOf, preview } from '../services/store.js';
-const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 function splitPrice(cent) {
   const formatted = money(cent).replace(/^¥/, '');
@@ -101,7 +102,11 @@ export default {
       load,
     };
   },
-  template: `<ConsumerShell active="home">
+};
+</script>
+
+<template>
+  <ConsumerShell active="home">
     <div class="mobile-page-top">
       <button aria-label="返回" @click="go('/')"><Icon name="arrowLeft" /></button>
       <b>{{ merchant?.name || '门店主页' }}</b>
@@ -114,12 +119,26 @@ export default {
       <strong>{{ merchant?.name || '门店主页' }}</strong>
     </nav>
 
-    <StatusPanel v-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load" />
+    <StatusPanel
+      v-if="error"
+      state="error"
+      :message="error"
+      action-label="重新加载"
+      :busy="loading"
+      @retry="load"
+    />
 
     <template v-if="merchant">
       <section class="shop-hero meituan-shop-banner">
-        <ProductImage v-if="merchant.imageUrl" class="shop-hero-image" :src="merchant.imageUrl" :alt="merchant.name + '门店图片'" />
-        <span v-else class="merchant-logo shop-hero-fallback"><Icon name="store" :size="28" /></span>
+        <ProductImage
+          v-if="merchant.imageUrl"
+          class="shop-hero-image"
+          :src="merchant.imageUrl"
+          :alt="merchant.name + '门店图片'"
+        />
+        <span v-else class="merchant-logo shop-hero-fallback"
+          ><Icon name="store" :size="28"
+        /></span>
         <div class="meituan-shop-main">
           <span class="shop-verified-pill"><Icon name="shield" :size="12" />校内自提门店</span>
           <h1>{{ merchant.name }}</h1>
@@ -160,16 +179,28 @@ export default {
           <small>{{ card.spec }}</small>
           <div class="shop-card-bottom">
             <span class="rtl-price">
-              <em class="yen">¥</em><b class="int">{{ card.price.int }}</b><i v-if="card.price.dec" class="dec">{{ card.price.dec }}</i>
+              <em class="yen">¥</em><b class="int">{{ card.price.int }}</b
+              ><i v-if="card.price.dec" class="dec">{{ card.price.dec }}</i>
             </span>
             <em class="shop-card-plus">选购</em>
           </div>
         </button>
       </div>
 
-      <StatusPanel v-if="!products.length && !loading && !error" state="empty" message="暂无在售商品" />
-      <UiPagination class="shop-pagination" :page="page" :has-next="hasNext" :busy="loading" @previous="page--" @next="page++" />
+      <StatusPanel
+        v-if="!products.length && !loading && !error"
+        state="empty"
+        message="暂无在售商品"
+      />
+      <UiPagination
+        class="shop-pagination"
+        :page="page"
+        :has-next="hasNext"
+        :busy="loading"
+        @previous="page--"
+        @next="page++"
+      />
     </template>
     <StatusPanel v-else-if="loading" state="loading" message="正在加载商户…" />
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

@@ -59,7 +59,11 @@ globalThis.location = { search: '', hash: '' };
 globalThis.Vue = {
   reactive: (value) => value,
   ref: (value) => ({ value }),
-  computed: (fn) => ({ get value() { return fn(); } }),
+  computed: (fn) => ({
+    get value() {
+      return fn();
+    },
+  }),
   watch: () => {},
   onMounted: () => {},
   onUnmounted: () => {},
@@ -122,13 +126,28 @@ test('OrderDetailCard preserves snapshot-image immutability and computes order s
   assert.equal(resolveOrderSnapshotImage(undefined), '');
 
   const fallback = (s) => `LABEL:${s}`;
-  assert.equal(resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'READY' } }, fallback), '待自提');
-  assert.equal(resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'PREPARING' } }, fallback), '备餐中');
-  assert.equal(resolveOrderCardStatusText({ status: 'COMPLETED', pickup: null }, fallback), 'LABEL:COMPLETED');
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'READY' } }, fallback),
+    '待自提',
+  );
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'PREPARING' } }, fallback),
+    '备餐中',
+  );
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'COMPLETED', pickup: null }, fallback),
+    'LABEL:COMPLETED',
+  );
 
   assert.equal(resolveOrderCardActionText({ status: 'PENDING_PAYMENT' }), '去付款');
-  assert.equal(resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'READY' } }), '看取件码');
-  assert.equal(resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'PREPARING' } }), '看进度');
+  assert.equal(
+    resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'READY' } }),
+    '看取件码',
+  );
+  assert.equal(
+    resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'PREPARING' } }),
+    '看进度',
+  );
   assert.equal(resolveOrderCardActionText({ status: 'COMPLETED', reviewed: false }), '写评价');
   assert.equal(resolveOrderCardActionText({ status: 'COMPLETED', reviewed: true }), '查看详情');
 
@@ -141,8 +160,14 @@ test('OrderDetailCard preserves snapshot-image immutability and computes order s
   assert.equal(resolveOrderStatusTone('PENDING_PAYMENT'), 'warn');
   assert.equal(shortOrderId('cs202610280001999'), 'CS202610');
   assert.equal(shortOrderId('order-1'), 'order-1');
-  assert.equal(formatOrderCountdown('2026-11-06T10:05:30Z', Date.parse('2026-11-06T10:00:00Z')), '05:30');
-  assert.equal(formatOrderCountdown('2026-11-06T09:59:00Z', Date.parse('2026-11-06T10:00:00Z')), '00:00');
+  assert.equal(
+    formatOrderCountdown('2026-11-06T10:05:30Z', Date.parse('2026-11-06T10:00:00Z')),
+    '05:30',
+  );
+  assert.equal(
+    formatOrderCountdown('2026-11-06T09:59:00Z', Date.parse('2026-11-06T10:00:00Z')),
+    '00:00',
+  );
 
   assert.deepEqual(
     computeOrderActionVisibility({ status: 'PENDING_PAYMENT', afterSale: null, reviewed: false }),
@@ -254,7 +279,10 @@ test('KnowledgeDocumentList preserves rootId version-chain rules, file limits, a
     title: '',
   });
   assert.deepEqual(
-    createVersionKnowledgeUploadDraft({ baseId: 'kb-1', rootId: 'root-1', title: '校园规范' }, 'kb-1'),
+    createVersionKnowledgeUploadDraft(
+      { baseId: 'kb-1', rootId: 'root-1', title: '校园规范' },
+      'kb-1',
+    ),
     {
       uploading: true,
       versionRoot: 'root-1',
@@ -269,7 +297,10 @@ test('KnowledgeDocumentList preserves rootId version-chain rules, file limits, a
 
   assert.equal(validateKnowledgeUploadFile({ name: 'ok.md', size: 1024 }).valid, true);
   assert.equal(validateKnowledgeUploadFile({ name: 'big.md', size: 2_000_001 }).valid, false);
-  assert.equal(validateKnowledgeUploadFile({ name: 'a'.repeat(118) + '.md', size: 10 }).valid, false);
+  assert.equal(
+    validateKnowledgeUploadFile({ name: 'a'.repeat(118) + '.md', size: 10 }).valid,
+    false,
+  );
   assert.equal(validateKnowledgeUploadFile({ name: 'evil.exe', size: 10 }).valid, false);
 
   const docs = [{ rootId: 'root-1', baseId: 'kb-1' }];
@@ -314,15 +345,30 @@ test('AccountSecurityPanel validates passwords, workspace links, invitations, an
   });
 
   assert.equal(resolveAccountProfileSummary(null, false).showLoginAction, true);
-  assert.equal(resolveAccountProfileSummary({ userId: 'u1', displayName: '同学A', status: 'ACTIVE' }, false).canChangePassword, true);
-  assert.equal(resolveAccountProfileSummary({ userId: 'u1', status: 'DISABLED' }, true).canChangePassword, false);
+  assert.equal(
+    resolveAccountProfileSummary({ userId: 'u1', displayName: '同学A', status: 'ACTIVE' }, false)
+      .canChangePassword,
+    true,
+  );
+  assert.equal(
+    resolveAccountProfileSummary({ userId: 'u1', status: 'DISABLED' }, true).canChangePassword,
+    false,
+  );
 
   assert.equal(
-    validatePasswordChangeDraft({ currentPassword: '', newPassword: 'newpassword1', confirmPassword: 'newpassword1' }).valid,
+    validatePasswordChangeDraft({
+      currentPassword: '',
+      newPassword: 'newpassword1',
+      confirmPassword: 'newpassword1',
+    }).valid,
     false,
   );
   assert.equal(
-    validatePasswordChangeDraft({ currentPassword: 'oldpassword', newPassword: 'short', confirmPassword: 'short' }).valid,
+    validatePasswordChangeDraft({
+      currentPassword: 'oldpassword',
+      newPassword: 'short',
+      confirmPassword: 'short',
+    }).valid,
     false,
   );
   // 25 CJK chars = 75 UTF-8 bytes > 72 byte bcrypt cap

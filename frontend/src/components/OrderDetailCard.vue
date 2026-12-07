@@ -215,7 +215,7 @@ export function validateOrderReviewDraft(
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import OrderTimelineDrawer from './OrderTimelineDrawer.vue';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { dateTime, orderStatusLabel } from '../services/page-utils.js';
 import { money, notify, store } from '../services/store.js';
 
