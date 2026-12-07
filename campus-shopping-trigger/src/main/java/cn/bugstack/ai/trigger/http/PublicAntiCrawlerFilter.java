@@ -60,6 +60,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     private final IRequestQuotaRepository quotas;
     private final ICampusRedisPort redisHub;
     private final LongSupplier clockMillis;
+    private final Object localFallbackLock = new Object();
     private final BoundedWindowStore localBrowseWindows;
     private final BoundedWindowStore localViolations;
     private final BoundedWindowStore localBans;
@@ -121,7 +122,10 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
             return;
         }
 
-        long localBanSeconds = localBans.remainingSeconds(ip, now);
+        long localBanSeconds;
+        synchronized (localFallbackLock) {
+            localBanSeconds = localBans.remainingSeconds(ip, now);
+        }
         if (localBanSeconds > 0) {
             writeRateLimited(mapper, response, localBanSeconds);
             return;
@@ -133,33 +137,55 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
 
         boolean redisDegraded = quotas == null;
         long retry;
+        long localBan = 0L;
         if (quotas != null) {
             try {
                 retry = quotas.acquire("public-browse-ip", ip, BROWSE_PERMITS, BROWSE_WINDOW_SECONDS);
             } catch (RuntimeException ignored) {
                 // 安全 Redis 故障时退回有界本地滑窗限流：既保持公开目录可用性，又阻断趁故障高频抓取与内存膨胀。
                 redisDegraded = true;
-                retry = localBrowseWindows.acquire("public-browse-ip", ip, BROWSE_PERMITS, BROWSE_WINDOW_SECONDS, now);
+                retry = -1L;
             }
         } else {
-            retry = localBrowseWindows.acquire("public-browse-ip", ip, BROWSE_PERMITS, BROWSE_WINDOW_SECONDS, now);
+            retry = -1L;
         }
 
-        if (retry == 0L) {
-            // 关闭 TOCTOU 竞态窗口：并发请求在通过首检后若同 IP 已在本地触发封禁，仍须拒绝放行。
-            long postBanSeconds = localBans.remainingSeconds(ip, now);
-            if (postBanSeconds > 0L) {
-                writeRateLimited(mapper, response, postBanSeconds);
-                return;
+        if (redisDegraded) {
+            // 将本地封禁检查、滑窗计数与违约升封收敛于同一临界区，彻底消除并发下的 599/601 TOCTOU 竞态。
+            synchronized (localFallbackLock) {
+                long currentBan = localBans.remainingSeconds(ip, now);
+                if (currentBan > 0L) {
+                    retry = currentBan;
+                    localBan = currentBan;
+                } else {
+                    retry = localBrowseWindows.acquire("public-browse-ip", ip, BROWSE_PERMITS, BROWSE_WINDOW_SECONDS, now);
+                    if (retry > 0L) {
+                        long violationWindowRetry = localViolations.acquire(
+                            "public-browse-violation",
+                            ip,
+                            BAN_VIOLATION_THRESHOLD - 1,
+                            BAN_WINDOW_SECONDS,
+                            now
+                        );
+                        if (violationWindowRetry > 0L) {
+                            localBan = localBans.putDeadline(ip, BAN_DURATION_SECONDS, now);
+                        }
+                    }
+                }
+            }
+        } else if (retry > 0L) {
+            synchronized (localFallbackLock) {
+                long violationWindowRetry = localViolations.acquire("public-browse-violation", ip, BAN_VIOLATION_THRESHOLD - 1, BAN_WINDOW_SECONDS, now);
+                if (violationWindowRetry > 0L) {
+                    localBan = localBans.putDeadline(ip, BAN_DURATION_SECONDS, now);
+                }
             }
         }
 
-        if (retry > 0) {
-            long violationWindowRetry = localViolations.acquire("public-browse-violation", ip, BAN_VIOLATION_THRESHOLD - 1, BAN_WINDOW_SECONDS, now);
-            long localBan = violationWindowRetry > 0 ? localBans.putDeadline(ip, BAN_DURATION_SECONDS, now) : 0L;
+        if (retry > 0L) {
             long hubBan = !redisDegraded ? recordHubViolationSafely(ip) : 0L;
             long effectiveBan = Math.max(localBan, hubBan);
-            writeRateLimited(mapper, response, effectiveBan > 0 ? effectiveBan : retry);
+            writeRateLimited(mapper, response, effectiveBan > 0L ? effectiveBan : retry);
             return;
         }
 
