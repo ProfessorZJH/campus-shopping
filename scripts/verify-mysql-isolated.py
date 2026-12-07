@@ -474,9 +474,9 @@ def run(args, report):
             for name in ('ai-service', 'frontend', 'scripts', '.mvn'):
                 shutil.copytree(ROOT/name, build_root/name,
                                 ignore=shutil.ignore_patterns('node_modules', 'dist', '__pycache__', 'target', '.venv', 'var', '.pytest_cache'))
-            for name in ('mvnw', 'mvnw.cmd'):
+            for name in ('mvnw', 'mvnw.cmd', 'compose.yml'):
                 shutil.copy2(ROOT/name, build_root/name)
-            for name in ('database', 'dev-ops/mysql/sql'):
+            for name in ('database', 'dev-ops/mysql/sql', 'api'):
                 shutil.copytree(ROOT/'docs'/name, build_root/'docs'/name)
             for module in ET.parse(ROOT/'pom.xml').getroot().findall('{*}modules/{*}module'):
                 name = module.text.strip()

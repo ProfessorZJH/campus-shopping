@@ -733,7 +733,8 @@ class DeepOptimizationJavaCoreTest {
             assertEquals(1L, retryHub.asyncRetrySucceeded());
             assertEquals(0L, retryHub.asyncRetryDropped());
 
-            // 模拟旧库无日分桶数据时智能回落累计榜。
+            // 模拟旧库无日分桶数据时智能回落累计榜（恢复 batch.execute 正常返回空桶，验证回落累计榜逻辑）。
+            doReturn(null).when(batch).execute();
             @SuppressWarnings("unchecked")
             RFuture<Collection<ScoredEntry<String>>> emptyFuture = mock(RFuture.class);
             when(emptyFuture.toCompletableFuture()).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(List.of()));

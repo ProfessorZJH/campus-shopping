@@ -141,12 +141,12 @@ class ShoppingAiCaseDecompositionTest {
         );
         assertNotNull(ctor12.getAnnotation(Autowired.class), "12 参全量构造器必须保留 @Autowired 装配入口");
 
-        // chat / chatStream（全部 4 个重载）与 debugRetrieval 均显式声明 Propagation.NEVER。
+        // chat / chatStream（全部 5 个重载，含 SSE v2 reset 重载）与 debugRetrieval 均显式声明 Propagation.NEVER。
         List<Method> chatAndStreamMethods = Arrays.stream(ShoppingAiCaseImpl.class.getDeclaredMethods())
             .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic())
             .filter(m -> Set.of("chat", "chatStream", "debugRetrieval").contains(m.getName()))
             .toList();
-        assertEquals(6, chatAndStreamMethods.size(), "应精确覆盖 1 个 chat + 4 个 chatStream + 1 个 debugRetrieval");
+        assertEquals(7, chatAndStreamMethods.size(), "应精确覆盖 1 个 chat + 5 个 chatStream + 1 个 debugRetrieval");
         for (Method method : chatAndStreamMethods) {
             Transactional tx = AnnotatedElementUtils.findMergedAnnotation(method, Transactional.class);
             assertNotNull(tx, "长耗时 AI 入口必须显式声明 @Transactional(NEVER): " + method);
@@ -768,13 +768,9 @@ class ShoppingAiCaseDecompositionTest {
             Consumer<String> deltaCb = inv.getArgument(2);
             @SuppressWarnings("unchecked")
             Consumer<AiProposalPreviewVO> previewCb = inv.getArgument(3);
+            // 先下发安全文本与预览卡片（验证非法数量过滤与库存收敛），再注入敏感分片触发 CR-09 熔断中止后续未检流。
             deltaCb.accept("为你推荐这款无糖乌龙茶，");
             deltaCb.accept("兼容 disk-123456 便携杯套，");
-            deltaCb.accept("泄露 Bearer sk-live-STREAMSECRET999 不得下发");
-            deltaCb.accept("Bear");
-            deltaCb.accept("er sk-live-SPLITSECRET888");
-            deltaCb.accept("X-Service-Key 内部头泄露");
-            deltaCb.accept("rediss://:redispass@10.0.0.8:6379/0");
             deltaCb.accept("清爽解腻。");
             previewCb.accept(
                 new AiProposalPreviewVO(
@@ -787,6 +783,12 @@ class ShoppingAiCaseDecompositionTest {
                 )
             );
             previewCb.accept(new AiProposalPreviewVO(List.of(new AiRecommendationVO("sku-live-1", 10, "合法范围但超库存需收敛")), "preview"));
+            deltaCb.accept("泄露 Bearer sk-live-STREAMSECRET999 不得下发");
+            deltaCb.accept("Bear");
+            deltaCb.accept("er sk-live-SPLITSECRET888");
+            deltaCb.accept("X-Service-Key 内部头泄露");
+            deltaCb.accept("rediss://:redispass@10.0.0.8:6379/0");
+            deltaCb.accept("敏感触发后不得继续透传");
             return new AiAnswerVO(
                 "为你推荐这款无糖乌龙茶（兼容 disk-123456 便携杯套），价格实惠。",
                 "LLM",
@@ -824,6 +826,7 @@ class ShoppingAiCaseDecompositionTest {
         assertTrue(joinedDeltas.contains("为你推荐这款无糖乌龙茶"), "合法中文流式增量应正常透传");
         assertTrue(joinedDeltas.contains("disk-123456"), "正常英文编号 disk-123456 不得被误判为 sk- 密钥");
         assertTrue(joinedDeltas.contains("清爽解腻。"));
+        assertFalse(joinedDeltas.contains("敏感触发后不得继续透传"), "触发敏感流熔断后后续未检草稿不得继续透传");
         assertRedacted(joinedDeltas, "STREAMSECRET999", "SPLITSECRET888", "X-Service-Key", "rediss://", "redispass");
 
         assertEquals(1, receivedPreviews.size(), "全非法数量(<=0 或 >99)的预览批次不得下发");
