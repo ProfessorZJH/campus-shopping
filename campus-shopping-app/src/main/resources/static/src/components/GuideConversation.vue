@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import GenUiRenderer from '../genui/GenUiRenderer.vue';
+import type { GenUiAction, GenUiSurfaceStore } from '../genui/types';
+
 interface Citation {
   documentId?: string;
   title?: string;
@@ -12,9 +16,10 @@ interface Message {
   citationStatus?: string;
   time?: string;
   demo?: boolean;
+  uiStore?: GenUiSurfaceStore;
 }
 
-defineProps<{
+const props = defineProps<{
   messages: Message[];
   thinking: boolean;
   reconnecting: boolean;
@@ -23,11 +28,16 @@ defineProps<{
   streamStage?: string;
   stageLabel?: string;
   streamingText?: string;
+  streamingUiStore?: GenUiSurfaceStore;
+  hasStreamingUi?: boolean;
   error: string;
 }>();
 
+const streamingRichLines = computed(() => splitRichLines(props.streamingText || ''));
+
 defineEmits<{
   prompt: [query: string];
+  genuiAction: [payload: GenUiAction];
 }>();
 
 const sceneCards = [
@@ -192,6 +202,12 @@ function friendlyWarning(raw?: string): string {
             <template v-else>{{ part.text }}</template>
           </p>
         </div>
+        <GenUiRenderer
+          v-if="message.role === 'assistant' && message.uiStore"
+          :store="message.uiStore"
+          surface-label="导购生成视图"
+          @action="$emit('genuiAction', $event)"
+        />
         <div v-if="friendlyWarning(message.warning)" class="message-warning">
           {{ friendlyWarning(message.warning) }}
         </div>
@@ -259,7 +275,7 @@ function friendlyWarning(raw?: string): string {
       <div class="chat-body">
         <div v-if="streamingText" class="chat-bubble chat-rich-lines chat-streaming-bubble">
           <p
-            v-for="(part, pi) in splitRichLines(streamingText)"
+            v-for="(part, pi) in streamingRichLines"
             :key="pi"
             class="chat-rich-line"
             :class="part.kind === 'knowledge' ? 'chat-rich-knowledge' : ''"
@@ -274,14 +290,20 @@ function friendlyWarning(raw?: string): string {
             <span class="streaming-line-text"
               >{{ part.text
               }}<span
-                v-if="pi === splitRichLines(streamingText).length - 1"
+                v-if="pi === streamingRichLines.length - 1"
                 class="stream-cursor"
                 aria-hidden="true"
               ></span
             ></span>
           </p>
         </div>
-        <div class="typing-bubble">
+        <GenUiRenderer
+          v-if="hasStreamingUi && streamingUiStore"
+          :store="streamingUiStore"
+          surface-label="实时流式生成视图"
+          @action="$emit('genuiAction', $event)"
+        />
+        <div v-if="!hasStreamingUi" class="typing-bubble">
           <div class="typing-head">
             <i></i><i></i><i></i>
             <small v-if="reconnecting">网络波动，正在恢复…</small>

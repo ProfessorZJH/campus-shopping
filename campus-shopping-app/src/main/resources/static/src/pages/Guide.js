@@ -11,8 +11,11 @@ import {
   createGuideConversationTransport,
   guideStageLabel,
 } from '../services/guide-conversation.js';
+import { GENUI_COMPONENT_REGISTRY } from '../genui/registry';
+import { createGenUiSurfaceStore, synthesizeLegacySurface } from '../genui/surface-store';
+import { GENUI_REGISTRY_KEY } from '../genui/types';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
-const { ref, computed, nextTick, onMounted, onUnmounted, watch } = Vue;
+const { ref, computed, nextTick, onMounted, onUnmounted, provide, watch } = Vue;
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
   if (!event || event.key !== 'Enter') return 'noop';
@@ -72,7 +75,14 @@ export default {
     GuideRecommendations,
   },
   setup() {
+    if (typeof provide === 'function') {
+      provide(GENUI_REGISTRY_KEY, GENUI_COMPONENT_REGISTRY);
+    }
     const conversationTransport = createGuideConversationTransport();
+    const streamingUiStore = createGenUiSurfaceStore({ surfaceId: 'guide-live' });
+    const hasStreamingUi = ref(false);
+    const lastStreamTelemetry = ref(null);
+    const uiSnapshotCache = new Map();
     const input = ref('');
     const thinking = ref(false);
     const selectedIds = ref([]);
@@ -138,10 +148,210 @@ export default {
       streamProgress.value = 0;
       streamStage.value = '';
       streamingText.value = '';
+      // 新轮次或流重置后必须同步归零 revision/lastSeq 围栏，避免第 2+ 轮合法帧被旧 seq/revision 丢弃。
+      streamingUiStore.resetSession();
+      hasStreamingUi.value = false;
       previewItems.value = [];
       previewCitations.value = [];
       reconnecting.value = false;
       cancelRequested.value = false;
+    }
+
+    const MAX_SNAPSHOT_CACHE = 30;
+    function setBoundedSnapshot(cacheKey, snap) {
+      if (uiSnapshotCache.has(cacheKey)) uiSnapshotCache.delete(cacheKey);
+      uiSnapshotCache.set(cacheKey, snap);
+      while (uiSnapshotCache.size > MAX_SNAPSHOT_CACHE) {
+        const oldestKey = uiSnapshotCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        uiSnapshotCache.delete(oldestKey);
+      }
+    }
+
+    function buildAuthoritativeProposalData(prop) {
+      if (!prop || !prop.id) return null;
+      const propItems = Array.isArray(prop.items) ? prop.items : [];
+      const totalPriceCent = propItems.reduce(
+        (sum, item) => sum + Number(item.priceCent || 0) * Number(item.quantity || 1),
+        0,
+      );
+      const expiresTs = prop.expiresAt ? Date.parse(prop.expiresAt) : Number.NaN;
+      const notExpired = Number.isNaN(expiresTs) || expiresTs > Date.now();
+      return {
+        proposalId: prop.id,
+        status: prop.status || 'PENDING',
+        commitReady: prop.status === 'PENDING' && propItems.length > 0 && notExpired,
+        expiresAt: prop.expiresAt || '',
+        totalCent: totalPriceCent,
+        totalPriceCent,
+        items: propItems,
+      };
+    }
+
+    function syncProposalStateAcrossStores(updatedProposal) {
+      const propData = buildAuthoritativeProposalData(updatedProposal) || {
+        proposalId: updatedProposal?.id || '',
+        status: updatedProposal?.status || 'CLOSED',
+        commitReady: false,
+        expiresAt: updatedProposal?.expiresAt || '',
+        totalCent: 0,
+        totalPriceCent: 0,
+        items: [],
+      };
+      for (const msg of messages.value) {
+        const st = msg?.uiStore;
+        if (!st || typeof st.exportSnapshot !== 'function') continue;
+        const snap = st.exportSnapshot();
+        const propKeys = Object.keys(snap.data || {}).filter((k) => k.startsWith('proposal:'));
+        if (!propKeys.length) continue;
+        const ops = propKeys.map((k) => ({ op: 'upsert_data', path: k, value: propData }));
+        st.applyPatch({
+          surfaceId: snap.surfaceId || 'guide-msg',
+          revision: (snap.revision || 1) + 1,
+          seq: (snap.lastSeq || 1) + 1,
+          reset: false,
+          ops,
+        });
+      }
+    }
+
+    function createHydratedMessageStore(snapshot, answerObj) {
+      const msgStore = createGenUiSurfaceStore({ surfaceId: snapshot?.surfaceId || 'guide-msg' });
+      if (snapshot && msgStore.hydrateSnapshot(snapshot)) {
+        const propData = buildAuthoritativeProposalData(answerObj?.proposal);
+        const existingProposalKeys = Object.keys(snapshot.data || {}).filter((k) =>
+          k.startsWith('proposal:'),
+        );
+        const targetPropKeys = new Set(['proposal:active', ...existingProposalKeys]);
+        if (answerObj?.conversationId) {
+          targetPropKeys.add('proposal:' + answerObj.conversationId);
+        }
+        const ops = [];
+        if (propData) {
+          for (const key of targetPropKeys) {
+            ops.push({ op: 'upsert_data', path: key, value: propData });
+          }
+          for (const item of propData.items) {
+            if (item?.skuId) {
+              const skuPath = 'sku:' + item.skuId;
+              const prevSku =
+                snapshot.data && typeof snapshot.data[skuPath] === 'object'
+                  ? snapshot.data[skuPath]
+                  : {};
+              ops.push({ op: 'upsert_data', path: skuPath, value: { ...prevSku, ...item } });
+            }
+          }
+        } else if (existingProposalKeys.length > 0) {
+          // 提案已确认/驳回/过期且无活跃 PENDING 提案时显式降级 commitReady=false，防止历史快照误亮提交按钮。
+          for (const key of existingProposalKeys) {
+            const prev =
+              snapshot.data && typeof snapshot.data[key] === 'object' ? snapshot.data[key] : {};
+            ops.push({
+              op: 'upsert_data',
+              path: key,
+              value: {
+                ...prev,
+                status: prev.status === 'PENDING' ? 'EXPIRED' : prev.status || 'CLOSED',
+                commitReady: false,
+              },
+            });
+          }
+        }
+        if (ops.length > 0) {
+          msgStore.applyPatch({
+            surfaceId: snapshot.surfaceId || 'guide-msg',
+            revision: (snapshot.revision || 1) + 1,
+            seq: (snapshot.lastSeq || 1) + 1,
+            reset: false,
+            ops,
+          });
+        }
+        return msgStore;
+      }
+      return null;
+    }
+
+    function buildDemoGenUiStore() {
+      const demoStore = createGenUiSurfaceStore({ surfaceId: 'guide-demo' });
+      const demoItems = examples.value.map((p) => ({
+        skuId: skuOf(p).skuId,
+        productId: p.productId,
+        title: p.title,
+        specKey: skuOf(p).specKey,
+        priceCent: skuOf(p).priceCent,
+        quantity: 1,
+        available: skuOf(p).available ?? 20,
+        merchantId: p.merchantId,
+        merchantName: p.merchantName || '校园精选门店',
+        imageUrl: p.imageUrl || p.image || '',
+        detailAvailable: true,
+        reason: '校内在售现货，核验可自提',
+      }));
+      const totalCent = demoItems.reduce((sum, i) => sum + Number(i.priceCent || 0), 0);
+      const demoBudgetCent = Math.max(2000, totalCent + 200);
+      const ops = [
+        {
+          op: 'upsert_node',
+          id: 'demo_scene',
+          type: 'SceneAnalysis',
+          props: {
+            scene: '预算20元内 · 校园日常补给组合',
+            budgetCent: demoBudgetCent,
+            spentCent: totalCent,
+            summary: '实时核验门店现货价格与库存，支持一键勾选确认加购。',
+          },
+          children: [],
+        },
+        {
+          op: 'upsert_node',
+          id: 'demo_budget',
+          type: 'BudgetChart',
+          props: {
+            title: '预算占用分布',
+            budgetCent: demoBudgetCent,
+            spentCent: totalCent,
+            segments: demoItems.map((item, idx) => ({
+              label: item.title,
+              amountCent: item.priceCent,
+              colorIndex: (idx % 6) + 1,
+            })),
+          },
+          children: [],
+        },
+        ...demoItems.flatMap((item, idx) => [
+          { op: 'upsert_data', path: 'sku:' + item.skuId, value: item },
+          {
+            op: 'upsert_node',
+            id: 'demo_card_' + idx,
+            type: 'ProductCard',
+            props: { skuRef: 'sku:' + item.skuId, reason: item.reason },
+            children: [],
+          },
+        ]),
+        {
+          op: 'upsert_node',
+          id: 'demo_list',
+          type: 'ProductList',
+          props: { title: '精选现货推荐' },
+          children: demoItems.map((_, idx) => 'demo_card_' + idx),
+        },
+        {
+          op: 'upsert_node',
+          id: 'root',
+          type: 'Stack',
+          props: { gap: 'md' },
+          children: ['demo_scene', 'demo_budget', 'demo_list'],
+        },
+        { op: 'set_root', rootId: 'root' },
+      ];
+      demoStore.applyPatch({
+        surfaceId: 'guide-demo',
+        revision: 1,
+        seq: 1,
+        reset: true,
+        ops,
+      });
+      return demoStore;
     }
 
     function stopActiveStream() {
@@ -182,6 +392,8 @@ export default {
       openingConversation.value = false;
       loadingHistory.value = false;
       historyOpen.value = false;
+      uiSnapshotCache.clear();
+      lastStreamTelemetry.value = null;
       resetStreamTransient();
       if (now) loadHistory();
     });
@@ -192,7 +404,12 @@ export default {
       }
       if (!preview) loadHistory();
       if (preview) {
-        messages.value = DEMO_CHAT.map((m) => ({ ...m, time: '20:14' }));
+        const demoUiStore = buildDemoGenUiStore();
+        messages.value = DEMO_CHAT.map((m, idx) => ({
+          ...m,
+          time: '20:14',
+          uiStore: m.role === 'assistant' && idx === DEMO_CHAT.length - 1 ? demoUiStore : undefined,
+        }));
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
       }
     });
@@ -208,19 +425,47 @@ export default {
       openingConversation.value = false;
       confirmingProposal.value = false;
       rejectingProposal.value = false;
+      uiSnapshotCache.clear();
       resetStreamTransient();
     });
 
-    function applyChatAnswer(answer, stamp) {
+    function applyChatAnswer(answer, stamp, capturedSnapshot = null) {
       if (stamp !== conversationEpoch || !answer) return;
       store.conversationId = answer.conversationId || store.conversationId;
       mode.value = answer.mode || '';
+      let msgUiStore = null;
+      if (capturedSnapshot && capturedSnapshot.rootId) {
+        msgUiStore = createHydratedMessageStore(capturedSnapshot, answer);
+      } else if (answer.proposal?.items?.length) {
+        const legacyEnv = synthesizeLegacySurface(
+          { role: 'assistant', content: '', citations: citationsOf(answer) },
+          {
+            proposalId: answer.proposal.id,
+            status: answer.proposal.status,
+            commitReady: answer.proposal.status === 'PENDING',
+            totalPriceCent: answer.proposal.items.reduce(
+              (s, i) => s + Number(i.priceCent || 0) * Number(i.quantity || 1),
+              0,
+            ),
+            items: answer.proposal.items,
+          },
+        );
+        const fallbackStore = createGenUiSurfaceStore({ surfaceId: 'guide-fallback' });
+        fallbackStore.applyPatch(legacyEnv);
+        msgUiStore = fallbackStore;
+      }
+      const nextIndex = messages.value.length;
+      if (msgUiStore && store.conversationId) {
+        const snap = msgUiStore.exportSnapshot();
+        setBoundedSnapshot(`${currentActorId()}:${store.conversationId}:${nextIndex}`, snap);
+      }
       messages.value.push({
         role: 'assistant',
         content: answer.answer || '暂时没有找到合适答案',
         warning: answer.warning,
         citations: citationsOf(answer),
         time: formatTime(),
+        uiStore: msgUiStore || undefined,
       });
       proposal.value = answer.proposal || null;
       selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
@@ -230,13 +475,44 @@ export default {
     function applyConversationSnapshot(snapshot, id, stamp) {
       if (stamp !== conversationEpoch || !snapshot) return false;
       store.conversationId = id;
-      messages.value = snapshot.messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-        citations: citationsOf(m),
-        citationStatus: m.citationStatus || 'MISSING',
-        time: '历史消息',
-      }));
+      const actor = currentActorId();
+      let lastAssistantIdx = -1;
+      for (let i = snapshot.messages.length - 1; i >= 0; i -= 1) {
+        if (snapshot.messages[i]?.role === 'assistant') {
+          lastAssistantIdx = i;
+          break;
+        }
+      }
+      messages.value = snapshot.messages.map((m, idx) => {
+        const cached = uiSnapshotCache.get(`${actor}:${id}:${idx}`);
+        let restoredStore = cached
+          ? createHydratedMessageStore(cached, { ...snapshot, conversationId: id })
+          : null;
+        if (!restoredStore && idx === lastAssistantIdx && snapshot.proposal?.items?.length) {
+          const propData = buildAuthoritativeProposalData(snapshot.proposal);
+          const legacyEnv = synthesizeLegacySurface(
+            { role: 'assistant', content: '', citations: citationsOf(m) },
+            {
+              proposalId: snapshot.proposal.id,
+              status: snapshot.proposal.status,
+              commitReady: Boolean(propData?.commitReady),
+              totalPriceCent: propData?.totalPriceCent ?? 0,
+              items: snapshot.proposal.items,
+            },
+          );
+          const fallbackStore = createGenUiSurfaceStore({ surfaceId: 'guide-recovered' });
+          fallbackStore.applyPatch(legacyEnv);
+          restoredStore = fallbackStore;
+        }
+        return {
+          role: m.role,
+          content: m.content,
+          citations: citationsOf(m),
+          citationStatus: m.citationStatus || 'MISSING',
+          time: '历史消息',
+          uiStore: restoredStore || undefined,
+        };
+      });
       proposal.value = snapshot.proposal;
       selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
       return true;
@@ -376,6 +652,11 @@ export default {
             previewItems.value = previewEvent?.items || [];
             previewCitations.value = previewEvent?.citations || [];
           },
+          onUiPatch: (patchEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            streamingUiStore.applyPatch(patchEvent);
+            hasStreamingUi.value = Boolean(streamingUiStore.getRootId());
+          },
           onDelta: (_chunk, accumulated) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamingText.value = accumulated;
@@ -386,19 +667,27 @@ export default {
             if (resetEvent?.clearPreview !== false) {
               previewItems.value = [];
               previewCitations.value = [];
+              streamingUiStore.clear();
+              hasStreamingUi.value = false;
             }
           },
-          onCompleted: (answer) => {
+          onCompleted: (answer, meta) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;
+            lastStreamTelemetry.value = meta?.telemetry || null;
+            const finalSnap = streamingUiStore.getRootId()
+              ? streamingUiStore.exportSnapshot()
+              : null;
             resetStreamTransient();
-            applyChatAnswer(answer, stamp);
+            applyChatAnswer(answer, stamp, finalSnap);
           },
           onCancelled: () => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             cancelled = true;
             cancelRequested.value = true;
             streamingText.value = '';
+            streamingUiStore.clear();
+            hasStreamingUi.value = false;
             previewItems.value = [];
             previewCitations.value = [];
           },
@@ -582,6 +871,7 @@ export default {
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = updated;
           selectedIds.value = chosen;
+          syncProposalStateAcrossStores(updated);
           notify('已加入，购物车已更新');
         }
       } catch (err) {
@@ -611,6 +901,7 @@ export default {
         });
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = null;
+          syncProposalStateAcrossStores({ id: proposalId, status: 'REJECTED', items: [] });
           notify('已收起推荐');
         }
       } catch (err) {
@@ -620,6 +911,66 @@ export default {
         }
       } finally {
         if (currentRequest(stamp, identity, actor)) rejectingProposal.value = false;
+      }
+    }
+
+    function handleGenUiAction(action) {
+      if (!action || typeof action !== 'object') return;
+      const type = String(action.type || '');
+      const payload = action.payload && typeof action.payload === 'object' ? action.payload : {};
+      const resolvedSkuId =
+        typeof action.skuId === 'string' && action.skuId
+          ? action.skuId
+          : typeof payload.skuId === 'string' && payload.skuId
+            ? payload.skuId
+            : '';
+      const resolvedProductId =
+        typeof action.productId === 'string' && action.productId
+          ? action.productId
+          : typeof payload.productId === 'string' && payload.productId
+            ? payload.productId
+            : '';
+      if (type === 'toggle_sku' && resolvedSkuId) {
+        toggle(resolvedSkuId);
+      } else if (type === 'confirm_proposal' || type === 'reject_proposal') {
+        const requestedProposalId =
+          typeof payload.proposalId === 'string' ? payload.proposalId.trim() : '';
+        if (requestedProposalId && requestedProposalId !== proposal.value?.id) {
+          notify('该推荐方案已更新或过期，请使用最新方案');
+          return;
+        }
+        if (type === 'confirm_proposal') confirm();
+        else reject();
+      } else if (type === 'open_product') {
+        const matched = items.value.find((i) => i.skuId === resolvedSkuId) ||
+          previewItems.value.find((i) => i.skuId === resolvedSkuId) || {
+            productId: resolvedProductId,
+            detailAvailable: Boolean(resolvedProductId),
+          };
+        openDetail(matched);
+      } else if (type === 'open_cart') {
+        go('/cart');
+      } else if (type === 'open_orders') {
+        go('/orders');
+      } else if (type === 'clarify_submit' || type === 'refine_query') {
+        const rawFallback =
+          payload.name && payload.value !== undefined
+            ? `${payload.name}: ${Array.isArray(payload.value) ? payload.value.join('、') : payload.value}`
+            : '';
+        const nextQuery = String(
+          payload.query || payload.text || payload.summary || rawFallback || '',
+        ).trim();
+        if (nextQuery && !thinking.value && !openingConversation.value && !proposalBusy.value) {
+          ask(nextQuery);
+        }
+      } else if (type === 'copy_text') {
+        const text = String(payload.text || '').trim();
+        if (text && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => notify('已复制到剪贴板'),
+            () => notify('复制失败，请手动选择'),
+          );
+        }
       }
     }
 
@@ -643,6 +994,10 @@ export default {
       openDetail,
       confirm,
       reject,
+      handleGenUiAction,
+      streamingUiStore,
+      hasStreamingUi,
+      lastStreamTelemetry,
       historyOpen,
       conversations,
       formatHistoryTime,
@@ -693,7 +1048,7 @@ export default {
         </section>
         <div class="ai-workspace" :class="{'has-proposal': showProposal}">
           <div class="ai-workspace-main">
-            <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :stage-label="stageLabel" :streaming-text="streamingText" :error="error" @prompt="ask"/>
+            <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :stage-label="stageLabel" :streaming-text="streamingText" :streaming-ui-store="streamingUiStore" :has-streaming-ui="hasStreamingUi" :error="error" @prompt="ask" @genui-action="handleGenUiAction"/>
             <div v-if="error && !thinking" class="guide-error-actions">
               <button ref="retryBtnRef" type="button" class="ghost-button guide-retry-btn" @click="retryFailedTurn">重试提问</button>
             </div>

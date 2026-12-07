@@ -285,6 +285,7 @@ export function createGuideConversationTransport({
     onStage,
     onProgress,
     onProposalPreview,
+    onUiPatch,
     onDelta,
     onReset,
     onCompleted,
@@ -297,6 +298,14 @@ export function createGuideConversationTransport({
     let streamedText = '';
     let latestPreview = null;
     let activeRevision = 1;
+    const streamNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const streamTelemetry = {
+      streamStartMs: streamNow(),
+      firstTextMs: null,
+      firstUiPatchMs: null,
+      completedMs: null,
+      uiPatchCount: 0,
+    };
     const extractRevision = (payload, data) => {
       const raw = payload?.revision ?? data?.revision;
       return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 ? raw : null;
@@ -316,6 +325,8 @@ export function createGuideConversationTransport({
             turnController.abort();
             return;
           }
+          // 终态（completed / cancelled）之后拒绝一切迟到非终态事件，防止污染已收口 UI。
+          if (completed || cancelled) return;
           const safePayload =
             payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
           const safeData =
@@ -341,6 +352,37 @@ export function createGuideConversationTransport({
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
             latestPreview = normalizeProposalPreview(safePayload);
             if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
+          } else if (event === 'ui_patch') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
+            const rawPatch = safeData || safePayload;
+            const rawOps = Array.isArray(rawPatch?.ops) ? rawPatch.ops : [];
+            const patchSeqRaw = Number(
+              safePayload.seq ?? rawPatch?.seq ?? streamTelemetry.uiPatchCount + 1,
+            );
+            const normalizedPatch = {
+              surfaceId:
+                typeof rawPatch?.surfaceId === 'string' && rawPatch.surfaceId.trim()
+                  ? rawPatch.surfaceId.trim()
+                  : 'guide-live',
+              revision: incomingRevision ?? activeRevision,
+              baseRevision:
+                typeof rawPatch?.baseRevision === 'number' ? rawPatch.baseRevision : undefined,
+              seq:
+                Number.isInteger(patchSeqRaw) && patchSeqRaw >= 1
+                  ? patchSeqRaw
+                  : streamTelemetry.uiPatchCount + 1,
+              reset: rawPatch?.reset === true,
+              final: rawPatch?.final === true,
+              ops: rawOps,
+            };
+            streamTelemetry.uiPatchCount += 1;
+            if (streamTelemetry.firstUiPatchMs === null) {
+              streamTelemetry.firstUiPatchMs = streamNow();
+            }
+            if (isCurrent() && !signal?.aborted) onUiPatch?.(normalizedPatch);
           } else if (event === 'reset') {
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
             activeRevision =
@@ -406,17 +448,22 @@ export function createGuideConversationTransport({
             }
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
+              if (streamTelemetry.firstTextMs === null) {
+                streamTelemetry.firstTextMs = streamNow();
+              }
               streamedText += chunk;
               onDelta?.(chunk, streamedText);
             }
           } else if (event === 'completed') {
             completed = true;
+            streamTelemetry.completedMs = streamNow();
             const reconciled = reconcileStreamedAnswer(streamedText, safeData || {});
             if (isCurrent() && !signal?.aborted) {
               await onCompleted?.(reconciled.answerPayload, {
                 streamedText,
                 overridden: reconciled.overridden,
                 preview: latestPreview,
+                telemetry: { ...streamTelemetry },
               });
             }
           } else if (event === 'cancelled') {
@@ -494,6 +541,14 @@ export function createGuideConversationTransport({
         }
       }
       throw err;
+    }
+    if (onUiPatch) {
+      return {
+        conversationId: activeConversationId,
+        completed,
+        cancelled,
+        telemetry: { ...streamTelemetry },
+      };
     }
     return { conversationId: activeConversationId, completed, cancelled };
   }
