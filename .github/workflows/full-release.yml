@@ -62,14 +62,43 @@ jobs:
           python scripts/verify-api-contract.py
           python scripts/verify-api-schemas.py
           python scripts/verify-release.py
+          python scripts/verify-ddd-boundaries.py
+          python scripts/verify-mybatis-safety.py
           python -m unittest discover -s scripts/tests -p "test_*.py"
           python scripts/verify-mapper-scan.py
           python scripts/verify-fix-regressions.py
       - name: Python and Java deterministic regressions
+        shell: bash
         run: |
+          set -euo pipefail
           (cd ai-service && python -m pytest -q)
           python scripts/verify-evaluation-v2-smoke.py
-          bash ./mvnw -B -ntp test -Dtest=SkuConstraintPolicyTest,PurchaseConstraintTest,DddRulesTest,ProductionDomainRulesTest,BoundedHttpBodySubscriberTest,AiConversationBoundaryTest,ContextPathQuotaTest,ProductionSecurityGuardTest,ProtocolBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false
+          bash ./mvnw -B -ntp -pl '!campus-shopping-app' install
+          QUICK_TESTS=(
+            SkuConstraintPolicyTest
+            PurchaseConstraintTest
+            DddRulesTest
+            ProductionDomainRulesTest
+            BoundedHttpBodySubscriberTest
+            AiConversationBoundaryTest
+            ContextPathQuotaTest
+            ProductionSecurityGuardTest
+            ProtocolBoundaryTest
+            ArchitectureFitnessTest
+            AiStreamResetProtocolTest
+            RealtimePermissionIsolationTest
+            PickupPinUniquenessTest
+            ProductVectorSyncFallbackTest
+            InsightsRetryAndFavoriteConsistencyTest
+          )
+          TEST_SPEC=$(IFS=,; echo "${QUICK_TESTS[*]}")
+          bash ./mvnw -B -ntp -pl campus-shopping-app test -Dtest="${TEST_SPEC}" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true
+          for test_name in "${QUICK_TESTS[@]}"; do
+            compgen -G "campus-shopping-app/target/surefire-reports/TEST-*.${test_name}.xml" >/dev/null || {
+              echo "Missing expected Surefire report for ${test_name}" >&2
+              exit 1
+            }
+          done
       - name: Upload quick diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -126,6 +155,8 @@ jobs:
           python scripts/verify-api-schemas.py
           python scripts/verify-fix-regressions.py
           python scripts/verify-release.py
+          python scripts/verify-ddd-boundaries.py
+          python scripts/verify-mybatis-safety.py
       - name: Start isolated MySQL for JUnit
         shell: bash
         run: |

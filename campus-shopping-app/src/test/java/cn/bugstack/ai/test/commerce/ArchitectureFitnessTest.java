@@ -87,48 +87,69 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Wave 1–Wave 6 架构适应度门禁套件（零外部依赖：纯 JDK 17 反射 + 类路径扫描 + javac AST）。
+ * 架构适应度门禁套件（ADR-05 A/B/C 分级治理，零外部依赖：纯 JDK 17 反射 + 类路径扫描 + javac AST）。
  *
- * <p>扫描多模块反应堆的真实编译产物、生产源码与前端源码，固化分层边界、领域聚合强类型状态、AI 长调用与网关非事务约束、
- * 管理员端点鉴权链路、生产代码日志卫生、防上帝类膨胀红线、前端零 {@code v-html} XSS 边界以及包级私有协作者封装，防止后续演进发生架构退化。
+ * <p>聚焦高价值实质红线并废除形式主义阻断：
+ * <ul>
+ *   <li>A 类（保留并强化）：零全局业务异常处理器、Controller/I*Api 契约对齐、领域聚合强类型状态与零框架反向依赖、
+ *       AI/Agent 长调用与全量网关包零事务、管理员端点 {@code requireAdmin} 链路、生产源码零原始标准输出/堆栈打印、前端零 {@code v-html}；</li>
+ *   <li>B 类（已废除阻断）：原 950 行机械文件行数红线已降级为非阻断代码审查参考，同时移除对历史协作者类名的包级私有硬编码，避免阻碍 Phase 1/2 清理自研基础设施；</li>
+ *   <li>C 类（新增实质门禁）：双 Redis 物理隔离（含 ADR-03 方案 Y）、禁止新增自研基础设施轮子（只缩不增技术债白名单）、
+ *       非公开商户接口与实时 SSE 细粒度权限校验、以及跨三端 AI SSE 流式协议与脱敏契约一致性。</li>
+ * </ul>
  */
 class ArchitectureFitnessTest {
 
     private static final String BASE_PACKAGE = "cn.bugstack.ai";
     private static final String BASE_PATH = "cn/bugstack/ai";
-    private static final int MAX_PRODUCTION_JAVA_LINES = 950;
+    private static final String GATEWAY_PACKAGE_PREFIX = "cn.bugstack.ai.infrastructure.gateway.";
     private static final Pattern V_HTML_DIRECTIVE_PATTERN = Pattern.compile("(?<![A-Za-z0-9_-])v-html(?![A-Za-z0-9_-])", Pattern.CASE_INSENSITIVE);
     private static final Set<String> FRONTEND_TEMPLATE_SOURCE_EXTENSIONS = Set.of(".vue", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".html", ".htm");
-    private static final List<String> PRODUCTION_JAVA_MODULES = List.of(
-        "campus-shopping-types",
-        "campus-shopping-api",
-        "campus-shopping-domain",
-        "campus-shopping-case",
-        "campus-shopping-infrastructure",
-        "campus-shopping-trigger",
-        "campus-shopping-app"
+    private static final Set<String> LONG_RUNNING_AI_PORT_TYPES = Set.of(
+        "cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort",
+        "cn.bugstack.ai.domain.shoppingai.adapter.port.IAgentRuntimePort"
     );
-    private static final List<String> NON_TRANSACTIONAL_AI_GATEWAY_CLASSES = List.of(
-        "cn.bugstack.ai.infrastructure.gateway.AiGatewayService",
-        "cn.bugstack.ai.infrastructure.gateway.AiGatewayHttpTransport",
-        "cn.bugstack.ai.infrastructure.gateway.AiSseStreamParser",
-        "cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway"
-    );
-    private static final List<String> PACKAGE_PRIVATE_COLLABORATOR_CLASSES = List.of(
-        "cn.bugstack.ai.infrastructure.redis.RedisAsyncRetrySupport",
-        "cn.bugstack.ai.infrastructure.redis.RedisSecuritySupport",
+    private static final Set<String> ALLOWED_CACHE_REDIS_CLASSES = Set.of(
+        "cn.bugstack.ai.infrastructure.redis.DisplayCache",
         "cn.bugstack.ai.infrastructure.redis.RedisHotRankingSupport",
         "cn.bugstack.ai.infrastructure.redis.RedisRealtimeBrokerSupport",
-        "cn.bugstack.ai.infrastructure.gateway.AiGatewayHttpTransport",
-        "cn.bugstack.ai.infrastructure.gateway.AiSseStreamParser",
-        "cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry",
-        "cn.bugstack.ai.trigger.http.RealtimeEventFrameWriter"
+        "cn.bugstack.ai.infrastructure.redis.CampusRedisHub"
     );
-    private static final List<String> NARROW_PUBLIC_FACADE_CLASSES = List.of(
-        "cn.bugstack.ai.infrastructure.redis.CampusRedisHub",
-        "cn.bugstack.ai.infrastructure.gateway.AiGatewayService",
-        "cn.bugstack.ai.trigger.http.RealtimeEventEndpoint"
+    /** Phase 2 待删除只缩不增历史豁免清单：OrderDelayCoordinator 迁移至 MySQL 扫表并删除后同步清空。 */
+    private static final Set<String> PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST = Set.of("cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator");
+    private static final Pattern PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile("(?i)(?:redis-security|AI_REDIS_SECURITY_URL)");
+    private static final Pattern COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile(
+        "(?i)(?:redis-security|AI_REDIS_SECURITY_URL|REDIS_SECURITY_PASSWORD)"
     );
+    /** Phase 1 待删除只缩不增豁免清单：禁止仓库中任何新增文件手写 RESP2 字节编码、手拼 Prometheus 文本或新增自研熔断状态机。 */
+    private static final Set<String> PHASE1_LEGACY_RESP2_FILES = Set.of("ai-service/app/redis_cache.py");
+    private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of(
+        "ai-service/app/observability_prometheus.py",
+        "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ObservabilityMetricsRegistry.java"
+    );
+    private static final Set<String> PHASE1_LEGACY_CIRCUIT_BREAKER_FILES = Set.of(
+        "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/DownstreamCircuitBreaker.java",
+        // 存量 Python EndpointCircuitBreaker 位于 provider_http.py，纳入只缩不增清单防止新增第二套 Python 自研熔断状态机。
+        "ai-service/app/provider_http.py"
+    );
+    private static final Pattern HAND_ROLLED_RESP2_PATTERN = Pattern.compile(
+        "(?i)\\bRESP2\\b|\\*\\{[^}\\r\\n]+\\}\\\\r\\\\n|\\$\\{[^}\\r\\n]+\\}\\\\r\\\\n|\"\\*\"\\s*\\+[^\\r\\n]*\\\\r\\\\n"
+    );
+    private static final Pattern HAND_ROLLED_PROMETHEUS_TEXT_PATTERN = Pattern.compile("[\"']# (?:HELP|TYPE)\\s+");
+    private static final Pattern HALF_OPEN_TOKEN_PATTERN = Pattern.compile("\\bHALF_OPEN\\b");
+    private static final Pattern OPEN_OR_CLOSED_TOKEN_PATTERN = Pattern.compile("\\b(?:OPEN|CLOSED)\\b");
+    private static final String REALTIME_SUBSCRIPTION_REGISTRY_PATH =
+        "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/RealtimeSubscriptionRegistry.java";
+    private static final Pattern REALTIME_PERMISSION_CHECK_PATTERN = Pattern.compile(
+        "\\b(?:MerchantPermissions|merchantPermissions|requiredPermission|hasPermission|requirePermission|allowedPermissions|eventPermissions|permissionsByMerchant)\\b|\\.permissions\\(\\)"
+    );
+    private static final List<String> AI_STREAMING_REQUIRED_EVENTS = List.of("reset", "proposal_preview", "delta", "completed");
+    private static final String AI_STREAMING_DOC_PATH = "docs/api/streaming.md";
+    private static final String AI_SSE_PARSER_PATH =
+        "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiSseStreamParser.java";
+    private static final String AI_STREAM_ENDPOINT_PATH = "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java";
+    private static final String FRONTEND_GUIDE_CONVERSATION_PATH = "frontend/src/services/guide-conversation.js";
+    private static final String AI_SERVICE_MAIN_PATH = "ai-service/app/main.py";
     private static final Set<String> FORBIDDEN_DOMAIN_PREFIXES = Set.of(
         "jakarta.servlet.",
         "org.springframework.web.",
@@ -342,10 +363,12 @@ class ArchitectureFitnessTest {
     void longRunningAiEntrypointsNeverHoldDatabaseTransactions() throws Exception {
         Class<?> shoppingAiCase = Class.forName("cn.bugstack.ai.cases.shoppingai.impl.ShoppingAiCaseImpl");
         Class<?> knowledgeCase = Class.forName("cn.bugstack.ai.cases.shoppingai.impl.KnowledgeCaseImpl");
+        Class<?> agentRuntimeCase = Class.forName("cn.bugstack.ai.cases.agent.impl.AgentRuntimeCaseImpl");
 
         List<String> violations = new ArrayList<>();
         verifyClassLevelNotTransactionOpening(shoppingAiCase, violations);
         verifyClassLevelNotTransactionOpening(knowledgeCase, violations);
+        verifyClassLevelNotTransactionOpening(agentRuntimeCase, violations);
 
         Set<String> shoppingAiLongEntrypoints = Set.of("debugRetrieval", "chat", "chatStream");
         List<Method> checkedShoppingAiMethods = Arrays.stream(shoppingAiCase.getDeclaredMethods())
@@ -367,7 +390,17 @@ class ArchitectureFitnessTest {
             verifyMethodNeverOpensTransaction(knowledgeCase, method, violations);
         }
 
-        // AST 级穷举校验：所有持有 IAiEnginePort 的 Case 实现类中，直接或间接调用 engine.* 的方法均不得开启事务
+        Set<String> agentRuntimeEntrypoints = Set.of("run");
+        List<Method> checkedAgentRuntimeMethods = Arrays.stream(agentRuntimeCase.getDeclaredMethods())
+            .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic() && agentRuntimeEntrypoints.contains(m.getName()))
+            .toList();
+        Set<String> observedAgentRuntimeNames = checkedAgentRuntimeMethods.stream().map(Method::getName).collect(Collectors.toSet());
+        assertEquals(agentRuntimeEntrypoints, observedAgentRuntimeNames, "AgentRuntimeCaseImpl 应覆盖受控 Agent 长调用入口 run");
+        for (Method method : checkedAgentRuntimeMethods) {
+            verifyMethodNeverOpensTransaction(agentRuntimeCase, method, violations);
+        }
+
+        // AST 级穷举校验：所有持有 IAiEnginePort / IAgentRuntimePort / 外部网关端口的 Case 实现类中，直接或间接调用长耗时端口的方法均不得开启事务
         List<Class<?>> aiEngineCaseClasses = productionClasses
             .stream()
             .filter(c -> c.getName().startsWith("cn.bugstack.ai.cases."))
@@ -375,16 +408,16 @@ class ArchitectureFitnessTest {
             .filter(c -> !findAiEngineFields(c).isEmpty())
             .toList();
         assertTrue(
-            aiEngineCaseClasses.containsAll(List.of(shoppingAiCase, knowledgeCase)),
-            "IAiEnginePort Case 扫描未覆盖 ShoppingAiCaseImpl / KnowledgeCaseImpl: " + aiEngineCaseClasses
+            aiEngineCaseClasses.containsAll(List.of(shoppingAiCase, knowledgeCase, agentRuntimeCase)),
+            "AI/Agent 远程端口 Case 扫描未覆盖 ShoppingAiCaseImpl / KnowledgeCaseImpl / AgentRuntimeCaseImpl: " + aiEngineCaseClasses
         );
         for (Class<?> caseClass : aiEngineCaseClasses) {
             verifyClassLevelNotTransactionOpening(caseClass, violations);
-            boolean requireDirectCalls = caseClass.equals(shoppingAiCase) || caseClass.equals(knowledgeCase);
+            boolean requireDirectCalls = caseClass.equals(shoppingAiCase) || caseClass.equals(knowledgeCase) || caseClass.equals(agentRuntimeCase);
             verifyEngineCallersNeverTransactional(caseClass, requireDirectCalls, violations);
         }
 
-        assertTrue(violations.isEmpty(), () -> "AI 长耗时入口存在持锁/持事务风险:\n" + String.join("\n", violations));
+        assertTrue(violations.isEmpty(), () -> "AI/Agent 长耗时入口存在持锁/持事务风险:\n" + String.join("\n", violations));
     }
 
     @Test
@@ -551,45 +584,6 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void noProductionJavaFileExceedsGodClassLineBudget() throws IOException {
-        List<String> violations = new ArrayList<>();
-        int scannedFiles = 0;
-        Set<String> coveredModules = new LinkedHashSet<>();
-
-        for (String module : PRODUCTION_JAVA_MODULES) {
-            Path srcRoot = repoRoot.resolve(module).resolve("src").resolve("main").resolve("java");
-            assertTrue(Files.isDirectory(srcRoot), "缺少核心生产源码目录: " + srcRoot);
-            List<Path> moduleJavaFiles;
-            try (var walk = Files.walk(srcRoot)) {
-                moduleJavaFiles = walk
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .sorted(Comparator.comparing(Path::toString))
-                    .toList();
-            }
-            if (!moduleJavaFiles.isEmpty()) {
-                coveredModules.add(module);
-            }
-            for (Path javaFile : moduleJavaFiles) {
-                scannedFiles++;
-                int lineCount = Files.readAllLines(javaFile, StandardCharsets.UTF_8).size();
-                if (!isWithinProductionLineBudget(lineCount)) {
-                    String rel = repoRoot.relativize(javaFile).toString().replace('\\', '/');
-                    violations.add(rel + " 达到 " + lineCount + " 行，超出单文件上限 " + MAX_PRODUCTION_JAVA_LINES + " 行");
-                }
-            }
-        }
-
-        assertEquals(new LinkedHashSet<>(PRODUCTION_JAVA_MODULES), coveredModules, "应完整覆盖七个生产 Java 模块");
-        assertTrue(scannedFiles >= 400, "生产 Java 源码扫描数量异常偏低: " + scannedFiles);
-        assertTrue(violations.isEmpty(), () -> "检测到上帝类行数回退（上限 " + MAX_PRODUCTION_JAVA_LINES + " 行）:\n" + String.join("\n", violations));
-
-        // 边界阈值自检：等于上限允许，超出一行即拦截
-        assertTrue(isWithinProductionLineBudget(MAX_PRODUCTION_JAVA_LINES), "恰好等于上限的行数应放行");
-        assertFalse(isWithinProductionLineBudget(MAX_PRODUCTION_JAVA_LINES + 1), "超出上限 1 行必须被拦截");
-    }
-
-    @Test
     void zeroVHtmlDirectiveAcrossFrontendSources() throws IOException {
         Path frontendSrc = repoRoot.resolve("frontend").resolve("src");
         assertTrue(Files.isDirectory(frontendSrc), "缺少前端源码目录: " + frontendSrc);
@@ -632,17 +626,40 @@ class ArchitectureFitnessTest {
 
     @Test
     void aiGatewaysAndTransportCollaboratorsNeverDeclareTransactional() throws Exception {
-        ClassLoader loader = Thread.currentThread().getContextClassLoader();
-        List<String> violations = new ArrayList<>();
-        for (String fqn : NON_TRANSACTIONAL_AI_GATEWAY_CLASSES) {
-            Class<?> target = Class.forName(fqn, false, loader);
-            collectReflectionTransactionalViolations(target, violations);
+        List<Class<?>> gatewayClasses = productionClasses
+            .stream()
+            .filter(c -> c.getName().startsWith(GATEWAY_PACKAGE_PREFIX))
+            .filter(c -> !c.isMemberClass() && !c.isSynthetic())
+            .sorted(Comparator.comparing(Class::getName))
+            .toList();
+        assertTrue(gatewayClasses.size() >= 6, "infrastructure.gateway 包扫描到的生产类数量异常偏低: " + gatewayClasses.size());
+        Set<String> gatewayNames = gatewayClasses.stream().map(Class::getName).collect(Collectors.toSet());
+        assertTrue(
+            gatewayNames.containsAll(
+                Set.of("cn.bugstack.ai.infrastructure.gateway.AiGatewayService", "cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway")
+            ),
+            "infrastructure.gateway 扫描未覆盖核心 AI/Agent 网关类: " + gatewayNames
+        );
 
-            ParsedCompilationUnit sourceUnit = sourceUnitsByFqn.get(fqn);
-            assertNotNull(sourceUnit, "未找到 AI 网关/传输协作者源码 AST: " + fqn);
-            violations.addAll(findSourceTransactionalAnnotations(sourceUnit));
+        List<String> violations = new ArrayList<>();
+        for (Class<?> target : gatewayClasses) {
+            collectReflectionTransactionalViolations(target, violations);
+            assertNotNull(sourceUnitsByFqn.get(target.getName()), "未找到网关/传输协作者源码 AST: " + target.getName());
         }
-        assertTrue(violations.isEmpty(), () -> "AI 网关与传输协作者禁止声明任何 @Transactional:\n" + String.join("\n", violations));
+        List<ParsedCompilationUnit> gatewayUnits = productionUnits
+            .stream()
+            .filter(unit ->
+                unit
+                    .classes()
+                    .stream()
+                    .anyMatch(cls -> cls.fqn().startsWith(GATEWAY_PACKAGE_PREFIX))
+            )
+            .toList();
+        assertTrue(gatewayUnits.size() >= 6, "infrastructure.gateway 源码 AST 文件数异常偏低: " + gatewayUnits.size());
+        for (ParsedCompilationUnit unit : gatewayUnits) {
+            violations.addAll(findSourceTransactionalAnnotations(unit));
+        }
+        assertTrue(violations.isEmpty(), () -> "infrastructure.gateway 包下全部生产类禁止声明任何 @Transactional:\n" + String.join("\n", violations));
 
         // 反向与抗误报 AST 自检：验证类级、构造器、方法（含全限定 Spring/Jakarta）与嵌套类声明均会被捕获，且普通注解属性不误报
         ParsedCompilationUnit dirtyUnit = parseInlineJava(
@@ -676,30 +693,533 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void wave3To5DecomposedCollaboratorsRemainPackagePrivate() throws Exception {
-        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+    void dualRedisIsolationEnforcesCacheVsSecurityBoundary() throws Exception {
         List<String> violations = new ArrayList<>();
-        for (String fqn : PACKAGE_PRIVATE_COLLABORATOR_CLASSES) {
-            Class<?> collaborator = Class.forName(fqn, false, loader);
-            int mods = collaborator.getModifiers();
-            if (collaborator.isInterface() || collaborator.isMemberClass()) {
-                violations.add(fqn + " 应为顶层包级私有协作者实现类");
+        Set<String> observedAllowedCacheCallers = new LinkedHashSet<>();
+
+        for (ParsedCompilationUnit unit : productionUnits) {
+            List<String> cacheCalls = findRedisCacheClientInvocations(unit);
+            if (cacheCalls.isEmpty()) {
+                continue;
             }
-            if (Modifier.isPublic(mods) || Modifier.isProtected(mods) || Modifier.isPrivate(mods)) {
-                violations.add(fqn + " 必须保持包级私有（package-private），实际修饰符: " + Modifier.toString(mods));
+            List<String> fqns = unit.classes().stream().map(ParsedSourceClass::fqn).toList();
+            boolean allAllowed =
+                !fqns.isEmpty() &&
+                fqns.stream().allMatch(fqn -> ALLOWED_CACHE_REDIS_CLASSES.contains(fqn) || PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST.contains(fqn));
+            if (allAllowed) {
+                for (String fqn : fqns) {
+                    if (ALLOWED_CACHE_REDIS_CLASSES.contains(fqn)) {
+                        observedAllowedCacheCallers.add(fqn);
+                    }
+                }
+            } else {
+                violations.add(unit.relativePath() + " 越界访问缓存 Redis（redis.cache()/RedisClients::cache）: " + cacheCalls);
             }
         }
-        for (String fqn : NARROW_PUBLIC_FACADE_CLASSES) {
-            Class<?> facade = Class.forName(fqn, false, loader);
-            if (!Modifier.isPublic(facade.getModifiers())) {
-                violations.add(fqn + " 窄门面类必须保持 public 可见性");
+        assertTrue(
+            observedAllowedCacheCallers.contains("cn.bugstack.ai.infrastructure.redis.DisplayCache") && observedAllowedCacheCallers.size() >= 3,
+            "redis.cache() AST 扫描未命中预期展示缓存/热榜/实时广播类: " + observedAllowedCacheCallers
+        );
+
+        // 校验 ADR-03 方案 Y：ai-service/app 与 compose.yml 中 Python 服务严禁引用 redis-security 或 AI_REDIS_SECURITY_URL
+        List<Path> pythonAppFiles = listPythonAppFiles();
+        assertTrue(pythonAppFiles.size() >= 20, "ai-service/app Python 源码文件数异常偏低: " + pythonAppFiles.size());
+        for (Path pyFile : pythonAppFiles) {
+            String content = Files.readString(pyFile, StandardCharsets.UTF_8);
+            if (PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(content).find()) {
+                String rel = repoRoot.relativize(pyFile).toString().replace('\\', '/');
+                violations.add(rel + " 违反 ADR-03 方案 Y 隔离红线：引用了 redis-security 或 AI_REDIS_SECURITY_URL");
             }
         }
-        assertTrue(violations.isEmpty(), () -> "Wave 3–5 拆解协作者封装卫生违规:\n" + String.join("\n", violations));
+
+        Path composeFile = repoRoot.resolve("compose.yml");
+        assertTrue(Files.isRegularFile(composeFile), "缺少 compose.yml: " + composeFile);
+        violations.addAll(findComposeAiRedisSecurityViolations(Files.readString(composeFile, StandardCharsets.UTF_8)));
+
+        assertTrue(violations.isEmpty(), () -> "双 Redis 物理隔离门禁失败:\n" + String.join("\n", violations));
+
+        // 反向与抗误报自检：拦截安全组件访问 redis.cache()、RedisClients::cache 与 ai 服务绑定 redis-security
+        ParsedCompilationUnit badCacheCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticBadSecuritySupport.java",
+            """
+            package cn.bugstack.ai.infrastructure.redis;
+            import java.util.function.Function;
+            class SyntheticBadSecuritySupport {
+                void leak(RedisClients redis) {
+                    redis.cache();
+                    Function<RedisClients, Object> ref = RedisClients::cache;
+                }
+            }
+            """
+        );
+        assertEquals(2, findRedisCacheClientInvocations(badCacheCaller).size(), "应准确拦截安全组件中 redis.cache() 与 RedisClients::cache 调用");
+
+        ParsedCompilationUnit cleanSecurityCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticCleanSecuritySupport.java",
+            """
+            package cn.bugstack.ai.infrastructure.redis;
+            class SyntheticCleanSecuritySupport {
+                void safe(RedisClients redis) {
+                    redis.security();
+                }
+            }
+            """
+        );
+        assertTrue(findRedisCacheClientInvocations(cleanSecurityCaller).isEmpty(), "仅访问 redis.security() 不应误报");
+
+        String dirtyCompose = """
+        services:
+          ai:
+            environment:
+              AI_REDIS_URL: redis://redis-security:6379
+              AI_REDIS_SECURITY_URL: redis://redis-security:6379
+          app:
+            environment:
+              REDIS_SECURITY_ADDRESS: redis://redis-security:6379
+        """;
+        assertFalse(findComposeAiRedisSecurityViolations(dirtyCompose).isEmpty(), "compose.yml 中 ai 服务引用 redis-security 必须被拦截");
     }
 
-    private static boolean isWithinProductionLineBudget(int lineCount) {
-        return lineCount <= MAX_PRODUCTION_JAVA_LINES;
+    @Test
+    void noNewHandRolledInfrastructureProtocols() throws IOException {
+        List<String> violations = new ArrayList<>();
+        List<Path> pythonAppFiles = listPythonAppFiles();
+        assertTrue(pythonAppFiles.size() >= 20, "ai-service/app Python 源码文件数异常偏低: " + pythonAppFiles.size());
+
+        for (Path pyFile : pythonAppFiles) {
+            String rel = repoRoot.relativize(pyFile).toString().replace('\\', '/');
+            String content = Files.readString(pyFile, StandardCharsets.UTF_8);
+            violations.addAll(findHandRolledInfrastructureViolations(rel, content));
+        }
+
+        int scannedJava = 0;
+        for (ParsedCompilationUnit unit : productionUnits) {
+            scannedJava++;
+            Path javaFile = repoRoot.resolve(unit.relativePath());
+            String content = Files.readString(javaFile, StandardCharsets.UTF_8);
+            violations.addAll(findHandRolledInfrastructureViolations(unit.relativePath(), content));
+        }
+        assertTrue(scannedJava >= 300, "生产 Java 源码扫描数异常偏低: " + scannedJava);
+        assertTrue(violations.isEmpty(), () -> "禁止新增自研基础设施协议/监控文本/熔断状态机:\n" + String.join("\n", violations));
+
+        // 反向与抗误报自检：新增文件手写 RESP2、Prometheus 文本或 HALF_OPEN 状态机均须拦截，标准库用法不误报
+        assertFalse(
+            findHandRolledInfrastructureViolations("ai-service/app/new_redis_client.py", "payload = f'*{len(parts)}\\r\\n'").isEmpty(),
+            "新增 Python 手写 RESP2 帧编码必须被拦截"
+        );
+        assertFalse(
+            findHandRolledInfrastructureViolations("ai-service/app/new_metrics.py", "lines.append('# HELP demo_total count')").isEmpty(),
+            "新增 Python 手拼 Prometheus # HELP 文本必须被拦截"
+        );
+        assertFalse(
+            findHandRolledInfrastructureViolations(
+                "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/NewMetrics.java",
+                "sb.append(\"# TYPE custom_metric counter\\n\");"
+            ).isEmpty(),
+            "新增 Java 手拼 Prometheus # TYPE 文本必须被拦截"
+        );
+        assertFalse(
+            findHandRolledInfrastructureViolations(
+                "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/NewBreaker.java",
+                "enum State { CLOSED, OPEN, HALF_OPEN }"
+            ).isEmpty(),
+            "新增 Java 自研熔断状态机必须被拦截"
+        );
+        assertTrue(
+            findHandRolledInfrastructureViolations("ai-service/app/clean_client.py", "import redis\nclient = redis.Redis.from_url(url)").isEmpty(),
+            "使用成熟客户端库不应触发误报"
+        );
+    }
+
+    @Test
+    void merchantEndpointsAndRealtimeSubscriptionsEnforcePermissions() throws IOException {
+        List<HttpEndpoint> merchantEndpoints = discoverNonPublicMerchantEndpoints();
+        assertTrue(merchantEndpoints.size() >= 25, "扫描到的非公开 /api/v1/merchants/** 端点数量异常偏低: " + merchantEndpoints.size());
+
+        List<String> violations = new ArrayList<>();
+        for (HttpEndpoint endpoint : merchantEndpoints) {
+            boolean acceptsPrincipal = Arrays.asList(endpoint.method().getParameterTypes()).contains(Principal.class);
+            if (!acceptsPrincipal) {
+                violations.add(endpoint.describe() + " 未声明 java.security.Principal 参数");
+            }
+            ParsedSourceClass controllerSource = sourceClassesByFqn.get(endpoint.owner().getName());
+            if (controllerSource == null) {
+                violations.add(endpoint.describe() + " 缺少对应源码 AST");
+                continue;
+            }
+            List<MethodTree> matchingTrees = controllerSource.methodsByName(endpoint.method().getName(), endpoint.method().getParameterCount());
+            if (matchingTrees.isEmpty()) {
+                violations.add(endpoint.describe() + " 未能在源码中定位方法 AST");
+                continue;
+            }
+            for (MethodTree tree : matchingTrees) {
+                if (!callsTrustedActorExtraction(controllerSource, tree, new HashSet<>())) {
+                    violations.add(endpoint.describe() + " 未调用 RequestInputs.actor(principal) 提取可信身份");
+                }
+            }
+        }
+
+        Path registryPath = repoRoot.resolve(REALTIME_SUBSCRIPTION_REGISTRY_PATH);
+        assertTrue(Files.isRegularFile(registryPath), "缺少实时 SSE 订阅注册表源码: " + registryPath);
+        String registrySource = Files.readString(registryPath, StandardCharsets.UTF_8);
+        if (!hasFineGrainedRealtimeMerchantPermissionCheck(registrySource)) {
+            violations.add(
+                REALTIME_SUBSCRIPTION_REGISTRY_PATH +
+                    " 仍仅靠 ACTIVE 成员身份放行商户实时事件，缺少细粒度权限校验逻辑（需引用 MerchantPermissions 或商户权限集合校验）"
+            );
+        }
+
+        assertTrue(violations.isEmpty(), () -> "非公开商户接口与实时 SSE 权限门禁失败:\n" + String.join("\n", violations));
+
+        // 反向与抗误报自检：仅靠 ACTIVE 状态且仅在注释中提及 MerchantPermissions 必须拦截，真实权限集合校验应放行
+        String legacyOnlyActive = """
+        class RealtimeSubscriptionRegistry {
+            // MerchantPermissions 注释不能冒充真实权限校验
+            boolean allow(Membership m) {
+                return m != null && "ACTIVE".equals(m.status());
+            }
+        }
+        """;
+        assertFalse(hasFineGrainedRealtimeMerchantPermissionCheck(legacyOnlyActive), "仅靠 ACTIVE 状态与注释放行必须被拦截");
+
+        String guardedWithPermissions = """
+        class RealtimeSubscriptionRegistry {
+            boolean allow(WorkspaceSnapshot ws, String merchantId) {
+                Set<String> perms = ws.merchantPermissions().getOrDefault(merchantId, Set.of());
+                return perms.contains(MerchantPermissions.ORDER_READ);
+            }
+        }
+        """;
+        assertTrue(hasFineGrainedRealtimeMerchantPermissionCheck(guardedWithPermissions), "显式校验 MerchantPermissions / merchantPermissions 应放行");
+    }
+
+    @Test
+    void aiStreamingProtocolContractStaysAlignedAcrossStack() throws IOException {
+        List<String> requiredFiles = List.of(
+            AI_STREAMING_DOC_PATH,
+            AI_SSE_PARSER_PATH,
+            AI_STREAM_ENDPOINT_PATH,
+            FRONTEND_GUIDE_CONVERSATION_PATH,
+            AI_SERVICE_MAIN_PATH
+        );
+        List<String> violations = new ArrayList<>();
+        for (String relativePath : requiredFiles) {
+            Path filePath = repoRoot.resolve(relativePath);
+            assertTrue(Files.isRegularFile(filePath), "缺少 AI SSE 协议关键文件: " + relativePath);
+            String content = Files.readString(filePath, StandardCharsets.UTF_8);
+            List<String> missing = findMissingStreamingProtocolTokens(relativePath, content);
+            if (!missing.isEmpty()) {
+                violations.add(relativePath + " 缺少 AI SSE 关键协议事件/标记: " + missing);
+            }
+        }
+
+        // 流式脱敏红线：确认 SSE 出口仍仅允许白名单错误码，解析器遇 failed 事件立即中止
+        String endpointSource = Files.readString(repoRoot.resolve(AI_STREAM_ENDPOINT_PATH), StandardCharsets.UTF_8);
+        boolean hasControlledErrorSender = endpointSource.contains("sendError(") || endpointSource.contains("errorEnvelope(");
+        if (
+            !endpointSource.contains("SAFE_ERROR_CODES") ||
+            !endpointSource.contains("sanitizeErrorCode") ||
+            !endpointSource.contains("sanitizeConversationId") ||
+            !hasControlledErrorSender
+        ) {
+            violations.add(
+                AI_STREAM_ENDPOINT_PATH + " 缺少受控错误码白名单脱敏信封（SAFE_ERROR_CODES / sanitizeErrorCode / sanitizeConversationId / sendError）"
+            );
+        }
+        String parserSource = Files.readString(repoRoot.resolve(AI_SSE_PARSER_PATH), StandardCharsets.UTF_8);
+        if (!parserSource.contains("\"failed\"")) {
+            violations.add(AI_SSE_PARSER_PATH + " 缺少下游 failed 事件快速中止与脱敏边界");
+        }
+
+        assertTrue(violations.isEmpty(), () -> "跨三端 AI SSE 协议一致性与脱敏契约门禁失败:\n" + String.join("\n", violations));
+
+        // 反向与抗误报自检：方法名 resetEvent() 不能冒充 "reset" 协议字面量；支持引号事件与 JS 载荷属性
+        String javaMissingReset = "case \"proposal_preview\" -> {} case \"delta\" -> {} case \"completed\" -> {} void resetEvent() {}";
+        assertEquals(
+            List.of("reset"),
+            findMissingStreamingProtocolTokens(AI_SSE_PARSER_PATH, javaMissingReset),
+            "Java 解析器仅有 resetEvent() 方法名而缺少 \"reset\" 字面量必须被拦截"
+        );
+        String docMissingPreview = "- `reset`\n- `delta`\n- `completed`\n";
+        assertEquals(
+            List.of("proposal_preview"),
+            findMissingStreamingProtocolTokens(AI_STREAMING_DOC_PATH, docMissingPreview),
+            "streaming.md 缺少 proposal_preview 文档契约必须被拦截"
+        );
+        String jsAlignedWithField =
+            "if (event === 'proposal_preview') {} else if (event === 'delta') { if (safeData?.reset) {} } else if (event === 'completed') {}";
+        assertTrue(findMissingStreamingProtocolTokens(FRONTEND_GUIDE_CONVERSATION_PATH, jsAlignedWithField).isEmpty(), "前端包含完整事件与 reset 处理应放行");
+    }
+
+    private static List<Path> listPythonAppFiles() throws IOException {
+        Path pythonAppDir = repoRoot.resolve("ai-service").resolve("app");
+        assertTrue(Files.isDirectory(pythonAppDir), "缺少 ai-service/app 源码目录: " + pythonAppDir);
+        try (var walk = Files.walk(pythonAppDir)) {
+            return walk
+                .filter(Files::isRegularFile)
+                .filter(p -> p.getFileName().toString().endsWith(".py"))
+                .filter(p -> !p.toString().contains("__pycache__"))
+                .sorted(Comparator.comparing(Path::toString))
+                .toList();
+        }
+    }
+
+    private static List<String> findRedisCacheClientInvocations(ParsedCompilationUnit unit) {
+        List<String> hits = new ArrayList<>();
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                ExpressionTree select = node.getMethodSelect();
+                if (
+                    select instanceof MemberSelectTree memberSelect && "cache".equals(memberSelect.getIdentifier().toString()) && node.getArguments().isEmpty()
+                ) {
+                    hits.add(memberSelect.getExpression() + ".cache()");
+                }
+                return super.visitMethodInvocation(node, unused);
+            }
+
+            @Override
+            public Void visitMemberReference(MemberReferenceTree node, Void unused) {
+                String qualifier = node.getQualifierExpression().toString();
+                if (
+                    "cache".equals(node.getName().toString()) &&
+                    ("RedisClients".equals(qualifier) || "cn.bugstack.ai.infrastructure.redis.RedisClients".equals(qualifier))
+                ) {
+                    hits.add(qualifier + "::cache");
+                }
+                return super.visitMemberReference(node, unused);
+            }
+        }.scan(unit.tree(), null);
+        return hits;
+    }
+
+    private static List<String> findComposeAiRedisSecurityViolations(String composeContent) {
+        List<String> violations = new ArrayList<>();
+        if (Pattern.compile("(?i)\\bAI_REDIS_SECURITY_URL\\b").matcher(composeContent).find()) {
+            violations.add("compose.yml 严禁声明或传递 AI_REDIS_SECURITY_URL");
+        }
+        String aiBlock = extractComposeServiceBlock(composeContent, "ai");
+        if (aiBlock.isBlank()) {
+            violations.add("compose.yml 缺少 services.ai 定义，无法验证 ADR-03 方案 Y 隔离");
+            return violations;
+        }
+        if (!aiBlock.contains("redis-cache")) {
+            violations.add("compose.yml services.ai 必须绑定 redis-cache 实例（ADR-03 方案 Y）");
+        }
+        if (COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(aiBlock).find()) {
+            violations.add("compose.yml services.ai 严禁引用 redis-security / AI_REDIS_SECURITY_URL / REDIS_SECURITY_PASSWORD");
+        }
+        return violations;
+    }
+
+    private static String extractComposeServiceBlock(String composeContent, String serviceName) {
+        List<String> lines = composeContent.lines().toList();
+        boolean inServices = false;
+        boolean inTarget = false;
+        StringBuilder block = new StringBuilder();
+        String targetHeader = "  " + serviceName + ":";
+        for (String line : lines) {
+            if (!inServices) {
+                if (line.equals("services:")) {
+                    inServices = true;
+                }
+                continue;
+            }
+            if (!inTarget) {
+                if (!line.isEmpty() && !Character.isWhitespace(line.charAt(0)) && !line.startsWith("#")) {
+                    break;
+                }
+                if (line.equals(targetHeader) || line.startsWith(targetHeader + " ")) {
+                    inTarget = true;
+                    block.append(line).append('\n');
+                }
+                continue;
+            }
+            if (!line.isBlank() && !line.trim().startsWith("#")) {
+                int indent = 0;
+                while (indent < line.length() && line.charAt(indent) == ' ') {
+                    indent++;
+                }
+                if (indent <= 2) {
+                    break;
+                }
+            }
+            block.append(line).append('\n');
+        }
+        return block.toString();
+    }
+
+    private static List<String> findHandRolledInfrastructureViolations(String relativePath, String content) {
+        List<String> violations = new ArrayList<>();
+        if (!PHASE1_LEGACY_RESP2_FILES.contains(relativePath) && HAND_ROLLED_RESP2_PATTERN.matcher(content).find()) {
+            violations.add(relativePath + " 疑似新增手写 RESP2 字节协议编解码（请复用成熟 Redis 客户端）");
+        }
+        if (!PHASE1_LEGACY_PROMETHEUS_TEXT_FILES.contains(relativePath) && HAND_ROLLED_PROMETHEUS_TEXT_PATTERN.matcher(content).find()) {
+            violations.add(relativePath + " 疑似新增手拼 Prometheus # HELP/# TYPE 暴露文本（请复用 Micrometer / prometheus_client）");
+        }
+        if (
+            !PHASE1_LEGACY_CIRCUIT_BREAKER_FILES.contains(relativePath) &&
+            HALF_OPEN_TOKEN_PATTERN.matcher(content).find() &&
+            OPEN_OR_CLOSED_TOKEN_PATTERN.matcher(content).find()
+        ) {
+            violations.add(relativePath + " 疑似新增自研熔断器状态机（HALF_OPEN/OPEN/CLOSED，请复用 Resilience4j 等成熟组件）");
+        }
+        return violations;
+    }
+
+    private static boolean hasFineGrainedRealtimeMerchantPermissionCheck(String source) {
+        if (source == null || source.isBlank()) {
+            return false;
+        }
+        String codeOnly = stripJavaComments(source);
+        return REALTIME_PERMISSION_CHECK_PATTERN.matcher(codeOnly).find();
+    }
+
+    private static String stripJavaComments(String source) {
+        StringBuilder out = new StringBuilder(source.length());
+        int n = source.length();
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean inTextBlock = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        for (int i = 0; i < n; i++) {
+            char c = source.charAt(i);
+            char next = i + 1 < n ? source.charAt(i + 1) : '\0';
+            char next2 = i + 2 < n ? source.charAt(i + 2) : '\0';
+            if (inLineComment) {
+                if (c == '\n') {
+                    inLineComment = false;
+                    out.append(c);
+                }
+                continue;
+            }
+            if (inBlockComment) {
+                if (c == '*' && next == '/') {
+                    inBlockComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (inTextBlock) {
+                if (c == '\\' && i + 1 < n) {
+                    out.append(c).append(next);
+                    i++;
+                } else if (c == '"' && next == '"' && next2 == '"') {
+                    out.append("\"\"\"");
+                    i += 2;
+                    inTextBlock = false;
+                } else {
+                    out.append(c);
+                }
+                continue;
+            }
+            if (inSingle) {
+                out.append(c);
+                if (c == '\\' && i + 1 < n) {
+                    out.append(next);
+                    i++;
+                } else if (c == '\'') {
+                    inSingle = false;
+                }
+                continue;
+            }
+            if (inDouble) {
+                out.append(c);
+                if (c == '\\' && i + 1 < n) {
+                    out.append(next);
+                    i++;
+                } else if (c == '"') {
+                    inDouble = false;
+                }
+                continue;
+            }
+            if (c == '/' && next == '/') {
+                inLineComment = true;
+                i++;
+                continue;
+            }
+            if (c == '/' && next == '*') {
+                inBlockComment = true;
+                i++;
+                continue;
+            }
+            if (c == '"' && next == '"' && next2 == '"') {
+                inTextBlock = true;
+                out.append("\"\"\"");
+                i += 2;
+                continue;
+            }
+            if (c == '\'') {
+                inSingle = true;
+            } else if (c == '"') {
+                inDouble = true;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static List<String> findMissingStreamingProtocolTokens(String relativePath, String content) {
+        List<String> missing = new ArrayList<>();
+        boolean isMarkdown = relativePath.endsWith(".md");
+        boolean isJava = relativePath.endsWith(".java");
+        boolean isJs = relativePath.endsWith(".js");
+        for (String event : AI_STREAMING_REQUIRED_EVENTS) {
+            String quoted = Pattern.quote(event);
+            Pattern pattern;
+            if (isMarkdown) {
+                pattern = Pattern.compile("(?:\"|'|`)" + quoted + "(?:\"|'|`)");
+            } else if (isJava) {
+                pattern = Pattern.compile("\"" + quoted + "\"");
+            } else if (isJs && "reset".equals(event)) {
+                pattern = Pattern.compile("(?:\"|')reset(?:\"|')|(?:safeData|safePayload|data|payload)\\??\\.reset\\b");
+            } else {
+                pattern = Pattern.compile("(?:\"|')" + quoted + "(?:\"|')");
+            }
+            if (!pattern.matcher(content).find()) {
+                missing.add(event);
+            }
+        }
+        return missing;
+    }
+
+    private static List<HttpEndpoint> discoverNonPublicMerchantEndpoints() {
+        List<HttpEndpoint> endpoints = new ArrayList<>();
+        for (Class<?> clazz : productionClasses) {
+            if (clazz.isInterface() || clazz.isAnnotation()) {
+                continue;
+            }
+            List<String> classPrefixes = extractClassMappingPaths(clazz);
+            for (Method method : clazz.getDeclaredMethods()) {
+                if (method.isSynthetic()) {
+                    continue;
+                }
+                List<HttpMapping> methodMappings = extractMethodMappings(method);
+                for (HttpMapping mapping : methodMappings) {
+                    for (String prefix : classPrefixes) {
+                        for (String subPath : mapping.paths()) {
+                            String fullPath = joinHttpPaths(prefix, subPath);
+                            boolean isMerchantPath = fullPath.startsWith("/api/v1/merchants/") || fullPath.startsWith("/merchants/");
+                            boolean isPublicMerchantPath =
+                                "/api/v1/merchants/public".equals(fullPath) ||
+                                fullPath.startsWith("/api/v1/merchants/public/") ||
+                                "/merchants/public".equals(fullPath) ||
+                                fullPath.startsWith("/merchants/public/");
+                            if (isMerchantPath && !isPublicMerchantPath) {
+                                endpoints.add(new HttpEndpoint(clazz, method, mapping.httpVerb(), fullPath));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        endpoints.sort(
+            Comparator.comparing(HttpEndpoint::fullPath)
+                .thenComparing(e -> e.owner().getName())
+                .thenComparing(e -> e.method().getName())
+        );
+        return endpoints;
     }
 
     private static boolean isFrontendTemplateOrScriptFile(Path file) {
@@ -830,7 +1350,8 @@ class ArchitectureFitnessTest {
     private static Set<String> findAiEngineFields(Class<?> targetClass) {
         Set<String> engineFields = new HashSet<>();
         for (Map.Entry<String, Class<?>> entry : collectAllFields(targetClass).entrySet()) {
-            if ("cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort".equals(entry.getValue().getName())) {
+            String typeName = entry.getValue().getName();
+            if (LONG_RUNNING_AI_PORT_TYPES.contains(typeName) || typeName.startsWith(GATEWAY_PACKAGE_PREFIX)) {
                 engineFields.add(entry.getKey());
             }
         }
@@ -842,7 +1363,7 @@ class ArchitectureFitnessTest {
         assertNotNull(parsed, "缺少源码 AST: " + caseClass.getName());
 
         Set<String> engineFields = findAiEngineFields(caseClass);
-        assertFalse(engineFields.isEmpty(), caseClass.getSimpleName() + " 未找到 IAiEnginePort 字段");
+        assertFalse(engineFields.isEmpty(), caseClass.getSimpleName() + " 未找到 AI/Agent 远程端口字段");
 
         Set<String> methodsCallingEngine = new HashSet<>();
         Map<String, Set<String>> intraClassCallers = new HashMap<>();
@@ -1392,6 +1913,8 @@ class ArchitectureFitnessTest {
                 }
             } else if ("jar".equals(url.getProtocol())) {
                 JarURLConnection connection = (JarURLConnection) url.openConnection();
+                // 关闭连接级缓存以获取独立 JarFile 句柄，避免 try-with-resources 关闭类加载器共享缓存的 JAR 导致后续 Class.forName 失败。
+                connection.setUseCaches(false);
                 try (JarFile jarFile = connection.getJarFile()) {
                     Enumeration<JarEntry> entries = jarFile.entries();
                     while (entries.hasMoreElements()) {
@@ -1519,6 +2042,12 @@ class ArchitectureFitnessTest {
     }
 
     private record HttpMapping(String httpVerb, List<String> paths) {}
+
+    private record HttpEndpoint(Class<?> owner, Method method, String verb, String fullPath) {
+        String describe() {
+            return verb + " " + fullPath + " (" + owner.getSimpleName() + "#" + method.getName() + ")";
+        }
+    }
 
     private record AdminEndpoint(Class<?> owner, Method method, String verb, String fullPath) {
         String describe() {
