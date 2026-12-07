@@ -621,20 +621,97 @@ class IncrementalAnswerExtractor:
             self._emitted_tail = (self._emitted_tail + out)[-tail_window:]
         return out
 
+    _JSON_STR_SPECIAL_RE = re.compile(r'["\\\x00-\x1f\ud800-\udfff]')
+    _SKIP_STR_SPECIAL_RE = re.compile(r'["\\]')
+    _SKIP_STRUCT_RE = re.compile(r'["{}\[\],]')
+
     def feed(self, fragment: str) -> str:
         """喂入原始流式 JSON 片段，返回当前已通过前瞻安全检查的可推送文本。"""
         if not fragment or self.blocked or self.completed:
             return ""
-        for ch in fragment:
-            if self.blocked or self.completed:
-                break
-            if self._state == "seek_root":
-                if ch == "{":
-                    self._depth = 1
+        n = len(fragment)
+        i = 0
+        while i < n and not self.blocked and not self.completed:
+            state = self._state
+            if state == "target_str":
+                # C 引擎批量扫描普通字符，跳过逐字符 Python 循环。
+                if not self._escape and self._unicode_buf is None and self._high_surrogate is None:
+                    m = self._JSON_STR_SPECIAL_RE.search(fragment, i)
+                    end = m.start() if m is not None else n
+                    if end > i:
+                        seg = fragment[i:end]
+                        self._pending += seg
+                        if self.guard_pattern is not None and self.guard_pattern.search(self._emitted_tail + self._pending):
+                            self.blocked = True
+                            self._pending = ""
+                            return ""
+                        i = end
+                        if i >= n:
+                            break
+                ch = fragment[i]
+                i += 1
+                decoded, closed, malformed = self._decode_string_char(ch)
+                if malformed:
+                    self.blocked = True
+                    self._pending = ""
+                    return ""
+                if decoded:
+                    self._pending += decoded
+                    if self.guard_pattern is not None and self.guard_pattern.search(self._emitted_tail + self._pending):
+                        self.blocked = True
+                        self._pending = ""
+                        return ""
+                if closed:
+                    self.completed = True
+                    break
+                continue
+
+            if state == "skip_val":
+                if self._in_str:
+                    if self._escape:
+                        self._escape = False
+                        i += 1
+                        continue
+                    m = self._SKIP_STR_SPECIAL_RE.search(fragment, i)
+                    if m is None:
+                        break
+                    ch = m.group(0)
+                    i = m.end()
+                    if ch == "\\":
+                        self._escape = True
+                    else:
+                        self._in_str = False
+                    continue
+                m = self._SKIP_STRUCT_RE.search(fragment, i)
+                if m is None:
+                    break
+                ch = m.group(0)
+                i = m.end()
+                if ch == '"':
+                    self._in_str = True
+                    self._escape = False
+                elif ch in "{[":
+                    self._depth += 1
+                elif ch in "}]":
+                    self._depth -= 1
+                    if self._depth <= 0:
+                        self.completed = True
+                elif ch == "," and self._depth == 1:
                     self._state = "top_key_wait"
                 continue
 
-            if self._state == "top_key_wait":
+            if state == "seek_root":
+                pos = fragment.find("{", i)
+                if pos < 0:
+                    break
+                self._depth = 1
+                self._state = "top_key_wait"
+                i = pos + 1
+                continue
+
+            ch = fragment[i]
+            i += 1
+            if state == "top_key_wait":
                 if ch.isspace() or ch == ",":
                     continue
                 if ch == '"':
@@ -648,7 +725,7 @@ class IncrementalAnswerExtractor:
                     self.completed = True
                 continue
 
-            if self._state == "top_key_str":
+            if state == "top_key_str":
                 decoded, closed, malformed = self._decode_string_char(ch)
                 if malformed:
                     self.blocked = True
@@ -661,7 +738,7 @@ class IncrementalAnswerExtractor:
                     self._state = "after_top_key"
                 continue
 
-            if self._state == "after_top_key":
+            if state == "after_top_key":
                 if ch.isspace():
                     continue
                 if ch == ":":
@@ -670,7 +747,7 @@ class IncrementalAnswerExtractor:
                     self._state = "skip_val"
                 continue
 
-            if self._state == "top_val_start":
+            if state == "top_val_start":
                 if ch.isspace():
                     continue
                 if self._matched_key and ch == '"':
@@ -688,45 +765,6 @@ class IncrementalAnswerExtractor:
                         self._depth = 0
                         self.completed = True
                 continue
-
-            if self._state == "target_str":
-                decoded, closed, malformed = self._decode_string_char(ch)
-                if malformed:
-                    self.blocked = True
-                    self._pending = ""
-                    return ""
-                if decoded:
-                    self._pending += decoded
-                    # 实时检查前瞻缓冲区，避免长 chunk 中途违禁短语漏出。
-                    if self.guard_pattern is not None and self.guard_pattern.search(self._emitted_tail + self._pending):
-                        self.blocked = True
-                        self._pending = ""
-                        return ""
-                if closed:
-                    self.completed = True
-                    break
-                continue
-
-            if self._state == "skip_val":
-                if self._in_str:
-                    if self._escape:
-                        self._escape = False
-                    elif ch == "\\":
-                        self._escape = True
-                    elif ch == '"':
-                        self._in_str = False
-                    continue
-                if ch == '"':
-                    self._in_str = True
-                    self._escape = False
-                elif ch in "{[":
-                    self._depth += 1
-                elif ch in "}]":
-                    self._depth -= 1
-                    if self._depth <= 0:
-                        self.completed = True
-                elif ch == "," and self._depth == 1:
-                    self._state = "top_key_wait"
 
         return self._check_guard_and_flush(flush_all=False)
 

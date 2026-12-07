@@ -9,7 +9,13 @@ import time
 from typing import Any
 
 from .egress import PII_PATTERN
-from .observability import record_stage_timings, redact_sensitive_text
+from .genui_protocol import (
+    IncrementalGenUiParser,
+    extract_text_props_from_ops,
+    synthesize_grounded_genui_ops,
+)
+from .genui_skill import build_genui_prompt, classify_ui_intent
+from .observability import record_stage_timings, redact_sensitive_text, request_id as obs_request_id
 from .provider import IncrementalAnswerExtractor
 from .ranking import (
     mmr_category_rerank,
@@ -756,8 +762,11 @@ def answer(
     _stream_delta=None,
     _stream_reset=None,
     answer_preview: bool = True,
+    ui_patch_cb=None,
 ) -> dict:
     started = time.perf_counter()
+    req_id = obs_request_id.get()
+    surface_id = f"surface-{req_id}" if req_id and req_id != "background" else "surface-main"
     retrieval_ms = 0.0
     rerank_ms = 0.0
     llm_ms = 0.0
@@ -813,6 +822,20 @@ def answer(
                     valid_sku_ids=set(),
                 )
             ):
+                raise StreamCancelled()
+        if ui_patch_cb is not None:
+            public_evidence = [c for c in evidence if isinstance(c, dict) and c.get('documentId') in egress]
+            early_ops = synthesize_grounded_genui_ops(
+                question=question,
+                answer_text=ans_text,
+                offers=[],
+                recommendations=[],
+                citations=public_evidence,
+                surface_id=surface_id,
+                revision=1,
+                budget_cent=limit,
+            )
+            if ui_patch_cb({'surfaceId': surface_id, 'reset': False, 'final': True, 'phase': 'final', 'ops': early_ops}):
                 raise StreamCancelled()
         _emit_verified_deltas(ans_text, '', _stream_delta)
         total_ms = (time.perf_counter() - started) * 1000.0
@@ -1093,35 +1116,62 @@ def answer(
             )
         ):
             raise StreamCancelled()
+    if ui_patch_cb is not None:
+        public_evidence = [c for c in evidence if isinstance(c, dict) and c.get('documentId') in egress]
+        phase1_ops = synthesize_grounded_genui_ops(
+            question=question,
+            answer_text='',
+            offers=candidates or offers,
+            recommendations=local_recommendations,
+            citations=public_evidence,
+            surface_id=surface_id,
+            revision=1,
+            budget_cent=limit,
+        )
+        if ui_patch_cb({'surfaceId': surface_id, 'reset': False, 'final': False, 'phase': 'preview', 'ops': phase1_ops}):
+            raise StreamCancelled()
 
     mode = 'LOCAL_RETRIEVAL_DEMO'
     warning = '本次为本地检索演示，未调用大语言模型。'
     text = ''
     emitted_live_text = ''
+    emitted_live_genui = False
     has_non_public_citation = any(c['documentId'] not in egress for c in evidence)
     non_public_titles = _collect_non_public_titles(store, egress)
     live_abort_reason = ''
 
     if store.settings.llm_key and answer_preview:
         try:
+            authorized_evidence = [e for e in evidence if e['documentId'] in egress]
             model_payload = {
                 'question': question,
                 'history': clean_history[-3:],
-                'authorizedEvidence': [e for e in evidence if e['documentId'] in egress],
+                'authorizedEvidence': authorized_evidence,
                 'candidates': candidates,
                 'budgetCent': limit,
                 'requestedQuantity': requested,
             }
+            system_prompt = ANSWER_SYSTEM
+            if ui_patch_cb is not None:
+                ui_intent = classify_ui_intent(question, candidates or offers, authorized_evidence)
+                system_prompt = ANSWER_SYSTEM + '\n\n' + build_genui_prompt(
+                    ui_intent,
+                    candidates or offers,
+                    authorized_evidence,
+                )
             t_llm = time.perf_counter()
             try:
-                if _stream_progress is None and _stream_delta is None:
-                    result = store.provider.complete(ANSWER_SYSTEM, model_payload)
+                if _stream_progress is None and _stream_delta is None and ui_patch_cb is None:
+                    result = store.provider.complete(system_prompt, model_payload)
                 else:
                     fragments: list[str] = []
                     total_stream_bytes = 0
                     # 存在非公开内部引用或硬规格约束时禁止实时透传未全检 LLM 草稿，改由全检后统一分块或安全模板下发。
                     allow_live_passthrough = (
                         _stream_delta is not None and not specs.active and not has_non_public_citation
+                    )
+                    allow_live_genui = (
+                        ui_patch_cb is not None and not specs.active and not has_non_public_citation
                     )
                     live_extractor = (
                         IncrementalAnswerExtractor(lookahead=0, guard_pattern=None)
@@ -1133,8 +1183,69 @@ def answer(
                         if allow_live_passthrough
                         else None
                     )
+                    genui_extractor = (
+                        IncrementalAnswerExtractor(field_name='genui', lookahead=0, guard_pattern=None)
+                        if allow_live_genui
+                        else None
+                    )
+                    genui_parser = (
+                        IncrementalGenUiParser(valid_sku_ids=candidate_sku_ids, valid_doc_ids=egress)
+                        if allow_live_genui
+                        else None
+                    )
+                    genui_security = (
+                        StreamSecurityBuffer(non_public_titles=non_public_titles)
+                        if allow_live_genui
+                        else None
+                    )
+                    held_genui_ops: list[dict[str, Any]] = []
+
+                    def _process_genui_ops(parsed_ops: list[dict[str, Any]], *, flush_pending: bool = False) -> None:
+                        nonlocal emitted_live_genui, live_abort_reason
+                        if genui_security is None or ui_patch_cb is None or genui_security.aborted:
+                            return
+                        for op_text in extract_text_props_from_ops(parsed_ops):
+                            direct_v = detect_sensitive_violation(op_text, non_public_titles)
+                            if direct_v is not None:
+                                genui_security.abort(direct_v)
+                                held_genui_ops.clear()
+                                if not live_abort_reason:
+                                    live_abort_reason = direct_v
+                                return
+                            genui_security.feed(op_text + '\n')
+                            if genui_security.aborted:
+                                held_genui_ops.clear()
+                                if not live_abort_reason:
+                                    live_abort_reason = genui_security.abort_reason
+                                return
+                        if parsed_ops:
+                            held_genui_ops.extend(parsed_ops)
+                        if flush_pending:
+                            genui_security.finalize()
+                            if genui_security.aborted:
+                                held_genui_ops.clear()
+                                if not live_abort_reason:
+                                    live_abort_reason = genui_security.abort_reason
+                                return
+                        elif genui_security._has_suspicious_prefix(genui_security.pending_text):
+                            return
+                        if held_genui_ops:
+                            to_emit = list(held_genui_ops)
+                            held_genui_ops.clear()
+                            emitted_live_genui = True
+                            if ui_patch_cb(
+                                {
+                                    'surfaceId': surface_id,
+                                    'reset': False,
+                                    'final': False,
+                                    'phase': 'incremental',
+                                    'ops': to_emit,
+                                }
+                            ):
+                                raise StreamCancelled()
+
                     streamed_any_delta = False
-                    raw_stream = store.provider.stream_complete(ANSWER_SYSTEM, model_payload)
+                    raw_stream = store.provider.stream_complete(system_prompt, model_payload)
                     stream_iter = iter(raw_stream)
                     try:
                         for fragment in stream_iter:
@@ -1164,9 +1275,32 @@ def answer(
                                         if _stream_delta(safe_piece, False):
                                             raise StreamCancelled()
                                         emitted_live_text += safe_piece
+                            if (
+                                genui_extractor is not None
+                                and genui_parser is not None
+                                and genui_security is not None
+                                and not genui_security.aborted
+                                and not genui_extractor.blocked
+                            ):
+                                raw_genui = genui_extractor.feed(fragment)
+                                if genui_extractor.blocked:
+                                    genui_security.abort('MALFORMED_STREAM_ABORTED')
+                                    if not live_abort_reason:
+                                        live_abort_reason = genui_security.abort_reason
+                                elif raw_genui:
+                                    parsed_ops = genui_parser.feed(raw_genui)
+                                    if parsed_ops:
+                                        _process_genui_ops(parsed_ops)
                             if not streamed_any_delta and _stream_progress is not None:
                                 if _stream_progress(frag_bytes):
                                     raise StreamCancelled()
+                        if (
+                            genui_parser is not None
+                            and genui_security is not None
+                            and not genui_security.aborted
+                        ):
+                            tail_ops = genui_parser.finalize()
+                            _process_genui_ops(tail_ops, flush_pending=True)
                     finally:
                         for obj in (stream_iter, raw_stream) if raw_stream is not stream_iter else (stream_iter,):
                             close_fn = getattr(obj, 'close', None)
@@ -1304,14 +1438,55 @@ def answer(
         text = '\n'.join(parts)
 
     # 第二阶段流式增量收口：补齐剩余安全尾部，或在安全回滚时发送独立 reset 事件（schemaVersion=2）替换展示文本。
+    reset_already_sent = False
+
+    def _tracked_stream_reset(replacement_text, reason='STREAM_RECONCILED', clear_preview=True):
+        nonlocal reset_already_sent
+        reset_already_sent = True
+        return _stream_reset(replacement_text, reason, clear_preview)
+
     _emit_verified_deltas(
         text,
         emitted_live_text,
         _stream_delta,
-        stream_reset=_stream_reset,
+        stream_reset=_tracked_stream_reset if _stream_reset is not None else None,
         reset_reason=live_abort_reason or 'POST_VERIFICATION_RECONCILED',
         clear_preview=True,
     )
+    if ui_patch_cb is not None:
+        if emitted_live_genui and (live_abort_reason or mode == 'LOCAL_FALLBACK') and not reset_already_sent:
+            if ui_patch_cb(
+                {
+                    'surfaceId': surface_id,
+                    'reset': True,
+                    'final': False,
+                    'bumpRevision': True,
+                    'clearPreview': True,
+                    'reason': live_abort_reason or 'POST_VERIFICATION_RECONCILED',
+                    'ops': [],
+                }
+            ):
+                raise StreamCancelled()
+        final_ops = synthesize_grounded_genui_ops(
+            question=question,
+            answer_text=text,
+            offers=candidates or offers,
+            recommendations=recommendations,
+            citations=evidence,
+            surface_id=surface_id,
+            revision=1,
+            budget_cent=limit,
+        )
+        if ui_patch_cb(
+            {
+                'surfaceId': surface_id,
+                'reset': False,
+                'final': True,
+                'phase': 'final',
+                'ops': final_ops,
+            }
+        ):
+            raise StreamCancelled()
 
     total_ms = (time.perf_counter() - started) * 1000.0
     recorded_timings = record_stage_timings(

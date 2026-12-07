@@ -324,6 +324,7 @@ class QueryRequest(StrictModel):
     semanticSkuIds: list[str] = Field(default_factory=list, max_length=300)
     answerPreview: bool = True
     streamText: bool = False
+    streamUiPatch: bool = False
 
 
 class RecallRequest(StrictModel):
@@ -832,24 +833,80 @@ def create_app(settings: Settings | None = None):
                 publish("proposal_preview", payload)
                 return stopped.is_set()
 
+            req_id = obs_request_id.get()
+            surface_id = f"surface-{req_id}" if req_id and req_id != "background" else "surface-main"
             revision = 1
+            ui_base_revision = 0
+            ui_lock = threading.Lock()
+
+            def emit_ui_patch(payload: dict[str, Any]) -> bool:
+                nonlocal revision, ui_base_revision
+                if stopped.is_set():
+                    return True
+                with ui_lock:
+                    if payload.get("bumpRevision"):
+                        revision += 1
+                    cur_rev = int(payload.get("revision") or revision)
+                    base_rev = (
+                        int(payload["baseRevision"])
+                        if "baseRevision" in payload and payload["baseRevision"] is not None
+                        else ui_base_revision
+                    )
+                    ui_base_revision = cur_rev
+                    event_payload: dict[str, Any] = {
+                        "schemaVersion": 2,
+                        "surfaceId": str(payload.get("surfaceId") or surface_id),
+                        "revision": cur_rev,
+                        "baseRevision": base_rev,
+                        "reset": bool(payload.get("reset", False)),
+                        "final": bool(payload.get("final", False)),
+                        "ops": list(payload.get("ops") or []),
+                    }
+                    if payload.get("reason"):
+                        event_payload["reason"] = str(payload["reason"])
+                    if "clearPreview" in payload:
+                        event_payload["clearPreview"] = bool(payload["clearPreview"])
+                    if payload.get("phase"):
+                        event_payload["phase"] = str(payload["phase"])
+                publish("ui_patch", event_payload)
+                return stopped.is_set()
 
             def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True):
-                nonlocal emitted_delta, revision
+                nonlocal emitted_delta, revision, ui_base_revision
                 if stopped.is_set():
                     return True
                 emitted_delta = True
-                revision += 1
+                with ui_lock:
+                    revision += 1
+                    cur_rev = revision
+                    prev_rev = ui_base_revision
+                    if request.streamUiPatch:
+                        ui_base_revision = cur_rev
                 publish(
                     "reset",
                     {
                         "schemaVersion": 2,
-                        "revision": revision,
+                        "revision": cur_rev,
                         "reason": reason or "STREAM_RECONCILED",
                         "clearPreview": bool(clear_preview),
                         "replacementText": replacement_text or "",
                     },
                 )
+                if request.streamUiPatch:
+                    publish(
+                        "ui_patch",
+                        {
+                            "schemaVersion": 2,
+                            "surfaceId": surface_id,
+                            "revision": cur_rev,
+                            "baseRevision": prev_rev,
+                            "reset": True,
+                            "final": False,
+                            "clearPreview": bool(clear_preview),
+                            "reason": reason or "STREAM_RECONCILED",
+                            "ops": [],
+                        },
+                    )
                 return stopped.is_set()
 
             def emit_delta(chunk, reset=False):
@@ -874,6 +931,8 @@ def create_app(settings: Settings | None = None):
                     if enable_delta:
                         extra_kwargs["_stream_delta"] = emit_delta
                         extra_kwargs["_stream_reset"] = emit_reset
+                    if request.streamUiPatch:
+                        extra_kwargs["ui_patch_cb"] = emit_ui_patch
                     result = answer(
                         store,
                         request.question,

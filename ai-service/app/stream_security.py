@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import lru_cache
 import re
 import time
 
@@ -41,36 +42,159 @@ _TRAILING_PARTIAL_TOKENS = (
 _TRAILING_PII_HINT_RE = re.compile(
     r'(?:(?:\+?86[\s-]?)?1[3-9][\d\s-]{2,12}|0\d{2,3}-?\d{2,8}|\d{6,18}|[\w.+-]+@[\w.-]*)$'
 )
+def _scoped_pattern(pat: re.Pattern[str]) -> str:
+    src = pat.pattern
+    if src.startswith('(?i)'):
+        return '(?i:' + src[4:] + ')'
+    if pat.flags & re.IGNORECASE:
+        return '(?i:' + src + ')'
+    return '(?:' + src + ')'
 
 
-def _has_trailing_partial_prefix(text: str, extra_titles: tuple[str, ...]) -> bool:
-    lower = text.lower()
-    for token in _TRAILING_PARTIAL_TOKENS:
-        for k in range(2, min(len(token) - 1, len(lower)) + 1):
-            if lower.endswith(token[:k]):
+# 合并快速预检正则：干净分片只需一次 C 引擎扫描；命中后再按原始优先级返回精确原因码。
+_FAST_BUILTIN_VIOLATION_RE = re.compile(
+    '|'.join(
+        _scoped_pattern(p)
+        for p in (_FAKE_EXEC_ANSWER_RE, _TRACEBACK_RE, _OUTPUT_SECRET_RE, _SERVICE_URL_RE, PII_PATTERN)
+    )
+)
+
+
+def _build_trailing_prefix_index(tokens: Iterable[str], *, lower: bool = False) -> tuple[frozenset[str], dict[str, tuple[int, ...]]]:
+    """为所有长度 2..len-1 的真前缀建立按末 2 字符分桶的 O(1) 查表索引，与原始双重循环数学等价。"""
+    prefixes: set[str] = set()
+    buckets: dict[str, set[int]] = {}
+    for raw in tokens:
+        if not raw:
+            continue
+        tok = raw.lower() if lower else raw
+        tlen = len(tok)
+        if tlen < 3:
+            continue
+        for k in range(2, tlen):
+            p = tok[:k]
+            prefixes.add(p)
+            last2 = p[-2:]
+            bucket = buckets.get(last2)
+            if bucket is None:
+                buckets[last2] = {k}
+            else:
+                bucket.add(k)
+    return frozenset(prefixes), {k: tuple(sorted(v)) for k, v in buckets.items()}
+
+
+_TRAILING_TOKEN_PREFIXES, _TRAILING_TOKEN_LAST2 = _build_trailing_prefix_index(
+    _TRAILING_PARTIAL_TOKENS, lower=True
+)
+
+
+def _matches_trailing_index(text: str, prefixes: frozenset[str], last2_map: dict[str, tuple[int, ...]]) -> bool:
+    tlen = len(text)
+    if tlen < 2 or not last2_map:
+        return False
+    lens = last2_map.get(text[-2:])
+    if lens is None:
+        return False
+    for k in lens:
+        if k <= tlen and text[-k:] in prefixes:
+            return True
+    return False
+
+
+def _has_trailing_partial_prefix(
+    text: str,
+    extra_titles: tuple[str, ...],
+    *,
+    title_prefixes: frozenset[str] | None = None,
+    title_last2: dict[str, tuple[int, ...]] | None = None,
+) -> bool:
+    if len(text) >= 2:
+        # 仅取尾部受限窗口小写化，避免长缓冲整段分配。
+        tail_lower = text[-20:].lower()
+        if _matches_trailing_index(tail_lower, _TRAILING_TOKEN_PREFIXES, _TRAILING_TOKEN_LAST2):
+            return True
+        if title_prefixes is not None and title_last2 is not None:
+            if _matches_trailing_index(text, title_prefixes, title_last2):
                 return True
-    for title in extra_titles:
-        for k in range(2, min(len(title) - 1, len(text)) + 1):
-            if text.endswith(title[:k]):
+        elif extra_titles:
+            for title in extra_titles:
+                for k in range(2, min(len(title) - 1, len(text)) + 1):
+                    if text.endswith(title[:k]):
+                        return True
+    return bool(_TRAILING_PII_HINT_RE.search(text[-64:] if len(text) > 64 else text))
+
+
+@lru_cache(maxsize=64)
+def _compile_title_index(
+    titles: tuple[str, ...],
+) -> tuple[
+    frozenset[str],
+    dict[str, tuple[int, ...]],
+    frozenset[str],
+    dict[str, tuple[str, ...]],
+    int,
+]:
+    """按非公开标题集合缓存 O(1) 尾部前缀索引与首字符分桶索引，彻底消除重复编译与 O(|titles|) 线性回溯。"""
+    prefixes, last2 = _build_trailing_prefix_index(titles, lower=False)
+    by_first: dict[str, list[str]] = {}
+    max_len = 0
+    for title in titles:
+        if len(title) > max_len:
+            max_len = len(title)
+        by_first.setdefault(title[0], []).append(title)
+    return (
+        prefixes,
+        last2,
+        frozenset(by_first.keys()),
+        {ch: tuple(items) for ch, items in by_first.items()},
+        max_len,
+    )
+
+
+def _match_titles_fast(
+    text: str,
+    first_chars: frozenset[str],
+    by_first: dict[str, tuple[str, ...]],
+) -> bool:
+    if not first_chars or not text:
+        return False
+    # C 级集合交集过滤：仅检验窗口中实际出现过首字符的候选标题，与全量 substring 扫描数学等价。
+    hits = first_chars.intersection(text)
+    if not hits:
+        return False
+    for ch in hits:
+        for title in by_first[ch]:
+            if title in text:
                 return True
-    return bool(_TRAILING_PII_HINT_RE.search(text))
+    return False
 
 
-def detect_sensitive_violation(text: str, non_public_titles: Iterable[str] = ()) -> str | None:
+def detect_sensitive_violation(
+    text: str,
+    non_public_titles: Iterable[str] = (),
+    *,
+    title_first_chars: frozenset[str] | None = None,
+    titles_by_first: dict[str, tuple[str, ...]] | None = None,
+) -> str | None:
     """检查文本是否命中敏感规则或非公开文档标题；仅返回受控原因码，绝不回显原文。"""
     if not text:
         return None
-    if _FAKE_EXEC_ANSWER_RE.search(text):
-        return 'FAKE_EXECUTION_BLOCKED'
-    if _TRACEBACK_RE.search(text):
-        return 'TRACEBACK_BLOCKED'
-    if _OUTPUT_SECRET_RE.search(text) or _SERVICE_URL_RE.search(text):
-        return 'SECRET_OR_URL_BLOCKED'
-    if PII_PATTERN.search(text):
-        return 'PII_BLOCKED'
-    for title in non_public_titles:
-        if title and title in text:
+    if _FAST_BUILTIN_VIOLATION_RE.search(text):
+        if _FAKE_EXEC_ANSWER_RE.search(text):
+            return 'FAKE_EXECUTION_BLOCKED'
+        if _TRACEBACK_RE.search(text):
+            return 'TRACEBACK_BLOCKED'
+        if _OUTPUT_SECRET_RE.search(text) or _SERVICE_URL_RE.search(text):
+            return 'SECRET_OR_URL_BLOCKED'
+        if PII_PATTERN.search(text):
+            return 'PII_BLOCKED'
+    if title_first_chars is not None and titles_by_first is not None:
+        if _match_titles_fast(text, title_first_chars, titles_by_first):
             return 'INTERNAL_TITLE_BLOCKED'
+    elif non_public_titles:
+        for title in non_public_titles:
+            if title and title in text:
+                return 'INTERNAL_TITLE_BLOCKED'
     return None
 
 
@@ -100,6 +224,13 @@ class StreamSecurityBuffer:
         self._non_public_titles = tuple(
             sorted({t.strip() for t in non_public_titles if isinstance(t, str) and len(t.strip()) >= 2})
         )
+        (
+            self._title_prefixes,
+            self._title_last2,
+            self._title_first_chars,
+            self._titles_by_first,
+            self._max_title_len,
+        ) = _compile_title_index(self._non_public_titles)
         self._pending = ''
         self._emitted_tail = ''
         self._hold_started_at: float | None = None
@@ -117,22 +248,40 @@ class StreamSecurityBuffer:
         self._hold_started_at = None
 
     def _has_suspicious_prefix(self, text: str) -> bool:
-        return bool(text) and (bool(_SUSPICIOUS_PREFIX_RE.search(text)) or _has_trailing_partial_prefix(text, self._non_public_titles))
+        return bool(text) and (
+            bool(_SUSPICIOUS_PREFIX_RE.search(text))
+            or _has_trailing_partial_prefix(
+                text,
+                self._non_public_titles,
+                title_prefixes=self._title_prefixes,
+                title_last2=self._title_last2,
+            )
+        )
 
     def _compute_safe_cut(self) -> int:
         pending = self._pending
         total_len = len(pending)
-        if total_len <= self.lookahead_chars and len(pending.encode('utf-8')) <= self.lookahead_max_bytes:
+        if total_len == 0:
             return 0
-        cut = max(0, total_len - self.lookahead_chars)
-        while cut < total_len and len(pending[cut:].encode('utf-8')) > self.lookahead_max_bytes:
+        max_chars = self.lookahead_chars
+        max_bytes = self.lookahead_max_bytes
+        if total_len <= max_chars:
+            if total_len * 4 <= max_bytes or len(pending.encode('utf-8')) <= max_bytes:
+                return 0
+            cut = 0
+        else:
+            cut = total_len - max_chars
+            # 单次 C 级 UTF-8 长度核验：99.9% BMP/CJK 场景一步命中，无需逐字符 Python 循环。
+            if max_chars * 4 <= max_bytes or len(pending[cut:].encode('utf-8')) <= max_bytes:
+                return cut
+        while cut < total_len and len(pending[cut:].encode('utf-8')) > max_bytes:
             cut += 1
         return cut
 
     def feed(self, chunk: str) -> str:
         if self.aborted or not chunk:
             return ''
-        cleaned = _CONTROL_OR_SURROGATE_RE.sub('', chunk)
+        cleaned = _CONTROL_OR_SURROGATE_RE.sub('', chunk) if _CONTROL_OR_SURROGATE_RE.search(chunk) else chunk
         if not cleaned:
             return ''
         now = self._clock()
@@ -140,7 +289,12 @@ class StreamSecurityBuffer:
             self._hold_started_at = now
         self._pending += cleaned
 
-        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles)
+        violation = detect_sensitive_violation(
+            self._emitted_tail + self._pending,
+            self._non_public_titles,
+            title_first_chars=self._title_first_chars,
+            titles_by_first=self._titles_by_first,
+        )
         if violation is not None:
             self.abort(violation)
             return ''
@@ -163,7 +317,12 @@ class StreamSecurityBuffer:
             self._pending = ''
             self._hold_started_at = None
             return ''
-        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles)
+        violation = detect_sensitive_violation(
+            self._emitted_tail + self._pending,
+            self._non_public_titles,
+            title_first_chars=self._title_first_chars,
+            titles_by_first=self._titles_by_first,
+        )
         if violation is not None:
             self.abort(violation)
             return ''
