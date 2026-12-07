@@ -14,8 +14,6 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
-import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
-import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.AfterSaleStatusEnumVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OperationsStatisticsVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderStatusEnumVO;
@@ -34,16 +32,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 商户经营智能洞察只读用例：纯只读组合既有领域读能力，不引入新 SQL/DDL，
- * 按确定性规则输出经营健康等级、补货紧急度 Top 10 与可执行建议。
+ * 商户经营智能洞察只读用例：组合领域只读能力与窗口期 SKU 销量 SQL 聚合，
+ * 按确定性规则输出经营健康等级、补货紧急度 Top 10、扫描截断标识与可执行建议。
  */
 @Service
 @Transactional(readOnly = true)
 public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
+
+    private static final Logger log = LoggerFactory.getLogger(MerchantInsightsCaseImpl.class);
 
     public static final String HEALTH_HEALTHY = "HEALTHY";
     public static final String HEALTH_WATCH = "WATCH";
@@ -140,8 +142,9 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
             afterSales.countAfterSales(null, cleanMerchantId, AfterSaleStatusEnumVO.REQUESTED.getCode()) +
             afterSales.countAfterSales(null, cleanMerchantId, AfterSaleStatusEnumVO.DISPUTED.getCode());
 
-        // 3. 在售商品激活 SKU、实时可售库存与窗口期实销速率
-        List<ActiveSkuRef> activeSkus = loadActiveSkus(cleanMerchantId);
+        // 3. 在售商品激活 SKU、实时可售库存与窗口期实销速率（销量走 MySQL 白名单聚合，消除订单扫描上限截断）
+        ActiveSkuScanResult activeSkuScan = loadActiveSkus(cleanMerchantId);
+        List<ActiveSkuRef> activeSkus = activeSkuScan.activeSkus();
         Map<String, Long> availableBySku = loadAvailableStock(cleanMerchantId, activeSkus);
         Map<String, Long> recentSoldBySku = activeSkus.isEmpty() ? Map.of() : loadRecentSoldBySku(cleanMerchantId, windowStart, generatedAt);
 
@@ -251,13 +254,15 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
             zeroStockSkuCount,
             lowStockSkuCount,
             topAlerts,
-            actionHints
+            actionHints,
+            activeSkuScan.truncated()
         );
     }
 
-    private List<ActiveSkuRef> loadActiveSkus(String merchantId) {
+    private ActiveSkuScanResult loadActiveSkus(String merchantId) {
         List<ActiveSkuRef> activeSkus = new ArrayList<>();
         Set<String> seenSkuIds = new HashSet<>();
+        boolean reachedPageLimit = false;
         for (int page = 1; page <= MAX_SCAN_PAGES; page++) {
             List<ProductAggregate> products = catalog.searchManaged(merchantId, "", null, ProductStatusEnumVO.PUBLISHED.getCode(), page, PAGE_SIZE);
             if (products == null || products.isEmpty()) break;
@@ -277,8 +282,25 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
                 }
             }
             if (products.size() < PAGE_SIZE) break;
+            if (page == MAX_SCAN_PAGES) {
+                reachedPageLimit = true;
+            }
         }
-        return activeSkus;
+        boolean truncated = false;
+        if (reachedPageLimit) {
+            List<ProductAggregate> probe = catalog.searchManaged(merchantId, "", null, ProductStatusEnumVO.PUBLISHED.getCode(), MAX_SCAN_PAGES + 1, PAGE_SIZE);
+            truncated = probe != null && !probe.isEmpty();
+            if (truncated) {
+                log.warn(
+                    "merchant_insights_active_sku_scan_truncated merchantId={} maxScanPages={} pageSize={} scannedActiveSkus={}",
+                    merchantId,
+                    MAX_SCAN_PAGES,
+                    PAGE_SIZE,
+                    activeSkus.size()
+                );
+            }
+        }
+        return new ActiveSkuScanResult(activeSkus, truncated);
     }
 
     private Map<String, Long> loadAvailableStock(String merchantId, List<ActiveSkuRef> activeSkus) {
@@ -299,30 +321,14 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
     }
 
     private Map<String, Long> loadRecentSoldBySku(String merchantId, Instant windowStart, Instant generatedAt) {
-        Map<String, Long> soldBySku = new HashMap<>();
-        Set<String> seenOrderIds = new HashSet<>();
-        for (int page = 1; page <= MAX_SCAN_PAGES; page++) {
-            List<OrderAggregate> batch = orders.orders(null, merchantId, null, page, PAGE_SIZE, "", windowStart);
-            if (batch == null || batch.isEmpty()) break;
-            for (OrderAggregate order : batch) {
-                if (order == null || !merchantId.equals(order.getMerchantId())) continue;
-                if (order.getId() != null && !seenOrderIds.add(order.getId())) continue;
-                OrderStatusEnumVO state = order.state();
-                // 仅统计已支付或已完成的真实需求，排除未支付、已取消与已退款订单。
-                if (state != OrderStatusEnumVO.PAID && state != OrderStatusEnumVO.COMPLETED) continue;
-                // 与 operationsStatistics SQL 严格对齐半开时间窗口 [windowStart, generatedAt)。
-                Instant createdAt = order.getCreatedAt();
-                if (createdAt == null || createdAt.isBefore(windowStart) || !createdAt.isBefore(generatedAt)) continue;
-                List<OrderItemEntity> items = order.getItems();
-                if (items == null) continue;
-                for (OrderItemEntity item : items) {
-                    if (item != null && item.skuId() != null && item.quantity() > 0) {
-                        soldBySku.merge(item.skuId(), (long) item.quantity(), Long::sum);
-                    }
-                }
+        Map<String, Long> raw = orders.soldQuantityBySku(merchantId, windowStart, generatedAt);
+        if (raw == null || raw.isEmpty()) return Map.of();
+        Map<String, Long> soldBySku = new HashMap<>(raw.size() * 2);
+        raw.forEach((skuId, quantity) -> {
+            if (skuId != null && !skuId.isBlank() && quantity != null && quantity > 0L) {
+                soldBySku.put(skuId, quantity);
             }
-            if (batch.size() < PAGE_SIZE) break;
-        }
+        });
         return soldBySku;
     }
 
@@ -410,4 +416,6 @@ public class MerchantInsightsCaseImpl implements IMerchantInsightsCase {
     }
 
     private record ActiveSkuRef(String skuId, String productId, String productTitle, String specKey) {}
+
+    private record ActiveSkuScanResult(List<ActiveSkuRef> activeSkus, boolean truncated) {}
 }

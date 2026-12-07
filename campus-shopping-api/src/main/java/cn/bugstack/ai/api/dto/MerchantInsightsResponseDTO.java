@@ -33,4 +33,5 @@ public class MerchantInsightsResponseDTO {
     private Integer lowStockSkuCount;
     private List<RestockAlertResponseDTO> restockAlerts;
     private List<String> actionHints;
+    private Boolean truncated;
 }

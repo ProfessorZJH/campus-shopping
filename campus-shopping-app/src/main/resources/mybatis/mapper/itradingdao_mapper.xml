@@ -113,6 +113,16 @@ SELECT p.id product_id, MAX(p.title) title, COALESCE(SUM(i.quantity),0) quantity
 WHERE o.status='COMPLETED' AND o.created_at &gt;= #{start} AND o.created_at &lt; #{end}<if test="merchant != null"> AND o.merchant_id=#{merchant}</if>
 GROUP BY p.id ORDER BY quantity DESC,p.id LIMIT 20
     </select>
+    <select id="soldQuantityBySku" resultType="cn.bugstack.ai.infrastructure.dao.po.SkuSoldQuantityPO">
+SELECT oi.sku_id AS skuId, COALESCE(SUM(oi.quantity),0) AS soldQuantity
+FROM trd_order o
+INNER JOIN trd_order_item oi ON o.id=oi.order_id
+WHERE o.merchant_id=#{merchantId}
+  AND o.status IN ('PAID','COMPLETED')
+  AND o.created_at &gt;= #{start}
+  AND o.created_at &lt; #{end}
+GROUP BY oi.sku_id
+    </select>
 <insert id="ensureCart">INSERT INTO trd_cart_owner(user_id) VALUES(#{user}) ON DUPLICATE KEY UPDATE user_id=user_id</insert>
 <select id="lockCart" resultType="java.lang.String">SELECT user_id FROM trd_cart_owner WHERE user_id=#{user} FOR UPDATE</select>
     <select id="itemsByOrders" resultType="cn.bugstack.ai.infrastructure.dao.po.OrderItemPO">

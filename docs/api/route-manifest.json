@@ -2787,6 +2787,23 @@
       "csrf": true
     },
     {
+      "method": "GET",
+      "path": "/api/v1/products/{productId}/favorite",
+      "controller": "DiscoveryController.java",
+      "handler": "favoriteStatus",
+      "responseType": "FavoriteStatusResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "productId",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
+    },
+    {
       "method": "POST",
       "path": "/api/v1/products/{productId}/favorite",
       "controller": "DiscoveryController.java",

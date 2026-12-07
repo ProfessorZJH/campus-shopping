@@ -23,8 +23,6 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
-import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
-import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.OperationsStatisticsVO;
 import cn.bugstack.ai.domain.trading.service.IAfterSaleQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
@@ -41,7 +39,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
@@ -73,10 +73,6 @@ class MerchantInsightsCaseTest {
 
     private static ProductAggregate publishedProduct(String productId, String merchantId, String title, List<ProductSkuEntity> skus) {
         return new ProductAggregate(productId, merchantId, "store-1", title, "校园自提商品", "drink", "", "PUBLISHED", 0, skus);
-    }
-
-    private static OrderAggregate order(String id, String merchantId, String status, Instant createdAt, List<OrderItemEntity> items) {
-        return new OrderAggregate(id, "buyer-1", merchantId, "store-1", items, status, createdAt.plusSeconds(900), createdAt);
     }
 
     private static void stubEmptyStoreData(
@@ -245,27 +241,14 @@ class MerchantInsightsCaseTest {
             )
         );
 
-        Instant withinWindow = FIXED_NOW.minusSeconds(3600);
-        when(orders.orders(null, "m-1", null, 1, 100, "", windowStart)).thenReturn(
-            List.of(
-                order(
-                    "o-1",
-                    "m-1",
-                    "COMPLETED",
-                    withinWindow,
-                    List.of(
-                        new OrderItemEntity("sku-zero-hot", "生椰拿铁", "冰大杯", 1500, 21),
-                        new OrderItemEntity("sku-low-cover", "生椰拿铁", "燕麦奶", 1800, 35)
-                    )
-                ),
-                // 已退款与已取消订单不应计入有效补货需求销量
-                order("o-refunded", "m-1", "REFUNDED", withinWindow, List.of(new OrderItemEntity("sku-zero-cold", "生椰拿铁", "热大杯", 1500, 50))),
-                order("o-canceled", "m-1", "CANCELED", withinWindow, List.of(new OrderItemEntity("sku-zero-cold", "生椰拿铁", "热大杯", 1500, 50)))
-            )
-        );
+        // SQL 聚合仅统计窗口期 [windowStart, generatedAt) 内 PAID / COMPLETED 订单的有效销量
+        when(orders.soldQuantityBySku("m-1", windowStart, FIXED_NOW)).thenReturn(Map.of("sku-zero-hot", 21L, "sku-low-cover", 35L));
 
         MerchantInsightsCaseImpl useCase = new MerchantInsightsCaseImpl(access, merchants, catalog, inventory, orders, afterSales, FIXED_CLOCK);
         MerchantInsightsSnapshot snap = useCase.insights("owner-1", "m-1", 7);
+
+        verify(orders).soldQuantityBySku("m-1", windowStart, FIXED_NOW);
+        verify(orders, never()).orders(any(), any(), any(), anyInt(), anyInt(), any(), any());
 
         assertEquals("m-1", snap.merchantId());
         assertEquals("一食堂咖啡吧", snap.merchantName());
@@ -284,6 +267,7 @@ class MerchantInsightsCaseTest {
         assertEquals(4, snap.activeSkuCount()); // 不含 INACTIVE 规格
         assertEquals(2, snap.zeroStockSkuCount());
         assertEquals(0, snap.lowStockSkuCount());
+        assertFalse(snap.truncated());
 
         // 告警排序：CRITICAL(sku-zero-hot 0天可售) -> CRITICAL(sku-zero-cold 无近期销量) -> LOW(sku-low-cover 2.8天)
         assertEquals(3, snap.restockAlerts().size());
@@ -369,7 +353,7 @@ class MerchantInsightsCaseTest {
         }
         when(catalog.searchManaged("m-watch", "", null, "PUBLISHED", 1, 100)).thenReturn(List.of(publishedProduct("p-w", "m-watch", "中性笔", skus)));
         when(inventory.stocks(anyList())).thenReturn(stocks);
-        when(orders.orders(isNull(), eq("m-watch"), isNull(), eq(1), eq(100), eq(""), any())).thenReturn(List.of());
+        when(orders.soldQuantityBySku(eq("m-watch"), any(), any())).thenReturn(Map.of());
 
         MerchantInsightsCaseImpl useCase = new MerchantInsightsCaseImpl(access, merchants, catalog, inventory, orders, afterSales, FIXED_CLOCK);
         MerchantInsightsSnapshot watchSnap = useCase.insights("owner-1", "m-watch", 7);
@@ -382,6 +366,7 @@ class MerchantInsightsCaseTest {
         assertEquals(1L, watchSnap.restockAlerts().get(0).available());
         assertEquals("LOW", watchSnap.restockAlerts().get(0).urgency());
         assertEquals(0.1, watchSnap.refundRate(), 1e-6);
+        assertFalse(watchSnap.truncated());
 
         // 构造全部健康指标（库存充足、无售后积压、低退款率 5%） -> HEALTHY
         when(merchants.find("m-healthy")).thenReturn(activeMerchant("m-healthy", "校园水果社"));
@@ -406,12 +391,13 @@ class MerchantInsightsCaseTest {
             List.of(publishedProduct("p-h", "m-healthy", "阳光玫瑰", List.of(new ProductSkuEntity("sku-h1", "500g", 2500, "ACTIVE", 0))))
         );
         when(inventory.stocks(anyList())).thenReturn(List.of(new StockVO("m-healthy", "store-1", "sku-h1", 60, 0, 0)));
-        when(orders.orders(isNull(), eq("m-healthy"), isNull(), eq(1), eq(100), eq(""), any())).thenReturn(List.of());
+        when(orders.soldQuantityBySku(eq("m-healthy"), any(), any())).thenReturn(Map.of());
 
         MerchantInsightsSnapshot healthySnap = useCase.insights("owner-1", "m-healthy", 7);
         assertEquals("HEALTHY", healthySnap.healthStatus());
         assertTrue(healthySnap.restockAlerts().isEmpty());
         assertEquals(0.05, healthySnap.refundRate(), 1e-6);
+        assertFalse(healthySnap.truncated());
     }
 
     @Test
@@ -444,6 +430,7 @@ class MerchantInsightsCaseTest {
         assertEquals(0, snap.lowStockSkuCount());
         assertTrue(snap.restockAlerts().isEmpty());
         assertFalse(snap.actionHints().isEmpty());
+        assertFalse(snap.truncated());
         verifyNoInteractions(inventory);
     }
 
@@ -472,29 +459,28 @@ class MerchantInsightsCaseTest {
             List.of(new StockVO("m-1", "store-1", "sku-1", 10, 0, 0), new StockVO("m-other", "store-2", "sku-1", 999, 0, 0))
         );
 
-        OrderAggregate atWindowStart = order("o-start", "m-1", "PAID", windowStart, List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 14)));
-        OrderAggregate atExactEnd = order("o-end", "m-1", "COMPLETED", FIXED_NOW, List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 70)));
-        OrderAggregate alienOrder = order(
-            "o-alien",
-            "m-other",
-            "COMPLETED",
-            FIXED_NOW.minusSeconds(60),
-            List.of(new OrderItemEntity("sku-1", "矿泉水", "550ml", 200, 50))
-        );
-        when(orders.orders(null, "m-1", null, 1, 100, "", windowStart)).thenReturn(List.of(atWindowStart, atWindowStart, atExactEnd, alienOrder));
+        Map<String, Long> soldBySku = new HashMap<>();
+        soldBySku.put("sku-1", 14L);
+        soldBySku.put(" ", 99L);
+        soldBySku.put("sku-neg", -3L);
+        soldBySku.put("sku-null", null);
+        when(orders.soldQuantityBySku("m-1", windowStart, FIXED_NOW)).thenReturn(soldBySku);
 
         MerchantInsightsCaseImpl useCase = new MerchantInsightsCaseImpl(access, merchants, catalog, inventory, orders, afterSales, FIXED_CLOCK);
         MerchantInsightsSnapshot snap = useCase.insights("owner-1", "m-1", 7);
 
+        verify(orders).soldQuantityBySku("m-1", windowStart, FIXED_NOW);
+        verify(orders, never()).orders(any(), any(), any(), anyInt(), anyInt(), any(), any());
         assertNull(snap.refundRate());
         assertEquals(1, snap.activeSkuCount());
         assertEquals(0, snap.zeroStockSkuCount());
         assertEquals(1, snap.lowStockSkuCount());
+        assertFalse(snap.truncated());
         assertEquals(1, snap.restockAlerts().size());
         MerchantInsightsSnapshot.RestockAlert alert = snap.restockAlerts().get(0);
         assertEquals("sku-1", alert.skuId());
         assertEquals(10L, alert.available());
-        // 仅计入 [windowStart, generatedAt) 内去重后的本商户订单：o-start(14)，排除 o-end(createdAt==generatedAt) 与 o-alien
+        // 严格对齐半开时间窗口 [windowStart, generatedAt) 的聚合销量并防御性过滤空键/非正值
         assertEquals(14L, alert.recentSoldQuantity());
         assertEquals(5.0, alert.estimatedDaysOfCover(), 1e-6);
     }
@@ -569,12 +555,14 @@ class MerchantInsightsCaseTest {
             "zeroStockSkuCount",
             "lowStockSkuCount",
             "restockAlerts",
-            "actionHints"
+            "actionHints",
+            "truncated"
         );
         Set<String> actualTopFields = new java.util.HashSet<>();
         data.fieldNames().forEachRemaining(actualTopFields::add);
         assertEquals(expectedTopFields, actualTopFields, "MerchantInsightsResponseDTO 字段集合必须与 api_response_rules.py 完全一致");
         assertTrue(data.get("refundRate").isNull());
+        assertFalse(data.get("truncated").asBoolean());
 
         JsonNode alert = data.get("restockAlerts").get(0);
         Set<String> expectedAlertFields = Set.of(

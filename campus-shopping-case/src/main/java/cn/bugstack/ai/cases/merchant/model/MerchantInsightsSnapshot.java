@@ -23,11 +23,57 @@ public record MerchantInsightsSnapshot(
     int zeroStockSkuCount,
     int lowStockSkuCount,
     List<RestockAlert> restockAlerts,
-    List<String> actionHints
+    List<String> actionHints,
+    boolean truncated
 ) {
     public MerchantInsightsSnapshot {
         restockAlerts = List.copyOf(restockAlerts == null ? List.of() : restockAlerts);
         actionHints = List.copyOf(actionHints == null ? List.of() : actionHints);
+    }
+
+    public MerchantInsightsSnapshot(
+        String merchantId,
+        String merchantName,
+        int windowDays,
+        Instant generatedAt,
+        String healthStatus,
+        long totalOrders,
+        long paidOrders,
+        long completedOrders,
+        long refundedOrders,
+        Double refundRate,
+        long completedAmountCent,
+        long pendingPickupCount,
+        long readyPickupCount,
+        long openAfterSaleCount,
+        int activeSkuCount,
+        int zeroStockSkuCount,
+        int lowStockSkuCount,
+        List<RestockAlert> restockAlerts,
+        List<String> actionHints
+    ) {
+        this(
+            merchantId,
+            merchantName,
+            windowDays,
+            generatedAt,
+            healthStatus,
+            totalOrders,
+            paidOrders,
+            completedOrders,
+            refundedOrders,
+            refundRate,
+            completedAmountCent,
+            pendingPickupCount,
+            readyPickupCount,
+            openAfterSaleCount,
+            activeSkuCount,
+            zeroStockSkuCount,
+            lowStockSkuCount,
+            restockAlerts,
+            actionHints,
+            false
+        );
     }
 
     /** 单条在售 SKU 补货紧急度告警快照。 */

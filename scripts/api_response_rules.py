@@ -26,7 +26,7 @@ FIELDS = {
     'KnowledgeDebugHitResponseDTO': ('documentId title rootId version snippet rank score scoreType', ''),
     'KnowledgeDebugResponseDTO': ('query retrievalMode answerMode hits latencyMs', 'answerPreview warning'),
     'MembershipResponseDTO': ('merchantId userId role status', ''),
-    'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount restockAlerts actionHints', 'refundRate'),
+    'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount truncated restockAlerts actionHints', 'refundRate'),
     'MerchantResponseDTO': ('merchantId name category status storeId storeName location description businessHours imageUrl', ''),
     'MessageResponseDTO': ('id role content createdAt citations citationStatus', ''),
     'OrderEventResponseDTO': ('eventId type occurredAt actorRole reason', ''),

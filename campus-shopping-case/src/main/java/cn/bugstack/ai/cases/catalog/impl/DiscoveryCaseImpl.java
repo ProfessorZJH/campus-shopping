@@ -87,6 +87,14 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean isFavorited(String actor, String productId) {
+        accounts.requireActive(actor);
+        String normalizedProductId = requireSafeId(productId);
+        return catalogService.isFavorited(actor, normalizedProductId);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean addFavorite(String actor, String productId) {
         accounts.requireActive(actor);
@@ -169,7 +177,23 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         allIds.addAll(blendedHotIds);
         allIds.addAll(recentIds);
         allIds.addAll(recommendedIds);
+
+        List<String> extraFavoriteIds = favoriteIds
+            .stream()
+            .filter(id -> !allIds.contains(id))
+            .toList();
+        boolean hydrateFavoritesInMainBatch =
+            !extraFavoriteIds.isEmpty() && allIds.size() + extraFavoriteIds.size() <= DiscoveryRankingPolicy.MAX_SANITIZED_IDS;
+        if (hydrateFavoritesInMainBatch) {
+            allIds.addAll(extraFavoriteIds);
+        }
         Map<String, ProductReadModel> hydrated = hydratePublicByIds(allIds);
+        Map<String, ProductReadModel> favoriteHydrated = hydrated;
+        if (!extraFavoriteIds.isEmpty() && !hydrateFavoritesInMainBatch) {
+            Map<String, ProductReadModel> merged = new HashMap<>(hydrated);
+            merged.putAll(hydratePublicByIds(extraFavoriteIds));
+            favoriteHydrated = merged;
+        }
 
         List<ProductReadModel> hotProducts = rankingPolicy.rerankWithDaypart(
             projectSellableOrdered(blendedHotIds, hydrated),
@@ -181,7 +205,12 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
         List<ProductReadModel> recommended = anonymousColdStart
             ? rankingPolicy.rerankWithDaypart(sellableRecommended, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE)
             : limitList(sellableRecommended, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE);
-        return new DiscoveryHomeSnapshot(hotKeywords, hotProducts, recommended, recentProducts, favoriteIds);
+        // 统一与 favorites() 相同的公开在售与营业商户过滤口径，避免下架或停业商户商品残留在首页收藏 ID 列表中。
+        List<String> visibleFavoriteIds = projectOrdered(favoriteIds, favoriteHydrated)
+            .stream()
+            .map(item -> item.product().getId().strip())
+            .toList();
+        return new DiscoveryHomeSnapshot(hotKeywords, hotProducts, recommended, recentProducts, visibleFavoriteIds);
     }
 
     @Override

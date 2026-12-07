@@ -190,8 +190,8 @@ class RedisHubAndDelayResilienceTest {
             assertEquals("ord-outage-1", localEvents.get(0).get("orderId"));
             assertTrue(localEvents.get(0).containsKey("paymentChannel"));
             assertNull(localEvents.get(0).get("paymentChannel"));
-            assertEquals(2, outageHub.pendingAsyncRetries(), "sales_rank 与 realtime_publish 均应入队补偿重试");
-            assertEquals(2L, outageHub.asyncRetryQueued());
+            assertEquals(1, outageHub.pendingAsyncRetries(), "仅 realtime_publish 应入队补偿重试，非幂等 sales_rank ZINCRBY 绝不重试");
+            assertEquals(1L, outageHub.asyncRetryQueued());
 
             var telemetry = outageHub.telemetry();
             assertTrue(telemetry.redisEnabled());
@@ -210,7 +210,7 @@ class RedisHubAndDelayResilienceTest {
         }
 
         assertEquals(0, outageHub.pendingAsyncRetries(), "@PreDestroy 后待重试队列必须清零");
-        assertEquals(2L, outageHub.asyncRetryDropped(), "@PreDestroy 取消的待重试任务必须计入丢弃统计");
+        assertEquals(1L, outageHub.asyncRetryDropped(), "@PreDestroy 取消的待重试任务必须计入丢弃统计");
         assertFalse(isThreadAlive(outageHub.retryThreadName()), "@PreDestroy 后不得残留本实例的 campus-redis-retry 守护线程");
     }
 

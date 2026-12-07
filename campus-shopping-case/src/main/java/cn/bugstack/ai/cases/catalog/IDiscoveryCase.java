@@ -16,6 +16,8 @@ public interface IDiscoveryCase {
 
     record ProductRecommendationsSnapshot(List<ProductReadModel> boughtTogether, List<ProductReadModel> sameStoreHot) {}
 
+    boolean isFavorited(String actor, String productId);
+
     boolean addFavorite(String actor, String productId);
 
     boolean removeFavorite(String actor, String productId);

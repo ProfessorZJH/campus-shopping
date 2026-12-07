@@ -59,6 +59,7 @@ public class MerchantInsightsController implements IMerchantInsightsApi {
             .lowStockSkuCount(snapshot.lowStockSkuCount())
             .restockAlerts(snapshot.restockAlerts().stream().map(MerchantInsightsController::toAlertDto).toList())
             .actionHints(snapshot.actionHints())
+            .truncated(snapshot.truncated())
             .build();
     }
 

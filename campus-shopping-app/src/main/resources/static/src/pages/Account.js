@@ -4,7 +4,7 @@ import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.js';
 import AuthDialog from '../components/AuthDialog.js';
 import { api, idempotency, query } from '../services/api.js';
-import { store, go, preview, notify, setFavoriteIds } from '../services/store.js';
+import { store, go, preview, notify, setFavoriteIds, updateFavoriteId } from '../services/store.js';
 import { DEMO_APPLICATIONS } from '../services/pages-demo.js';
 import { applicationStatusLabel } from '../services/page-utils.js';
 const { ref, computed, onMounted, onUnmounted, watch } = Vue;
@@ -140,6 +140,7 @@ export default {
 
     function onFavoriteRemoved(productId) {
       favorites.value = favorites.value.filter((p) => p.productId !== productId);
+      updateFavoriteId(productId, false);
     }
 
     async function submit() {

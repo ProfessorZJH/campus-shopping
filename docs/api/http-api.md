@@ -2,7 +2,7 @@
 
 > 本文件由 `python scripts/generate-api-contract.py` 从当前 Controller/DTO **生成**；禁止手工追加旧版路由。
 > 路由/字段来自源码；必填、范围、枚举由 `scripts/api_contract_rules.py` 显式核对合并。业务规则见 [行为契约](behavior-v1.1.md)，
-> 机器可读的 116 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
+> 机器可读的 117 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
 
 ## 统一约定
 
@@ -17,7 +17,7 @@
 - 字段约束描述规范化后的输入，Java 字符长度按 UTF-16 单元；商品创建必填 skus，编辑必填 expectedVersion，退款审核必填 reason。
 - 本文件是契约，运行证据另见 docs/testing/CONTRACT-DATABASE-API-AUDIT-09.md。
 
-## 全量路由（共 116 条，按 13 个 Controller 中文模块分包）
+## 全量路由（共 117 条，按 13 个 Controller 中文模块分包）
 
 | 模块分包 | 方法 | 路径 | 接口说明 | 请求参数 / 主体 | data 类型 | 访问控制 | 实现类 |
 |---|---|---|---|---|---|---|---|
@@ -79,6 +79,7 @@
 | 07-首页发现与收藏推荐 | `GET` | `/api/v1/discovery/home` | 获取校园首页发现聚合数据 | — | `DiscoveryHomeResponseDTO` | anonymous | `DiscoveryController.java` |
 | 07-首页发现与收藏推荐 | `GET` | `/api/v1/favorites` | 获取我的商品收藏列表 | — | `List<ProductResponseDTO>` | authenticated + domain ACL | `DiscoveryController.java` |
 | 07-首页发现与收藏推荐 | `DELETE` | `/api/v1/products/{productId}/favorite` | 取消收藏商品 | productId:String | `FavoriteStatusResponseDTO` | authenticated + domain ACL | `DiscoveryController.java` |
+| 07-首页发现与收藏推荐 | `GET` | `/api/v1/products/{productId}/favorite` | 查询单个商品收藏状态 | productId:String | `FavoriteStatusResponseDTO` | authenticated + domain ACL | `DiscoveryController.java` |
 | 07-首页发现与收藏推荐 | `POST` | `/api/v1/products/{productId}/favorite` | 收藏商品 | productId:String | `FavoriteStatusResponseDTO` | authenticated + domain ACL | `DiscoveryController.java` |
 | 07-首页发现与收藏推荐 | `GET` | `/api/v1/products/{productId}/recommendations` | 获取商详关联推荐 | productId:String | `ProductRecommendationsResponseDTO` | anonymous | `DiscoveryController.java` |
 | 08-购物车 | `GET` | `/api/v1/cart` | 获取当前购物车明细 | — | `List<CartResponseDTO>` | authenticated + domain ACL | `CartController.java` |
@@ -284,7 +285,7 @@
 
 ### `MerchantInsightsResponseDTO`
 
-`merchantId`、`merchantName`、`windowDays`、`generatedAt`、`healthStatus`、`totalOrders`、`paidOrders`、`completedOrders`、`refundedOrders`、`refundRate`、`completedAmountCent`、`pendingPickupCount`、`readyPickupCount`、`openAfterSaleCount`、`activeSkuCount`、`zeroStockSkuCount`、`lowStockSkuCount`、`restockAlerts`、`actionHints`
+`merchantId`、`merchantName`、`windowDays`、`generatedAt`、`healthStatus`、`totalOrders`、`paidOrders`、`completedOrders`、`refundedOrders`、`refundRate`、`completedAmountCent`、`pendingPickupCount`、`readyPickupCount`、`openAfterSaleCount`、`activeSkuCount`、`zeroStockSkuCount`、`lowStockSkuCount`、`restockAlerts`、`actionHints`、`truncated`
 
 ### `MerchantProfileRequestDTO`
 

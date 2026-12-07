@@ -47,6 +47,7 @@ export default {
       recoSectionEl = ref(null),
       reviewSummary = ref(null),
       recommendations = ref({ boughtTogether: [], sameStoreHot: [] });
+    let favMutationEpoch = 0;
 
     const id = computed(() => safeDecodeId(store.route.split('?')[0].split('/')[2] || ''));
     const sku = computed(
@@ -141,10 +142,11 @@ export default {
                 })
                 .catch(() => {});
             }
-            const hasCachedFavs = store.user && Array.isArray(store.favoriteIds);
+            const hasCachedFavs = Boolean(store.user && Array.isArray(store.favoriteIds));
             if (hasCachedFavs) {
               favorited.value = store.favoriteIds.includes(target);
             }
+            const favEpoch = favMutationEpoch;
             Promise.all([
               api('/products/' + pathId(target) + '/reviews', { signal: request.signal }).catch(
                 () => null,
@@ -152,16 +154,32 @@ export default {
               api('/products/' + pathId(target) + '/recommendations', {
                 signal: request.signal,
               }).catch(() => null),
-              // 仅在未命中会话收藏缓存时请求轻量 /favorites，避免详情页重复触发整库 /discovery/home 推荐计算。
-              store.user && !hasCachedFavs
-                ? api('/favorites', { signal: request.signal }).catch(() => null)
+              // 登录状态下始终发起单品收藏点查以服务端权威状态为准，避免缓存截断（>100 条）或跨页取消收藏后状态陈旧；
+              // 若未覆盖新路径返回 404 则平滑回退（无缓存时回退 /favorites，已有缓存或非 200 保持乐观值）。
+              store.user
+                ? api('/products/' + encodeURIComponent(target) + '/favorite', {
+                    signal: request.signal,
+                  })
+                    .then((res) => ({ kind: 'status', data: res }))
+                    .catch((err) => {
+                      if (!hasCachedFavs && err?.status === 404) {
+                        return api('/favorites', { signal: request.signal })
+                          .then((list) => ({ kind: 'list', data: list }))
+                          .catch(() => null);
+                      }
+                      return null;
+                    })
                 : Promise.resolve(null),
-            ]).then(([rev, rec, favList]) => {
+            ]).then(([rev, rec, favResult]) => {
               if (!request.current()) return;
               if (rev) reviewSummary.value = rev;
               if (rec) recommendations.value = rec;
-              if (Array.isArray(favList)) {
-                const ids = favList.map((item) => item?.productId).filter(Boolean);
+              if (favEpoch !== favMutationEpoch) return;
+              if (favResult?.kind === 'status' && typeof favResult.data?.favorited === 'boolean') {
+                favorited.value = favResult.data.favorited;
+                updateFavoriteId(target, favResult.data.favorited);
+              } else if (favResult?.kind === 'list' && Array.isArray(favResult.data)) {
+                const ids = favResult.data.map((item) => item?.productId).filter(Boolean);
                 setFavoriteIds(ids);
                 favorited.value = ids.includes(target);
               }
@@ -222,6 +240,7 @@ export default {
       }
       const current = scope.capture();
       const was = favorited.value;
+      ++favMutationEpoch;
       favBusy.value = true;
       try {
         const res = await api('/products/' + pathId(product.value.productId) + '/favorite', {

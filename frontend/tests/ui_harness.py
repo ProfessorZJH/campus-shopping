@@ -119,7 +119,8 @@ class BackendContractDouble:
             data={'boughtTogether':others,'sameStoreHot':others}
         elif re.fullmatch('/products/[^/]+/favorite',path):
             pid=path.split('/')[2]
-            if method=='POST':self.favorites.add(pid);data={'productId':pid,'favorited':True}
+            if method=='GET':data={'productId':pid,'favorited':pid in self.favorites}
+            elif method=='POST':self.favorites.add(pid);data={'productId':pid,'favorited':True}
             else:self.favorites.discard(pid);data={'productId':pid,'favorited':False}
         elif re.fullmatch('/products/[^/]+',path):data=next(p for p in self.products if p['productId']==path.split('/')[-1])
         elif path=='/cart':

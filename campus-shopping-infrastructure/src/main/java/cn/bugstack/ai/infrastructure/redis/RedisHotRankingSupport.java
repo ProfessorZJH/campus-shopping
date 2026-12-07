@@ -29,7 +29,7 @@ import org.redisson.client.protocol.ScoredEntry;
 
 /**
  * 热搜榜、热销榜（UTC 日分桶指数半衰期衰减）、ItemCF 共购关联与用户足迹协作者（redis-cache）：
- * Redis 写入采用单次 RBatch 管线零额外 RTT，订单支付热销更新失败时走有界异步补偿；
+ * Redis 写入采用单次 RBatch 管线零额外 RTT，非幂等 ZINCRBY 仅在 afterCommit 后做单次 best-effort 写入、严禁异步重试翻倍；
  * 无 Redis 或 Redis 异常时回落严格有界的本地内存结构并记录降级与回落诊断计数。
  */
 @Slf4j
@@ -268,10 +268,11 @@ final class RedisHotRankingSupport {
                 return;
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
-                log.warn("redis_sales_rank_degraded error={}", error.getClass().getSimpleName());
-                // 先更新本地兜底，再提交有界异步补偿重试，绝不阻塞已提交的数据库事务。
+                hotRankingFallbackHits.incrementAndGet();
+                log.warn("redis_sales_rank_degraded mode=best_effort_no_retry error={}", error.getClass().getSimpleName());
+                // 非幂等 ZINCRBY（热销榜/共购计数）超时或异常后可能已在服务端生效，严禁入队重试导致销量翻倍；
+                // 失败时仅做本地热榜兜底与降级计数，绝不阻塞已提交的数据库事务。
                 updateLocalSalesRank(distinct, quantities, utcDay);
-                retrySupport.enqueue("sales_rank", () -> retryWriteSalesRank(distinct, categories, quantities, utcDay));
                 return;
             }
         }
@@ -312,13 +313,6 @@ final class RedisHotRankingSupport {
             }
         }
         batch.execute();
-    }
-
-    private boolean retryWriteSalesRank(List<String> distinct, Map<String, String> categories, Map<String, Integer> quantities, String utcDay) {
-        RedisClients redis = redisSupplier.get();
-        if (redis == null) return false;
-        writeSalesRankToRedis(redis, distinct, categories, quantities, utcDay);
-        return true;
     }
 
     private void updateLocalSalesRank(List<String> distinct, Map<String, Integer> quantities, String utcDay) {

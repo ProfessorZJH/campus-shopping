@@ -11215,6 +11215,170 @@
           }
         ]
       },
+      "get": {
+        "tags": [
+          "07-首页发现与收藏推荐"
+        ],
+        "x-apifox-folder": "07-首页发现与收藏推荐",
+        "summary": "查询单个商品收藏状态",
+        "description": "按用户与商品唯一索引点查当前登录消费者是否已收藏指定商品，突破收藏列表长度截断。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验。",
+        "operationId": "DiscoveryController_favoriteStatus",
+        "x-java-controller": "DiscoveryController.java",
+        "x-java-method": "favoriteStatus",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "商品 ID（UUID）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/FavoriteStatusResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "07-首页发现与收藏推荐"
@@ -23741,6 +23905,10 @@
               "type": "string"
             },
             "description": "基于真实经营指标确定性生成的中文可执行经营建议列表"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "在售商品翻页扫描是否触达安全上限并被截断（正常门店为 false）"
           }
         },
         "description": "商户经营健康度与补货洞察快照响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MerchantInsightsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -23763,7 +23931,8 @@
           "zeroStockSkuCount",
           "lowStockSkuCount",
           "restockAlerts",
-          "actionHints"
+          "actionHints",
+          "truncated"
         ],
         "x-nullable-fields": [
           "refundRate"

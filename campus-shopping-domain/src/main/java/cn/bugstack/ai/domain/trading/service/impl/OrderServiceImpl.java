@@ -262,6 +262,15 @@ public class OrderServiceImpl implements IOrderService, IOrderQueryService, IOrd
     }
 
     @Override
+    public Map<String, Long> soldQuantityBySku(String merchantId, Instant start, Instant end) {
+        String cleanMerchant = cleanId(merchantId, "商户编号", 64);
+        require(start != null && end != null && !start.isAfter(end), ResponseCode.ILLEGAL_PARAMETER);
+        if (start.equals(end)) return Map.of();
+        Map<String, Long> rows = repository.soldQuantityBySku(cleanMerchant, start, end);
+        return rows == null ? Map.of() : Map.copyOf(rows);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void insertReview(OrderReviewVO review) {
         require(review != null, ResponseCode.ILLEGAL_PARAMETER);

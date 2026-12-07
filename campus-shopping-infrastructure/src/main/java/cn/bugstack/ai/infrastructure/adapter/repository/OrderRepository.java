@@ -207,6 +207,22 @@ public class OrderRepository implements IOrderRepository {
         );
     }
 
+    @Override
+    public Map<String, Long> soldQuantityBySku(String merchantId, Instant start, Instant end) {
+        List<SkuSoldQuantityPO> rows = dao.soldQuantityBySku(merchantId, start, end);
+        if (rows == null || rows.isEmpty()) return Map.of();
+        Map<String, Long> soldBySku = new HashMap<>(rows.size() * 2);
+        for (SkuSoldQuantityPO row : rows) {
+            if (row != null && row.getSkuId() != null && !row.getSkuId().isBlank()) {
+                long qty = value(row.getSoldQuantity());
+                if (qty > 0L) {
+                    soldBySku.merge(row.getSkuId(), qty, Long::sum);
+                }
+            }
+        }
+        return Map.copyOf(soldBySku);
+    }
+
     private long value(Long value) {
         return value == null ? 0L : value;
     }

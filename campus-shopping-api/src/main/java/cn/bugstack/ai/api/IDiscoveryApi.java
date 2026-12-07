@@ -7,6 +7,8 @@ import java.util.List;
 
 /** 收藏夹、发现榜单、关联推荐与平台 Redis 遥测接口契约。 */
 public interface IDiscoveryApi {
+    Response<FavoriteStatusResponseDTO> favoriteStatus(String productId, Principal principal);
+
     Response<FavoriteStatusResponseDTO> addFavorite(String productId, Principal principal);
 
     Response<FavoriteStatusResponseDTO> removeFavorite(String productId, Principal principal);

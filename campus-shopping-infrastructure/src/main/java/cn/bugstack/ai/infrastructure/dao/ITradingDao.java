@@ -87,4 +87,5 @@ public interface ITradingDao {
     List<StatisticsTrendPO> statisticsTrend(@Param("merchant") String merchant, @Param("start") Instant start, @Param("end") Instant end);
     List<StatisticsStatusPO> statisticsStatuses(@Param("merchant") String merchant, @Param("start") Instant start, @Param("end") Instant end);
     List<StatisticsProductPO> statisticsProducts(@Param("merchant") String merchant, @Param("start") Instant start, @Param("end") Instant end);
+    List<SkuSoldQuantityPO> soldQuantityBySku(@Param("merchantId") String merchantId, @Param("start") Instant start, @Param("end") Instant end);
 }
