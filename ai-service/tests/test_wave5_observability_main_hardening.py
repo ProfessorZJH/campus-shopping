@@ -965,7 +965,7 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
 
     exec_mock = TypeErrorBodyExecutor()
     app.state.products._client = AsyncAcloseClient()
-    app.state.gate.redis_cache = HangingAsyncRedis()
+    app.state.runtime_bridge = HangingAsyncRedis()
     app.state.executor = exec_mock
 
     orig_store_close = app.state.store.close
@@ -980,7 +980,7 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
         with TestClient(app, headers={"X-Service-Key": KEY}) as client:
             assert client.get("/health").status_code == 200
 
-    assert events == ["async_aclose", "hanging_started", "async_store_close"]
+    assert events == ["hanging_started", "async_aclose", "async_store_close"]
     assert exec_mock.calls == [False]  # Never retried with blocking wait=True.
     assert "sk-live-EXECSECRET" not in caplog.text
 
@@ -1000,7 +1000,6 @@ def test_prometheus_edge_cases_neg_zero_overflow_c1_nel_monotonic_hist_and_cap_b
     assert prom_mod._safe_nonneg_float(huge) == 0.0
     assert prom_mod._coerce_finite_nonnegative_ms(huge) == prom_mod._MAX_LATENCY_MS
     assert prom_mod._nearest_rank_percentile([-0.0, huge, True, float("nan")], 0.5) == 0.0
-    assert obs._normalize_lease_ttl(huge) == obs._MAX_LEASE_TTL_SECONDS
 
     # 3) Invalid metric_type rejected; poisoned non-monotonic histogram buckets clamped monotonically.
     with pytest.raises(ValueError):

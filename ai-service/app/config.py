@@ -55,7 +55,6 @@ class Settings:
     reranker_url: str = ""
     reranker_key: str = ""
     reranker_model: str = ""
-    distributed_gate_enabled: bool = False
 
     @classmethod
     def from_env(cls):
@@ -75,8 +74,7 @@ class Settings:
             redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
             reranker_url=os.getenv("AI_RERANKER_URL", "").rstrip("/"),
             reranker_key=os.getenv("AI_RERANKER_KEY", ""),
-            reranker_model=os.getenv("AI_RERANKER_MODEL", ""),
-            distributed_gate_enabled=os.getenv("AI_DISTRIBUTED_GATE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"))
+            reranker_model=os.getenv("AI_RERANKER_MODEL", ""))
     def validate(self):
         if not 1<=self.max_concurrent_requests<=32:raise ValueError("AI_MAX_CONCURRENT_REQUESTS 必须为1至32")
         if len(self.api_key)<24:

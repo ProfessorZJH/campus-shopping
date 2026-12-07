@@ -26,7 +26,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import Settings
 from .engine import StreamCancelled, answer, iter_answer_chunks, recall_terms
 from .observability import (
-    DistributedExecutionGate,
     ExecutionGate,
     RequestContext,
     diagnostics,
@@ -364,16 +363,7 @@ def create_app(settings: Settings | None = None):
     settings.validate()
     store = KnowledgeStore(settings)
     products = ProductIndex(settings, store.provider)
-    gate = (
-        DistributedExecutionGate(
-            settings.max_concurrent_requests,
-            redis_cache=store.provider.redis_cache,
-            enabled=True,
-            namespace=settings.redis_namespace,
-        )
-        if (settings.distributed_gate_enabled and settings.redis_url)
-        else ExecutionGate(settings.max_concurrent_requests)
-    )
+    gate = ExecutionGate(settings.max_concurrent_requests)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -389,14 +379,8 @@ def create_app(settings: Settings | None = None):
                 await _safe_close("products", products_ref)
                 if products_ref is not None and not has_products_closer:
                     await _safe_close("products.client", getattr(products_ref, "_client", None))
-                gate_ref = getattr(app.state, "gate", None)
-                store_ref = getattr(app.state, "store", None)
-                store_redis = getattr(getattr(store_ref, "provider", None), "redis_cache", None)
-                gate_redis = getattr(gate_ref, "redis_cache", None)
-                if gate_redis is not None and gate_redis is not store_redis:
-                    await _safe_close("gate.redis_cache", gate_redis)
                 await _safe_close("executor", getattr(app.state, "executor", None))
-                await _safe_close("store", store_ref)
+                await _safe_close("store", getattr(app.state, "store", None))
 
     app = FastAPI(
         title="校园导购检索服务",
@@ -558,6 +542,24 @@ def create_app(settings: Settings | None = None):
             return JSONResponse(status_code=422, content={"errorCode": "REQUEST_ID_INVALID"}, headers=_NO_STORE_HEADERS)
         if not gate.acquire(blocking=False):
             return JSONResponse(status_code=429, content={"errorCode": "RUNTIME_BUSY"}, headers=_NO_STORE_HEADERS)
+        permit_lock = threading.Lock()
+        permit_released = False
+        permit_transferred = False
+
+        def release_permit_once() -> None:
+            nonlocal permit_released
+            with permit_lock:
+                if permit_released:
+                    return
+                permit_released = True
+            gate.release()
+
+        def handoff_permit():
+            nonlocal permit_transferred
+            with permit_lock:
+                permit_transferred = True
+            return release_permit_once
+
         try:
             body = app.state.runtime_bridge.turn(
                 request,
@@ -565,6 +567,7 @@ def create_app(settings: Settings | None = None):
                 capability=raw_cap,
                 signature=raw_sig,
                 capability_digest=raw_dig,
+                on_worker_detached=handoff_permit,
             ).model_dump(by_alias=True, exclude_none=True)
             return JSONResponse(content=body, headers=_NO_STORE_HEADERS)
         except RuntimeBridgeError as error:
@@ -573,7 +576,8 @@ def create_app(settings: Settings | None = None):
             failure("agent.runtime", error)
             return JSONResponse(status_code=503, content={"errorCode": "AI_UNAVAILABLE"}, headers=_NO_STORE_HEADERS)
         finally:
-            gate.release()
+            if not permit_transferred:
+                release_permit_once()
 
     @app.post("/v1/index", dependencies=[Depends(authorized)])
     def index(request: IndexRequest):
@@ -649,22 +653,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/query/stream", dependencies=[Depends(authorized)])
     async def query_stream(request: QueryRequest, http_request: Request):
-        # 显式捕获本次请求的分布式租约令牌，确保跨线程进入流式后台线程后仍精确释放自身租约。
-        has_token_handoff = hasattr(gate, "pop_context_token")
-        uses_redis_gate = bool(
-            has_token_handoff and getattr(gate, "enabled", False) and getattr(gate, "redis_cache", None) is not None
-        )
-
-        def _acquire_gate_handoff():
-            if not gate.acquire(blocking=False):
-                return False, None
-            return True, (gate.pop_context_token() if has_token_handoff else None)
-
-        if uses_redis_gate:
-            acquired, lease_token = await asyncio.to_thread(_acquire_gate_handoff)
-        else:
-            acquired, lease_token = _acquire_gate_handoff()
-        if not acquired:
+        if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
 
         release_lock = threading.Lock()
@@ -675,19 +664,7 @@ def create_app(settings: Settings | None = None):
             with release_lock:
                 if not released:
                     released = True
-                    if has_token_handoff:
-                        gate.release(lease_token)
-                    else:
-                        gate.release()
-
-        async def release_gate_async():
-            if released:
-                return
-            if uses_redis_gate:
-                with anyio.CancelScope(shield=True):
-                    await asyncio.to_thread(release_gate)
-            else:
-                release_gate()
+                    gate.release()
 
         stopped = threading.Event()
         started = False
@@ -695,7 +672,7 @@ def create_app(settings: Settings | None = None):
         async def on_stream_exit():
             stopped.set()
             if not started:
-                await release_gate_async()
+                release_gate()
 
         def event(name: str, payload: Any) -> str:
             safe_name = name if isinstance(name, str) and _SAFE_SSE_EVENT_RE.fullmatch(name) else "failed"
@@ -943,7 +920,7 @@ def create_app(settings: Settings | None = None):
                 stopped.set()
                 _cancel_pending()
                 if not started:
-                    await release_gate_async()
+                    release_gate()
 
         try:
             return _GuardedStreamingResponse(
@@ -953,7 +930,7 @@ def create_app(settings: Settings | None = None):
                 headers=_SSE_HEADERS,
             )
         except Exception:
-            await release_gate_async()
+            release_gate()
             raise
 
     @app.post("/v1/products/index", dependencies=[Depends(authorized)])
