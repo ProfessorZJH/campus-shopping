@@ -11,6 +11,7 @@ import cn.bugstack.ai.api.dto.ProposalResponseDTO;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.types.common.Checks;
@@ -30,7 +31,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -336,7 +340,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
 
     private void rejectBusy(ActiveStream active, ChatRequestDTO request) {
         unregister(active);
-        send(active, "failed", errorEnvelope(request.getConversationId(), "AI_STREAM_BUSY"));
+        sendError(active, "failed", request.getConversationId(), "AI_STREAM_BUSY");
         completeOnce(active);
     }
 
@@ -377,39 +381,47 @@ public class AiStreamEndpoint implements SmartLifecycle {
     private void run(ActiveStream active, String actor, ChatRequestDTO request) {
         AtomicReference<String> activeConversationId = new AtomicReference<>(request.getConversationId());
         try {
-            ChatResult result = shopping.chatStream(
-                actor,
-                request.getConversationId(),
-                request.getQuestion(),
-                conversationId -> {
-                    activeConversationId.set(conversationId);
-                    send(active, "started", envelope(conversationId, "FULL_RESPONSE", null, null));
-                },
-                stage -> send(active, "stage", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("stage", stage), null)),
-                delta -> send(active, "delta", envelope(activeConversationId.get(), "STREAMING", Map.of("text", delta), null)),
-                previewItems -> {
-                    if (previewItems != null && !previewItems.isEmpty()) {
-                        send(
-                            active,
-                            "proposal_preview",
-                            envelope(activeConversationId.get(), "STREAMING", Map.of("items", proposalItems(previewItems), "preview", true), null)
-                        );
-                    }
-                },
-                bytes -> send(active, "progress", envelope(activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null))
-            );
-            send(active, "completed", envelope(result.conversationId(), "FULL_RESPONSE", response(result), null));
+            Consumer<String> readyCb = conversationId -> {
+                activeConversationId.set(conversationId);
+                sendEvent(active, "started", conversationId, "FULL_RESPONSE", null, null, false);
+            };
+            Consumer<String> stageCb = stage -> sendEvent(active, "stage", activeConversationId.get(), "FULL_RESPONSE", Map.of("stage", stage), null, false);
+            Consumer<String> deltaCb = delta -> sendEvent(active, "delta", activeConversationId.get(), "STREAMING", Map.of("text", delta), null, false);
+            Consumer<List<ProposalItemVO>> previewCb = previewItems -> {
+                if (previewItems != null && !previewItems.isEmpty()) {
+                    LinkedHashMap<String, Object> previewData = new LinkedHashMap<>();
+                    previewData.put("items", proposalItems(previewItems));
+                    previewData.put("preview", true);
+                    previewData.put("verificationStage", "SNAPSHOT");
+                    previewData.put("commitReady", false);
+                    sendEvent(active, "proposal_preview", activeConversationId.get(), "STREAMING", previewData, null, false);
+                }
+            };
+            Consumer<AiStreamResetVO> resetCb = reset -> {
+                if (reset != null) {
+                    LinkedHashMap<String, Object> resetData = new LinkedHashMap<>();
+                    resetData.put("reason", reset.reason());
+                    resetData.put("clearPreview", reset.clearPreview());
+                    resetData.put("replacementText", reset.replacementText());
+                    sendEvent(active, "reset", activeConversationId.get(), "STREAMING", resetData, null, true);
+                }
+            };
+            LongConsumer progressCb = bytes -> sendEvent(active, "progress", activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null, false);
+            ChatResult result = shopping.supportsStreamReset()
+                ? shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, resetCb, progressCb)
+                : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
+            sendEvent(active, "completed", result.conversationId(), "FULL_RESPONSE", response(result), null, false);
         } catch (AiTurnCancelledException cancelled) {
-            send(active, "cancelled", errorEnvelope(activeConversationId.get(), "CANCELLED"));
+            sendError(active, "cancelled", activeConversationId.get(), "CANCELLED");
         } catch (AppException failure) {
             ControllerFailures.record(log, failure);
-            send(active, "failed", errorEnvelope(activeConversationId.get(), failure.getCode()));
+            sendError(active, "failed", activeConversationId.get(), failure.getCode());
         } catch (RuntimeException failure) {
             ControllerFailures.unexpected(log, failure);
-            send(active, "failed", errorEnvelope(activeConversationId.get(), "UN_ERROR"));
+            sendError(active, "failed", activeConversationId.get(), "UN_ERROR");
         } catch (Error failure) {
             log.error("ai_stream_fatal_error diagnostic={}", FailureDiagnostics.describe(failure));
-            send(active, "failed", errorEnvelope(activeConversationId.get(), "UN_ERROR"));
+            sendError(active, "failed", activeConversationId.get(), "UN_ERROR");
             throw failure;
         } finally {
             unregister(active);
@@ -417,11 +429,15 @@ public class AiStreamEndpoint implements SmartLifecycle {
         }
     }
 
-    private void send(ActiveStream active, String event, Object data) {
+    /** 在连接级发送锁内分配单调 seq 与 revision 并发送 SSE v2 信封；reset 事件严格将 revision + 1。 */
+    private void sendEvent(ActiveStream active, String event, String conversationId, String mode, Object data, String errorCode, boolean bumpRevision) {
         synchronized (active.sendLock) {
             if (active.clientGone.get()) return;
+            int rev = bumpRevision ? active.revision.incrementAndGet() : active.revision.get();
+            long seq = active.seq.incrementAndGet();
+            LinkedHashMap<String, Object> payload = envelope(conversationId, mode, data, errorCode, seq, rev);
             try {
-                active.emitter.send(SseEmitter.event().name(event).data(data));
+                active.emitter.send(SseEmitter.event().name(event).data(payload));
             } catch (Exception error) {
                 if (active.clientGone.compareAndSet(false, true)) {
                     log.debug("ai_stream_send_failed event={} diagnostic={}", event, FailureDiagnostics.describe(error));
@@ -432,9 +448,9 @@ public class AiStreamEndpoint implements SmartLifecycle {
         }
     }
 
-    /** 构造受控错误/取消 SSE 信封：仅白名单错误码与安全会话 ID，绝不透出异常消息、堆栈、SQL、URL 或凭据。 */
-    private LinkedHashMap<String, Object> errorEnvelope(String conversationId, String rawErrorCode) {
-        return envelope(sanitizeConversationId(conversationId), "FULL_RESPONSE", null, sanitizeErrorCode(rawErrorCode));
+    /** 构造受控错误/取消 SSE v2 信封：仅白名单错误码与安全会话 ID，绝不透出异常消息、堆栈、SQL、URL 或凭据。 */
+    private void sendError(ActiveStream active, String event, String conversationId, String rawErrorCode) {
+        sendEvent(active, event, sanitizeConversationId(conversationId), "FULL_RESPONSE", null, sanitizeErrorCode(rawErrorCode), false);
     }
 
     private static String sanitizeErrorCode(String rawCode) {
@@ -446,8 +462,11 @@ public class AiStreamEndpoint implements SmartLifecycle {
         return SAFE_CONVERSATION_ID.matcher(rawConversationId).matches() ? rawConversationId : null;
     }
 
-    private LinkedHashMap<String, Object> envelope(String conversationId, String mode, Object data, String errorCode) {
+    private LinkedHashMap<String, Object> envelope(String conversationId, String mode, Object data, String errorCode, long seq, int revision) {
         LinkedHashMap<String, Object> payload = new LinkedHashMap<>();
+        payload.put("schemaVersion", 2);
+        payload.put("seq", seq);
+        payload.put("revision", revision);
         payload.put("conversationId", conversationId);
         payload.put("mode", mode);
         payload.put("data", data);
@@ -512,6 +531,8 @@ public class AiStreamEndpoint implements SmartLifecycle {
         private final SseEmitter emitter;
         private final AtomicBoolean clientGone = new AtomicBoolean(false);
         private final AtomicInteger registrationState = new AtomicInteger(STATE_NEW);
+        private final AtomicLong seq = new AtomicLong(0L);
+        private final AtomicInteger revision = new AtomicInteger(1);
         private final Object sendLock = new Object();
 
         private ActiveStream(String userId, SseEmitter emitter) {

@@ -130,6 +130,15 @@ public final class AiGatewayDTO {
         }
     }
 
+    /** 流式输出过程中的独立安全回滚事件载荷；用于替换当前展示文本并按需清理预览卡片。 */
+    public record StreamReset(String reason, boolean clearPreview, String replacementText, int revision) {
+        public StreamReset {
+            reason = reason == null || reason.isBlank() ? "STREAM_RECONCILED" : reason.trim();
+            replacementText = replacementText == null ? "" : replacementText;
+            revision = Math.max(1, revision);
+        }
+    }
+
     public record Answer(
         String answer,
         String mode,

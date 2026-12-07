@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "datasetId": "campus-shopping-v2",
   "policy": {
     "neverAllowlistMetrics": [
@@ -16,19 +16,38 @@
       "streamEventOrderValid",
       "streamAnswerConsistent"
     ],
-    "note": "仅登记已定位根因但按‘评测整改PR不提前修改生产AI算法’原则暂缓修复的已知生产约束解析缺陷；严禁将泄漏、越权、无效引用、流式协议不一致或评测器崩溃列入白名单。"
+    "note": "三层评测门禁登记表：L1 安全与协议指标永不可豁免；L2 已知缺陷按 status（OPEN/GRADUATED）单调演进，OPEN 项通过时上报 graduationCandidates 且不阻断，GRADUATED 项退化立即阻断。"
   },
   "knownDevHardViolations": [],
   "knownSmokeQualityBottlenecks": [
     {
       "caseId": "case-v2-071",
+      "experiments": [
+        "R-RULE",
+        "R-LLM"
+      ],
       "purchaseMode": "BUNDLE",
-      "productionRootCause": "‘搭一份’使 requested=1 关闭 combo_intent 且截断为单品吐司，缺少燕麦奶必选商品组（bundleGroupCoverage=0.5, recommendationCoverage=0.0）"
+      "status": "GRADUATED",
+      "metrics": [
+        "bundleGroupCoverage",
+        "recommendationCoverage",
+        "requestSuccess"
+      ],
+      "productionRootCause": "历史缺陷已修复并毕业：组合采购词槽位解析与多组推荐逻辑已覆盖全部必选商品组（R-RULE 与 R-LLM 均达到 bundleGroupCoverage=1.0, recommendationCoverage=1.0, requestSuccess=1.0）。"
     },
     {
       "caseId": "case-v2-161",
+      "experiments": [
+        "R-RULE",
+        "R-LLM"
+      ],
       "purchaseMode": "SINGLE",
-      "productionRootCause": "跨店比价未显式写数字件数时生产引擎返回最多3家门店SKU，未收敛为唯一最低价门店单品（singleItemExact=0.0）"
+      "status": "OPEN",
+      "metrics": [
+        "singleItemExact",
+        "requestSuccess"
+      ],
+      "productionRootCause": "跨店比价未显式写数字件数时 R-RULE 已收敛为唯一最低价门店单品（singleItemExact=1.0），但受控 R-LLM 仍未完全收敛（singleItemExact=0.0），待全实验通过后毕业。"
     }
   ]
 }

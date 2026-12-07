@@ -17,6 +17,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
@@ -244,6 +245,7 @@ final class ShoppingAiTurnCoordinator {
         Consumer<String> stageListener,
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
         String cleanConversationId = cleanOptionalId(conversationId, "会话编号");
@@ -253,7 +255,16 @@ final class ShoppingAiTurnCoordinator {
         Throwable failure = null;
         try {
             if (conversationReady != null) conversationReady.accept(turn.conversationId());
-            ChatResult result = executeTurn(cleanActor, turn, normalizedQuestion, stageListener, deltaListener, proposalPreviewListener, progress);
+            ChatResult result = executeTurn(
+                cleanActor,
+                turn,
+                normalizedQuestion,
+                stageListener,
+                deltaListener,
+                proposalPreviewListener,
+                resetListener,
+                progress
+            );
             completed = true;
             return result;
         } catch (RuntimeException ex) {
@@ -308,6 +319,7 @@ final class ShoppingAiTurnCoordinator {
         Consumer<String> stageListener,
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
         String conversation = turn.conversationId();
@@ -319,7 +331,8 @@ final class ShoppingAiTurnCoordinator {
 
         ensureTurnActive(actor, conversation);
         if (stageListener != null) stageListener.accept("generating");
-        AiAnswerVO answer = invokeAiEngine(actor, context, deltaListener, proposalPreviewListener, progress);
+        StreamEmissionState emission = new StreamEmissionState();
+        AiAnswerVO answer = invokeAiEngine(actor, context, deltaListener, proposalPreviewListener, resetListener, progress, emission);
         require(answer != null, ResponseCode.AI_UNAVAILABLE);
 
         ensureTurnActive(actor, conversation);
@@ -338,6 +351,7 @@ final class ShoppingAiTurnCoordinator {
         require(context.fingerprint().equals(scopeFingerprint(safeReadableScope(actor))), ResponseCode.KNOWLEDGE_NOT_READY);
         ensureTurnActive(actor, conversation);
         ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, context.fingerprint());
+        reconcileStreamEmission(conversation, safe.answer(), items, deltaListener, resetListener, emission);
         return new ChatResult(conversation, safe, proposal);
     }
 
@@ -374,12 +388,15 @@ final class ShoppingAiTurnCoordinator {
         return new TurnContext(conversationId, question, fingerprint, history, candidateSnapshot, aiQuery, ShoppingAnswerPolicy.knowledgeQuestion(question));
     }
 
+    /** 零延迟直通 + 64 字已发尾窗快检（不叠加二次 hold-back 缓冲）；命中风险即刻中断原流并交终态发 reset。 */
     private AiAnswerVO invokeAiEngine(
         String actor,
         TurnContext context,
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
-        LongConsumer progress
+        Consumer<AiStreamResetVO> resetListener,
+        LongConsumer progress,
+        StreamEmissionState emission
     ) {
         AtomicLong lastCancellationCheck = new AtomicLong(0);
         Runnable throttledTurnCheck = () -> {
@@ -398,44 +415,110 @@ final class ShoppingAiTurnCoordinator {
                       throttledTurnCheck.run();
                       progress.accept(bytes);
                   };
-        StringBuilder recentDeltaTail = new StringBuilder();
         Consumer<String> guardedDelta =
             deltaListener == null
                 ? null
                 : delta -> {
                       throttledTurnCheck.run();
-                      if (delta == null || hasDisallowedControlChar(delta)) return;
-                      String window = recentDeltaTail.toString() + delta;
-                      if (containsSensitiveDiagnostic(delta) || containsSensitiveDiagnostic(window)) {
-                          recentDeltaTail.setLength(0);
+                      if (delta == null || delta.isEmpty() || emission.streamAborted) return;
+                      String window = emission.emittedTail.toString() + delta;
+                      if (isUnsafeStreamFragment(delta, window)) {
+                          emission.streamAborted = true;
+                          emission.emittedTail.setLength(0);
+                          log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=SENSITIVE_DELTA_WINDOW", safeLogId(context.conversationId()));
                           return;
                       }
-                      int tailStart = Math.max(0, window.length() - 64);
-                      recentDeltaTail.setLength(0);
-                      recentDeltaTail.append(window, tailStart, window.length());
+                      emission.appendEmitted(delta);
                       deltaListener.accept(delta);
                   };
-        try {
-            if (progress == null && deltaListener == null && proposalPreviewListener == null) {
-                return engine.query(context.aiQuery());
-            }
-            if (proposalPreviewListener == null) {
-                return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta);
-            }
+        Consumer<AiStreamResetVO> guardedReset =
+            resetListener == null
+                ? null
+                : reset -> {
+                      throttledTurnCheck.run();
+                      if (reset == null || emission.streamAborted) return;
+                      String replacement = reset.replacementText();
+                      if (isUnsafeStreamFragment(replacement, replacement)) {
+                          emission.streamAborted = true;
+                          emission.emittedTail.setLength(0);
+                          log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=SENSITIVE_RESET_PAYLOAD", safeLogId(context.conversationId()));
+                          return;
+                      }
+                      emission.applyReset(replacement, reset.clearPreview());
+                      resetListener.accept(reset);
+                  };
+        Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = null;
+        if (proposalPreviewListener != null) {
             Map<String, ProposalItemVO> quotesBySku = indexQuotesBySku(context.candidateSnapshot().quotes());
             Map<String, Long> available = context.candidateSnapshot().available();
-            Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = rawPreview -> {
+            verifiedPreviewForwarder = rawPreview -> {
                 throttledTurnCheck.run();
-                if (context.knowledgeOnly() || rawPreview == null || rawPreview.recommendations() == null || rawPreview.recommendations().isEmpty()) {
+                if (
+                    emission.streamAborted ||
+                    context.knowledgeOnly() ||
+                    rawPreview == null ||
+                    rawPreview.recommendations() == null ||
+                    rawPreview.recommendations().isEmpty()
+                ) {
                     return;
                 }
                 List<ProposalItemVO> verifiedItems = verifyProposalPreview(rawPreview, quotesBySku, available);
-                if (!verifiedItems.isEmpty()) proposalPreviewListener.accept(verifiedItems);
+                if (!verifiedItems.isEmpty()) {
+                    emission.previewEmitted = true;
+                    proposalPreviewListener.accept(verifiedItems);
+                }
             };
+        }
+        try {
+            if (progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null) return engine.query(context.aiQuery());
+            if (resetListener != null && engine.supportsStreamReset()) {
+                return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder, guardedReset);
+            }
+            if (verifiedPreviewForwarder == null) return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta);
             return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder);
         } catch (RuntimeException ex) {
-            String stage = progress == null && deltaListener == null && proposalPreviewListener == null ? "query" : "stream";
+            String stage = progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null ? "query" : "stream";
             throw classifyEngineFailure(stage, context.conversationId(), ex);
+        }
+    }
+
+    private static boolean isUnsafeStreamFragment(String fragment, String window) {
+        return (
+            hasDisallowedControlChar(fragment) ||
+            containsSensitiveDiagnostic(fragment) ||
+            containsSensitiveDiagnostic(window) ||
+            (!window.isBlank() && !ShoppingAnswerPolicy.isSafeNaturalAnswer(window))
+        );
+    }
+
+    /** 终态正文一致性收口：若流曾被安全中断，或终态安全正文/提案与已发流不一致，则发独立 reset(clearPreview=true, replacementText=safeText)。 */
+    private void reconcileStreamEmission(
+        String conversationId,
+        String safeAnswer,
+        List<ProposalItemVO> finalItems,
+        Consumer<String> deltaListener,
+        Consumer<AiStreamResetVO> resetListener,
+        StreamEmissionState emission
+    ) {
+        if (deltaListener == null && resetListener == null) return;
+        String safeText = safeAnswer == null ? "" : safeAnswer;
+        String emitted = emission.emittedText.toString();
+        boolean previewInvalidated = emission.previewEmitted && (finalItems == null || finalItems.isEmpty());
+        if (emission.streamAborted) {
+            if (resetListener != null) resetListener.accept(new AiStreamResetVO("JAVA_STREAM_GUARD_ABORTED", true, safeText));
+            return;
+        }
+        if (emission.emittedAnyLiveDelta && (!safeText.startsWith(emitted) || previewInvalidated)) {
+            String reason = previewInvalidated ? "PREVIEW_INVALIDATED" : "FINAL_ANSWER_RECONCILED";
+            log.warn("ai_stream_gate_bypass_triggered conversationId={} reason={}", safeLogId(conversationId), reason);
+            if (resetListener != null) resetListener.accept(new AiStreamResetVO(reason, true, safeText));
+            return;
+        }
+        if (emission.emittedAnyLiveDelta && safeText.length() > emitted.length() && deltaListener != null) {
+            deltaListener.accept(safeText.substring(emitted.length()));
+        } else if (!emission.emittedAnyLiveDelta && previewInvalidated && resetListener != null) {
+            log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=PREVIEW_INVALIDATED", safeLogId(conversationId));
+            resetListener.accept(new AiStreamResetVO("PREVIEW_INVALIDATED", true, safeText));
         }
     }
 
@@ -823,6 +906,34 @@ final class ShoppingAiTurnCoordinator {
     private static String safeLogId(String id) {
         if (id == null || id.isBlank() || id.length() > MAX_ID_LENGTH || hasAnyControlChar(id)) return "-";
         return id;
+    }
+
+    private static final class StreamEmissionState {
+
+        private final StringBuilder emittedText = new StringBuilder();
+        private final StringBuilder emittedTail = new StringBuilder(64);
+        private boolean streamAborted;
+        private boolean emittedAnyLiveDelta;
+        private boolean previewEmitted;
+
+        private void appendEmitted(String delta) {
+            emittedAnyLiveDelta = true;
+            emittedText.append(delta);
+            String combined = emittedTail.toString() + delta;
+            int tailStart = Math.max(0, combined.length() - 64);
+            emittedTail.setLength(0);
+            emittedTail.append(combined, tailStart, combined.length());
+        }
+
+        private void applyReset(String replacementText, boolean clearPreview) {
+            emittedAnyLiveDelta = true;
+            emittedText.setLength(0);
+            emittedText.append(replacementText);
+            int tailStart = Math.max(0, replacementText.length() - 64);
+            emittedTail.setLength(0);
+            emittedTail.append(replacementText, tailStart, replacementText.length());
+            if (clearPreview) previewEmitted = false;
+        }
     }
 
     private record TurnContext(

@@ -49,6 +49,10 @@ def _parse_sse(body: str) -> list[tuple[str, dict[str, Any]]]:
 def _apply_sse_deltas(rows: list[tuple[str, dict[str, Any]]]) -> str:
     buf: list[str] = []
     for name, payload in rows:
+        if name == "reset":
+            buf.clear()
+            buf.append(payload.get("replacementText", ""))
+            continue
         if name != "delta":
             continue
         if payload.get("reset") is True:
@@ -484,10 +488,14 @@ def test_two_phase_streaming_llm_incremental_fake_exec_rollback_and_midstream_cr
     assert _apply_sse_deltas(rows_ok) == rows_ok[-1][1]["answer"]
     assert rows_ok[-1][1]["mode"] == "LLM"
 
-    # Case B: LLM 文本中途出现 FAKE_EXEC_ANSWER -> 实时阻断 + reset=True 回滚为安全确定性文案。
+    # Case B: LLM 超过 64 字安全前缀后中途出现 FAKE_EXEC_ANSWER -> 实时阻断 + 独立 event: reset 回滚为安全确定性文案。
+    long_safe_prefix = (
+        "这款护眼台灯非常适用于宿舍晚自习与书桌阅读场景，光源柔和均匀且无频闪，支架角度调节也很顺手，"
+        "目前门店在售库存充足、价格对同学非常友好，我已经为你仔细核对了商品规格参数与当前库存状态，"
+    )
     bad_json = json.dumps(
         {
-            "answer": "这款护眼台灯很适合宿舍晚自习使用，我已经为你挑选好了，而且系统已下单并自动完成支付。",
+            "answer": long_safe_prefix + "而且系统已下单并自动完成支付。",
             "recommendations": [{"skuId": "sku-1", "reason": "护眼照明"}],
         },
         ensure_ascii=False,
@@ -504,15 +512,19 @@ def test_two_phase_streaming_llm_incremental_fake_exec_rollback_and_midstream_cr
         )
     rows_bad = _parse_sse(resp_bad.text)
     delta_payloads = [p for n, p in rows_bad if n == "delta"]
-    assert any(p.get("reset") is True for p in delta_payloads)
-    # 任何已发出 delta 帧中均不得出现“已下单”等虚假执行字样。
+    reset_payloads = [p for n, p in rows_bad if n == "reset"]
+    assert len(reset_payloads) == 1
+    assert reset_payloads[0].get("schemaVersion") == 2
+    assert reset_payloads[0].get("clearPreview") is True
+    # 任何已发出 delta/reset 帧中均不得出现“已下单”等虚假执行字样。
     assert all("已下单" not in p["text"] and "完成支付" not in p["text"] for p in delta_payloads)
+    assert all("已下单" not in p.get("replacementText", "") and "完成支付" not in p.get("replacementText", "") for p in reset_payloads)
     assert _apply_sse_deltas(rows_bad) == rows_bad[-1][1]["answer"]
     assert "不会自动下单" in rows_bad[-1][1]["answer"]
 
-    # Case C: LLM 流式输出部分安全前缀后中途异常断开 -> 仍能触发 reset=True 保持最终答案逐字一致。
+    # Case C: LLM 流式输出超过 64 字安全前缀后中途异常断开 -> 仍能触发独立 event: reset 保持最终答案逐字一致。
     def crashing_stream(system, payload):
-        yield '{"answer":"这款护眼台灯非常不错，亮度均匀柔和适合宿舍书桌使用，更多细节'
+        yield '{"answer":"' + long_safe_prefix + '更多细节'
         raise RuntimeError("upstream stream interrupted")
 
     monkeypatch.setattr(app.state.store.provider._core, "stream_complete", crashing_stream)
@@ -522,8 +534,10 @@ def test_two_phase_streaming_llm_incremental_fake_exec_rollback_and_midstream_cr
             json={"question": "推荐一款宿舍护眼台灯", "allowedDocumentIds": [], "offers": offers, "streamText": True},
         )
     rows_crash = _parse_sse(resp_crash.text)
-    crash_deltas = [p for n, p in rows_crash if n == "delta"]
-    assert any(p.get("reset") is True for p in crash_deltas)
+    crash_resets = [p for n, p in rows_crash if n == "reset"]
+    assert len(crash_resets) == 1
+    assert crash_resets[0].get("schemaVersion") == 2
+    assert crash_resets[0].get("clearPreview") is True
     assert rows_crash[-1][1]["mode"] == "LOCAL_FALLBACK"
     assert _apply_sse_deltas(rows_crash) == rows_crash[-1][1]["answer"]
 

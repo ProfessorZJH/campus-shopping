@@ -144,6 +144,19 @@ public class AiGatewayService {
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
     ) {
+        return queryStream(request, progress, deltaListener, proposalPreviewListener, null);
+    }
+
+    /**
+     * 读取 Python 流式桥接的 SSE v2 协议；支持同时接收 delta、proposal_preview 与独立 reset 安全回滚事件。
+     */
+    public AiGatewayDTO.Answer queryStream(
+        AiGatewayDTO.Query request,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener
+    ) {
         transport.requireServiceKey(key);
         AiGatewayDTO.Query payload = ensureStreamTextFlag(request);
         String requestId = transport.resolveRequestId();
@@ -161,7 +174,8 @@ public class AiGatewayService {
             requestId,
             "/v1/query/stream",
             payload,
-            (stream, deadlineNanos) -> sseParser.readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener)
+            (stream, deadlineNanos) ->
+                sseParser.readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener)
         );
     }
 

@@ -380,6 +380,14 @@ export default {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamingText.value = accumulated;
           },
+          onReset: (resetEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            streamingText.value = resetEvent?.streamedText ?? '';
+            if (resetEvent?.clearPreview !== false) {
+              previewItems.value = [];
+              previewCitations.value = [];
+            }
+          },
           onCompleted: (answer) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;

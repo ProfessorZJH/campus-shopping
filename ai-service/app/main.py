@@ -592,7 +592,8 @@ def create_app(settings: Settings | None = None):
             }
         except ValueError as e:
             raise HTTPException(400, _sanitize_client_message(str(e), fallback="索引请求参数无效")) from None
-        except Exception:
+        except Exception as error:
+            failure("knowledge.index", error)
             raise HTTPException(503, "索引依赖不可用，请重试") from None
         finally:
             gate.release()
@@ -752,7 +753,7 @@ def create_app(settings: Settings | None = None):
                     if stopped.is_set():
                         done.set()
                         return
-                    if item[0] == "delta":
+                    if item[0] in ("delta", "reset"):
                         loop_seen_delta = True
                     if queue.qsize() < max_buffered:
                         queue.put_nowait(item)
@@ -831,17 +832,36 @@ def create_app(settings: Settings | None = None):
                 publish("proposal_preview", payload)
                 return stopped.is_set()
 
+            revision = 1
+
+            def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True):
+                nonlocal emitted_delta, revision
+                if stopped.is_set():
+                    return True
+                emitted_delta = True
+                revision += 1
+                publish(
+                    "reset",
+                    {
+                        "schemaVersion": 2,
+                        "revision": revision,
+                        "reason": reason or "STREAM_RECONCILED",
+                        "clearPreview": bool(clear_preview),
+                        "replacementText": replacement_text or "",
+                    },
+                )
+                return stopped.is_set()
+
             def emit_delta(chunk, reset=False):
                 nonlocal emitted_delta
                 if stopped.is_set():
                     return True
+                if reset:
+                    return emit_reset(chunk or "", reason="STREAM_RECONCILED", clear_preview=True)
                 if not chunk:
                     return False
                 emitted_delta = True
-                payload = {"text": chunk}
-                if reset:
-                    payload["reset"] = True
-                publish("delta", payload)
+                publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
                 return stopped.is_set()
 
             def work():
@@ -853,6 +873,7 @@ def create_app(settings: Settings | None = None):
                         extra_kwargs["_stream_preview"] = preview
                     if enable_delta:
                         extra_kwargs["_stream_delta"] = emit_delta
+                        extra_kwargs["_stream_reset"] = emit_reset
                     result = answer(
                         store,
                         request.question,
@@ -872,7 +893,7 @@ def create_app(settings: Settings | None = None):
                             for chunk in iter_answer_chunks(final_answer):
                                 if stopped.is_set():
                                     raise StreamCancelled()
-                                publish("delta", {"text": chunk})
+                                publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
                     publish("completed", result)
                 except StreamCancelled:
                     if not stopped.is_set():

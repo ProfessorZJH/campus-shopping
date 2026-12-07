@@ -74,6 +74,11 @@ export function normalizeProposalPreview(payload) {
         snippet: String(citation.snippet || ''),
       })),
     expiresAt: raw.expiresAt || raw.proposal?.expiresAt || null,
+    verificationStage:
+      typeof raw.verificationStage === 'string' && raw.verificationStage.trim()
+        ? raw.verificationStage.trim()
+        : 'SNAPSHOT',
+    commitReady: raw.commitReady === true,
   };
 }
 
@@ -281,6 +286,7 @@ export function createGuideConversationTransport({
     onProgress,
     onProposalPreview,
     onDelta,
+    onReset,
     onCompleted,
     onCancelled,
   }) {
@@ -290,6 +296,11 @@ export function createGuideConversationTransport({
     let abandoned = false;
     let streamedText = '';
     let latestPreview = null;
+    let activeRevision = 1;
+    const extractRevision = (payload, data) => {
+      const raw = payload?.revision ?? data?.revision;
+      return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 ? raw : null;
+    };
     const turnController = new AbortController();
     const forwardAbort = () => turnController.abort();
     signal?.addEventListener?.('abort', forwardAbort, { once: true });
@@ -318,6 +329,7 @@ export function createGuideConversationTransport({
             activeConversationId = rawId.trim();
             if (isCurrent() && !signal?.aborted) onConversationId?.(activeConversationId);
           }
+          const incomingRevision = extractRevision(safePayload, safeData);
           if (event === 'stage') {
             const nextStage = String(safeData?.stage ?? safePayload.stage ?? '');
             if (isCurrent() && !signal?.aborted) onStage?.(nextStage, guideStageLabel(nextStage));
@@ -326,9 +338,72 @@ export function createGuideConversationTransport({
             const safeBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
             if (isCurrent() && !signal?.aborted) onProgress?.(safeBytes);
           } else if (event === 'proposal_preview') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             latestPreview = normalizeProposalPreview(safePayload);
             if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
+          } else if (event === 'reset') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            activeRevision =
+              incomingRevision !== null
+                ? Math.max(activeRevision, incomingRevision)
+                : activeRevision + 1;
+            const replacementText = String(
+              safeData?.replacementText ??
+                safePayload.replacementText ??
+                safeData?.text ??
+                safePayload.text ??
+                '',
+            );
+            const clearPreview =
+              safeData?.clearPreview !== undefined
+                ? safeData.clearPreview !== false
+                : safePayload.clearPreview !== false;
+            const reason = String(safeData?.reason ?? safePayload.reason ?? 'STREAM_RECONCILED');
+            streamedText = replacementText;
+            if (clearPreview) latestPreview = null;
+            if (isCurrent() && !signal?.aborted) {
+              onReset?.({
+                streamedText,
+                replacementText,
+                clearPreview,
+                reason,
+                revision: activeRevision,
+              });
+            }
           } else if (event === 'delta') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
+            const legacyReset = safeData?.reset === true || safePayload.reset === true;
+            if (legacyReset) {
+              activeRevision =
+                incomingRevision !== null
+                  ? Math.max(activeRevision, incomingRevision)
+                  : activeRevision + 1;
+              const replacementText = String(safeData?.text ?? safePayload.text ?? '');
+              const clearPreview =
+                safeData?.clearPreview !== undefined
+                  ? safeData.clearPreview !== false
+                  : safePayload.clearPreview !== false;
+              const reason = String(safeData?.reason ?? safePayload.reason ?? 'LEGACY_DELTA_RESET');
+              streamedText = replacementText;
+              if (clearPreview) latestPreview = null;
+              if (isCurrent() && !signal?.aborted) {
+                if (onReset) {
+                  onReset({
+                    streamedText,
+                    replacementText,
+                    clearPreview,
+                    reason,
+                    revision: activeRevision,
+                  });
+                } else if (replacementText) {
+                  onDelta?.(replacementText, streamedText);
+                }
+              }
+              return;
+            }
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
               streamedText += chunk;

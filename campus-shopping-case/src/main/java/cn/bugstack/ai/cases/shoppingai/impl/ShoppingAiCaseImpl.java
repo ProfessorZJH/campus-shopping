@@ -15,6 +15,7 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
@@ -186,13 +187,13 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     public ChatResult chat(String actor, String conversationId, String question) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
-        return turnCoordinator.runTurn(cleanActor, conversationId, question, null, null, null, null, null);
+        return turnCoordinator.runTurn(cleanActor, conversationId, question, null, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.NEVER)
     @Override
     public ChatResult chatStream(String actor, String conversationId, String question, Consumer<String> conversationReady, LongConsumer progress) {
-        return chatStream(actor, conversationId, question, conversationReady, null, null, null, progress);
+        return chatStream(actor, conversationId, question, conversationReady, null, null, null, null, progress);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -205,7 +206,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         Consumer<String> stageListener,
         LongConsumer progress
     ) {
-        return chatStream(actor, conversationId, question, conversationReady, stageListener, null, null, progress);
+        return chatStream(actor, conversationId, question, conversationReady, stageListener, null, null, null, progress);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -219,7 +220,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         Consumer<String> deltaListener,
         LongConsumer progress
     ) {
-        return chatStream(actor, conversationId, question, conversationReady, stageListener, deltaListener, null, progress);
+        return chatStream(actor, conversationId, question, conversationReady, stageListener, deltaListener, null, null, progress);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -234,6 +235,27 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
         LongConsumer progress
     ) {
+        return chatStream(actor, conversationId, question, conversationReady, stageListener, deltaListener, proposalPreviewListener, null, progress);
+    }
+
+    @Override
+    public boolean supportsStreamReset() {
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        LongConsumer progress
+    ) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
         return turnCoordinator.runTurn(
@@ -244,6 +266,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             stageListener,
             deltaListener,
             proposalPreviewListener,
+            resetListener,
             progress
         );
     }

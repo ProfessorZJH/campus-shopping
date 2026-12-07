@@ -9,6 +9,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
@@ -81,6 +82,11 @@ public class AiEnginePort implements IAiEnginePort {
     }
 
     @Override
+    public boolean supportsStreamReset() {
+        return true;
+    }
+
+    @Override
     public AiAnswerVO queryStream(
         AiQueryEntity query,
         LongConsumer progress,
@@ -96,6 +102,36 @@ public class AiEnginePort implements IAiEnginePort {
                     if (mapped != null) previewListener.accept(mapped);
                 })
             );
+        } catch (AiGatewayService.RemoteStatusException rejected) {
+            if (rejected.status() != 422) throw rejected;
+            return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));
+        }
+    }
+
+    @Override
+    public AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<AiStreamResetVO> resetListener
+    ) {
+        if (resetListener == null) return queryStream(query, progress, deltaListener, previewListener);
+        AiGatewayDTO.Query request = toRequest(query, true, true);
+        java.util.function.Consumer<AiGatewayDTO.ProposalPreview> mappedPreview =
+            previewListener == null
+                ? null
+                : rawPreview -> {
+                      AiProposalPreviewVO mapped = toProposalPreview(rawPreview);
+                      if (mapped != null) previewListener.accept(mapped);
+                  };
+        java.util.function.Consumer<AiGatewayDTO.StreamReset> mappedReset = rawReset -> {
+            if (rawReset != null) {
+                resetListener.accept(new AiStreamResetVO(rawReset.reason(), rawReset.clearPreview(), rawReset.replacementText(), rawReset.revision()));
+            }
+        };
+        try {
+            return toAnswer(gateway.queryStream(request, progress, deltaListener, mappedPreview, mappedReset));
         } catch (AiGatewayService.RemoteStatusException rejected) {
             if (rejected.status() != 422) throw rejected;
             return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));

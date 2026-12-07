@@ -40,6 +40,22 @@ public interface IAiEnginePort {
         return queryStream(query, progress, deltaListener);
     }
 
+    /** 是否原生支持下游独立 reset 事件回调；默认 false 以向后兼容仅实现或 mock 旧重载的端口。 */
+    default boolean supportsStreamReset() {
+        return false;
+    }
+
+    /** 流式查询并可选回调提案预览与独立安全回滚 reset 事件；旧端口默认回退为四参流式查询。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener
+    ) {
+        return queryStream(query, progress, deltaListener, previewListener);
+    }
+
     /** 只返回可能相关的商品ID，不包含价格与库存；故障时由调用者降级关键词检索。 */
     java.util.List<String> semanticProducts(String question, int limit);
 

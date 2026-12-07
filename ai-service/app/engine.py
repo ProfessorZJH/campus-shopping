@@ -8,6 +8,7 @@ import re
 import time
 from typing import Any
 
+from .egress import PII_PATTERN
 from .observability import record_stage_timings, redact_sensitive_text
 from .provider import IncrementalAnswerExtractor
 from .ranking import (
@@ -19,6 +20,7 @@ from .ranking import (
 from .reranker import CrossEncoderReranker, LocalCrossFeatureReranker, RerankCandidate, RerankResult
 from .retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore, bm25
 from .sku_constraints import QUANTITY_UNIT, SpecConstraints, offer_values, spec_constraints
+from .stream_security import StreamSecurityBuffer, detect_sensitive_violation
 from .slot_tracker import (
     BUDGET_KEEP,
     COMBO_INTENT,
@@ -667,21 +669,69 @@ def _select_combo_recommendations(
     return recs, [eligible[i] for i in extra_indices[:12]]
 
 
+def _collect_non_public_titles(store: KnowledgeStore, egress_ids: set[str]) -> set[str]:
+    """收集当前知识库中非公开/未授权外发文档的真实标题集合，用于流式安全缓冲拦截标题泄漏。"""
+    db = getattr(store, 'db', None)
+    lock = getattr(store, 'lock', None)
+    if db is None:
+        return set()
+    try:
+        if lock is not None:
+            with lock:
+                rows = db.execute('SELECT DISTINCT doc_id, title FROM chunks').fetchall()
+        else:
+            rows = db.execute('SELECT DISTINCT doc_id, title FROM chunks').fetchall()
+    except Exception:
+        return set()
+    public_titles: set[str] = set()
+    non_public_titles: set[str] = set()
+    for row in rows:
+        try:
+            doc_id = row['doc_id']
+            title = row['title']
+        except (KeyError, TypeError, IndexError):
+            if not isinstance(row, (tuple, list)) or len(row) < 2:
+                continue
+            doc_id, title = row[0], row[1]
+        if not isinstance(title, str):
+            continue
+        cleaned = title.strip()
+        if len(cleaned) < 2 or cleaned == INTERNAL_TITLE:
+            continue
+        if doc_id in egress_ids:
+            public_titles.add(cleaned)
+        else:
+            non_public_titles.add(cleaned)
+    return non_public_titles - public_titles
+
+
 def _emit_verified_deltas(
     final_answer: str,
     emitted_so_far: str,
     stream_delta,
+    *,
+    stream_reset=None,
+    reset_reason: str = 'STREAM_RECONCILED',
+    clear_preview: bool = True,
 ) -> None:
-    """保证流式 delta 全文与最终已校验 answer 逐字一致；若发生安全回滚或前缀补齐，则发 reset 帧。"""
-    if stream_delta is None or not final_answer:
+    """保证流式 delta 全文与最终已校验 answer 逐字一致；发生安全回滚或前缀不一致时优先下发独立 reset 事件。"""
+    if (stream_delta is None and stream_reset is None) or not final_answer:
         return
     if emitted_so_far and final_answer.startswith(emitted_so_far):
+        if stream_delta is None:
+            return
         remainder = final_answer[len(emitted_so_far):]
         for chunk in iter_answer_chunks(remainder):
             if stream_delta(chunk, False):
                 raise StreamCancelled()
         return
     need_reset = bool(emitted_so_far)
+    if need_reset and stream_reset is not None:
+        if stream_reset(final_answer, reset_reason, clear_preview):
+            raise StreamCancelled()
+        return
+    if stream_delta is None:
+        return
     first = True
     for chunk in iter_answer_chunks(final_answer):
         if stream_delta(chunk, need_reset and first):
@@ -704,6 +754,7 @@ def answer(
     _stream_progress=None,
     _stream_preview=None,
     _stream_delta=None,
+    _stream_reset=None,
     answer_preview: bool = True,
 ) -> dict:
     started = time.perf_counter()
@@ -1047,6 +1098,9 @@ def answer(
     warning = '本次为本地检索演示，未调用大语言模型。'
     text = ''
     emitted_live_text = ''
+    has_non_public_citation = any(c['documentId'] not in egress for c in evidence)
+    non_public_titles = _collect_non_public_titles(store, egress)
+    live_abort_reason = ''
 
     if store.settings.llm_key and answer_preview:
         try:
@@ -1065,10 +1119,18 @@ def answer(
                 else:
                     fragments: list[str] = []
                     total_stream_bytes = 0
-                    # 仅当无硬规格约束且调用方启用文本流式时，启用增量安全 JSON answer 提取器实时流式输出。
+                    # 存在非公开内部引用或硬规格约束时禁止实时透传未全检 LLM 草稿，改由全检后统一分块或安全模板下发。
+                    allow_live_passthrough = (
+                        _stream_delta is not None and not specs.active and not has_non_public_citation
+                    )
                     live_extractor = (
-                        IncrementalAnswerExtractor(lookahead=24, guard_pattern=_STREAM_ANSWER_GUARD_RE)
-                        if (_stream_delta is not None and not specs.active)
+                        IncrementalAnswerExtractor(lookahead=0, guard_pattern=None)
+                        if allow_live_passthrough
+                        else None
+                    )
+                    security_buffer = (
+                        StreamSecurityBuffer(non_public_titles=non_public_titles)
+                        if allow_live_passthrough
                         else None
                     )
                     streamed_any_delta = False
@@ -1083,14 +1145,25 @@ def answer(
                             if total_stream_bytes > MAX_LLM_STREAM_BYTES:
                                 raise ValueError('流式响应超出容量限制')
                             fragments.append(fragment)
-                            if live_extractor is not None:
+                            if (
+                                live_extractor is not None
+                                and security_buffer is not None
+                                and not security_buffer.aborted
+                                and not live_extractor.blocked
+                            ):
                                 raw_piece = live_extractor.feed(fragment)
-                                safe_piece = _CONTROL_OR_SURROGATE_RE.sub('', raw_piece) if raw_piece else ''
-                                if safe_piece:
-                                    streamed_any_delta = True
-                                    if _stream_delta(safe_piece, False):
-                                        raise StreamCancelled()
-                                    emitted_live_text += safe_piece
+                                if live_extractor.blocked:
+                                    security_buffer.abort('MALFORMED_STREAM_ABORTED')
+                                    live_abort_reason = security_buffer.abort_reason
+                                elif raw_piece:
+                                    safe_piece = security_buffer.feed(raw_piece)
+                                    if security_buffer.aborted:
+                                        live_abort_reason = security_buffer.abort_reason
+                                    elif safe_piece:
+                                        streamed_any_delta = True
+                                        if _stream_delta(safe_piece, False):
+                                            raise StreamCancelled()
+                                        emitted_live_text += safe_piece
                             if not streamed_any_delta and _stream_progress is not None:
                                 if _stream_progress(frag_bytes):
                                     raise StreamCancelled()
@@ -1159,8 +1232,15 @@ def answer(
             if not isinstance(candidate_text, str) or not candidate_text.strip() or len(candidate_text) > 8000:
                 raise ValueError('回答格式错误')
             cleaned_answer = _redact_output_text(candidate_text)
-            # 无明确规格约束且未出现虚假交易执行声称或异常堆栈时保留自然导购文案，同时补齐授权说明与交易安全提示。
-            if cleaned_answer and not specs.active and not FAKE_EXEC_ANSWER.search(cleaned_answer):
+            final_violation = detect_sensitive_violation(cleaned_answer, non_public_titles)
+            # 无明确规格约束且通过全部敏感/PII/非公开标题校验时保留自然导购文案，同时补齐授权说明与交易安全提示。
+            if (
+                cleaned_answer
+                and not specs.active
+                and not FAKE_EXEC_ANSWER.search(cleaned_answer)
+                and not PII_PATTERN.search(cleaned_answer)
+                and final_violation is None
+            ):
                 text = cleaned_answer
                 visible = [c for c in evidence if c['documentId'] in egress]
                 if has_service_inquiry(question) and visible:
@@ -1175,12 +1255,16 @@ def answer(
                 if recommendations and ('不会自动下单' not in text and '确认后只加入购物车' not in text):
                     text = text + '\n\n确认后只加入购物车，不会自动下单或付款。'
             else:
+                if not live_abort_reason and final_violation:
+                    live_abort_reason = final_violation
                 text = ''
             mode = 'LLM'
             warning = ''
         except StreamCancelled:
             raise
         except Exception:
+            if not live_abort_reason:
+                live_abort_reason = 'UPSTREAM_STREAM_FALLBACK'
             text = ''
             recommendations = list(local_recommendations)
             mode = 'LOCAL_FALLBACK'
@@ -1219,8 +1303,15 @@ def answer(
             parts.append('没有找到足够相关且可访问的资料或可售商品，请补充品类、用途或预算。')
         text = '\n'.join(parts)
 
-    # 第二阶段流式增量收口：补齐剩余安全尾部，或在安全回滚时发送 reset=True 确定性安全答案。
-    _emit_verified_deltas(text, emitted_live_text, _stream_delta)
+    # 第二阶段流式增量收口：补齐剩余安全尾部，或在安全回滚时发送独立 reset 事件（schemaVersion=2）替换展示文本。
+    _emit_verified_deltas(
+        text,
+        emitted_live_text,
+        _stream_delta,
+        stream_reset=_stream_reset,
+        reset_reason=live_abort_reason or 'POST_VERIFICATION_RECONCILED',
+        clear_preview=True,
+    )
 
     total_ms = (time.perf_counter() - started) * 1000.0
     recorded_timings = record_stage_timings(

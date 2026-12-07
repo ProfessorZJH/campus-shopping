@@ -3,6 +3,7 @@ package cn.bugstack.ai.cases.shoppingai;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.cases.shoppingai.model.KnowledgeDebugResult;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
@@ -53,6 +54,26 @@ public interface IShoppingAiCase {
         LongConsumer progress
     ) {
         return chatStream(actor, conversation, question, conversationReady, stageListener, deltaListener, progress);
+    }
+
+    /** 是否原生支持独立安全回滚 reset 事件；默认 false 以向后兼容仅实现或 mock 旧 8 参重载的调用方。 */
+    default boolean supportsStreamReset() {
+        return false;
+    }
+
+    /** 流式导购并支持透传独立安全回滚 reset 事件；旧调用方继续复用原有重载。 */
+    default ChatResult chatStream(
+        String actor,
+        String conversation,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        LongConsumer progress
+    ) {
+        return chatStream(actor, conversation, question, conversationReady, stageListener, deltaListener, proposalPreviewListener, progress);
     }
 
     List<MessageVO> history(String actor, String conversation);

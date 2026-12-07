@@ -75,6 +75,23 @@ final class AiSseStreamParser {
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
     ) throws IOException, InterruptedException {
+        return readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, null);
+    }
+
+    /**
+     * 在总超时截止时间前增量消费 SSE v2 字节流并返回最终 completed 答案；
+     * 同时支持解析标准 event: reset 与兼容旧版 delta(reset=true) 帧。
+     */
+    AiGatewayDTO.Answer readSseAnswer(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener
+    ) throws IOException, InterruptedException {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE);
@@ -108,7 +125,17 @@ final class AiSseStreamParser {
             while (true) {
                 var result = decoder.decode(input, chars, eof);
                 chars.flip();
-                AiGatewayDTO.Answer answer = drainDecodedChars(mapper, chars, currentLine, state, limits, progress, deltaListener, proposalPreviewListener);
+                AiGatewayDTO.Answer answer = drainDecodedChars(
+                    mapper,
+                    chars,
+                    currentLine,
+                    state,
+                    limits,
+                    progress,
+                    deltaListener,
+                    proposalPreviewListener,
+                    resetListener
+                );
                 if (answer != null) return answer;
                 chars.clear();
                 if (result.isUnderflow()) break;
@@ -121,7 +148,17 @@ final class AiSseStreamParser {
                 while (true) {
                     var flushResult = decoder.flush(chars);
                     chars.flip();
-                    AiGatewayDTO.Answer answer = drainDecodedChars(mapper, chars, currentLine, state, limits, progress, deltaListener, proposalPreviewListener);
+                    AiGatewayDTO.Answer answer = drainDecodedChars(
+                        mapper,
+                        chars,
+                        currentLine,
+                        state,
+                        limits,
+                        progress,
+                        deltaListener,
+                        proposalPreviewListener,
+                        resetListener
+                    );
                     if (answer != null) return answer;
                     chars.clear();
                     if (flushResult.isUnderflow()) break;
@@ -136,11 +173,12 @@ final class AiSseStreamParser {
                         limits.maxEventChars(),
                         progress,
                         deltaListener,
-                        proposalPreviewListener
+                        proposalPreviewListener,
+                        resetListener
                     );
                     if (last != null) return last;
                 }
-                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener);
+                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
             }
         }
     }
@@ -154,7 +192,8 @@ final class AiSseStreamParser {
         Limits limits,
         LongConsumer progress,
         Consumer<String> deltaListener,
-        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener
     ) throws IOException {
         while (chars.hasRemaining()) {
             char ch = chars.get();
@@ -170,7 +209,16 @@ final class AiSseStreamParser {
                 state.pendingCr = ch == '\r';
                 String line = currentLine.toString();
                 currentLine.setLength(0);
-                AiGatewayDTO.Answer answer = processSseLine(mapper, line, state, limits.maxEventChars(), progress, deltaListener, proposalPreviewListener);
+                AiGatewayDTO.Answer answer = processSseLine(
+                    mapper,
+                    line,
+                    state,
+                    limits.maxEventChars(),
+                    progress,
+                    deltaListener,
+                    proposalPreviewListener,
+                    resetListener
+                );
                 if (answer != null) return answer;
             } else {
                 if (currentLine.length() >= limits.maxLineChars()) {
@@ -189,10 +237,11 @@ final class AiSseStreamParser {
         int eventLimit,
         LongConsumer progress,
         Consumer<String> deltaListener,
-        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener
     ) throws IOException {
         if (line.isEmpty()) {
-            AiGatewayDTO.Answer answer = consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener);
+            AiGatewayDTO.Answer answer = consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
             state.resetEvent();
             return answer;
         }
@@ -232,7 +281,8 @@ final class AiSseStreamParser {
         SseParseState state,
         LongConsumer progress,
         Consumer<String> deltaListener,
-        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener
     ) throws IOException {
         String event = state.event;
         if (event == null || event.isBlank()) return null;
@@ -259,11 +309,32 @@ final class AiSseStreamParser {
                 }
                 yield null;
             }
+            case "reset" -> {
+                JsonNode resetNode = parseNonTerminalObjectFrame(mapper, state, "reset", data);
+                if (resetNode != null && resetListener != null) {
+                    String replacementText = resetNode.has("replacementText")
+                        ? resetNode.path("replacementText").asText("")
+                        : resetNode.path("text").asText("");
+                    String reason = sanitizeResetReason(resetNode.path("reason").asText("STREAM_RECONCILED"));
+                    boolean clearPreview = !resetNode.has("clearPreview") || resetNode.path("clearPreview").asBoolean(true);
+                    int revision = Math.max(1, resetNode.path("revision").asInt(1));
+                    resetListener.accept(new AiGatewayDTO.StreamReset(reason, clearPreview, replacementText, revision));
+                }
+                yield null;
+            }
             case "delta" -> {
                 JsonNode node = parseNonTerminalObjectFrame(mapper, state, "delta", data);
-                if (node != null && deltaListener != null) {
+                if (node != null) {
                     String text = node.path("text").asText("");
-                    if (!text.isEmpty()) deltaListener.accept(text);
+                    boolean legacyReset = node.path("reset").asBoolean(false);
+                    if (legacyReset && resetListener != null) {
+                        String reason = sanitizeResetReason(node.path("reason").asText("LEGACY_DELTA_RESET"));
+                        boolean clearPreview = !node.has("clearPreview") || node.path("clearPreview").asBoolean(true);
+                        int revision = Math.max(1, node.path("revision").asInt(1));
+                        resetListener.accept(new AiGatewayDTO.StreamReset(reason, clearPreview, text, revision));
+                    } else if (!text.isEmpty() && deltaListener != null) {
+                        deltaListener.accept(text);
+                    }
                 }
                 yield null;
             }
@@ -359,6 +430,19 @@ final class AiSseStreamParser {
         String note = node.has("note") ? node.path("note").asText("").trim() : node.path("summary").asText("").trim();
         if (note.length() > MAX_REASON_OR_NOTE_CHARS) note = note.substring(0, MAX_REASON_OR_NOTE_CHARS);
         return new AiGatewayDTO.ProposalPreview(recommendations, note);
+    }
+
+    /** 仅保留受控 ASCII 原因码，避免下游异常文案或控制字符注入到上层事件或日志。 */
+    private static String sanitizeResetReason(String rawReason) {
+        if (rawReason == null || rawReason.isBlank()) return "STREAM_RECONCILED";
+        String trimmed = rawReason.trim();
+        if (trimmed.length() > MAX_SSE_EVENT_NAME_CHARS) trimmed = trimmed.substring(0, MAX_SSE_EVENT_NAME_CHARS);
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            boolean safe = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+            if (!safe) return "STREAM_RECONCILED";
+        }
+        return trimmed;
     }
 
     private static final class SseParseState {

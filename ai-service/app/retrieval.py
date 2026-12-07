@@ -560,7 +560,7 @@ class KnowledgeStore:
                 try:
                     self.db.execute('DELETE FROM chunks WHERE doc_id=?',(doc_id,))
                     self.db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?,?,?)',rows)
-                    self.db.execute('INSERT INTO docs VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET model=excluded.model,updated=excluded.updated,version=excluded.version,version_known=1',(doc_id,fingerprint,model,time.time(),version,1))
+                    self.db.execute('INSERT INTO docs VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,model=excluded.model,updated=excluded.updated,version=excluded.version,version_known=1',(doc_id,fingerprint,model,time.time(),version,1))
                     self.db.execute('COMMIT')
                     self._retrieval_cache.invalidate(doc_id)
                 except Exception:self.db.execute('ROLLBACK');raise

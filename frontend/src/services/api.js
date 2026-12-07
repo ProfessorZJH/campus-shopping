@@ -252,7 +252,8 @@ export async function stream(
     if (!line) return dispatch();
     if (line.startsWith('event:')) eventName = line.slice(6).trim();
     else if (line.startsWith('data:')) {
-      data.push(line.slice(5).trim());
+      const raw = line.slice(5);
+      data.push(raw.startsWith(' ') ? raw.slice(1) : raw);
       if (data.join('\n').length > 1_000_000)
         throw fail('流式响应超过大小限制', 'RESPONSE', response.status);
     }
