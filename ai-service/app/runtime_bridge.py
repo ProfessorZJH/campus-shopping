@@ -452,11 +452,30 @@ class RuntimeBridge:
         turn_expires_at: float,
         deadline_mono: float,
         cancel_event: threading.Event | None,
+        on_worker_detached=None,
     ) -> Any:
-        """在独立守护线程中执行模型调用，确保慢模型/阻塞调用严格受截止时间、租约过期与取消信号约束。"""
+        """在独立守护线程中执行模型调用；若超时/取消时工作线程仍在运行，将许可所有权移交至工作线程退出时释放。"""
         done = threading.Event()
         outcome: dict[str, Any] = {}
         ctx = contextvars.copy_context()
+        handoff_lock = threading.Lock()
+        worker_finished = False
+        exit_callbacks: list[Any] = []
+
+        def _attach_detached_callback() -> None:
+            if not callable(on_worker_detached):
+                return
+            cb = on_worker_detached()
+            if not callable(cb):
+                return
+            run_now = False
+            with handoff_lock:
+                if worker_finished:
+                    run_now = True
+                else:
+                    exit_callbacks.append(cb)
+            if run_now:
+                cb()
 
         def _worker() -> None:
             try:
@@ -466,17 +485,30 @@ class RuntimeBridge:
             except BaseException as exc:  # noqa: BLE001
                 outcome["error"] = exc
             finally:
+                nonlocal worker_finished
+                with handoff_lock:
+                    worker_finished = True
+                    callbacks = list(exit_callbacks)
+                    exit_callbacks.clear()
                 done.set()
+                for cb in callbacks:
+                    try:
+                        cb()
+                    except Exception:
+                        pass
 
         thread = threading.Thread(target=_worker, name="runtime-bridge-model", daemon=True)
         thread.start()
         while True:
             if cancel_event is not None and cancel_event.is_set():
+                _attach_detached_callback()
                 raise RuntimeBridgeError("RUN_CANCELLED", 499)
             if turn_expires_at <= datetime.now(timezone.utc).timestamp():
+                _attach_detached_callback()
                 raise RuntimeBridgeError("TURN_LEASE_EXPIRED", 422)
             remaining = deadline_mono - time.monotonic()
             if remaining <= 0:
+                _attach_detached_callback()
                 raise RuntimeBridgeError("UPSTREAM_TIMEOUT", 503)
             if done.wait(timeout=min(remaining, 0.02)):
                 thread.join(timeout=0.05)
@@ -498,6 +530,7 @@ class RuntimeBridge:
         traceparent: str | None = None,
         deadline_seconds: float | None = None,
         cancel_event: threading.Event | None = None,
+        on_worker_detached=None,
     ) -> RuntimeBridgeResponse:
         started = time.perf_counter()
         now = datetime.now(timezone.utc).timestamp()
@@ -678,6 +711,7 @@ class RuntimeBridge:
                 turn_expires_at=request.scope.turnExpiresAt,
                 deadline_mono=deadline_mono,
                 cancel_event=cancel_event,
+                on_worker_detached=on_worker_detached,
             )
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeBridgeError("RUN_CANCELLED", 499)

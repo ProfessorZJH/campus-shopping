@@ -35,18 +35,12 @@ request_id = ContextVar("request_id", default="background")
 trace_id = ContextVar("trace_id", default="")
 span_id = ContextVar("span_id", default="")
 trace_flags = ContextVar("trace_flags", default="01")
-_active_gate_tokens: ContextVar[tuple[tuple[str, object], ...]] = ContextVar("_active_gate_tokens", default=())
 _last_stage_timings: ContextVar[dict[str, float] | None] = ContextVar("_last_stage_timings", default=None)
-_LOCAL_LEASE = object()
-_UNSET = object()
 
 logger = logging.getLogger("uvicorn.error")
 counts = Counter()
 lock = threading.Lock()
 
-_MAX_CONTEXT_TOKEN_STACK = 1024
-_MIN_LEASE_TTL_SECONDS = 10
-_MAX_LEASE_TTL_SECONDS = 3600
 _MAX_GATE_CAPACITY = 10_000
 _STAGE_TRACE_WINDOW_SIZE = 64
 
@@ -67,26 +61,6 @@ _recent_stage_traces: deque[dict[str, Any]] = deque(maxlen=_STAGE_TRACE_WINDOW_S
 
 _TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{16,64}$")
-_NAMESPACE_STRIP_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff\s]+")
-
-# 分布式并发门控原子 Lua：先清理已过期租约，再检查幂等重入或全局容量并写入带 TTL 保护的本次租约令牌。
-_DISTRIBUTED_ACQUIRE_LUA = """
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', tonumber(ARGV[1]))
-if redis.call('ZSCORE', KEYS[1], ARGV[4]) then
-    redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[4])
-    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
-    return 1
-end
-local current = redis.call('ZCARD', KEYS[1])
-if current >= tonumber(ARGV[3]) then
-    return 0
-end
-redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[4])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
-return 1
-""".strip()
-
-_DISTRIBUTED_RELEASE_LUA = "return redis.call('ZREM', KEYS[1], ARGV[1])"
 
 
 def _sync_tracked_non_core_ops_unlocked() -> None:
@@ -336,25 +310,8 @@ def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> st
     return render_prometheus_exposition(**snapshot_kwargs, gate_snapshot=gate_snapshot)
 
 
-def _normalize_lease_ttl(lease_ttl_seconds: Any) -> int:
-    if isinstance(lease_ttl_seconds, bool) or not isinstance(lease_ttl_seconds, (int, float)):
-        return 120
-    try:
-        val = float(lease_ttl_seconds)
-    except OverflowError:
-        return _MAX_LEASE_TTL_SECONDS if lease_ttl_seconds > 0 else _MIN_LEASE_TTL_SECONDS
-    if not math.isfinite(val):
-        return _MAX_LEASE_TTL_SECONDS if val > 0 else _MIN_LEASE_TTL_SECONDS
-    return int(max(_MIN_LEASE_TTL_SECONDS, min(_MAX_LEASE_TTL_SECONDS, val)))
-
-
-def _normalize_gate_segment(raw: Any, default: str) -> str:
-    text = str(raw) if isinstance(raw, str) else ""
-    return _NAMESPACE_STRIP_RE.sub("", text)[:_MAX_LABEL_LEN] or default
-
-
 class ExecutionGate:
-    """不排队；在实际执行结束前计入占用。拒绝数反映容量压力。"""
+    """进程内并发准入门控（不排队）；许可须持有到实际执行结束，跨 Java 实例全局准入由 Java 安全侧配额闭环。"""
 
     def __init__(self, capacity: int):
         if isinstance(capacity, bool) or not isinstance(capacity, int) or not 1 <= capacity <= _MAX_GATE_CAPACITY:
@@ -382,130 +339,6 @@ class ExecutionGate:
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             return {"capacity": self.capacity, "active": self.active, "queued": 0, "rejected": self.rejected}
-
-
-class DistributedExecutionGate(ExecutionGate):
-    """基于 Redis Lua 原子租约的分布式执行准入门控，支持多副本全局限流与安全本地降级。"""
-
-    def __init__(
-        self, capacity: int, *, redis_cache=None, enabled: bool = False,
-        namespace: str = "cs:dev", lease_ttl_seconds: int = 120, key_suffix: str = "ai:exec_gate:v1",
-    ):
-        super().__init__(capacity)
-        self.redis_cache = redis_cache
-        self.enabled = bool(enabled)
-        self.redis_key = f"{_normalize_gate_segment(namespace, 'cs:dev')}:{_normalize_gate_segment(key_suffix, 'ai:exec_gate:v1')}"
-        self.lease_ttl_seconds = _normalize_lease_ttl(lease_ttl_seconds)
-        self._gate_id = secrets.token_hex(8)
-        self._held_redis_tokens: set[str] = set()
-        self._local_lease_count: int = 0
-        self._redis_degraded = False
-        self._local_fallbacks = 0
-
-    def _can_use_redis(self) -> bool:
-        return bool(self.enabled and self.redis_cache is not None and getattr(self.redis_cache, "enabled", False))
-
-    def _push_ctx_token(self, lease: object) -> None:
-        stack = _active_gate_tokens.get()
-        if len(stack) >= _MAX_CONTEXT_TOKEN_STACK:
-            stack = stack[-(_MAX_CONTEXT_TOKEN_STACK - 1) :]
-        _active_gate_tokens.set(stack + ((self._gate_id, lease),))
-
-    def pop_context_token(self) -> object:
-        """取出当前上下文中归属本门控实例的最近一次租约句柄，用于安全跨线程传递。"""
-        stack = _active_gate_tokens.get()
-        for idx in range(len(stack) - 1, -1, -1):
-            owner_id, lease = stack[idx]
-            if owner_id == self._gate_id:
-                _active_gate_tokens.set(stack[:idx] + stack[idx + 1 :])
-                return lease
-        return _UNSET
-
-    def acquire(self, blocking: bool = False) -> bool:
-        if not self._can_use_redis():
-            if not self.enabled or self.redis_cache is None:
-                return super().acquire(blocking=blocking)
-            acquired = self.semaphore.acquire(blocking=blocking)
-            with self.lock:
-                if acquired:
-                    self.active += 1
-                    self._local_lease_count += 1
-                else:
-                    self.rejected += 1
-            if acquired:
-                self._push_ctx_token(_LOCAL_LEASE)
-            return acquired
-        if not self.semaphore.acquire(blocking=blocking):
-            with self.lock:
-                self.rejected += 1
-            return False
-
-        now_ms = int(time.time() * 1000)
-        safe_req = re.sub(r"[^A-Za-z0-9_-]", "", str(request_id.get() or ""))[:32] or "bg"
-        token = f"{safe_req}:{self._gate_id}:{secrets.token_hex(16)}"
-        try:
-            granted = self.redis_cache.eval_script(
-                _DISTRIBUTED_ACQUIRE_LUA, [self.redis_key],
-                [now_ms, now_ms + self.lease_ttl_seconds * 1000, self.capacity, token, self.lease_ttl_seconds + 30],
-            )
-            if isinstance(granted, bool) or granted is None or int(granted) not in (0, 1):
-                raise ValueError("unexpected redis gate reply")
-            granted_int = int(granted)
-        except Exception as error:
-            failure("execution_gate.redis", error)
-            with self.lock:
-                self._redis_degraded = True
-                self._local_fallbacks += 1
-                self.active += 1
-                self._local_lease_count += 1
-            self._push_ctx_token(_LOCAL_LEASE)
-            return True
-
-        if granted_int == 1:
-            with self.lock:
-                self._redis_degraded = False
-                self.active += 1
-                self._held_redis_tokens.add(token)
-            self._push_ctx_token(token)
-            return True
-
-        self.semaphore.release()
-        with self.lock:
-            self._redis_degraded = False
-            self.rejected += 1
-        return False
-
-    def release(self, token: object = _UNSET) -> None:
-        if not self.enabled or self.redis_cache is None:
-            return super().release()
-        lease = token if token is not _UNSET else self.pop_context_token()
-        token_to_release: str | None = None
-        should_release_sem = False
-        with self.lock:
-            if lease is _LOCAL_LEASE and self._local_lease_count > 0 and self.active > 0:
-                self._local_lease_count -= 1
-                self.active -= 1
-                should_release_sem = True
-            elif isinstance(lease, str) and lease in self._held_redis_tokens and self.active > 0:
-                self._held_redis_tokens.remove(lease)
-                self.active -= 1
-                token_to_release = lease
-                should_release_sem = True
-        if not should_release_sem:
-            return
-        self.semaphore.release()
-        if token_to_release is not None and getattr(self.redis_cache, "enabled", False):
-            try:
-                self.redis_cache.eval_script(_DISTRIBUTED_RELEASE_LUA, [self.redis_key], [token_to_release])
-            except Exception as error:
-                failure("execution_gate.redis_release", error)
-
-    def snapshot(self) -> dict[str, Any]:
-        with self.lock:
-            return {
-                "capacity": self.capacity, "active": self.active, "queued": 0, "rejected": self.rejected,
-                "distributed": bool(self._can_use_redis() and not self._redis_degraded), "localFallbacks": self._local_fallbacks,
-            }
 
 
 def _decode_single_ascii(values: list[bytes]) -> str | None:

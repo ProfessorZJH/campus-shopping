@@ -14,7 +14,7 @@ from app.config import Settings
 from app.engine import FAKE_EXEC_ANSWER, answer, purchase_constraints, query_rewrite, recall_terms
 from app.main import create_app
 from app.observability import (
-    DistributedExecutionGate,
+    ExecutionGate,
     diagnostics,
     parse_or_create_traceparent,
     record_latency,
@@ -625,70 +625,20 @@ def test_w3c_traceparent_parsing_middleware_latency_percentiles_and_prometheus_m
     assert "campus_ai_execution_gate_rejected_total 2" in prom
 
 
-def test_distributed_execution_gate_global_limit_and_safe_fallback():
-    class FakeRedis:
-        def __init__(self):
-            self.enabled = True
-            self.fail = False
-            self.leases: dict[str, int] = {}
+def test_in_process_execution_gate_enforces_capacity_and_safe_release():
+    gate = ExecutionGate(2)
+    assert gate.acquire(blocking=False) is True
+    assert gate.acquire(blocking=False) is True
+    assert gate.acquire(blocking=False) is False
+    assert gate.snapshot() == {"capacity": 2, "active": 2, "queued": 0, "rejected": 1}
 
-        def eval_script(self, script: str, keys, args):
-            if self.fail:
-                raise ConnectionError("redis down")
-            if "ZADD" in script:
-                now_ms, exp_ms, cap, token, _ = int(args[0]), int(args[1]), int(args[2]), str(args[3]), int(args[4])
-                self.leases = {k: v for k, v in self.leases.items() if v > now_ms}
-                if len(self.leases) >= cap:
-                    return 0
-                self.leases[token] = exp_ms
-                return 1
-            if "ZREM" in script:
-                return 1 if self.leases.pop(str(args[0]), None) is not None else 0
-            raise AssertionError("unexpected lua")
-
-    redis = FakeRedis()
-    gate_a = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:test")
-    gate_b = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:test")
-
-    # 两个副本共享全局上限=2。
-    assert gate_a.acquire(blocking=False) is True
-    assert gate_b.acquire(blocking=False) is True
-    assert gate_a.acquire(blocking=False) is False
-    assert gate_a.snapshot()["distributed"] is True
-    assert gate_a.snapshot()["rejected"] == 1
-    assert len(redis.leases) == 2
-
-    gate_b.release()
-    assert len(redis.leases) == 1
-    assert gate_a.acquire(blocking=False) is True
-    assert len(redis.leases) == 2
-    gate_a.release()
-    gate_a.release()
-    assert len(redis.leases) == 0
-
-    # Redis 故障时平滑降级本地准入，且降级请求释放时不会误删其他在飞请求的 Redis 租约。
-    gate_c = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:test")
-    assert gate_c.acquire(blocking=False) is True
-    assert len(redis.leases) == 1
-    live_token = next(iter(redis.leases))
-
-    fallback_done = threading.Event()
-    def fallback_worker():
-        redis.fail = True
-        assert gate_c.acquire(blocking=False) is True
-        redis.fail = False
-        gate_c.release()
-        fallback_done.set()
-
-    t = threading.Thread(target=fallback_worker)
-    t.start()
-    t.join(timeout=5)
-    assert fallback_done.is_set()
-    # 降级请求释放后，原在线请求的 Redis 租约必须依然存在！
-    assert live_token in redis.leases
-    assert gate_c.snapshot()["localFallbacks"] == 1
-    gate_c.release()
-    assert len(redis.leases) == 0
+    gate.release()
+    assert gate.snapshot()["active"] == 1
+    assert gate.acquire(blocking=False) is True
+    gate.release()
+    gate.release()
+    gate.release()  # 重复释放安全 no-op
+    assert gate.snapshot()["active"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -891,47 +841,9 @@ def test_distributed_gate_bad_reply_streaming_token_handoff_and_strict_tracepare
     # Prometheus 标签转义必须安全处理 \r, \n, \, " 及控制字符。
     assert _prom_escape('op"\\a\nb\rc\x01') == 'op\\"\\\\a\\nb\\rc\\x01'
 
-    # 2) DistributedExecutionGate：异常 Redis 返回值不得泄漏本地信号量，流式跨线程交接精确释放自身租约。
-    class BadReplyRedis:
-        def __init__(self):
-            self.enabled = True
-            self.leases: dict[str, int] = {}
-            self.return_garbage = False
-
-        def eval_script(self, script: str, keys, args):
-            if self.return_garbage:
-                return "not-an-integer"
-            if "ZADD" in script:
-                now_ms, exp_ms, cap, token = int(args[0]), int(args[1]), int(args[2]), str(args[3])
-                self.leases = {k: v for k, v in self.leases.items() if v > now_ms}
-                if len(self.leases) >= cap:
-                    return 0
-                self.leases[token] = exp_ms
-                return 1
-            if "ZREM" in script:
-                return 1 if self.leases.pop(str(args[0]), None) is not None else 0
-            raise AssertionError("unexpected lua")
-
-    bad_redis = BadReplyRedis()
-    gate = DistributedExecutionGate(1, redis_cache=bad_redis, enabled=True, namespace="cs:test")
-    bad_redis.return_garbage = True
-    assert gate.acquire(blocking=False) is True
-    assert gate.snapshot()["localFallbacks"] == 1
-    gate.release()
-    assert gate.snapshot()["active"] == 0
-    bad_redis.return_garbage = False
-    assert gate.acquire(blocking=False) is True
-    assert len(bad_redis.leases) == 1
-    gate.release()
-    assert len(bad_redis.leases) == 0
-
-    # 流式端点跨线程租约精确释放测试：并发占用另一条 Redis 租约时，流式请求结束绝不误删他人租约。
-    app = create_app(Settings(KEY, str(tmp_path / "dist_stream.db")))
-    stream_redis = BadReplyRedis()
-    app.state.gate = DistributedExecutionGate(2, redis_cache=stream_redis, enabled=True, namespace="cs:test")
+    # 2) 流式端点跨线程结束时仅释放自身本地信号量，不影响并发在飞占用的另一条许可。
+    app = create_app(Settings(KEY, str(tmp_path / "local_stream.db"), max_concurrent_requests=2))
     assert app.state.gate.acquire(blocking=False) is True
-    assert len(stream_redis.leases) == 1
-    other_req_token = next(iter(stream_redis.leases))
     try:
         with TestClient(app, headers={"X-Service-Key": KEY}) as client:
             resp = client.post(
@@ -939,10 +851,7 @@ def test_distributed_gate_bad_reply_streaming_token_handoff_and_strict_tracepare
                 json={"question": "推荐护眼台灯", "allowedDocumentIds": [], "offers": [], "streamText": True},
             )
         assert resp.status_code == 200
-        # 流式请求释放后，自身租约已清除且先前在飞请求的 Redis 租约仍原封不动！
-        assert list(stream_redis.leases.keys()) == [other_req_token]
         assert app.state.gate.snapshot()["active"] == 1
     finally:
         app.state.gate.release()
-        assert len(stream_redis.leases) == 0
         assert app.state.gate.snapshot()["active"] == 0

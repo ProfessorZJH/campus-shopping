@@ -121,8 +121,8 @@ class ArchitectureFitnessTest {
     private static final Pattern COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile(
         "(?i)(?:redis-security|AI_REDIS_SECURITY_URL|REDIS_SECURITY_PASSWORD)"
     );
-    /** Phase 1 待删除只缩不增豁免清单：禁止仓库中任何新增文件手写 RESP2 字节编码、手拼 Prometheus 文本或新增自研熔断状态机。 */
-    private static final Set<String> PHASE1_LEGACY_RESP2_FILES = Set.of("ai-service/app/redis_cache.py");
+    /** Phase 1 豁免清单（只缩不增）：手写 RESP2 已清零（已迁移官方 redis-py）；禁止仓库新增手写 RESP2、手拼 Prometheus 或自研熔断状态机。 */
+    private static final Set<String> PHASE1_LEGACY_RESP2_FILES = Set.of();
     private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of(
         "ai-service/app/observability_prometheus.py",
         "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ObservabilityMetricsRegistry.java"

@@ -31,7 +31,6 @@ import pytest
 from app.config import Settings
 import app.observability as obs
 from app.observability import (
-    DistributedExecutionGate,
     ExecutionGate,
     RequestContext,
     _prom_escape,
@@ -283,12 +282,11 @@ def test_redis_cache_strict_namespace_isolation_and_key_validation():
             assert beta.get_json("cs:alpha:emb:1") is None
             assert "cs:alpha:emb:1" in srv.store and "cs:beta:emb:1" in srv.store
 
-            # 非法键（空值、控制字符、孤立代理项、超长键）安全 fail-open，不污染存储。
+            # 非法键（空值、控制字符、孤立代理项、超长键）安全 fail-open，不污染存储；且不提供 Lua eval_script 入口。
+            assert not hasattr(alpha, "eval_script")
             for bad_key in ("", "   ", "k\x00bad", "k\r\nbad", "k\ud800bad", "x" * 600):
                 assert alpha.set_json(bad_key, [1.0], ttl_seconds=60) is False
                 assert alpha.get_json(bad_key) is None
-                with pytest.raises(ValueError):
-                    alpha.eval_script("return 1", [bad_key], [])
 
             # 即使带非标准空白/控制字符的 namespace 也会被清洗规整。
             dirty_ns = RedisCache(f"redis://127.0.0.1:{srv.port}", namespace="cs:clean\r\n \x00")
@@ -387,35 +385,28 @@ def test_redis_cache_bounded_lru_ttl_bounds_and_zero_secret_leakage():
             assert authed.set_json_many(many_items, ttl_seconds=120) == 600
             assert len(authed._lru) <= 64
 
-            # 4) EVAL 服务端返回带凭据错误时，抛出脱敏 ConnectionError，绝不暴露服务端正文或凭据。
-            srv.eval_error_reply = f"-ERR lua failed secret={secret_pw} user={secret_user}\r\n".encode("utf-8")
-            with pytest.raises(ConnectionError) as exc_info:
-                authed.eval_script("return 1", ["cs:sec:gate"], ["secret_arg_val"])
-            err_msg = str(exc_info.value)
-            assert secret_pw not in err_msg
-            assert secret_user not in err_msg
-            assert "secret_arg_val" not in err_msg
-            assert exc_info.value.__cause__ is None
+            # 4) 确认底层已全面切换官方 redis-py 客户端，而非手写 socket。
+            import redis as redis_lib
+            assert isinstance(authed._client, redis_lib.Redis)
         finally:
             authed.close()
 
-        # 5) 认证失败时绝不暴露密码。
+        # 5) 认证失败时安全 fail-open 且 repr 绝不暴露密码。
         wrong = RedisCache(
             f"redis://{secret_user}:WRONG_SECRET_PW_777@127.0.0.1:{srv.port}",
             namespace="cs:sec",
         )
         try:
             assert wrong.ping() is False
-            with pytest.raises(ConnectionError) as exc_auth:
-                wrong._execute("PING")
-            assert secret_pw not in str(exc_auth.value)
-            assert "WRONG_SECRET_PW_777" not in str(exc_auth.value)
+            assert wrong.get_json("k1") is None
+            assert secret_pw not in repr(wrong)
+            assert "WRONG_SECRET_PW_777" not in repr(wrong)
         finally:
             wrong.close()
 
-        # 6) 恶意超大 RESP2 响应在边界内安全 fail-open。
+        # 6) 恶意超大响应在超时边界内安全 fail-open。
         srv.raw_reply_override = b"$999999999\r\n"
-        c_proto = RedisCache(f"redis://127.0.0.1:{srv.port}", namespace="cs:proto")
+        c_proto = RedisCache(f"redis://127.0.0.1:{srv.port}", namespace="cs:proto", timeout=0.05)
         try:
             assert c_proto.ping() is False
         finally:
@@ -449,102 +440,21 @@ def test_redis_cache_concurrent_high_cardinality_lru_bound():
 
 
 # ---------------------------------------------------------------------------
-# 2. Observability & DistributedExecutionGate Hardening Tests
+# 2. Observability & ExecutionGate Hardening Tests (ADR-03 Option Y + Permit Handoff)
 # ---------------------------------------------------------------------------
 
 
-def test_distributed_gate_strict_token_ownership_ttl_bounds_and_concurrency(isolated_observability):
-    class SharedFakeRedis:
-        def __init__(self):
-            self.enabled = True
-            self.fail_next = False
-            self.bad_reply = None
-            self.leases: dict[str, int] = {}
-            self.seen_key_ttls: list[int] = []
-            self._lock = threading.Lock()
+def test_execution_gate_capacity_validation_concurrency_and_runtime_worker_permit_handoff(
+    isolated_observability, tmp_path
+):
+    from datetime import datetime, timedelta, timezone
+    from fastapi.testclient import TestClient
+    import hashlib
+    from app.main import create_app
+    from app.runtime_bridge import capability_signature
 
-        def eval_script(self, script: str, keys, args):
-            with self._lock:
-                if self.fail_next:
-                    raise ConnectionError("redis outage")
-                if self.bad_reply is not None:
-                    return self.bad_reply
-                if "ZADD" in script:
-                    now_ms, exp_ms, cap, token, key_ttl = (
-                        int(args[0]),
-                        int(args[1]),
-                        int(args[2]),
-                        str(args[3]),
-                        int(args[4]),
-                    )
-                    self.seen_key_ttls.append(key_ttl)
-                    self.leases = {k: v for k, v in self.leases.items() if v > now_ms}
-                    if len(self.leases) >= cap:
-                        return 0
-                    self.leases[token] = exp_ms
-                    return 1
-                if "ZREM" in script:
-                    return 1 if self.leases.pop(str(args[0]), None) is not None else 0
-                raise AssertionError("unexpected lua")
-
-    redis = SharedFakeRedis()
-
-    # 1) TTL 溢出边界严格钳制在 [10, 3600]。
-    gate_huge = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:own", lease_ttl_seconds=10**18)
-    gate_tiny = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:own", lease_ttl_seconds=-50)
-    gate_nan = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:own", lease_ttl_seconds=float("nan"))
-    assert gate_huge.lease_ttl_seconds == 3600
-    assert gate_tiny.lease_ttl_seconds == 10
-    assert gate_nan.lease_ttl_seconds == 10
-
-    # 2) 同线程双实例交替释放：gate_a.release() 绝不窃取释放 gate_b 的令牌！
-    gate_a = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:own")
-    gate_b = DistributedExecutionGate(2, redis_cache=redis, enabled=True, namespace="cs:own")
-    assert gate_a.acquire(blocking=False) is True
-    tok_a = next(iter(redis.leases))
-    assert gate_b.acquire(blocking=False) is True
-    tok_b = next(k for k in redis.leases if k != tok_a)
-
-    # gate_a 试图显式释放 gate_b 的令牌 -> 必须拒绝！
-    gate_a.release(tok_b)
-    assert tok_b in redis.leases and tok_a in redis.leases
-    assert gate_a.snapshot()["active"] == 1 and gate_b.snapshot()["active"] == 1
-
-    # gate_a 正常释放 -> 只释放 tok_a，tok_b 完好保留。
-    gate_a.release()
-    assert tok_a not in redis.leases and tok_b in redis.leases
-    assert gate_a.snapshot()["active"] == 0 and gate_b.snapshot()["active"] == 1
-
-    # 重复释放与无令牌跨线程释放 -> 安全 no-op，绝不误删他人令牌或令 active < 0。
-    gate_a.release()
-    gate_a.release(tok_a)
-    gate_b.release("forged-token")
-    wrong_thread_done = threading.Event()
-
-    def stray_releaser() -> None:
-        gate_b.release()
-        wrong_thread_done.set()
-
-    t = threading.Thread(target=stray_releaser)
-    t.start()
-    t.join(timeout=5)
-    assert wrong_thread_done.is_set()
-    assert tok_b in redis.leases
-    assert gate_b.snapshot()["active"] == 1
-
-    gate_b.release()
-    assert len(redis.leases) == 0
-    assert gate_b.snapshot()["active"] == 0
-
-    # 3) 非法 Redis 返回值（bool / None / 越界整数）安全降级且不泄漏信号量。
-    for weird in (True, None, 2, -1):
-        redis.bad_reply = weird
-        assert gate_a.acquire(blocking=False) is True
-        gate_a.release()
-        assert gate_a.snapshot()["active"] == 0
-    redis.bad_reply = None
-
-    # 4) ExecutionGate 基础类重复 release 与非法 capacity 防御。
+    # 1) ADR-03 方案 Y：不再暴露 DistributedExecutionGate，仅保留轻量进程内 ExecutionGate。
+    assert not hasattr(obs, "DistributedExecutionGate")
     with pytest.raises(ValueError):
         ExecutionGate(0)
     with pytest.raises(ValueError):
@@ -555,31 +465,100 @@ def test_distributed_gate_strict_token_ownership_ttl_bounds_and_concurrency(isol
     local_gate.release()
     assert local_gate.snapshot()["active"] == 0
 
-    # 5) 并发压力测试：多线程并发获取/释放，最终 active 与 Redis 租约严格归零。
-    stress_gate = DistributedExecutionGate(4, redis_cache=redis, enabled=True, namespace="cs:stress")
+    # 2) 并发压力测试：多线程并发获取/释放，最终 active 严格归零。
+    stress_gate = ExecutionGate(4)
     stress_errors: list[BaseException] = []
 
-    def stress_worker(idx: int) -> None:
+    def stress_worker() -> None:
         try:
-            for j in range(30):
+            for _ in range(40):
                 if stress_gate.acquire(blocking=False):
                     try:
                         time.sleep(0.0005)
                     finally:
                         stress_gate.release()
-                if (idx + j) % 11 == 0:
-                    stress_gate.release("not-owned-token")
         except BaseException as exc:
             stress_errors.append(exc)
 
-    threads = [threading.Thread(target=stress_worker, args=(i,)) for i in range(12)]
+    threads = [threading.Thread(target=stress_worker) for _ in range(12)]
     for th in threads:
         th.start()
     for th in threads:
         th.join(timeout=15)
     assert not stress_errors
     assert stress_gate.snapshot()["active"] == 0
-    assert len(redis.leases) == 0
+
+    # 3) AGENTS.md 强不变量回归：/internal/v1/agent/runtime/turn 超时时若模型工作线程未退出，
+    #    必须继续持有 ExecutionGate 许可直到工作线程真正退出，防止绕过并发上限。
+    svc_key = "wave4-permit-handoff-key-24chars"
+    cap = "cap-permit-handoff"
+    dig = hashlib.sha256(cap.encode()).hexdigest()
+    worker_entered = threading.Event()
+    allow_worker_exit = threading.Event()
+
+    class SlowModel:
+        def complete(self, **kwargs):
+            worker_entered.set()
+            allow_worker_exit.wait(timeout=5.0)
+            return {"choices": [{"message": {"content": "late finish"}}]}
+
+    app = create_app(Settings(svc_key, str(tmp_path / "permit.db"), max_concurrent_requests=1))
+    app.state.runtime_bridge.model = SlowModel()
+    app.state.runtime_bridge._max_turn_seconds = 0.12
+
+    expires = (datetime.now(timezone.utc) + timedelta(seconds=120)).timestamp()
+    req_body = {
+        "protocolVersion": "1.0",
+        "runId": "run-permit-1",
+        "requestId": "req-permit-1",
+        "phase": "START",
+        "question": "推荐护眼台灯",
+        "scope": {
+            "userId": "u1",
+            "identityKind": "consumer",
+            "conversationId": "c1",
+            "turnToken": "tok-1",
+            "turnExpiresAt": expires,
+        },
+        "allowedTools": [
+            {
+                "name": "search_products",
+                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
+            }
+        ],
+    }
+    sig1 = capability_signature(svc_key, "run-permit-1", "req-permit-1", expires)
+    headers1 = {
+        "X-Service-Key": svc_key,
+        "X-Agent-Capability": cap,
+        "X-Agent-Capability-Signature": sig1,
+        "X-Agent-Capability-Digest": dig,
+        "X-Request-ID": "req-permit-1",
+    }
+    try:
+        with TestClient(app) as client:
+            r1 = client.post("/internal/v1/agent/runtime/turn", json=req_body, headers=headers1)
+            assert r1.status_code == 503
+            assert r1.json()["errorCode"] == "UPSTREAM_TIMEOUT"
+            assert worker_entered.is_set()
+            # 工作线程仍在阻塞执行，许可必须继续持有，第 2 个并发请求必须被 429 拒绝！
+            assert app.state.gate.snapshot()["active"] == 1
+
+            req_body2 = {**req_body, "requestId": "req-permit-2"}
+            sig2 = capability_signature(svc_key, "run-permit-1", "req-permit-2", expires)
+            headers2 = {**headers1, "X-Agent-Capability-Signature": sig2, "X-Request-ID": "req-permit-2"}
+            r2 = client.post("/internal/v1/agent/runtime/turn", json=req_body2, headers=headers2)
+            assert r2.status_code == 429
+            assert r2.json()["errorCode"] == "RUNTIME_BUSY"
+
+            # 放行后台工作线程，许可应在退出后归零并恢复准入。
+            allow_worker_exit.set()
+            deadline = time.monotonic() + 2.0
+            while app.state.gate.snapshot()["active"] != 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert app.state.gate.snapshot()["active"] == 0
+    finally:
+        allow_worker_exit.set()
 
 
 def test_observability_bounded_cardinality_prometheus_escaping_nan_clamping_and_log_redaction(
