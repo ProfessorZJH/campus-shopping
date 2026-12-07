@@ -295,7 +295,11 @@ def run(args):
         def document(visibility,title,text):
             b=owner.call('POST','/knowledge/bases',{'merchantId':m,'name':title,'visibility':visibility})
             d=owner.call('POST','/knowledge/bases/'+b['id']+'/documents',{'title':title,'filename':'rules.md','contentType':'text/markdown','base64':base64.b64encode(text.encode()).decode()})
-            check(d['indexStatus']=='READY','文档经真实Python接口建立索引')
+            if d['indexStatus']!='READY':
+                raise AssertionError(
+                    f"文档经真实Python接口建立索引 (visibility={visibility}, indexStatus={d.get('indexStatus')}, status={d.get('status')}, error={d.get('error') or 'none'})"
+                )
+            check(True,'文档经真实Python接口建立索引')
             owner.call('POST','/knowledge/documents/'+d['id']+'/publish',{})
             return d
         public=document('PUBLIC','文具店自提规则','考试签字笔可在西门三楼文具店自提。营业时间每天九点至二十一点，付款后等待备货。')
