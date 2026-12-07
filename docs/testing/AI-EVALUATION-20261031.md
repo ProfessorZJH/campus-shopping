@@ -54,9 +54,9 @@
 
 数据规模240商品、360SKU、24知识版本、120例（12类各10；48dev/72test；12smoke），全部AI_ASSISTED/DRAFT。生成器现固定LF，防止Windows生成摘要在Git规范化或Linux检出后失效；重生草稿的manifest文件摘要相应变化，旧run保留自己的datasetHash，不能跨版本配对。当前人工复核包在本机忽略目录`var/evaluation/review-lf/campus-shopping-v1.html`，不由AI代填复核身份；导出拒绝覆盖已有人工标注。
 
-格式检查、API生成契约与58条schema检查、源码/DDD检查、OpenSpec严格校验已执行通过；这些不代替真实业务验收。历史测试JSON保持原样。合成证据见[运行汇总](evidence/ai-evaluation-v1/runs-summary.json)、[逐例样本](evidence/ai-evaluation-v1/case-examples.jsonl)、[第四轮MySQL](evidence/ai-evaluation-v1/verification-round4-mysql.json)、[安全汇总](evidence/ai-evaluation-v1/safety-summary.json)、[本地HTTP](evidence/ai-evaluation-v1/python-http.json)。运行汇总保留各次code/sourceHash，较早结果不冒充后续代码版本的重验。
+格式检查、API生成契约与58条schema检查、源码/DDD检查、OpenSpec严格校验已执行通过；这些不代替真实业务验收。历史测试JSON保持原样。合成证据见运行汇总（`docs/testing/evidence/ai-evaluation-v1/runs-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）、逐例样本（`docs/testing/evidence/ai-evaluation-v1/case-examples.jsonl`，已归档于 tag `archive/evidence-pre-20261202`）、第四轮MySQL（`docs/testing/evidence/ai-evaluation-v1/verification-round4-mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、安全汇总（`docs/testing/evidence/ai-evaluation-v1/safety-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）、本地HTTP（`docs/testing/evidence/ai-evaluation-v1/python-http.json`，已归档于 tag `archive/evidence-pre-20261202`）。运行汇总保留各次code/sourceHash，较早结果不冒充后续代码版本的重验。
 
-最终本地证据：[第七轮隔离验收](evidence/ai-evaluation-v1/verification-round7-mysql.json)、[Python95项](evidence/ai-evaluation-v1/python-tests.json)。远端实现提交验收：[Actions运行41177820251](https://github.com/ProfessorZJH/campus-shopping/actions/runs/41177820251)、[四项检查快照](evidence/ai-evaluation-v1/github-ci.json)。本机Docker仍未执行；GitHub runner执行的镜像/Compose验收独立记录，不能据此宣称本机Docker可用或生产通过。
+最终本地证据：第七轮隔离验收（`docs/testing/evidence/ai-evaluation-v1/verification-round7-mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、Python95项（`docs/testing/evidence/ai-evaluation-v1/python-tests.json`，已归档于 tag `archive/evidence-pre-20261202`）。远端实现提交验收：[Actions运行41177820251](https://github.com/ProfessorZJH/campus-shopping/actions/runs/41177820251)、四项检查快照（`docs/testing/evidence/ai-evaluation-v1/github-ci.json`，已归档于 tag `archive/evidence-pre-20261202`）。本机Docker仍未执行；GitHub runner执行的镜像/Compose验收独立记录，不能据此宣称本机Docker可用或生产通过。
 
 ## 未验证与后续人工工作
 

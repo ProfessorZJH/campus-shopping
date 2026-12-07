@@ -2,7 +2,7 @@
 
 **本地 Spring/MySQL、NVIDIA/Milvus/讯飞导购以及真实 Chromium 购物闭环已通过本报告列明的验收。** 业务数据通过 Java API 或页面操作产生；没有使用接口、模型或向量库替身，没有开启 `demo=1`。资金行为仍为系统自带的模拟支付、模拟退款。
 
-[脱敏汇总](evidence/local-live/summary.json) · [凭据与产物检查](evidence/local-live/hygiene.json)。本轮检查的 13 个私有长凭据/标记在非忽略文件中精确匹配数为 0；26 个前端源码/静态文件与运行 JAR 一致。短密码不适合全仓字面匹配，未将其扫描结果作为安全证明。
+脱敏汇总（`docs/testing/evidence/local-live/summary.json`，已归档于 tag `archive/evidence-pre-20261202`） · 凭据与产物检查（`docs/testing/evidence/local-live/hygiene.json`，已归档于 tag `archive/evidence-pre-20261202`）。本轮检查的 13 个私有长凭据/标记在非忽略文件中精确匹配数为 0；26 个前端源码/静态文件与运行 JAR 一致。短密码不适合全仓字面匹配，未将其扫描结果作为安全证明。
 
 ## 环境与数据库处理
 
@@ -16,9 +16,9 @@
 | 商品语义索引 | 用户现有 Milvus；Java 定时任务同步真实 MySQL 商品，随后直接查到目标商品 ID 与模型标识 |
 | 知识检索 | 真实 NVIDIA 向量 + 本地持久化 SQLite；本轮未启用 Qdrant |
 
-按用户“可以清除表并重跑 SQL”的明确授权，先备份，再仅清除 `campus_shopping` 的 34 张原有表，执行应用的 `schema.sql` 与 `data.sql`。未修改其他数据库。备份保存在 Git 忽略的 `var/local-live/`，见[重建摘要](evidence/local-live/database-reset-summary.json)。
+按用户“可以清除表并重跑 SQL”的明确授权，先备份，再仅清除 `campus_shopping` 的 34 张原有表，执行应用的 `schema.sql` 与 `data.sql`。未修改其他数据库。备份保存在 Git 忽略的 `var/local-live/`，见重建摘要（`docs/testing/evidence/local-live/database-reset-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
-重建期间工作区又更新了数据库脚本；停服核对后，备份当时的验收数据，执行 `V20261029_01__contract_integrity_and_indexes.sql`。三项历史脏数据检查均为 0，补齐 7 个索引、3 个 CHECK 约束，没有修改业务行。见[迁移记录](evidence/local-live/latest-migration.json)、[迁移前元数据](evidence/local-live/schema-before-latest-migration.json)与[迁移后元数据](evidence/local-live/schema-readback.json)。没有为本轮配置隔离测试库。
+重建期间工作区又更新了数据库脚本；停服核对后，备份当时的验收数据，执行 `V20261029_01__contract_integrity_and_indexes.sql`。三项历史脏数据检查均为 0，补齐 7 个索引、3 个 CHECK 约束，没有修改业务行。见迁移记录（`docs/testing/evidence/local-live/latest-migration.json`，已归档于 tag `archive/evidence-pre-20261202`）、迁移前元数据（`docs/testing/evidence/local-live/schema-before-latest-migration.json`，已归档于 tag `archive/evidence-pre-20261202`）与迁移后元数据（`docs/testing/evidence/local-live/schema-readback.json`，已归档于 tag `archive/evidence-pre-20261202`）。没有为本轮配置隔离测试库。
 
 Milvus 继续使用用户指定的现有 HTTP 连接，`encrypted=false`。本地验收启动器通过显式参数、主机名匹配和回环绑定启用传输例外；正常 `app.main` 的公网 HTTP 拒绝策略不变。本轮 Java 同步任务已经向商品集合写入明确标记的真实验收商品，数据保留供本地预览；此前 AI 子系统报告中的“未写正式商品集合”仅描述此前那次运行。
 
@@ -28,15 +28,15 @@ Milvus 继续使用用户指定的现有 HTTP 连接，`encrypted=false`。本�
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
-| 最新源码 Maven `verify` | 63 通过、29 跳过，0 失败/错误；生成新的可执行 JAR | [Maven 与产物摘要](evidence/local-live/maven-latest.json) |
-| Python 回归（超时修正后） | 40 通过 | [JUnit XML](evidence/local-live/ai-after-timeout.xml) |
-| 真实 Java/MySQL 完整 HTTP | 173 项通过；最新 JAR 启动后复跑 | [完整 HTTP](evidence/local-live/full-http.json) |
-| 严格真实 AI 与事务检查 | 19 项通过，三次提问均要求 `mode=LLM` | [导购事务](evidence/local-live/shopping-api.json) |
-| Chromium 基础登录与访问边界 | 8 项通过；最新 JAR 复跑 | [基础浏览器](evidence/frontend-live/results.json) |
-| 商户页面上传、双 SKU、补货、上架 | 5 项通过 | [商品页面](evidence/local-live/browser/product.json) |
-| 页面导购、确认、交易、自提、退款 | 12 项通过；最新 JAR | [页面闭环](evidence/local-live/browser/flow.json) |
-| 28 条路由、角色操作、移动端与错误检查 | 40 项通过；最新 JAR | [路由与权限](evidence/local-live/browser/pages.json) |
-| 页面操作后的只读 MySQL 核对 | 8 项通过 | [数据库结果](evidence/local-live/database-readback.json) |
+| 最新源码 Maven `verify` | 63 通过、29 跳过，0 失败/错误；生成新的可执行 JAR | Maven 与产物摘要（`docs/testing/evidence/local-live/maven-latest.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| Python 回归（超时修正后） | 40 通过 | JUnit XML（`docs/testing/evidence/local-live/ai-after-timeout.xml`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 真实 Java/MySQL 完整 HTTP | 173 项通过；最新 JAR 启动后复跑 | 完整 HTTP（`docs/testing/evidence/local-live/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 严格真实 AI 与事务检查 | 19 项通过，三次提问均要求 `mode=LLM` | 导购事务（`docs/testing/evidence/local-live/shopping-api.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| Chromium 基础登录与访问边界 | 8 项通过；最新 JAR 复跑 | 基础浏览器（`docs/testing/evidence/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 商户页面上传、双 SKU、补货、上架 | 5 项通过 | 商品页面（`docs/testing/evidence/local-live/browser/product.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 页面导购、确认、交易、自提、退款 | 12 项通过；最新 JAR | 页面闭环（`docs/testing/evidence/local-live/browser/flow.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 28 条路由、角色操作、移动端与错误检查 | 40 项通过；最新 JAR | 路由与权限（`docs/testing/evidence/local-live/browser/pages.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 页面操作后的只读 MySQL 核对 | 8 项通过 | 数据库结果（`docs/testing/evidence/local-live/database-readback.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 
 严格 AI 事务检查先于最新 Java 重打包完成；其后导购 Case 源码没有修改。最新包重新执行了完整 HTTP、基础浏览器、真实模型页面闭环及角色权限检查。完整 HTTP 脚本允许模型显式降级，**单凭该脚本不能证明 LLM 成功**；本次真实模型证据来自要求 `LLM` 的严格检查和页面闭环。
 
@@ -64,14 +64,14 @@ Milvus 继续使用用户指定的现有 HTTP 连接，`encrypted=false`。本�
 
 角色页面实际创建自定义角色、授予商品管理、分配店员；店员重新加载后可以新增商品，但仍无法管理角色。移除商品管理权限后按钮禁用；最终恢复为内置店员并删除临时角色。消费者无法进入平台审核页。390×844 下消费者、商户、平台页面均无文档横向溢出，工作台移动导航可见。
 
-截图：[真实导购](evidence/local-live/browser/ai-proposal-desktop.png)、[加购后](evidence/local-live/browser/cart-after-ai.png)、[已完成](evidence/local-live/browser/order-completed.png)、[已退款](evidence/local-live/browser/order-refunded.png)、[角色权限](evidence/local-live/browser/merchant-custom-role.png)、[商户移动端](evidence/local-live/browser/merchant-mobile.png)、[平台移动端](evidence/local-live/browser/admin-mobile.png)。
+截图：真实导购（`docs/testing/evidence/local-live/browser/ai-proposal-desktop.png`，已归档于 tag `archive/evidence-pre-20261202`）、加购后（`docs/testing/evidence/local-live/browser/cart-after-ai.png`，已归档于 tag `archive/evidence-pre-20261202`）、已完成（`docs/testing/evidence/local-live/browser/order-completed.png`，已归档于 tag `archive/evidence-pre-20261202`）、已退款（`docs/testing/evidence/local-live/browser/order-refunded.png`，已归档于 tag `archive/evidence-pre-20261202`）、角色权限（`docs/testing/evidence/local-live/browser/merchant-custom-role.png`，已归档于 tag `archive/evidence-pre-20261202`）、商户移动端（`docs/testing/evidence/local-live/browser/merchant-mobile.png`，已归档于 tag `archive/evidence-pre-20261202`）、平台移动端（`docs/testing/evidence/local-live/browser/admin-mobile.png`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 ## 发现的问题与原始记录
 
-- **真实模型读取超时**：原固定 30 秒在连续调用中发生 `ReadTimeout`，响应明确降级为 `LOCAL_FALLBACK`，严格验收拒绝通过。已将读取超时改为 `LLM_TIMEOUT_SECONDS`，允许 5–60 秒、默认 60；其他 HTTP 超时保留原来的 30 秒。真实复测中 33.7、39.2、40.1 秒的模型调用成功返回。临时缩短连接超时的运行还观察到一次 `ConnectTimeout`，最终保留原有连接超时。见[超时失败](evidence/local-live/shopping-api-failed-timeout.json)与[供应商观测](evidence/local-live/provider-observations.json)。这些少量调用不能证明供应商稳定性或 P95。
-- **验收断言修正**：购物车 GET 返回实时价格、版本和可售状态，直接比较整个响应会把正常的实时报价变化误判为写入；已改为比较持久化商品行及数量。[原失败](evidence/local-live/shopping-api-failed-cart-assertion.json)保留。
-- **浏览器等待修正**：首次脚本在 Vue 尚未完成购物车 GET 时读取到零行，跳过了旧购物车清理，最终数量断言失败。已等待真实 GET 和行数，并使用完整页面加载避免 hash 跳转过早返回。[原失败](evidence/local-live/browser/flow-failed-cart-readiness.json)保留；随后完整闭环通过。
-- [最早未完成记录](evidence/local-live/shopping-api-incomplete-first.json)和[尚未记录响应详情的首次 LLM 失败](evidence/local-live/shopping-api-failed-first.json)也保留，均不计入最终通过数；具体原因没有足够证据的记录不作推断。
+- **真实模型读取超时**：原固定 30 秒在连续调用中发生 `ReadTimeout`，响应明确降级为 `LOCAL_FALLBACK`，严格验收拒绝通过。已将读取超时改为 `LLM_TIMEOUT_SECONDS`，允许 5–60 秒、默认 60；其他 HTTP 超时保留原来的 30 秒。真实复测中 33.7、39.2、40.1 秒的模型调用成功返回。临时缩短连接超时的运行还观察到一次 `ConnectTimeout`，最终保留原有连接超时。见超时失败（`docs/testing/evidence/local-live/shopping-api-failed-timeout.json`，已归档于 tag `archive/evidence-pre-20261202`）与供应商观测（`docs/testing/evidence/local-live/provider-observations.json`，已归档于 tag `archive/evidence-pre-20261202`）。这些少量调用不能证明供应商稳定性或 P95。
+- **验收断言修正**：购物车 GET 返回实时价格、版本和可售状态，直接比较整个响应会把正常的实时报价变化误判为写入；已改为比较持久化商品行及数量。原失败（`docs/testing/evidence/local-live/shopping-api-failed-cart-assertion.json`，已归档于 tag `archive/evidence-pre-20261202`）保留。
+- **浏览器等待修正**：首次脚本在 Vue 尚未完成购物车 GET 时读取到零行，跳过了旧购物车清理，最终数量断言失败。已等待真实 GET 和行数，并使用完整页面加载避免 hash 跳转过早返回。原失败（`docs/testing/evidence/local-live/browser/flow-failed-cart-readiness.json`，已归档于 tag `archive/evidence-pre-20261202`）保留；随后完整闭环通过。
+- 最早未完成记录（`docs/testing/evidence/local-live/shopping-api-incomplete-first.json`，已归档于 tag `archive/evidence-pre-20261202`）和尚未记录响应详情的首次 LLM 失败（`docs/testing/evidence/local-live/shopping-api-failed-first.json`，已归档于 tag `archive/evidence-pre-20261202`）也保留，均不计入最终通过数；具体原因没有足够证据的记录不作推断。
 
 ## 复现与本地预览
 

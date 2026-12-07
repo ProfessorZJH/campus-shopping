@@ -31,6 +31,11 @@ public interface IOrderQueryService {
     TradingStatsVO statistics(String merchant);
     OperationsStatisticsVO operationsStatistics(String merchant, Instant start, Instant end, Instant asOf, String timezone);
 
+    /** 按商户与半开时间窗口 [start, end) 聚合已支付/已完成订单的各 SKU 有效销量。 */
+    default Map<String, Long> soldQuantityBySku(String merchantId, Instant start, Instant end) {
+        return Map.of();
+    }
+
     default List<OrderReviewVO> reviewsByProduct(String productId, int limit) {
         return List.of();
     }

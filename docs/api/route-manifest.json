@@ -64,6 +64,60 @@
       "csrf": false
     },
     {
+      "method": "GET",
+      "path": "/api/v1/admin/audit-logs",
+      "controller": "AuditController.java",
+      "handler": "adminAuditLogs",
+      "responseType": "AuditLogPageResponseDTO",
+      "inputs": [
+        {
+          "in": "query",
+          "name": "merchantId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "action",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "targetId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "from",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "to",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "cursor",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "default": "20"
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
       "method": "POST",
       "path": "/api/v1/admin/categories",
       "controller": "CatalogController.java",
@@ -79,6 +133,23 @@
       ],
       "access": "platform-admin",
       "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/governance/overview",
+      "controller": "PlatformGovernanceController.java",
+      "handler": "overview",
+      "responseType": "PlatformGovernanceOverviewResponseDTO",
+      "inputs": [
+        {
+          "in": "query",
+          "name": "days",
+          "type": "Integer",
+          "required": false
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": false
     },
     {
       "method": "GET",
@@ -251,6 +322,16 @@
       ],
       "access": "platform-admin",
       "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/observability/snapshot",
+      "controller": "ObservabilityController.java",
+      "handler": "snapshot",
+      "responseType": "ObservabilitySnapshotResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
     },
     {
       "method": "GET",
@@ -1241,6 +1322,60 @@
       "csrf": false
     },
     {
+      "method": "GET",
+      "path": "/api/v1/merchants/{merchantId}/audit-logs",
+      "controller": "AuditController.java",
+      "handler": "merchantAuditLogs",
+      "responseType": "AuditLogPageResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "merchantId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "query",
+          "name": "action",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "targetId",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "from",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "to",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "cursor",
+          "type": "String",
+          "required": false
+        },
+        {
+          "in": "query",
+          "name": "size",
+          "type": "int",
+          "required": false,
+          "default": "20"
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
+    },
+    {
       "method": "POST",
       "path": "/api/v1/merchants/{merchantId}/images",
       "controller": "CatalogController.java",
@@ -1262,6 +1397,30 @@
       ],
       "access": "authenticated + domain ACL",
       "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchants/{merchantId}/insights",
+      "controller": "MerchantInsightsController.java",
+      "handler": "merchantInsights",
+      "responseType": "MerchantInsightsResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "merchantId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "query",
+          "name": "days",
+          "type": "int",
+          "required": false,
+          "default": "7"
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
     },
     {
       "method": "POST",
@@ -2626,6 +2785,23 @@
       ],
       "access": "authenticated + domain ACL",
       "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/products/{productId}/favorite",
+      "controller": "DiscoveryController.java",
+      "handler": "favoriteStatus",
+      "responseType": "FavoriteStatusResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "productId",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": false
     },
     {
       "method": "POST",

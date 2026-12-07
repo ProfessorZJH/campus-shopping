@@ -20,9 +20,9 @@
 
 ## 实际验证
 
-最终隔离全栈 **PASS**：274项Java测试（0失败、0错误、0跳过）、262项真实Java/MySQL/FastAPI HTTP检查（195份响应经OpenAPI校验）、9项Redis双Java实例检查、13项真实浏览器检查。见 [完整隔离结果](evidence/ui-permission-20261101/mysql.json)、[专项HTTP](evidence/ui-permission-20261101/full-http.json)、[Redis双实例](evidence/ui-permission-20261101/redis-shared-http.json)、[真实浏览器](evidence/ui-permission-20261101/frontend-live/results.json)。
+最终隔离全栈 **PASS**：274项Java测试（0失败、0错误、0跳过）、262项真实Java/MySQL/FastAPI HTTP检查（195份响应经OpenAPI校验）、9项Redis双Java实例检查、13项真实浏览器检查。见 完整隔离结果（`docs/testing/evidence/ui-permission-20261101/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、专项HTTP（`docs/testing/evidence/ui-permission-20261101/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`）、Redis双实例（`docs/testing/evidence/ui-permission-20261101/redis-shared-http.json`，已归档于 tag `archive/evidence-pre-20261202`）、真实浏览器（`docs/testing/evidence/ui-permission-20261101/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
-本次隔离构建记录的504份源码与当前工作区逐字节一致，包含Java和可执行UI bundle，见 [源码核对](evidence/ui-permission-20261101/source-match.json)。MySQL临时数据目录已清理，临时Java/FastAPI已关闭，两个本轮Redis端口均已关闭，见 [Redis清理核对](evidence/ui-permission-20261101/owned-redis-cleanup.json)。
+本次隔离构建记录的504份源码与当前工作区逐字节一致，包含Java和可执行UI bundle，见 源码核对（`docs/testing/evidence/ui-permission-20261101/source-match.json`，已归档于 tag `archive/evidence-pre-20261202`）。MySQL临时数据目录已清理，临时Java/FastAPI已关闭，两个本轮Redis端口均已关闭，见 Redis清理核对（`docs/testing/evidence/ui-permission-20261101/owned-redis-cleanup.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 全栈复验命令（本轮由私有本地包装脚本创建两个随机端口Redis子服务后执行）：
 
@@ -38,17 +38,17 @@ python -X utf8 scripts/verify-mysql-isolated.py --mysql-bin D:/develop/mysql-8.0
 - `python scripts/build-ui-bundle.py` 及 `--check`。
 - `python scripts/verify-release.py`、`verify-domain.py`、`verify-java-readability.py`。
 - `python scripts/verify-api-contract.py`、`verify-api-schemas.py`、`schema_contract.py --check`。
-- `python frontend/tests/ui_permission_correctness.py`：10组Chromium/Vue/API替身专项，见 [浏览器证据](evidence/ui-permission-20261101/browser-contract.json)。
+- `python frontend/tests/ui_permission_correctness.py`：10组Chromium/Vue/API替身专项，见 浏览器证据（`docs/testing/evidence/ui-permission-20261101/browser-contract.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 - `python frontend/tests/ui_fix_regression.py`：10组现有交互回归。
 - `node --test frontend/tests/identity-races.test.mjs`：4项通过。
 
-首轮隔离 Maven 编译成功，274项测试中9项Redis测试跳过、0失败，验收脚本按门禁判FAIL且未进入HTTP；保留 [原始失败](evidence/ui-permission-20261101/initial-no-redis/mysql.json)，不计作完整验收通过。
+首轮隔离 Maven 编译成功，274项测试中9项Redis测试跳过、0失败，验收脚本按门禁判FAIL且未进入HTTP；保留 原始失败（`docs/testing/evidence/ui-permission-20261101/initial-no-redis/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`），不计作完整验收通过。
 
 隔离环境使用新MySQL数据目录、两个新建Redis7.4.2随机端口实例、随机命名空间及临时Java/FastAPI进程；不连接既有业务MySQL/Redis。Redis使用仓库前轮验收的固定7.4.2源码版本，下载站403后从官方GitHub源码标签获取并在WSL编译。所有临时子服务由本轮启动并在结束时关闭。
 
 新增真实HTTP覆盖两个商户私有库：管理员及另一商户在列表/读取/上传/索引/发布/撤回入口被拒绝，平台自有库可正常维护；新增MySQL回归证明重复撤销版本/审计不变，以及实际取消新邀请的单独审计。浏览器替身检查与真实后端业务验收分别记录。
 
-第二轮274项Java测试全部通过、0跳过，262项真实HTTP与9项双实例Redis通过；真实浏览器在“最后一个有效SKU停用按钮仍可点击”的旧断言处失败。保留 [失败报告](evidence/ui-permission-20261101/old-browser-assertion/mysql.json) 和 [浏览器原因](evidence/ui-permission-20261101/old-browser-assertion/frontend-live/results.json)。按已接受需求将该断言改为禁用及原因提示，同时增加直接HTTP请求被拒绝、商品版本不变的断言；没有放宽后端规则或移除状态检查。
+第二轮274项Java测试全部通过、0跳过，262项真实HTTP与9项双实例Redis通过；真实浏览器在“最后一个有效SKU停用按钮仍可点击”的旧断言处失败。保留 失败报告（`docs/testing/evidence/ui-permission-20261101/old-browser-assertion/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`） 和 浏览器原因（`docs/testing/evidence/ui-permission-20261101/old-browser-assertion/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`）。按已接受需求将该断言改为禁用及原因提示，同时增加直接HTTP请求被拒绝、商品版本不变的断言；没有放宽后端规则或移除状态检查。
 
 ## 交付状态与边界
 

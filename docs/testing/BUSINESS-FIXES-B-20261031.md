@@ -14,6 +14,6 @@ AiGatewayService.post 在统一反序列化位置拒绝 JSON null，避免 extra
 - OrderExpiryDiagnosticsTest 同时捕获单笔/扫描异常日志，断言无Throwable堆栈、密钥/异常正文，仅保留安全诊断，原有PR #20实现未改动。
 - Python211项通过（1条既有python_multipart弃用警告）；格式、源码/DDD、可读性、56项领域检查、API契约/58项schema、schema校验和与UI生成物一致性通过。
 
-[原始汇总](evidence/business-fixes-b/mysql.json) · [门禁记录](evidence/business-fixes-b/local-gates.json)。源码副本摘要一致，临时数据库和测试进程已清理。先前本地CRLF残留通过规定的build-ui-bundle.py重新生成同步，Git没有UI内容差异。
+原始汇总（`docs/testing/evidence/business-fixes-b/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`） · 门禁记录（`docs/testing/evidence/business-fixes-b/local-gates.json`，已归档于 tag `archive/evidence-pre-20261202`）。源码副本摘要一致，临时数据库和测试进程已清理。先前本地CRLF残留通过规定的build-ui-bundle.py重新生成同步，Git没有UI内容差异。
 
 本地列明范围验收通过；两批PR分别核对最终HEAD完整CI。未合并、部署或迁移现有环境。远程AI/Milvus、生产HA、性能NOT_RUN；PR-C/PR-D按原方案保留为后续治理，不在本批夹带重构。

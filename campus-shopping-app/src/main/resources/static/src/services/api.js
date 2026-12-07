@@ -1,10 +1,17 @@
 const PREFIX = '/api/v1';
 let csrf = null;
+let csrfStamp = -1;
+let csrfActor = '';
 let csrfPromise = null;
+let csrfPromiseStamp = -1;
+let csrfPromiseActor = '';
 let generation = 0;
 let unauthorized = () => {};
 let identityResolver = null;
 let identityMismatch = null;
+let verifyPromise = null;
+let verifyStamp = -1;
+let verifyActor = '';
 export function onUnauthorized(handler) {
   unauthorized = handler;
 }
@@ -12,23 +19,49 @@ export function setIdentityGuard({ currentActor, onMismatch } = {}) {
   identityResolver = currentActor || null;
   identityMismatch = onMismatch || null;
 }
-function requireIdentity(stamp) {
+function resolveCurrentActor() {
+  return identityResolver ? String(identityResolver() || '') : '';
+}
+function requireIdentity(stamp, expectedActor = '') {
   if (stamp !== generation) throw fail('登录身份已变化，请重试', 'IDENTITY_CHANGED', 0);
+  if (expectedActor && identityResolver && resolveCurrentActor() !== expectedActor) {
+    throw fail('登录身份已变化，请重试', 'IDENTITY_CHANGED', 0);
+  }
 }
 async function verifySessionBeforeRetry(expectedActor, stamp) {
   if (!identityResolver || !expectedActor) return;
+  requireIdentity(stamp, expectedActor);
+  let pending = verifyPromise;
+  if (!pending || verifyStamp !== stamp || verifyActor !== expectedActor) {
+    verifyStamp = stamp;
+    verifyActor = expectedActor;
+    pending = api('/auth/me', {
+      retry: false,
+      skipUnauthorized: true,
+      _stamp: stamp,
+      _actor: expectedActor,
+    }).finally(() => {
+      if (verifyPromise === pending) {
+        verifyPromise = null;
+        verifyStamp = -1;
+        verifyActor = '';
+      }
+    });
+    verifyPromise = pending;
+  }
   let live;
   try {
-    live = await api('/auth/me', { retry: false });
+    live = await pending;
   } catch (err) {
     if (err?.status === 401 || err?.code === 'A0004') {
-      requireIdentity(stamp);
-      identityMismatch?.(null);
+      requireIdentity(stamp, expectedActor);
+      if (identityMismatch) identityMismatch(null);
+      else unauthorized();
       throw fail('登录状态已在其他标签页失效，请重新登录', 'IDENTITY_CHANGED', 401);
     }
     throw err;
   }
-  requireIdentity(stamp);
+  requireIdentity(stamp, expectedActor);
   const liveActor = live?.userId || live?.id || live?.username || '';
   if (liveActor !== expectedActor) {
     identityMismatch?.(live || null);
@@ -38,28 +71,60 @@ async function verifySessionBeforeRetry(expectedActor, stamp) {
 function fail(message, code, status) {
   return Object.assign(new Error(message), { code, status });
 }
-async function getCsrf() {
-  if (csrfPromise) return csrfPromise;
-  const stamp = generation;
+function hasValidCsrf(stamp, actor) {
+  return Boolean(csrf && csrfStamp === stamp && (csrfActor === actor || (!csrfActor && actor)));
+}
+async function getCsrf(stamp = generation, expectedActor = resolveCurrentActor()) {
+  requireIdentity(stamp, expectedActor);
+  if (hasValidCsrf(stamp, expectedActor)) return csrf;
+  if (csrfPromise && csrfPromiseStamp === stamp && csrfPromiseActor === expectedActor) {
+    return csrfPromise;
+  }
   const pending = (async () => {
-    const data = await api('/auth/csrf', { retry: false });
-    requireIdentity(stamp);
+    const data = await api('/auth/csrf', {
+      retry: false,
+      _stamp: stamp,
+      _actor: expectedActor,
+    });
+    requireIdentity(stamp, expectedActor);
+    if (
+      !data ||
+      typeof data.headerName !== 'string' ||
+      !data.headerName ||
+      typeof data.token !== 'string' ||
+      !data.token
+    ) {
+      throw fail('安全令牌响应格式异常', 'RESPONSE', 0);
+    }
     csrf = data;
+    csrfStamp = stamp;
+    csrfActor = expectedActor;
     return csrf;
   })();
   csrfPromise = pending;
+  csrfPromiseStamp = stamp;
+  csrfPromiseActor = expectedActor;
   try {
     return await pending;
   } finally {
-    if (csrfPromise === pending) csrfPromise = null;
+    if (csrfPromise === pending) {
+      csrfPromise = null;
+      csrfPromiseStamp = -1;
+      csrfPromiseActor = '';
+    }
   }
 }
 export function warmCsrf() {
-  if (!csrf) getCsrf().catch(() => {});
+  const actor = resolveCurrentActor();
+  if (!hasValidCsrf(generation, actor)) getCsrf(generation, actor).catch(() => {});
 }
 /** 校验业务code，不能把HTTP 200当成执行成功。 */
 export async function api(path, options = {}) {
-  if ((options.method || 'GET') !== 'GET') return request(path, options);
+  const isGet = (options.method || 'GET') === 'GET';
+  const timeoutMs = options.timeoutMs ?? (isGet ? 15000 : 30000);
+  if (!(timeoutMs > 0)) return request(path, options);
+  const stamp = options._stamp ?? generation;
+  const initialActor = options._actor ?? resolveCurrentActor();
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();
@@ -68,11 +133,18 @@ export async function api(path, options = {}) {
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, options.timeoutMs ?? 15000);
+  }, timeoutMs);
   try {
-    return await request(path, { ...options, signal: controller.signal });
+    return await request(path, {
+      ...options,
+      signal: controller.signal,
+      _stamp: stamp,
+      _actor: initialActor,
+    });
   } catch (e) {
-    if (timedOut) throw fail('请求超时，请重试', 'TIMEOUT', 0);
+    if (e?.code === 'IDENTITY_CHANGED') throw e;
+    requireIdentity(stamp, initialActor);
+    if (timedOut && !options.signal?.aborted) throw fail('请求超时，请重试', 'TIMEOUT', 0);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -81,14 +153,20 @@ export async function api(path, options = {}) {
 }
 
 /** 读取独立 SSE 协议；事件数据始终是 JSON，断线由调用方决定是否恢复原会话。 */
-export async function stream(path, { body, signal, onEvent, retry = true } = {}) {
-  const stamp = generation;
-  const expectedActor = identityResolver ? identityResolver() : '';
-  if (!csrf && expectedActor) {
+export async function stream(
+  path,
+  { body, rawPayload, signal, onEvent, retry = true, _stamp, _actor } = {},
+) {
+  const stamp = _stamp ?? generation;
+  const expectedActor = _actor ?? resolveCurrentActor();
+  requireIdentity(stamp, expectedActor);
+  const serializedBody =
+    rawPayload !== undefined ? rawPayload : body === undefined ? undefined : JSON.stringify(body);
+  if (!hasValidCsrf(stamp, expectedActor) && expectedActor) {
     await verifySessionBeforeRetry(expectedActor, stamp);
   }
-  const token = csrf || (await getCsrf());
-  requireIdentity(stamp);
+  const token = hasValidCsrf(stamp, expectedActor) ? csrf : await getCsrf(stamp, expectedActor);
+  requireIdentity(stamp, expectedActor);
   const headers = {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
@@ -99,12 +177,13 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     response = await fetch(PREFIX + path, {
       method: 'POST',
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: serializedBody,
       signal,
       credentials: 'same-origin',
       cache: 'no-store',
     });
   } catch (err) {
+    requireIdentity(stamp, expectedActor);
     if (err.name === 'AbortError') throw err;
     throw fail('服务连接失败，请确认 Java 后端已启动', 'NETWORK', 0);
   }
@@ -113,13 +192,25 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     try {
       payload = await response.json();
     } catch {}
-    requireIdentity(stamp);
+    requireIdentity(stamp, expectedActor);
     if (response.status === 403 && payload?.code === 'A0005' && retry) {
       await verifySessionBeforeRetry(expectedActor, stamp);
-      csrf = null;
-      await getCsrf();
-      requireIdentity(stamp);
-      return stream(path, { body, signal, onEvent, retry: false });
+      requireIdentity(stamp, expectedActor);
+      if (csrf === token) {
+        csrf = null;
+        csrfStamp = -1;
+        csrfActor = '';
+      }
+      await getCsrf(stamp, expectedActor);
+      requireIdentity(stamp, expectedActor);
+      return stream(path, {
+        rawPayload: serializedBody,
+        signal,
+        onEvent,
+        retry: false,
+        _stamp: stamp,
+        _actor: expectedActor,
+      });
     }
     if (response.status === 401 || payload?.code === 'A0004') unauthorized();
     throw fail(payload?.info || '请求失败', payload?.code || 'HTTP', response.status);
@@ -130,7 +221,7 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     try {
       payload = await response.json();
     } catch {}
-    requireIdentity(stamp);
+    requireIdentity(stamp, expectedActor);
     if (payload?.code === 'A0004') unauthorized();
     throw fail(payload?.info || '请求失败', payload?.code || 'HTTP', response.status);
   }
@@ -153,7 +244,7 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     } catch {
       throw fail('服务器响应格式异常', 'RESPONSE', response.status);
     }
-    requireIdentity(stamp);
+    requireIdentity(stamp, expectedActor);
     if (onEvent) await onEvent(name, payload);
   };
   const consume = async (line) => {
@@ -161,7 +252,8 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     if (!line) return dispatch();
     if (line.startsWith('event:')) eventName = line.slice(6).trim();
     else if (line.startsWith('data:')) {
-      data.push(line.slice(5).trim());
+      const raw = line.slice(5);
+      data.push(raw.startsWith(' ') ? raw.slice(1) : raw);
       if (data.join('\n').length > 1_000_000)
         throw fail('流式响应超过大小限制', 'RESPONSE', response.status);
     }
@@ -172,6 +264,7 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
       try {
         chunk = await reader.read();
       } catch (err) {
+        requireIdentity(stamp, expectedActor);
         if (err?.name === 'AbortError') throw err;
         throw fail('流式连接中断，请稍后重试', 'NETWORK', 0);
       }
@@ -190,20 +283,90 @@ export async function stream(path, { body, signal, onEvent, retry = true } = {})
     await reader.cancel().catch(() => {});
   }
 }
-async function request(path, { method = 'GET', body, signal, key, retry = true } = {}) {
-  const stamp = generation;
-  const expectedActor = method !== 'GET' && identityResolver ? identityResolver() : '';
-  const payload = body === undefined ? undefined : JSON.stringify(body);
+async function request(
+  path,
+  {
+    method = 'GET',
+    body,
+    rawPayload,
+    hasBody,
+    signal,
+    key,
+    retry = true,
+    skipUnauthorized = false,
+    _stamp,
+    _actor,
+  } = {},
+) {
+  const stamp = _stamp ?? generation;
+  const initialActor = _actor ?? resolveCurrentActor();
+  const expectedActor = method !== 'GET' ? initialActor : '';
+  requireIdentity(stamp, initialActor);
+  const payload =
+    rawPayload !== undefined ? rawPayload : body === undefined ? undefined : JSON.stringify(body);
+  const bodyPresent =
+    hasBody !== undefined ? hasBody : body !== undefined || rawPayload !== undefined;
   const headers = { Accept: 'application/json' };
   if (method !== 'GET') {
-    if (!csrf && expectedActor) {
+    if (!hasValidCsrf(stamp, initialActor) && expectedActor) {
       await verifySessionBeforeRetry(expectedActor, stamp);
     }
-    const token = csrf || (await getCsrf());
-    requireIdentity(stamp);
+    const token = hasValidCsrf(stamp, initialActor) ? csrf : await getCsrf(stamp, initialActor);
+    requireIdentity(stamp, initialActor);
     headers[token.headerName] = token.token;
+    if (bodyPresent) headers['Content-Type'] = 'application/json';
+    if (key) headers['Idempotency-Key'] = key;
+    let r;
+    try {
+      r = await fetch(PREFIX + path, {
+        method,
+        headers,
+        body: payload,
+        signal,
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+    } catch (err) {
+      requireIdentity(stamp, initialActor);
+      if (err.name === 'AbortError') throw err;
+      throw fail('服务连接失败，请确认 Java 后端已启动', 'NETWORK', 0);
+    }
+    let j;
+    try {
+      j = await r.json();
+    } catch (e) {
+      requireIdentity(stamp, initialActor);
+      if (e.name === 'AbortError') throw e;
+      throw fail('服务器响应格式异常', 'RESPONSE', r.status);
+    }
+    requireIdentity(stamp, initialActor);
+    if (!skipUnauthorized && (r.status === 401 || j.code === 'A0004')) unauthorized();
+    if (r.status === 403 && j.code === 'A0005' && retry) {
+      await verifySessionBeforeRetry(expectedActor, stamp);
+      requireIdentity(stamp, initialActor);
+      if (csrf === token) {
+        csrf = null;
+        csrfStamp = -1;
+        csrfActor = '';
+      }
+      await getCsrf(stamp, initialActor);
+      requireIdentity(stamp, initialActor);
+      return request(path, {
+        method,
+        rawPayload: payload,
+        hasBody: bodyPresent,
+        signal,
+        key,
+        retry: false,
+        skipUnauthorized,
+        _stamp: stamp,
+        _actor: initialActor,
+      });
+    }
+    if (!r.ok || j.code !== '0000') throw fail(j.info || '请求失败', j.code || 'HTTP', r.status);
+    return j.data;
   }
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (bodyPresent) headers['Content-Type'] = 'application/json';
   if (key) headers['Idempotency-Key'] = key;
   let r;
   try {
@@ -216,6 +379,7 @@ async function request(path, { method = 'GET', body, signal, key, retry = true }
       cache: 'no-store',
     });
   } catch (err) {
+    requireIdentity(stamp, initialActor);
     if (err.name === 'AbortError') throw err;
     throw fail('服务连接失败，请确认 Java 后端已启动', 'NETWORK', 0);
   }
@@ -223,31 +387,26 @@ async function request(path, { method = 'GET', body, signal, key, retry = true }
   try {
     j = await r.json();
   } catch (e) {
+    requireIdentity(stamp, initialActor);
     if (e.name === 'AbortError') throw e;
     throw fail('服务器响应格式异常', 'RESPONSE', r.status);
   }
-  requireIdentity(stamp);
-  if (r.status === 401 || j.code === 'A0004') unauthorized();
-  if (r.status === 403 && j.code === 'A0005' && retry) {
-    await verifySessionBeforeRetry(expectedActor, stamp);
-    csrf = null;
-    await getCsrf();
-    requireIdentity(stamp);
-    return api(path, {
-      method,
-      body: payload === undefined ? undefined : JSON.parse(payload),
-      signal,
-      key,
-      retry: false,
-    });
-  }
+  requireIdentity(stamp, initialActor);
+  if (!skipUnauthorized && (r.status === 401 || j.code === 'A0004')) unauthorized();
   if (!r.ok || j.code !== '0000') throw fail(j.info || '请求失败', j.code || 'HTTP', r.status);
   return j.data;
 }
 export const resetCsrf = () => {
   ++generation;
   csrf = null;
+  csrfStamp = -1;
+  csrfActor = '';
   csrfPromise = null;
+  csrfPromiseStamp = -1;
+  csrfPromiseActor = '';
+  verifyPromise = null;
+  verifyStamp = -1;
+  verifyActor = '';
 };
 export const query = (params) =>
   '?' +

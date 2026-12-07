@@ -47,6 +47,8 @@ class PurchaseConstraintTest {
     void mixedShoppingAndServiceInquiryAttachesAuthorizedKnowledgeBrief() {
         assertTrue(ShoppingAnswerPolicy.hasServiceInquiry("预算20元推荐无糖乌龙茶，顺便问自提几点关门？"));
         assertFalse(ShoppingAnswerPolicy.hasServiceInquiry("预算20元推荐两瓶无糖乌龙茶"));
+        assertFalse(ShoppingAnswerPolicy.knowledgeQuestion("买两瓶无糖乌龙茶，顺便问下自提超时怎么处理？"));
+        assertTrue(ShoppingAnswerPolicy.knowledgeQuestion("买了两瓶无糖乌龙茶，怎么申请退款？"));
         String brief = ShoppingAnswerPolicy.evidenceBrief(List.of(new AiCitationVO("doc-1", "c-1", "自提时间与售后规则", "每日08:00-22:30营业自提", 0.92)));
         assertTrue(brief.contains("《自提时间与售后规则》"));
         assertTrue(brief.contains("08:00-22:30"));

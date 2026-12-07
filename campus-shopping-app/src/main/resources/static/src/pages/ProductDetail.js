@@ -1,9 +1,21 @@
 import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.js';
+import ProductGalleryAndSpecs, {
+  resolveDefaultDetailSku,
+  splitDetailPrice,
+} from '../components/ProductGalleryAndSpecs.vue';
 import ProductImage from '../components/ProductImage.js';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api } from '../services/api.js';
-import { store, go, money, preview, notify, skuOf, available } from '../services/store.js';
+import {
+  store,
+  go,
+  preview,
+  notify,
+  skuOf,
+  setFavoriteIds,
+  updateFavoriteId,
+} from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
 const { ref, computed, onMounted } = Vue;
 
@@ -14,16 +26,9 @@ const STORE_PHOTOS = [
   './images/store-fruit-bar.jpg',
 ];
 
-function splitPrice(cent) {
-  const formatted = money(cent).replace(/^¥/, '');
-  const dot = formatted.indexOf('.');
-  if (dot < 0) return { int: formatted, dec: '' };
-  return { int: formatted.slice(0, dot), dec: formatted.slice(dot) };
-}
-
 export default {
   name: 'ProductDetail',
-  components: { ConsumerShell, ProductImage, StatusPanel },
+  components: { ConsumerShell, ProductGalleryAndSpecs, ProductImage, StatusPanel },
   setup() {
     const scope = requestScope();
     const product = ref(null),
@@ -34,9 +39,6 @@ export default {
       loading = ref(true),
       error = ref(''),
       errorCode = ref(''),
-      imageIndex = ref(0),
-      touchStartX = ref(null),
-      lightboxOpen = ref(false),
       favorited = ref(false),
       favBusy = ref(false),
       activeSection = ref('detail'),
@@ -45,12 +47,13 @@ export default {
       recoSectionEl = ref(null),
       reviewSummary = ref(null),
       recommendations = ref({ boughtTogether: [], sameStoreHot: [] });
+    let favMutationEpoch = 0;
 
-    const defaultSku = (p) =>
-      p?.skus?.find((s) => s.status === 'ACTIVE' && Number(s.available || 0) > 0) || skuOf(p);
     const id = computed(() => safeDecodeId(store.route.split('?')[0].split('/')[2] || ''));
     const sku = computed(
-      () => product.value?.skus?.find((s) => s.skuId === chosen.value) || defaultSku(product.value),
+      () =>
+        product.value?.skus?.find((s) => s.skuId === chosen.value) ||
+        resolveDefaultDetailSku(product.value),
     );
     const merchant = computed(
       () =>
@@ -69,11 +72,6 @@ export default {
     const categoryName = computed(
       () =>
         store.categories.find((c) => c.code === product.value?.categoryCode)?.name || '商品分类',
-    );
-    const detailImages = computed(() =>
-      product.value?.images?.length
-        ? product.value.images
-        : [{ url: product.value?.imageUrl || '' }],
     );
     const relatedProducts = computed(() => {
       const seen = new Set([product.value?.productId]);
@@ -119,7 +117,6 @@ export default {
       reviewSummary.value = null;
       recommendations.value = { boughtTogether: [], sameStoreHot: [] };
       favorited.value = false;
-      lightboxOpen.value = false;
       activeSection.value = 'detail';
       error.value = '';
       errorCode.value = '';
@@ -145,6 +142,11 @@ export default {
                 })
                 .catch(() => {});
             }
+            const hasCachedFavs = Boolean(store.user && Array.isArray(store.favoriteIds));
+            if (hasCachedFavs) {
+              favorited.value = store.favoriteIds.includes(target);
+            }
+            const favEpoch = favMutationEpoch;
             Promise.all([
               api('/products/' + pathId(target) + '/reviews', { signal: request.signal }).catch(
                 () => null,
@@ -152,15 +154,34 @@ export default {
               api('/products/' + pathId(target) + '/recommendations', {
                 signal: request.signal,
               }).catch(() => null),
+              // 登录状态下始终发起单品收藏点查以服务端权威状态为准，避免缓存截断（>100 条）或跨页取消收藏后状态陈旧；
+              // 若未覆盖新路径返回 404 则平滑回退（无缓存时回退 /favorites，已有缓存或非 200 保持乐观值）。
               store.user
-                ? api('/discovery/home', { signal: request.signal }).catch(() => null)
+                ? api('/products/' + encodeURIComponent(target) + '/favorite', {
+                    signal: request.signal,
+                  })
+                    .then((res) => ({ kind: 'status', data: res }))
+                    .catch((err) => {
+                      if (!hasCachedFavs && err?.status === 404) {
+                        return api('/favorites', { signal: request.signal })
+                          .then((list) => ({ kind: 'list', data: list }))
+                          .catch(() => null);
+                      }
+                      return null;
+                    })
                 : Promise.resolve(null),
-            ]).then(([rev, rec, disc]) => {
+            ]).then(([rev, rec, favResult]) => {
               if (!request.current()) return;
               if (rev) reviewSummary.value = rev;
               if (rec) recommendations.value = rec;
-              if (disc?.favoriteProductIds) {
-                favorited.value = disc.favoriteProductIds.includes(target);
+              if (favEpoch !== favMutationEpoch) return;
+              if (favResult?.kind === 'status' && typeof favResult.data?.favorited === 'boolean') {
+                favorited.value = favResult.data.favorited;
+                updateFavoriteId(target, favResult.data.favorited);
+              } else if (favResult?.kind === 'list' && Array.isArray(favResult.data)) {
+                const ids = favResult.data.map((item) => item?.productId).filter(Boolean);
+                setFavoriteIds(ids);
+                favorited.value = ids.includes(target);
               }
             });
           }
@@ -174,8 +195,7 @@ export default {
         if (request.current()) loading.value = false;
       }
       if (!request.current()) return;
-      chosen.value = defaultSku(product.value).skuId || '';
-      imageIndex.value = 0;
+      chosen.value = resolveDefaultDetailSku(product.value).skuId || '';
       count.value = 1;
     }
 
@@ -220,6 +240,7 @@ export default {
       }
       const current = scope.capture();
       const was = favorited.value;
+      ++favMutationEpoch;
       favBusy.value = true;
       try {
         const res = await api('/products/' + pathId(product.value.productId) + '/favorite', {
@@ -227,6 +248,7 @@ export default {
         });
         if (!current()) return;
         favorited.value = res?.favorited ?? !was;
+        updateFavoriteId(product.value.productId, favorited.value);
         notify(favorited.value ? '已收藏' : '已取消收藏');
       } catch (e) {
         if (current()) notify(e.message);
@@ -242,29 +264,6 @@ export default {
         .filter(Boolean);
     }
 
-    function prevImage() {
-      imageIndex.value =
-        (imageIndex.value + detailImages.value.length - 1) % detailImages.value.length;
-    }
-
-    function nextImage() {
-      imageIndex.value = (imageIndex.value + 1) % detailImages.value.length;
-    }
-
-    function touchStart(event) {
-      touchStartX.value = event.touches?.[0]?.clientX ?? null;
-    }
-
-    function touchEnd(event) {
-      if (touchStartX.value == null || detailImages.value.length < 2) return;
-      const end = event.changedTouches?.[0]?.clientX;
-      const delta = typeof end === 'number' ? end - touchStartX.value : 0;
-      touchStartX.value = null;
-      if (Math.abs(delta) < 36) return;
-      if (delta < 0) nextImage();
-      else prevImage();
-    }
-
     return {
       product,
       sku,
@@ -275,12 +274,9 @@ export default {
       error,
       errorText,
       preview,
-      store,
       go,
-      money,
-      splitPrice,
+      splitDetailPrice,
       skuOf,
-      available,
       priceSku,
       dateTime,
       merchant,
@@ -289,8 +285,6 @@ export default {
       add,
       load,
       pathId,
-      imageIndex,
-      lightboxOpen,
       favorited,
       favBusy,
       toggleFavorite,
@@ -302,11 +296,6 @@ export default {
       reviewSummary,
       relatedProducts,
       splitTags,
-      prevImage,
-      nextImage,
-      touchStart,
-      touchEnd,
-      detailImages,
     };
   },
   template: `<ConsumerShell active="home">
@@ -330,7 +319,6 @@ export default {
         <strong>{{ product.title }}</strong>
       </nav>
 
-      <!-- 大厂详情页顶部店铺微横条 (Store Mini-Bar) -->
       <section class="pdp-store-minibar" aria-label="门店信息条">
         <div class="pdp-store-left">
           <span class="merchant-logo pdp-store-logo">
@@ -355,171 +343,28 @@ export default {
         </button>
       </section>
 
-      <!-- 核心双栏商品选购白卡 (440px 方图画廊 + 右侧价格/履约/规格/双主按钮) -->
-      <div class="detail-cabin-card">
-        <div class="detail-layout">
-          <div class="detail-gallery-col">
-            <div class="detail-art" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
-              <button type="button" class="detail-art-trigger" aria-label="查看大图" @click="lightboxOpen = true">
-                <ProductImage :src="detailImages[imageIndex].url" :alt="product.title" loading="eager" />
-              </button>
-              <button v-if="detailImages.length > 1" type="button" class="detail-image-prev" aria-label="上一张" @click="prevImage">‹</button>
-              <button v-if="detailImages.length > 1" type="button" class="detail-image-next" aria-label="下一张" @click="nextImage">›</button>
-            </div>
-            <div v-if="detailImages.length > 1" class="detail-image-thumbs">
-              <button
-                v-for="(img, i) in detailImages"
-                :key="img.imageId || img.url"
-                type="button"
-                :class="{ active: i === imageIndex }"
-                @click="imageIndex = i"
-              >
-                <ProductImage :src="img.url" :alt="product.title" />
-              </button>
-            </div>
-          </div>
+      <ProductGalleryAndSpecs
+        v-model:chosen-sku-id="chosen"
+        v-model:quantity="count"
+        :product="product"
+        :merchant="merchant"
+        :favorited="favorited"
+        :fav-busy="favBusy"
+        :busy="busy"
+        :preview="preview"
+        @toggle-favorite="toggleFavorite"
+        @submit-cart="add"
+      />
 
-          <div class="detail-buy-col detail-buy-box">
-            <div class="detail-info">
-              <h1>{{ product.title }}</h1>
-              <p v-if="product.description" class="muted-short detail-desc-text">{{ product.description }}</p>
-            </div>
-
-            <div class="tmall-price-banner">
-              <div class="tmall-price-main-row">
-                <div class="detail-price rtl-price">
-                  <em class="yen">¥</em><b class="int">{{ splitPrice(sku.priceCent).int }}</b><i v-if="splitPrice(sku.priceCent).dec" class="dec">{{ splitPrice(sku.priceCent).dec }}</i>
-                </div>
-                <button
-                  type="button"
-                  class="fav-toggle-btn"
-                  :class="{ active: favorited }"
-                  :disabled="preview || favBusy"
-                  :aria-pressed="favorited"
-                  @click="toggleFavorite"
-                >
-                  <Icon name="heart" :size="15" /><span>{{ favorited ? '已收藏' : '收藏' }}</span>
-                </button>
-              </div>
-              <div class="detail-assurance-strip" aria-label="履约保障">
-                <span><Icon name="clock" :size="13" />极速备货</span>
-                <span><Icon name="store" :size="13" />校内自提免运费</span>
-                <span><Icon name="shield" :size="13" />未取随时退</span>
-              </div>
-            </div>
-
-            <div class="tmall-meta-rows">
-              <div class="tmall-meta-row">
-                <span class="meta-label">自提门店</span>
-                <div class="meta-val">
-                  <strong>{{ product.merchantStoreName || merchant.storeName || product.merchantName || merchant.name || '校内门店' }}</strong>
-                  <span>· {{ product.merchantLocation || merchant.location || '校园自提点' }}</span>
-                  <em class="meta-eta">约8分钟备好</em>
-                </div>
-              </div>
-              <div class="tmall-meta-row">
-                <span class="meta-label">服务保障</span>
-                <div class="meta-val">
-                  <span>{{ merchant.businessHours || '正常营业' }} · 免打包费 · 未核销全额退</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="tmall-sku-panel">
-              <div class="tmall-sku-row">
-                <span class="meta-label">规格</span>
-                <div class="sku-picker tmall-sku-picker">
-                  <button
-                    v-for="s in product.skus"
-                    :key="s.skuId"
-                    type="button"
-                    :class="{ active: sku.skuId === s.skuId }"
-                    :aria-pressed="sku.skuId === s.skuId"
-                    :disabled="busy || s.status !== 'ACTIVE' || Number(s.available) <= 0"
-                    @click="chosen = s.skuId; count = 1"
-                  >
-                    <span>{{ s.specKey }}</span>
-                    <small v-if="s.status !== 'ACTIVE'" class="sku-state">已下架</small>
-                    <small v-else-if="Number(s.available) <= 0" class="sku-state">无货</small>
-                  </button>
-                </div>
-              </div>
-
-              <div class="tmall-sku-row qty-row">
-                <span class="meta-label">数量</span>
-                <div class="quantity-picker tmall-qty-picker">
-                  <div>
-                    <button type="button" aria-label="减少" :disabled="busy" @click="count = Math.max(1, count - 1)">
-                      <Icon name="minus" :size="16" />
-                    </button>
-                    <b>{{ count }}</b>
-                    <button
-                      type="button"
-                      aria-label="增加"
-                      :disabled="busy || count >= Math.min(99, Number(sku.available || 0))"
-                      @click="count++"
-                    >
-                      <Icon name="plus" :size="16" />
-                    </button>
-                  </div>
-                  <span class="stock-live-text">库存 {{ sku.available || 0 }} 件</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="detail-fixed tmall-action-bar">
-              <button
-                type="button"
-                class="teal-button"
-                :disabled="preview || busy || sku.status !== 'ACTIVE' || Number(sku.available || 0) <= 0 || product.status !== 'PUBLISHED'"
-                @click="add(false)"
-              >
-                {{ busy ? '加入中…' : '加入购物车' }}
-              </button>
-              <button
-                type="button"
-                class="buy-now-button"
-                :disabled="preview || busy || sku.status !== 'ACTIVE' || Number(sku.available || 0) <= 0 || product.status !== 'PUBLISHED'"
-                @click="add(true)"
-              >
-                立即购买
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 大厂详情页下部锚点导航与内容楼层 (商品详情 / 商品评价 / 店内热销) -->
       <div class="pdp-section-tabs" role="tablist" aria-label="详情内容导航">
-        <button
-          type="button"
-          :class="{ active: activeSection === 'detail' }"
-          @click="jumpSection('detail')"
-        >
-          商品详情
-        </button>
-        <button
-          type="button"
-          :class="{ active: activeSection === 'reviews' }"
-          @click="jumpSection('reviews')"
-        >
-          商品评价 <span>({{ reviewSummary?.totalCount || 0 }})</span>
-        </button>
-        <button
-          v-if="relatedProducts.length"
-          type="button"
-          :class="{ active: activeSection === 'reco' }"
-          @click="jumpSection('reco')"
-        >
-          店内热销
-        </button>
+        <button type="button" :class="{ active: activeSection === 'detail' }" @click="jumpSection('detail')">商品详情</button>
+        <button type="button" :class="{ active: activeSection === 'reviews' }" @click="jumpSection('reviews')">商品评价 <span>({{ reviewSummary?.totalCount || 0 }})</span></button>
+        <button v-if="relatedProducts.length" type="button" :class="{ active: activeSection === 'reco' }" @click="jumpSection('reco')">店内热销</button>
       </div>
 
       <div class="detail-sections">
         <section ref="detailSectionEl" class="detail-card pdp-spec-card">
-          <div class="detail-section-head">
-            <h2>商品详情</h2>
-          </div>
+          <div class="detail-section-head"><h2>商品详情</h2></div>
           <div class="pdp-spec-grid">
             <div><span>商品名称</span><strong>{{ product.title }}</strong></div>
             <div><span>所属分类</span><strong>{{ categoryName }}</strong></div>
@@ -532,23 +377,16 @@ export default {
         <section ref="reviewsSectionEl" class="detail-card detail-reviews-card">
           <div class="detail-section-head">
             <h2>商品评价 ({{ reviewSummary?.totalCount || 0 }})</h2>
-            <div v-if="reviewSummary?.totalCount" class="review-summary-pill">
-              <b>{{ reviewSummary.averageRating.toFixed(1) }} ★</b>
-            </div>
+            <div v-if="reviewSummary?.totalCount" class="review-summary-pill"><b>{{ reviewSummary.averageRating.toFixed(1) }} ★</b></div>
           </div>
           <div v-if="reviewSummary?.items?.length" class="review-list">
             <article v-for="r in reviewSummary.items" :key="r.id" class="review-item">
               <div class="review-item-head">
-                <span class="review-buyer">
-                  <span class="buyer-mini-avatar">{{ (r.buyerDisplayName || '同').slice(0, 1) }}</span>
-                  {{ r.buyerDisplayName || '同学' }}
-                </span>
+                <span class="review-buyer"><span class="buyer-mini-avatar">{{ (r.buyerDisplayName || '同').slice(0, 1) }}</span>{{ r.buyerDisplayName || '同学' }}</span>
                 <span class="review-stars-static">{{ '★'.repeat(Math.max(1, Math.min(5, r.rating || 5))) }}</span>
                 <small>{{ dateTime(r.createdAt) }}</small>
               </div>
-              <div v-if="r.tags" class="review-tag-row">
-                <span v-for="t in splitTags(r.tags)" :key="t" class="review-tag-chip">{{ t }}</span>
-              </div>
+              <div v-if="r.tags" class="review-tag-row"><span v-for="t in splitTags(r.tags)" :key="t" class="review-tag-chip">{{ t }}</span></div>
               <p class="review-body">{{ r.content }}</p>
             </article>
           </div>
@@ -556,41 +394,15 @@ export default {
         </section>
 
         <section v-if="relatedProducts.length" ref="recoSectionEl" class="detail-card detail-reco-card">
-          <div class="detail-section-head">
-            <h2>店内热销</h2>
-          </div>
+          <div class="detail-section-head"><h2>店内热销</h2></div>
           <div class="detail-reco-grid">
-            <button
-              v-for="rp in relatedProducts"
-              :key="rp.productId"
-              type="button"
-              class="detail-reco-item"
-              @click="go('/product/' + pathId(rp.productId))"
-            >
-              <div class="detail-reco-photo">
-                <ProductImage :src="rp.imageUrl" :alt="rp.title" />
-              </div>
+            <button v-for="rp in relatedProducts" :key="rp.productId" type="button" class="detail-reco-item" @click="go('/product/' + pathId(rp.productId))">
+              <div class="detail-reco-photo"><ProductImage :src="rp.imageUrl" :alt="rp.title" /></div>
               <strong>{{ rp.title }}</strong>
-              <b class="rtl-price">
-                <em class="yen">¥</em><b class="int">{{ splitPrice((priceSku(rp) || skuOf(rp))?.priceCent).int }}</b><i v-if="splitPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec" class="dec">{{ splitPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec }}</i>
-              </b>
+              <b class="rtl-price"><em class="yen">¥</em><b class="int">{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).int }}</b><i v-if="splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec" class="dec">{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec }}</i></b>
             </button>
           </div>
         </section>
-      </div>
-
-      <div v-if="lightboxOpen" v-modal="() => (lightboxOpen = false)" class="ui-overlay lightbox-overlay" @click.self="lightboxOpen = false">
-        <div class="lightbox-dialog" role="dialog" aria-modal="true" :aria-label="product.title + '大图预览'">
-          <button type="button" class="sheet-close lightbox-close" aria-label="关闭大图" @click="lightboxOpen = false">
-            <Icon name="x" :size="20" />
-          </button>
-          <ProductImage :src="detailImages[imageIndex].url" :alt="product.title" />
-          <div v-if="detailImages.length > 1" class="lightbox-controls">
-            <button type="button" class="outline-button small" @click="prevImage">上一张</button>
-            <span>{{ imageIndex + 1 }} / {{ detailImages.length }}</span>
-            <button type="button" class="outline-button small" @click="nextImage">下一张</button>
-          </div>
-        </div>
       </div>
     </template>
   </ConsumerShell>`,

@@ -36,7 +36,7 @@
 
 | 风险/范围 | 要验证的行为与现有入口 |
 |---|---|
-| Java、领域或跨域规则 | 相关JUnit和`mvnw clean verify`；`scripts/verify-release.py`、`verify-domain.py`、`verify-java-readability.py` |
+| Java、领域或跨域规则 | 相关JUnit（含`ProductionDomainRulesTest`、`BoundedHttpBodySubscriberTest`）和`mvnw clean verify`；`npm run format:check --prefix frontend`、`scripts/verify-release.py` |
 | 订单、模拟支付、库存、退款、提案确认 | 真实MySQL事务提交/回滚、并发竞争、幂等重放、价格/状态复验及越权。默认用`scripts/verify-mysql-isolated.py`的新建临时库 |
 | 登录、成员与角色权限、Redis保护 | 未登录、跨商户、撤权/禁用、CSRF、双实例共享状态与依赖故障；相关MySQL/Redis JUnit及`scripts/smoke-redis-shared.py` |
 | API或数据库 | `verify-api-contract.py`、`verify-api-schemas.py`、`schema_contract.py --check`；真实新库/升级/重放/校验和拒绝 |
@@ -49,7 +49,7 @@ Java全量构建必须有隔离MySQL及所需Redis环境，不能把跳过的集
 ### 4.1 证据记录与门禁归属
 
 - `docs/testing/` 只追加、不改写历史文件；一份文件对应一次任务，命名为 `<主题大写>-<YYYYMMDD>.md`。同一次任务涉及多个领域时在同一文件内分节，不拆成多份可能彼此矛盾的记录。
-- 本地测试默认将截图、JSON 和中间证据写入忽略目录 `var/verify/`，不得让普通回归修改已跟踪证据。只有 CI 或明确的证据发布任务设置 `CAMPUS_EVIDENCE_DIR=docs/testing/evidence`（CI 使用绝对工作区路径）。
+- 本地测试默认将截图、JSON 和中间证据写入忽略目录 `var/verify/`，不得让普通回归修改已跟踪证据。只有 CI 或明确的证据发布任务设置 `CAMPUS_EVIDENCE_DIR=docs/testing/evidence`（CI 使用绝对工作区路径）。2026-12-02 之前的历史原始证据已归档至 Git 标签 `archive/evidence-pre-20261202`（见 [evidence/README.md](../testing/evidence/README.md)）。
 - 同一脚本在不同报告中同时出现 `PASS` 与“已知失败”会让索引失去权威性。状态变化时在新报告里注明“替代 `<旧文件>` 的结论”，不修改旧文件。
 - `docs/README.md` 是现行文档唯一入口；`docs/testing/` 按文件名保留任务证据，不再逐份复制到主索引。主索引只维护当前事实源和证据目录入口，避免索引与报告正文重复维护。
 - `.github/workflows/` 的改动集中在单次提交：同一波次内多个任务需要新增检查时，由该次任务代为修改工作流，其他人只提交各自的检查脚本与配置，避免并行修改同一文件后必需检查名与实际 job 名不一致。

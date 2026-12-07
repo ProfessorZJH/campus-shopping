@@ -22,7 +22,7 @@ def now():
 
 def revision():
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=ROOT, encoding='utf-8', stderr=subprocess.DEVNULL).strip()
+        return subprocess.check_output(['git', *args], cwd=ROOT, encoding='utf-8', errors='replace', stderr=subprocess.DEVNULL).strip()
     sources = [p for base in (ROOT/'ai-service', ROOT/'campus-shopping-app/src/test') for p in base.rglob('*')
                if p.is_file() and p.suffix in ('.py', '.java', '.json', '.jsonl') and '__pycache__' not in p.parts
                and '.venv' not in p.parts]

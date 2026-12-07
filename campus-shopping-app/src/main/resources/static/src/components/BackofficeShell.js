@@ -8,11 +8,22 @@ import {
   hasPermission,
   replaceSession,
 } from '../services/store.js';
-import { api, resetCsrf } from '../services/api.js';
+import { api } from '../services/api.js';
+import { createRealtimeClient } from '../services/realtime-client.ts';
 import AuthDialog from './AuthDialog.js';
 import { designTheme } from '../services/design-theme.js';
 import { merchantNav, adminNav, merchantPermissions } from '../services/backoffice-metadata.js';
 const { ref, computed, watch, nextTick, onMounted, onUnmounted } = Vue;
+
+export function isBackofficeNavActive(currentPath, targetPath) {
+  const current = String(currentPath || '/');
+  const target = String(targetPath || '');
+  return current === target || (target.endsWith('/knowledge') && current === target + '/debug');
+}
+
+export function backofficeNavAriaCurrent(currentPath, targetPath) {
+  return isBackofficeNavActive(currentPath, targetPath) ? 'page' : undefined;
+}
 
 function playOrderChime() {
   try {
@@ -44,9 +55,9 @@ export default {
     const loginOpen = ref(false),
       mobileNav = ref(null),
       soundOn = ref(true);
-    let eventSource = null;
     const adminTheme = computed(() => designTheme.admin || 'antd');
     const currentPath = computed(() => store.route.split('?')[0] || '/');
+    const currentActorId = () => store.user?.userId || store.user?.id || store.user?.username || '';
     const visibleMerchantNav = computed(() =>
       merchantNav.filter(([, , path]) => hasPermission(merchantPermissions[path])),
     );
@@ -55,43 +66,19 @@ export default {
       if (nav?.clientWidth)
         nav.querySelector('button.active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     };
-    function closeStream() {
-      if (eventSource) {
-        try {
-          eventSource.close();
-        } catch {}
-        eventSource = null;
-      }
-    }
-    function connectStream() {
-      closeStream();
-      if (
-        props.role !== 'merchant' ||
-        preview ||
-        !store.user ||
-        typeof EventSource === 'undefined' ||
-        !location.protocol.startsWith('http') ||
-        window.__contractApi
-      ) {
-        return;
-      }
-      try {
-        const suffix = store.merchantId
-          ? '?merchantId=' + encodeURIComponent(store.merchantId)
-          : '';
-        eventSource = new EventSource('/api/v1/events/stream' + suffix);
-        eventSource.addEventListener('ORDER_PAID', (ev) => {
-          try {
-            const data = JSON.parse(ev.data || '{}');
-            const code = data.pickupCode ? ` · 取餐号 ${data.pickupCode}` : '';
-            notify('收到新订单' + code);
-            if (soundOn.value) playOrderChime();
-          } catch {
-            notify('收到新订单');
-          }
-        });
-      } catch {
-        closeStream();
+    const realtime = createRealtimeClient({
+      merchantId: () => store.merchantId,
+      userId: currentActorId,
+      canConnect: () => props.role === 'merchant' && !preview && Boolean(currentActorId()),
+      onEvent: (frame) => {
+        if (frame.event !== 'ORDER_PAID') return;
+        notify('收到新订单，请前往履约/订单台处理');
+        if (soundOn.value) playOrderChime();
+      },
+    });
+    function onDocKey(event) {
+      if (event.key === 'Escape' && loginOpen.value) {
+        loginOpen.value = false;
       }
     }
     watch(
@@ -103,16 +90,33 @@ export default {
       { immediate: true, flush: 'post' },
     );
     watch(
-      [() => props.role, () => store.merchantId, () => store.user?.userId],
-      () => {
-        connectStream();
+      [() => props.role, () => store.merchantId, currentActorId, () => store.identityVersion],
+      ([, nextMid, nextActor, nextVer], [, prevMid, prevActor, prevVer] = []) => {
+        if (nextVer !== prevVer || nextActor !== prevActor || nextMid !== prevMid) {
+          realtime.resetIdentity();
+        } else {
+          realtime.disconnect();
+        }
+        realtime.connect();
       },
       { immediate: true },
     );
-    onMounted(() => window.addEventListener('resize', alignMobileNav));
+    onMounted(() => {
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', alignMobileNav);
+      }
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onDocKey);
+      }
+    });
     onUnmounted(() => {
-      window.removeEventListener('resize', alignMobileNav);
-      closeStream();
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', alignMobileNav);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('keydown', onDocKey);
+      }
+      realtime.disconnect({ clearLastEventId: true });
     });
     async function switchShop(e) {
       if (preview) {
@@ -135,15 +139,19 @@ export default {
         go('/');
         return;
       }
+      realtime.resetIdentity();
       try {
         await api('/auth/logout', { method: 'POST' });
-        resetCsrf();
-        replaceSession(null);
-        notify('已退出登录');
-        go('/');
       } catch (err) {
-        notify(err.message);
+        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
+          realtime.connect();
+          notify(err.message);
+          return;
+        }
       }
+      replaceSession(null);
+      notify('已退出登录');
+      go('/');
     }
     const groupedNav = computed(() => {
       const list = props.role === 'admin' ? adminNav : visibleMerchantNav.value;
@@ -177,6 +185,7 @@ export default {
       store,
       go,
       preview,
+      loadMerchant,
       designTheme,
       adminTheme,
       loginOpen,
@@ -190,6 +199,8 @@ export default {
       groupedNav,
       currentPath,
       switchShop,
+      isBackofficeNavActive,
+      backofficeNavAriaCurrent,
     };
   },
   template: `
@@ -257,7 +268,12 @@ export default {
           </button>
           <label v-if="role === 'merchant'" class="topbar-merchant-select">
             <Icon name="store" :size="15" />
-            <select :value="store.merchantId" :disabled="preview" @change="switchShop">
+            <select
+              :value="store.merchantId"
+              :disabled="preview"
+              aria-label="切换当前商户"
+              @change="switchShop"
+            >
               <option v-for="m in store.merchants" :key="m.merchantId" :value="m.merchantId">
                 {{ m.name }}
               </option>
@@ -284,7 +300,10 @@ export default {
         </div>
       </header>
 
-      <aside class="merchant-sidebar">
+      <aside
+        class="merchant-sidebar"
+        :aria-label="role === 'admin' ? '平台管理侧边栏' : '商家工作台侧边栏'"
+      >
         <button
           v-if="adminTheme === 'meituan'"
           type="button"
@@ -302,7 +321,10 @@ export default {
             </span>
           </span>
         </button>
-        <nav class="merchant-nav">
+        <nav
+          class="merchant-nav"
+          :aria-label="role === 'admin' ? '平台管理主导航' : '商家工作台主导航'"
+        >
           <template v-for="(entry, idx) in groupedNav" :key="entry.path || 'g-' + idx">
             <div v-if="entry.kind === 'group'" class="nav-group-title">{{ entry.label }}</div>
             <button
@@ -310,10 +332,9 @@ export default {
               type="button"
               :title="entry.label"
               :aria-label="entry.label"
+              :aria-current="backofficeNavAriaCurrent(currentPath, entry.path)"
               :class="{
-                active:
-                  currentPath === entry.path ||
-                  (entry.path.endsWith('/knowledge') && currentPath === entry.path + '/debug'),
+                active: isBackofficeNavActive(currentPath, entry.path),
               }"
               @click="go(entry.path)"
             >
@@ -345,10 +366,9 @@ export default {
             v-for="([ico, label, path]) in role === 'admin' ? adminNav : visibleMerchantNav"
             :key="path"
             type="button"
+            :aria-current="backofficeNavAriaCurrent(currentPath, path)"
             :class="{
-              active:
-                currentPath === path ||
-                (path.endsWith('/knowledge') && currentPath === path + '/debug'),
+              active: isBackofficeNavActive(currentPath, path),
             }"
             @click="go(path)"
           >
@@ -372,7 +392,7 @@ export default {
               {{ role === 'admin' ? '平台管理' : '商家工作台' }}
             </button>
             <span class="antd-crumb-sep" aria-hidden="true">/</span>
-            <span class="antd-crumb-current">{{ title }}</span>
+            <span class="antd-crumb-current" aria-current="page">{{ title }}</span>
           </nav>
           <div class="merchant-page-heading antd-heading-row">
             <div>

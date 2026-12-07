@@ -14,7 +14,7 @@
 - `cd ai-service && python -m pytest -q`：173通过；规格/问答相关39通过。
 - `scripts/verify-mysql-isolated.py` + Wrapper clean verify：全新临时MySQL、本机Redis测试命名空间，198通过、零失败零跳过，源码一致性通过，临时实例清理；不触碰业务库。
 - `scripts/smoke-ai-local.py`：真实Uvicorn TCP HTTP 13项通过，包括两个组合规格反例及非空报价下退款知识回答。
-- 格式、Java可读性、源码/DDD、API契约及DDL检查通过；本轮摘要与哈希见 [本地证据](evidence/sku-review-r2/summary.json)。新`scripts/smoke-full.py`回归将在最终HEAD完整CI执行，包含真实Java/Python的未知组合规格、退款正文/引用及无提案检查。
+- 格式、Java可读性、源码/DDD、API契约及DDL检查通过；本轮摘要与哈希见 本地证据（`docs/testing/evidence/sku-review-r2/summary.json`，已归档于 tag `archive/evidence-pre-20261202`）。新`scripts/smoke-full.py`回归将在最终HEAD完整CI执行，包含真实Java/Python的未知组合规格、退款正文/引用及无提案检查。
 - 冻结120例local/controlled、smoke/dev/test执行结果以摘要为准；DRAFT仍保留PARTIAL，不冒充正式人工验收。
 
 原始运行产物留在var/sku-review-r2，仓库仅保存摘要与哈希。修复前后对照使用git中的9a58a4f原始Python模块在隔离模块中执行：两例旧版本分别放行标准装和500ml，修复后均不放行；不是完整旧版本HTTP复现。Java知识权限/问答Case回归使用明确Mockito依赖，真实Java/MySQL与HTTP范围分别记录。

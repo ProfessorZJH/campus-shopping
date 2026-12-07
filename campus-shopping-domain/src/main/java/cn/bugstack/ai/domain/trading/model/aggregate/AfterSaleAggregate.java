@@ -38,35 +38,51 @@ public final class AfterSaleAggregate {
         String id,
         Instant now
     ) {
+        java.util.Objects.requireNonNull(order, "订单不能为空");
+        java.util.Objects.requireNonNull(now, "当前时间不能为空");
         order.requireBuyer(buyer);
         order.requirePaidForRefund();
-        String clean = text(reason, "退款原因", 500);
+        String clean = cleanText(reason, "退款原因", 500);
         String cleanEvidence = validateEvidenceImage(evidenceImageUrl);
         if (previous != null) {
             require(
-                previous.state() == AfterSaleStatusEnumVO.REQUESTED && clean.equals(previous.reason()) && cleanEvidence.equals(previous.evidenceImageUrl()),
+                order.getId().equals(previous.orderId()) &&
+                    buyer.equals(previous.buyerId()) &&
+                    order.getMerchantId().equals(previous.merchantId()) &&
+                    previous.state() == AfterSaleStatusEnumVO.REQUESTED &&
+                    clean.equals(previous.reason()) &&
+                    cleanEvidence.equals(previous.evidenceImageUrl()),
                 ResponseCode.REFUND_STATE_INVALID
             );
             return previous;
         }
-        return new AfterSaleVO(id, order.getId(), buyer, order.getMerchantId(), AfterSaleStatusEnumVO.REQUESTED.getCode(), clean, "", now, cleanEvidence);
+        String cleanId = cleanText(id, "售后编号", 64);
+        return new AfterSaleVO(cleanId, order.getId(), buyer, order.getMerchantId(), AfterSaleStatusEnumVO.REQUESTED.getCode(), clean, "", now, cleanEvidence);
     }
 
     private static String validateEvidenceImage(String value) {
-        if (value == null || value.isBlank()) return "";
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        if (value.isBlank()) return "";
         require(value.length() <= 255 && MEDIA_URL.matcher(value).matches(), ResponseCode.ILLEGAL_PARAMETER);
         return value;
     }
 
     public boolean reject(String reason) {
+        String clean = cleanText(reason, "驳回理由", 500);
         if (status == AfterSaleStatusEnumVO.REJECTED) return false;
         requireReviewable();
-        decision = text(reason, "驳回理由", 500);
+        decision = clean;
         status = AfterSaleStatusEnumVO.REJECTED;
         return true;
     }
 
     public boolean appeal(OrderAggregate order, String buyer) {
+        java.util.Objects.requireNonNull(order, "订单不能为空");
+        require(
+            original.orderId().equals(order.getId()) && original.buyerId().equals(order.getBuyerId()) && original.merchantId().equals(order.getMerchantId()),
+            ResponseCode.REFUND_STATE_INVALID
+        );
         order.requireBuyer(buyer);
         order.requirePaidForRefund();
         if (status == AfterSaleStatusEnumVO.DISPUTED) return false;
@@ -76,8 +92,9 @@ public final class AfterSaleAggregate {
     }
 
     public void approve(String reason) {
+        String clean = cleanText(reason, "退款审核说明", 500);
         requireReviewable();
-        decision = text(reason, "退款审核说明", 500);
+        decision = clean;
         status = AfterSaleStatusEnumVO.APPROVED;
     }
 
@@ -97,6 +114,26 @@ public final class AfterSaleAggregate {
 
     private void requireReviewable() {
         require(status == AfterSaleStatusEnumVO.REQUESTED || status == AfterSaleStatusEnumVO.DISPUTED, ResponseCode.REFUND_STATE_INVALID);
+    }
+
+    private static String cleanText(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    public AfterSaleStatusEnumVO state() {
+        return status;
+    }
+
+    public boolean isTerminal() {
+        return status == AfterSaleStatusEnumVO.APPROVED;
     }
 
     public AfterSaleVO view() {

@@ -8,7 +8,7 @@
 
 使用真实 NVIDIA Embedding、HTTPS Milvus REST v2 和 `ProductIndex`，在随机命名的隔离集合中完成了 121 个商品向量的写入、幂等同步、语义检索、增量更新、删除和最终清理。集合创建、商品索引、幂等、召回、更新和清理均通过；`productionProductCollectionModified=false`。
 
-完整结构化证据见[JSON](evidence/agent-v1.1-m1-milvus-product-index-20261110.json)。集合标识、每步结果和清理结果保存在证据中；最终集合已确认不存在。
+完整结构化证据见JSON（`docs/testing/evidence/agent-v1.1-m1-milvus-product-index-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）。集合标识、每步结果和清理结果保存在证据中；最终集合已确认不存在。
 
 NVIDIA Embedding 对多输入请求返回 HTTP 500。本次实现只对 413/422/500 的批量请求做受限单条回退，429 和其他错误不会被拆分重试。单条回退使 121 条索引完成，但耗时约 80 秒，后续需要独立评估批量参数、限流和成本。
 

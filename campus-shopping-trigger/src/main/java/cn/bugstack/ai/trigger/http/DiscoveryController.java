@@ -34,6 +34,15 @@ public class DiscoveryController implements IDiscoveryApi {
     private IDiscoveryCase discovery;
 
     @Override
+    @GetMapping("/products/{productId}/favorite")
+    public Response<FavoriteStatusResponseDTO> favoriteStatus(@PathVariable("productId") String productId, Principal principal) {
+        return execute(() -> {
+            boolean favorited = discovery.isFavorited(actor(principal), productId);
+            return FavoriteStatusResponseDTO.builder().productId(productId.strip()).favorited(favorited).build();
+        });
+    }
+
+    @Override
     @PostMapping("/products/{productId}/favorite")
     public Response<FavoriteStatusResponseDTO> addFavorite(@PathVariable("productId") String productId, Principal principal) {
         return execute(() -> {

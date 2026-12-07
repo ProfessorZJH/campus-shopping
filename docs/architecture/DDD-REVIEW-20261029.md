@@ -16,7 +16,7 @@
 - `types/ResponseCode` 集中业务码、`AppException` 和 Controller 内捕获均符合本仓库明确采用的参考风格。集中枚举本身不是错误，也不需要另造每域一套错误枚举或新增全局业务异常处理器。
 - 当前检查到的跨领域 SQL 依赖是读取；未据此发现跨领域直接写表。模块化单体可以有跨领域读模型，欠缺的是显式的查询边界及依赖约定。
 
-机器证据：[ddd-review-20261029.json](../testing/evidence/ddd-review-20261029.json)。生产源码编译探针与仓储、网关、注解替身有明确区分；不是本轮真实 Spring/MySQL/模型验收。
+机器证据：ddd-review-20261029.json（`docs/testing/evidence/ddd-review-20261029.json`，已归档于 tag `archive/evidence-pre-20261202`）。生产源码编译探针与仓储、网关、注解替身有明确区分；不是本轮真实 Spring/MySQL/模型验收。
 
 ## 问题清单
 

@@ -1,15 +1,14 @@
 import MerchantCreateForm from '../components/MerchantCreateForm.vue';
+import MerchantFilterBar from '../components/MerchantFilterBar.vue';
+import MerchantProductEditPanel from '../components/MerchantProductEditPanel.vue';
 import { requestScope } from '../services/request-scope.js';
 import { priceSku } from '../services/page-utils.js';
 import { api, idempotency } from '../services/api.js';
 import AuthDialog from '../components/AuthDialog.js';
 import ProductImage from '../components/ProductImage.js';
-import ProductImageField from '../components/ProductImageField.js';
-import ProductImageListField from '../components/ProductImageListField.js';
 import BackofficeShell from '../components/BackofficeShell.js';
 import {
   store,
-  go,
   money,
   skuOf,
   available,
@@ -19,18 +18,104 @@ import {
   loadMerchant,
   invalidateMerchantSearch,
   hasPermission,
-  switchMerchantContext,
 } from '../services/store.js';
-const { ref, computed, watch, nextTick, onMounted, onUnmounted } = Vue;
+const { ref, computed, watch, onMounted, onUnmounted } = Vue;
+
+export function yuanToCent(value) {
+  const v = String(value).trim();
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(v)) throw new Error('请输入正确金额（最多两位小数）');
+  const [a, b = ''] = v.split('.');
+  const cent = Number(a) * 100 + Number((b + '00').slice(0, 2));
+  if (cent <= 0) throw new Error('价格必须大于零');
+  if (cent > 100000000) throw new Error('价格不能超过1,000,000元');
+  return cent;
+}
+
+export const activeSkuCount = (p) => (p?.skus || []).filter((s) => s.status === 'ACTIVE').length;
+export const skuStatusReason = (p, s) =>
+  p?.status === 'PUBLISHED' && s.status === 'ACTIVE' && activeSkuCount(p) <= 1
+    ? '已上架商品须保留至少一个有效规格'
+    : '';
+export const publishReason = (p) =>
+  p?.status !== 'PUBLISHED' && !activeSkuCount(p) ? '请先启用至少一个规格再上架' : '';
+
+export function createEmptyMerchantContextState(defaultCategoryCode = 'food') {
+  return {
+    selectedId: '',
+    selectedSkuId: '',
+    drawerTab: 'stock',
+    adjustment: 1,
+    pendingReplenishKey: '',
+    pendingReplenishPayload: '',
+    saving: false,
+    modal: '',
+    activePriceSku: null,
+    newPrice: '',
+    skuForm: { specKey: '', price: '' },
+    info: {
+      title: '',
+      description: '',
+      categoryCode: defaultCategoryCode,
+      imageUrl: '',
+      imageUrls: [],
+    },
+    form: {
+      title: '',
+      description: '',
+      categoryCode: defaultCategoryCode,
+      imageUrl: '',
+      imageUrls: [],
+      skus: [{ specKey: '默认规格', price: '' }],
+    },
+    createImageUploading: false,
+    editImageUploading: false,
+    createImageInvalid: false,
+    editImageInvalid: false,
+  };
+}
+
+export function shouldResetMerchantContext(prev, next) {
+  if (!prev || !next) return false;
+  if (prev.identityVersion !== next.identityVersion) return true;
+  if (prev.actorId && prev.actorId !== next.actorId) return true;
+  if (prev.merchantId && prev.merchantId !== next.merchantId) return true;
+  return false;
+}
+
+export function isMerchantRequestCurrent(snapshot, current) {
+  if (!snapshot || !current) return false;
+  if (!snapshot.alive) return false;
+  if (snapshot.epoch !== current.epoch) return false;
+  if (snapshot.actorId !== current.actorId) return false;
+  if (snapshot.merchantId && snapshot.merchantId !== current.merchantId) return false;
+  return true;
+}
+
+export function buildReplenishIdempotencyState({
+  actorId = '',
+  merchantId = '',
+  skuId = '',
+  quantity = 0,
+  prevKey = '',
+  prevPayload = '',
+  nextIdempotencyKey = idempotency,
+}) {
+  const payload = `${actorId}:${merchantId}:${skuId}:${quantity}`;
+  if (prevKey && prevPayload === payload) {
+    return { key: prevKey, payload };
+  }
+  return { key: nextIdempotencyKey(), payload };
+}
+
 export default {
   name: 'Merchant',
   components: {
     BackofficeShell,
     AuthDialog,
     ProductImage,
-    ProductImageField,
-    ProductImageListField,
     MerchantCreateForm,
+    MerchantFilterBar,
+    MerchantProductEditPanel,
   },
   setup() {
     const scope = requestScope();
@@ -66,14 +151,11 @@ export default {
       imageUrl: '',
       imageUrls: [],
     });
-    const createImageUploading = ref(false),
-      editImageUploading = ref(false);
-    const createImageInvalid = ref(false),
-      editImageInvalid = ref(false);
-    const merchant = computed(
-      () =>
-        store.merchants.find((m) => m.merchantId === store.merchantId) || store.merchants[0] || {},
-    );
+    const createImageUploading = ref(false);
+    const editImageUploading = ref(false);
+    const createImageInvalid = ref(false);
+    const editImageInvalid = ref(false);
+
     const owned = computed(() => hasPermission('product.write'));
     const canReplenish = computed(() => hasPermission('stock.replenish'));
     const canRead = computed(() => hasPermission('product.read'));
@@ -85,16 +167,6 @@ export default {
       () =>
         selected.value?.skus?.find((s) => s.skuId === selectedSkuId.value) || skuOf(selected.value),
     );
-    const stock = computed(
-      () => store.stocks.find((s) => s.skuId === selectedSku.value?.skuId) || null,
-    );
-    const activeSkuCount = (p) => (p?.skus || []).filter((s) => s.status === 'ACTIVE').length;
-    const skuStatusReason = (p, s) =>
-      p?.status === 'PUBLISHED' && s.status === 'ACTIVE' && activeSkuCount(p) <= 1
-        ? '已上架商品须保留至少一个有效规格'
-        : '';
-    const publishReason = (p) =>
-      p?.status !== 'PUBLISHED' && !activeSkuCount(p) ? '请先启用至少一个规格再上架' : '';
     const count = computed(() => ({
       all: items.value.length,
       published: items.value.filter((p) => p.status === 'PUBLISHED').length,
@@ -124,20 +196,53 @@ export default {
     const pageRows = computed(() =>
       preview ? filtered.value.slice((page.value - 1) * 9, page.value * 9) : filtered.value,
     );
-    const inventoryPercent = computed(() =>
-      Math.min(
-        100,
-        (Number(stock.value?.available || 0) / Math.max(1, Number(stock.value?.onHand || 0))) * 100,
-      ),
-    );
     const tableCategory = (p) =>
       store.categories.find((c) => c.code === p.categoryCode)?.name || p.categoryCode;
-    const choose = (p) => {
+
+    function choose(p) {
       if (p.productId !== selected.value?.productId) editImageInvalid.value = false;
       selectedId.value = p.productId;
       selectedSkuId.value = skuOf(p).skuId || '';
       drawerTab.value = 'stock';
-    };
+    }
+
+    let loadEpoch = 0;
+    let mutationEpoch = 0;
+    let resettingPage = false;
+
+    const defaultCategoryCode = () => store.categories.find((c) => c.active)?.code || 'food';
+
+    function clearContextState() {
+      scope.begin();
+      ++loadEpoch;
+      ++mutationEpoch;
+      const clean = createEmptyMerchantContextState(defaultCategoryCode());
+      selectedId.value = clean.selectedId;
+      selectedSkuId.value = clean.selectedSkuId;
+      drawerTab.value = clean.drawerTab;
+      adjustment.value = clean.adjustment;
+      pendingReplenishKey.value = clean.pendingReplenishKey;
+      pendingReplenishPayload.value = clean.pendingReplenishPayload;
+      saving.value = clean.saving;
+      modal.value = clean.modal;
+      activePriceSku.value = clean.activePriceSku;
+      newPrice.value = clean.newPrice;
+      skuForm.value = clean.skuForm;
+      info.value = clean.info;
+      form.value = clean.form;
+      createImageUploading.value = clean.createImageUploading;
+      editImageUploading.value = clean.editImageUploading;
+      createImageInvalid.value = clean.createImageInvalid;
+      editImageInvalid.value = clean.editImageInvalid;
+      resettingPage = true;
+      search.value = '';
+      category.value = '';
+      status.value = '';
+      sort.value = 'NEWEST';
+      page.value = 1;
+      resettingPage = false;
+    }
+
     watch(
       selected,
       (p, previous) => {
@@ -159,46 +264,107 @@ export default {
                 ? [p.imageUrl]
                 : [],
           };
+        } else {
+          selectedSkuId.value = '';
+          info.value = createEmptyMerchantContextState(defaultCategoryCode()).info;
         }
       },
       { immediate: true },
     );
-    let searchDelay;
+
     function refreshPage() {
       if (preview) return Promise.resolve();
+      const request = scope.begin();
+      const stamp = ++loadEpoch;
+      const targetMid = store.merchantId;
+      const actor = store.user?.userId || '';
       return loadMerchant({
-        signal: scope.begin().signal,
+        signal: request.signal,
         page: page.value,
         size: 9,
         q: search.value,
         category: category.value,
         status: status.value === 'low' ? 'LOW_STOCK' : status.value,
         sort: sort.value,
+      }).then((result) => {
+        if (
+          !isMerchantRequestCurrent(
+            { alive: request.current(), epoch: stamp, merchantId: targetMid, actorId: actor },
+            { epoch: loadEpoch, merchantId: store.merchantId, actorId: store.user?.userId || '' },
+          )
+        ) {
+          return null;
+        }
+        return result;
       });
     }
+
     onMounted(refreshPage);
-    onUnmounted(() => clearTimeout(searchDelay));
-    let resettingPage = false;
+    onUnmounted(() => {
+      ++loadEpoch;
+      ++mutationEpoch;
+    });
+
+    watch(
+      [() => store.identityVersion, () => store.merchantId, () => store.user?.userId || ''],
+      ([nextVer, nextMid, nextActor], [prevVer, prevMid, prevActor]) => {
+        if (
+          !shouldResetMerchantContext(
+            { identityVersion: prevVer, merchantId: prevMid, actorId: prevActor },
+            { identityVersion: nextVer, merchantId: nextMid, actorId: nextActor },
+          )
+        ) {
+          return;
+        }
+        if (!preview) invalidateMerchantSearch();
+        clearContextState();
+        if (!preview && (nextMid || nextActor)) {
+          refreshPage();
+        }
+      },
+    );
+
     watch(
       [page, search, category, status, sort],
       (next, previous) => {
         if (resettingPage) return;
-        clearTimeout(searchDelay);
         if (!preview) {
           invalidateMerchantSearch();
-          scope.begin();
           store.loading = true;
         }
-        const changed = next.slice(1).some((v, i) => v !== previous[i + 1]);
-        if (changed) {
+        const filterChanged = next.slice(1).some((v, i) => v !== previous[i + 1]);
+        if (filterChanged) {
           resettingPage = true;
           page.value = 1;
           resettingPage = false;
         }
-        searchDelay = setTimeout(refreshPage, next[1] !== previous[1] ? 280 : 0);
+        refreshPage();
       },
       { flush: 'sync' },
     );
+
+    function resetFilters() {
+      const changed =
+        search.value !== '' ||
+        category.value !== '' ||
+        status.value !== '' ||
+        sort.value !== 'NEWEST' ||
+        page.value !== 1;
+      resettingPage = true;
+      search.value = '';
+      category.value = '';
+      status.value = '';
+      sort.value = 'NEWEST';
+      page.value = 1;
+      resettingPage = false;
+      if (!changed) return;
+      if (!preview) {
+        invalidateMerchantSearch();
+        store.loading = true;
+      }
+      refreshPage();
+    }
+
     function openCreate() {
       createImageUploading.value = false;
       createImageInvalid.value = false;
@@ -212,20 +378,39 @@ export default {
       };
       modal.value = 'create';
     }
+
     function openPrice(sku) {
       activePriceSku.value = sku;
       newPrice.value = (Number(sku.priceCent) / 100).toFixed(2);
       modal.value = 'price';
     }
-    function yuanToCent(value) {
-      const v = String(value).trim();
-      if (!/^\d{1,7}(\.\d{1,2})?$/.test(v)) throw new Error('请输入正确金额（最多两位小数）');
-      const [a, b = ''] = v.split('.');
-      const cent = Number(a) * 100 + Number((b + '00').slice(0, 2));
-      if (cent <= 0) throw new Error('价格必须大于零');
-      if (cent > 100000000) throw new Error('价格不能超过1,000,000元');
-      return cent;
+
+    function openAddSku() {
+      skuForm.value = { specKey: '', price: '' };
+      modal.value = 'addSku';
     }
+
+    function addCreateSku() {
+      if (form.value.skus.length < 20) form.value.skus.push({ specKey: '', price: '' });
+    }
+
+    function removeCreateSku(index) {
+      if (form.value.skus.length > 1) form.value.skus.splice(index, 1);
+    }
+
+    function beginMutationGuard() {
+      const current = scope.capture();
+      const mutStamp = ++mutationEpoch;
+      const targetMid = store.merchantId;
+      const actor = store.user?.userId || '';
+      const stillCurrent = () =>
+        isMerchantRequestCurrent(
+          { alive: current(), epoch: mutStamp, merchantId: targetMid, actorId: actor },
+          { epoch: mutationEpoch, merchantId: store.merchantId, actorId: store.user?.userId || '' },
+        );
+      return { mutStamp, targetMid, actor, stillCurrent };
+    }
+
     async function create() {
       if (previewGuard() || saving.value || createImageUploading.value) return;
       if (createImageInvalid.value) {
@@ -251,38 +436,32 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const body = {
+        title: f.title.trim(),
+        description: f.description.trim(),
+        categoryCode: f.categoryCode,
+        imageUrl: f.imageUrl || '',
+        imageUrls: [...f.imageUrls],
+        skus,
+      };
       saving.value = true;
       try {
-        await api('/merchants/' + encodeURIComponent(store.merchantId) + '/products', {
+        await api('/merchants/' + encodeURIComponent(targetMid) + '/products', {
           method: 'POST',
-          body: {
-            title: f.title.trim(),
-            description: f.description.trim(),
-            categoryCode: f.categoryCode,
-            imageUrl: f.imageUrl || '',
-            imageUrls: f.imageUrls,
-            skus,
-          },
+          body,
         });
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('商品已创建（草稿）');
+        if (stillCurrent()) notify('商品已创建（草稿）');
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
-    function addCreateSku() {
-      if (form.value.skus.length < 20) form.value.skus.push({ specKey: '', price: '' });
-    }
-    function removeCreateSku(index) {
-      if (form.value.skus.length > 1) form.value.skus.splice(index, 1);
-    }
-    function openAddSku() {
-      skuForm.value = { specKey: '', price: '' };
-      modal.value = 'addSku';
-    }
+
     async function addSku() {
       if (previewGuard() || saving.value || !owned.value || !selected.value) return;
       const specKey = skuForm.value.specKey.trim();
@@ -301,79 +480,95 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus',
           { method: 'POST', body: { specKey, priceCent } },
         );
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('规格已新增');
-        drawerTab.value = 'sku';
+        if (stillCurrent()) {
+          notify('规格已新增');
+          drawerTab.value = 'sku';
+        }
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
+
     async function changeSkuStatus(sku) {
       if (skuStatusReason(selected.value, sku)) {
         notify(skuStatusReason(selected.value, sku));
         return;
       }
       if (previewGuard() || saving.value || !owned.value || !selected.value) return;
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const expectedVersion = selected.value.version;
+      const nextActive = sku.status !== 'ACTIVE';
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus/' +
             encodeURIComponent(sku.skuId) +
             '/status',
           {
             method: 'PUT',
-            body: { active: sku.status !== 'ACTIVE', expectedVersion: selected.value.version },
+            body: { active: nextActive, expectedVersion },
           },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify('规格状态已更新');
+        if (stillCurrent()) notify('规格状态已更新');
       } catch (e) {
-        notify(e.message);
+        if (stillCurrent()) notify(e.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
+
     async function publish(p) {
       if (publishReason(p)) {
         notify(publishReason(p));
         return;
       }
       if (previewGuard() || saving.value || !owned.value) return;
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const wasPublished = p.status === 'PUBLISHED';
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
             encodeURIComponent(p.productId) +
             '/publish',
-          { method: 'POST', body: { published: p.status !== 'PUBLISHED' } },
+          { method: 'POST', body: { published: !wasPublished } },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify(p.status === 'PUBLISHED' ? '已下架' : '已上架');
+        if (stillCurrent()) notify(wasPublished ? '已下架' : '已上架');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
+
     async function replenish() {
       if (previewGuard() || saving.value || !canReplenish.value || !selectedSku.value?.skuId)
         return;
@@ -382,32 +577,41 @@ export default {
         notify('补货数量必须为1~1000000');
         return;
       }
-      const fingerprint = store.merchantId + ':' + selectedSku.value.skuId + ':' + n;
-      if (fingerprint !== pendingReplenishPayload.value) {
-        pendingReplenishKey.value = idempotency();
-        pendingReplenishPayload.value = fingerprint;
-      }
+      const { mutStamp, targetMid, actor, stillCurrent } = beginMutationGuard();
+      const skuId = selectedSku.value.skuId;
+      const idem = buildReplenishIdempotencyState({
+        actorId: actor,
+        merchantId: targetMid,
+        skuId,
+        quantity: n,
+        prevKey: pendingReplenishKey.value,
+        prevPayload: pendingReplenishPayload.value,
+      });
+      pendingReplenishKey.value = idem.key;
+      pendingReplenishPayload.value = idem.payload;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/stocks/' +
-            encodeURIComponent(selectedSku.value.skuId) +
+            encodeURIComponent(skuId) +
             '/replenish',
-          { method: 'POST', body: { quantity: n }, key: pendingReplenishKey.value },
+          { method: 'POST', body: { quantity: n }, key: idem.key },
         );
+        if (!stillCurrent()) return;
         pendingReplenishKey.value = '';
         pendingReplenishPayload.value = '';
         adjustment.value = 1;
         await refreshPage();
-        notify('补货完成');
+        if (stillCurrent()) notify('补货完成');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
+
     async function saveInfo() {
       if (
         previewGuard() ||
@@ -425,33 +629,38 @@ export default {
         notify('商品名称不能为空');
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const body = {
+        title: info.value.title.trim(),
+        description: info.value.description.trim(),
+        categoryCode: info.value.categoryCode,
+        imageUrl: info.value.imageUrl || '',
+        imageUrls: [...info.value.imageUrls],
+        expectedVersion: selected.value.version,
+      };
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId),
+            encodeURIComponent(productId),
           {
             method: 'PUT',
-            body: {
-              title: info.value.title.trim(),
-              description: info.value.description.trim(),
-              categoryCode: info.value.categoryCode,
-              imageUrl: info.value.imageUrl || '',
-              imageUrls: info.value.imageUrls,
-              expectedVersion: selected.value.version,
-            },
+            body,
           },
         );
+        if (!stillCurrent()) return;
         await refreshPage();
-        notify('商品信息已更新');
+        if (stillCurrent()) notify('商品信息已更新');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
+
     async function savePrice() {
       if (
         previewGuard() ||
@@ -468,35 +677,33 @@ export default {
         notify(e.message);
         return;
       }
+      const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
+      const productId = selected.value.productId;
+      const skuId = activePriceSku.value.skuId;
+      const expectedVersion = selected.value.version;
       saving.value = true;
       try {
         await api(
           '/merchants/' +
-            encodeURIComponent(store.merchantId) +
+            encodeURIComponent(targetMid) +
             '/products/' +
-            encodeURIComponent(selected.value.productId) +
+            encodeURIComponent(productId) +
             '/skus/' +
-            encodeURIComponent(activePriceSku.value.skuId) +
+            encodeURIComponent(skuId) +
             '/price',
-          { method: 'PUT', body: { priceCent: cent, expectedVersion: selected.value.version } },
+          { method: 'PUT', body: { priceCent: cent, expectedVersion } },
         );
+        if (!stillCurrent()) return;
         modal.value = '';
         await refreshPage();
-        notify('售价已更新');
+        if (stillCurrent()) notify('售价已更新');
       } catch (err) {
-        notify(err.message);
+        if (stillCurrent()) notify(err.message);
       } finally {
-        saving.value = false;
+        if (mutStamp === mutationEpoch) saving.value = false;
       }
     }
-    async function switchMerchant(e) {
-      if (preview) {
-        notify('设计预览：仅展示示例门店');
-        return;
-      }
-      switchMerchantContext(e.target.value);
-      selectedId.value = '';
-    }
+
     return {
       priceSku,
       sort,
@@ -509,23 +716,16 @@ export default {
       addSku,
       loginOpen,
       store,
-      go,
       money,
       skuOf,
       available,
       preview,
-      previewGuard,
-      notify,
-      loadMerchant,
       refreshPage,
-      invalidateMerchantSearch,
       owned,
-      merchant,
       search,
       category,
       status,
       page,
-      selectedId,
       selectedSkuId,
       drawerTab,
       adjustment,
@@ -536,13 +736,10 @@ export default {
       form,
       info,
       selected,
-      selectedSku,
-      stock,
       count,
       filtered,
       totalPages,
       pageRows,
-      inventoryPercent,
       tableCategory,
       createImageUploading,
       editImageUploading,
@@ -553,66 +750,82 @@ export default {
       openPrice,
       create,
       publish,
-      skuStatusReason,
-      publishReason,
       changeSkuStatus,
       replenish,
       saveInfo,
       savePrice,
-      switchMerchant,
+      resetFilters,
     };
   },
   template: `
   <BackofficeShell title="商品管理">
     <template #actions><div class="head-actions"><button class="outline-button small" @click="refreshPage" :disabled="store.loading"><Icon name="refresh" :size="16"/>刷新</button><button class="teal-button" @click="openCreate" :disabled="!owned"><Icon name="plus" :size="18"/>新增商品</button></div></template>
-        <div v-if="store.error" class="inline-error merchant-error"><Icon name="alert" :size="18"/>{{store.error}}<button v-if="!preview" class="merchant-login-action" @click="loginOpen=true">登录账号</button></div>
-        <div v-if="!canRead" class="ops-card access-denied">当前角色没有商品查看权限，请联系商户经营者授权。</div><template v-else><section class="inventory-summary" aria-label="商品概况">
-          <div class="summary-piece"><span class="summary-icon blue"><Icon name="package" :size="19"/></span><div><span>{{preview?'全部商品':'当前商品数'}}</span><strong>{{preview?count.all:store.merchantPage.total}}</strong></div></div>
-          <div class="summary-piece"><span class="summary-icon green"><Icon name="check" :size="19"/></span><div><span>当前页在售</span><strong>{{count.published}}</strong></div></div>
-          <div class="summary-piece"><span class="summary-icon orange"><Icon name="box" :size="19"/></span><div><span>当前页未上架</span><strong>{{count.unpublished}}</strong></div></div>
-          <div class="summary-piece"><span class="summary-icon red"><Icon name="alert" :size="19"/></span><div><span>低库存预警</span><strong>{{count.low}}</strong></div></div>
-          <div class="summary-stockbar"><div class="summary-stockbar-head"><span>当前页在售占比</span><strong>{{count.all?Math.round(count.published/count.all*100):0}}%</strong></div><div class="summary-stockbar-track"><svg class="progress-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" class="progress-track-bg"/><rect x="0" y="0" :width="count.all?Math.round(count.published/count.all*100):0" height="6" rx="3" class="progress-track-fill"/></svg></div></div>
-        </section>
-        <section class="product-workspace">
-          <div class="product-list-panel">
-            <div class="product-tabs"><button :class="{active:status===''}" @click="status=''">全部 <b v-if="preview||status===''">{{preview?count.all:store.merchantPage.total}}</b></button><button :class="{active:status==='PUBLISHED'}" @click="status='PUBLISHED'">在售 <b v-if="preview||status==='PUBLISHED'">{{preview?count.published:store.merchantPage.total}}</b></button><button :class="{active:status==='DRAFT'}" @click="status='DRAFT'">草稿</button><button :class="{active:status==='UNPUBLISHED'}" @click="status='UNPUBLISHED'">已下架</button><button :class="{active:status==='low'}" @click="status='low'">低库存 <b>{{count.low}}</b></button></div>
-            <div class="product-toolbar"><label class="table-search"><Icon name="search" :size="17"/><input v-model="search" placeholder="搜索商品名称或规格" aria-label="搜索商品"/></label><label class="table-select"><select v-model="category" aria-label="分类筛选"><option value="">全部分类</option><option v-for="c in store.categories" :value="c.code">{{c.name}}</option></select><Icon name="chevronDown" :size="14"/></label><label class="table-select"><select v-model="sort" aria-label="商品排序"><option value="NEWEST">最新上架</option><option value="PRICE_ASC">价格从低到高</option><option value="STOCK_DESC">库存从高到低</option></select></label><button class="filter-reset" @click="search='';category='';status='';sort='NEWEST'">重置</button><span class="toolbar-count">{{preview?filtered.length:store.merchantPage.total}} 件</span></div>
-            <div class="product-table-scroll"><table class="product-table"><thead><tr><th>商品</th><th>规格</th><th>分类</th><th class="t-right">售价</th><th class="t-right">可售</th><th>状态</th><th class="t-right">操作</th></tr></thead><tbody>
-              <tr v-for="p in pageRows" :key="p.productId" :class="{'row-selected':selected?.productId===p.productId}" @click="choose(p)">
-                <td><div class="table-product-cell"><ProductImage :src="p.imageUrl" :alt="p.title"/><div><button class="row-link" @click.stop="choose(p)" :aria-pressed="selected?.productId===p.productId">{{p.title}}</button><span>{{p.description||'—'}}</span></div></div></td>
-                <td><div class="sku-column"><span>{{skuOf(p).specKey||'—'}}</span><small v-if="p.skus?.length>1">共 {{p.skus.length}} 个规格</small></div></td>
-                <td><span class="category-label">{{tableCategory(p)}}</span></td>
-                <td class="t-right table-price">{{priceSku(p) ? money(priceSku(p).priceCent)+' 起' : '暂无有效规格'}}</td>
-                <td class="t-right" :class="{'red-text':available(p)<20}">{{available(p)}}</td>
-                <td><span class="status-tag" :class="p.status==='PUBLISHED'?'published':p.status==='DRAFT'?'draft':'unpublished'"><i></i>{{p.status==='PUBLISHED'?'在售':p.status==='DRAFT'?'草稿':'已下架'}}</span></td>
-                <td class="t-right"><button class="row-link" @click.stop="choose(p)">查看 <Icon name="chevronRight" :size="14" /></button></td>
-              </tr></tbody></table>
-              <div v-if="!pageRows.length" class="admin-empty"><Icon name="search" :size="23"/><span>没有符合条件的商品</span></div>
-            </div>
-            <div class="table-footer"><span>共 {{preview?filtered.length:store.merchantPage.total}} 条</span><div><button :disabled="page<=1" @click="page--" aria-label="上一页"><Icon name="arrowLeft" :size="16"/></button><button v-for="n in totalPages" :key="n" :class="{active:page===n}" @click="page=n">{{n}}</button><button :disabled="page>=totalPages" @click="page++" aria-label="下一页"><Icon name="chevronRight" :size="16"/></button></div></div>
+    <div v-if="store.error" class="inline-error merchant-error"><Icon name="alert" :size="18"/>{{store.error}}<button v-if="!preview" class="merchant-login-action" @click="loginOpen=true">登录账号</button></div>
+    <div v-if="!canRead" class="ops-card access-denied">当前角色没有商品查看权限，请联系商户经营者授权。</div>
+    <template v-else>
+      <section class="inventory-summary" aria-label="商品概况">
+        <div class="summary-piece"><span class="summary-icon blue"><Icon name="package" :size="19"/></span><div><span>{{preview?'全部商品':'当前商品数'}}</span><strong>{{preview?count.all:store.merchantPage.total}}</strong></div></div>
+        <div class="summary-piece"><span class="summary-icon green"><Icon name="check" :size="19"/></span><div><span>当前页在售</span><strong>{{count.published}}</strong></div></div>
+        <div class="summary-piece"><span class="summary-icon orange"><Icon name="box" :size="19"/></span><div><span>当前页未上架</span><strong>{{count.unpublished}}</strong></div></div>
+        <div class="summary-piece"><span class="summary-icon red"><Icon name="alert" :size="19"/></span><div><span>低库存预警</span><strong>{{count.low}}</strong></div></div>
+        <div class="summary-stockbar"><div class="summary-stockbar-head"><span>当前页在售占比</span><strong>{{count.all?Math.round(count.published/count.all*100):0}}%</strong></div><div class="summary-stockbar-track"><svg class="progress-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" class="progress-track-bg"/><rect x="0" y="0" :width="count.all?Math.round(count.published/count.all*100):0" height="6" rx="3" class="progress-track-fill"/></svg></div></div>
+      </section>
+      <section class="product-workspace">
+        <div class="product-list-panel">
+          <MerchantFilterBar v-model:search="search" v-model:category="category" v-model:status="status" v-model:sort="sort" :categories="store.categories" :preview="preview" :count="count" :merchant-total="store.merchantPage.total" :filtered-count="filtered.length" @reset="resetFilters" />
+          <div class="product-table-scroll">
+            <table class="product-table">
+              <thead><tr><th>商品</th><th>规格</th><th>分类</th><th class="t-right">售价</th><th class="t-right">可售</th><th>状态</th><th class="t-right">操作</th></tr></thead>
+              <tbody>
+                <tr v-for="p in pageRows" :key="p.productId" :class="{'row-selected':selected?.productId===p.productId}" @click="choose(p)">
+                  <td><div class="table-product-cell"><ProductImage :src="p.imageUrl" :alt="p.title"/><div><button class="row-link" @click.stop="choose(p)" :aria-pressed="selected?.productId===p.productId">{{p.title}}</button><span>{{p.description||'—'}}</span></div></div></td>
+                  <td><div class="sku-column"><span>{{skuOf(p).specKey||'—'}}</span><small v-if="p.skus?.length>1">共 {{p.skus.length}} 个规格</small></div></td>
+                  <td><span class="category-label">{{tableCategory(p)}}</span></td>
+                  <td class="t-right table-price">{{priceSku(p) ? money(priceSku(p).priceCent)+' 起' : '暂无有效规格'}}</td>
+                  <td class="t-right" :class="{'red-text':available(p)<20}">{{available(p)}}</td>
+                  <td><span class="status-tag" :class="p.status==='PUBLISHED'?'published':p.status==='DRAFT'?'draft':'unpublished'"><i></i>{{p.status==='PUBLISHED'?'在售':p.status==='DRAFT'?'草稿':'已下架'}}</span></td>
+                  <td class="t-right"><button class="row-link" @click.stop="choose(p)">查看 <Icon name="chevronRight" :size="14" /></button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div v-if="!pageRows.length" class="admin-empty"><Icon name="search" :size="23"/><span>没有符合条件的商品</span></div>
           </div>
-          <aside class="product-inspector" v-if="selected">
-            <div class="inspector-head"><span class="inspector-title">商品详情</span></div>
-            <div class="inspector-product"><ProductImage :src="selected.imageUrl" :alt="selected.title"/><div><strong>{{selected.title}}</strong><span>{{tableCategory(selected)}} · {{selected.skus.length}} 个规格</span><span class="status-tag compact" :class="selected.status==='PUBLISHED'?'published':'unpublished'"><i></i>{{selected.status==='PUBLISHED'?'在售':'未上架'}}</span></div></div>
-            <div class="inspector-tabs"><button :class="{active:drawerTab==='stock'}" @click="drawerTab='stock'">库存</button><button :class="{active:drawerTab==='info'}" @click="drawerTab='info'">基本信息</button><button :class="{active:drawerTab==='sku'}" @click="drawerTab='sku'">规格售价</button></div>
-            <div class="inspector-body" v-if="drawerTab==='stock'">
-              <label class="field-label" for="merchant-field-1">选择规格</label><select id="merchant-field-1" v-model="selectedSkuId" class="inspector-select"><option v-for="s in selected.skus" :key="s.skuId" :value="s.skuId">{{s.specKey}}</option></select>
-              <div class="stock-metrics"><div><small>实物库存</small><strong>{{stock?.onHand??'—'}}</strong></div><div><small>已预占</small><strong>{{stock?.reserved??'—'}}</strong></div><div><small>可售库存</small><strong class="mint-text">{{stock?.available??selectedSku?.available??'—'}}</strong></div></div>
-              <div class="stock-progress"><div class="stock-progress-top"><span>可售占比</span><strong>{{Math.round(inventoryPercent)}}%</strong></div><div class="track"><svg class="progress-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" class="progress-track-bg"/><rect x="0" y="0" :width="Math.round(inventoryPercent)" height="6" rx="3" class="progress-track-fill"/></svg></div></div>
-              <div v-if="stock && stock.available<20" class="stock-warning"><Icon name="alert" :size="17"/>库存偏低，建议及时补货</div>
-              <div class="inspector-divider"></div><h3 class="field-heading">库存补货</h3><label class="field-label" for="restock-n">增加数量</label><div class="number-input"><button @click="adjustment=Math.max(1,Number(adjustment)-1)" aria-label="减少补货数量"><Icon name="minus" :size="17" /></button><input id="restock-n" v-model.number="adjustment" type="number" min="1" max="1000000"/><button @click="adjustment=Math.min(1000000,Number(adjustment)+1)" aria-label="增加补货数量"><Icon name="plus" :size="17" /></button></div>
-              <button class="teal-button inspector-submit" @click="replenish" :disabled="preview||saving||!canReplenish||!selectedSku?.skuId">确认补货</button>
-            </div>
-            <div class="inspector-body" v-else-if="drawerTab==='info'"><label class="field-label" for="merchant-field-2">商品名称</label><input id="merchant-field-2" class="admin-input" v-model="info.title" :disabled="!owned"/><label class="field-label" for="merchant-field-3">商品分类</label><select id="merchant-field-3" class="admin-input" v-model="info.categoryCode" :disabled="!owned"><option v-for="c in store.categories" :key="c.code" :value="c.code">{{c.name}}</option></select><label class="field-label" for="merchant-field-4">商品描述</label><textarea id="merchant-field-4" class="admin-input" rows="4" v-model="info.description" :disabled="!owned"></textarea><label class="field-label">商品主图</label><ProductImageListField v-model="info.imageUrls" :merchant-id="store.merchantId" :context-key="selected.productId" :invalid="editImageInvalid" :demo="preview" :disabled="!owned||saving" @busy="editImageUploading=$event" @invalid="editImageInvalid=$event"/><button class="teal-button inspector-submit" @click="saveInfo" :disabled="preview||saving||editImageUploading||editImageInvalid||!owned">保存修改</button><button class="inspector-link" @click="publish(selected)" :disabled="preview||saving||!owned||!!publishReason(selected)" :title="publishReason(selected)">{{selected.status==='PUBLISHED'?'下架商品':'上架商品'}} <Icon name="chevronRight" :size="16"/></button><p v-if="publishReason(selected)" class="mobile-hint">{{publishReason(selected)}}</p></div>
-            <div class="inspector-body" v-else><div class="sku-item" v-for="sku in selected.skus" :key="sku.skuId"><div><strong>{{sku.specKey}}</strong><small>{{sku.status==='ACTIVE'?'销售中':'已停用'}} · 可售 {{sku.available??'—'}}</small></div><strong>{{money(sku.priceCent)}}</strong><button :disabled="!owned||preview||saving||!!skuStatusReason(selected,sku)" :title="skuStatusReason(selected,sku)" @click="changeSkuStatus(sku)" :aria-label="(sku.status==='ACTIVE'?'停用':'启用')+sku.specKey">{{sku.status==='ACTIVE'?'停用':'启用'}}</button><button :disabled="!owned||preview||saving" @click="openPrice(sku)" title="修改售价"><Icon name="edit" :size="17"/></button></div><p v-if="selected.status==='PUBLISHED'" class="mobile-hint">已上架商品须保留至少一个有效规格。</p><button class="outline-button small" :disabled="!owned||preview||selected.skus.length>=20" @click="openAddSku"><Icon name="plus" :size="16"/>新增规格</button></div>
-          </aside>
-          <div v-else class="product-inspector empty-inspector"><Icon name="package" :size="28"/>选择商品以查看详情</div>
-        </section>
-      </template>
-    <div v-if="modal" v-modal="() => modal=''" class="ui-overlay" @click.self="modal=''">
-      <MerchantCreateForm v-if="modal==='create'" v-model:form="form" :categories="store.categories" :merchant-id="store.merchantId" :preview="preview" :owned="owned" :saving="saving" :image-uploading="createImageUploading" :image-invalid="createImageInvalid" @close="modal=''" @submit="create" @add-sku="addCreateSku" @remove-sku="removeCreateSku" @image-busy="createImageUploading=$event" @image-invalid="createImageInvalid=$event"/>
-      <form class="merchant-modal narrow" v-else-if="modal==='addSku'" @submit.prevent="addSku"><div class="merchant-modal-header"><h2>新增规格</h2><button type="button" @click="modal=''" aria-label="关闭"><Icon name="x" :size="18"/></button></div><label class="field-label" for="merchant-field-8">规格名称</label><input id="merchant-field-8" class="admin-input" maxlength="100" v-model="skuForm.specKey" required placeholder="例如：500ml"/><label class="field-label" for="merchant-field-9">售价（元）</label><input id="merchant-field-9" class="admin-input" v-model="skuForm.price" inputmode="decimal" required placeholder="0.00"/><div class="form-buttons"><button type="button" class="outline-button" @click="modal=''">取消</button><button type="submit" class="teal-button" :disabled="preview||saving">保存规格</button></div></form><form class="merchant-modal narrow" v-else-if="modal==='price'" @submit.prevent="savePrice"><div class="merchant-modal-header"><div><h2>修改售价</h2></div><button type="button" @click="modal=''" aria-label="关闭"><Icon name="x" :size="20"/></button></div><div class="field-muted">{{selected?.title}} · {{activePriceSku?.specKey}}</div><label class="field-label" for="merchant-field-10">售价（元）</label><input id="merchant-field-10" class="admin-input" v-model="newPrice" inputmode="decimal" required/><div class="form-buttons"><button type="button" class="outline-button" @click="modal=''">取消</button><button type="submit" class="teal-button" :disabled="preview||saving">保存售价</button></div></form>
+          <div class="table-footer"><span>共 {{preview?filtered.length:store.merchantPage.total}} 条</span><div><button :disabled="page<=1" @click="page--" aria-label="上一页"><Icon name="arrowLeft" :size="16"/></button><button v-for="n in totalPages" :key="n" :class="{active:page===n}" @click="page=n">{{n}}</button><button :disabled="page>=totalPages" @click="page++" aria-label="下一页"><Icon name="chevronRight" :size="16"/></button></div></div>
+        </div>
+        <MerchantProductEditPanel
+          :selected="selected"
+          v-model:selected-sku-id="selectedSkuId"
+          v-model:drawer-tab="drawerTab"
+          v-model:adjustment="adjustment"
+          v-model:info="info"
+          v-model:edit-image-uploading="editImageUploading"
+          v-model:edit-image-invalid="editImageInvalid"
+          v-model:sku-form="skuForm"
+          v-model:new-price="newPrice"
+          :categories="store.categories"
+          :stocks="store.stocks"
+          :merchant-id="store.merchantId"
+          :preview="preview"
+          :owned="owned"
+          :can-replenish="canReplenish"
+          :saving="saving"
+          :modal="modal"
+          :active-price-sku="activePriceSku"
+          @replenish="replenish"
+          @save-info="saveInfo"
+          @publish="publish"
+          @change-sku-status="changeSkuStatus"
+          @open-price="openPrice"
+          @open-add-sku="openAddSku"
+          @add-sku="addSku"
+          @save-price="savePrice"
+          @close-modal="modal=''"
+        />
+      </section>
+    </template>
+    <div v-if="modal==='create'" v-modal="() => modal=''" class="ui-overlay" @click.self="modal=''">
+      <MerchantCreateForm v-model:form="form" :categories="store.categories" :merchant-id="store.merchantId" :preview="preview" :owned="owned" :saving="saving" :image-uploading="createImageUploading" :image-invalid="createImageInvalid" @close="modal=''" @submit="create" @add-sku="addCreateSku" @remove-sku="removeCreateSku" @image-busy="createImageUploading=$event" @image-invalid="createImageInvalid=$event"/>
     </div>
-    <AuthDialog v-if="loginOpen" @close="loginOpen=false" @success="refreshPage" />
+    <AuthDialog v-if="loginOpen" @close="loginOpen=false" />
   </BackofficeShell>`,
 };

@@ -1,10 +1,18 @@
 import { go, store, preview, notify, replaceSession } from '../services/store.js';
-import { api, resetCsrf } from '../services/api.js';
+import { api } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
 import AuthDialog from './AuthDialog.js';
-const { ref, computed, provide, onMounted, onUnmounted } = Vue;
+const { ref, computed, provide, watch, onMounted, onUnmounted } = Vue;
 
 const CAMPUS_ZONES = ['全校门店', '学一食堂', '图书馆南门', '北苑宿舍区', '南区活动中心'];
+
+export function isConsumerNavActive(active, targetKey) {
+  return String(active || 'home') === String(targetKey || '');
+}
+
+export function consumerNavAriaCurrent(active, targetKey) {
+  return isConsumerNavActive(active, targetKey) ? 'page' : undefined;
+}
 
 export default {
   name: 'ConsumerShell',
@@ -27,13 +35,15 @@ export default {
       menuOpen.value = false;
       try {
         await api('/auth/logout', { method: 'POST' });
-        resetCsrf();
-        replaceSession(null);
-        notify('已退出登录');
-        go('/');
       } catch (err) {
-        notify(err.message);
+        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
+          notify(err.message);
+          return;
+        }
       }
+      replaceSession(null);
+      notify('已退出登录');
+      go('/');
     }
 
     function cycleZone() {
@@ -60,24 +70,65 @@ export default {
     }
 
     function onDocKey(event) {
-      if (event.key === 'Escape' && menuOpen.value) menuOpen.value = false;
+      if (!menuOpen.value) return;
+      if (event.key === 'Escape') {
+        const shouldRestoreFocus = Boolean(
+          typeof document !== 'undefined' && menuWrap.value?.contains?.(document.activeElement),
+        );
+        menuOpen.value = false;
+        event.stopPropagation?.();
+        if (shouldRestoreFocus) {
+          menuWrap.value?.querySelector?.('.user-menu-btn')?.focus?.();
+        }
+        return;
+      }
+      if (
+        ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) &&
+        typeof document !== 'undefined' &&
+        menuWrap.value?.contains?.(document.activeElement)
+      ) {
+        const items = Array.from(
+          menuWrap.value.querySelectorAll?.('[role="menuitem"]:not(:disabled)') || [],
+        );
+        if (!items.length) return;
+        event.preventDefault?.();
+        const idx = items.indexOf(document.activeElement);
+        let nextIdx = 0;
+        if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = items.length - 1;
+        else if (event.key === 'ArrowDown') nextIdx = idx < 0 ? 0 : (idx + 1) % items.length;
+        else nextIdx = idx <= 0 ? items.length - 1 : idx - 1;
+        items[nextIdx]?.focus?.();
+      }
     }
 
     function onResize() {
       isDesktopXhs.value = window.innerWidth >= 960;
     }
 
+    watch([() => store.route, () => store.identityVersion], () => {
+      menuOpen.value = false;
+    });
+
     onMounted(() => {
-      document.addEventListener('click', onDocClick);
-      document.addEventListener('keydown', onDocKey);
-      window.addEventListener('resize', onResize, { passive: true });
-      onResize();
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('click', onDocClick);
+        document.addEventListener('keydown', onDocKey);
+      }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', onResize, { passive: true });
+        onResize();
+      }
     });
 
     onUnmounted(() => {
-      document.removeEventListener('click', onDocClick);
-      document.removeEventListener('keydown', onDocKey);
-      window.removeEventListener('resize', onResize);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onDocKey);
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', onResize);
+      }
     });
 
     const hasWorkbench = computed(
@@ -115,6 +166,7 @@ export default {
       workbenchLabel,
       userInitial,
       xhsSwitcherAlign,
+      consumerNavAriaCurrent,
     };
   },
   template: `
@@ -199,6 +251,7 @@ export default {
               <button
                 type="button"
                 :class="{ selected: active === 'home' }"
+                :aria-current="consumerNavAriaCurrent(active, 'home')"
                 aria-label="首页"
                 @click="go('/')"
               >
@@ -207,6 +260,7 @@ export default {
               <button
                 type="button"
                 :class="{ selected: active === 'ai' }"
+                :aria-current="consumerNavAriaCurrent(active, 'ai')"
                 @click="go('/ai')"
               >
                 <Icon name="sparkles" :size="19" /><span>AI 导购</span>
@@ -214,6 +268,7 @@ export default {
               <button
                 type="button"
                 :class="{ selected: active === 'cart' }"
+                :aria-current="consumerNavAriaCurrent(active, 'cart')"
                 aria-label="购物车"
                 @click="go('/cart')"
               >
@@ -225,6 +280,7 @@ export default {
               <button
                 type="button"
                 :class="{ selected: active === 'orders' }"
+                :aria-current="consumerNavAriaCurrent(active, 'orders')"
                 aria-label="订单"
                 @click="go('/orders')"
               >
@@ -233,6 +289,7 @@ export default {
               <button
                 type="button"
                 :class="{ selected: active === 'account' }"
+                :aria-current="consumerNavAriaCurrent(active, 'account')"
                 aria-label="我的"
                 @click="go('/account')"
               >
@@ -430,13 +487,19 @@ export default {
                 <span class="bt-util-sep" aria-hidden="true"></span>
               </template>
 
-              <a href="#/orders" class="bt-util-link bt-util-desktop" @click.prevent="go('/orders')">
+              <a
+                href="#/orders"
+                class="bt-util-link bt-util-desktop"
+                :aria-current="consumerNavAriaCurrent(active, 'orders')"
+                @click.prevent="go('/orders')"
+              >
                 我的订单
               </a>
               <a
                 v-if="consumerMode === 'taobao'"
                 href="#/cart"
                 class="bt-util-link bt-util-desktop"
+                :aria-current="consumerNavAriaCurrent(active, 'cart')"
                 @click.prevent="go('/cart')"
               >
                 <Icon name="cart" :size="12" /><span>购物车</span>
@@ -445,6 +508,7 @@ export default {
               <a
                 href="#/ai"
                 class="bt-util-link bt-util-accent bt-util-desktop"
+                :aria-current="consumerNavAriaCurrent(active, 'ai')"
                 @click.prevent="go('/ai')"
               >
                 <Icon name="sparkles" :size="12" /><span>AI 导购</span>
@@ -493,6 +557,7 @@ export default {
                   <button
                     type="button"
                     :class="{ selected: active === 'home' }"
+                    :aria-current="consumerNavAriaCurrent(active, 'home')"
                     aria-label="首页"
                     @click="go('/')"
                   >
@@ -501,6 +566,7 @@ export default {
                   <button
                     type="button"
                     :class="{ selected: active === 'ai' }"
+                    :aria-current="consumerNavAriaCurrent(active, 'ai')"
                     @click="go('/ai')"
                   >
                     <Icon name="sparkles" :size="18" /><span>AI 导购</span>
@@ -508,6 +574,7 @@ export default {
                   <button
                     type="button"
                     :class="{ selected: active === 'cart' }"
+                    :aria-current="consumerNavAriaCurrent(active, 'cart')"
                     aria-label="购物车"
                     @click="go('/cart')"
                   >
@@ -519,6 +586,7 @@ export default {
                   <button
                     type="button"
                     :class="{ selected: active === 'orders' }"
+                    :aria-current="consumerNavAriaCurrent(active, 'orders')"
                     aria-label="订单"
                     @click="go('/orders')"
                   >
@@ -527,6 +595,7 @@ export default {
                   <button
                     type="button"
                     :class="{ selected: active === 'account' }"
+                    :aria-current="consumerNavAriaCurrent(active, 'account')"
                     aria-label="我的"
                     @click="go('/account')"
                   >
@@ -573,6 +642,7 @@ export default {
                   v-if="consumerMode === 'jd'"
                   href="#/cart"
                   class="jd-cart-box"
+                  :aria-current="consumerNavAriaCurrent(active, 'cart')"
                   @click.prevent="go('/cart')"
                 >
                   <Icon name="cart" :size="16" />
@@ -585,6 +655,7 @@ export default {
                     <button
                       type="button"
                       :class="{ selected: active === 'home' }"
+                      :aria-current="consumerNavAriaCurrent(active, 'home')"
                       aria-label="首页"
                       @click="go('/')"
                     >
@@ -593,6 +664,7 @@ export default {
                     <button
                       type="button"
                       :class="{ selected: active === 'ai' }"
+                      :aria-current="consumerNavAriaCurrent(active, 'ai')"
                       @click="go('/ai')"
                     >
                       <Icon name="sparkles" :size="18" /><span>AI 导购</span>
@@ -600,6 +672,7 @@ export default {
                     <button
                       type="button"
                       :class="{ selected: active === 'cart' }"
+                      :aria-current="consumerNavAriaCurrent(active, 'cart')"
                       aria-label="购物车"
                       @click="go('/cart')"
                     >
@@ -611,6 +684,7 @@ export default {
                     <button
                       type="button"
                       :class="{ selected: active === 'orders' }"
+                      :aria-current="consumerNavAriaCurrent(active, 'orders')"
                       aria-label="订单"
                       @click="go('/orders')"
                     >
@@ -619,6 +693,7 @@ export default {
                     <button
                       type="button"
                       :class="{ selected: active === 'account' }"
+                      :aria-current="consumerNavAriaCurrent(active, 'account')"
                       aria-label="我的"
                       @click="go('/account')"
                     >

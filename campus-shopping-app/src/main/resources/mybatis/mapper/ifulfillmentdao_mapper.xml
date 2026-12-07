@@ -5,13 +5,16 @@
 SELECT * FROM ful_pickup_task WHERE order_id=#{order}<if test="lock"> FOR UPDATE</if>
     </select>
     <select id="findReadyByMerchantAndPinHash" resultType="cn.bugstack.ai.infrastructure.dao.po.PickupPO">
-SELECT * FROM ful_pickup_task WHERE merchant_id=#{merchant} AND status='READY' AND pin_hash=#{pinHash} LIMIT 1
+SELECT * FROM ful_pickup_task WHERE merchant_id=#{merchant} AND active_pin_hash=#{pinHash} AND status='READY' AND (expires_at IS NULL OR expires_at &gt; #{now}) LIMIT 2
+    </select>
+    <select id="countActivePin" resultType="int">
+SELECT COUNT(1) FROM ful_pickup_task WHERE merchant_id=#{merchant} AND active_pin_hash=#{activePinHash} AND order_id &lt;&gt; #{excludeOrder}
     </select>
     <insert id="insert">
-INSERT INTO ful_pickup_task(id,order_id,merchant_id,store_id,buyer_id,status,pickup_code) VALUES(#{p.id},#{p.orderId},#{p.merchantId},#{p.storeId},#{p.buyerId},#{p.status},#{p.pickupCode})
+INSERT INTO ful_pickup_task(id,order_id,merchant_id,store_id,buyer_id,status,pickup_code,active_pin_hash) VALUES(#{p.id},#{p.orderId},#{p.merchantId},#{p.storeId},#{p.buyerId},#{p.status},#{p.pickupCode},#{p.activePinHash})
     </insert>
     <update id="save">
-UPDATE ful_pickup_task SET status=#{p.status},credential_hash=#{p.credentialHash},expires_at=#{p.expiresAt},pickup_code=#{p.pickupCode},pin_hash=#{p.pinHash} WHERE id=#{p.id}
+UPDATE ful_pickup_task SET status=#{p.status},credential_hash=#{p.credentialHash},expires_at=#{p.expiresAt},pickup_code=#{p.pickupCode},pin_hash=#{p.pinHash},active_pin_hash=#{p.activePinHash} WHERE id=#{p.id}
     </update>
     <select id="list" resultType="cn.bugstack.ai.infrastructure.dao.po.PickupPO">
 SELECT * FROM ful_pickup_task WHERE merchant_id=#{merchant} <if test="status != null and status != ''">AND status=#{status}</if> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}

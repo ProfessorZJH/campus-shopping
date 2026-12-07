@@ -8,7 +8,7 @@
       "expectedHistoryPrefix": "",
       "expectedHistory": [],
       "sourceFingerprint": "6594fcd4cff4a05c19a8d079dbc9c6dbc6d42f678b450bd16ee9c3f45be6a3f9",
-      "targetFingerprint": "9233d6e7cf8c9ae57929c5a8a063430f6978512aeebe4012fb8befedd882e4b6"
+      "targetFingerprint": "f80be1ed4a0d6db40f071aeabe795b7dd60010ef82fc54282d18a680885d46d6"
     },
     {
       "release": "pre-redis-7bd21e2",
@@ -22,7 +22,7 @@
         "V20261030_01"
       ],
       "sourceFingerprint": "0adf2987adf2b2f201599b683eb132834cbec5ee641603d5a6c8a4d1f18cb5a5",
-      "targetFingerprint": "9233d6e7cf8c9ae57929c5a8a063430f6978512aeebe4012fb8befedd882e4b6"
+      "targetFingerprint": "f80be1ed4a0d6db40f071aeabe795b7dd60010ef82fc54282d18a680885d46d6"
     },
     {
       "release": "pre-multiimage-ab31f89",
@@ -39,7 +39,7 @@
         "V20261031_03"
       ],
       "sourceFingerprint": "7fc16b68aa7356912644b302df67153e9ad87c8629972c0c4651875958d66541",
-      "targetFingerprint": "9233d6e7cf8c9ae57929c5a8a063430f6978512aeebe4012fb8befedd882e4b6"
+      "targetFingerprint": "f80be1ed4a0d6db40f071aeabe795b7dd60010ef82fc54282d18a680885d46d6"
     }
   ]
 }

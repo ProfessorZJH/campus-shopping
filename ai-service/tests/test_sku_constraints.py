@@ -200,3 +200,16 @@ def test_empty_model_recommendations_mark_actual_local_fallback(api, monkeypatch
     assert data['mode'] == 'LOCAL_FALLBACK'
     assert [r['skuId'] for r in data['recommendations']] == ['standard']
     assert '没有推荐' not in data['answer']
+
+def test_mixed_purchase_keeps_quantity_and_public_pickup_evidence(api):
+    app, client = api
+    app.state.store.index('pickup', '自提超时说明', '自提超时请联系门店。')
+    body = dict(question='买两支标准装考试签字笔，顺便问下自提超时怎么处理？',
+                offers=offers(), allowedDocumentIds=['pickup'], externalDocumentIds=['pickup'], history=[])
+    response = client.post('/v1/query', json=body)
+    assert response.status_code == 200
+    result = response.json()
+    assert [(r['skuId'], r['quantity']) for r in result['recommendations']] == [('standard', 2)]
+    assert '自提超时请联系门店' in result['answer']
+    body['question'] = '买了两支标准装考试签字笔，怎么申请退款？'
+    assert client.post('/v1/query', json=body).json()['recommendations'] == []

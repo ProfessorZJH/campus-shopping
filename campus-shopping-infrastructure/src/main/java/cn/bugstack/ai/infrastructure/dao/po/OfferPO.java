@@ -23,4 +23,5 @@ public class OfferPO {
     private String skuStatus;
     private String imageUrl;
     private String description;
+    private String categoryCode;
 }

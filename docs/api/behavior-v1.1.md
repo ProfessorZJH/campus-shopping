@@ -124,7 +124,7 @@ OpenAPI 的字段类型从 DTO 提取，`required`、长度、范围和枚举由
 
 ## 6. 前端、CI 与验收证据
 
-- 前端当前 Vue 源码在 `frontend/src/`，同源预编译产物在 `campus-shopping-app/src/main/resources/static/`。旧 `static/assets/app.js` 只作为 legacy 兼容入口。
+- 前端当前 Vue 源码在 `frontend/src/`，同源预编译产物在 `campus-shopping-app/src/main/resources/static/`；Apifox 接口导入与中文分包说明见 [apifox-import.md](apifox-import.md)。
 - 浏览器视觉测试（`?demo=1` 或测试替身）只能证明 UI 和请求构造，不证明 Java/MySQL 实际响应正确。
 - **SDD-04 前端上下文**：消费者登录/退出会使旧请求失效并重新加载公开商品；商户切换和从商户端返回购物端时，旧商户请求不得写回新视图；商户知识库页面在后端主体授权的基础上仅展示当前选中商户的知识库；非 Owner 仅展示有权访问的管理菜单。
 - **退款审批**：商户和平台的同意/驳回都必须提交非空审核说明，前端禁用空白理由的提交控件；服务端始终独立校验。
@@ -165,3 +165,8 @@ OpenAPI 的字段类型从 DTO 提取，`required`、长度、范围和枚举由
 - `POST /api/v1/cart` 请求必填 skuId、quantity（1～99），quantity 表示本次增加数量。服务端先锁购物车，在锁内累计并校验最终数量不超过 99 和当前可用库存；库存不足 I0001，超过数量上限 T0005，整次写入回滚，不预占库存。普通首页和详情页均使用该增量操作。
 - `PUT /api/v1/cart` 继续设置绝对目标数量；并发设置按服务端锁内执行顺序生效，不能解释为累加。POST 并发请求各累计一次；POST 不提供请求幂等重放，网络结果不明时先刷新购物车，不自动重试增量。
 - 可控 MySQL 用例将写操作暂停于已锁 Product、尚未锁 SKU 时，让结算/加购进入真实锁等待，再用第三个事务 NOWAIT 探测 SKU，断言等待 Product 的消费者没有抢先占用 SKU。测试覆盖平台下架、SKU 停用与结算/普通增量加购组合；随机竞争仅作补充。
+
+
+## 首页发现
+
+`GET /api/v1/discovery/home` 对访客开放，登录后按当前会话身份取个人数据。`recommendedProducts` 返回按混合分排序的至多 8 件商品。`hotProducts` 返回按已支付及已完成订单件数降序排列的至多 8 件商品，无成交时为空。两者均要求商户有效、商品已发布，且至少一个启用 SKU 的在手库存大于预占量。近期足迹取自 Redis，购物车、收藏、购买、可售状态和库存取自 MySQL。推荐区通过商品详情入口查看当前规格，商品目录继续独立分页。

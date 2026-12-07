@@ -21,4 +21,5 @@ public class PickupPO {
     private Instant expiresAt;
     private String pickupCode;
     private String pinHash;
+    private String activePinHash;
 }

@@ -27,7 +27,7 @@
 
 本轮使用本机 Node 22.16.0、Python 3.11.9 和真实 Chromium，浏览器 API 使用明确的 HTTP 契约替身。请求次数由替身记录，请求竞态由浏览器内可控延迟验证，收集 `pageerror` 并要求无未处理异常。
 
-最终逐项命令、退出码和原始输出见 [results.json](evidence/ui-remediation-20261101/results.json)。测试时源码与 bundle 的 SHA-256 见 [sources.json](evidence/ui-remediation-20261101/sources.json)。
+最终逐项命令、退出码和原始输出见 results.json（`docs/testing/evidence/ui-remediation-20261101/results.json`，已归档于 tag `archive/evidence-pre-20261202`）。测试时源码与 bundle 的 SHA-256 见 sources.json（`docs/testing/evidence/ui-remediation-20261101/sources.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 | 检查 | 结果 |
 |---|---|

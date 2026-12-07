@@ -14,7 +14,7 @@
 
 1. Java 校验登录身份、会话所有权，读取该用户最近 12 条安全历史消息及知识权限快照。
 2. Java 经 `IAiEnginePort.recall(question, history)` 调用 **仅服务端访问**的 `POST /v1/recall`；Python 输出 `query` 和最多 8 个检索词。模型可补全指代、抽取品类/口味/属性，失败则本地规则提取中文二元词；对模型输出进行格式、字数、数字条件和字符白名单验证。
-3. Java Domain Catalog 的 `recall(terms, 200)` 调用 MyBatis `ICatalogDao.recall`：对 `cat_product`、`mer_merchant`、`cat_category`、ACTIVE `cat_sku` 进行参数化关键词搜索；**MySQL 先匹配和排序，再 LIMIT**，按商品名/规格/描述/品类计分。没有关键词时展示最近 30 个公开商品作为宽泛需求的回退。
+3. Java Domain Catalog 的 `recall(terms, 200)` 调用 MyBatis `ICatalogQueryDao.recall`：对 `cat_product`、`mer_merchant`、`cat_category`、ACTIVE `cat_sku` 进行参数化关键词搜索；**MySQL 先匹配和排序，再 LIMIT**，按商品名/规格/描述/品类计分。有效规格只连接一次，按商品分组，每个词元取所有有效规格中最高的命中分；同词多次命中不叠加。没有关键词时展示最近 30 个公开商品作为宽泛需求的回退。
 4. Java 按召回的商品相关性做 SKU 轮询抽样，最多 300 个不同 SKU，避免单商品 20 个规格占满全部候选。取 Catalog 当前报价及 Inventory 可售余额，并剔除无库存选项。
 5. Java 发起原 `/v1/query`，新增 `retrievalQuery` 可选字段；Python 用它对候选 BM25 排序、对授权知识执行原 RAG，模型输出最多 3 个推荐。模型异常时返回本地推荐与显式降级状态。
 6. Java 复核模型返回的 skuId 必须属于上面的可信候选、数量和库存满足条件；创建本人 PENDING Proposal。用户确认时 Java 再验证商户有效、SKU 现价/版本及库存，并用数据库事务写购物车；**LLM 永不触发自动交易**。

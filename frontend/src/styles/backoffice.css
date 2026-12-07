@@ -2653,6 +2653,45 @@ html[data-admin-theme='antd'] .product-table tbody tr:hover td {
   letter-spacing: 0.02em;
 }
 
+.quick-verify-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--admin-radius, 8px);
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-brand-border);
+  min-width: 0;
+}
+
+.quick-verify-result-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: #1d2129;
+}
+
+.quick-verify-result-main strong,
+.quick-verify-result-items {
+  overflow-wrap: anywhere;
+}
+
+.quick-verify-result-items {
+  color: #4e5969;
+}
+
+.quick-verify-result-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .orders-split {
   grid-template-columns: minmax(0, 1.6fr) minmax(290px, 0.9fr);
   gap: 16px;
@@ -4375,4 +4414,534 @@ textarea.admin-input {
   color: #1d2129;
   font-size: 12px;
   font-weight: 500;
+}
+
+/* ==========================================================================
+   9. 平台治理与商户操作审计 / 可观测性面板 (.governance-subnav / .governance-panel)
+   ========================================================================== */
+.governance-subnav {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: var(--admin-radius, 8px);
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  box-shadow: 0 1px 2px rgba(29, 33, 41, 0.03);
+}
+
+.governance-subnav button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: transparent;
+  color: #4e5969;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.governance-subnav button:hover {
+  color: #1d2129;
+  background: #f7f8fa;
+}
+
+.governance-subnav button.active {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
+.governance-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.governance-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f7f8fa;
+  border: 1px solid var(--border-default);
+  color: #4e5969;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.audit-filter-bar {
+  margin-bottom: 0;
+}
+
+.audit-action-select {
+  min-width: 180px;
+  max-width: 240px;
+}
+
+.audit-action-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.audit-code-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #86909c;
+}
+
+.audit-time-cell {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #4e5969;
+}
+
+.audit-detail-cell {
+  max-width: 340px;
+  color: #1d2129;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mono-chip {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #f7f8fa;
+  border: 1px solid #e5e6eb;
+  color: #1d2129;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.mono-chip.muted {
+  color: #4e5969;
+}
+
+.mono-chip.route-chip {
+  font-weight: 600;
+}
+
+.governance-degraded {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--admin-radius, 8px);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-strong);
+}
+
+.governance-degraded.is-warn {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.governance-degraded > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.governance-degraded strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.governance-degraded p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  opacity: 0.9;
+}
+
+.governance-inline-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+  font-size: 12.5px;
+}
+
+.governance-load-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.observability-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.obs-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.obs-kpi-card {
+  padding: 15px 16px;
+  border-radius: var(--admin-radius, 8px);
+  background: #fcfcfd;
+  border: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.obs-kpi-card span {
+  font-size: 12px;
+  font-weight: 500;
+  color: #4e5969;
+}
+
+.obs-kpi-card strong {
+  font-size: 23px;
+  font-weight: 700;
+  color: #1d2129;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.obs-kpi-card strong.obs-uptime-val {
+  font-size: 18px;
+}
+
+.obs-kpi-card small {
+  font-size: 11.5px;
+  color: #86909c;
+}
+
+.outline-button.is-polling {
+  border-color: var(--color-brand-border);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.warn-text {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.inspector-version-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f2f3f5;
+  color: #4e5969;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.filter-reset.is-active {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   10. 商户经营诊断与智能补货预警看板 (.insights-stack / MerchantInsightsPanel)
+   ========================================================================== */
+.insights-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.insights-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.insights-health-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--admin-radius, 8px);
+  border: 1px solid var(--color-success-border);
+  background: var(--color-success-bg);
+  color: #0d5c24;
+  min-width: 0;
+}
+
+.insights-health-banner.is-watch {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.insights-health-banner.is-action {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-strong);
+}
+
+.insights-health-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.insights-health-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.insights-health-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.insights-health-title-row strong {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.insights-window-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.76);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.insights-health-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.insights-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.insights-hint-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.insights-hint-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--admin-radius, 8px);
+  background: #f7f8fa;
+  border: 1px solid var(--border-default);
+  font-size: 13px;
+  color: #1d2129;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insights-hint-bullet {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.insights-sku-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.insights-sku-cell strong {
+  font-size: 13px;
+  color: #1d2129;
+  overflow-wrap: anywhere;
+}
+
+.insights-sku-cell small {
+  font-size: 11.5px;
+  color: #86909c;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.insights-restock-qty {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .insights-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .insights-health-banner {
+    padding: 12px;
+    gap: 10px;
+  }
+}
+
+/* ==========================================================================
+   11. 平台治理态势与风险预警看板 (.governance-overview-stack / PlatformGovernancePanel)
+   ========================================================================== */
+.governance-overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gov-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+}
+
+.gov-kpi-card {
+  min-width: 0;
+}
+
+.gov-kpi-card small {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.gov-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gov-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--admin-radius, 8px);
+  background: #fcfcfd;
+  border: 1px solid var(--border-default);
+  min-width: 0;
+}
+
+.gov-alert-main {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gov-alert-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.gov-alert-title-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1d2129;
+  overflow-wrap: anywhere;
+}
+
+.gov-alert-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gov-alert-main p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4e5969;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.gov-alert-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.governance-overview-stack .ops-header-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.governance-overview-stack .governance-degraded,
+.governance-overview-stack .governance-inline-warn {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .gov-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gov-alert-item {
+    padding: 11px 12px;
+  }
+
+  .gov-alert-action {
+    width: 100%;
+    justify-content: center;
+  }
 }

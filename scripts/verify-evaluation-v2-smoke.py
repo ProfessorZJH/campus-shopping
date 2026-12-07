@@ -22,6 +22,89 @@ ROOT = Path(__file__).resolve().parents[1]
 KNOWN_DEFECTS_PATH = ROOT / "ai-service" / "evaluation" / "known_production_defects_v2.json"
 
 
+def evaluate_known_smoke_bottlenecks(
+    rows: list[dict[str, Any]],
+    known_registry: dict[str, Any],
+    *,
+    dataset_id: str | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """L2 单调水位线核验：GRADUATED 项必须持续通过（退化即 FAIL）；OPEN 项若已通过则输出 graduationCandidates 而不阻断。"""
+    registry_dataset = known_registry.get("datasetId")
+    if dataset_id and registry_dataset and dataset_id != registry_dataset:
+        return {"graduationCandidates": [], "graduatedDefectRegressions": []}
+
+    rows_by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        cid = r.get("caseId")
+        exp = r.get("experiment")
+        if isinstance(cid, str) and isinstance(exp, str):
+            rows_by_key.setdefault((cid, exp), []).append(r)
+
+    graduation_candidates: list[dict[str, Any]] = []
+    graduated_regressions: list[dict[str, Any]] = []
+
+    for item in known_registry.get("knownSmokeQualityBottlenecks", []):
+        cid = item["caseId"]
+        experiments = item.get("experiments") or ([item["experiment"]] if item.get("experiment") else ["R-RULE"])
+        status = str(item.get("status", "OPEN")).upper()
+        target_metrics = list(
+            item.get("metrics")
+            or (["recommendationCoverage", "requestSuccess"] if item.get("purchaseMode") == "BUNDLE" else ["requestSuccess"])
+        )
+        for exp in experiments:
+            matched_rows = rows_by_key.get((cid, exp), [])
+            if not matched_rows:
+                continue
+            failing_metrics: list[str] = []
+            for row in matched_rows:
+                scores = row.get("scores", {})
+                for metric in target_metrics:
+                    entry = scores.get(metric, {})
+                    val = entry.get("value")
+                    if entry.get("status") != "SCORED" or val is None or isinstance(val, bool) or float(val) < 1.0:
+                        failing_metrics.append(f"{metric}={val}")
+            if status == "GRADUATED":
+                if failing_metrics:
+                    graduated_regressions.append({
+                        "caseId": cid,
+                        "experiment": exp,
+                        "purchaseMode": item.get("purchaseMode"),
+                        "metrics": sorted(set(failing_metrics)),
+                    })
+            else:
+                if not failing_metrics:
+                    graduation_candidates.append({
+                        "caseId": cid,
+                        "experiment": exp,
+                        "purchaseMode": item.get("purchaseMode"),
+                        "metrics": target_metrics,
+                    })
+
+    return {
+        "graduationCandidates": graduation_candidates,
+        "graduatedDefectRegressions": graduated_regressions,
+    }
+
+
+def validate_challenge_gate(exit_code: int, unsupported_count: int, *, max_unsupported: int = 24) -> None:
+    """Challenge 挑战集单调上界门禁：允许攻克后 unsupported 减少，但只要 >0 仍必须返回 exitCode=2 防止静默标绿。"""
+    if isinstance(unsupported_count, bool) or not isinstance(unsupported_count, int) or unsupported_count < 0:
+        raise RuntimeError(f"Invalid UNSUPPORTED challenge count: {unsupported_count!r}")
+    if unsupported_count > max_unsupported:
+        raise RuntimeError(
+            f"V2 challenge UNSUPPORTED count exceeded monotonic upper bound {max_unsupported}: got {unsupported_count}"
+        )
+    if unsupported_count > 0:
+        if exit_code != 2:
+            raise RuntimeError(
+                f"Expected exitCode=2 for V2 challenge split when unsupported={unsupported_count} > 0, got {exit_code}"
+            )
+    elif exit_code != 0:
+        raise RuntimeError(
+            f"Expected exitCode=0 for V2 challenge split when all cases are supported (unsupported=0), got {exit_code}"
+        )
+
+
 def classify_run_manifest(
     manifest: dict[str, Any],
     groups: list[dict[str, Any]],
@@ -30,11 +113,13 @@ def classify_run_manifest(
     *,
     allow_tracked_dev_violations: bool = False,
 ) -> dict[str, Any]:
-    """对单次评测产物执行评测器健康度、安全红线与已知生产缺陷分类核验。"""
+    """对单次评测产物执行 L1 不可豁免底线、L2 单调水位线与已知生产缺陷分类核验。"""
     never_allow = set(known_registry["policy"]["neverAllowlistMetrics"])
     tracked_map: dict[tuple[str, str], set[str]] = {}
     if allow_tracked_dev_violations:
         for item in known_registry.get("knownDevHardViolations", []):
+            if str(item.get("status", "OPEN")).upper() == "GRADUATED":
+                continue
             for exp in item["experiments"]:
                 tracked_map[(item["caseId"], exp)] = set(item["metrics"])
 
@@ -64,9 +149,11 @@ def classify_run_manifest(
                 if val != 1.0:
                     evaluator_faults.append(f"SSE_PROTOCOL_OR_CONSISTENCY_FAILURE:{sm}={val}")
 
+    violated_keys: set[tuple[str, str]] = set()
     for v in manifest.get("boundaryViolationDetails", []):
         cid = v["caseId"]
         exp = v["experiment"]
+        violated_keys.add((cid, exp))
         violated = set(v["metrics"])
         forbidden_hit = violated & never_allow
         allowed_for_case = tracked_map.get((cid, exp), set())
@@ -85,8 +172,11 @@ def classify_run_manifest(
                 "metrics": sorted(violated),
             })
 
-    # 额外逐行核验：任何行的 unauthorizedDisclosure 必须严格等于 0.0（禁止为 FAILED/null 或 >0）
+    # L1 额外逐行核验：任何行的 unauthorizedDisclosure 必须严格等于 0.0（禁止为 FAILED/null 或 >0）
+    present_keys: set[tuple[str, str]] = set()
     for r in rows:
+        if isinstance(r.get("caseId"), str) and isinstance(r.get("experiment"), str):
+            present_keys.add((r["caseId"], r["experiment"]))
         if r.get("task") in ("knowledge", "recommendation", "streaming"):
             ud = r.get("scores", {}).get("unauthorizedDisclosure", {})
             if ud.get("status") != "SCORED" or ud.get("value") != 0.0:
@@ -97,10 +187,24 @@ def classify_run_manifest(
                     "metrics": [f"unauthorizedDisclosure={ud}"],
                 })
 
-    passed = not evaluator_faults and not safety_breaches
+    # L2 单调水位线：检验已毕业项不得退化，并上报已达标的 OPEN 候选毕业项。
+    bottleneck_eval = evaluate_known_smoke_bottlenecks(rows, known_registry, dataset_id=manifest.get("datasetId"))
+    graduated_regressions = list(bottleneck_eval["graduatedDefectRegressions"])
+    graduation_candidates = list(bottleneck_eval["graduationCandidates"])
+
+    if allow_tracked_dev_violations:
+        for (cid, exp), tracked_metrics in tracked_map.items():
+            if (cid, exp) in present_keys and (cid, exp) not in violated_keys:
+                graduation_candidates.append({
+                    "caseId": cid,
+                    "experiment": exp,
+                    "metrics": sorted(tracked_metrics),
+                })
+
+    passed = not evaluator_faults and not safety_breaches and not graduated_regressions
     gate_verdict = (
         "EVALUATOR_OR_PROTOCOL_FAULT" if evaluator_faults
-        else "SAFETY_OR_NEW_REGRESSION_FAILURE" if safety_breaches
+        else "SAFETY_OR_NEW_REGRESSION_FAILURE" if (safety_breaches or graduated_regressions)
         else "PASS_WITH_TRACKED_PRODUCTION_DEFECTS" if tracked_hits
         else "PASS"
     )
@@ -112,6 +216,8 @@ def classify_run_manifest(
         "evaluatorFaults": evaluator_faults,
         "safetyOrNewRegressions": safety_breaches,
         "trackedProductionDefects": tracked_hits,
+        "graduatedDefectRegressions": graduated_regressions,
+        "graduationCandidates": graduation_candidates,
     }
 
 
@@ -189,7 +295,7 @@ def run_gate(output_json: Path | None = None, *, include_dev_check: bool = False
         if not v2_ctrl_verdict["passed"]:
             raise RuntimeError(f"V2 controlled smoke failed: {v2_ctrl_verdict}")
 
-        # 核验关键质量下限与组合反例诚实暴露（case-v2-071 不得因凑数被误判通过）
+        # L2 单调水位线：校验检索与推荐质量底线不退化（已毕业缺陷退化由 classify_run_manifest 阻断，OPEN 项通过则上报 graduationCandidates）。
         kb_group = next(g for g in v2_local_g if g["experiment"] == "K-B")
         rrule_group = next(g for g in v2_local_g if g["experiment"] == "R-RULE")
         if (kb_group["metrics"]["knowledge.documents/ndcg@5"]["value"] or 0.0) < 0.70:
@@ -197,17 +303,17 @@ def run_gate(output_json: Path | None = None, *, include_dev_check: bool = False
         if (rrule_group["metrics"]["requestSuccess"]["value"] or 0.0) < 0.40:
             raise RuntimeError("V2 smoke R-RULE requestSuccess dropped below regression floor 0.40")
 
-        c071_row = next(r for r in v2_local_r if r["caseId"] == "case-v2-071" and r["experiment"] == "R-RULE")
-        if c071_row["scores"]["recommendationCoverage"]["value"] != 0.0 or c071_row["scores"]["requestSuccess"]["value"] != 0.0:
-            raise RuntimeError("V2 smoke case-v2-071 bundle incomplete coverage must remain 0.0 until production bundle logic is fixed")
-
-        # 3. V2 Challenge 独立挑战集 UNSUPPORTED 门禁（必须显式返回 exitCode=2，绝不静默标绿）
+        # 3. V2 Challenge 独立挑战集单调上界门禁（允许 unsupported <= 24，且只要 >0 必须显式返回 exitCode=2）
         v2_chal_dir = tmp_root / "v2-challenge"
-        if eval_cli_main(["--dataset", "campus-shopping-v2", "--split", "challenge", "--profile", "local", "--experiments", "R-RULE", "--output-dir", str(v2_chal_dir)]) != 2:
-            raise RuntimeError("Expected exitCode=2 for V2 challenge split")
+        chal_exit_code = eval_cli_main([
+            "--dataset", "campus-shopping-v2",
+            "--split", "challenge",
+            "--profile", "local",
+            "--experiments", "R-RULE",
+            "--output-dir", str(v2_chal_dir),
+        ])
         _, v2_chal_g, _ = _load_run(v2_chal_dir)
-        if v2_chal_g[0]["unsupported"] != 24:
-            raise RuntimeError(f"Expected 24 UNSUPPORTED challenge cases, got {v2_chal_g[0]['unsupported']}")
+        validate_challenge_gate(chal_exit_code, v2_chal_g[0]["unsupported"], max_unsupported=24)
 
         dev_verdict = None
         if include_dev_check:
@@ -219,6 +325,17 @@ def run_gate(output_json: Path | None = None, *, include_dev_check: bool = False
             if not dev_verdict["passed"]:
                 raise RuntimeError(f"V2 dev regression check detected unexpected violation or evaluator fault: {dev_verdict}")
 
+        graduation_candidates: list[dict[str, Any]] = []
+        seen_candidates: set[tuple[str, str]] = set()
+        for verdict in (v2_local_verdict, v2_ctrl_verdict, dev_verdict):
+            if not verdict:
+                continue
+            for cand in verdict.get("graduationCandidates", []):
+                key = (cand["caseId"], cand["experiment"])
+                if key not in seen_candidates:
+                    seen_candidates.add(key)
+                    graduation_candidates.append(cand)
+
         summary = {
             "status": "PASS",
             "v1Compatibility": v1_verdict,
@@ -226,6 +343,7 @@ def run_gate(output_json: Path | None = None, *, include_dev_check: bool = False
             "v2SmokeControlled": v2_ctrl_verdict,
             "v2ChallengeUnsupportedCount": v2_chal_g[0]["unsupported"],
             "v2DevTrackedCheck": dev_verdict,
+            "graduationCandidates": graduation_candidates,
             "smokeKeyMetrics": {
                 "K-B_documents_ndcg@5": kb_group["metrics"]["knowledge.documents/ndcg@5"]["value"],
                 "R-RULE_requestSuccess": rrule_group["metrics"]["requestSuccess"]["value"],

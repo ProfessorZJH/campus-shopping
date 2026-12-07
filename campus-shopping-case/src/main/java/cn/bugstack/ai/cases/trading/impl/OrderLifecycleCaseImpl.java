@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 跨域写入不吞异常；事务代理回滚后才由 Controller 转换失败响应。 */
 @Service
@@ -101,17 +103,19 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
-        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.trim().toUpperCase(Locale.ROOT);
+        String orderId = o.getId();
+        require(channel == null || !hasControlChar(channel), ResponseCode.ILLEGAL_PARAMETER);
+        String normalizedChannel = channel == null || channel.isBlank() ? "WECHAT_PAY" : channel.strip().toUpperCase(Locale.ROOT);
         String tradeNo = generateTradeNo(normalizedChannel, clock.instant());
         if (o.pay(clock.instant(), normalizedChannel, tradeNo)) {
             merchants.requireActiveForNewTrade(o.getMerchantId());
             trading.recordPayment(o);
             String pickupCode = redisHub != null ? redisHub.nextPickupQueueCode(o.getStoreId()) : "";
-            fulfillment.create(id, o.getMerchantId(), o.getStoreId(), buyer, pickupCode);
+            fulfillment.create(orderId, o.getMerchantId(), o.getStoreId(), buyer, pickupCode);
             trading.save(o);
-            events.record(id, null, "PAYMENT_SUCCEEDED", buyer, "BUYER", "");
+            events.record(orderId, null, "PAYMENT_SUCCEEDED", buyer, "BUYER", "");
             recordPaidAnalyticsAndBroadcast(o, pickupCode);
-            cancelOrderExpiry(id);
+            cancelOrderExpiry(orderId);
         }
         return query.view(o);
     }
@@ -131,32 +135,36 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         try {
             if (catalogService != null) {
                 List<String> skuIds = o.getItems().stream().map(OrderItemEntity::skuId).toList();
-                Map<String, String> skuToProduct = catalogService
+                Map<String, SkuOfferVO> offers = catalogService
                     .resolveOffers(skuIds)
                     .stream()
-                    .collect(Collectors.toMap(SkuOfferVO::skuId, SkuOfferVO::productId, (a, b) -> a));
+                    .collect(Collectors.toMap(SkuOfferVO::skuId, offer -> offer, (a, b) -> a));
                 Map<String, Integer> quantities = new LinkedHashMap<>();
+                Map<String, String> categories = new HashMap<>();
                 for (OrderItemEntity item : o.getItems()) {
-                    String pid = skuToProduct.get(item.skuId());
-                    if (pid != null && !pid.isBlank()) {
-                        quantities.merge(pid, item.quantity(), Integer::sum);
+                    SkuOfferVO offer = offers.get(item.skuId());
+                    if (offer != null) {
+                        quantities.merge(offer.productId(), item.quantity(), Integer::sum);
+                        if (offer.categoryCode() != null) categories.put(offer.productId(), offer.categoryCode());
                     }
                 }
                 if (!quantities.isEmpty()) {
-                    redisHub.recordOrderPaid(new ArrayList<>(quantities.keySet()), Map.of(), quantities);
+                    redisHub.recordOrderPaid(List.copyOf(quantities.keySet()), categories, quantities);
                 }
             }
         } catch (RuntimeException ignored) {}
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("type", "ORDER_PAID");
-        payload.put("orderId", o.getId());
-        payload.put("merchantId", o.getMerchantId());
-        payload.put("pickupCode", pickupCode == null ? "" : pickupCode);
-        payload.put("totalCent", o.getTotalCent());
-        payload.put("paymentChannel", o.getPaymentChannel());
-        payload.put("occurredAt", clock.instant().toString());
-        redisHub.publishRealtimeEventAfterCommit("merchant:" + o.getMerchantId(), payload);
-        redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), payload);
+        Map<String, Object> merchantPayload = new LinkedHashMap<>();
+        merchantPayload.put("type", "ORDER_PAID");
+        merchantPayload.put("orderId", o.getId());
+        merchantPayload.put("merchantId", o.getMerchantId());
+        merchantPayload.put("totalCent", o.getTotalCent());
+        merchantPayload.put("paymentChannel", o.getPaymentChannel());
+        merchantPayload.put("occurredAt", clock.instant().toString());
+        Map<String, Object> buyerPayload = new LinkedHashMap<>(merchantPayload);
+        buyerPayload.put("pickupCode", pickupCode == null ? "" : pickupCode);
+        // 商户广播频道仅下发轻量通知字段，不附带取餐码，避免越权展示。
+        redisHub.publishRealtimeEventAfterCommit("merchant:" + o.getMerchantId(), merchantPayload);
+        redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), buyerPayload);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -164,11 +172,12 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
+        String orderId = o.getId();
         if (o.cancel()) {
-            inventory.release(id);
+            inventory.release(orderId);
             trading.save(o);
-            events.record(id, null, "CANCELED", buyer, "BUYER", "");
-            cancelOrderExpiry(id);
+            events.record(orderId, null, "CANCELED", buyer, "BUYER", "");
+            cancelOrderExpiry(orderId);
         }
         return query.view(o);
     }
@@ -176,11 +185,12 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     @Transactional(rollbackFor = Exception.class)
     public void expire(String id) {
         OrderAggregate o = trading.orderForUpdate(id);
+        String orderId = o.getId();
         if (o.expire(clock.instant())) {
-            inventory.release(id);
+            inventory.release(orderId);
             trading.save(o);
-            events.record(id, null, "EXPIRED", null, "SYSTEM", "");
-            cancelOrderExpiry(id);
+            events.record(orderId, null, "EXPIRED", null, "SYSTEM", "");
+            cancelOrderExpiry(orderId);
         }
     }
 
@@ -204,21 +214,23 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     private void prepare(String actor, String merchant, String id, boolean ready) {
         access.requirePermission(actor, merchant, "order.prepare");
         OrderAggregate o = trading.orderForUpdate(id);
-        require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
-        boolean changed = ready ? fulfillment.markReady(id) : fulfillment.startPreparing(id);
+        o.requireMerchant(merchant);
+        o.requirePaidForFulfillment();
+        String orderId = o.getId();
+        boolean changed = ready ? fulfillment.markReady(orderId) : fulfillment.startPreparing(orderId);
         if (changed) {
-            events.record(id, null, ready ? "READY" : "PREPARING", actor, "MERCHANT", "");
+            events.record(orderId, null, ready ? "READY" : "PREPARING", actor, "MERCHANT", "");
             if (redisHub != null) {
-                PickupVO pickup = fulfillment.pickup(id);
-                Map<String, Object> payload = new LinkedHashMap<>();
-                payload.put("type", ready ? "ORDER_READY" : "ORDER_PREPARING");
-                payload.put("orderId", id);
-                payload.put("merchantId", merchant);
-                payload.put("pickupCode", pickup == null ? "" : pickup.pickupCode());
-                payload.put("occurredAt", clock.instant().toString());
-                redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), payload);
-                redisHub.publishRealtimeEventAfterCommit("merchant:" + merchant, payload);
+                PickupVO pickup = fulfillment.pickup(orderId);
+                Map<String, Object> merchantPayload = new LinkedHashMap<>();
+                merchantPayload.put("type", ready ? "ORDER_READY" : "ORDER_PREPARING");
+                merchantPayload.put("orderId", orderId);
+                merchantPayload.put("merchantId", merchant);
+                merchantPayload.put("occurredAt", clock.instant().toString());
+                Map<String, Object> buyerPayload = new LinkedHashMap<>(merchantPayload);
+                buyerPayload.put("pickupCode", pickup == null ? "" : pickup.pickupCode());
+                redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), buyerPayload);
+                redisHub.publishRealtimeEventAfterCommit("merchant:" + merchant, merchantPayload);
             }
         }
     }
@@ -228,11 +240,12 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
         o.requireBuyer(buyer);
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.ORDER_STATE_INVALID);
-        requireNoPendingRefund(id);
-        PickupTokenVO issued = fulfillment.issue(id);
+        o.requirePaidForFulfillment();
+        String orderId = o.getId();
+        requireNoPendingRefund(orderId);
+        PickupTokenVO issued = fulfillment.issue(orderId);
         if (redisHub != null && issued != null && issued.pinCode() != null && !issued.pinCode().isBlank()) {
-            redisHub.storePickupPin(o.getMerchantId(), issued.pinCode(), id, issued.token(), 1200L);
+            redisHub.storePickupPin(o.getMerchantId(), issued.pinCode(), orderId, issued.token(), 1200L);
         }
         return issued;
     }
@@ -241,28 +254,32 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public OrderReadModel verifyPickup(String actor, String merchant, String id, String token) {
         access.requirePermission(actor, merchant, "pickup.verify");
         OrderAggregate o = trading.orderForUpdate(id);
-        require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
-        require(o.state() == OrderStatusEnumVO.PAID || o.state() == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
-        requireNoPendingRefund(id);
+        o.requireMerchant(merchant);
+        o.requirePickupVerifiable();
+        String orderId = o.getId();
+        requireNoPendingRefund(orderId);
         boolean changed;
         try {
-            changed = fulfillment.verify(id, token, actor);
+            changed = fulfillment.verify(orderId, token, actor);
         } catch (AppException e) {
-            if (ResponseCode.PICKUP_INVALID.getCode().equals(e.getCode()) && redisHub != null && token != null && token.trim().matches("\\d{6}")) {
+            if (ResponseCode.PICKUP_INVALID.getCode().equals(e.getCode()) && redisHub != null && token != null && token.strip().matches("\\d{6}")) {
                 redisHub.recordPinFailure(merchant, actor);
             }
             throw e;
         }
         if (changed) {
-            inventory.consume(id);
+            inventory.consume(orderId);
             o.complete();
             trading.save(o);
-            access.audit(actor, "PICKUP_COMPLETED", id, merchant, "凭证核销成功");
-            events.record(id, null, "PICKED_UP", actor, "MERCHANT", "");
+            access.audit(actor, "PICKUP_COMPLETED", orderId, merchant, "凭证核销成功");
+            events.record(orderId, null, "PICKED_UP", actor, "MERCHANT", "");
             if (redisHub != null) {
+                if (token != null && token.strip().matches("\\d{6}")) {
+                    evictPickupPinAfterCommit(merchant, token.strip());
+                }
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("type", "ORDER_PICKED_UP");
-                payload.put("orderId", id);
+                payload.put("orderId", orderId);
                 payload.put("merchantId", merchant);
                 payload.put("occurredAt", clock.instant().toString());
                 redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), payload);
@@ -276,31 +293,29 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     @Transactional(rollbackFor = Exception.class)
     public OrderReadModel quickVerifyPickup(String actor, String merchant, String code) {
         access.requirePermission(actor, merchant, "pickup.verify");
-        String input = text(code, "核销码", 200);
+        String input = cleanRequired(code, "核销码", 200);
         if (redisHub != null) redisHub.checkPinBruteForce(merchant, actor);
         String orderId = null;
         String verifyToken = input;
         if (input.startsWith("CS1|")) {
             String[] parts = input.split("\\|", 3);
-            if (parts.length == 3 && !parts[1].isBlank() && !parts[2].isBlank()) {
+            if (
+                parts.length == 3 &&
+                !parts[1].isBlank() &&
+                parts[1].length() <= 64 &&
+                parts[1].equals(parts[1].strip()) &&
+                !parts[2].isBlank() &&
+                parts[2].equals(parts[2].strip())
+            ) {
                 orderId = parts[1];
                 verifyToken = parts[2];
             }
         } else if (input.matches("\\d{6}")) {
-            if (redisHub != null) {
-                String cached = redisHub.peekOrConsumePickupPin(merchant, input, true);
-                if (cached != null && cached.contains("|")) {
-                    int idx = cached.indexOf('|');
-                    orderId = cached.substring(0, idx);
-                    verifyToken = cached.substring(idx + 1);
-                }
-            }
-            if (orderId == null) {
-                PickupVO matched = fulfillment.findReadyByMerchantAndPin(merchant, input);
-                if (matched != null) {
-                    orderId = matched.orderId();
-                    verifyToken = input;
-                }
+            // 直查数据库活跃 6 位短码唯一索引作为权威定位源，废除事务提交前提前消费 Redis PIN 的竞态。
+            PickupVO matched = fulfillment.findReadyByMerchantAndPin(merchant, input);
+            if (matched != null) {
+                orderId = matched.orderId();
+                verifyToken = input;
             }
         }
         if (orderId == null) {
@@ -310,10 +325,34 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         try {
             return verifyPickup(actor, merchant, orderId, verifyToken);
         } catch (AppException e) {
-            if (ResponseCode.PICKUP_INVALID.getCode().equals(e.getCode()) && redisHub != null && !input.matches("\\d{6}")) {
+            if (ResponseCode.PICKUP_INVALID.getCode().equals(e.getCode()) && redisHub != null && !verifyToken.strip().matches("\\d{6}")) {
                 redisHub.recordPinFailure(merchant, actor);
             }
             throw e;
+        }
+    }
+
+    /** 仅在核销事务真正提交后再清理 Redis 短码缓存，避免事务回滚时提前消耗有效核销凭证。 */
+    private void evictPickupPinAfterCommit(String merchant, String pinCode) {
+        if (redisHub == null || merchant == null || pinCode == null) return;
+        Runnable cleanup = () -> {
+            try {
+                redisHub.peekOrConsumePickupPin(merchant, pinCode, true);
+            } catch (RuntimeException ignored) {
+                // Redis 清理属于辅助缓存回收，数据库唯一活跃短码已在事务内释放。
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        cleanup.run();
+                    }
+                }
+            );
+        } else {
+            cleanup.run();
         }
     }
 
@@ -331,8 +370,14 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public AfterSaleVO requestRefund(String buyer, String id, String reason, String evidenceImageUrl) {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
+        o.requireBuyer(buyer);
+        String orderId = o.getId();
+        AfterSaleVO existing = afterSales.afterSaleForUpdate(orderId);
         AfterSaleVO result = afterSales.requestAfterSale(o, buyer, reason, evidenceImageUrl);
-        events.record(id, result.id(), "REFUND_REQUESTED", buyer, "BUYER", result.reason());
+        // 仅在首次创建售后申请时写入时间线，避免幂等重试触发重复事件写入。
+        if (existing == null) {
+            events.record(orderId, result.id(), "REFUND_REQUESTED", buyer, "BUYER", result.reason());
+        }
         return result;
     }
 
@@ -341,12 +386,13 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public List<OrderReviewVO> submitOrderReview(String buyer, String orderId, int rating, String tags, String content) {
         UserAccountAggregate account = accounts.requireActive(buyer);
         require(rating >= 1 && rating <= 5, ResponseCode.ILLEGAL_PARAMETER);
-        String cleanTags = optional(tags, 200);
-        String cleanContent = text(content, "评价内容", 500);
+        String cleanTags = cleanOptional(tags, 200);
+        String cleanContent = cleanRequired(content, "评价内容", 500);
         OrderAggregate o = trading.orderForUpdate(orderId);
         o.requireBuyer(buyer);
-        require(o.state() == OrderStatusEnumVO.COMPLETED, ResponseCode.ORDER_STATE_INVALID);
-        require(!trading.hasOrderReviews(orderId), ResponseCode.STATE_CONFLICT);
+        o.requireCompletedForReview();
+        String canonicalOrderId = o.getId();
+        require(!trading.hasOrderReviews(canonicalOrderId), ResponseCode.STATE_CONFLICT);
         String displayName = account != null && account.getDisplayName() != null && !account.getDisplayName().isBlank() ? account.getDisplayName() : "校园买家";
         List<String> skuIds = o.getItems().stream().map(OrderItemEntity::skuId).toList();
         Map<String, String> skuToProduct = new LinkedHashMap<>();
@@ -362,7 +408,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         for (String productId : productIds) {
             OrderReviewVO review = new OrderReviewVO(
                 UUID.randomUUID().toString(),
-                orderId,
+                canonicalOrderId,
                 productId,
                 o.getMerchantId(),
                 buyer,
@@ -375,7 +421,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             trading.insertReview(review);
             created.add(review);
         }
-        events.record(orderId, null, "ORDER_REVIEWED", buyer, "BUYER", cleanContent);
+        events.record(canonicalOrderId, null, "ORDER_REVIEWED", buyer, "BUYER", cleanContent);
         return List.copyOf(created);
     }
 
@@ -383,10 +429,12 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
     public void appeal(String buyer, String id) {
         accounts.requireActive(buyer);
         OrderAggregate o = trading.orderForUpdate(id);
-        AfterSaleVO before = afterSales.afterSaleForUpdate(id);
+        o.requireBuyer(buyer);
+        String orderId = canonicalOrderId(o, id);
+        AfterSaleVO before = afterSales.afterSaleForUpdate(orderId);
         if (before != null && before.state() != AfterSaleStatusEnumVO.DISPUTED) {
             long disputeRounds = events
-                .events(id)
+                .events(orderId)
                 .stream()
                 .filter(e -> "REFUND_DISPUTED".equals(e.type()))
                 .count();
@@ -394,7 +442,7 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
         }
         AfterSaleVO result = afterSales.appeal(o, buyer);
         if (before == null || before.state() != AfterSaleStatusEnumVO.DISPUTED) {
-            events.record(id, result.id(), "REFUND_DISPUTED", buyer, "BUYER", "");
+            events.record(orderId, result.id(), "REFUND_DISPUTED", buyer, "BUYER", "");
         }
     }
 
@@ -430,27 +478,54 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
 
     private void decideRefund(String actor, String merchant, String id, boolean approved, String reason, boolean platform) {
         OrderAggregate o = trading.orderForUpdate(id);
-        if (!platform) require(o.getMerchantId().equals(merchant), ResponseCode.AUTH_FORBIDDEN);
-        AfterSaleVO a = afterSales.afterSaleForUpdate(id);
+        if (!platform) o.requireMerchant(merchant);
+        String orderId = o.getId();
+        AfterSaleVO a = afterSales.afterSaleForUpdate(orderId);
         require(a != null, ResponseCode.NOT_FOUND);
+        String cleanReason = cleanRequired(reason, "审核意见", 500);
         if (a.state() == AfterSaleStatusEnumVO.APPROVED && o.state() == OrderStatusEnumVO.REFUNDED && approved) return;
-        require(o.state() == OrderStatusEnumVO.PAID, ResponseCode.REFUND_STATE_INVALID);
+        o.requirePaidForRefund();
         AfterSaleAggregate review = new AfterSaleAggregate(a);
         if (platform) review.requirePlatformReview();
         else review.requireMerchantReview();
         if (approved) {
-            afterSales.approveAfterSale(id, reason);
-            fulfillment.cancel(id);
-            inventory.release(id);
+            afterSales.approveAfterSale(orderId, cleanReason);
+            fulfillment.cancel(orderId);
+            inventory.release(orderId);
             trading.recordRefund(o);
             o.refund();
             trading.save(o);
-            events.record(id, a.id(), platform ? "PLATFORM_APPROVED" : "MERCHANT_APPROVED", actor, platform ? "PLATFORM" : "MERCHANT", reason);
-            events.record(id, a.id(), "REFUND_COMPLETED", actor, "SYSTEM", "");
-        } else if (!afterSales.rejectAfterSale(id, reason)) return;
-        else {
-            events.record(id, a.id(), platform ? "PLATFORM_REJECTED" : "MERCHANT_REJECTED", actor, platform ? "PLATFORM" : "MERCHANT", reason);
+            events.record(orderId, a.id(), platform ? "PLATFORM_APPROVED" : "MERCHANT_APPROVED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
+            events.record(orderId, a.id(), "REFUND_COMPLETED", actor, "SYSTEM", "");
+            access.audit(actor, "REFUND_APPROVED", orderId, o.getMerchantId(), cleanReason);
+        } else if (!afterSales.rejectAfterSale(orderId, cleanReason)) {
+            return;
+        } else {
+            events.record(orderId, a.id(), platform ? "PLATFORM_REJECTED" : "MERCHANT_REJECTED", actor, platform ? "PLATFORM" : "MERCHANT", cleanReason);
+            access.audit(actor, "REFUND_REJECTED", orderId, o.getMerchantId(), cleanReason);
         }
-        access.audit(actor, approved ? "REFUND_APPROVED" : "REFUND_REJECTED", id, o.getMerchantId(), text(reason, "审核意见", 500));
+    }
+
+    private static String cleanRequired(String value, String field, int max) {
+        require(value != null && !hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, field, max);
+    }
+
+    private static String cleanOptional(String value, int max) {
+        if (value == null) return "";
+        require(!hasControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return optional(value, max);
+    }
+
+    private static String canonicalOrderId(OrderAggregate o, String rawId) {
+        if (o != null && o.getId() != null && !o.getId().isBlank()) return o.getId().strip();
+        return rawId == null ? null : rawId.strip();
+    }
+
+    private static boolean hasControlChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 }

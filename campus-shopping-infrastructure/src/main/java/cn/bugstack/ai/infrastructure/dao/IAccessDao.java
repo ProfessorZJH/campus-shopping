@@ -41,4 +41,14 @@ public interface IAccessDao {
         @Param("merchantId") String merchantId,
         @Param("detail") String detail
     );
+    List<AuditLogPO> auditLogs(
+        @Param("merchantId") String merchantId,
+        @Param("action") String action,
+        @Param("targetId") String targetId,
+        @Param("from") Instant from,
+        @Param("to") Instant to,
+        @Param("cursorCreatedAt") Instant cursorCreatedAt,
+        @Param("cursorId") String cursorId,
+        @Param("limit") int limit
+    );
 }

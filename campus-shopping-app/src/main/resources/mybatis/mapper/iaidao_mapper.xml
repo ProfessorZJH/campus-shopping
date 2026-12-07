@@ -25,7 +25,7 @@ UPDATE ai_document_root SET version_counter=version_counter+1 WHERE id=#{id}
     <insert id="documentInsert">
 INSERT INTO ai_document(id,root_id,base_id,version,title,status,index_status,content,error,created_at) VALUES(#{p.id},#{p.rootId},#{p.baseId},#{p.version},#{p.title},'DRAFT','PENDING',#{p.content},'',#{p.createdAt})
     </insert>
-    <select id="document" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeDocumentPO">
+    <select id="document" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeDocumentPO" useCache="false" flushCache="true">
 SELECT d.*,b.merchant_id,b.visibility FROM ai_document d JOIN ai_knowledge_base b ON b.id=d.base_id WHERE d.id=#{id}
     </select>
     <select id="lockDocument" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeDocumentPO" useCache="false" flushCache="true">

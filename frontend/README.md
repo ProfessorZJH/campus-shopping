@@ -35,15 +35,13 @@ python scripts/build-ui-bundle.py --check
 
 ```bash
 npm test --prefix frontend
-python frontend/tests/ui_shell_bundle.py
-python frontend/tests/ui_design_system.py
-python frontend/tests/ui_three_pages.py
+python frontend/tests/suite_consumer_catalog.py
+python frontend/tests/suite_orders_aftersale.py
+python frontend/tests/suite_guide_and_pagination.py
+python frontend/tests/suite_permissions_and_regressions.py
+python frontend/tests/suite_shell_and_contracts.py
 ```
 
-CI 还执行权限、商品图片、结算确认、退款、订单快照、价格筛选和真实后端页面回归。Chromium 契约替身不能代替 Spring/MySQL 页面验收；完整矩阵与检查名见 [AI 开发流程](../docs/development/AI-WORKFLOW.md)。
+上述 5 个按业务域整合的套组（共享夹具见 `frontend/tests/ui_harness.py`，可用 `--case <名称>` 运行单个子场景）覆盖权限、商品图片、结算确认、退款、订单快照、价格筛选与外壳构建契约。Chromium 契约替身不能代替 Spring/MySQL 页面验收；完整矩阵与检查名见 [AI 开发流程](../docs/development/AI-WORKFLOW.md)。
 
-本地运行测试默认把截图和结果写到 `var/verify/`。只有 CI 或明确发布证据时设置 `CAMPUS_EVIDENCE_DIR` 指向 `docs/testing/evidence`。
-
-## 兼容入口
-
-`campus-shopping-app/src/main/resources/static/legacy.html` 及其 `assets/` 是早期页面的兼容入口，单独由 `browser-contract/legacy` 验证。当前开发和缺陷修复只改 `frontend/src/`；不得把新逻辑写回 legacy 资源。
+本地运行测试默认把截图和结果写到 `var/verify/`。只有 CI 或明确发布证据时设置 `CAMPUS_EVIDENCE_DIR` 指向 `docs/testing/evidence`。早期的 `legacy.html` 与 `static/assets/` 已于 2026-12-02 移除（归档于 tag `archive/evidence-pre-20261202`）。

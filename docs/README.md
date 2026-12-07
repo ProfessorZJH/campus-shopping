@@ -1,6 +1,6 @@
 # 校园智能导购及商品交易平台 · 文档索引
 
-> 当前维护日期：2026-11-27。本页只索引当前事实源。历史阶段报告继续保留在 `docs/testing/` 供审计与复现，但不作为新任务自动授权或当前验收证明。
+> 当前维护日期：2026-12-02。本页只索引当前事实源。历史阶段报告继续保留在 `docs/testing/` 供审计与复现，2026-12-02 前的原始二进制/JSON 证据已归档至 Git 标签 `archive/evidence-pre-20261202`（见 [证据归档说明](testing/evidence/README.md)），不作为新任务自动授权或当前验收证明。
 
 ## 开始开发前
 
@@ -29,7 +29,7 @@
 
 | 内容 | 当前入口 |
 |---|---|
-| JSON HTTP 契约 | [102 条路由](api/http-api.md) · [OpenAPI](api/openapi.json) · [行为约定](api/behavior-v1.1.md) · [SDD-03 契约修复](specs/SDD-API-CONTRACT-03.md) |
+| JSON HTTP 契约与 Apifox | [111 条路由](api/http-api.md) · [OpenAPI（含中文分包）](api/openapi.json) · [Apifox 导入指南](api/apifox-import.md) · [行为约定](api/behavior-v1.1.md) · [SDD-03 契约修复](specs/SDD-API-CONTRACT-03.md) |
 | AI 流式协议 | [独立 SSE 协议](api/streaming.md) |
 | 错误码 | [错误码表](api/error-codes.md) |
 | 数据模型与迁移 | [逻辑数据模型](database/logical-data-model.md) · [迁移手册](database/migrations/README.md) |
@@ -51,7 +51,8 @@
 
 ## 历史资料边界
 
-- `docs/testing/` 是对应任务的只追加证据，保留当时的命令、环境、失败和未验证范围；不要用旧报告替代当前提交的验证。
+- `docs/testing/` 是对应任务的只追加报告；原始大体积历史证据已归档于 Git 标签 `archive/evidence-pre-20261202`（见 [evidence/README.md](testing/evidence/README.md)），本地回归默认写入忽略目录 `var/verify/`。
+- `docs/code-map/` 早期静态地图快照亦已归档于同一标签（见 [code-map/README.md](code-map/README.md)）。
 - `docs/tutorial/`、`docs/iterations/` 与带日期的审查/整改文档属于实现过程档案，用于追溯当时依据，不是当前开发清单。
 - `openspec/changes/` 只保留仍在进行或受历史证据链接约束的变更；其余已完成变更归档在 `openspec/changes/archive/`。
 - 不提交逐轮 AI 内部推理、对话草稿或临时思考过程。只记录最终决策、可复现命令、结果、风险和未验证事项。

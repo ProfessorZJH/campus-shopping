@@ -14,7 +14,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -
 # 不用 apt 安装浮动 Node，也不把 Node 带入最终 JRE 运行层。
 COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /workspace/frontend/dist /workspace/campus-shopping-app/target/generated-ui
-RUN mvn -B -ntp verify -Dfrontend.skip=true
+RUN mvn -B -ntp \
+    -Daether.connector.basic.threads=2 \
+    -Daether.transport.http.retryHandler.count=5 \
+    -Daether.transport.http.retryHandler.interval=5000 \
+    -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504 \
+    verify -Dfrontend.skip=true
 
 FROM eclipse-temurin:17-jre-jammy@sha256:c35794d1348777e6bc310b9b7f420098ef8f37e988199549b545fded79a895a2
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \

@@ -18,7 +18,7 @@
 
 真实验收使用全新临时 MySQL datadir 和随机回环端口；未读取私有 .env、未使用业务库，临时实例已清理。AI 使用 LOCAL_RETRIEVAL_DEMO，未重新访问付费模型或远程 Milvus，未做性能压测或生产部署。
 
-[完整验收证据](evidence/integration-20261029/mysql.json)、[HTTP](evidence/integration-20261029/full-http.json)、[浏览器](evidence/integration-20261029/frontend-live/results.json)、[Docker 状态](evidence/integration-20261029/containers.json)。受测 436 个源码文件摘要一致，sourceChangedDuringTest 为空。测试过的 JAR 在 `var/integration/verified-build/`，未替换运行中的服务。
+完整验收证据（`docs/testing/evidence/integration-20261029/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、HTTP（`docs/testing/evidence/integration-20261029/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`）、浏览器（`docs/testing/evidence/integration-20261029/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`）、Docker 状态（`docs/testing/evidence/integration-20261029/containers.json`，已归档于 tag `archive/evidence-pre-20261202`）。受测 436 个源码文件摘要一致，sourceChangedDuringTest 为空。测试过的 JAR 在 `var/integration/verified-build/`，未替换运行中的服务。
 
 首轮隔离构建的 139 项中有一项测试期望仍沿用远端 AppException；当前项目对非法持久化状态使用 IllegalStateException。只调整该断言，保留“必须拒绝非法状态”的要求，并新增一项同步恢复测试后完整复验。原失败汇总保存于 `evidence/integration-20261029/mysql-before-test-adaptation.json`。
 

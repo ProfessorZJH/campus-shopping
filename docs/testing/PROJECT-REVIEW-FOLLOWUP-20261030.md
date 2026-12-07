@@ -8,7 +8,7 @@
 
 前轮记录的 R01–R08 与 S01–S04 已有修复和隔离复验；本轮没有发现它们回退。另发现 **3 个已用生产 Python 逻辑复现的 AI 约束错误**，以及 **3 个源码确认的列表/知识范围截断问题**。其中 AI 的最终商品建议会经过 Java 的 SKU、库存和数量范围复核，但 Java 不解析自然语言预算，也不恢复上一轮购买数量，因此不能由现有 Java 复核消除这些错误。
 
-“已复现”限于本地检索路径及临时 SQLite；没有把它记成真实讯飞/Milvus 或完整 Spring/MySQL 端到端复现。原始输入与结果见 [追加探针](evidence/project-review-20261030/followup-ai-probes.json)。
+“已复现”限于本地检索路径及临时 SQLite；没有把它记成真实讯飞/Milvus 或完整 Spring/MySQL 端到端复现。原始输入与结果见 追加探针（`docs/testing/evidence/project-review-20261030/followup-ai-probes.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 ## 已复现的问题
 

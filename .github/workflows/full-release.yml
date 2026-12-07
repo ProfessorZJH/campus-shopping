@@ -61,18 +61,49 @@ jobs:
           python scripts/verify-supply-chain.py
           python scripts/verify-api-contract.py
           python scripts/verify-api-schemas.py
-          python scripts/verify-java-readability.py
           python scripts/verify-release.py
+          python scripts/verify-ddd-boundaries.py
+          python scripts/verify-mybatis-safety.py
           python -m unittest discover -s scripts/tests -p "test_*.py"
           python scripts/verify-mapper-scan.py
           python scripts/verify-fix-regressions.py
       - name: Python and Java deterministic regressions
+        shell: bash
         run: |
+          set -euo pipefail
           (cd ai-service && python -m pytest -q)
           python scripts/verify-evaluation-v2-smoke.py
-          bash ./mvnw -B -ntp test -Dtest=SkuConstraintPolicyTest,PurchaseConstraintTest,DddRulesTest,AiConversationBoundaryTest,ContextPathQuotaTest,ProductionSecurityGuardTest,ProtocolBoundaryTest -Dsurefire.failIfNoSpecifiedTests=false
-          python scripts/verify-domain.py
-          python scripts/verify-http-body.py
+          MVN_RETRY_ARGS=(
+            -Daether.transport.http.retryHandler.count=5
+            -Daether.transport.http.retryHandler.interval=5000
+            -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
+          )
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl '!campus-shopping-app' install
+          QUICK_TESTS=(
+            SkuConstraintPolicyTest
+            PurchaseConstraintTest
+            DddRulesTest
+            ProductionDomainRulesTest
+            BoundedHttpBodySubscriberTest
+            AiConversationBoundaryTest
+            ContextPathQuotaTest
+            ProductionSecurityGuardTest
+            ProtocolBoundaryTest
+            ArchitectureFitnessTest
+            AiStreamResetProtocolTest
+            RealtimePermissionIsolationTest
+            PickupPinUniquenessTest
+            ProductVectorSyncFallbackTest
+            InsightsRetryAndFavoriteConsistencyTest
+          )
+          TEST_SPEC=$(IFS=,; echo "${QUICK_TESTS[*]}")
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl campus-shopping-app test -Dtest="${TEST_SPEC}" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true
+          for test_name in "${QUICK_TESTS[@]}"; do
+            compgen -G "campus-shopping-app/target/surefire-reports/TEST-*.${test_name}.xml" >/dev/null || {
+              echo "Missing expected Surefire report for ${test_name}" >&2
+              exit 1
+            }
+          done
       - name: Upload quick diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,13 +154,14 @@ jobs:
           python scripts/verify-supply-chain.py
       - name: API / SDD / source safety checks
         run: |
-          python scripts/verify-java-readability.py
           python -m unittest discover -s scripts/tests -p "test_*.py"
           python scripts/verify-mapper-scan.py
           python scripts/verify-api-contract.py
           python scripts/verify-api-schemas.py
           python scripts/verify-fix-regressions.py
-          python scripts/verify-source.py
+          python scripts/verify-release.py
+          python scripts/verify-ddd-boundaries.py
+          python scripts/verify-mybatis-safety.py
       - name: Start isolated MySQL for JUnit
         shell: bash
         run: |
@@ -210,8 +242,13 @@ jobs:
           export EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results.json"
           export EVALUATION_SAFETY_OUTPUT="${{ github.workspace }}/var/evaluation/safety"
           export AGENT_RUNTIME_PROCESS_TEST=true
-          bash ./mvnw -B -ntp clean verify
-          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
+          MVN_RETRY_ARGS=(
+            -Daether.transport.http.retryHandler.count=5
+            -Daether.transport.http.retryHandler.interval=5000
+            -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
+          )
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify
+          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
           python scripts/generate-release-manifest.py --require-full-tests
       - name: Real Chromium QINIU CSP contract
         # fixture 由上一步的 Maven 测试（MediaAssetContractTest）写到 campus-shopping-app/target，
@@ -223,11 +260,8 @@ jobs:
         run: python scripts/verify-ai-load-isolated.py
       - name: Isolated Qdrant recovery
         run: python scripts/verify-qdrant-isolated.py
-      - name: Java domain / HTTP / Python AI tests
+      - name: Python AI and evaluation tests
         run: |
-          python scripts/verify-domain.py
-          python scripts/verify-http-body.py
-          python scripts/verify-release.py
           mkdir -p docs/testing/evidence
           (cd ai-service && python -m pytest -q --junitxml=../docs/testing/evidence/ai-unit-tests.xml)
           python ai-service/evaluate.py
@@ -330,13 +364,9 @@ jobs:
 
   browser-contract:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: Chromium contract / ${{ matrix.suite }}
+    name: Chromium browser contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [legacy, current]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -355,23 +385,19 @@ jobs:
           bash scripts/install-playwright-ci.sh
           npm ci --prefix frontend --no-audit --no-fund
           python scripts/build-ui-bundle.py --check
-      - name: Legacy browser contract
-        if: matrix.suite == 'legacy'
-        run: python frontend/tests/contract_ui.py
-      - name: Current browser contracts
-        if: matrix.suite == 'current'
+      - name: Domain-grouped browser contract suites
         shell: bash
         run: |
           status=0
-          for script in ui_copy_polish.py ui_three_pages.py ui_audit_contract.py ui_sdd_integration.py ui_contract_v11.py ui_fix_regression.py ui_rbac_regression.py ui_global_sort.py ui_list_pagination.py ui_r1_correctness.py ui_permission_correctness.py ui_product_images.py ui_remediation.py ui_review_regression.py ui_guide_conversation.py ui_refund_recovery.py ui_status_panel.py ui_shell_bundle.py ui_design_system.py ui_remaining.py ui_remaining_contract.py ui_after_sale_history.py ui_checkout_confirmation.py ui_order_snapshot.py ui_price_filter.py ui_product_detail.py ui_storefront.py; do
-            python "frontend/tests/$script" || status=1
+          for suite in suite_consumer_catalog.py suite_orders_aftersale.py suite_guide_and_pagination.py suite_permissions_and_regressions.py suite_shell_and_contracts.py; do
+            python "frontend/tests/$suite" || status=1
           done
           exit "$status"
       - name: Upload browser contract evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: campus-browser-${{ matrix.suite }}-evidence
+          name: campus-browser-contract-evidence
           if-no-files-found: warn
           retention-days: 7
           path: docs/testing/evidence/**

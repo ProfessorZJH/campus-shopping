@@ -642,6 +642,22 @@ class CommerceMySqlIntegrationTest {
         }
     }
 
+    @Test
+    void homeRanksCrossOrderNeighborsAndOnlyAvailableProducts() {
+        var seed = product(6);
+        var neighbor = product(6);
+        var ordinary = product(6);
+        var soldOut = product(0);
+        cart.set(other, item(seed).skuId(), 1);
+        life.pay(other, checkout.checkout(other, merchant.id(), List.of(item(neighbor)), "home-neighbor").orderId());
+        var ranked = catalogSearch.homeRecommendationIds(buyer, List.of(seed.getId()));
+        assertEquals(List.of(neighbor.getId(), ordinary.getId()), ranked);
+        assertEquals(List.of(neighbor.getId()), catalogSearch.hotProductIds());
+        assertEquals(neighbor.getId(), catalogSearch.homeRecommendationIds(null, List.of()).get(0));
+        assertFalse(catalogSearch.homeRecommendationIds(other, List.of()).contains(soldOut.getId()));
+        assertEquals(List.of(ordinary.getId()), catalogSearch.homeRecommendationIds(other, List.of()));
+    }
+
     private ProductAggregate product(int quantity) {
         var p = catalog
             .createProduct(
@@ -1359,6 +1375,38 @@ class CommerceMySqlIntegrationTest {
         assertEquals(0L, catalogSearch.count(null, "多规格价格商品", null, true, 4000L, 6000L));
         assertThrows(AppException.class, () -> catalogSearch.searchSorted(null, "", null, true, 1, 20, "NEWEST", -1L, null));
         assertThrows(AppException.class, () -> catalogSearch.count(null, "", null, true, 3000L, 2000L));
+    }
+
+    @Test
+    void recallCountsEachTokenOnceAcrossActiveSkusBeforeLimit() {
+        var both = product(1);
+        var duplicates = product(1);
+        for (var product : List.of(both, duplicates)) {
+            jdbc.update("UPDATE cat_sku SET spec_key='蓝色细尖' WHERE product_id=?", product.getId());
+        }
+        jdbc.update(
+            "INSERT INTO cat_sku(id,product_id,merchant_id,store_id,spec_key,price_cent,status) VALUES(?,?,?,?,?,100,?)",
+            UUID.randomUUID().toString(),
+            both.getId(),
+            merchant.id(),
+            merchant.storeId(),
+            "粗头单支",
+            "ACTIVE"
+        );
+        for (String spec : List.of("蓝色三支", "蓝色单支", "粗头套装")) {
+            jdbc.update(
+                "INSERT INTO cat_sku(id,product_id,merchant_id,store_id,spec_key,price_cent,status) VALUES(?,?,?,?,?,100,?)",
+                UUID.randomUUID().toString(),
+                duplicates.getId(),
+                merchant.id(),
+                merchant.storeId(),
+                spec,
+                spec.equals("粗头套装") ? "INACTIVE" : "ACTIVE"
+            );
+        }
+        // 分散在不同有效 SKU 的两词都计分，同词多规格不叠加，停用规格不能贡献命中。
+        assertEquals(List.of(both.getId()), catalogSearch.recall(List.of("蓝色", "粗头"), 1).stream().map(ProductAggregate::getId).toList());
+        assertEquals(List.of(both.getId()), catalogSearch.recall(List.of("粗头"), 200).stream().map(ProductAggregate::getId).toList());
     }
 
     /** 商品超过 100 条时仍可召回老商品；召回只读取公开、已上架、有效 SKU。 */
@@ -2770,6 +2818,51 @@ class CommerceMySqlIntegrationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void internalKnowledgeUploadAndReindexReloadFreshStatusUnderPropagationNever() {
+        var merchantInternalBase = knowledge.createBase(owner, merchant.id(), "商户内部知识", "MERCHANT_INTERNAL");
+        var platformInternalBase = knowledge.createBase(admin, null, "平台内部知识", "PLATFORM_INTERNAL");
+        byte[] firstPayload = "内部采购口令_fresh_ready".getBytes(StandardCharsets.UTF_8);
+        byte[] secondPayload = "内部采购口令_fail_then_recover".getBytes(StandardCharsets.UTF_8);
+        byte[] platformPayload = "平台内部规则_fresh_ready".getBytes(StandardCharsets.UTF_8);
+
+        doReturn("内部采购口令_fresh_ready").when(aiEngine).extract("rules.md", "text/markdown", firstPayload);
+        doReturn("内部采购口令_fail_then_recover").when(aiEngine).extract("retry.md", "text/markdown", secondPayload);
+        doReturn("平台内部规则_fresh_ready").when(aiEngine).extract("platform.md", "text/markdown", platformPayload);
+        doNothing().when(aiEngine).index(anyString(), eq("商户内部资料"), anyString(), eq(1), eq(false));
+        doNothing().when(aiEngine).index(anyString(), eq("平台内部资料"), anyString(), eq(1), eq(false));
+
+        // CR-08 回归：MERCHANT_INTERNAL / PLATFORM_INTERNAL 不触发外部审计写入，
+        // 在 Propagation.NEVER 外层同步下，completeIndex 内层事务提交后必须立即读到最新 READY，绝不能命中陈旧 L1 缓存返回 PENDING。
+        KnowledgeDocumentVO uploaded = knowledge.upload(owner, merchantInternalBase.id(), null, "商户内部资料", "rules.md", "text/markdown", firstPayload);
+        assertEquals("READY", uploaded.indexStatus());
+        assertEquals("", uploaded.error());
+        knowledge.publish(owner, uploaded.id());
+        assertEquals("PUBLISHED", aiState.document(uploaded.id()).status());
+
+        KnowledgeDocumentVO platformUploaded = knowledge.upload(
+            admin,
+            platformInternalBase.id(),
+            null,
+            "平台内部资料",
+            "platform.md",
+            "text/markdown",
+            platformPayload
+        );
+        assertEquals("READY", platformUploaded.indexStatus());
+
+        // 索引依赖失败时同样必须立即读到最新 FAILED（而非陈旧 PENDING），并在恢复重试后立即读到 READY。
+        doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(aiEngine).index(anyString(), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        KnowledgeDocumentVO failed = knowledge.upload(owner, merchantInternalBase.id(), null, "失败恢复资料", "retry.md", "text/markdown", secondPayload);
+        assertEquals("FAILED", failed.indexStatus());
+        assertFalse(failed.error().isBlank());
+
+        doNothing().when(aiEngine).index(eq(failed.id()), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        KnowledgeDocumentVO recovered = knowledge.index(owner, failed.id());
+        assertEquals("READY", recovered.indexStatus());
+        assertEquals("", recovered.error());
     }
 
     @Test

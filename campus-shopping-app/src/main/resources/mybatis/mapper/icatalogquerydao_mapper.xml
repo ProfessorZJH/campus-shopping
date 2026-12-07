@@ -31,31 +31,54 @@ AND EXISTS (SELECT 1 FROM cat_sku price_s WHERE price_s.product_id=p.id
 <include refid="publicPriceMatch"/>
 </sql>
 <select id="search" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductPO">
-SELECT p.* FROM cat_product p JOIN mer_merchant m ON p.merchant_id=m.id WHERE 1=1
+SELECT p.* FROM cat_product p JOIN mer_merchant m ON p.merchant_id=m.id
+<choose>
+ <when test="sort == 'PRICE_ASC'">
+  LEFT JOIN (
+    SELECT s.product_id, MIN(s.price_cent) AS sort_price
+    FROM cat_sku s WHERE s.status='ACTIVE'
+    <if test="merchantId!=null and merchantId!=''">AND s.merchant_id=#{merchantId}</if>
+    <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
+    <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>
+    GROUP BY s.product_id
+  ) sp ON sp.product_id=p.id
+ </when>
+ <when test="sort == 'PRICE_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, MAX(s.price_cent) AS sort_price
+    FROM cat_sku s WHERE s.status='ACTIVE'
+    <if test="merchantId!=null and merchantId!=''">AND s.merchant_id=#{merchantId}</if>
+    <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
+    <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>
+    GROUP BY s.product_id
+  ) sp ON sp.product_id=p.id
+ </when>
+ <when test="sort == 'SALES_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, SUM(oi.quantity) AS sales_qty
+    FROM trd_order o JOIN trd_order_item oi ON oi.order_id=o.id JOIN cat_sku s ON s.id=oi.sku_id
+    WHERE o.status IN ('PAID','COMPLETED')
+    <if test="merchantId!=null and merchantId!=''">AND o.merchant_id=#{merchantId}</if>
+    GROUP BY s.product_id
+  ) sales ON sales.product_id=p.id
+ </when>
+ <when test="sort == 'STOCK_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, SUM(GREATEST(COALESCE(b.on_hand,0)-COALESCE(b.reserved,0),0)) AS avail_stock
+    FROM cat_sku s LEFT JOIN inv_stock_balance b ON b.store_id=s.store_id AND b.sku_id=s.id
+    WHERE s.status='ACTIVE'
+    <if test="merchantId!=null and merchantId!=''">AND s.merchant_id=#{merchantId}</if>
+    GROUP BY s.product_id
+  ) st ON st.product_id=p.id
+ </when>
+</choose>
+WHERE 1=1
 <include refid="publicSearchFilter"/>
 <choose>
- <when test="sort == 'PRICE_ASC'">ORDER BY
-   (SELECT MIN(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-     <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
-     <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>) IS NULL,
-   (SELECT MIN(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-     <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
-     <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>) ASC,p.id</when>
- <when test="sort == 'PRICE_DESC'">ORDER BY
-   (SELECT MAX(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-     <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
-     <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>) IS NULL,
-   (SELECT MAX(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-     <if test="minPriceCent != null">AND s.price_cent &gt;= #{minPriceCent}</if>
-     <if test="maxPriceCent != null">AND s.price_cent &lt;= #{maxPriceCent}</if>) DESC,p.id</when>
- <when test="sort == 'SALES_DESC'">ORDER BY
-   (SELECT COALESCE(SUM(oi.quantity),0)
-    FROM trd_order_item oi JOIN trd_order o ON o.id=oi.order_id JOIN cat_sku s ON s.id=oi.sku_id
-    WHERE s.product_id=p.id AND o.status IN ('PAID','COMPLETED')) DESC,p.created_at DESC,p.id</when>
- <when test="sort == 'STOCK_DESC'">ORDER BY
-   (SELECT COALESCE(SUM(GREATEST(COALESCE(b.on_hand,0)-COALESCE(b.reserved,0),0)),0)
-    FROM cat_sku s LEFT JOIN inv_stock_balance b ON b.store_id=s.store_id AND b.sku_id=s.id
-    WHERE s.product_id=p.id AND s.status='ACTIVE') DESC,p.id</when>
+ <when test="sort == 'PRICE_ASC'">ORDER BY sp.sort_price IS NULL,sp.sort_price ASC,p.id</when>
+ <when test="sort == 'PRICE_DESC'">ORDER BY sp.sort_price IS NULL,sp.sort_price DESC,p.id</when>
+ <when test="sort == 'SALES_DESC'">ORDER BY COALESCE(sales.sales_qty,0) DESC,p.created_at DESC,p.id</when>
+ <when test="sort == 'STOCK_DESC'">ORDER BY COALESCE(st.avail_stock,0) DESC,p.id</when>
  <otherwise>ORDER BY p.created_at DESC,p.id</otherwise>
 </choose> LIMIT #{limit} OFFSET #{offset}
     </select>
@@ -63,25 +86,161 @@ SELECT p.* FROM cat_product p JOIN mer_merchant m ON p.merchant_id=m.id WHERE 1=
 SELECT p.* FROM cat_product p
 JOIN mer_merchant m ON m.id=p.merchant_id
 LEFT JOIN cat_category c ON c.code=p.category_code
+<!-- 先按商品汇总有效规格。同一词元只加一次分，不同词元可分别命中不同规格。 -->
+JOIN (
+    SELECT s.product_id,
+    <foreach collection="terms" item="term" separator=" + ">
+        MAX(CASE WHEN LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0 THEN 4 ELSE 0 END)
+    </foreach> AS spec_score
+    FROM cat_sku s WHERE s.status='ACTIVE' GROUP BY s.product_id
+) sku ON sku.product_id=p.id
 WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
-AND EXISTS (SELECT 1 FROM cat_sku active_s WHERE active_s.product_id=p.id AND active_s.status='ACTIVE')
-AND (
+AND (sku.spec_score &gt; 0 OR
  <foreach collection="terms" item="term" separator=" OR ">
-  (LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name))) &gt; 0
-   OR EXISTS (SELECT 1 FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-    AND LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0))
+    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name))) &gt; 0
  </foreach>
 )
-ORDER BY (
+ORDER BY (sku.spec_score +
  <foreach collection="terms" item="term" separator=" + ">
    (CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.title)) &gt; 0 THEN 6 ELSE 0 END
     + CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.description)) &gt; 0 THEN 3 ELSE 0 END
-    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 THEN 1 ELSE 0 END
-    + CASE WHEN EXISTS (SELECT 1 FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE'
-        AND LOCATE(LOWER(#{term}),LOWER(s.spec_key)) &gt; 0) THEN 4 ELSE 0 END)
+    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 THEN 1 ELSE 0 END)
  </foreach>
 ) DESC,p.created_at DESC,p.id LIMIT #{limit}
-    </select>
+</select>
+<!-- 首页投影仅返回商品编号。下单仍由交易用例按 SKU 重新校验。 -->
+<sql id="sellableHomeCatalog">
+WITH cat_paid AS (
+    SELECT o.buyer_id AS user_id, s.product_id, SUM(i.quantity) AS units
+    FROM trd_order o JOIN trd_order_item i ON i.order_id=o.id
+    JOIN cat_sku s ON s.id=i.sku_id
+    WHERE o.status IN ('PAID','COMPLETED')
+    GROUP BY o.buyer_id,s.product_id
+), cat_sales AS (
+    SELECT product_id,SUM(units) AS units FROM cat_paid GROUP BY product_id
+), cat_available AS (
+    SELECT p.id,p.category_code,MIN(s.price_cent) AS price,COALESCE(MAX(sales.units),0) AS units
+    FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
+    JOIN cat_sku s ON s.product_id=p.id AND s.status='ACTIVE'
+    JOIN inv_stock_balance b ON b.sku_id=s.id AND b.store_id=s.store_id AND b.on_hand &gt; b.reserved
+    LEFT JOIN cat_sales sales ON sales.product_id=p.id
+    WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
+    GROUP BY p.id,p.category_code
+)
+</sql>
+<select id="hotProductIds" resultType="java.lang.String">
+WITH cat_sales AS (
+    SELECT s.product_id,SUM(i.quantity) AS units
+    FROM trd_order o JOIN trd_order_item i ON i.order_id=o.id
+    JOIN cat_sku s ON s.id=i.sku_id
+    WHERE o.status IN ('PAID','COMPLETED')
+    GROUP BY s.product_id
+)
+SELECT p.id FROM cat_sales sales
+JOIN cat_product p ON p.id=sales.product_id
+JOIN mer_merchant m ON m.id=p.merchant_id
+WHERE sales.units &gt; 0 AND p.status='PUBLISHED' AND m.status='ACTIVE'
+AND EXISTS (
+    SELECT 1 FROM cat_sku s
+    JOIN inv_stock_balance b ON b.sku_id=s.id AND b.store_id=s.store_id
+    WHERE s.product_id=p.id AND s.status='ACTIVE' AND b.on_hand &gt; b.reserved
+)
+ORDER BY sales.units DESC,p.id LIMIT 8
+</select>
+<select id="homeRecommendationIds" resultType="java.lang.String">
+<choose>
+<when test="(userId == null or userId == '') and (recentIds == null or recentIds.isEmpty())">
+WITH cat_sales AS (
+    SELECT s.product_id,SUM(i.quantity) AS units
+    FROM trd_order o JOIN trd_order_item i ON i.order_id=o.id
+    JOIN cat_sku s ON s.id=i.sku_id
+    WHERE o.status IN ('PAID','COMPLETED')
+    GROUP BY s.product_id
+), cat_available AS (
+    SELECT p.id,p.category_code,COALESCE(sales.units,0) AS units
+    FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
+    LEFT JOIN cat_sales sales ON sales.product_id=p.id
+    WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
+    AND EXISTS (
+        SELECT 1 FROM cat_sku s
+        JOIN inv_stock_balance b ON b.sku_id=s.id AND b.store_id=s.store_id
+        WHERE s.product_id=p.id AND s.status='ACTIVE' AND b.on_hand &gt; b.reserved
+    )
+), cat_ranked AS (
+    SELECT cat_available.*,ROW_NUMBER() OVER (PARTITION BY category_code ORDER BY units DESC,id) AS category_position
+    FROM cat_available
+)
+SELECT id FROM cat_ranked
+ORDER BY units DESC,category_position,id LIMIT 8
+</when>
+<otherwise>
+<include refid="sellableHomeCatalog"/>
+, cat_signals AS (
+    SELECT user_id,product_id,3 AS strength FROM cat_paid
+    UNION ALL
+    SELECT c.user_id,s.product_id,2 FROM trd_cart_item c JOIN cat_sku s ON s.id=c.sku_id
+    UNION ALL
+    SELECT user_id,product_id,2 FROM cat_product_favorite
+), cat_interactions AS (
+    SELECT user_id,product_id,MAX(strength) AS strength FROM cat_signals GROUP BY user_id,product_id
+), cat_history AS (
+    SELECT product_id,strength FROM cat_interactions WHERE user_id=#{userId}
+    <if test="recentIds != null and !recentIds.isEmpty()">
+    UNION ALL
+    SELECT id,1 FROM cat_product WHERE id IN
+    <foreach collection="recentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </if>
+), cat_history_ids AS (
+    SELECT DISTINCT product_id FROM cat_history
+), cat_seeds AS (
+    SELECT a.id,a.category_code,a.price,MAX(h.strength) AS strength
+    FROM cat_history h JOIN cat_available a ON a.id=h.product_id
+    GROUP BY a.id,a.category_code,a.price
+    ORDER BY strength DESC,a.id LIMIT 32
+), cat_candidates AS (
+    SELECT a.id,a.category_code,a.price,a.units
+    FROM cat_available a LEFT JOIN cat_history_ids h ON h.product_id=a.id
+    WHERE h.product_id IS NULL
+), cat_seed_users AS (
+    SELECT seed.id AS seed_id,seed.strength,src.user_id
+    FROM cat_seeds seed JOIN cat_interactions src ON src.product_id=seed.id
+), cat_seed_freq AS (
+    SELECT seed_id AS product_id,COUNT(*) AS users_count FROM cat_seed_users GROUP BY seed_id
+), cat_cand_freq AS (
+    SELECT cand.id AS product_id,COUNT(*) AS users_count
+    FROM cat_candidates cand JOIN cat_interactions peer ON peer.product_id=cand.id
+    GROUP BY cand.id
+), cat_overlap AS (
+    SELECT su.seed_id,su.strength,peer.product_id,COUNT(*) AS shared_users
+    FROM cat_seed_users su
+    JOIN cat_interactions peer ON peer.user_id=su.user_id AND peer.product_id &lt;&gt; su.seed_id
+    GROUP BY su.seed_id,su.strength,peer.product_id
+), cat_cf AS (
+    SELECT ov.product_id,
+      SUM(ov.strength * ov.shared_users / SQRT(fs.users_count * fp.users_count)) AS cf_score
+    FROM cat_overlap ov
+    JOIN cat_seed_freq fs ON fs.product_id=ov.seed_id
+    JOIN cat_cand_freq fp ON fp.product_id=ov.product_id
+    GROUP BY ov.product_id
+), cat_content AS (
+    SELECT a.id,a.category_code,a.units,
+      COALESCE(SUM(seed.strength * (
+        CASE WHEN a.category_code=seed.category_code THEN 0.7 ELSE 0 END
+        + 0.3 * LEAST(a.price,seed.price) / GREATEST(a.price,seed.price,1))),0) AS content_score
+    FROM cat_candidates a LEFT JOIN cat_seeds seed ON 1=1
+    GROUP BY a.id,a.category_code,a.units
+), cat_scores AS (
+    SELECT c.id,c.category_code,c.units,c.content_score,COALESCE(cf.cf_score,0) AS cf_score
+    FROM cat_content c LEFT JOIN cat_cf cf ON cf.product_id=c.id
+), cat_ranked AS (
+    SELECT cat_scores.*,ROW_NUMBER() OVER (PARTITION BY category_code ORDER BY units DESC,id) AS category_position
+    FROM cat_scores
+)
+SELECT id FROM cat_ranked
+ORDER BY (content_score + cf_score) DESC,units DESC,category_position,id LIMIT 8
+</otherwise>
+</choose>
+</select>
 <select id="publicByIds" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductPO">
 SELECT p.* FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
 WHERE p.id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
@@ -112,23 +271,46 @@ SELECT COUNT(*) FROM cat_product p JOIN mer_merchant m ON p.merchant_id=m.id WHE
 <include refid="managedStatus"/>
 </sql>
 <select id="searchManaged" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductPO">
-SELECT p.* FROM cat_product p WHERE p.merchant_id=#{merchantId}
+SELECT p.* FROM cat_product p
+<choose>
+ <when test="sort == 'PRICE_ASC'">
+  LEFT JOIN (
+    SELECT s.product_id, MIN(s.price_cent) AS sort_price
+    FROM cat_sku s WHERE s.merchant_id=#{merchantId} AND s.status='ACTIVE'
+    GROUP BY s.product_id
+  ) sp ON sp.product_id=p.id
+ </when>
+ <when test="sort == 'PRICE_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, MAX(s.price_cent) AS sort_price
+    FROM cat_sku s WHERE s.merchant_id=#{merchantId} AND s.status='ACTIVE'
+    GROUP BY s.product_id
+  ) sp ON sp.product_id=p.id
+ </when>
+ <when test="sort == 'SALES_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, SUM(oi.quantity) AS sales_qty
+    FROM trd_order o JOIN trd_order_item oi ON oi.order_id=o.id JOIN cat_sku s ON s.id=oi.sku_id
+    WHERE o.merchant_id=#{merchantId} AND o.status IN ('PAID','COMPLETED')
+    GROUP BY s.product_id
+  ) sales ON sales.product_id=p.id
+ </when>
+ <when test="sort == 'STOCK_DESC'">
+  LEFT JOIN (
+    SELECT s.product_id, SUM(GREATEST(COALESCE(b.on_hand,0)-COALESCE(b.reserved,0),0)) AS avail_stock
+    FROM cat_sku s LEFT JOIN inv_stock_balance b ON b.store_id=s.store_id AND b.sku_id=s.id
+    WHERE s.merchant_id=#{merchantId} AND s.status='ACTIVE'
+    GROUP BY s.product_id
+  ) st ON st.product_id=p.id
+ </when>
+</choose>
+WHERE p.merchant_id=#{merchantId}
 <include refid="managedSearchFilter"/>
 <choose>
- <when test="sort == 'PRICE_ASC'">ORDER BY
-   (SELECT MIN(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE') IS NULL,
-   (SELECT MIN(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE') ASC,p.id</when>
- <when test="sort == 'PRICE_DESC'">ORDER BY
-   (SELECT MAX(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE') IS NULL,
-   (SELECT MAX(s.price_cent) FROM cat_sku s WHERE s.product_id=p.id AND s.status='ACTIVE') DESC,p.id</when>
- <when test="sort == 'SALES_DESC'">ORDER BY
-   (SELECT COALESCE(SUM(oi.quantity),0)
-    FROM trd_order_item oi JOIN trd_order o ON o.id=oi.order_id JOIN cat_sku s ON s.id=oi.sku_id
-    WHERE s.product_id=p.id AND o.status IN ('PAID','COMPLETED')) DESC,p.created_at DESC,p.id</when>
- <when test="sort == 'STOCK_DESC'">ORDER BY
-   (SELECT COALESCE(SUM(GREATEST(COALESCE(b.on_hand,0)-COALESCE(b.reserved,0),0)),0)
-    FROM cat_sku s LEFT JOIN inv_stock_balance b ON b.store_id=s.store_id AND b.sku_id=s.id
-    WHERE s.product_id=p.id AND s.status='ACTIVE') DESC,p.id</when>
+ <when test="sort == 'PRICE_ASC'">ORDER BY sp.sort_price IS NULL,sp.sort_price ASC,p.id</when>
+ <when test="sort == 'PRICE_DESC'">ORDER BY sp.sort_price IS NULL,sp.sort_price DESC,p.id</when>
+ <when test="sort == 'SALES_DESC'">ORDER BY COALESCE(sales.sales_qty,0) DESC,p.created_at DESC,p.id</when>
+ <when test="sort == 'STOCK_DESC'">ORDER BY COALESCE(st.avail_stock,0) DESC,p.id</when>
  <otherwise>ORDER BY p.created_at DESC,p.id</otherwise>
 </choose> LIMIT #{limit} OFFSET #{offset}
     </select>

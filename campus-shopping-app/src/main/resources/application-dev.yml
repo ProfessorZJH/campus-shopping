@@ -6,7 +6,11 @@ server:
         secure: false
 spring:
   datasource:
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/campus_shopping?useSSL=false&serverTimezone=UTC&characterEncoding=utf8}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/campus_shopping?useSSL=false&serverTimezone=UTC&characterEncoding=utf8&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:4}
+      connection-timeout: 10000

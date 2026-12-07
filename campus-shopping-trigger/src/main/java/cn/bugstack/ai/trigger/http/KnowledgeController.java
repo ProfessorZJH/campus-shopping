@@ -1,7 +1,6 @@
 package cn.bugstack.ai.trigger.http;
 
 import static cn.bugstack.ai.trigger.http.RequestInputs.*;
-import static cn.bugstack.ai.types.common.Checks.require;
 
 import cn.bugstack.ai.api.IKnowledgeApi;
 import cn.bugstack.ai.api.dto.DocumentUploadRequestDTO;
@@ -13,12 +12,12 @@ import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
+import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
@@ -76,18 +75,19 @@ public class KnowledgeController implements IKnowledgeApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() ->
-            PageResponseDTO.of(
+        return execute(() -> {
+            String actor = actor(principal);
+            return PageResponseDTO.of(
                 knowledge
-                    .documents(actor(principal), baseId, page, size)
+                    .documents(actor, baseId, page, size)
                     .stream()
                     .map(d -> document(d, false))
                     .toList(),
                 page,
                 size,
-                knowledge.countDocuments(actor(principal), baseId)
-            )
-        );
+                knowledge.countDocuments(actor, baseId)
+            );
+        });
     }
 
     /** 获授权管理者查看正文。 */
@@ -108,17 +108,16 @@ public class KnowledgeController implements IKnowledgeApi {
         Principal principal
     ) {
         return execute(() -> {
-            required(request);
+            String actor = actor(principal);
+            if (request == null) {
+                // 空请求体同样先经用例执行 ACL，避免未授权方绕过权限检查先触发参数校验错误。
+                knowledge.upload(actor, baseId, null, null, null, null, null);
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+            }
+            // 先解析合法 Base64 字节但不提前抛 UPLOAD_INVALID，确保用例内权限复核严格先于文件载荷校验。
+            byte[] decodedBytes = decodeUploadBytesForAuthFirst(request.getBase64());
             return document(
-                knowledge.upload(
-                    actor(principal),
-                    baseId,
-                    request.getRootId(),
-                    request.getTitle(),
-                    request.getFilename(),
-                    request.getContentType(),
-                    file(request.getBase64())
-                ),
+                knowledge.upload(actor, baseId, request.getRootId(), request.getTitle(), request.getFilename(), request.getContentType(), decodedBytes),
                 false
             );
         });
@@ -170,6 +169,18 @@ public class KnowledgeController implements IKnowledgeApi {
             .content(body ? d.content() : null)
             .createdAt(d.createdAt())
             .build();
+    }
+
+    private static byte[] decodeUploadBytesForAuthFirst(String encoded) {
+        if (encoded == null || encoded.isEmpty() || encoded.length() > 2_800_000) {
+            return null;
+        }
+        try {
+            byte[] bytes = Base64.getDecoder().decode(encoded);
+            return bytes.length > 0 && bytes.length <= 2_000_000 ? bytes : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private <T> Response<T> execute(Supplier<T> action) {

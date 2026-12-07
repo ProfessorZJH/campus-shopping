@@ -176,8 +176,8 @@ CREATE TABLE IF NOT EXISTS trd_order_review (
 CREATE TABLE IF NOT EXISTS ful_pickup_task (
  id VARCHAR(36) PRIMARY KEY, order_id VARCHAR(36) NOT NULL, merchant_id VARCHAR(36) NOT NULL, store_id VARCHAR(36) NOT NULL,
  buyer_id VARCHAR(36) NOT NULL, status VARCHAR(16) NOT NULL, credential_hash CHAR(64), expires_at DATETIME(3),
- pickup_code VARCHAR(16) NOT NULL DEFAULT '', pin_hash CHAR(64) NULL,
- UNIQUE KEY uk_pickup_order(order_id), KEY ix_pickup_merchant(merchant_id,status), KEY ix_pickup_merchant_pin(merchant_id,status,pin_hash)
+ pickup_code VARCHAR(16) NOT NULL DEFAULT '', pin_hash CHAR(64) NULL, active_pin_hash CHAR(64) NULL,
+ UNIQUE KEY uk_pickup_order(order_id), UNIQUE KEY uk_pickup_merchant_active_pin(merchant_id,active_pin_hash), KEY ix_pickup_merchant(merchant_id,status), KEY ix_pickup_merchant_pin(merchant_id,status,pin_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS ful_pickup_verification (
@@ -307,3 +307,4 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261107_05','2b786f
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261109_01','6cd21b5743ce1e8b1b8f5ba830bcb36c406767ca35e5e6d48a7f3fd7f230a3ac' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261125_01','1daa37ca27629dd1ed662abb1c6f3026fd0c9df90920eb02f4b6e1866d02659a' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261126_01','5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261207_01','3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;

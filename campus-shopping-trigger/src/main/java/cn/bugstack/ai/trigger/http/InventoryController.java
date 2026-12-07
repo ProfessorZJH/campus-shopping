@@ -1,7 +1,6 @@
 package cn.bugstack.ai.trigger.http;
 
 import static cn.bugstack.ai.trigger.http.RequestInputs.*;
-import static cn.bugstack.ai.types.common.Checks.require;
 
 import cn.bugstack.ai.api.IInventoryApi;
 import cn.bugstack.ai.api.dto.PageResponseDTO;
@@ -11,14 +10,11 @@ import cn.bugstack.ai.api.dto.StockResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.catalog.ICatalogCase;
 import cn.bugstack.ai.cases.catalog.ICatalogQueryCase;
-import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
-import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 

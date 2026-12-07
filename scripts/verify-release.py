@@ -4,6 +4,7 @@
 """
 import argparse,ast,datetime,json,os,re,subprocess,tempfile,xml.etree.ElementTree as ET
 from pathlib import Path
+from mapper_statement import statement_sql, cte_names
 ROOT=Path(__file__).resolve().parents[1]
 errors=[];counts={}
 def need(condition,message):
@@ -90,16 +91,18 @@ def main(out: Path | None = None):
             if el.tag=='resultMap':
                 for field in el:
                     if field.get('property'):need(field.get('property') in fields.get(el.get('type'),set()),str(path)+' 错误结果映射 '+field.get('property'))
+        fragments = {n.attrib['id']: n for n in root.findall('sql')}
         for el in root:
-            sql=' '.join(el.itertext());need('${' not in sql,str(path)+' 含原始SQL字符串插值')
+            sql=statement_sql(el, fragments);need('${' not in sql,str(path)+' 含原始SQL字符串插值')
             for table,columns in re.findall(r'INSERT(?:\s+IGNORE)?\s+INTO\s+(\w+)\s*\(([^)]+)\)',sql,re.I):
                 need(table in tables,str(path)+' 插入未知表 '+table)
                 for col in columns.split(','):need(col.strip().strip('`') in tables.get(table,set()),str(path)+' 插入未知列 '+table+'.'+col)
             table_sql=re.sub(r'ON\s+DUPLICATE\s+KEY\s+UPDATE.*','',sql,flags=re.I|re.S)
+            aliases = cte_names(table_sql)
             for table in re.findall(r'(?:FROM|JOIN|UPDATE|INTO)\s+([a-z][a-z_0-9]+)',table_sql,re.I):
                 if table.lower() in {'set','select','user_id','id','status','application_id','code'}:continue
                 # recent 是消息子查询别名，不是实体表。
-                if table=='recent':continue
+                if table=='recent' or table in aliases:continue
                 need(table in tables,str(path)+' 引用未知数据表 '+table)
     files=list(project_files())
     poms=[p for p in files if p.name == 'pom.xml'];counts['mavenPomFiles']=len(poms)

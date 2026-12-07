@@ -87,7 +87,7 @@
 | :--- | :--- | :--- |
 | 持久化与淘汰策略 | `appendonly yes`（`everysec`），`128mb`，`noeviction` | 关闭 RDB/AOF（`--save ""`），`64mb`，`allkeys-lru` |
 | 故障降级语义 | **Fail-Closed**：认证与受保护写拒绝降级 | **Fail-Open**：短超时无缝回退 MySQL 权威事实库 |
-| 承载核心业务数据 | Spring Session、CSRF、分布式限流、IP Penalty Box、短码防爆破锁 | `DisplayCache` 展示投影、`RDelayedQueue` 延迟关单、热搜/热销 ZSET、ItemCF、`RTopic` 广播、向量缓存 |
+| 承载核心业务数据 | Spring Session、CSRF、分布式限流、IP Penalty Box、短码防爆破锁 | `DisplayCache` 展示投影、`RDelayedQueue` 延迟关单、热搜/热销 ZSET、同单共现、`RTopic` 广播、向量缓存 |
 
 按工程约束，`redis-cache` 严格只服务于非权威展示投影，任何交易价格、库存扣减与权限判定均须回源 MySQL 实时复验。在展示缓存工具 [DisplayCache.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/DisplayCache.java) 中，系统完整闭环了五类缓存高并发问题：当数据库查无记录时写入 15 秒短周期 `"__NULL__"` 哨兵，将爬虫随机 UUID 扫库请求拦截在内存层；缓存未命中时通过 Redisson 单飞锁 `{ns}:sf:v1:{key}`（等待 150 ms、持有上限 3,000 ms）并在获锁后执行二次判空（Double-Check），抑制热点击穿；回填正常数据时在基础 TTL 上附加 `0..max(1, seconds / 5)` 的随机抖动以分散群体雪崩；遇到反序列化损坏载荷时通过 `bucket.compareAndSet(data, null)` 仅清理本次读到的损坏字符串而不误删并发线程刚修复的新值（清单 4-2）；数据变更路径统一调用 `evictAfterCommit(key)`，依托 `TransactionSynchronizationManager` 将缓存删除推迟至数据库事务提交后执行，杜绝事务回滚引发的缓存误删与未提交脏值回填（清单 4-3）。
 
@@ -135,11 +135,13 @@
     }
 ```
 
-### 4.2.3 校园发现页热搜/热销 ZSET、ItemCF 协同过滤推荐与商品收藏/订单评价数据闭环
+### 4.2.3 首页混合推荐、商品收藏与订单评价
 
-依托 `redis-cache` 的有序集合（`RScoredSortedSet`）与持久化的 `cat_product_favorite`、`trd_order_review` 两张业务表，[DiscoveryController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/DiscoveryController.java) 与 [DiscoveryCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/catalog/impl/DiscoveryCaseImpl.java) 形成了“搜索热度感知—交易共现推荐—收藏沉淀—成交评价反馈”的完整校园发现闭环：用户在公开目录检索时异步递增热搜词 ZSET（`topHotKeywords(10)`）；订单完成模拟支付时，[OrderLifecycleCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/trading/impl/OrderLifecycleCaseImpl.java) 按商品维度累加校园实时热销榜 ZSET（`topSellingProductIds(8)`），并对同单内任意两件不同商品双向递增 ItemCF 共现权重 `{ns}:rec:copurchase:{productId}`。
+首页的“猜你喜欢”和“校园热销榜”分别读取发现接口的 `recommendedProducts` 和 `hotProducts`。前者从可售商品中寻找与用户行为有关的候选。以一名浏览过中性笔并将笔芯放入购物车的学生为例，内容分衡量候选与这两件商品的类目和价位相似度。Item-CF 分衡量候选与这两件商品的用户重合程度，并用各商品的交互人数归一化。购物车行为权重高于浏览。已交互商品从候选中排除，入选商品至少有一个启用且有可用库存的 SKU。新用户先看热卖商品，同销量时优先覆盖不同类目。四种排序策略的对照结果见[首页推荐实验](../testing/HOME-RECOMMENDATION-20261201.md)。
 
-发现首页接口 `GET /api/v1/discovery/home` 融合用户近期收藏夹（至多取前 4 个种子商品）与浏览足迹，通过 ItemCF 共现邻居生成个性化“猜你喜欢”列表；商详页 `GET /api/v1/products/{productId}/recommendations` 则组合输出“买了又买”与“同店热销”。所有经 Redis 召回的商品编号返回前端前均须经 `catalogQuery.publicByIds` 实时反查 MySQL 过滤已下架或停业门店商品，在冷启动推荐不足 6 件时自动以最新公开在售商品补齐至 8 件。消费者收藏夹通过 `POST/DELETE /api/v1/products/{productId}/favorite` 落库 `cat_product_favorite`；订单仅在自提核销进入 `COMPLETED` 终态后开放评价入口，且 `trading.hasOrderReviews(orderId)` 保证单笔订单限评一次，系统将 1–5 星评分、标签与正文按去重商品维度写入 `trd_order_review` 并登记 `ORDER_REVIEWED` 订单事件，杜绝刷评与无交易虚评。
+首页热销榜由 MySQL 汇总已支付和已完成订单的商品件数。Redis 提供热搜词与近期浏览足迹，详情页继续使用同单共现记录生成“买了又买”。查询和展示入口见[目录查询映射](../../campus-shopping-app/src/main/resources/mybatis/mapper/icatalogquerydao_mapper.xml)与[首页](../../frontend/src/pages/Home.js)。
+
+消费者收藏夹通过 `POST/DELETE /api/v1/products/{productId}/favorite` 落库 `cat_product_favorite`；订单仅在自提核销进入 `COMPLETED` 终态后开放评价入口，且 `trading.hasOrderReviews(orderId)` 保证单笔订单限评一次，系统将 1–5 星评分、标签与正文按去重商品维度写入 `trd_order_review` 并登记 `ORDER_REVIEWED` 订单事件，杜绝刷评与无交易虚评。
 
 ---
 

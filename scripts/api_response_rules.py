@@ -6,6 +6,8 @@ import re
 FIELDS = {
     'AdmissionResponseDTO': ('applicationId merchantName status', 'category contactName contactPhone storeName location rejectionReason merchantId'),
     'AfterSaleResponseDTO': ('id orderId merchantId status reason decisionReason createdAt evidenceImageUrl', ''),
+    'AuditLogPageResponseDTO': ('items size hasNext', 'nextCursor'),
+    'AuditLogResponseDTO': ('id actorUserId action targetId detail createdAt', 'merchantId'),
     'CartResponseDTO': ('merchantId merchantName skuId title specKey imageUrl priceCent quoteVersion quantity available sellable', ''),
     'CategoryResponseDTO': ('code name active', ''),
     'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal'),
@@ -16,6 +18,7 @@ FIELDS = {
     'CurrentUserResponseDTO': ('userId username displayName status', ''),
     'DiscoveryHomeResponseDTO': ('hotKeywords hotProducts recommendedProducts recentProducts favoriteProductIds', ''),
     'FavoriteStatusResponseDTO': ('productId favorited', ''),
+    'GovernanceRiskAlertResponseDTO': ('code severity title count detail targetRoute', ''),
     'ImageResponseDTO': ('url imageId provider sortOrder', ''),
     'InvitationResponseDTO': ('id merchantId targetUserId status expiresAt', ''),
     'KnowledgeBaseResponseDTO': ('id name visibility', 'merchantId'),
@@ -23,15 +26,18 @@ FIELDS = {
     'KnowledgeDebugHitResponseDTO': ('documentId title rootId version snippet rank score scoreType', ''),
     'KnowledgeDebugResponseDTO': ('query retrievalMode answerMode hits latencyMs', 'answerPreview warning'),
     'MembershipResponseDTO': ('merchantId userId role status', ''),
+    'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount truncated restockAlerts actionHints', 'refundRate'),
     'MerchantResponseDTO': ('merchantId name category status storeId storeName location description businessHours imageUrl', ''),
     'MessageResponseDTO': ('id role content createdAt citations citationStatus', ''),
     'OrderEventResponseDTO': ('eventId type occurredAt actorRole reason', ''),
     'OrderItemResponseDTO': ('skuId title specKey imageUrl unitPriceCent quantity', ''),
     'OrderResponseDTO': ('orderId buyerId merchantId merchantName storeId pickupStoreName pickupLocation buyerRemark pickupSlot paymentChannel paymentTradeNo reviewed status totalCent deadline createdAt items events', 'pickup afterSale'),
+    'ObservabilitySnapshotResponseDTO': ('generatedAt uptimeSeconds inFlightRequests totalRequests status2xxCount status4xxCount status5xxCount errorRate heapUsedBytes heapMaxBytes nonHeapUsedBytes liveThreads peakThreads gcCount gcTimeMs routes customCounters', ''),
     'OperationsStatisticsResponseDTO': ('periodStart periodEnd timezone asOf totalOrders paidOrders refundedOrders completedAmountCent trend statuses products metricNote', 'refundRate'),
     'PageResponseDTO': ('items page size total hasNext', ''),
     'PermissionResponseDTO': ('code label grantable', ''),
     'PickupResponseDTO': ('status pickupCode', 'expiresAt'),
+    'PlatformGovernanceOverviewResponseDTO': ('windowDays generatedAt healthLevel totalMerchants activeMerchants suspendedMerchants pendingApplications totalProducts publishedProducts openAfterSales platformReviewAfterSales failedKnowledgeDocs indexingKnowledgeDocs riskAlerts actionHints', ''),
     'ProductImageUploadDTO': ('url', ''),
     'ProductRecommendationsResponseDTO': ('boughtTogether sameStoreHot', ''),
     'ProductResponseDTO': ('productId merchantId merchantName merchantStoreName merchantLocation storeId title description categoryCode imageUrl status version skus images', ''),
@@ -41,7 +47,9 @@ FIELDS = {
     'ProposalResponseDTO': ('id status items expiresAt', ''),
     'RedisTelemetryResponseDTO': ('redisEnabled securityConnected cacheConnected namespace crawlerBlockedCount rateLimitedCount orderBrushBlockedCount pinLockoutCount displayCacheFailures topHotKeywords topSellingProductIds activeRealtimeSubscribers delayedExpiryQueueSize', ''),
     'RegisterResponseDTO': ('userId', ''),
+    'RestockAlertResponseDTO': ('skuId productId productTitle specKey available recentSoldQuantity suggestedRestockQuantity urgency', 'estimatedDaysOfCover'),
     'RoleResponseDTO': ('code name permissions builtin', ''),
+    'RouteMetricResponseDTO': ('method route count status2xx status4xx status5xx avgLatencyMs p50LatencyMs p95LatencyMs p99LatencyMs maxLatencyMs', ''),
     'SkuResponseDTO': ('skuId specKey priceCent status quoteVersion available', ''),
     'StatisticsResponseDTO': ('totalOrders pendingCount paidCount completedCount refundedCount completedAmountCent', ''),
     'StockMovementResponseDTO': ('id skuId type quantity bizKey createdAt', ''),
@@ -101,6 +109,10 @@ def merge_response_rules(schemas, root):
     schemas['ProposalResponseDTO']['properties']['items'].update(minItems=1, maxItems=3)
     schemas['WorkspaceResponseDTO']['properties']['merchantPermissions'] = {
         'type': 'object', 'additionalProperties': {'type': 'array', 'items': {'type': 'string'}, 'uniqueItems': True}}
+    schemas['MerchantInsightsResponseDTO']['properties']['healthStatus']['enum'] = ['HEALTHY', 'WATCH', 'ACTION_REQUIRED']
+    schemas['RestockAlertResponseDTO']['properties']['urgency']['enum'] = ['CRITICAL', 'LOW', 'WATCH']
+    schemas['PlatformGovernanceOverviewResponseDTO']['properties']['healthLevel']['enum'] = ['HEALTHY', 'ATTENTION', 'CRITICAL']
+    schemas['GovernanceRiskAlertResponseDTO']['properties']['severity']['enum'] = ['HIGH', 'MEDIUM', 'LOW']
 
 
 def success_data(row, schema):

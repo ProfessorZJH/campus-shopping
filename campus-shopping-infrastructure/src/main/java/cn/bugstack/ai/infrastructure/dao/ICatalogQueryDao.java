@@ -21,6 +21,9 @@ public interface ICatalogQueryDao {
         @Param("maxPriceCent") Long maxPriceCent
     );
     List<ProductPO> recall(@Param("terms") List<String> terms, @Param("limit") int limit);
+    List<String> hotProductIds();
+
+    List<String> homeRecommendationIds(@Param("userId") String userId, @Param("recentIds") List<String> recentIds);
     List<ProductPO> publicByIds(@Param("ids") List<String> ids);
     List<ProductPO> searchManaged(
         @Param("merchantId") String merchantId,

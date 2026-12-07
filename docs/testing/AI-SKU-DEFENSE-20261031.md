@@ -24,7 +24,7 @@
 
 ## 实际验证
 
-本轮汇总见 [摘要及哈希](evidence/sku-defense-20261031/summary.json)。
+本轮汇总见 摘要及哈希（`docs/testing/evidence/sku-defense-20261031/summary.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 - Python全量pytest：164通过、0失败；协议替身明确不代表真实LLM。
 - 全新临时MySQL + 本机Redis隔离命名空间执行 `scripts/verify-mysql-isolated.py --mysql-bin D:/develop/mysql-8.0.31-winx64/bin --maven mvnw.cmd`，未触碰现有业务库；最终状态PASS，196项零失败零跳过、testedSourceMatchesCheckout=true，临时库已清理。

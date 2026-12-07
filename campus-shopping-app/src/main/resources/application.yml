@@ -22,6 +22,11 @@ spring:
       max-request-size: 3MB
 server:
   port: ${PORT:8091}
+  compression:
+    enabled: true
+    min-response-size: 1024
+    # 显式排除 text/event-stream，避免 SSE 实时流被响应压缩缓冲。
+    mime-types: text/html,text/plain,text/css,text/javascript,application/javascript,application/json,image/svg+xml
   servlet:
     session:
       timeout: 30m
@@ -34,6 +39,9 @@ mybatis:
   mapper-locations: classpath:/mybatis/mapper/*_mapper.xml
   configuration:
     map-underscore-to-camel-case: true
+    # Propagation.NEVER 在 Spring 默认 SYNCHRONIZATION_ALWAYS 下仍会绑定外层 SqlSession；
+    # 使用 statement 作用域彻底杜绝内层独立事务提交后，外层非事务查询命中陈旧 L1 缓存（CR-08）。
+    local-cache-scope: statement
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 campus:
   redis:
@@ -43,6 +51,13 @@ campus:
     security-password: ${REDIS_SECURITY_PASSWORD:}
     cache-address: ${REDIS_CACHE_ADDRESS:redis://127.0.0.1:6380}
     cache-password: ${REDIS_CACHE_PASSWORD:}
+    ranking:
+      window-days: ${REDIS_RANKING_WINDOW_DAYS:7}
+      half-life-days: ${REDIS_RANKING_HALF_LIFE_DAYS:3.0}
+    retry:
+      max-queue-size: ${REDIS_RETRY_MAX_QUEUE_SIZE:256}
+      max-attempts: ${REDIS_RETRY_MAX_ATTEMPTS:3}
+      initial-delay-ms: ${REDIS_RETRY_INITIAL_DELAY_MS:200}
   bootstrap:
     enabled: ${BOOTSTRAP_ADMIN:false}
     username: ${ADMIN_USERNAME:}
@@ -60,6 +75,22 @@ campus:
       merchant-ids: ${AI_EGRESS_MERCHANT_IDS:}
     product-sync:
       enabled: ${AI_PRODUCT_VECTOR_SYNC_ENABLED:false}
+    recall:
+      core-pool-size: ${AI_RECALL_CORE_POOL_SIZE:4}
+      max-pool-size: ${AI_RECALL_MAX_POOL_SIZE:16}
+      queue-capacity: ${AI_RECALL_QUEUE_CAPACITY:64}
+      semantic-timeout-ms: ${AI_RECALL_SEMANTIC_TIMEOUT_MS:2500}
+      shutdown-timeout-seconds: ${AI_RECALL_SHUTDOWN_TIMEOUT_SECONDS:5}
+    stream:
+      core-pool-size: ${AI_STREAM_CORE_POOL_SIZE:4}
+      max-pool-size: ${AI_STREAM_MAX_POOL_SIZE:32}
+      drain-seconds: ${AI_STREAM_DRAIN_SECONDS:15}
+    circuit-breaker:
+      enabled: ${AI_CIRCUIT_BREAKER_ENABLED:true}
+      failure-threshold: ${AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD:5}
+      sliding-window-seconds: ${AI_CIRCUIT_BREAKER_SLIDING_WINDOW_SECONDS:30}
+      open-duration-seconds: ${AI_CIRCUIT_BREAKER_OPEN_DURATION_SECONDS:15}
+      slow-call-threshold-ms: ${AI_CIRCUIT_BREAKER_SLOW_CALL_THRESHOLD_MS:15000}
   uploads: ${UPLOAD_DIR:./var/uploads}
   images:
     # 默认 LOCAL，历史本地图片路由保持不变；显式选择 QINIU 才启用云上传。

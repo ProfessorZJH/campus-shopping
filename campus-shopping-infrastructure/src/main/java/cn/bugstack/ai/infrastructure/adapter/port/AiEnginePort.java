@@ -6,8 +6,10 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
@@ -79,6 +81,76 @@ public class AiEnginePort implements IAiEnginePort {
         }
     }
 
+    @Override
+    public boolean supportsStreamReset() {
+        return true;
+    }
+
+    @Override
+    public AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<AiProposalPreviewVO> previewListener
+    ) {
+        if (previewListener == null) return queryStream(query, progress, deltaListener);
+        AiGatewayDTO.Query request = toRequest(query, true, true);
+        try {
+            return toAnswer(
+                gateway.queryStream(request, progress, deltaListener, rawPreview -> {
+                    AiProposalPreviewVO mapped = toProposalPreview(rawPreview);
+                    if (mapped != null) previewListener.accept(mapped);
+                })
+            );
+        } catch (AiGatewayService.RemoteStatusException rejected) {
+            if (rejected.status() != 422) throw rejected;
+            return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));
+        }
+    }
+
+    @Override
+    public AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<AiStreamResetVO> resetListener
+    ) {
+        if (resetListener == null) return queryStream(query, progress, deltaListener, previewListener);
+        AiGatewayDTO.Query request = toRequest(query, true, true);
+        java.util.function.Consumer<AiGatewayDTO.ProposalPreview> mappedPreview =
+            previewListener == null
+                ? null
+                : rawPreview -> {
+                      AiProposalPreviewVO mapped = toProposalPreview(rawPreview);
+                      if (mapped != null) previewListener.accept(mapped);
+                  };
+        java.util.function.Consumer<AiGatewayDTO.StreamReset> mappedReset = rawReset -> {
+            if (rawReset != null) {
+                resetListener.accept(new AiStreamResetVO(rawReset.reason(), rawReset.clearPreview(), rawReset.replacementText(), rawReset.revision()));
+            }
+        };
+        try {
+            return toAnswer(gateway.queryStream(request, progress, deltaListener, mappedPreview, mappedReset));
+        } catch (AiGatewayService.RemoteStatusException rejected) {
+            if (rejected.status() != 422) throw rejected;
+            return toAnswer(queryGatewayWithFallback(toRequest(query, true, false)));
+        }
+    }
+
+    private AiProposalPreviewVO toProposalPreview(AiGatewayDTO.ProposalPreview raw) {
+        if (raw == null) return null;
+        List<AiRecommendationVO> recs = raw
+            .recommendations()
+            .stream()
+            .filter(r -> r != null && text(r.skuId(), 64) && r.quantity() >= 1 && r.quantity() <= 99 && optional(r.reason(), 300))
+            .map(r -> new AiRecommendationVO(r.skuId(), r.quantity(), r.reason()))
+            .toList();
+        String note = optional(raw.note(), 300) ? raw.note() : "";
+        if (recs.isEmpty() && note.isBlank()) return null;
+        return new AiProposalPreviewVO(recs, note);
+    }
+
     private AiGatewayDTO.Query toRequest(AiQueryEntity query, boolean answerPreview) {
         return toRequest(query, answerPreview, false);
     }
@@ -108,24 +180,11 @@ public class AiEnginePort implements IAiEnginePort {
     }
 
     private AiGatewayDTO.Answer queryGatewayWithFallback(AiGatewayDTO.Query request) {
-        AiGatewayDTO.Answer response;
         try {
-            response = gateway.query(request);
+            return gateway.query(request);
         } catch (AiGatewayService.RemoteStatusException rejected) {
-            if (rejected.status() != 422) throw rejected;
-            try {
-                response = gateway.queryLegacy(request);
-            } catch (AiGatewayService.RemoteStatusException legacyRejected) {
-                if (legacyRejected.status() != 422) throw legacyRejected;
-                try {
-                    response = gateway.queryLegacyWithoutExternalScope(request);
-                } catch (AiGatewayService.RemoteStatusException terminalRejected) {
-                    if (terminalRejected.status() != 422) throw terminalRejected;
-                    throw new AppException(ResponseCode.AI_UNAVAILABLE, terminalRejected);
-                }
-            }
+            throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
         }
-        return response;
     }
 
     private AiAnswerVO toAnswer(AiGatewayDTO.Answer response) {
@@ -257,9 +316,7 @@ public class AiEnginePort implements IAiEnginePort {
         try {
             gateway.index(request);
         } catch (AiGatewayService.RemoteStatusException rejected) {
-            if (rejected.status() != 422) throw rejected;
-            if (documentVersion > 1) throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
-            gateway.indexLegacy(request);
+            throw new AppException(ResponseCode.AI_UNAVAILABLE, rejected);
         }
     }
 

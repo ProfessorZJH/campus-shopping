@@ -8,7 +8,7 @@
 python -X utf8 scripts/smoke-agent-v1-1-m1-e2e.py --env-file G:/develop/campus-shopping/.env
 ```
 
-证据：[agent-v1.1-m1-e2e-20261110.json](evidence/agent-v1.1-m1-e2e-20261110.json)
+证据：agent-v1.1-m1-e2e-20261110.json（`docs/testing/evidence/agent-v1.1-m1-e2e-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 ## 结果
 

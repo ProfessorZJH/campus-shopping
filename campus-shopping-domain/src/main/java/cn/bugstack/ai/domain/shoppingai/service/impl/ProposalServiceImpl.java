@@ -42,6 +42,12 @@ public class ProposalServiceImpl implements IProposalService {
         return required(actor, id, false);
     }
 
+    /** 事务内当前读（FOR UPDATE），避免 MySQL REPEATABLE READ 快照读回滚前旧状态。 */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public ProposalVO lockedProposal(String actor, String id) {
+        return required(actor, id, true);
+    }
+
     private ProposalVO required(String actor, String id, boolean lock) {
         ProposalVO p = repository.proposal(id, lock);
         require(p != null && actor.equals(p.userId()), ResponseCode.NOT_FOUND);

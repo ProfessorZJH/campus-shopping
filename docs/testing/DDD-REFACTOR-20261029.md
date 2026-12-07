@@ -25,23 +25,23 @@ Controller 中的显式 catch 按仓库约定保留；统一构造和诊断逻�
 
 | 层级 | 结果 | 证据 |
 |---|---|---|
-| 完整 Maven clean verify | 116 通过、0 失败、0 跳过 | [隔离 MySQL/Maven 汇总](evidence/ddd-refactor-20261029/mysql.json)、[构建清单](evidence/ddd-refactor-20261029/tested-release-manifest.json) |
+| 完整 Maven clean verify | 116 通过、0 失败、0 跳过 | 隔离 MySQL/Maven 汇总（`docs/testing/evidence/ddd-refactor-20261029/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、构建清单（`docs/testing/evidence/ddd-refactor-20261029/tested-release-manifest.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | 真实 MySQL JUnit | 33 项，包含新增 4 项；非 H2 锁/事务模拟 | 汇总中的 Commerce 27、Identity 3、RBAC 3 |
 | 新领域/批量单测 | DddRulesTest 12、OrderBatchQueryTest 4 | 汇总中的独立 suite 结果 |
-| 真实 Java/MySQL/FastAPI HTTP | 173 项通过，AI 为 LOCAL_RETRIEVAL_DEMO | [真实 HTTP](evidence/ddd-refactor-20261029/full-http.json) |
+| 真实 Java/MySQL/FastAPI HTTP | 173 项通过，AI 为 LOCAL_RETRIEVAL_DEMO | 真实 HTTP（`docs/testing/evidence/ddd-refactor-20261029/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | 严格真实响应 Schema | 117 份，校验契约 SHA-256 记录于证据 | HTTP 汇总 contractValidation |
-| 真实 Chromium → Spring | 8 项通过，apiMockUsed=false | [浏览器结果](evidence/ddd-refactor-20261029/frontend-live/results.json) |
+| 真实 Chromium → Spring | 8 项通过，apiMockUsed=false | 浏览器结果（`docs/testing/evidence/ddd-refactor-20261029/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | 数据库升级/完整性专项 | 6 项通过，含重放、脏数据阻断、校验和与 CHECK | MySQL 汇总 checks |
-| 原审查反例回归 | 5 项生产 Java + 3 项 Schema 通过 | [新回归证据](evidence/ddd-refactor-20261029/regression.json)；原 REPRODUCED 文件保留 |
-| 响应 Schema 正反例 | 41 项通过 | [Schema 样例](evidence/ddd-refactor-20261029/api-schemas.json) |
-| DDD 静态边界 | 当前源码通过；10 个故意违规样例被拒绝 | [边界证据](evidence/ddd-refactor-20261029/boundaries.json) |
-| 纯 Java 领域 | 56 项规则 + 5000 步库存随机序列通过 | [领域证据](evidence/domain-rules.json) |
+| 原审查反例回归 | 5 项生产 Java + 3 项 Schema 通过 | 新回归证据（`docs/testing/evidence/ddd-refactor-20261029/regression.json`，已归档于 tag `archive/evidence-pre-20261202`）；原 REPRODUCED 文件保留 |
+| 响应 Schema 正反例 | 41 项通过 | Schema 样例（`docs/testing/evidence/ddd-refactor-20261029/api-schemas.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| DDD 静态边界 | 当前源码通过；10 个故意违规样例被拒绝 | 边界证据（`docs/testing/evidence/ddd-refactor-20261029/boundaries.json`，已归档于 tag `archive/evidence-pre-20261202`） |
+| 纯 Java 领域 | 56 项规则 + 5000 步库存随机序列通过 | 领域证据（`docs/testing/evidence/domain-rules.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 | Python 单测 | 42 通过；本机已有测试依赖，一项 multipart 弃用提示 | 本轮执行 `cd ai-service; python -X utf8 -B -m pytest -q` |
 | API/SDD/格式 | 93 条路由生成一致；SDD 8 项纯 Java + 9 项映射检查；Prettier 通过 | 本轮对应脚本及 format:check 输出 |
 
 本轮没有连接现有业务数据库，没有读取私有 `.env`，没有重启运行中的业务服务。测试脚本创建独立 MySQL datadir、随机回环端口和独立构建目录，结束后已清理临时实例；汇总记录 existingDatabaseUsed=false、temporaryDatabaseCleaned=true。
 
-隔离构建保存了 [422 个受测文件的逐文件摘要](evidence/ddd-refactor-20261029/tested-sources.json)，覆盖 Maven 模块（排除 target 与私有配置）、根 pom 和真实 AI 应用代码。全部测试结束后与当前源码逐项比对，testedSourceMatchesCheckout=true，sourceChangedDuringTest 为空；构建清单同时记录 sourceMatchesBuild=true。该摘要不覆盖整个共享工作区其他未提交任务。已验证的 JAR 与原始 JUnit 报告保存在忽略目录 `var/ddd-refactor-20261029/verified-build/`，本轮没有替换运行中的 JAR。
+隔离构建保存了 422 个受测文件的逐文件摘要（`docs/testing/evidence/ddd-refactor-20261029/tested-sources.json`，已归档于 tag `archive/evidence-pre-20261202`），覆盖 Maven 模块（排除 target 与私有配置）、根 pom 和真实 AI 应用代码。全部测试结束后与当前源码逐项比对，testedSourceMatchesCheckout=true，sourceChangedDuringTest 为空；构建清单同时记录 sourceMatchesBuild=true。该摘要不覆盖整个共享工作区其他未提交任务。已验证的 JAR 与原始 JUnit 报告保存在忽略目录 `var/ddd-refactor-20261029/verified-build/`，本轮没有替换运行中的 JAR。
 
 ## 复现
 

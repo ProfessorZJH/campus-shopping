@@ -26,13 +26,13 @@
 
 这次也运行了test划分作为探索回归；不能随后宣称该划分从未看过，正式基线仍需人工复核与重新确认冻结范围。
 
-[四份运行摘要与逐例规格结果](evidence/ai-sku-constraints-20261031/runs.json) · [Python结果](evidence/ai-sku-constraints-20261031/python-tests.json) · [真实HTTP证据](evidence/ai-sku-constraints-20261031/http-local.json)
+四份运行摘要与逐例规格结果（`docs/testing/evidence/ai-sku-constraints-20261031/runs.json`，已归档于 tag `archive/evidence-pre-20261202`） · Python结果（`docs/testing/evidence/ai-sku-constraints-20261031/python-tests.json`，已归档于 tag `archive/evidence-pre-20261202`） · 真实HTTP证据（`docs/testing/evidence/ai-sku-constraints-20261031/http-local.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 ## 远端完整CI（实现edc5a4e）
 
 [run 41181311636](https://github.com/ProfessorZJH/campus-shopping/actions/runs/41181311636)对应PR HEAD edc5a4e，实际检出GitHub临时合并提交b63d6102，四项必需检查全部success。主作业实际包含：Maven195项零失败/错误/跳过、Python152项、本地dev/受控smoke/Java导入退出0、真实Uvicorn10项、真实跨服务HTTP173项及严格响应117份、Redis双实例9项、真实Spring浏览器8项。两个Chromium契约作业及独立交付镜像/Compose交易链路均成功。实际计数从当前产物路径读取，没有混入压缩包中附带的历史报告。
 
-可选NVIDIA/讯飞/Milvus作业仍SKIPPED，不计真实模型效果通过。四项CI绿色不表示已经合并main；[精简CI证据](evidence/ai-sku-constraints-20261031/ci.json)绑定实现SHA和运行，后续仅证据/任务记录提交的检查见PR最新HEAD。
+可选NVIDIA/讯飞/Milvus作业仍SKIPPED，不计真实模型效果通过。四项CI绿色不表示已经合并main；精简CI证据（`docs/testing/evidence/ai-sku-constraints-20261031/ci.json`，已归档于 tag `archive/evidence-pre-20261202`）绑定实现SHA和运行，后续仅证据/任务记录提交的检查见PR最新HEAD。
 
 ## 原始失败与修正
 

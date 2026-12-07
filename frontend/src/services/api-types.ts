@@ -1,6 +1,6 @@
 /**
- * 传输层类型试点，字段与 docs/api/openapi.json 的生成契约保持一致。
- * 这里只描述 HTTP 响应结构，不复制领域状态机或权限规则。
+ * 传输层类型定义，字段与后端 HTTP / SSE 契约保持一致。
+ * 这里只描述 HTTP 与流式事件响应结构，不复制领域状态机或权限规则。
  */
 export interface ApiEnvelope<T> {
   code: string;
@@ -40,6 +40,7 @@ export interface ProposalItem {
   skuId: string;
   productId?: string | null;
   merchantId: string;
+  merchantName?: string;
   title: string;
   specKey: string;
   imageUrl: string;
@@ -47,6 +48,7 @@ export interface ProposalItem {
   quoteVersion: number;
   quantity: number;
   detailAvailable?: boolean;
+  reason?: string;
 }
 
 export interface Proposal {
@@ -65,4 +67,128 @@ export interface ChatResponse {
   citations: Citation[];
   proposal: Proposal | null;
   latencyMs: number;
+}
+
+export interface ProposalPreviewEvent {
+  conversationId?: string | null;
+  proposalId?: string | null;
+  items: ProposalItem[];
+  citations: Citation[];
+  expiresAt?: string | null;
+}
+
+export interface AuditLogResponseDTO {
+  id: string;
+  actorUserId: string;
+  action: string;
+  targetId: string;
+  merchantId: string | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface AuditLogPageResponseDTO {
+  items: AuditLogResponseDTO[];
+  size: number;
+  hasNext: boolean;
+  nextCursor: string | null;
+}
+
+export interface RouteMetricResponseDTO {
+  method: string;
+  route: string;
+  count: number;
+  status2xx: number;
+  status4xx: number;
+  status5xx: number;
+  avgLatencyMs: number;
+  p50LatencyMs: number;
+  p95LatencyMs: number;
+  p99LatencyMs: number;
+  maxLatencyMs: number;
+}
+
+export interface ObservabilitySnapshotResponseDTO {
+  generatedAt: string;
+  uptimeSeconds: number;
+  inFlightRequests: number;
+  totalRequests: number;
+  status2xxCount: number;
+  status4xxCount: number;
+  status5xxCount: number;
+  errorRate: number;
+  heapUsedBytes: number;
+  heapMaxBytes: number;
+  nonHeapUsedBytes: number;
+  liveThreads: number;
+  peakThreads: number;
+  gcCount: number;
+  gcTimeMs: number;
+  routes: RouteMetricResponseDTO[];
+  customCounters: Record<string, number>;
+}
+
+export type RestockUrgency = 'CRITICAL' | 'LOW' | 'WATCH';
+
+export interface RestockAlertResponseDTO {
+  skuId: string;
+  productId: string;
+  productTitle: string;
+  specKey: string;
+  available: number;
+  recentSoldQuantity: number;
+  estimatedDaysOfCover: number | null;
+  suggestedRestockQuantity: number;
+  urgency: RestockUrgency;
+}
+
+export type MerchantHealthStatus = 'HEALTHY' | 'WATCH' | 'ACTION_REQUIRED';
+
+export interface MerchantInsightsResponseDTO {
+  merchantId: string;
+  merchantName: string;
+  windowDays: number;
+  generatedAt: string;
+  healthStatus: MerchantHealthStatus;
+  totalOrders: number;
+  paidOrders: number;
+  completedOrders: number;
+  refundedOrders: number;
+  refundRate: number | null;
+  completedAmountCent: number;
+  pendingPickupCount: number;
+  readyPickupCount: number;
+  openAfterSaleCount: number;
+  activeSkuCount: number;
+  zeroStockSkuCount: number;
+  lowStockSkuCount: number;
+  restockAlerts: RestockAlertResponseDTO[];
+  actionHints: string[];
+}
+
+export interface GovernanceRiskAlertResponseDTO {
+  code: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW' | string;
+  title: string;
+  count: number;
+  detail: string;
+  targetRoute: string;
+}
+
+export interface PlatformGovernanceOverviewResponseDTO {
+  windowDays: number;
+  generatedAt: string;
+  healthLevel: 'HEALTHY' | 'ATTENTION' | 'CRITICAL' | string;
+  totalMerchants: number;
+  activeMerchants: number;
+  suspendedMerchants: number;
+  pendingApplications: number;
+  totalProducts: number;
+  publishedProducts: number;
+  openAfterSales: number;
+  platformReviewAfterSales: number;
+  failedKnowledgeDocs: number;
+  indexingKnowledgeDocs: number;
+  riskAlerts: GovernanceRiskAlertResponseDTO[];
+  actionHints: string[];
 }

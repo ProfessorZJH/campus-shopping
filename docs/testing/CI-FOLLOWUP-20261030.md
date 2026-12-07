@@ -18,7 +18,7 @@ Windows 现有工作区的部分文本仍使用 CRLF，而 Git 按 `.gitattribut
 
 三项 Node 测试通过。最终暂存版本经 `git checkout-index --all --prefix=<全新临时目录>/` 导出，执行锁定安装、格式检查、依赖审计、UI 生成校验、Schema 校验全部通过；临时目录已清理。依赖审计为 0 漏洞。本次没有改动 Java 业务源码或迁移内容。
 
-[原 CI 各任务结果](evidence/ci-followup-20261030/ci-before-fix.json)、[干净检出修复前](evidence/ci-followup-20261030/clean-checkout-before.json)、[干净检出修复后](evidence/ci-followup-20261030/clean-checkout-after.json)、[Node 回归结果](evidence/ci-followup-20261030/build-reproducibility.txt)。远端 Linux、Docker 和完整业务验收结果以本修复提交对应的 Actions 为准，以上本地记录不代替远端结果。
+原 CI 各任务结果（`docs/testing/evidence/ci-followup-20261030/ci-before-fix.json`，已归档于 tag `archive/evidence-pre-20261202`）、干净检出修复前（`docs/testing/evidence/ci-followup-20261030/clean-checkout-before.json`，已归档于 tag `archive/evidence-pre-20261202`）、干净检出修复后（`docs/testing/evidence/ci-followup-20261030/clean-checkout-after.json`，已归档于 tag `archive/evidence-pre-20261202`）、Node 回归结果（`docs/testing/evidence/ci-followup-20261030/build-reproducibility.txt`，已归档于 tag `archive/evidence-pre-20261202`）。远端 Linux、Docker 和完整业务验收结果以本修复提交对应的 Actions 为准，以上本地记录不代替远端结果。
 
 复现新增回归与构建检查：
 

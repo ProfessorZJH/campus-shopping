@@ -25,9 +25,9 @@
 
 ## 证据文件
 
-- [M1 复跑证据](evidence/agent-v1.1-live-rerun-20261110-2.json)
-- [M1 隔离复验摘要](evidence/agent-v1.1-m1-followup-20261110.json)
-- [M1 Milvus→Java 事实复验](evidence/agent-v1.1-m1-milvus-java-fact-revalidation-20261110.json)
+- M1 复跑证据（`docs/testing/evidence/agent-v1.1-live-rerun-20261110-2.json`，已归档于 tag `archive/evidence-pre-20261202`）
+- M1 隔离复验摘要（`docs/testing/evidence/agent-v1.1-m1-followup-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）
+- M1 Milvus→Java 事实复验（`docs/testing/evidence/agent-v1.1-m1-milvus-java-fact-revalidation-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）
 - [M1 真实端到端](AGENT-V1.1-M1-4.4-20261110.md)
 - [Java/MySQL 事实复验](AGENT-V1.1-JAVA-MYSQL-FACT-REVALIDATION-20261110.md)
 - [M2 Runtime Bridge 跨进程报告](AGENT-V1.1-M2-RUNTIME-BRIDGE-20261110.md)

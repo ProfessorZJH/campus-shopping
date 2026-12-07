@@ -19,11 +19,11 @@
 
 ## 实际验证
 
-最终隔离 `clean verify`：116 项 Java 测试通过，0 失败、0 跳过；真实 HTTP 173 项通过（117 份响应按 OpenAPI 校验）；真实 Spring + Chromium 8 项通过。迁移专项 6 项通过，覆盖五种非法金额/数量写入拒绝；另逐文件比对了 JAR 中全部 UI 与本次编译输出，交付清单的 `sourceMatchesBuild=true`。原始证据见 [MySQL / Maven / HTTP / 浏览器汇总](evidence/engineering/mysql.json)、[真实 HTTP](evidence/engineering/full-http.json)、[真实页面](evidence/engineering/frontend-live/results.json)。
+最终隔离 `clean verify`：116 项 Java 测试通过，0 失败、0 跳过；真实 HTTP 173 项通过（117 份响应按 OpenAPI 校验）；真实 Spring + Chromium 8 项通过。迁移专项 6 项通过，覆盖五种非法金额/数量写入拒绝；另逐文件比对了 JAR 中全部 UI 与本次编译输出，交付清单的 `sourceMatchesBuild=true`。原始证据见 MySQL / Maven / HTTP / 浏览器汇总（`docs/testing/evidence/engineering/mysql.json`，已归档于 tag `archive/evidence-pre-20261202`）、真实 HTTP（`docs/testing/evidence/engineering/full-http.json`，已归档于 tag `archive/evidence-pre-20261202`）、真实页面（`docs/testing/evidence/engineering/frontend-live/results.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
-锁定环境 Python 单测 42 项通过，见 [JUnit XML](evidence/engineering/python.xml)。另有真实 Uvicorn TCP 8 项及真实 JDK HTTP 边界 6 项检查。Chromium 接口替身覆盖旧入口、输入限制、分页、多 SKU、搜索、请求乱序、角色权限、全局排序，见 [脚本汇总](evidence/engineering/browser-contracts.json)；替身不算真实后端通过。测试关闭页面前现在会等待绑定回调结束，避免遗留异步通道异常。
+锁定环境 Python 单测 42 项通过，见 JUnit XML（`docs/testing/evidence/engineering/python.xml`，已归档于 tag `archive/evidence-pre-20261202`）。另有真实 Uvicorn TCP 8 项及真实 JDK HTTP 边界 6 项检查。Chromium 接口替身覆盖旧入口、输入限制、分页、多 SKU、搜索、请求乱序、角色权限、全局排序，见 脚本汇总（`docs/testing/evidence/engineering/browser-contracts.json`，已归档于 tag `archive/evidence-pre-20261202`）；替身不算真实后端通过。测试关闭页面前现在会等待绑定回调结束，避免遗留异步通道异常。
 
-最终 Chromium 接口替身回归共 70 项通过，7 个脚本 stderr 均为空。重构期间漂移门禁曾正确拒绝未同步的构建摘要，重建后通过；[原始失败](evidence/engineering/browser-contracts-before-sync.json)与[失败日志](evidence/engineering/ui-audit-before-sync.txt)保留。npm 审计驱动 Vite 升级为 6.4.5、Java 格式插件升级为 2.11.0，并使用兼容的 Prettier 3.9.10；锁定依赖最终[审计结果](evidence/engineering/npm-audit.json)为 0 项已知漏洞。Vite 补丁范围参考[官方公告](https://github.com/vitejs/vite/security/advisories/GHSA-rq7h-c2jc-7f22)。这不等于已经完成全工程安全审计。
+最终 Chromium 接口替身回归共 70 项通过，7 个脚本 stderr 均为空。重构期间漂移门禁曾正确拒绝未同步的构建摘要，重建后通过；原始失败（`docs/testing/evidence/engineering/browser-contracts-before-sync.json`，已归档于 tag `archive/evidence-pre-20261202`）与失败日志（`docs/testing/evidence/engineering/ui-audit-before-sync.txt`，已归档于 tag `archive/evidence-pre-20261202`）保留。npm 审计驱动 Vite 升级为 6.4.5、Java 格式插件升级为 2.11.0，并使用兼容的 Prettier 3.9.10；锁定依赖最终审计结果（`docs/testing/evidence/engineering/npm-audit.json`，已归档于 tag `archive/evidence-pre-20261202`）为 0 项已知漏洞。Vite 补丁范围参考[官方公告](https://github.com/vitejs/vite/security/advisories/GHSA-rq7h-c2jc-7f22)。这不等于已经完成全工程安全审计。
 
 Docker Engine 当前不可用，**本地交付镜像验收 NOT_RUN**。CI 已配置镜像验收，但本次没有提交或触发远端 CI，不能写为远端已通过。Qdrant、真实 NVIDIA/讯飞/Milvus 删除、性能和生产部署均未在本次复验；历史真实模型证据仍保留原来的范围。
 
@@ -50,7 +50,7 @@ python scripts/build-ui-bundle.py --check
 python scripts/generate-release-manifest.py --require-full-tests --evidence http=docs/testing/evidence/engineering/full-http.json
 ```
 
-`--require-full-tests` 在没有报告、失败、跳过或源码与构建摘要不一致时返回非零。隔离测试生成的 JAR 和构建时清单位于 Git 忽略的 `var/engineering/verified-build/`，不会覆盖运行中的旧 JAR；每轮清单副本随对应验证报告保留；后续 DDD 重构复验的 [116 项构建清单](evidence/ddd-refactor-20261029/tested-release-manifest.json)及范围见 [DDD 整改验收](DDD-REFACTOR-20261029.md)。
+`--require-full-tests` 在没有报告、失败、跳过或源码与构建摘要不一致时返回非零。隔离测试生成的 JAR 和构建时清单位于 Git 忽略的 `var/engineering/verified-build/`，不会覆盖运行中的旧 JAR；每轮清单副本随对应验证报告保留；后续 DDD 重构复验的 116 项构建清单（`docs/testing/evidence/ddd-refactor-20261029/tested-release-manifest.json`，已归档于 tag `archive/evidence-pre-20261202`）及范围见 [DDD 整改验收](DDD-REFACTOR-20261029.md)。
 
 ## 边界
 

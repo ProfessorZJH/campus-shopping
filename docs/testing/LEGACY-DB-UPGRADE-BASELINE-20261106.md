@@ -20,9 +20,9 @@
 | `python scripts/verify-release.py` | PASS（静态边界检查） |
 | `openspec validate legacy-db-upgrade-baseline --strict --no-interactive` | PASS |
 | `python -X utf8 scripts/verify-mysql-isolated.py --mysql-bin D:\\develop\\mysql-8.0.31-winx64\\bin --skip-maven --output docs/testing/evidence/legacy-db-upgrade-baseline-p2.json` | PASS，MySQL 8.0.31 |
-| 同一隔离脚本加 `--maven .\\mvnw.cmd` | Maven reactor BUILD SUCCESS，367 项测试 0 失败/错误；Redis 相关 9 项因未提供隔离 Redis 被跳过，脚本按门禁记为 FAIL，见 [Maven 证据](evidence/legacy-db-upgrade-baseline-p2-maven.json) |
+| 同一隔离脚本加 `--maven .\\mvnw.cmd` | Maven reactor BUILD SUCCESS，367 项测试 0 失败/错误；Redis 相关 9 项因未提供隔离 Redis 被跳过，脚本按门禁记为 FAIL，见 Maven 证据（`docs/testing/evidence/legacy-db-upgrade-baseline-p2-maven.json`，已归档于 tag `archive/evidence-pre-20261202`） |
 
-隔离回放覆盖：空库完整初始化、当前目标结构缺历史补登记、发布基线缺历史补登记、三个真实基线升级后的指纹一致、缺 `trd_cart_item` / `ful_pickup_task` 在 DDL 前拒绝且无迁移表写入、显式审计准入、重复迁移幂等、校验和篡改、脏数据 CHECK 和历史数据保留。逐项结果见 [JSON 证据](evidence/legacy-db-upgrade-baseline-p2.json)。
+隔离回放覆盖：空库完整初始化、当前目标结构缺历史补登记、发布基线缺历史补登记、三个真实基线升级后的指纹一致、缺 `trd_cart_item` / `ful_pickup_task` 在 DDL 前拒绝且无迁移表写入、显式审计准入、重复迁移幂等、校验和篡改、脏数据 CHECK 和历史数据保留。逐项结果见 JSON 证据（`docs/testing/evidence/legacy-db-upgrade-baseline-p2.json`，已归档于 tag `archive/evidence-pre-20261202`）。
 
 ## 未验证与范围边界
 

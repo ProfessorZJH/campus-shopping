@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "9233d6e7cf8c9ae57929c5a8a063430f6978512aeebe4012fb8befedd882e4b6",
+  "schemaFingerprint": "f80be1ed4a0d6db40f071aeabe795b7dd60010ef82fc54282d18a680885d46d6",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -111,6 +111,11 @@
       "version": "V20261126_01",
       "file": "V20261126_01__commerce_rituals_reviews_and_favorites.sql",
       "sha256": "5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b"
+    },
+    {
+      "version": "V20261207_01",
+      "file": "V20261207_01__fulfillment_active_pin_uniqueness.sql",
+      "sha256": "3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b"
     }
   ]
 }

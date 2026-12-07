@@ -20,8 +20,8 @@
 
 ## 验证结果
 
-- [隔离全栈结果](evidence/project-review-20261030/fixed-baseline.json)：全新 MySQL 8.0.31，Maven `clean verify` 181 项通过、0 失败、0 跳过；真实 HTTP 173 项、严格响应 117 份、真实浏览器 8 项通过。构建源文件与当前生产源码一致，临时数据库已清理。AI 路径为本地检索。
-- [修复模式探针](evidence/project-review-20261030/fixed-probes.json)：10 项均为 `FIXED`，含受控数据库锁等待、真实 Spring HTTP、101+ 列表和 Python 模型替身；使用新的临时数据库，已清理。命令：`python -X utf8 -B scripts/probe-project-review.py --expect-fixed --mysql-bin <MySQL bin> --jar <已验证 JAR> --output <结果路径>`。
-- [Python 单测](evidence/project-review-20261030/fixed-python-summary.json)：44 项通过。[本地浏览器契约测试](evidence/project-review-20261030/fixed-browser-contract-summary.json)：旧版及新版共 7 个脚本、70 项检查通过，后端为明确标记的接口替身。Java 可读性、DDD 静态边界与前端格式检查通过；Workflow YAML 解析通过。
+- 隔离全栈结果（`docs/testing/evidence/project-review-20261030/fixed-baseline.json`，已归档于 tag `archive/evidence-pre-20261202`）：全新 MySQL 8.0.31，Maven `clean verify` 181 项通过、0 失败、0 跳过；真实 HTTP 173 项、严格响应 117 份、真实浏览器 8 项通过。构建源文件与当前生产源码一致，临时数据库已清理。AI 路径为本地检索。
+- 修复模式探针（`docs/testing/evidence/project-review-20261030/fixed-probes.json`，已归档于 tag `archive/evidence-pre-20261202`）：10 项均为 `FIXED`，含受控数据库锁等待、真实 Spring HTTP、101+ 列表和 Python 模型替身；使用新的临时数据库，已清理。命令：`python -X utf8 -B scripts/probe-project-review.py --expect-fixed --mysql-bin <MySQL bin> --jar <已验证 JAR> --output <结果路径>`。
+- Python 单测（`docs/testing/evidence/project-review-20261030/fixed-python-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）：44 项通过。本地浏览器契约测试（`docs/testing/evidence/project-review-20261030/fixed-browser-contract-summary.json`，已归档于 tag `archive/evidence-pre-20261202`）：旧版及新版共 7 个脚本、70 项检查通过，后端为明确标记的接口替身。Java 可读性、DDD 静态边界与前端格式检查通过；Workflow YAML 解析通过。
 
 未运行远端 GitHub Actions、Docker/Compose、真实 NVIDIA/讯飞/Milvus、生产代理部署或性能测试。原审查报告的 8 项 `REPRODUCED` 是修复前证据，不应与本轮 `FIXED` 混为一次验收。

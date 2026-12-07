@@ -20,7 +20,7 @@
   - **全量公开商品混合召回**：MySQL 全表上架商品词面加权召回（Top 200） + 可选 Milvus 全目录语义向量召回（Top 80，经 Java MySQL 实时复验状态） + 两级 RRF（$k=60$）融合 + 跨商品 SKU 轮询采样与规格/预算/数量硬约束过滤。
   - **四重知识安全护栏**：知识库可见性/外发双白名单（内部资料默认本地 256 维哈希向量入 SQLite，不外发外部模型）、PII 自动脱敏、Java 侧调用前后三次权限快照指纹复核（防 TOCTOU 越权泄漏）、基于 `turn_token` 600 秒会话租约与 `Propagation.NEVER` 的零数据库锁长调用。
 - **同源三端前端（`frontend/` · Vue 3 + Vite + TypeScript 渐进类型）**：
-  - 零第三方运行时 UI/路由重依赖，采用 **9 模块零 `!important` CSS 架构**并默认锁定为 **淘宝 2025 PC 消费端 + 阿里 Ant Design Pro / 千牛商家工作台** 生产视觉；内置五维身份与商户代次隔离（Epoch Fencing）防异步串号、带内存上限的 SSE 流式解析与断线轮询恢复，完整覆盖**消费者端、商户工作台（含自定义角色 RBAC）、平台管理端及 RAG 检索调试台**共 13 个核心视图（另保留早期 `/legacy.html` 兼容入口与 `/?demo=1#/` 纯前端视觉预览模式）。
+  - 零第三方运行时 UI/路由重依赖，采用 **9 模块零 `!important` CSS 架构**并默认锁定为 **淘宝 2025 PC 消费端 + 阿里 Ant Design Pro / 千牛商家工作台** 生产视觉；内置五维身份与商户代次隔离（Epoch Fencing）防异步串号、带内存上限的 SSE 流式解析与断线轮询恢复，完整覆盖**消费者端、商户工作台（含自定义角色 RBAC）、平台管理端及 RAG 检索调试台**共 13 个核心视图（另保留 `/?demo=1#/` 纯前端视觉预览模式）。
 
 ## 2. 已实现的核心业务闭环
 
@@ -36,7 +36,7 @@
 
 - **毕业设计与答辩专区**：[毕设全周期总控台](docs/thesis/README.md) · [开题答辩攻略与讲稿](docs/thesis/01-OPENING-DEFENSE-GUIDE.md) · [论文六章写作蓝图](docs/thesis/02-THESIS-CHAPTER-BLUEPRINT.md) · [系统图表与46表/111路由速查手册](docs/thesis/03-ARCHITECTURE-AND-DATA-MANUAL.md) · [评测实验SOP与终期答辩Q&A](docs/thesis/04-EXPERIMENT-AND-FINAL-DEFENSE-QA.md) · [双Redis与防刷防爬专题](docs/thesis/06-DUAL-REDIS-AND-ANTI-ABUSE-DEFENSE.md) · [第4章详细设计与实现定稿](docs/thesis/07-CHAPTER-04-DETAILED-DESIGN-AND-IMPLEMENTATION.md)
 - **权威工程与规格索引**：[当前文档入口](docs/README.md) · [当前状态与剩余工作](docs/ROADMAP.md) · [AI 协作与工程约束](AGENTS.md) · [开发与门禁流程](docs/development/AI-WORKFLOW.md) · [架构决策记录 ADR](docs/architecture/decisions.md)
-- **接口、数据与运维手册**：[HTTP 接口文档](docs/api/http-api.md) · [OpenAPI 规范](docs/api/openapi.json) · [行为契约](docs/api/behavior-v1.1.md) · [AI 流式协议](docs/api/streaming.md) · [数据库模型](docs/database/logical-data-model.md) · [R1 运行手册](docs/operations/R1-runbook.md) · [Redis 运行手册](docs/operations/REDIS-12-runbook.md) · [智能导购评测说明](ai-service/evaluation/README.md)
+- **接口、数据与运维手册**：[HTTP 接口文档](docs/api/http-api.md) · [OpenAPI 规范（可直导 Apifox）](docs/api/openapi.json) · [Apifox 导入指南](docs/api/apifox-import.md) · [行为契约](docs/api/behavior-v1.1.md) · [AI 流式协议](docs/api/streaming.md) · [数据库模型](docs/database/logical-data-model.md) · [R1 运行手册](docs/operations/R1-runbook.md) · [Redis 运行手册](docs/operations/REDIS-12-runbook.md) · [智能导购评测说明](ai-service/evaluation/README.md)
 
 ## 4. 本地构建、启动与验证
 
@@ -65,7 +65,6 @@ python scripts/verify-api-contract.py
 python scripts/verify-api-schemas.py
 python scripts/verify-mapper-scan.py
 python scripts/verify-release.py
-python scripts/verify-domain.py
 
 # Python 智能导购服务测试与离线评测
 cd ai-service && python -m pytest -q

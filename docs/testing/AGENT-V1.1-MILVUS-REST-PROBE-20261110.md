@@ -8,7 +8,7 @@ Scope: M1 Milvus transport diagnosis; this report does not close M1 tasks 4.2, 4
 
 An isolated Milvus REST v2 lifecycle probe completed successfully against the configured endpoint. The probe created a random collection, inserted two synthetic 3-dimensional vectors, loaded the collection, searched it, upserted one entity, deleted one entity, dropped the collection, and verified that the collection no longer existed.
 
-Evidence: [agent-v1.1-milvus-rest-probe-20261110.json](evidence/agent-v1.1-milvus-rest-probe-20261110.json)
+Evidence: agent-v1.1-milvus-rest-probe-20261110.json（`docs/testing/evidence/agent-v1.1-milvus-rest-probe-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 All nine lifecycle steps returned HTTP 200 with Milvus response code `0`. The final `has` check returned `false`, and `cleanupVerified=true`. The probe used only a random isolated collection and synthetic vectors; `productionProductCollectionModified=false`.
 
@@ -20,7 +20,7 @@ The REST result demonstrates that the configured service is reachable through it
 - TLS handshake on port 19530 passed.
 - TLS verification on port 443 was blocked by certificate hostname verification (`verifyCode=62`).
 
-Evidence: [agent-v1.1-milvus-diagnostic-20261110.json](evidence/agent-v1.1-milvus-diagnostic-20261110.json)
+Evidence: agent-v1.1-milvus-diagnostic-20261110.json（`docs/testing/evidence/agent-v1.1-milvus-diagnostic-20261110.json`，已归档于 tag `archive/evidence-pre-20261202`）
 
 The current result should therefore be treated as transport evidence for the REST adapter work, not as proof that `ProductIndex` or the existing Milvus client has completed real product acceptance.
 

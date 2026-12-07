@@ -5147,6 +5147,89 @@
   margin-top: 8px;
 }
 
+.offline-pickup-panel,
+.offline-pickup-inline {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.offline-pickup-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.offline-pickup-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.offline-pickup-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.offline-pickup-card {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.offline-pickup-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.offline-pickup-eyebrow {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.offline-pickup-code {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.offline-pickup-meta p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.offline-pickup-meta small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
 .text-go-shop {
   color: var(--color-brand);
   font-size: 13px;
@@ -5944,6 +6027,23 @@
   font-size: 15px;
 }
 
+.account-security-card {
+  margin-bottom: 14px;
+}
+
+.account-security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.account-security-actions .teal-button {
+  margin-top: 0;
+  min-height: 40px;
+  font-size: 14px;
+}
+
 .invitation-line {
   display: flex;
   justify-content: space-between;
@@ -6409,5 +6509,322 @@
   .shop-product-grid.grid-xiaohongshu {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 14px;
+  }
+}
+
+.discovery-product {
+  background: var(--surface, white);
+  color: inherit;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.discovery-product .home-product-info {
+  display: grid;
+  gap: 4px;
+}
+
+/* ==========================================================================
+   全局键盘快捷命令面板 (Ctrl+K / Meta+K · QuickCommandBar.vue)
+   全视口 320px / 390px / 1440px 零横向溢出
+   ========================================================================== */
+.quick-cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(12px, 10vh, 84px) 12px 16px;
+  background: rgba(15, 23, 42, 0.44);
+}
+
+.quick-cmd-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: min(500px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.quick-cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-default);
+  min-width: 0;
+}
+
+.quick-cmd-search-icon {
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.quick-cmd-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  color: var(--ink-primary);
+}
+
+.quick-cmd-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.quick-cmd-esc-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.quick-cmd-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.quick-cmd-row {
+  min-width: 0;
+}
+
+.quick-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  text-align: left;
+  color: var(--ink-primary);
+  min-width: 0;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.quick-cmd-item.is-active,
+.quick-cmd-item:hover {
+  background: var(--color-brand-soft);
+}
+
+.quick-cmd-item-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.quick-cmd-item.is-active .quick-cmd-item-icon {
+  background: #ffffff;
+  color: var(--color-brand);
+}
+
+.quick-cmd-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.quick-cmd-item-main strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-cmd-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-cmd-item-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.quick-cmd-group-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.quick-cmd-current-tag {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.quick-cmd-empty {
+  padding: 26px 14px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.quick-cmd-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  font-size: 11.5px;
+}
+
+.quick-cmd-foot kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 3px;
+  border-radius: 4px;
+  border: 1px solid var(--border-default);
+  background: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 420px) {
+  .quick-cmd-group-pill {
+    display: none;
+  }
+
+  .quick-cmd-foot {
+    gap: 8px;
+    font-size: 11px;
+  }
+}
+
+/* ==========================================================================
+   校园时段发现导览横条 (.campus-daypart-strip / HomeDiscoveryBanner)
+   ========================================================================== */
+.campus-daypart-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 10px 0 6px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.campus-daypart-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.campus-daypart-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.campus-daypart-copy {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.campus-daypart-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.campus-daypart-cta:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+@media (max-width: 480px) {
+  .campus-daypart-strip {
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+
+  .campus-daypart-copy {
+    font-size: 12px;
   }
 }

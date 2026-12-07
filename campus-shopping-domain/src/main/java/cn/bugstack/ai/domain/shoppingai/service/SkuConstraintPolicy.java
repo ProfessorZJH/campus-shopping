@@ -11,14 +11,11 @@ public final class SkuConstraintPolicy {
         "不要推荐|不想要|不想选|不想买|不需要|不要选|不推荐|不接受|不喜欢|不要|不选|不买|不用|别推荐|别选|别买|排除|不考虑|不含|不是|拒绝|非";
     private static final String CUES = NEGATIVE + "|只要|想要|规格为|规格是|要|选择|选|换成|改成|改为";
     private static final Pattern CUE_PREFIX = Pattern.compile("^(" + CUES + ")");
-    private static final Pattern FOLLOWUP = Pattern.compile("这个|那个|它|换一个|换一款|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|这些");
     private static final Pattern PRICE_CLAUSE = Pattern.compile(
         "^(?:(?:超过|高于|大于|多于|贵于)\\s*[\\d零〇一二两三四五六七八九十百千万点.]+\\s*(?:元|块钱|块)?(?:(?:的|买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来).*)?|(?:太|很|过|偏)?(?:贵|便宜|高价|低价)(?:的.*)?)$"
     );
     private static final Pattern SHOPPING_VERB = Pattern.compile("^(?:买|购买|挑|挑选|找|看|看看|推荐|下单|加购|来)+");
-    private static final Pattern QTY_PREFIX = Pattern.compile(
-        "^[0-9一二两三四五六七八九十]+(?:个|件|份|瓶|盒|包|本|支|杯|袋|斤|条|双|把|台|张|根|套|箱|桶|罐|卷|只|副|对)(?!装)"
-    );
+    private static final Pattern QTY_PREFIX = Pattern.compile("^[0-9一二两三四五六七八九十]+" + ConstraintSet.UNIT);
 
     private SkuConstraintPolicy() {}
 
@@ -34,7 +31,8 @@ public final class SkuConstraintPolicy {
         return result;
     }
 
-    private static String dimension(String term) {
+    private static String dimension(String term, Map<String, String> axes) {
+        if (axes.containsKey(term)) return axes.get(term);
         if (term.endsWith("装")) return "pack";
         if (term.endsWith("色")) return "color";
         if (term.endsWith("杯")) return "cup";
@@ -42,10 +40,13 @@ public final class SkuConstraintPolicy {
         for (String[] axis : new String[][] { { "ml|l", "volume" }, { "kg|g", "mass" }, { "cm|mm", "length" }, { "码", "size" } }) {
             if (term.matches("\\d+(?:\\.\\d+)?(?:" + axis[0] + ")")) return axis[1];
         }
-        return "spec";
+        if (term.endsWith("糖")) return "sweetness";
+        if (term.endsWith("味")) return "flavor";
+        if (Set.of("xs", "s", "m", "l", "xl", "xxl").contains(term)) return "size";
+        return term;
     }
 
-    public record Constraints(Set<String> required, Set<String> forbidden, boolean ambiguous) {
+    public record Constraints(Set<String> required, Set<String> forbidden, boolean ambiguous, Map<String, String> catalogAxes) {
         public boolean active() {
             return ambiguous || !required.isEmpty() || !forbidden.isEmpty();
         }
@@ -56,7 +57,7 @@ public final class SkuConstraintPolicy {
                 !ambiguous &&
                 actual.containsAll(required) &&
                 Collections.disjoint(actual, forbidden) &&
-                forbidden.stream().allMatch(term -> actual.stream().anyMatch(v -> dimension(v).equals(dimension(term))))
+                forbidden.stream().allMatch(term -> actual.stream().anyMatch(v -> dimension(v, catalogAxes).equals(dimension(term, catalogAxes))))
             );
         }
     }
@@ -115,7 +116,7 @@ public final class SkuConstraintPolicy {
         Set<String> required = new HashSet<>(),
             forbidden = new HashSet<>();
         boolean ambiguous = Pattern.compile("不是不要|并非不要").matcher(text).find();
-        if (terms.isEmpty()) return new Constraints(Set.of(), Set.of(), ambiguous);
+        if (terms.isEmpty()) return new Constraints(Set.of(), Set.of(), ambiguous, Map.of());
         String pattern = terms
             .stream()
             .sorted(
@@ -139,58 +140,67 @@ public final class SkuConstraintPolicy {
             if (suffix.split("[,，。;；!?？]", -1)[0].matches(".*都(?:不要|不选|不考虑)$")) negative = true;
             (negative ? forbidden : required).add(term);
         }
-        return new Constraints(Set.copyOf(required), Set.copyOf(forbidden), ambiguous || !Collections.disjoint(required, forbidden));
+        return new Constraints(Set.copyOf(required), Set.copyOf(forbidden), ambiguous || !Collections.disjoint(required, forbidden), Map.of());
     }
 
     /** history仅含按时间排序的用户消息；新规格替换同维度历史约束。 */
     public static Constraints resolve(String question, List<String> history, List<String> specs, List<String> titles) {
         Set<String> vocabulary = new HashSet<>();
         Set<String> knownValues = new HashSet<>();
+        Map<String, Set<String>> labels = new HashMap<>();
         specs.forEach(s -> {
+            for (String part : normalize(s).split("[,，;；/|、]")) {
+                int at = part.lastIndexOf(':');
+                if (at > 0) labels.computeIfAbsent(part.substring(at + 1), key -> new HashSet<>()).add(part.substring(0, at));
+            }
             for (String value : values(s)) {
                 knownValues.add(value);
                 if (value.length() >= 2) vocabulary.add(value);
             }
+        });
+        Map<String, String> catalogAxes = new HashMap<>();
+        labels.forEach((value, names) -> {
+            if (names.size() == 1) catalogAxes.put(value, names.iterator().next());
         });
         List<String> sortedTitles = titles.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
         Constraints current = extract(question, vocabulary, sortedTitles);
         Set<String> required = new HashSet<>(current.required()),
             forbidden = new HashSet<>(current.forbidden()),
             axes = new HashSet<>();
-        required.forEach(v -> axes.add(dimension(v)));
-        forbidden.forEach(v -> axes.add(dimension(v)));
+        required.forEach(v -> axes.add(dimension(v, catalogAxes)));
+        forbidden.forEach(v -> axes.add(dimension(v, catalogAxes)));
         boolean ambiguous = current.ambiguous();
         ambiguous |= current
             .forbidden()
             .stream()
             .anyMatch(value -> !knownValues.contains(value));
-        if (FOLLOWUP.matcher(question).find()) {
+        if (ConstraintSet.FOLLOWUP.matcher(question).find()) {
             for (int i = history.size() - 1; i >= 0; i--) {
                 var inherited = extract(history.get(i), vocabulary, sortedTitles);
                 Set<String> newAxes = new HashSet<>();
-                inherited.required().forEach(v -> newAxes.add(dimension(v)));
-                inherited.forbidden().forEach(v -> newAxes.add(dimension(v)));
+                inherited.required().forEach(v -> newAxes.add(dimension(v, catalogAxes)));
+                inherited.forbidden().forEach(v -> newAxes.add(dimension(v, catalogAxes)));
                 newAxes.removeAll(axes);
                 inherited
                     .required()
                     .stream()
-                    .filter(v -> newAxes.contains(dimension(v)))
+                    .filter(v -> newAxes.contains(dimension(v, catalogAxes)))
                     .forEach(required::add);
                 inherited
                     .forbidden()
                     .stream()
-                    .filter(v -> newAxes.contains(dimension(v)))
+                    .filter(v -> newAxes.contains(dimension(v, catalogAxes)))
                     .forEach(forbidden::add);
                 if (!newAxes.isEmpty()) ambiguous |= inherited.ambiguous();
                 ambiguous |= inherited
                     .forbidden()
                     .stream()
-                    .filter(value -> newAxes.contains(dimension(value)))
+                    .filter(value -> newAxes.contains(dimension(value, catalogAxes)))
                     .anyMatch(value -> !knownValues.contains(value));
                 axes.addAll(newAxes);
-                if (!FOLLOWUP.matcher(history.get(i)).find()) break;
+                if (!ConstraintSet.FOLLOWUP.matcher(history.get(i)).find()) break;
             }
         }
-        return new Constraints(Set.copyOf(required), Set.copyOf(forbidden), ambiguous);
+        return new Constraints(Set.copyOf(required), Set.copyOf(forbidden), ambiguous, Map.copyOf(catalogAxes));
     }
 }

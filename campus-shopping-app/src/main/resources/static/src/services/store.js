@@ -1,5 +1,6 @@
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
+import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
 const { reactive } = Vue;
 export const preview =
   window.__CAMPUS_TEST_DEMO__ === true ||
@@ -25,6 +26,7 @@ export const store = reactive({
   proposal: null,
   photo: null,
   reloadId: 0,
+  favoriteIds: null,
   publicPage: { page: 1, size: 20, total: 0, hasNext: false },
   merchantPage: { page: 1, size: 9, total: 0, hasNext: false },
 });
@@ -40,19 +42,61 @@ let merchantEpoch = 0,
   sessionEpoch = 0,
   publicEpoch = 0,
   baseEpoch = 0;
+let authMePromise = null,
+  authMeEpoch = -1;
 const actorId = (user) => user?.userId || user?.id || user?.username || '';
+function hasSessionResidue() {
+  return Boolean(
+    store.user ||
+    store.workspace ||
+    store.merchantId ||
+    store.conversationId ||
+    store.messages.length ||
+    store.proposal ||
+    store.photo ||
+    store.cartCount ||
+    store.favoriteIds !== null,
+  );
+}
+function fetchSessionUser(stamp) {
+  if (authMePromise && authMeEpoch === stamp) return authMePromise;
+  authMeEpoch = stamp;
+  const pending = api('/auth/me').finally(() => {
+    if (authMePromise === pending) {
+      authMePromise = null;
+      authMeEpoch = -1;
+    }
+  });
+  authMePromise = pending;
+  return pending;
+}
 // 身份和商户发生切换后，任何已发出的旧请求都不得回写新上下文。
 export function replaceSession(user) {
+  const nextUser = user || null;
+  const previousActor = actorId(store.user);
+  const nextActor = actorId(nextUser);
+  const purgeCatalog =
+    !nextUser ||
+    Boolean(store.workspace) ||
+    (Boolean(previousActor) && previousActor !== nextActor);
+  if (!nextUser) {
+    if (previousActor) clearUserPickupCache(previousActor);
+    clearAllPickupCache();
+  } else if (previousActor && previousActor !== nextActor) {
+    clearUserPickupCache(previousActor);
+  }
   resetCsrf();
+  authMePromise = null;
+  authMeEpoch = -1;
   ++store.identityVersion;
   ++sessionEpoch;
   ++baseEpoch;
   ++merchantEpoch;
   ++publicEpoch;
-  store.user = user;
+  store.user = nextUser;
   store.workspace = null;
   store.merchantId = '';
-  if (!user) {
+  if (purgeCatalog) {
     store.products = [];
     store.merchants = [];
     store.publicPage = { page: 1, size: 20, total: 0, hasNext: false };
@@ -66,21 +110,27 @@ export function replaceSession(user) {
   store.loading = false;
   store.error = '';
   store.toast = '';
+  store.favoriteIds = null;
   clearTimeout(toastTimer);
+  toastTimer = undefined;
   store.merchantPage = { page: 1, size: 9, total: 0, hasNext: false };
-  if (user && !preview) warmCsrf();
+  if (nextUser && !preview) warmCsrf();
+}
+export function setFavoriteIds(ids) {
+  store.favoriteIds = Array.isArray(ids) ? [...new Set(ids)] : [];
+}
+export function updateFavoriteId(productId, favorited) {
+  if (!productId) return;
+  const current = Array.isArray(store.favoriteIds) ? store.favoriteIds : [];
+  if (favorited) {
+    if (!current.includes(productId)) store.favoriteIds = [productId, ...current];
+  } else {
+    store.favoriteIds = current.filter((id) => id !== productId);
+  }
 }
 onUnauthorized(() => {
-  if (
-    store.user ||
-    store.workspace ||
-    store.merchantId ||
-    store.messages.length ||
-    store.proposal ||
-    store.photo ||
-    store.cartCount
-  )
-    replaceSession(null);
+  if (hasSessionResidue()) replaceSession(null);
+  else clearAllPickupCache();
 });
 setIdentityGuard({
   currentActor: () => actorId(store.user),
@@ -128,11 +178,13 @@ export function setRoute() {
   store.route = next;
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
-export async function loadPublic({ signal } = {}) {
-  const stamp = ++publicEpoch,
+export async function loadPublic({ signal, skipProducts = false } = {}) {
+  const stamp = skipProducts ? publicEpoch : ++publicEpoch,
     baseStamp = ++baseEpoch;
-  store.error = '';
-  store.loading = true;
+  if (!skipProducts) {
+    store.error = '';
+    store.loading = true;
+  }
   if (preview) {
     store.products = DEMO_PRODUCTS.filter((p) => p.status === 'PUBLISHED');
     store.merchants = DEMO_MERCHANTS;
@@ -142,7 +194,7 @@ export async function loadPublic({ signal } = {}) {
     return;
   }
   try {
-    const [merchants, categories, products] = await Promise.all([
+    const tasks = [
       api('/merchants/public/page' + query({ page: 1, size: 50 }), { signal }).then((result) => {
         if (baseStamp === baseEpoch) store.merchants = result?.items || [];
         return result;
@@ -151,8 +203,12 @@ export async function loadPublic({ signal } = {}) {
         if (baseStamp === baseEpoch) store.categories = result || [];
         return result;
       }),
-      api('/products/page' + query({ page: 1, size: 20 }), { signal }),
-    ]);
+    ];
+    if (!skipProducts) {
+      tasks.push(api('/products/page' + query({ page: 1, size: 20 }), { signal }));
+    }
+    const [merchants, categories, products] = await Promise.all(tasks);
+    if (skipProducts) return;
     if (!publicSearchCurrent(stamp)) return;
     store.merchants = merchants?.items || [];
     store.categories = categories || [];
@@ -164,12 +220,12 @@ export async function loadPublic({ signal } = {}) {
       hasNext: !!products?.hasNext,
     };
   } catch (err) {
-    if (publicSearchCurrent(stamp)) {
+    if (!skipProducts && publicSearchCurrent(stamp)) {
       store.error = err.message;
       store.products = [];
     }
   } finally {
-    if (publicSearchCurrent(stamp)) store.loading = false;
+    if (!skipProducts && publicSearchCurrent(stamp)) store.loading = false;
   }
 }
 export async function loadMerchant({
@@ -217,7 +273,7 @@ export async function loadMerchant({
       store.workspace && store.user && !contextOnly
         ? [store.user, store.workspace, store.categories]
         : await Promise.all([
-            store.user ? Promise.resolve(store.user) : api('/auth/me'),
+            store.user ? Promise.resolve(store.user) : fetchSessionUser(authStamp),
             api('/workspace'),
             api('/categories'),
           ]);
@@ -287,8 +343,18 @@ export async function loadSession() {
   const stamp = sessionEpoch,
     original = actorId(store.user);
   try {
-    const user = await api('/auth/me');
+    const user = await fetchSessionUser(stamp);
     if (stamp === sessionEpoch && actorId(store.user) === original) {
+      if (!user) {
+        if (hasSessionResidue()) replaceSession(null);
+        else clearAllPickupCache();
+        return;
+      }
+      const next = actorId(user);
+      if (original && next && original !== next) {
+        replaceSession(user);
+        return;
+      }
       store.user = user;
       if (user) warmCsrf();
     }
@@ -297,10 +363,11 @@ export async function loadSession() {
     if (
       stamp === sessionEpoch &&
       actorId(store.user) === original &&
-      store.user &&
       (err.status === 401 || err.code === 'A0004')
-    )
-      replaceSession(null);
+    ) {
+      if (hasSessionResidue()) replaceSession(null);
+      else clearAllPickupCache();
+    }
   }
 }
 /** Workspace permissions are a display hint only; every Java write endpoint rechecks current DB state. */
@@ -311,7 +378,11 @@ export function isOwner() {
   return (
     preview ||
     !!store.workspace?.memberships?.some(
-      (m) => m.merchantId === store.merchantId && m.role === 'OWNER' && m.status === 'ACTIVE',
+      (m) =>
+        m.merchantId === store.merchantId &&
+        m.role === 'OWNER' &&
+        m.status === 'ACTIVE' &&
+        (!m.userId || !store.user?.userId || m.userId === store.user.userId),
     )
   );
 }
