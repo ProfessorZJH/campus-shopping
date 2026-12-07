@@ -19,8 +19,10 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.springframework.stereotype.Component;
 
@@ -138,6 +140,47 @@ public class AiEnginePort implements IAiEnginePort {
         }
     }
 
+    @Override
+    public boolean supportsUiPatch() {
+        return true;
+    }
+
+    @Override
+    public AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiProposalPreviewVO> previewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
+    ) {
+        if (uiPatchListener == null) return queryStream(query, progress, deltaListener, previewListener, resetListener);
+        AiGatewayDTO.Query request = toRequest(query, true, true, true);
+        Consumer<AiGatewayDTO.ProposalPreview> mappedPreview =
+            previewListener == null
+                ? null
+                : rawPreview -> {
+                      AiProposalPreviewVO mapped = toProposalPreview(rawPreview);
+                      if (mapped != null) previewListener.accept(mapped);
+                  };
+        Consumer<AiGatewayDTO.StreamReset> mappedReset =
+            resetListener == null
+                ? null
+                : rawReset -> {
+                      if (rawReset != null) {
+                          resetListener.accept(
+                              new AiStreamResetVO(rawReset.reason(), rawReset.clearPreview(), rawReset.replacementText(), rawReset.revision())
+                          );
+                      }
+                  };
+        try {
+            return toAnswer(gateway.queryStream(request, progress, deltaListener, mappedPreview, mappedReset, uiPatchListener));
+        } catch (AiGatewayService.RemoteStatusException rejected) {
+            if (rejected.status() != 422) throw rejected;
+            return toAnswer(queryGatewayWithFallback(toRequest(query, true, false, false)));
+        }
+    }
+
     private AiProposalPreviewVO toProposalPreview(AiGatewayDTO.ProposalPreview raw) {
         if (raw == null) return null;
         List<AiRecommendationVO> recs = raw
@@ -152,10 +195,14 @@ public class AiEnginePort implements IAiEnginePort {
     }
 
     private AiGatewayDTO.Query toRequest(AiQueryEntity query, boolean answerPreview) {
-        return toRequest(query, answerPreview, false);
+        return toRequest(query, answerPreview, false, false);
     }
 
     private AiGatewayDTO.Query toRequest(AiQueryEntity query, boolean answerPreview, boolean streamText) {
+        return toRequest(query, answerPreview, streamText, false);
+    }
+
+    private AiGatewayDTO.Query toRequest(AiQueryEntity query, boolean answerPreview, boolean streamText, boolean streamUiPatch) {
         return new AiGatewayDTO.Query(
             query.question(),
             query.allowedDocumentIds(),
@@ -175,7 +222,8 @@ public class AiEnginePort implements IAiEnginePort {
             query.semanticSkuIds(),
             query.externalDocumentIds(),
             answerPreview,
-            streamText
+            streamText,
+            streamUiPatch
         );
     }
 

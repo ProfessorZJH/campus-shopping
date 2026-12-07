@@ -10,6 +10,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 
@@ -74,6 +75,27 @@ public interface IShoppingAiCase {
         LongConsumer progress
     ) {
         return chatStream(actor, conversation, question, conversationReady, stageListener, deltaListener, proposalPreviewListener, progress);
+    }
+
+    /** 是否原生支持 GenUI 流式 ui_patch 事件；默认 false 以向后兼容仅实现或 mock 旧 9 参重载的调用方。 */
+    default boolean supportsUiPatch() {
+        return false;
+    }
+
+    /** 流式导购并支持透传经 Java 权威门控净化与报价水合的 ui_patch 事件；旧调用方继续复用原有重载。 */
+    default ChatResult chatStream(
+        String actor,
+        String conversation,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener,
+        LongConsumer progress
+    ) {
+        return chatStream(actor, conversation, question, conversationReady, stageListener, deltaListener, proposalPreviewListener, resetListener, progress);
     }
 
     List<MessageVO> history(String actor, String conversation);

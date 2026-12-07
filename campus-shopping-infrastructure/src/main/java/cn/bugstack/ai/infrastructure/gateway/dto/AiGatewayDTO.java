@@ -1,6 +1,7 @@
 package cn.bugstack.ai.infrastructure.gateway.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
@@ -35,8 +36,23 @@ public final class AiGatewayDTO {
         List<String> semanticSkuIds,
         List<String> externalDocumentIds,
         boolean answerPreview,
-        boolean streamText
+        boolean streamText,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean streamUiPatch
     ) {
+        public Query(
+            String question,
+            List<String> allowedDocumentIds,
+            List<Offer> offers,
+            List<History> history,
+            String retrievalQuery,
+            List<String> semanticSkuIds,
+            List<String> externalDocumentIds,
+            boolean answerPreview,
+            boolean streamText
+        ) {
+            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, answerPreview, streamText, false);
+        }
+
         public Query(
             String question,
             List<String> allowedDocumentIds,
@@ -47,7 +63,7 @@ public final class AiGatewayDTO {
             List<String> externalDocumentIds,
             boolean answerPreview
         ) {
-            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, answerPreview, false);
+            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, answerPreview, false, false);
         }
 
         public Query(
@@ -59,7 +75,7 @@ public final class AiGatewayDTO {
             List<String> semanticSkuIds,
             List<String> externalDocumentIds
         ) {
-            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, true, false);
+            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, true, false, false);
         }
     }
 

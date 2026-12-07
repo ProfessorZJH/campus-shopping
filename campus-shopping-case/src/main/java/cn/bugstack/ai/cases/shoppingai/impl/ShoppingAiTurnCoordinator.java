@@ -24,6 +24,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiAuthoritySanitizer;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
@@ -248,6 +249,32 @@ final class ShoppingAiTurnCoordinator {
         Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
+        return runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            conversationReady,
+            stageListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            null,
+            progress
+        );
+    }
+
+    ChatResult runTurn(
+        String cleanActor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener,
+        LongConsumer progress
+    ) {
         String cleanConversationId = cleanOptionalId(conversationId, "会话编号");
         String normalizedQuestion = cleanPrompt(question, "问题", MAX_CHAT_QUESTION_LENGTH);
         ConversationTurnVO turn = beginOwnedTurn(cleanActor, cleanConversationId, normalizedQuestion);
@@ -263,6 +290,7 @@ final class ShoppingAiTurnCoordinator {
                 deltaListener,
                 proposalPreviewListener,
                 resetListener,
+                uiPatchListener,
                 progress
             );
             completed = true;
@@ -320,11 +348,12 @@ final class ShoppingAiTurnCoordinator {
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
         Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener,
         LongConsumer progress
     ) {
         String conversation = turn.conversationId();
         if (orderQuery != null && ShoppingAnswerPolicy.personalOrderInquiry(question)) {
-            return answerPersonalOrderInquiry(actor, turn, question, stageListener, deltaListener);
+            return answerPersonalOrderInquiry(actor, turn, question, stageListener, deltaListener, uiPatchListener);
         }
         if (stageListener != null) stageListener.accept("recall");
         TurnContext context = assembleContext(actor, conversation, question);
@@ -332,7 +361,7 @@ final class ShoppingAiTurnCoordinator {
         ensureTurnActive(actor, conversation);
         if (stageListener != null) stageListener.accept("generating");
         StreamEmissionState emission = new StreamEmissionState();
-        AiAnswerVO answer = invokeAiEngine(actor, context, deltaListener, proposalPreviewListener, resetListener, progress, emission);
+        AiAnswerVO answer = invokeAiEngine(actor, context, deltaListener, proposalPreviewListener, resetListener, uiPatchListener, progress, emission);
         require(answer != null, ResponseCode.AI_UNAVAILABLE);
 
         ensureTurnActive(actor, conversation);
@@ -345,6 +374,10 @@ final class ShoppingAiTurnCoordinator {
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, rawCitations, current);
         List<AiRecommendationVO> rawRecommendations = answer.recommendations() == null ? List.of() : answer.recommendations();
         List<ProposalItemVO> items = reconcileProposalItems(context, rawRecommendations);
+        Map<String, String> visibilityByDoc = current
+            .stream()
+            .collect(Collectors.toMap(KnowledgeScopeVO::id, KnowledgeScopeVO::visibility, (first, second) -> first));
+        boolean hasNonPublicCitation = citations.stream().anyMatch(c -> !"PUBLIC".equals(visibilityByDoc.get(c.documentId())));
         AiAnswerVO safe = buildSafeAnswer(context, answer, citations, rawRecommendations, items, current);
 
         // 落库前执行最终权限与轮次活性复核，确保撤销授权或迟到取消绝不写入旧结果。
@@ -352,12 +385,16 @@ final class ShoppingAiTurnCoordinator {
         ensureTurnActive(actor, conversation);
         ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, context.fingerprint());
         reconcileStreamEmission(conversation, safe.answer(), items, deltaListener, resetListener, emission);
+        emitFinalAuthoritativeUiPatch(conversation, safe, items, citations, context, proposal, hasNonPublicCitation, emission, uiPatchListener);
         return new ChatResult(conversation, safe, proposal);
     }
 
     private TurnContext assembleContext(String actor, String conversationId, String question) {
         List<KnowledgeScopeVO> documents = safeReadableScope(actor);
         String fingerprint = scopeFingerprint(documents);
+        Map<String, String> visibilityByDoc = documents
+            .stream()
+            .collect(Collectors.toMap(KnowledgeScopeVO::id, KnowledgeScopeVO::visibility, (first, second) -> first));
         List<MessageVO> rawHistory = boundHistory(conversations.messages(actor, conversationId, HISTORY_CONTEXT_LIMIT), HISTORY_CONTEXT_LIMIT);
         List<MessageVO> history = evidenceAssembler.sanitizeHistory(actor, rawHistory, fingerprint, documents);
         AiRecallVO recall;
@@ -385,7 +422,16 @@ final class ShoppingAiTurnCoordinator {
             candidateSnapshot.semanticSkuIds(),
             externalAllowedDocumentIds(documents)
         );
-        return new TurnContext(conversationId, question, fingerprint, history, candidateSnapshot, aiQuery, ShoppingAnswerPolicy.knowledgeQuestion(question));
+        return new TurnContext(
+            conversationId,
+            question,
+            fingerprint,
+            history,
+            candidateSnapshot,
+            aiQuery,
+            ShoppingAnswerPolicy.knowledgeQuestion(question),
+            visibilityByDoc
+        );
     }
 
     /** 零延迟直通 + 64 字已发尾窗快检（不叠加二次 hold-back 缓冲）；命中风险即刻中断原流并交终态发 reset。 */
@@ -395,6 +441,7 @@ final class ShoppingAiTurnCoordinator {
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
         Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener,
         LongConsumer progress,
         StreamEmissionState emission
     ) {
@@ -469,15 +516,51 @@ final class ShoppingAiTurnCoordinator {
                 }
             };
         }
+        Consumer<Map<String, Object>> guardedUiPatch = null;
+        if (uiPatchListener != null) {
+            Map<String, GenUiAuthoritySanitizer.AuthoritativeQuote> liveQuotes = GenUiAuthoritySanitizer.buildLiveQuoteMap(
+                context.candidateSnapshot().quotes(),
+                context.candidateSnapshot().available(),
+                context.candidateSnapshot().candidates()
+            );
+            guardedUiPatch = rawPatch -> {
+                throttledTurnCheck.run();
+                if (rawPatch == null || emission.streamAborted) return;
+                if (hasNonPublicCitationInPatch(rawPatch, context.visibilityByDoc())) {
+                    emission.streamAborted = true;
+                    log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=NON_PUBLIC_UI_CITATION", safeLogId(context.conversationId()));
+                    return;
+                }
+                Map<String, Object> sanitized = emission.sanitizer.sanitizePatch(rawPatch, liveQuotes, null, false);
+                if (emission.sanitizer.lastPatchBlockedSensitive()) {
+                    emission.streamAborted = true;
+                    emission.emittedTail.setLength(0);
+                    log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=SENSITIVE_UI_PATCH", safeLogId(context.conversationId()));
+                    return;
+                }
+                if (sanitized != null) {
+                    emission.recordUiPatch(sanitized);
+                    uiPatchListener.accept(sanitized);
+                }
+            };
+        }
         try {
-            if (progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null) return engine.query(context.aiQuery());
+            if (progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null && uiPatchListener == null) {
+                return engine.query(context.aiQuery());
+            }
+            if (uiPatchListener != null && engine.supportsUiPatch()) {
+                return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder, guardedReset, guardedUiPatch);
+            }
             if (resetListener != null && engine.supportsStreamReset()) {
                 return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder, guardedReset);
             }
             if (verifiedPreviewForwarder == null) return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta);
             return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder);
         } catch (RuntimeException ex) {
-            String stage = progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null ? "query" : "stream";
+            String stage =
+                progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null && uiPatchListener == null
+                    ? "query"
+                    : "stream";
             throw classifyEngineFailure(stage, context.conversationId(), ex);
         }
     }
@@ -505,10 +588,12 @@ final class ShoppingAiTurnCoordinator {
         String emitted = emission.emittedText.toString();
         boolean previewInvalidated = emission.previewEmitted && (finalItems == null || finalItems.isEmpty());
         if (emission.streamAborted) {
+            emission.reconciled = true;
             if (resetListener != null) resetListener.accept(new AiStreamResetVO("JAVA_STREAM_GUARD_ABORTED", true, safeText));
             return;
         }
         if (emission.emittedAnyLiveDelta && (!safeText.startsWith(emitted) || previewInvalidated)) {
+            emission.reconciled = true;
             String reason = previewInvalidated ? "PREVIEW_INVALIDATED" : "FINAL_ANSWER_RECONCILED";
             log.warn("ai_stream_gate_bypass_triggered conversationId={} reason={}", safeLogId(conversationId), reason);
             if (resetListener != null) resetListener.accept(new AiStreamResetVO(reason, true, safeText));
@@ -517,9 +602,89 @@ final class ShoppingAiTurnCoordinator {
         if (emission.emittedAnyLiveDelta && safeText.length() > emitted.length() && deltaListener != null) {
             deltaListener.accept(safeText.substring(emitted.length()));
         } else if (!emission.emittedAnyLiveDelta && previewInvalidated && resetListener != null) {
+            emission.reconciled = true;
             log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=PREVIEW_INVALIDATED", safeLogId(conversationId));
             resetListener.accept(new AiStreamResetVO("PREVIEW_INVALIDATED", true, safeText));
         }
+    }
+
+    /** 在提案短事务落库后向前端下发终态权威 ui_patch（final=true），严格以 Java 实时报价与持久化 PENDING 提案水合。 */
+    private static void emitFinalAuthoritativeUiPatch(
+        String conversationId,
+        AiAnswerVO safe,
+        List<ProposalItemVO> items,
+        List<AiCitationVO> citations,
+        TurnContext context,
+        ProposalVO proposal,
+        boolean hasNonPublicCitation,
+        StreamEmissionState emission,
+        Consumer<Map<String, Object>> uiPatchListener
+    ) {
+        if (uiPatchListener == null) return;
+        boolean resetSurface = emission.streamAborted || hasNonPublicCitation || emission.reconciled || !emission.uiEmitted;
+        int finalRevision = resetSurface ? emission.uiRevision + 1 : emission.uiRevision;
+        Map<String, GenUiAuthoritySanitizer.AuthoritativeQuote> liveQuotes = GenUiAuthoritySanitizer.buildLiveQuoteMap(
+            context.candidateSnapshot().quotes(),
+            context.candidateSnapshot().available(),
+            context.candidateSnapshot().candidates()
+        );
+        List<AiCitationVO> safeUiCitations = hasNonPublicCitation ? List.of() : citations;
+        Map<String, Object> finalPatch = emission.sanitizer.buildFinalAuthoritativePatch(
+            conversationId,
+            finalRevision,
+            safe.answer(),
+            items,
+            safeUiCitations,
+            liveQuotes,
+            proposal,
+            resetSurface
+        );
+        if (finalPatch != null) {
+            emission.recordUiPatch(finalPatch);
+            uiPatchListener.accept(finalPatch);
+        }
+    }
+
+    private static boolean hasNonPublicCitationInPatch(Map<String, Object> rawPatch, Map<String, String> visibilityByDoc) {
+        if (rawPatch == null) return false;
+        Object rawOps = rawPatch.get("ops");
+        if (!(rawOps instanceof List<?> ops)) return false;
+        for (Object item : ops) {
+            if (!(item instanceof Map<?, ?> opMap)) continue;
+            Object op = opMap.get("op");
+            if ("upsert_data".equals(op)) {
+                Object pathObj = opMap.get("path") != null ? opMap.get("path") : opMap.get("key");
+                if (pathObj instanceof String path && path.startsWith("citation:")) {
+                    String docId = path.substring("citation:".length()).trim();
+                    if (!"PUBLIC".equals(visibilityByDoc.get(docId))) return true;
+                }
+            }
+            if (opMap.get("props") instanceof Map<?, ?> props) {
+                for (Map.Entry<?, ?> entry : props.entrySet()) {
+                    if (!(entry.getKey() instanceof String rawKey)) continue;
+                    String low = rawKey.trim().toLowerCase(java.util.Locale.ROOT);
+                    if (
+                        ("docref".equals(low) || "citationref".equals(low) || "doc".equals(low) || "documentid".equals(low)) &&
+                        entry.getValue() instanceof String rawDoc &&
+                        !rawDoc.isBlank()
+                    ) {
+                        String docId = extractCitationDocId(rawDoc);
+                        if (!"PUBLIC".equals(visibilityByDoc.get(docId))) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String extractCitationDocId(String raw) {
+        String s = raw.trim();
+        if (s.startsWith("$citation:")) s = s.substring(10);
+        else if (s.startsWith("citation:")) s = s.substring(9);
+        else if (s.startsWith("$doc:")) s = s.substring(5);
+        else if (s.startsWith("doc:")) s = s.substring(4);
+        else if (s.startsWith("$")) s = s.substring(1);
+        return s;
     }
 
     /** 提案预览只允许输出经过 Java 报价与实时库存复核的候选 SKU，杜绝模型幻觉 SKU 或伪造价格穿透。 */
@@ -673,7 +838,8 @@ final class ShoppingAiTurnCoordinator {
         ConversationTurnVO turn,
         String question,
         Consumer<String> stageListener,
-        Consumer<String> deltaListener
+        Consumer<String> deltaListener,
+        Consumer<Map<String, Object>> uiPatchListener
     ) {
         long started = System.nanoTime();
         if (stageListener != null) stageListener.accept("verifying");
@@ -723,6 +889,21 @@ final class ShoppingAiTurnCoordinator {
         AiAnswerVO safe = new AiAnswerVO(summary, "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", rewritten, "", List.of(), List.of(), latencyMs);
         ensureTurnActive(actor, turn.conversationId());
         ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), fingerprint);
+        if (uiPatchListener != null) {
+            Map<String, Object> finalPatch = new GenUiAuthoritySanitizer().buildFinalAuthoritativePatch(
+                turn.conversationId(),
+                1,
+                summary,
+                List.of(),
+                List.of(),
+                Map.of(),
+                proposal,
+                false
+            );
+            if (finalPatch != null) {
+                uiPatchListener.accept(finalPatch);
+            }
+        }
         return new ChatResult(turn.conversationId(), safe, proposal);
     }
 
@@ -910,11 +1091,15 @@ final class ShoppingAiTurnCoordinator {
 
     private static final class StreamEmissionState {
 
+        private final GenUiAuthoritySanitizer sanitizer = new GenUiAuthoritySanitizer();
         private final StringBuilder emittedText = new StringBuilder();
         private final StringBuilder emittedTail = new StringBuilder(64);
         private boolean streamAborted;
         private boolean emittedAnyLiveDelta;
         private boolean previewEmitted;
+        private boolean uiEmitted;
+        private boolean reconciled;
+        private int uiRevision = 1;
 
         private void appendEmitted(String delta) {
             emittedAnyLiveDelta = true;
@@ -934,6 +1119,17 @@ final class ShoppingAiTurnCoordinator {
             emittedTail.append(replacementText, tailStart, replacementText.length());
             if (clearPreview) previewEmitted = false;
         }
+
+        private void recordUiPatch(Map<String, Object> sanitizedPatch) {
+            uiEmitted = true;
+            Object revObj = sanitizedPatch.get("revision");
+            int patchRev = revObj instanceof Number n ? Math.max(1, n.intValue()) : uiRevision;
+            if (Boolean.TRUE.equals(sanitizedPatch.get("reset"))) {
+                uiRevision = Math.max(uiRevision + 1, patchRev);
+            } else {
+                uiRevision = Math.max(uiRevision, patchRev);
+            }
+        }
     }
 
     private record TurnContext(
@@ -943,6 +1139,7 @@ final class ShoppingAiTurnCoordinator {
         List<MessageVO> history,
         CandidateResolver.CandidateSnapshot candidateSnapshot,
         AiQueryEntity aiQuery,
-        boolean knowledgeOnly
+        boolean knowledgeOnly,
+        Map<String, String> visibilityByDoc
     ) {}
 }

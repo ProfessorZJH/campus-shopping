@@ -157,8 +157,22 @@ public class AiGatewayService {
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
         Consumer<AiGatewayDTO.StreamReset> resetListener
     ) {
+        return queryStream(request, progress, deltaListener, proposalPreviewListener, resetListener, null);
+    }
+
+    /**
+     * 读取 Python 流式桥接的 SSE v2 协议；支持同时接收 delta、proposal_preview、reset 与 ui_patch 增量事件。
+     */
+    public AiGatewayDTO.Answer queryStream(
+        AiGatewayDTO.Query request,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
+    ) {
         transport.requireServiceKey(key);
-        AiGatewayDTO.Query payload = ensureStreamTextFlag(request);
+        AiGatewayDTO.Query payload = ensureStreamFlags(request, uiPatchListener != null);
         String requestId = transport.resolveRequestId();
         DownstreamCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
         DownstreamCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/query/stream", requestId);
@@ -175,7 +189,7 @@ public class AiGatewayService {
             "/v1/query/stream",
             payload,
             (stream, deadlineNanos) ->
-                sseParser.readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener)
+                sseParser.readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener, uiPatchListener)
         );
     }
 
@@ -239,8 +253,9 @@ public class AiGatewayService {
         return transport.postJson(url, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
     }
 
-    private static AiGatewayDTO.Query ensureStreamTextFlag(AiGatewayDTO.Query request) {
-        if (request.streamText()) return request;
+    private static AiGatewayDTO.Query ensureStreamFlags(AiGatewayDTO.Query request, boolean enableUiPatch) {
+        boolean needUiPatch = enableUiPatch && !request.streamUiPatch();
+        if (request.streamText() && !needUiPatch) return request;
         return new AiGatewayDTO.Query(
             request.question(),
             request.allowedDocumentIds(),
@@ -250,7 +265,8 @@ public class AiGatewayService {
             request.semanticSkuIds(),
             request.externalDocumentIds(),
             request.answerPreview(),
-            true
+            true,
+            request.streamUiPatch() || enableUiPatch
         );
     }
 

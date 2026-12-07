@@ -5,6 +5,7 @@ import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
@@ -17,6 +18,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
@@ -92,6 +94,24 @@ final class AiSseStreamParser {
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
         Consumer<AiGatewayDTO.StreamReset> resetListener
     ) throws IOException, InterruptedException {
+        return readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener, null);
+    }
+
+    /**
+     * 在总超时截止时间前增量消费 SSE v2 字节流并返回最终 completed 答案；
+     * 同时支持解析标准 event: reset、兼容旧版 delta(reset=true) 与流式 event: ui_patch 帧。
+     */
+    AiGatewayDTO.Answer readSseAnswer(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
+    ) throws IOException, InterruptedException {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE);
@@ -134,7 +154,8 @@ final class AiSseStreamParser {
                     progress,
                     deltaListener,
                     proposalPreviewListener,
-                    resetListener
+                    resetListener,
+                    uiPatchListener
                 );
                 if (answer != null) return answer;
                 chars.clear();
@@ -157,7 +178,8 @@ final class AiSseStreamParser {
                         progress,
                         deltaListener,
                         proposalPreviewListener,
-                        resetListener
+                        resetListener,
+                        uiPatchListener
                     );
                     if (answer != null) return answer;
                     chars.clear();
@@ -174,11 +196,12 @@ final class AiSseStreamParser {
                         progress,
                         deltaListener,
                         proposalPreviewListener,
-                        resetListener
+                        resetListener,
+                        uiPatchListener
                     );
                     if (last != null) return last;
                 }
-                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
+                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener, uiPatchListener);
             }
         }
     }
@@ -193,7 +216,8 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
     ) throws IOException {
         while (chars.hasRemaining()) {
             char ch = chars.get();
@@ -217,7 +241,8 @@ final class AiSseStreamParser {
                     progress,
                     deltaListener,
                     proposalPreviewListener,
-                    resetListener
+                    resetListener,
+                    uiPatchListener
                 );
                 if (answer != null) return answer;
             } else {
@@ -238,10 +263,11 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
     ) throws IOException {
         if (line.isEmpty()) {
-            AiGatewayDTO.Answer answer = consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
+            AiGatewayDTO.Answer answer = consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener, uiPatchListener);
             state.resetEvent();
             return answer;
         }
@@ -282,7 +308,8 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener
     ) throws IOException {
         String event = state.event;
         if (event == null || event.isBlank()) return null;
@@ -305,6 +332,17 @@ final class AiSseStreamParser {
                     AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
                     if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
                         proposalPreviewListener.accept(preview);
+                    }
+                }
+                yield null;
+            }
+            case "ui_patch" -> {
+                JsonNode patchNode = parseNonTerminalObjectFrame(mapper, state, "ui_patch", data);
+                if (patchNode != null && uiPatchListener != null) {
+                    JavaType mapType = mapper.getTypeFactory().constructMapType(java.util.LinkedHashMap.class, String.class, Object.class);
+                    Map<String, Object> patchMap = mapper.convertValue(patchNode, mapType);
+                    if (patchMap != null && !patchMap.isEmpty()) {
+                        uiPatchListener.accept(patchMap);
                     }
                 }
                 yield null;

@@ -27,6 +27,7 @@ import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
@@ -243,6 +244,11 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         return true;
     }
 
+    @Override
+    public boolean supportsUiPatch() {
+        return true;
+    }
+
     @Transactional(propagation = Propagation.NEVER)
     @Override
     public ChatResult chatStream(
@@ -256,6 +262,34 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
+        return chatStream(
+            actor,
+            conversationId,
+            question,
+            conversationReady,
+            stageListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            null,
+            progress
+        );
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<Map<String, Object>> uiPatchListener,
+        LongConsumer progress
+    ) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
         return turnCoordinator.runTurn(
@@ -267,6 +301,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             deltaListener,
             proposalPreviewListener,
             resetListener,
+            uiPatchListener,
             progress
         );
     }

@@ -243,7 +243,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
             actor = actor(principal);
             String question = Checks.text(request.getQuestion(), "问题", 2000);
             request.setQuestion(question);
-            request.setConversationId(Checks.optional(request.getConversationId(), 128));
+            request.setConversationId(Checks.optional(request.getConversationId(), 64));
         } catch (AppException failure) {
             ControllerFailures.record(log, failure);
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(ApiResponses.rejected(failure));
@@ -406,10 +406,28 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     sendEvent(active, "reset", activeConversationId.get(), "STREAMING", resetData, null, true);
                 }
             };
+            Consumer<Map<String, Object>> uiPatchCb = sanitizedPatch -> {
+                if (sanitizedPatch != null && !sanitizedPatch.isEmpty()) {
+                    sendEvent(active, "ui_patch", activeConversationId.get(), "STREAMING", sanitizedPatch, null, false);
+                }
+            };
             LongConsumer progressCb = bytes -> sendEvent(active, "progress", activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null, false);
-            ChatResult result = shopping.supportsStreamReset()
-                ? shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, resetCb, progressCb)
-                : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
+            ChatResult result = shopping.supportsUiPatch()
+                ? shopping.chatStream(
+                      actor,
+                      request.getConversationId(),
+                      request.getQuestion(),
+                      readyCb,
+                      stageCb,
+                      deltaCb,
+                      previewCb,
+                      resetCb,
+                      uiPatchCb,
+                      progressCb
+                  )
+                : shopping.supportsStreamReset()
+                  ? shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, resetCb, progressCb)
+                  : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
             sendEvent(active, "completed", result.conversationId(), "FULL_RESPONSE", response(result), null, false);
         } catch (AiTurnCancelledException cancelled) {
             sendError(active, "cancelled", activeConversationId.get(), "CANCELLED");

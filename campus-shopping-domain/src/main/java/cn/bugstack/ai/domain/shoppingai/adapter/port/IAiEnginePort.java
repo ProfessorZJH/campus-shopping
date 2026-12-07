@@ -56,6 +56,23 @@ public interface IAiEnginePort {
         return queryStream(query, progress, deltaListener, previewListener);
     }
 
+    /** 是否原生支持下游 GenUI 流式 ui_patch 事件回调；默认 false 以向后兼容旧端口实现或 mock。 */
+    default boolean supportsUiPatch() {
+        return false;
+    }
+
+    /** 流式查询并可选回调提案预览、reset 事件与 GenUI ui_patch 帧；旧端口默认回退为五参流式查询。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener,
+        java.util.function.Consumer<java.util.Map<String, Object>> uiPatchListener
+    ) {
+        return queryStream(query, progress, deltaListener, previewListener, resetListener);
+    }
+
     /** 只返回可能相关的商品ID，不包含价格与库存；故障时由调用者降级关键词检索。 */
     java.util.List<String> semanticProducts(String question, int limit);
 
