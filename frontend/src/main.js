@@ -1,4 +1,3 @@
-import './vue-runtime.js';
 import { createApp } from 'vue';
 import { modal } from './services/modal.js';
 import { installCustomSelects } from './services/custom-select.js';

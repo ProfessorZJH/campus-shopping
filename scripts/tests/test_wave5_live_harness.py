@@ -530,7 +530,7 @@ class Wave5LiveFullStackHarnessTest(unittest.TestCase):
         self.assertEqual(spec["expectedReviewedText"], "已评价")
         self.assertEqual(spec["expectedShortNo"], "#ORD12345")
 
-        orders_js = (REPO_ROOT / "frontend" / "src" / "pages" / "Orders.js").read_text(encoding="utf-8")
+        orders_js = (REPO_ROOT / "frontend" / "src" / "pages" / "Orders.vue").read_text(encoding="utf-8")
         order_card_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderDetailCard.vue").read_text(encoding="utf-8")
         timeline_vue = (REPO_ROOT / "frontend" / "src" / "components" / "OrderTimelineDrawer.vue").read_text(encoding="utf-8")
 

@@ -1193,7 +1193,7 @@ def build_browser_orders_expectations(
     expected_product_title: str,
     expected_order_id: str | None = None,
 ) -> dict[str, Any]:
-    """Canonical DOM selectors and expected labels aligned with Orders.js, OrderDetailCard.vue, and OrderTimelineDrawer.vue."""
+    """Canonical DOM selectors and expected labels aligned with Orders.vue, OrderDetailCard.vue, and OrderTimelineDrawer.vue."""
     raw_order_id = (expected_order_id or "").strip()
     short_no = format_short_order_id(raw_order_id)
     encoded_order_id = urllib.parse.quote(raw_order_id, safe="-_.!~*'()") if raw_order_id else ""

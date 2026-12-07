@@ -57,7 +57,7 @@ globalThis.Vue = {
 
 const { replaceSession, setFavoriteIds, store } = await import('../src/services/store.js');
 const { default: Account } = await import('../src/pages/Account.vue');
-const { default: ProductDetail } = await import('../src/pages/ProductDetail.js');
+const { default: ProductDetail } = await import('../src/pages/ProductDetail.vue');
 
 async function flushMicrotasks(turns = 12) {
   for (let i = 0; i < turns; i += 1) {

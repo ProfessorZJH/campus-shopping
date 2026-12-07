@@ -139,7 +139,7 @@
 
 首页的“猜你喜欢”和“校园热销榜”分别读取发现接口的 `recommendedProducts` 和 `hotProducts`。前者从可售商品中寻找与用户行为有关的候选。以一名浏览过中性笔并将笔芯放入购物车的学生为例，内容分衡量候选与这两件商品的类目和价位相似度。Item-CF 分衡量候选与这两件商品的用户重合程度，并用各商品的交互人数归一化。购物车行为权重高于浏览。已交互商品从候选中排除，入选商品至少有一个启用且有可用库存的 SKU。新用户先看热卖商品，同销量时优先覆盖不同类目。四种排序策略的对照结果见[首页推荐实验](../testing/HOME-RECOMMENDATION-20261201.md)。
 
-首页热销榜由 MySQL 汇总已支付和已完成订单的商品件数。Redis 提供热搜词与近期浏览足迹，详情页继续使用同单共现记录生成“买了又买”。查询和展示入口见[目录查询映射](../../campus-shopping-app/src/main/resources/mybatis/mapper/icatalogquerydao_mapper.xml)与[首页](../../frontend/src/pages/Home.js)。
+首页热销榜由 MySQL 汇总已支付和已完成订单的商品件数。Redis 提供热搜词与近期浏览足迹，详情页继续使用同单共现记录生成“买了又买”。查询和展示入口见[目录查询映射](../../campus-shopping-app/src/main/resources/mybatis/mapper/icatalogquerydao_mapper.xml)与[首页](../../frontend/src/pages/Home.vue)。
 
 消费者收藏夹通过 `POST/DELETE /api/v1/products/{productId}/favorite` 落库 `cat_product_favorite`；订单仅在自提核销进入 `COMPLETED` 终态后开放评价入口，且 `trading.hasOrderReviews(orderId)` 保证单笔订单限评一次，系统将 1–5 星评分、标签与正文按去重商品维度写入 `trd_order_review` 并登记 `ORDER_REVIEWED` 订单事件，杜绝刷评与无交易虚评。
 

@@ -61,6 +61,7 @@ export default {
           });
           mode.value = 'login';
           password.value = '';
+          lastSubmitMs = 0;
           notify('注册成功，请登录');
         } else {
           const user = await api('/auth/login', {

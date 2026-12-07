@@ -1,7 +1,7 @@
+import { reactive } from 'vue';
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
 import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
-const { reactive } = Vue;
 export const preview =
   window.__CAMPUS_TEST_DEMO__ === true ||
   (typeof document !== 'undefined' && document.documentElement?.dataset?.demoEntry === '1') ||

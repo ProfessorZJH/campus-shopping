@@ -96,7 +96,7 @@ const { loadMerchant, loadSession, notify, replaceSession, store } =
   await import('../src/services/store.js');
 const { upsertPickupSnapshot, listPickupSnapshots } =
   await import('../src/services/offline-pickup-cache.ts');
-const { default: Guide, resolveComposerKeyAction } = await import('../src/pages/Guide.js');
+const { default: Guide, resolveComposerKeyAction } = await import('../src/pages/Guide.vue');
 const {
   default: ConsumerShell,
   consumerNavAriaCurrent,

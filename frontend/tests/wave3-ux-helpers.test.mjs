@@ -1,57 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-function extractVueModuleScript(sfcSource, filename) {
-  const regex = /<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/i;
-  const match = regex.exec(sfcSource);
-  if (!match) {
-    throw new Error(`No module <script> block found in ${filename}`);
-  }
-  return match[1];
-}
-
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const transpiled = ts.transpileModule(raw, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath,
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    if (url.endsWith('.vue')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const scriptSource = extractVueModuleScript(raw, filePath);
-      const transpiled = ts.transpileModule(scriptSource, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath + '.ts',
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 globalThis.window = { __CAMPUS_TEST_DEMO__: false, scrollTo() {} };
 globalThis.location = { search: '', hash: '' };
