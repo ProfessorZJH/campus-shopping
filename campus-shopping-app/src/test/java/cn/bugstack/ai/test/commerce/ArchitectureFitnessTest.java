@@ -121,12 +121,9 @@ class ArchitectureFitnessTest {
     private static final Pattern COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile(
         "(?i)(?:redis-security|AI_REDIS_SECURITY_URL|REDIS_SECURITY_PASSWORD)"
     );
-    /** Phase 1 豁免清单（只缩不增）：手写 RESP2 已清零（已迁移官方 redis-py）；禁止仓库新增手写 RESP2、手拼 Prometheus 或自研熔断状态机。 */
+    /** Phase 1 豁免清单（只缩不增）：手写 RESP2 与手拼 Prometheus 均已清零（已迁移 redis-py / Micrometer / prometheus-client）；禁止仓库新增。 */
     private static final Set<String> PHASE1_LEGACY_RESP2_FILES = Set.of();
-    private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of(
-        "ai-service/app/observability_prometheus.py",
-        "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ObservabilityMetricsRegistry.java"
-    );
+    private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of();
     private static final Set<String> PHASE1_LEGACY_CIRCUIT_BREAKER_FILES = Set.of(
         "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/DownstreamCircuitBreaker.java",
         // 存量 Python EndpointCircuitBreaker 位于 provider_http.py，纳入只缩不增清单防止新增第二套 Python 自研熔断状态机。

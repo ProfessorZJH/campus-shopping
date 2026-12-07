@@ -643,9 +643,9 @@ class FullStackGatewayIntegrationTest {
             assertFalse(promBody.contains("\r"), "Prometheus 0.0.4 文本不应包含 CR 字符");
             assertTrue(promBody.contains("# TYPE campus_http_requests_total counter"));
             assertTrue(promBody.contains("campus_http_requests_total{method=\"GET\",route=\"/api/v1/products/{id}\",status_class=\"2xx\"} 5"));
-            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.5\"}"));
-            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.95\"}"));
-            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/products/{id}\",quantile=\"0.99\"}"));
+            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",quantile=\"0.5\",route=\"/api/v1/products/{id}\"}"));
+            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",quantile=\"0.95\",route=\"/api/v1/products/{id}\"}"));
+            assertTrue(promBody.contains("campus_http_request_duration_ms{method=\"GET\",quantile=\"0.99\",route=\"/api/v1/products/{id}\"}"));
             assertTrue(promBody.contains("campus_http_inflight_requests "));
             assertTrue(promBody.contains("campus_jvm_memory_used_bytes{area=\"heap\"}"));
             assertTrue(promBody.contains("campus_jvm_threads_live "));
