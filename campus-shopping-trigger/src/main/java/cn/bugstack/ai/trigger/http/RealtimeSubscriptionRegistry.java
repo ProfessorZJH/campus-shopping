@@ -2,6 +2,7 @@ package cn.bugstack.ai.trigger.http;
 
 import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.cases.merchant.model.WorkspaceSnapshot;
+import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import java.time.Clock;
 import java.util.ArrayDeque;
@@ -13,6 +14,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,6 +53,56 @@ final class RealtimeSubscriptionRegistry {
 
     private static final int MAX_AUTH_CACHE_ENTRIES = 4096;
     private static final int MAX_LAST_EVENT_ID_LENGTH = 64;
+    private static final Set<String> ORDER_FULFILLMENT_PERMISSIONS = Set.of(
+        MerchantPermissions.ORDER_READ,
+        MerchantPermissions.ORDER_PREPARE,
+        MerchantPermissions.PICKUP_VERIFY
+    );
+    private static final Set<String> AFTERSALE_EVENT_PERMISSIONS = Set.of(MerchantPermissions.AFTERSALE_READ, MerchantPermissions.AFTERSALE_REVIEW);
+    private static final Set<String> KNOWLEDGE_EVENT_PERMISSIONS = Set.of(MerchantPermissions.KNOWLEDGE_READ, MerchantPermissions.KNOWLEDGE_MANAGE);
+    private static final Set<String> PRODUCT_EVENT_PERMISSIONS = Set.of(MerchantPermissions.PRODUCT_READ, MerchantPermissions.PRODUCT_WRITE);
+    private static final Set<String> STOCK_EVENT_PERMISSIONS = Set.of(MerchantPermissions.STOCK_READ, MerchantPermissions.STOCK_REPLENISH);
+    private static final Set<String> DASHBOARD_EVENT_PERMISSIONS = Set.of(MerchantPermissions.DASHBOARD_READ);
+    private static final Set<String> MERCHANT_CONTROL_EVENTS = Set.of("permission.changed", "resync.required");
+    /** 商户实时业务事件到最小 RBAC 权限集合的白名单映射（命中任一权限即可投递；未登记事件一律 fail-closed 拒绝）。 */
+    private static final Map<String, Set<String>> MERCHANT_EVENT_PERMISSIONS = Map.ofEntries(
+        Map.entry("ORDER_PAID", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_PREPARING", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_READY", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_PICKED_UP", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_STATUS_CHANGED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_CREATED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_UPDATED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_CANCELED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_EXPIRED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("ORDER_COMPLETED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_READY", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_PREPARING", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_VERIFIED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_COMPLETED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_UPDATED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("PICKUP_CANCELED", ORDER_FULFILLMENT_PERMISSIONS),
+        Map.entry("AFTERSALE_UPDATED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("AFTERSALE_CREATED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("AFTERSALE_REQUESTED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("AFTERSALE_APPROVED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("AFTERSALE_REJECTED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("AFTERSALE_APPEALED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("REFUND_REQUESTED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("REFUND_UPDATED", AFTERSALE_EVENT_PERMISSIONS),
+        Map.entry("KNOWLEDGE_UPDATED", KNOWLEDGE_EVENT_PERMISSIONS),
+        Map.entry("KNOWLEDGE_INDEXED", KNOWLEDGE_EVENT_PERMISSIONS),
+        Map.entry("KNOWLEDGE_PUBLISHED", KNOWLEDGE_EVENT_PERMISSIONS),
+        Map.entry("PRODUCT_UPDATED", PRODUCT_EVENT_PERMISSIONS),
+        Map.entry("PRODUCT_CREATED", PRODUCT_EVENT_PERMISSIONS),
+        Map.entry("PRODUCT_PUBLISHED", PRODUCT_EVENT_PERMISSIONS),
+        Map.entry("PRODUCT_UNPUBLISHED", PRODUCT_EVENT_PERMISSIONS),
+        Map.entry("STOCK_UPDATED", STOCK_EVENT_PERMISSIONS),
+        Map.entry("STOCK_LOW", STOCK_EVENT_PERMISSIONS),
+        Map.entry("STOCK_REPLENISHED", STOCK_EVENT_PERMISSIONS),
+        Map.entry("DASHBOARD_UPDATED", DASHBOARD_EVENT_PERMISSIONS),
+        Map.entry("METRICS_UPDATED", DASHBOARD_EVENT_PERMISSIONS)
+    );
 
     private final Clock clock;
     private final Supplier<IWorkspaceQueryCase> workspaceQuerySupplier;
@@ -255,10 +307,14 @@ final class RealtimeSubscriptionRegistry {
     }
 
     /**
-     * 按频道租户类型解析已授权的目标订阅者列表：
-     * 买家频道严格比对 userId，商户频道复验 ACTIVE 成员资格，管理员频道复验 platformAdmin 权限。
+     * 按频道租户类型与事件类型解析已授权的目标订阅者列表：
+     * 买家频道严格比对 userId，商户频道复验 ACTIVE 成员资格与业务级 RBAC 权限，管理员频道复验 platformAdmin 权限。
      */
     List<ClientConnection> resolveAuthorizedSubscribers(String channelKey) {
+        return resolveAuthorizedSubscribers(channelKey, null);
+    }
+
+    List<ClientConnection> resolveAuthorizedSubscribers(String channelKey, String eventType) {
         ChannelScope scope = classifyChannel(channelKey);
         if (scope.kind() == ChannelKind.UNKNOWN) {
             return List.of();
@@ -281,7 +337,7 @@ final class RealtimeSubscriptionRegistry {
                     }
                 }
                 case MERCHANT -> {
-                    AccessCheckResult check = verifyMerchantAccess(conn, scope.tenantId());
+                    AccessCheckResult check = verifyMerchantEventAccess(conn, scope.tenantId(), eventType);
                     if (check == AccessCheckResult.ACTIVE) {
                         if (conn.channels.contains(channelKey)) {
                             authorized.add(conn);
@@ -370,10 +426,12 @@ final class RealtimeSubscriptionRegistry {
         }
     }
 
-    /** 仅收集当前连接已授权租户频道（买家自身、有效商户及已验证管理员）在游标之后且未过期的缓冲事件。 */
+    /** 仅收集当前连接已授权租户频道与事件权限（买家自身、有效商户 RBAC 权限及已验证管理员）在游标之后且未过期的缓冲事件。 */
     ReplaySnapshot collectReplayEvents(ClientConnection conn, long sinceEventId) {
         long now = clock.millis();
         long ttlMs = Math.max(1_000L, ringBufferTtlMsSupplier.getAsLong());
+        boolean hasMerchantChannel = conn.channels.stream().anyMatch(ch -> ch.startsWith(MERCHANT_CHANNEL_PREFIX));
+        UserAuthorization merchantAuth = hasMerchantChannel ? getOrQueryAuthorization(conn.userId) : null;
         List<BufferedEvent> replay = new ArrayList<>();
         long maxEventId;
         synchronized (bufferLock) {
@@ -388,6 +446,7 @@ final class RealtimeSubscriptionRegistry {
             }
             for (String channel : targetChannels) {
                 if (!conn.isSubscribedTo(channel)) continue;
+                ChannelScope scope = classifyChannel(channel);
                 ArrayDeque<BufferedEvent> deque = channelBuffers.get(channel);
                 if (deque == null) continue;
                 pruneExpiredLocked(deque, now, ttlMs);
@@ -396,9 +455,11 @@ final class RealtimeSubscriptionRegistry {
                     continue;
                 }
                 for (BufferedEvent event : deque) {
-                    if (event.id() > sinceEventId) {
-                        replay.add(event);
+                    if (event.id() <= sinceEventId) continue;
+                    if (scope.kind() == ChannelKind.MERCHANT && !isMerchantEventAuthorized(merchantAuth, scope.tenantId(), event.eventName())) {
+                        continue;
                     }
+                    replay.add(event);
                 }
             }
         }
@@ -481,6 +542,34 @@ final class RealtimeSubscriptionRegistry {
         }
     }
 
+    static boolean isMerchantEventAuthorized(UserAuthorization auth, String merchantId, String eventType) {
+        if (auth == null || merchantId == null || merchantId.isBlank() || eventType == null || eventType.isBlank()) {
+            return false;
+        }
+        if (!auth.activeMerchantIds().contains(merchantId)) {
+            return false;
+        }
+        String normalizedEvent = eventType.strip();
+        if (MERCHANT_CONTROL_EVENTS.contains(normalizedEvent.toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        Set<String> required = MERCHANT_EVENT_PERMISSIONS.get(normalizedEvent.toUpperCase(Locale.ROOT));
+        if (required == null || required.isEmpty()) {
+            // 未知商户业务事件一律 fail-closed 拒绝投递，防止新增敏感事件绕过 RBAC 广播给全员。
+            return false;
+        }
+        Set<String> granted = auth.merchantPermissions().get(merchantId);
+        if (granted == null || granted.isEmpty()) {
+            return false;
+        }
+        for (String permission : required) {
+            if (granted.contains(permission)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private AccessCheckResult verifyMerchantAccess(ClientConnection conn, String merchantId) {
         if (workspaceQuerySupplier.get() == null || merchantId == null || merchantId.isBlank()) {
             return AccessCheckResult.REVOKED;
@@ -490,6 +579,20 @@ final class RealtimeSubscriptionRegistry {
             return AccessCheckResult.ERROR;
         }
         return auth.activeMerchantIds().contains(merchantId) ? AccessCheckResult.ACTIVE : AccessCheckResult.REVOKED;
+    }
+
+    private AccessCheckResult verifyMerchantEventAccess(ClientConnection conn, String merchantId, String eventType) {
+        if (workspaceQuerySupplier.get() == null || merchantId == null || merchantId.isBlank()) {
+            return AccessCheckResult.REVOKED;
+        }
+        UserAuthorization auth = getOrQueryAuthorization(conn.userId);
+        if (auth == null) {
+            return AccessCheckResult.ERROR;
+        }
+        if (!auth.activeMerchantIds().contains(merchantId)) {
+            return AccessCheckResult.REVOKED;
+        }
+        return isMerchantEventAuthorized(auth, merchantId, eventType) ? AccessCheckResult.ACTIVE : AccessCheckResult.DENIED;
     }
 
     private AccessCheckResult verifyAdminAccess(ClientConnection conn) {
@@ -514,7 +617,7 @@ final class RealtimeSubscriptionRegistry {
             if (cached != null) {
                 long elapsed = now - cached.checkedAtMillis();
                 if (elapsed >= 0L && elapsed < ttl) {
-                    return new UserAuthorization(cached.platformAdmin(), cached.activeMerchantIds());
+                    return new UserAuthorization(cached.platformAdmin(), cached.activeMerchantIds(), cached.merchantPermissions());
                 }
             }
         }
@@ -523,14 +626,15 @@ final class RealtimeSubscriptionRegistry {
 
     private UserAuthorization refreshAuthorization(String userId) {
         UserAuthorization auth = queryAuthorization(userId);
-        return auth == null ? new UserAuthorization(false, Set.of()) : auth;
+        return auth == null ? new UserAuthorization(false, Set.of(), Map.of()) : auth;
     }
 
-    /** 返回当前有效管理员标记与有效商户集合；查询异常时返回 null 以便调用方失败关闭但不破坏缓存。 */
+    /** 返回当前有效管理员标记、有效商户集合及商户级 RBAC 权限；查询异常时返回 null 以便调用方失败关闭但不破坏缓存。 */
     private UserAuthorization queryAuthorization(String userId) {
         IWorkspaceQueryCase workspaceQuery = workspaceQuerySupplier.get();
         boolean platformAdmin = false;
         Set<String> activeMerchants = new HashSet<>();
+        Map<String, Set<String>> merchantPermissions = new HashMap<>();
         if (workspaceQuery != null) {
             try {
                 WorkspaceSnapshot ws = workspaceQuery.workspace(userId);
@@ -549,17 +653,32 @@ final class RealtimeSubscriptionRegistry {
                             )
                             .forEach(m -> activeMerchants.add(m.merchantId()));
                     }
+                    if (ws.merchantPermissions() != null && !activeMerchants.isEmpty()) {
+                        for (String merchantId : activeMerchants) {
+                            Set<String> rawPerms = ws.merchantPermissions().get(merchantId);
+                            if (rawPerms == null || rawPerms.isEmpty()) continue;
+                            Set<String> cleanPerms = new HashSet<>();
+                            for (String perm : rawPerms) {
+                                if (perm == null || perm.isBlank() || containsControlChar(perm)) continue;
+                                cleanPerms.add(perm.strip());
+                            }
+                            if (!cleanPerms.isEmpty()) {
+                                merchantPermissions.put(merchantId, Set.copyOf(cleanPerms));
+                            }
+                        }
+                    }
                 }
             } catch (RuntimeException error) {
                 log.debug("realtime_sse_membership_check_failed diagnostic={}", FailureDiagnostics.describe(error));
                 return null;
             }
         }
-        Set<String> snapshot = Set.copyOf(activeMerchants);
+        Set<String> merchantSnapshot = Set.copyOf(activeMerchants);
+        Map<String, Set<String>> permissionSnapshot = Map.copyOf(merchantPermissions);
         synchronized (authCacheLock) {
-            authCache.put(userId, new AuthorizationCacheEntry(platformAdmin, snapshot, clock.millis()));
+            authCache.put(userId, new AuthorizationCacheEntry(platformAdmin, merchantSnapshot, permissionSnapshot, clock.millis()));
         }
-        return new UserAuthorization(platformAdmin, snapshot);
+        return new UserAuthorization(platformAdmin, merchantSnapshot, permissionSnapshot);
     }
 
     private void revokeMerchantChannel(ClientConnection conn, String channelKey) {
@@ -620,13 +739,18 @@ final class RealtimeSubscriptionRegistry {
 
     private enum AccessCheckResult {
         ACTIVE,
+        DENIED,
         REVOKED,
         ERROR,
     }
 
     record ChannelScope(ChannelKind kind, String tenantId) {}
 
-    record UserAuthorization(boolean platformAdmin, Set<String> activeMerchantIds) {}
+    record UserAuthorization(boolean platformAdmin, Set<String> activeMerchantIds, Map<String, Set<String>> merchantPermissions) {
+        UserAuthorization(boolean platformAdmin, Set<String> activeMerchantIds) {
+            this(platformAdmin, activeMerchantIds, Map.of());
+        }
+    }
 
     record BufferedEvent(long id, String channelKey, String eventName, String serializedPayload, long timestampMs) {}
 
@@ -634,7 +758,12 @@ final class RealtimeSubscriptionRegistry {
 
     record RegistrationOutcome(boolean admitted, String rejectionReason, List<ClientConnection> evicted) {}
 
-    private record AuthorizationCacheEntry(boolean platformAdmin, Set<String> activeMerchantIds, long checkedAtMillis) {}
+    private record AuthorizationCacheEntry(
+        boolean platformAdmin,
+        Set<String> activeMerchantIds,
+        Map<String, Set<String>> merchantPermissions,
+        long checkedAtMillis
+    ) {}
 
     static final class ClientConnection {
 

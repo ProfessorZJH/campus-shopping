@@ -2,6 +2,7 @@ package cn.bugstack.ai.trigger.http;
 
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.BufferedEvent;
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.ChannelKind;
+import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.ChannelScope;
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.ClientConnection;
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.RegistrationOutcome;
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.ReplaySnapshot;
@@ -65,7 +66,7 @@ final class RealtimeEventFrameWriter {
     private static final int MAX_SANITIZE_DEPTH = 8;
     private static final int MAX_FANOUT_THREADS = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
     private static final int MAX_FANOUT_QUEUE = 1024;
-    private static final List<String> SUMMARY_SAFE_KEYS = List.of("orderId", "merchantId", "pickupCode", "occurredAt");
+    private static final List<String> SUMMARY_SAFE_KEYS = List.of("orderId", "merchantId", "occurredAt");
 
     private final Supplier<ObjectMapper> objectMapperSupplier;
     private final IntSupplier maxPayloadBytesSupplier;
@@ -211,7 +212,12 @@ final class RealtimeEventFrameWriter {
 
     /** 过滤敏感凭据键并构造允许空值的不可变快照，禁止缓存或重放令牌/密钥，且对循环引用图免疫。 */
     static Map<String, Object> sanitizePayload(Map<String, Object> source) {
-        return sanitizeMap(source, 0, new IdentityHashMap<>());
+        return sanitizePayload(source, false);
+    }
+
+    /** 商户广播频道在常规凭据脱敏基础上，额外剥离取餐/核销敏感字段（如 pickupCode），仅保留轻量通知字段。 */
+    static Map<String, Object> sanitizePayload(Map<String, Object> source, boolean stripMerchantFulfillmentFields) {
+        return sanitizeMap(source, 0, new IdentityHashMap<>(), stripMerchantFulfillmentFields);
     }
 
     /** 剥离 CR/LF/NUL/C1 及 Unicode 行分隔符等全部控制字符并限制长度，用于 SSE id 与头字段清洗。 */
@@ -394,11 +400,13 @@ final class RealtimeEventFrameWriter {
         completeAll(evicted, 100L);
     }
 
-    /** 过滤、脱敏、有界序列化并入环缓冲单条总线事件，再向当前已授权租户订阅者并发隔离扇出。 */
+    /** 过滤、脱敏、有界序列化并入环缓冲单条总线事件，再按频道租户与商户业务级 RBAC 权限并发隔离扇出。 */
     void dispatchHubEvent(String channelKey, Map<String, Object> rawPayload, RealtimeSubscriptionRegistry registry, Predicate<ClientConnection> onEvict) {
         if (channelKey == null || channelKey.isBlank() || rawPayload == null) return;
-        if (RealtimeSubscriptionRegistry.classifyChannel(channelKey).kind() == ChannelKind.UNKNOWN) return;
-        Map<String, Object> safePayload = sanitizePayload(rawPayload);
+        ChannelScope scope = RealtimeSubscriptionRegistry.classifyChannel(channelKey);
+        if (scope.kind() == ChannelKind.UNKNOWN) return;
+        boolean merchantChannel = scope.kind() == ChannelKind.MERCHANT;
+        Map<String, Object> safePayload = sanitizePayload(rawPayload, merchantChannel);
         Object rawType = safePayload.get("type");
         String eventName = sanitizeEventName(rawType == null ? "event" : String.valueOf(rawType));
         if (rawType != null && !eventName.equals(rawType)) {
@@ -408,7 +416,7 @@ final class RealtimeEventFrameWriter {
         }
         String serializedPayload = serializeBoundedPayload(eventName, safePayload);
         BufferedEvent event = registry.recordAndBufferEvent(channelKey, eventName, serializedPayload);
-        List<ClientConnection> targets = registry.resolveAuthorizedSubscribers(channelKey);
+        List<ClientConnection> targets = registry.resolveAuthorizedSubscribers(channelKey, eventName);
         if (!targets.isEmpty()) {
             fanOut(targets, event, registry, onEvict);
         }
@@ -737,7 +745,12 @@ final class RealtimeEventFrameWriter {
         return sb.toString();
     }
 
-    private static Map<String, Object> sanitizeMap(Map<?, ?> source, int depth, IdentityHashMap<Object, Boolean> activePath) {
+    private static Map<String, Object> sanitizeMap(
+        Map<?, ?> source,
+        int depth,
+        IdentityHashMap<Object, Boolean> activePath,
+        boolean stripMerchantFulfillmentFields
+    ) {
         if (source == null || source.isEmpty() || depth > MAX_SANITIZE_DEPTH) {
             return Map.of();
         }
@@ -749,8 +762,8 @@ final class RealtimeEventFrameWriter {
             source.forEach((rawKey, value) -> {
                 if (rawKey == null) return;
                 String key = stripControlChars(rawKey.toString(), 128);
-                if (key.isEmpty() || isSensitiveKey(key)) return;
-                copy.put(key, sanitizeValue(value, depth + 1, activePath));
+                if (key.isEmpty() || isSensitiveKey(key, stripMerchantFulfillmentFields)) return;
+                copy.put(key, sanitizeValue(value, depth + 1, activePath, stripMerchantFulfillmentFields));
             });
             return Collections.unmodifiableMap(copy);
         } finally {
@@ -758,12 +771,12 @@ final class RealtimeEventFrameWriter {
         }
     }
 
-    private static Object sanitizeValue(Object value, int depth, IdentityHashMap<Object, Boolean> activePath) {
+    private static Object sanitizeValue(Object value, int depth, IdentityHashMap<Object, Boolean> activePath, boolean stripMerchantFulfillmentFields) {
         if (value == null || depth > MAX_SANITIZE_DEPTH) {
             return depth > MAX_SANITIZE_DEPTH ? null : value;
         }
         if (value instanceof Map<?, ?> nested) {
-            return sanitizeMap(nested, depth, activePath);
+            return sanitizeMap(nested, depth, activePath, stripMerchantFulfillmentFields);
         }
         if (value instanceof Collection<?> collection) {
             if (activePath.put(collection, Boolean.TRUE) != null) {
@@ -772,7 +785,7 @@ final class RealtimeEventFrameWriter {
             try {
                 List<Object> copied = new ArrayList<>(collection.size());
                 for (Object item : collection) {
-                    copied.add(sanitizeValue(item, depth + 1, activePath));
+                    copied.add(sanitizeValue(item, depth + 1, activePath, stripMerchantFulfillmentFields));
                 }
                 return Collections.unmodifiableList(copied);
             } finally {
@@ -786,7 +799,7 @@ final class RealtimeEventFrameWriter {
             try {
                 List<Object> copied = new ArrayList<>(array.length);
                 for (Object item : array) {
-                    copied.add(sanitizeValue(item, depth + 1, activePath));
+                    copied.add(sanitizeValue(item, depth + 1, activePath, stripMerchantFulfillmentFields));
                 }
                 return Collections.unmodifiableList(copied);
             } finally {
@@ -796,9 +809,12 @@ final class RealtimeEventFrameWriter {
         return value;
     }
 
-    private static boolean isSensitiveKey(String key) {
+    private static boolean isSensitiveKey(String key, boolean stripMerchantFulfillmentFields) {
         String lower = key.toLowerCase(Locale.ROOT);
         String normalized = lower.replace("_", "").replace("-", "");
+        if (stripMerchantFulfillmentFields && normalized.contains("pickupcode")) {
+            return true;
+        }
         return (
             normalized.contains("secret") ||
             normalized.contains("password") ||
@@ -820,6 +836,8 @@ final class RealtimeEventFrameWriter {
             normalized.endsWith("jwt") ||
             normalized.equals("pin") ||
             normalized.contains("pincode") ||
+            normalized.contains("pinhash") ||
+            normalized.contains("qrpayload") ||
             lower.endsWith("_pin") ||
             lower.endsWith("-pin") ||
             key.endsWith("Pin")

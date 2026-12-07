@@ -138,41 +138,42 @@ public class ProductVectorSyncJob {
         try {
             List<String> ids = pollDirtyBatch(BATCH_SIZE);
             if (ids.isEmpty()) {
-                triggerFullSweep = fullSweepRequested.get() && resources != null && !stopping.get();
-                return;
-            }
-            long started = System.nanoTime();
-            String previous = MDC.get("requestId");
-            MDC.put("requestId", UUID.randomUUID().toString());
-            try {
-                syncIds(ids);
-                clearRetryCounts(ids);
-                incrementalSynced.addAndGet(ids.size());
-                lastSuccess = Instant.now();
-                lastFailure = null;
-                log.info(
-                    "product_vector_incremental_sync_completed count={} pending={} duration_ms={}",
-                    ids.size(),
-                    pendingDirtyCount(),
-                    (System.nanoTime() - started) / 1_000_000
-                );
-            } catch (RuntimeException error) {
-                restoreInterruptIfNeeded(error);
-                lastFailure = Instant.now();
-                int requeued = requeueFailed(ids);
-                // 商品索引失败不得更新成功时间，且不打印下游异常正文，避免密钥或商品内容进入日志。
-                log.error(
-                    "product_vector_incremental_sync_failed count={} requeued={} diagnostic={} failure_total={} duration_ms={} last_success={}",
-                    ids.size(),
-                    requeued,
-                    FailureDiagnostics.describe(error),
-                    failures.incrementAndGet(),
-                    (System.nanoTime() - started) / 1_000_000,
-                    lastSuccess
-                );
-            } finally {
-                if (previous == null) MDC.remove("requestId");
-                else MDC.put("requestId", previous);
+                // 脏队列排空后若已标记全量核对，无论是否挂载共享协调器均触发一次全量兜底扫描。
+                triggerFullSweep = fullSweepRequested.get() && !stopping.get();
+            } else {
+                long started = System.nanoTime();
+                String previous = MDC.get("requestId");
+                MDC.put("requestId", UUID.randomUUID().toString());
+                try {
+                    syncIds(ids);
+                    clearRetryCounts(ids);
+                    incrementalSynced.addAndGet(ids.size());
+                    lastSuccess = Instant.now();
+                    lastFailure = null;
+                    log.info(
+                        "product_vector_incremental_sync_completed count={} pending={} duration_ms={}",
+                        ids.size(),
+                        pendingDirtyCount(),
+                        (System.nanoTime() - started) / 1_000_000
+                    );
+                } catch (RuntimeException error) {
+                    restoreInterruptIfNeeded(error);
+                    lastFailure = Instant.now();
+                    int requeued = requeueFailed(ids);
+                    // 商品索引失败不得更新成功时间，且不打印下游异常正文，避免密钥或商品内容进入日志。
+                    log.error(
+                        "product_vector_incremental_sync_failed count={} requeued={} diagnostic={} failure_total={} duration_ms={} last_success={}",
+                        ids.size(),
+                        requeued,
+                        FailureDiagnostics.describe(error),
+                        failures.incrementAndGet(),
+                        (System.nanoTime() - started) / 1_000_000,
+                        lastSuccess
+                    );
+                } finally {
+                    if (previous == null) MDC.remove("requestId");
+                    else MDC.put("requestId", previous);
+                }
             }
         } finally {
             drainInProgress.set(false);

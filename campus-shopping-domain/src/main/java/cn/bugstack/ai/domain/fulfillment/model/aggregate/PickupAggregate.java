@@ -20,6 +20,7 @@ public final class PickupAggregate {
     private Instant expiresAt;
     private String pickupCode;
     private String pinHash;
+    private String activePinHash;
 
     public PickupAggregate(PickupVO original) {
         this.original = Objects.requireNonNull(original, "自提任务不能为空");
@@ -28,6 +29,7 @@ public final class PickupAggregate {
         expiresAt = original.expiresAt();
         pickupCode = original.pickupCode() == null ? "" : original.pickupCode();
         pinHash = original.pinHash();
+        activePinHash = original.activePinHash();
     }
 
     public boolean prepare() {
@@ -68,6 +70,7 @@ public final class PickupAggregate {
         }
         credentialHash = Fingerprints.sha256(token);
         pinHash = pinCode == null || pinCode.isBlank() ? null : Fingerprints.sha256(pinCode);
+        activePinHash = pinHash;
         this.expiresAt = expiresAt;
     }
 
@@ -90,6 +93,8 @@ public final class PickupAggregate {
         require(status == PickupStatusEnumVO.READY, ResponseCode.PICKUP_NOT_READY);
         require(expiresAt != null && now.isBefore(expiresAt), ResponseCode.PICKUP_INVALID);
         status = PickupStatusEnumVO.COMPLETED;
+        // 核销进入终态后强制释放活跃 6 位短码槽位，允许同商户后续新单复用该短码。
+        activePinHash = null;
         return true;
     }
 
@@ -108,6 +113,8 @@ public final class PickupAggregate {
     public void cancel() {
         require(status != PickupStatusEnumVO.COMPLETED, ResponseCode.PICKUP_STATE_INVALID);
         status = PickupStatusEnumVO.CANCELED;
+        // 取消进入终态后立即释放活跃 6 位短码槽位，避免作废订单长期占据短码空间。
+        activePinHash = null;
     }
 
     public PickupStatusEnumVO state() {
@@ -129,7 +136,8 @@ public final class PickupAggregate {
             credentialHash,
             expiresAt,
             pickupCode,
-            pinHash
+            pinHash,
+            activePinHash
         );
     }
 }

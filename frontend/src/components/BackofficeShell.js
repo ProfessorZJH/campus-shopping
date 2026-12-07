@@ -72,13 +72,7 @@ export default {
       canConnect: () => props.role === 'merchant' && !preview && Boolean(currentActorId()),
       onEvent: (frame) => {
         if (frame.event !== 'ORDER_PAID') return;
-        const data =
-          frame.payload && typeof frame.payload === 'object' && !Array.isArray(frame.payload)
-            ? frame.payload
-            : null;
-        const rawCode = typeof data?.pickupCode === 'string' ? data.pickupCode.trim() : '';
-        const code = rawCode ? ` · 取餐号 ${rawCode}` : '';
-        notify('收到新订单' + code);
+        notify('收到新订单，请前往履约/订单台处理');
         if (soundOn.value) playOrderChime();
       },
     });

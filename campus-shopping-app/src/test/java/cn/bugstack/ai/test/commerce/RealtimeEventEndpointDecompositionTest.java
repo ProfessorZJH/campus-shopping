@@ -14,6 +14,7 @@ import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.cases.merchant.model.WorkspaceSnapshot;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
+import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.RealtimeEventEndpoint;
@@ -1028,7 +1029,13 @@ class RealtimeEventEndpointDecompositionTest {
     }
 
     private static WorkspaceSnapshot workspaceWith(boolean platformAdmin, MembershipVO... memberships) {
-        return new WorkspaceSnapshot(platformAdmin, List.of(memberships), Map.of(), List.of());
+        Map<String, Set<String>> perms = new HashMap<>();
+        for (MembershipVO membership : memberships) {
+            if (membership != null && "ACTIVE".equals(membership.status())) {
+                perms.put(membership.merchantId(), "OWNER".equals(membership.role()) ? MerchantPermissions.OWNER : MerchantPermissions.CLERK);
+            }
+        }
+        return new WorkspaceSnapshot(platformAdmin, List.of(memberships), Map.copyOf(perms), List.of());
     }
 
     private static final class MutableClock extends Clock {

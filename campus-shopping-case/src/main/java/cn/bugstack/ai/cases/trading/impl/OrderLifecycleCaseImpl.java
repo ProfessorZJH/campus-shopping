@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 跨域写入不吞异常；事务代理回滚后才由 Controller 转换失败响应。 */
 @Service
@@ -151,16 +153,18 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
                 }
             }
         } catch (RuntimeException ignored) {}
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("type", "ORDER_PAID");
-        payload.put("orderId", o.getId());
-        payload.put("merchantId", o.getMerchantId());
-        payload.put("pickupCode", pickupCode == null ? "" : pickupCode);
-        payload.put("totalCent", o.getTotalCent());
-        payload.put("paymentChannel", o.getPaymentChannel());
-        payload.put("occurredAt", clock.instant().toString());
-        redisHub.publishRealtimeEventAfterCommit("merchant:" + o.getMerchantId(), payload);
-        redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), payload);
+        Map<String, Object> merchantPayload = new LinkedHashMap<>();
+        merchantPayload.put("type", "ORDER_PAID");
+        merchantPayload.put("orderId", o.getId());
+        merchantPayload.put("merchantId", o.getMerchantId());
+        merchantPayload.put("totalCent", o.getTotalCent());
+        merchantPayload.put("paymentChannel", o.getPaymentChannel());
+        merchantPayload.put("occurredAt", clock.instant().toString());
+        Map<String, Object> buyerPayload = new LinkedHashMap<>(merchantPayload);
+        buyerPayload.put("pickupCode", pickupCode == null ? "" : pickupCode);
+        // 商户广播频道仅下发轻量通知字段，不附带取餐码，避免越权展示。
+        redisHub.publishRealtimeEventAfterCommit("merchant:" + o.getMerchantId(), merchantPayload);
+        redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), buyerPayload);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -218,14 +222,15 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             events.record(orderId, null, ready ? "READY" : "PREPARING", actor, "MERCHANT", "");
             if (redisHub != null) {
                 PickupVO pickup = fulfillment.pickup(orderId);
-                Map<String, Object> payload = new LinkedHashMap<>();
-                payload.put("type", ready ? "ORDER_READY" : "ORDER_PREPARING");
-                payload.put("orderId", orderId);
-                payload.put("merchantId", merchant);
-                payload.put("pickupCode", pickup == null ? "" : pickup.pickupCode());
-                payload.put("occurredAt", clock.instant().toString());
-                redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), payload);
-                redisHub.publishRealtimeEventAfterCommit("merchant:" + merchant, payload);
+                Map<String, Object> merchantPayload = new LinkedHashMap<>();
+                merchantPayload.put("type", ready ? "ORDER_READY" : "ORDER_PREPARING");
+                merchantPayload.put("orderId", orderId);
+                merchantPayload.put("merchantId", merchant);
+                merchantPayload.put("occurredAt", clock.instant().toString());
+                Map<String, Object> buyerPayload = new LinkedHashMap<>(merchantPayload);
+                buyerPayload.put("pickupCode", pickup == null ? "" : pickup.pickupCode());
+                redisHub.publishRealtimeEventAfterCommit("user:" + o.getBuyerId(), buyerPayload);
+                redisHub.publishRealtimeEventAfterCommit("merchant:" + merchant, merchantPayload);
             }
         }
     }
@@ -269,6 +274,9 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             access.audit(actor, "PICKUP_COMPLETED", orderId, merchant, "凭证核销成功");
             events.record(orderId, null, "PICKED_UP", actor, "MERCHANT", "");
             if (redisHub != null) {
+                if (token != null && token.strip().matches("\\d{6}")) {
+                    evictPickupPinAfterCommit(merchant, token.strip());
+                }
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("type", "ORDER_PICKED_UP");
                 payload.put("orderId", orderId);
@@ -303,20 +311,11 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
                 verifyToken = parts[2];
             }
         } else if (input.matches("\\d{6}")) {
-            if (redisHub != null) {
-                String cached = redisHub.peekOrConsumePickupPin(merchant, input, true);
-                if (cached != null && cached.contains("|")) {
-                    int idx = cached.indexOf('|');
-                    orderId = cached.substring(0, idx);
-                    verifyToken = cached.substring(idx + 1);
-                }
-            }
-            if (orderId == null) {
-                PickupVO matched = fulfillment.findReadyByMerchantAndPin(merchant, input);
-                if (matched != null) {
-                    orderId = matched.orderId();
-                    verifyToken = input;
-                }
+            // 直查数据库活跃 6 位短码唯一索引作为权威定位源，废除事务提交前提前消费 Redis PIN 的竞态。
+            PickupVO matched = fulfillment.findReadyByMerchantAndPin(merchant, input);
+            if (matched != null) {
+                orderId = matched.orderId();
+                verifyToken = input;
             }
         }
         if (orderId == null) {
@@ -330,6 +329,30 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
                 redisHub.recordPinFailure(merchant, actor);
             }
             throw e;
+        }
+    }
+
+    /** 仅在核销事务真正提交后再清理 Redis 短码缓存，避免事务回滚时提前消耗有效核销凭证。 */
+    private void evictPickupPinAfterCommit(String merchant, String pinCode) {
+        if (redisHub == null || merchant == null || pinCode == null) return;
+        Runnable cleanup = () -> {
+            try {
+                redisHub.peekOrConsumePickupPin(merchant, pinCode, true);
+            } catch (RuntimeException ignored) {
+                // Redis 清理属于辅助缓存回收，数据库唯一活跃短码已在事务内释放。
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        cleanup.run();
+                    }
+                }
+            );
+        } else {
+            cleanup.run();
         }
     }
 

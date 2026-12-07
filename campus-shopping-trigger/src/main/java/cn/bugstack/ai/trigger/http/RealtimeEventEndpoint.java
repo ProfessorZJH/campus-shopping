@@ -29,8 +29,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * 实时订单/备货与平台事件 SSE 入口协调器（基于 Redis RTopic 跨实例广播，无 Redis 时单实例本地分发）：
  * 仅负责 HTTP 订阅入口与 Spring SmartLifecycle / DisposableBean 生命周期编排；
- * 活跃订阅限流、租户权限复验与重放缓冲委托给 {@link RealtimeSubscriptionRegistry}，
- * SSE 线格式安全编码、有界序列化与慢客户端隔离扇出委托给 {@link RealtimeEventFrameWriter}。
+ * 活跃订阅限流、租户与商户业务级 RBAC 权限复验及重放缓冲委托给 {@link RealtimeSubscriptionRegistry}，
+ * SSE 线格式安全编码、核销字段脱敏、有界序列化与慢客户端隔离扇出委托给 {@link RealtimeEventFrameWriter}。
  */
 @Slf4j
 @RestController

@@ -8,23 +8,39 @@ import cn.bugstack.ai.domain.fulfillment.model.valobj.*;
 import cn.bugstack.ai.domain.fulfillment.service.IFulfillmentService;
 import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import java.security.SecureRandom;
 import java.time.*;
 import java.util.*;
+import java.util.function.IntSupplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 
-/** 自提状态机实现，凭证为 256 位随机值及 6 位短码，仅保存 SHA-256 摘要。 */
+/** 自提状态机实现，凭证为 256 位随机值及 6 位短码，仅保存 SHA-256 摘要并通过活跃短码唯一索引防碰撞。 */
 @Service
 public class FulfillmentServiceImpl implements IFulfillmentService {
+
+    private static final int MAX_PIN_ISSUE_ATTEMPTS = 8;
+    private static final int PIN_MIN = 100_000;
+    private static final int PIN_BOUND = 900_000;
 
     private final IFulfillmentRepository repository;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
+    private final IntSupplier pinCodeSupplier;
 
+    @Autowired
     public FulfillmentServiceImpl(IFulfillmentRepository repository, Clock clock) {
+        this(repository, clock, null);
+    }
+
+    /** 支持测试注入确定性 6 位短码生成器以验证碰撞重试与失败关闭边界。 */
+    public FulfillmentServiceImpl(IFulfillmentRepository repository, Clock clock, IntSupplier pinCodeSupplier) {
         this.repository = repository;
         this.clock = clock;
+        this.pinCodeSupplier = pinCodeSupplier;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -92,7 +108,7 @@ public class FulfillmentServiceImpl implements IFulfillmentService {
             hasControlChar(pinCode) ||
             !pinCode.strip().matches("\\d{6}")
         ) return null;
-        return repository.findReadyByMerchantAndPinHash(merchant.strip(), Fingerprints.sha256(pinCode.strip()));
+        return repository.findReadyByMerchantAndPinHash(merchant.strip(), Fingerprints.sha256(pinCode.strip()), clock.instant());
     }
 
     private PickupAggregate required(String order) {
@@ -122,16 +138,42 @@ public class FulfillmentServiceImpl implements IFulfillmentService {
     @Transactional(propagation = Propagation.MANDATORY)
     public PickupTokenVO issue(String order) {
         String cleanOrder = cleanId(order, "订单编号", 64);
-        PickupAggregate p = required(cleanOrder);
+        PickupVO original = repository.pickup(cleanOrder, true);
+        require(original != null, ResponseCode.NOT_FOUND);
+        // 先行校验 READY 状态，避免非就绪任务进入 6 位短码碰撞重试循环。
+        PickupAggregate precheck = new PickupAggregate(original);
+        require(precheck.state() == PickupStatusEnumVO.READY, ResponseCode.PICKUP_NOT_READY);
+
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        String pinCode = String.valueOf(100000 + random.nextInt(900000));
         Instant expires = clock.instant().plusSeconds(1200);
-        p.issue(token, pinCode, expires);
-        PickupVO saved = p.view();
-        repository.save(saved);
-        return new PickupTokenVO(token, expires, saved.pickupCode(), pinCode, "CS1|" + cleanOrder + "|" + token);
+
+        for (int attempt = 1; attempt <= MAX_PIN_ISSUE_ATTEMPTS; attempt++) {
+            String pinCode = nextSixDigitPin();
+            String pinHash = Fingerprints.sha256(pinCode);
+            // 先查同商户其他订单的活跃短码占位减少无谓 DB 冲突，再由 uk_pickup_merchant_active_pin 守住并发竞态终线。
+            if (repository.existsActivePin(original.merchantId(), pinHash, cleanOrder)) {
+                continue;
+            }
+            PickupAggregate candidate = new PickupAggregate(original);
+            candidate.issue(token, pinCode, expires);
+            PickupVO saved = candidate.view();
+            try {
+                repository.save(saved);
+                return new PickupTokenVO(token, expires, saved.pickupCode(), pinCode, "CS1|" + cleanOrder + "|" + token);
+            } catch (DataIntegrityViolationException conflict) {
+                if (attempt == MAX_PIN_ISSUE_ATTEMPTS) {
+                    throw new AppException(ResponseCode.STATE_CONFLICT);
+                }
+            }
+        }
+        throw new AppException(ResponseCode.STATE_CONFLICT);
+    }
+
+    private String nextSixDigitPin() {
+        int raw = pinCodeSupplier != null ? pinCodeSupplier.getAsInt() : PIN_MIN + random.nextInt(PIN_BOUND);
+        return String.format(Locale.ROOT, "%06d", Math.floorMod(raw, 1_000_000));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

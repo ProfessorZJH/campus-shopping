@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.cases.merchant.model.WorkspaceSnapshot;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
+import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
 import cn.bugstack.ai.infrastructure.redis.DisplayCache;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
@@ -772,7 +773,13 @@ class RealtimeAndCacheResilienceTest {
     }
 
     private static WorkspaceSnapshot workspaceWith(MembershipVO... memberships) {
-        return new WorkspaceSnapshot(false, List.of(memberships), Map.of(), List.of());
+        Map<String, Set<String>> perms = new HashMap<>();
+        for (MembershipVO membership : memberships) {
+            if (membership != null && "ACTIVE".equals(membership.status())) {
+                perms.put(membership.merchantId(), "OWNER".equals(membership.role()) ? MerchantPermissions.OWNER : MerchantPermissions.CLERK);
+            }
+        }
+        return new WorkspaceSnapshot(false, List.of(memberships), Map.copyOf(perms), List.of());
     }
 
     private RealtimeEventEndpoint newEndpoint(
