@@ -23,7 +23,7 @@ import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.identity.service.impl.AccessServiceImpl;
 import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
 import cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.trigger.http.AuthController;
 import cn.bugstack.ai.trigger.http.RequestBodyLimitFilter;
@@ -35,6 +35,7 @@ import com.qiniu.common.QiniuException;
 import com.qiniu.storage.BucketManager;
 import com.qiniu.storage.UpCompletionHandler;
 import com.qiniu.storage.UploadManager;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
@@ -756,7 +757,7 @@ class SecurityDefenseInDepthTest {
         // 所有参数校验拒绝都不得调用 SDK，也不得污染熔断器失败计数
         verifyNoInteractions(uploadManager, bucketManager);
         assertEquals(0, gateway.uploadCircuitBreaker().snapshot().recentFailures());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.uploadCircuitBreaker().snapshot().state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.uploadCircuitBreaker().snapshot().state());
 
         // 3) SSRF / 内网 / 元数据 / DNS 重绑定 / 畸形下载域名必须在构造期与运行时 downloadUrl 均被拦截
         for (String unsafeHost : List.of(

@@ -29,7 +29,7 @@ import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeSignature;
 import cn.bugstack.ai.infrastructure.gateway.BoundedHttpBodySubscriber;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -158,7 +158,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-chunked")
+                new GatewayCircuitBreaker("agent-runtime-w6-chunked")
             );
             AppException err = assertThrows(AppException.class, () -> gw.run(runtimeCommand("run-chunked", "req-chunked", CAPABILITY)));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
@@ -194,7 +194,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 3,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-declared")
+                new GatewayCircuitBreaker("agent-runtime-w6-declared")
             );
             AppException err = assertThrows(AppException.class, () -> gw.run(runtimeCommand("run-declared", "req-declared", CAPABILITY)));
             long elapsedMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
@@ -309,7 +309,7 @@ class GatewayTransportAndMediaHardeningTest {
                     true,
                     5,
                     null,
-                    new DownstreamCircuitBreaker("agent-runtime-w6-loopback")
+                    new GatewayCircuitBreaker("agent-runtime-w6-loopback")
                 );
                 AgentRuntimeResultVO result = gw.run(runtimeCommand("run-utf8", "req-utf8", CAPABILITY));
                 assertEquals(AgentRuntimeStatusVO.FINAL, result.status());
@@ -369,7 +369,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-json-" + i)
+                new GatewayCircuitBreaker("agent-runtime-w6-json-" + i)
             );
             AppException err = assertThrows(AppException.class, () -> gw.run(runtimeCommand("run-json", "req-json", CAPABILITY)), "case=" + i);
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
@@ -410,7 +410,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-redir-" + caseIndex)
+                new GatewayCircuitBreaker("agent-runtime-w6-redir-" + caseIndex)
             );
             AppException err = assertThrows(AppException.class, () -> gw.run(runtimeCommand("run-redir", "req-redir-" + caseIndex, CAPABILITY)));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
@@ -468,7 +468,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-url")
+                new GatewayCircuitBreaker("agent-runtime-w6-url")
             );
             AppException err = assertThrows(AppException.class, () -> badGw.run(runtimeCommand("run-url", "req-url", CAPABILITY)), "baseUrl=" + unsafeBaseUrl);
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
@@ -496,7 +496,7 @@ class GatewayTransportAndMediaHardeningTest {
             true,
             5,
             null,
-            new DownstreamCircuitBreaker("agent-runtime-w6-hdr")
+            new GatewayCircuitBreaker("agent-runtime-w6-hdr")
         );
 
         // X-Request-ID / runId / capabilityToken / continuationId 含 CRLF/NUL/控制符/竖线全部在发请求前拒绝。
@@ -552,7 +552,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-4xx-" + caseIndex)
+                new GatewayCircuitBreaker("agent-runtime-w6-4xx-" + caseIndex)
             );
             assertCode(ResponseCode.AI_UNAVAILABLE, () -> gw.run(runtimeCommand("run-4xx", "req-4xx-" + caseIndex, CAPABILITY)));
         }
@@ -581,7 +581,7 @@ class GatewayTransportAndMediaHardeningTest {
             true,
             5,
             null,
-            new DownstreamCircuitBreaker("agent-runtime-w6-503-ok")
+            new GatewayCircuitBreaker("agent-runtime-w6-503-ok")
         );
         AgentRuntimeResultVO recovered = retryGw.run(cmd503);
         assertEquals(AgentRuntimeStatusVO.FINAL, recovered.status());
@@ -611,7 +611,7 @@ class GatewayTransportAndMediaHardeningTest {
             true,
             1,
             null,
-            new DownstreamCircuitBreaker("agent-runtime-w6-503-budget")
+            new GatewayCircuitBreaker("agent-runtime-w6-503-budget")
         );
         assertCode(ResponseCode.AI_UNAVAILABLE, () -> tightGw.run(runtimeCommand("run-budget", "req-budget", CAPABILITY)));
         assertEquals(1, tightBudgetHits.get(), "剩余截止预算不足退避+执行窗口时必须停止重试");
@@ -640,7 +640,7 @@ class GatewayTransportAndMediaHardeningTest {
                 true,
                 5,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-w6-redact")
+                new GatewayCircuitBreaker("agent-runtime-w6-redact")
             );
             AgentRuntimeCommandVO cmd = new AgentRuntimeCommandVO(
                 "run-redact",

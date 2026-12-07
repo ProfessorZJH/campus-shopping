@@ -10,12 +10,13 @@ import ch.qos.logback.core.read.ListAppender;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -143,7 +144,7 @@ class AiGatewayDecompositionResilienceTest {
             assertFalse(answer.answer().contains("\uFFFD"), "多字节 UTF-8 跨奇偶分片解码不得产生 U+FFFD 替换符");
             assertFalse(String.join("", seenDeltas).contains("\uFFFD"));
             assertEquals(0, permitRepo.inFlight());
-            assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+            assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
             assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
         }
     }
@@ -542,7 +543,7 @@ class AiGatewayDecompositionResilienceTest {
         recallStatus.set(503);
         recallBody.set("{\"detail\":\"down\"}");
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
 
         int hitsAtOpen = recallHits.get();
         int acquiresAtOpen = permitRepo.acquireCalls();
@@ -554,12 +555,12 @@ class AiGatewayDecompositionResilienceTest {
         clock.advance(Duration.ofSeconds(15));
         recallStatus.set(429);
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
-        assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.HALF_OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
 
         recallStatus.set(200);
         recallBody.set("{\"query\":\"乌龙茶\",\"terms\":[\"乌龙茶\"]}");
         assertEquals("乌龙茶", gateway.recall(recallReq).query());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
         assertEquals(0, permitRepo.inFlight());
 
         // 5. 本地准入耗尽不计入下游熔断。
@@ -568,8 +569,8 @@ class AiGatewayDecompositionResilienceTest {
         ReflectionTestUtils.setField(gateway, "resources", saturated);
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
         assertThrows(AppException.class, () -> gateway.queryStream(streamReq, null));
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
     }
 
     @Test
@@ -612,6 +613,77 @@ class AiGatewayDecompositionResilienceTest {
         assertTrue(elapsedMs < 3500L, "响应头挂起应在 ~1s 内触发超时中止，实际 elapsedMs=" + elapsedMs);
         assertEquals(0, permitRepo.inFlight(), "超时中止后必须立即释放共享并发许可");
         assertEquals(1, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
+    }
+
+    @Test
+    void slowDripJsonAndSseResponsesAbortWithinWallClockDeadlineCloseSocketAndPropagateDeadlineHeader() throws Exception {
+        // CR-07 慢滴流对抗测试：每 100ms 发 1 字节持续 10s，总截止 1s；验证墙钟及时中止、底层连接断开、许可归零且透传 X-Deadline-Ms。
+        CountDownLatch jsonClientDisconnected = new CountDownLatch(1);
+        CountDownLatch sseClientDisconnected = new CountDownLatch(1);
+        AtomicReference<String> seenJsonDeadline = new AtomicReference<>();
+        AtomicReference<String> seenSseDeadline = new AtomicReference<>();
+        ServerSocket rawServer = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
+        startedRawSockets.add(rawServer);
+        ExecutorService executor = Executors.newCachedThreadPool();
+        startedExecutors.add(executor);
+        executor.submit(() -> {
+            for (int i = 0; i < 2; i++) {
+                try {
+                    Socket client = rawServer.accept();
+                    executor.submit(() -> {
+                        try (Socket s = client) {
+                            String headers = readHttpRequestHeaders(s.getInputStream());
+                            boolean isSse = headers.startsWith("POST /v1/query/stream ");
+                            String deadlineHdr = headers
+                                .lines()
+                                .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith("x-deadline-ms:"))
+                                .map(line -> line.substring(line.indexOf(':') + 1).trim())
+                                .findFirst()
+                                .orElse(null);
+                            if (isSse) seenSseDeadline.set(deadlineHdr);
+                            else seenJsonDeadline.set(deadlineHdr);
+                            var out = s.getOutputStream();
+                            String respHead = isSse
+                                ? "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                : "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n";
+                            out.write(respHead.getBytes(StandardCharsets.UTF_8));
+                            out.flush();
+                            for (int tick = 0; tick < 100; tick++) {
+                                out.write("1\r\n \r\n".getBytes(StandardCharsets.UTF_8));
+                                out.flush();
+                                Thread.sleep(100L);
+                            }
+                        } catch (Exception ignored) {
+                            if (seenSseDeadline.get() != null) sseClientDisconnected.countDown();
+                            else jsonClientDisconnected.countDown();
+                        }
+                    });
+                } catch (Exception ignored) {
+                    break;
+                }
+            }
+        });
+
+        TrackingPermitRepository permitRepo = new TrackingPermitRepository(1);
+        AiGatewayService gateway = newGateway(rawServer.getLocalPort(), permitRepo, 1);
+        gateway.configureCircuitBreakers(true, 10, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ZERO, Clock.systemUTC());
+
+        long jsonStart = System.nanoTime();
+        assertThrows(AppException.class, () -> gateway.recall(new AiGatewayDTO.RecallRequest("slow-drip", List.of())));
+        long jsonElapsedMs = (System.nanoTime() - jsonStart) / 1_000_000L;
+        assertTrue(jsonElapsedMs <= 1450L, "JSON 慢滴流必须在 1s 墙钟截止附近中止，实际 elapsedMs=" + jsonElapsedMs);
+        assertEquals(0, permitRepo.inFlight(), "JSON 慢滴流中止后必须立即释放并发许可");
+        assertNotNull(seenJsonDeadline.get(), "必须透传 X-Deadline-Ms 请求头");
+        assertTrue(Long.parseLong(seenJsonDeadline.get()) <= 1000L);
+        assertTrue(jsonClientDisconnected.await(2, TimeUnit.SECONDS), "JSON 超时必须主动关闭底层 TCP 订阅");
+
+        long sseStart = System.nanoTime();
+        assertThrows(AppException.class, () -> gateway.queryStream(sampleQuery("slow-drip-sse"), null));
+        long sseElapsedMs = (System.nanoTime() - sseStart) / 1_000_000L;
+        assertTrue(sseElapsedMs <= 1450L, "SSE 慢滴流必须在 1s 墙钟截止附近中止，实际 elapsedMs=" + sseElapsedMs);
+        assertEquals(0, permitRepo.inFlight(), "SSE 慢滴流中止后必须立即释放并发许可");
+        assertNotNull(seenSseDeadline.get(), "SSE 请求必须透传 X-Deadline-Ms");
+        assertTrue(sseClientDisconnected.await(2, TimeUnit.SECONDS), "SSE 超时必须主动关闭底层 TCP 订阅");
     }
 
     @Test
@@ -804,7 +876,7 @@ class AiGatewayDecompositionResilienceTest {
         return serverSocket.getLocalPort();
     }
 
-    private static void readHttpRequestHeaders(InputStream input) throws IOException {
+    private static String readHttpRequestHeaders(InputStream input) throws IOException {
         BufferedInputStream in = new BufferedInputStream(input);
         StringBuilder headers = new StringBuilder();
         int prev = -1;
@@ -828,6 +900,7 @@ class AiGatewayDecompositionResilienceTest {
             if (skipped < 0) break;
             remaining -= skipped;
         }
+        return headers.toString();
     }
 
     private static AiGatewayService newGateway(int port, IAiResourceRepository permitRepo, int timeoutSeconds) {

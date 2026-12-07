@@ -35,7 +35,7 @@ import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ConversationServiceImpl;
 import cn.bugstack.ai.infrastructure.adapter.repository.AiResourceRepository;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.AiStreamEndpoint;
@@ -43,6 +43,7 @@ import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
@@ -252,7 +253,7 @@ class AiStreamingAndGatewayResilienceTest {
             assertEquals("推荐无糖乌龙茶", answer.answer());
             assertEquals(List.of(64L), seenProgress);
             assertEquals(List.of("推荐无糖乌龙茶"), seenDeltas);
-            assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+            assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
 
             // 2. 终态 completed 坏 JSON 必须快速以 AI0001 失败，不得挂起或泄漏正文。
             ssePayload.set("event: completed\ndata: {\"answer\":\"" + secretBody + "\n\n");
@@ -492,9 +493,9 @@ class AiStreamingAndGatewayResilienceTest {
         }
         assertEquals(5, recallHits.get());
         assertEquals(5, streamHits.get());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
         assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot().recentFailures());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
         assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
 
         // 2. 客户端取消同样不得计入熔断器故障。
@@ -506,14 +507,14 @@ class AiStreamingAndGatewayResilienceTest {
                 })
             );
         }
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
         assertEquals(0, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot().recentFailures());
 
         // 3. 真实 503 达到阈值（2 次）立即触发 OPEN，第 3 次本地快速失败不再访问回环服务端，等待熔断窗后半开恢复。
         recallStatus.set(503);
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
         int hitsBeforeOpen = recallHits.get();
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
         assertEquals(hitsBeforeOpen, recallHits.get(), "OPEN 状态不得再触发下游 HTTP 调用");
@@ -521,7 +522,7 @@ class AiStreamingAndGatewayResilienceTest {
         clock.advance(Duration.ofSeconds(15));
         recallStatus.set(200);
         assertEquals("签字笔", gateway.recall(recallReq).query());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
 
         // 4. 本地准入耗尽（post 与 queryStream）同样不计入下游熔断。
         IAiResourceRepository saturated = mock(IAiResourceRepository.class);
@@ -531,8 +532,8 @@ class AiStreamingAndGatewayResilienceTest {
             assertThrows(AppException.class, () -> gateway.recall(recallReq));
             assertThrows(AppException.class, () -> gateway.queryStream(streamReq, null));
         }
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
     }
 
     // ==================== 4. AiStreamEndpoint Per-User Cap, Registry Cleanup & Race-Free Stop ====================

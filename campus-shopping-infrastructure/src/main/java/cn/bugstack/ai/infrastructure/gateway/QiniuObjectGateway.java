@@ -129,8 +129,8 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
     // SDK 客户端固定为 final 字段：不继承、不反射改写、不接管全局 stderr。
     private final UploadManager uploadManager;
     private final BucketManager bucketManager;
-    private final DownstreamCircuitBreaker uploadBreaker;
-    private final DownstreamCircuitBreaker deleteBreaker;
+    private final GatewayCircuitBreaker uploadBreaker;
+    private final GatewayCircuitBreaker deleteBreaker;
 
     @Autowired
     public QiniuObjectGateway(ProductImageStorageProperties props, Clock clock, QiniuPublicHttpPolicy publicHttpPolicy) {
@@ -153,22 +153,8 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         this.publicHttpPolicy = publicHttpPolicy == null ? QiniuPublicHttpPolicy.disabled() : publicHttpPolicy;
         this.configured = props.qiniuEnabled();
         this.uploadEnabled = configured && props.qiniuSelected();
-        this.uploadBreaker = new DownstreamCircuitBreaker(
-            "qiniu.upload",
-            5,
-            Duration.ofSeconds(30),
-            Duration.ofSeconds(15),
-            Duration.ofSeconds(15),
-            this.clock
-        );
-        this.deleteBreaker = new DownstreamCircuitBreaker(
-            "qiniu.delete",
-            5,
-            Duration.ofSeconds(30),
-            Duration.ofSeconds(15),
-            Duration.ofSeconds(15),
-            this.clock
-        );
+        this.uploadBreaker = new GatewayCircuitBreaker("qiniu.upload", 5, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(15), this.clock);
+        this.deleteBreaker = new GatewayCircuitBreaker("qiniu.delete", 5, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(15), this.clock);
         if (configured) {
             ProductImageStorageProperties.Qiniu qiniu = props.getQiniu();
             if (!isSafeDownloadHost(qiniu.getDownloadDomain())) {
@@ -191,16 +177,16 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
         }
     }
 
-    public DownstreamCircuitBreaker uploadCircuitBreaker() {
+    public GatewayCircuitBreaker uploadCircuitBreaker() {
         return uploadBreaker;
     }
 
-    public DownstreamCircuitBreaker deleteCircuitBreaker() {
+    public GatewayCircuitBreaker deleteCircuitBreaker() {
         return deleteBreaker;
     }
 
-    public Map<String, DownstreamCircuitBreaker.Snapshot> circuitBreakerSnapshots() {
-        Map<String, DownstreamCircuitBreaker.Snapshot> snapshots = new LinkedHashMap<>();
+    public Map<String, GatewayCircuitBreaker.Snapshot> circuitBreakerSnapshots() {
+        Map<String, GatewayCircuitBreaker.Snapshot> snapshots = new LinkedHashMap<>();
         snapshots.put("upload", uploadBreaker.snapshot());
         snapshots.put("delete", deleteBreaker.snapshot());
         return Map.copyOf(snapshots);
@@ -526,7 +512,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             log.warn("七牛图片上传缺少目标存储桶配置");
             throw new AppException(ResponseCode.UN_ERROR);
         }
-        DownstreamCircuitBreaker.Permit permit = uploadBreaker.tryAcquire();
+        GatewayCircuitBreaker.Permit permit = uploadBreaker.tryAcquire();
         if (permit == null) {
             log.warn("七牛图片上传熔断器开启");
             throw new AppException(ResponseCode.UN_ERROR);
@@ -580,7 +566,7 @@ public class QiniuObjectGateway implements IProductImageMediaPort {
             log.warn("七牛对象删除缺少目标存储桶配置");
             throw new AppException(ResponseCode.UN_ERROR);
         }
-        DownstreamCircuitBreaker.Permit permit = deleteBreaker.tryAcquire();
+        GatewayCircuitBreaker.Permit permit = deleteBreaker.tryAcquire();
         if (permit == null) {
             log.warn("七牛对象删除熔断器开启");
             throw new AppException(ResponseCode.UN_ERROR);

@@ -43,7 +43,7 @@ import cn.bugstack.ai.infrastructure.dao.ICatalogQueryDao;
 import cn.bugstack.ai.infrastructure.dao.po.ProductPO;
 import cn.bugstack.ai.infrastructure.dao.po.SkuPO;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
@@ -55,6 +55,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiniu.storage.BucketManager;
 import com.qiniu.storage.UploadManager;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -200,22 +201,14 @@ class DeepOptimizationJavaCoreTest {
         }
     }
 
-    // ==================== 2. DownstreamCircuitBreaker & Gateway Wiring ====================
+    // ==================== 2. GatewayCircuitBreaker & Gateway Wiring ====================
 
     @Test
     void circuitBreakerTransitionsClosedOpenHalfOpenAndDetectsSlowCalls() {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
-        DownstreamCircuitBreaker breaker = new DownstreamCircuitBreaker(
-            "ai.query",
-            3,
-            Duration.ofSeconds(30),
-            Duration.ofSeconds(15),
-            Duration.ofSeconds(5),
-            2,
-            clock
-        );
+        GatewayCircuitBreaker breaker = new GatewayCircuitBreaker("ai.query", 3, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(5), clock);
 
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, breaker.state());
+        assertEquals(CircuitBreaker.State.CLOSED, breaker.state());
 
         // 2 次失败后超出滑动窗口，应自动过期不触发熔断。
         for (int i = 0; i < 2; i++) {
@@ -234,7 +227,7 @@ class DeepOptimizationJavaCoreTest {
             breaker.recordFailure(p);
         }
         var openSnap = breaker.snapshot();
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, openSnap.state());
+        assertEquals(CircuitBreaker.State.OPEN, openSnap.state());
         assertEquals(1L, openSnap.openCount());
         assertNotNull(openSnap.lastOpenedAt());
 
@@ -247,13 +240,13 @@ class DeepOptimizationJavaCoreTest {
         var probe1 = breaker.tryAcquire();
         assertNotNull(probe1);
         assertTrue(probe1.halfOpenProbe());
-        assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, breaker.state());
+        assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
         assertNull(breaker.tryAcquire(), "半开期间并发第二请求必须被拒绝");
         assertEquals(2L, breaker.snapshot().rejectedCount());
 
         // 探测失败 -> 重新 OPEN。
         breaker.recordFailure(probe1);
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, breaker.state());
+        assertEquals(CircuitBreaker.State.OPEN, breaker.state());
         assertEquals(2L, breaker.snapshot().openCount());
 
         // 再次等待 openDuration -> HALF_OPEN -> 探测成功 -> CLOSED。
@@ -261,17 +254,17 @@ class DeepOptimizationJavaCoreTest {
         var probe2 = breaker.tryAcquire();
         assertNotNull(probe2);
         breaker.recordSuccess(probe2);
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, breaker.state());
+        assertEquals(CircuitBreaker.State.CLOSED, breaker.state());
         assertEquals(0, breaker.snapshot().recentFailures());
 
-        // 慢调用退化识别：连续 2 次超过 5s 阈值 -> OPEN。
-        for (int i = 0; i < 2; i++) {
+        // 慢调用退化识别：连续 3 次超过 5s 阈值（满足最小调用样本 3）-> OPEN。
+        for (int i = 0; i < 3; i++) {
             var slowPermit = breaker.tryAcquire();
             assertNotNull(slowPermit);
             clock.advance(Duration.ofSeconds(6));
             breaker.recordSuccess(slowPermit);
         }
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, breaker.state());
+        assertEquals(CircuitBreaker.State.OPEN, breaker.state());
         assertEquals(3L, breaker.snapshot().openCount());
     }
 
@@ -331,7 +324,7 @@ class DeepOptimizationJavaCoreTest {
             // 连续 2 次 recall 503 触发 recall 能力熔断，第 3 次本地快速失败不再发出 HTTP 请求。
             assertThrows(AppException.class, () -> gateway.recall(new AiGatewayDTO.RecallRequest("乌龙茶", List.of())));
             assertThrows(AppException.class, () -> gateway.recall(new AiGatewayDTO.RecallRequest("乌龙茶", List.of())));
-            assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_RECALL).state());
+            assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_RECALL).state());
             assertThrows(AppException.class, () -> gateway.recall(new AiGatewayDTO.RecallRequest("乌龙茶", List.of())));
             assertEquals(2, recallCalls.get(), "熔断开启后不应再请求下游 recall");
             assertEquals(traceparent, seenTraceparent.get(), "应向 Python 透传 W3C traceparent");
@@ -340,7 +333,7 @@ class DeepOptimizationJavaCoreTest {
             // product_search 能力使用独立熔断器，不受 recall 熔断影响。
             var searchRes = gateway.semanticProducts(new AiGatewayDTO.ProductSearch("乌龙茶", 10));
             assertEquals(List.of("p1"), searchRes.productIds());
-            assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_PRODUCT_SEARCH).state());
+            assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_PRODUCT_SEARCH).state());
 
             // queryStream 正常解析 progress、delta、proposal_preview 与 completed。
             AtomicLong progressBytes = new AtomicLong();
@@ -389,8 +382,8 @@ class DeepOptimizationJavaCoreTest {
         for (int i = 0; i < 5; i++) {
             assertEquals(ResponseCode.UN_ERROR.getCode(), assertThrows(AppException.class, () -> gateway.upload(new byte[] { 1, 2 }, key)).getCode());
         }
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get("upload").state());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreakerSnapshots().get("delete").state());
+        assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get("upload").state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreakerSnapshots().get("delete").state());
 
         // upload 熔断开启后快速拒绝，不触发新的 SDK 调用；delete 独立熔断器仍可正常执行或独立熔断。
         assertThrows(AppException.class, () -> gateway.upload(new byte[] { 1, 2 }, key));
@@ -400,7 +393,7 @@ class DeepOptimizationJavaCoreTest {
         for (int i = 0; i < 5; i++) {
             assertThrows(AppException.class, () -> gateway.delete(key));
         }
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get("delete").state());
+        assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreakerSnapshots().get("delete").state());
     }
 
     // ==================== 3. AiStreamEndpoint Lifecycle & proposal_preview ====================
@@ -875,20 +868,13 @@ class DeepOptimizationJavaCoreTest {
     @Test
     void circuitBreakerEnforcesStrictSingleHalfOpenProbeUnderHighConcurrency() throws Exception {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
-        DownstreamCircuitBreaker breaker = new DownstreamCircuitBreaker(
-            "ai.query",
-            2,
-            Duration.ofSeconds(30),
-            Duration.ofSeconds(15),
-            Duration.ofSeconds(10),
-            clock
-        );
+        GatewayCircuitBreaker breaker = new GatewayCircuitBreaker("ai.query", 2, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(10), clock);
         for (int i = 0; i < 2; i++) {
             var p = breaker.tryAcquire();
             assertNotNull(p);
             breaker.recordFailure(p);
         }
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, breaker.state());
+        assertEquals(CircuitBreaker.State.OPEN, breaker.state());
 
         clock.advance(Duration.ofSeconds(15));
         int threads = 32;
@@ -896,7 +882,7 @@ class DeepOptimizationJavaCoreTest {
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
-            List<Future<DownstreamCircuitBreaker.Permit>> futures = new ArrayList<>();
+            List<Future<GatewayCircuitBreaker.Permit>> futures = new ArrayList<>();
             for (int i = 0; i < threads; i++) {
                 futures.add(
                     pool.submit(() -> {
@@ -909,14 +895,14 @@ class DeepOptimizationJavaCoreTest {
             assertTrue(ready.await(5, TimeUnit.SECONDS));
             start.countDown();
 
-            List<DownstreamCircuitBreaker.Permit> acquired = new ArrayList<>();
+            List<GatewayCircuitBreaker.Permit> acquired = new ArrayList<>();
             for (var f : futures) {
                 var p = f.get(5, TimeUnit.SECONDS);
                 if (p != null) acquired.add(p);
             }
             assertEquals(1, acquired.size(), "HALF_OPEN 高并发下只能放行唯一探测请求，严禁惊群");
             assertTrue(acquired.get(0).halfOpenProbe());
-            assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, breaker.state());
+            assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
             assertEquals(threads - 1, breaker.snapshot().rejectedCount());
 
             // 中性释放后应允许下一次单探测，不可卡死半开状态。
@@ -925,7 +911,7 @@ class DeepOptimizationJavaCoreTest {
             assertNotNull(nextProbe);
             assertTrue(nextProbe.halfOpenProbe());
             breaker.recordSuccess(nextProbe);
-            assertEquals(DownstreamCircuitBreaker.State.CLOSED, breaker.state());
+            assertEquals(CircuitBreaker.State.CLOSED, breaker.state());
         } finally {
             pool.shutdownNow();
         }
@@ -947,7 +933,7 @@ class DeepOptimizationJavaCoreTest {
             assertThrows(AppException.class, () -> gateway.queryStream(query, bytes -> {}));
         }
         var snap = gateway.circuitBreakerSnapshots().get(AiGatewayService.CAPABILITY_QUERY);
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, snap.state(), "本地/Redis 准入限流不得误判为下游故障而熔断");
+        assertEquals(CircuitBreaker.State.CLOSED, snap.state(), "本地/Redis 准入限流不得误判为下游故障而熔断");
         assertEquals(0, snap.recentFailures());
         assertEquals(0L, snap.openCount());
     }

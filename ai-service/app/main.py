@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from typing import Annotated, Any
 import uuid
 
@@ -40,10 +41,13 @@ from .observability import (
     trace_id as obs_trace_id,
 )
 from .product_index import ProductIndex
+from .provider_http import request_deadline_mono
 from .retrieval import KnowledgeStore
 from .runtime_bridge import RuntimeBridge, RuntimeBridgeError, RuntimeBridgeRequest
 
 _DEFAULT_BODY_LIMIT_BYTES = 4_000_000
+_MAX_DEADLINE_HEADER_SECONDS = 180.0
+_MIN_DEADLINE_HEADER_SECONDS = 0.05
 _LIFESPAN_CLOSE_TIMEOUT_SECONDS = 5.0
 _NO_STORE_HEADERS = {
     "Cache-Control": "no-store",
@@ -112,6 +116,17 @@ def _extract_single_header(request: Request, header_name: str, fallback: str | N
     if len(values) == 1:
         return True, values[0]
     return True, fallback
+
+
+def _parse_deadline_seconds(request: Request) -> float | None:
+    """解析上游透传的 X-Deadline-Ms 剩余预算（单位毫秒），非法值静默忽略，合法值钳制在 [50ms, 180s]。"""
+    ok, raw = _extract_single_header(request, "x-deadline-ms", None)
+    if not ok or not raw or not raw.isdigit() or len(raw) > 9:
+        return None
+    ms = int(raw)
+    if ms <= 0:
+        return _MIN_DEADLINE_HEADER_SECONDS
+    return max(_MIN_DEADLINE_HEADER_SECONDS, min(_MAX_DEADLINE_HEADER_SECONDS, ms / 1000.0))
 
 
 def _sanitize_client_message(message: Any, *, fallback: str = "请求无效", max_len: int = 200) -> str:
@@ -560,6 +575,12 @@ def create_app(settings: Settings | None = None):
                 permit_transferred = True
             return release_permit_once
 
+        header_deadline = _parse_deadline_seconds(http_request)
+        effective_turn_deadline = (
+            min(app.state.runtime_bridge._max_turn_seconds, header_deadline)
+            if header_deadline is not None
+            else None
+        )
         try:
             body = app.state.runtime_bridge.turn(
                 request,
@@ -567,6 +588,7 @@ def create_app(settings: Settings | None = None):
                 capability=raw_cap,
                 signature=raw_sig,
                 capability_digest=raw_dig,
+                deadline_seconds=effective_turn_deadline,
                 on_worker_detached=handoff_permit,
             ).model_dump(by_alias=True, exclude_none=True)
             return JSONResponse(content=body, headers=_NO_STORE_HEADERS)
@@ -630,9 +652,11 @@ def create_app(settings: Settings | None = None):
             gate.release()
 
     @app.post("/v1/query", dependencies=[Depends(authorized)])
-    def query(request: QueryRequest):
+    def query(request: QueryRequest, http_request: Request):
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
+        deadline_sec = _parse_deadline_seconds(http_request)
+        deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
             return answer(
                 store,
@@ -649,12 +673,16 @@ def create_app(settings: Settings | None = None):
             failure("query", error)
             raise HTTPException(503, "检索暂不可用") from None
         finally:
+            if deadline_tok is not None:
+                request_deadline_mono.reset(deadline_tok)
             gate.release()
 
     @app.post("/v1/query/stream", dependencies=[Depends(authorized)])
     async def query_stream(request: QueryRequest, http_request: Request):
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
+        header_deadline_sec = _parse_deadline_seconds(http_request)
+        stream_deadline_mono = (time.monotonic() + header_deadline_sec) if header_deadline_sec is not None else None
 
         release_lock = threading.Lock()
         released = False
@@ -842,6 +870,7 @@ def create_app(settings: Settings | None = None):
                 return stopped.is_set()
 
             def work():
+                deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
                 try:
                     enable_preview = bool(request.streamText or settings.llm_key)
                     enable_delta = bool(request.streamText)
@@ -879,6 +908,8 @@ def create_app(settings: Settings | None = None):
                     failure("query.stream", error)
                     publish("failed", {"errorCode": "AI_UNAVAILABLE"})
                 finally:
+                    if deadline_tok is not None:
+                        request_deadline_mono.reset(deadline_tok)
                     # 必须先释放并发准入门控再投递终止哨兵，避免客户端收到结束帧时 gate.active 尚未归零。
                     release_gate()
                     _signal_done()

@@ -30,7 +30,7 @@ from .provider_http import (
     is_retryable_status, is_retryable_transport_error, is_valid_vector as _valid_vector, open_stream_with_retry,
     read_bounded_json, read_bounded_response_bytes, redact_secrets, redact_url_for_log,
     remaining_timeout, run_with_retry, sanitize_traceparent, sanitized_http_error,
-    validate_outbound_url, validate_stream_response_headers,
+    tighten_deadline, validate_outbound_url, validate_stream_response_headers,
 )
 from .provider_stream import (
     BoundedUtf8LineDecoder, IncrementalAnswerExtractor, IncrementalStreamParser,
@@ -162,13 +162,13 @@ class _ProviderCore:
         assert_payload_size(payload, MAX_EMBED_REQUEST_BYTES, "向量嵌入请求")
         headers = build_outbound_headers(s.embedding_key)
         url = validate_outbound_url(s.embedding_url, "/embeddings", trusted_http_hosts=s.trusted_http_hosts, label="Embedding")
-        eff_deadline = deadline if deadline is not None else (self._clock() + 25.0)
+        eff_deadline = tighten_deadline(deadline if deadline is not None else (self._clock() + 25.0), clock=self._clock)
 
         def _send(_remaining: float) -> list[dict[str, Any]]:
             req_kwargs: dict[str, Any] = {"headers": headers, "json": payload}
             if isinstance(client, _REAL_HTTPX_CLIENT):
                 req_kwargs["timeout"] = remaining_timeout(eff_deadline, clock=self._clock, connect_cap=25.0)
-            body = _bounded_json(client, "POST", url, limit=MAX_EMBED_RESPONSE_BYTES, **req_kwargs)
+            body = _bounded_json(client, "POST", url, limit=MAX_EMBED_RESPONSE_BYTES, deadline=eff_deadline, clock=self._clock, **req_kwargs)
             data = body.get("data") if isinstance(body, dict) else None
             if not isinstance(data, list):
                 raise ValueError("向量嵌入响应格式无效")
@@ -301,7 +301,7 @@ class _ProviderCore:
         llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
         recorded_outcome = False
         attempted = False
-        deadline = self._clock() + max(0.05, float(s.llm_timeout_seconds))
+        deadline = tighten_deadline(self._clock() + max(0.05, float(s.llm_timeout_seconds)), clock=self._clock)
 
         def _mark_attempted() -> None:
             nonlocal attempted
@@ -312,7 +312,7 @@ class _ProviderCore:
                 req_kwargs: dict[str, Any] = {"headers": headers, "json": data}
                 if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client():
                     req_kwargs["timeout"] = remaining_timeout(deadline, clock=self._clock, connect_cap=30.0)
-                return _bounded_json(client, "POST", url, limit=MAX_LLM_RESPONSE_BYTES, **req_kwargs)
+                return _bounded_json(client, "POST", url, limit=MAX_LLM_RESPONSE_BYTES, deadline=deadline, clock=self._clock, **req_kwargs)
 
         try:
             result = run_with_retry(
@@ -375,7 +375,7 @@ class _ProviderCore:
 
             llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
             circuit_acquired = True
-            deadline = self._clock() + max(0.05, float(s.llm_timeout_seconds))
+            deadline = tighten_deadline(self._clock() + max(0.05, float(s.llm_timeout_seconds)), clock=self._clock)
             with open_stream_with_retry(
                 lambda rem: self._http_client("llm", read_timeout=rem),
                 method="POST",

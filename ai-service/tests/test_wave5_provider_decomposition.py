@@ -951,3 +951,100 @@ def test_adversarial_ssrf_url_validation_and_secret_redaction():
         assert forbidden not in safe.response.text
         assert forbidden not in str(safe.request.url)
 
+
+def test_cr07_python_slow_drip_json_and_sse_abort_within_wall_clock_deadline(tmp_path):
+    """CR-07 慢滴流对抗测试：Mock 每 100ms 发 1 字节持续 10s，总截止 0.6s，断言墙钟及时中止并关闭底层连接。"""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import time
+
+    from app.provider_http import DeadlineExceededError, request_deadline_mono
+
+    disconnected_events: list[threading.Event] = []
+
+    class SlowDripHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or "0")
+            if length > 0:
+                self.rfile.read(length)
+            ev = threading.Event()
+            disconnected_events.append(ev)
+            is_sse = self.path.endswith("/stream")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream" if is_sse else "application/json")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"1\r\n \r\n")
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                ev.set()
+
+        def log_message(self, format, *args):
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SlowDripHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # 1) 非流式 JSON 慢滴流在 0.6s 墙钟预算内立即中止并关闭连接。
+        with httpx.Client(timeout=httpx.Timeout(5.0, read=5.0), trust_env=False) as client:
+            started = time.monotonic()
+            with pytest.raises(DeadlineExceededError):
+                with client.stream("POST", f"http://127.0.0.1:{port}/json", json={"q": "x"}) as resp:
+                    read_bounded_response_bytes(resp, max_bytes=4096, deadline=started + 0.6)
+            elapsed = time.monotonic() - started
+            assert elapsed <= 0.95, f"JSON slow-drip exceeded wall-clock deadline: {elapsed:.3f}s"
+
+        # 2) SSE 慢滴流在 0.6s 墙钟预算内立即中止并关闭连接。
+        with httpx.Client(timeout=httpx.Timeout(5.0, read=5.0), trust_env=False) as client:
+            started = time.monotonic()
+            with pytest.raises(httpx.ReadTimeout):
+                with client.stream("POST", f"http://127.0.0.1:{port}/stream", json={"q": "x"}) as resp:
+                    list(
+                        iter_bounded_sse_lines(
+                            resp,
+                            max_line_bytes=4096,
+                            max_total_bytes=65536,
+                            deadline=started + 0.6,
+                            clock=time.monotonic,
+                            line_error=lambda: ValueError("line"),
+                            total_error=lambda: ValueError("total"),
+                            timeout_error=lambda: DeadlineExceededError("sse deadline"),
+                        )
+                    )
+            elapsed = time.monotonic() - started
+            assert elapsed <= 0.95, f"SSE slow-drip exceeded wall-clock deadline: {elapsed:.3f}s"
+
+        # 3) Provider.complete 受 request_deadline_mono (X-Deadline-Ms) 严格收紧。
+        settings = Settings(
+            api_key="cr07-test-service-key-24chars",
+            db_path=str(tmp_path / "cr07.db"),
+            llm_url=f"http://127.0.0.1:{port}/v1",
+            llm_key="test-key",
+            llm_model="test-model",
+            llm_timeout_seconds=15,
+        )
+        provider = Provider(settings)
+        try:
+            started = time.monotonic()
+            tok = request_deadline_mono.set(started + 0.55)
+            try:
+                with pytest.raises(httpx.ReadTimeout):
+                    provider.complete("sys", {"question": "hi"})
+            finally:
+                request_deadline_mono.reset(tok)
+            elapsed = time.monotonic() - started
+            assert elapsed <= 0.95, f"Provider.complete ignored X-Deadline-Ms budget: {elapsed:.3f}s"
+        finally:
+            provider.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
