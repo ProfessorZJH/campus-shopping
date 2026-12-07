@@ -132,7 +132,7 @@ export function resolveOrderIdempotencyState(
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { money } from '../services/store.js';
 
 const props = withDefaults(

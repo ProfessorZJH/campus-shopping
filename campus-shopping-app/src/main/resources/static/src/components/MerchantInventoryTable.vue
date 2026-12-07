@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 
 interface StockRow {
   product: { title: string; imageUrl?: string };

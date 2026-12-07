@@ -1,62 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { resetCsrf, stream } from '../src/services/api.js';
 import {
   createGuideConversationTransport,
   normalizeProposalPreview,
 } from '../src/services/guide-conversation.js';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-function extractVueModuleScript(sfcSource) {
-  const regex = /<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/i;
-  const match = regex.exec(sfcSource);
-  return match ? match[1] : '';
-}
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (
-      (specifier.startsWith('./') || specifier.startsWith('../')) &&
-      !/\.[a-z0-9]+$/i.test(specifier) &&
-      context.parentURL
-    ) {
-      for (const ext of ['.ts', '.js', '.vue']) {
-        const candidateUrl = new URL(specifier + ext, context.parentURL);
-        if (candidateUrl.protocol === 'file:' && existsSync(fileURLToPath(candidateUrl))) {
-          return { url: candidateUrl.href, shortCircuit: true };
-        }
-      }
-    }
-    return nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const filePath = fileURLToPath(url);
-      const transpiled = ts.transpileModule(readFileSync(filePath, 'utf8'), {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-        fileName: filePath,
-      });
-      return { format: 'module', shortCircuit: true, source: transpiled.outputText };
-    }
-    if (url.endsWith('.vue')) {
-      const filePath = fileURLToPath(url);
-      const transpiled = ts.transpileModule(extractVueModuleScript(readFileSync(filePath, 'utf8')), {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-        fileName: filePath + '.ts',
-      });
-      const hasDefault = /\bexport\s+default\b/.test(transpiled.outputText);
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: hasDefault ? transpiled.outputText : `${transpiled.outputText}\nexport default {};\n`,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 const encoder = new TextEncoder();
 
@@ -199,7 +150,12 @@ test('guide-conversation handles SSE v2 reset, clears preview, and drops stale r
   const result = await transport.streamTurn({
     question: '推荐茶饮',
     onProposalPreview: (preview) =>
-      timeline.push(['preview', preview.items[0].skuId, preview.verificationStage, preview.commitReady]),
+      timeline.push([
+        'preview',
+        preview.items[0].skuId,
+        preview.verificationStage,
+        preview.commitReady,
+      ]),
     onDelta: (chunk, acc) => timeline.push(['delta', chunk, acc]),
     onReset: (ev) =>
       timeline.push(['reset', ev.revision, ev.reason, ev.clearPreview, ev.streamedText]),
@@ -233,7 +189,11 @@ test('guide-conversation supports clearPreview=false and legacy delta(reset=true
       await options.onEvent('reset', {
         revision: 2,
         conversationId: 'conv-keep',
-        data: { reason: 'TEXT_ONLY_FIX', clearPreview: false, replacementText: '保留预览的安全文本' },
+        data: {
+          reason: 'TEXT_ONLY_FIX',
+          clearPreview: false,
+          replacementText: '保留预览的安全文本',
+        },
       });
       await options.onEvent('completed', {
         conversationId: 'conv-keep',
@@ -322,7 +282,7 @@ test('Guide page updates streamingText atomically and clears previewItems on res
   };
 
   const { replaceSession, store } = await import('../src/services/store.js');
-  const { default: Guide } = await import('../src/pages/Guide.js');
+  const { default: Guide } = await import('../src/pages/Guide.vue');
 
   t.after(() => {
     globalThis.window = prevWindow;

@@ -1,72 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-function extractVueModuleScript(sfcSource) {
-  const regex = /<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/i;
-  const match = regex.exec(sfcSource);
-  return match ? match[1] : '';
-}
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (
-      (specifier.startsWith('./') || specifier.startsWith('../')) &&
-      !/\.[a-z0-9]+$/i.test(specifier) &&
-      context.parentURL
-    ) {
-      for (const ext of ['.ts', '.js', '.vue']) {
-        const candidateUrl = new URL(specifier + ext, context.parentURL);
-        if (candidateUrl.protocol === 'file:' && existsSync(fileURLToPath(candidateUrl))) {
-          return { url: candidateUrl.href, shortCircuit: true };
-        }
-      }
-    }
-    return nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const transpiled = ts.transpileModule(raw, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath,
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    if (url.endsWith('.vue')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const scriptSource = extractVueModuleScript(raw);
-      const transpiled = ts.transpileModule(scriptSource, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath + '.ts',
-      });
-      const hasDefault = /\bexport\s+default\b/.test(transpiled.outputText);
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: hasDefault
-          ? transpiled.outputText
-          : `${transpiled.outputText}\nexport default {};\n`,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 let mountedHooks = [];
 let unmountedHooks = [];
@@ -120,8 +56,8 @@ globalThis.Vue = {
 };
 
 const { replaceSession, setFavoriteIds, store } = await import('../src/services/store.js');
-const { default: Account } = await import('../src/pages/Account.js');
-const { default: ProductDetail } = await import('../src/pages/ProductDetail.js');
+const { default: Account } = await import('../src/pages/Account.vue');
+const { default: ProductDetail } = await import('../src/pages/ProductDetail.vue');
 
 async function flushMicrotasks(turns = 12) {
   for (let i = 0; i < turns; i += 1) {

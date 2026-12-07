@@ -1,65 +1,22 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-function extractVueModuleScript(sfcSource) {
-  const regex = /<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/i;
-  const match = regex.exec(sfcSource);
-  return match ? match[1] : '';
-}
-
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const transpiled = ts.transpileModule(raw, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath,
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    if (url.endsWith('.vue')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const scriptSource = extractVueModuleScript(raw);
-      const transpiled = ts.transpileModule(scriptSource, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath + '.ts',
-      });
-      const hasDefault = /\bexport\s+default\b/.test(transpiled.outputText);
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: hasDefault
-          ? transpiled.outputText
-          : `${transpiled.outputText}\nexport default {};\n`,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 globalThis.window = { __CAMPUS_TEST_DEMO__: false, scrollTo() {} };
 globalThis.location = { search: '', hash: '' };
 globalThis.Vue = {
   reactive: (value) => value,
   ref: (value) => ({ value }),
-  computed: (fn) => ({ get value() { return fn(); } }),
+  computed: (fn) => ({
+    get value() {
+      return fn();
+    },
+  }),
   watch: () => {},
   onMounted: () => {},
   onUnmounted: () => {},
@@ -112,7 +69,7 @@ const {
   shouldResetMerchantContext,
   skuStatusReason,
   yuanToCent,
-} = await import('../src/pages/Merchant.js');
+} = await import('../src/pages/Merchant.vue');
 
 test('OrderDetailCard preserves snapshot-image immutability and computes order status/action visibility', () => {
   // Snapshot image only reads order line item imageUrl and never falls back to live catalog.
@@ -122,13 +79,28 @@ test('OrderDetailCard preserves snapshot-image immutability and computes order s
   assert.equal(resolveOrderSnapshotImage(undefined), '');
 
   const fallback = (s) => `LABEL:${s}`;
-  assert.equal(resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'READY' } }, fallback), '待自提');
-  assert.equal(resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'PREPARING' } }, fallback), '备餐中');
-  assert.equal(resolveOrderCardStatusText({ status: 'COMPLETED', pickup: null }, fallback), 'LABEL:COMPLETED');
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'READY' } }, fallback),
+    '待自提',
+  );
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'PAID', pickup: { status: 'PREPARING' } }, fallback),
+    '备餐中',
+  );
+  assert.equal(
+    resolveOrderCardStatusText({ status: 'COMPLETED', pickup: null }, fallback),
+    'LABEL:COMPLETED',
+  );
 
   assert.equal(resolveOrderCardActionText({ status: 'PENDING_PAYMENT' }), '去付款');
-  assert.equal(resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'READY' } }), '看取件码');
-  assert.equal(resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'PREPARING' } }), '看进度');
+  assert.equal(
+    resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'READY' } }),
+    '看取件码',
+  );
+  assert.equal(
+    resolveOrderCardActionText({ status: 'PAID', pickup: { status: 'PREPARING' } }),
+    '看进度',
+  );
   assert.equal(resolveOrderCardActionText({ status: 'COMPLETED', reviewed: false }), '写评价');
   assert.equal(resolveOrderCardActionText({ status: 'COMPLETED', reviewed: true }), '查看详情');
 
@@ -141,8 +113,14 @@ test('OrderDetailCard preserves snapshot-image immutability and computes order s
   assert.equal(resolveOrderStatusTone('PENDING_PAYMENT'), 'warn');
   assert.equal(shortOrderId('cs202610280001999'), 'CS202610');
   assert.equal(shortOrderId('order-1'), 'order-1');
-  assert.equal(formatOrderCountdown('2026-11-06T10:05:30Z', Date.parse('2026-11-06T10:00:00Z')), '05:30');
-  assert.equal(formatOrderCountdown('2026-11-06T09:59:00Z', Date.parse('2026-11-06T10:00:00Z')), '00:00');
+  assert.equal(
+    formatOrderCountdown('2026-11-06T10:05:30Z', Date.parse('2026-11-06T10:00:00Z')),
+    '05:30',
+  );
+  assert.equal(
+    formatOrderCountdown('2026-11-06T09:59:00Z', Date.parse('2026-11-06T10:00:00Z')),
+    '00:00',
+  );
 
   assert.deepEqual(
     computeOrderActionVisibility({ status: 'PENDING_PAYMENT', afterSale: null, reviewed: false }),
@@ -254,7 +232,10 @@ test('KnowledgeDocumentList preserves rootId version-chain rules, file limits, a
     title: '',
   });
   assert.deepEqual(
-    createVersionKnowledgeUploadDraft({ baseId: 'kb-1', rootId: 'root-1', title: '校园规范' }, 'kb-1'),
+    createVersionKnowledgeUploadDraft(
+      { baseId: 'kb-1', rootId: 'root-1', title: '校园规范' },
+      'kb-1',
+    ),
     {
       uploading: true,
       versionRoot: 'root-1',
@@ -269,7 +250,10 @@ test('KnowledgeDocumentList preserves rootId version-chain rules, file limits, a
 
   assert.equal(validateKnowledgeUploadFile({ name: 'ok.md', size: 1024 }).valid, true);
   assert.equal(validateKnowledgeUploadFile({ name: 'big.md', size: 2_000_001 }).valid, false);
-  assert.equal(validateKnowledgeUploadFile({ name: 'a'.repeat(118) + '.md', size: 10 }).valid, false);
+  assert.equal(
+    validateKnowledgeUploadFile({ name: 'a'.repeat(118) + '.md', size: 10 }).valid,
+    false,
+  );
   assert.equal(validateKnowledgeUploadFile({ name: 'evil.exe', size: 10 }).valid, false);
 
   const docs = [{ rootId: 'root-1', baseId: 'kb-1' }];
@@ -314,15 +298,30 @@ test('AccountSecurityPanel validates passwords, workspace links, invitations, an
   });
 
   assert.equal(resolveAccountProfileSummary(null, false).showLoginAction, true);
-  assert.equal(resolveAccountProfileSummary({ userId: 'u1', displayName: '同学A', status: 'ACTIVE' }, false).canChangePassword, true);
-  assert.equal(resolveAccountProfileSummary({ userId: 'u1', status: 'DISABLED' }, true).canChangePassword, false);
+  assert.equal(
+    resolveAccountProfileSummary({ userId: 'u1', displayName: '同学A', status: 'ACTIVE' }, false)
+      .canChangePassword,
+    true,
+  );
+  assert.equal(
+    resolveAccountProfileSummary({ userId: 'u1', status: 'DISABLED' }, true).canChangePassword,
+    false,
+  );
 
   assert.equal(
-    validatePasswordChangeDraft({ currentPassword: '', newPassword: 'newpassword1', confirmPassword: 'newpassword1' }).valid,
+    validatePasswordChangeDraft({
+      currentPassword: '',
+      newPassword: 'newpassword1',
+      confirmPassword: 'newpassword1',
+    }).valid,
     false,
   );
   assert.equal(
-    validatePasswordChangeDraft({ currentPassword: 'oldpassword', newPassword: 'short', confirmPassword: 'short' }).valid,
+    validatePasswordChangeDraft({
+      currentPassword: 'oldpassword',
+      newPassword: 'short',
+      confirmPassword: 'short',
+    }).valid,
     false,
   );
   // 25 CJK chars = 75 UTF-8 bytes > 72 byte bcrypt cap
@@ -511,4 +510,39 @@ test('frontend/src contains zero v-html directives', () => {
   }
   walk(srcRoot);
   assert.deepEqual(offenders, []);
+});
+
+test('Phase 4A permanent gate: zero legacy JS template strings, zero window.Vue, and template-plugin removed', () => {
+  const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const srcRoot = path.join(frontendRoot, 'src');
+  assert.equal(
+    existsSync(path.join(frontendRoot, 'scripts/template-plugin.mjs')),
+    false,
+    'template-plugin.mjs must stay permanently deleted',
+  );
+  assert.equal(
+    existsSync(path.join(srcRoot, 'vue-runtime.js')),
+    false,
+    'vue-runtime.js must stay permanently deleted',
+  );
+  const templateOffenders = [];
+  const globalVueOffenders = [];
+  function walk(dir) {
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      const stat = statSync(full);
+      if (stat.isDirectory()) {
+        walk(full);
+      } else if (entry.endsWith('.js')) {
+        const text = readFileSync(full, 'utf8');
+        if (/\btemplate\s*:/.test(text)) templateOffenders.push(full);
+        if (/\b(?:window|globalThis)\.Vue\b|=\s*Vue\b|\bVue\.[a-zA-Z]/.test(text)) {
+          globalVueOffenders.push(full);
+        }
+      }
+    }
+  }
+  walk(srcRoot);
+  assert.deepEqual(templateOffenders, []);
+  assert.deepEqual(globalVueOffenders, []);
 });

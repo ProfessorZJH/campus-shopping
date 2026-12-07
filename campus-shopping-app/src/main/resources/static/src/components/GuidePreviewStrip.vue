@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { money, shopName } from '../services/store.js';
 import type { Citation, ProposalItem } from '../services/api-types';
 

@@ -42,7 +42,7 @@ export function clampSkuQuantity(next: number, available: unknown): number {
 
 <script setup lang="ts">
 import { computed, ref, watch, type Directive } from 'vue';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
 import { modal } from '../services/modal.js';
 import { pathId, positiveInt } from '../services/page-utils.js';

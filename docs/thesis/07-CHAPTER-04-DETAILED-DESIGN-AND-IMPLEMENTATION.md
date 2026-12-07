@@ -139,7 +139,7 @@
 
 首页的“猜你喜欢”和“校园热销榜”分别读取发现接口的 `recommendedProducts` 和 `hotProducts`。前者从可售商品中寻找与用户行为有关的候选。以一名浏览过中性笔并将笔芯放入购物车的学生为例，内容分衡量候选与这两件商品的类目和价位相似度。Item-CF 分衡量候选与这两件商品的用户重合程度，并用各商品的交互人数归一化。购物车行为权重高于浏览。已交互商品从候选中排除，入选商品至少有一个启用且有可用库存的 SKU。新用户先看热卖商品，同销量时优先覆盖不同类目。四种排序策略的对照结果见[首页推荐实验](../testing/HOME-RECOMMENDATION-20261201.md)。
 
-首页热销榜由 MySQL 汇总已支付和已完成订单的商品件数。Redis 提供热搜词与近期浏览足迹，详情页继续使用同单共现记录生成“买了又买”。查询和展示入口见[目录查询映射](../../campus-shopping-app/src/main/resources/mybatis/mapper/icatalogquerydao_mapper.xml)与[首页](../../frontend/src/pages/Home.js)。
+首页热销榜由 MySQL 汇总已支付和已完成订单的商品件数。Redis 提供热搜词与近期浏览足迹，详情页继续使用同单共现记录生成“买了又买”。查询和展示入口见[目录查询映射](../../campus-shopping-app/src/main/resources/mybatis/mapper/icatalogquerydao_mapper.xml)与[首页](../../frontend/src/pages/Home.vue)。
 
 消费者收藏夹通过 `POST/DELETE /api/v1/products/{productId}/favorite` 落库 `cat_product_favorite`；订单仅在自提核销进入 `COMPLETED` 终态后开放评价入口，且 `trading.hasOrderReviews(orderId)` 保证单笔订单限评一次，系统将 1–5 星评分、标签与正文按去重商品维度写入 `trd_order_review` 并登记 `ORDER_REVIEWED` 订单事件，杜绝刷评与无交易虚评。
 
@@ -391,7 +391,7 @@ sequenceDiagram
 
 ### 4.6.2 零 `!important` 九模块 CSP 样式架构、桌面居中版心锁控与正式版大厂界面锁定
 
-为兼容严格 CSP，前端彻底消除内联 `style`，将 14,889 行样式拆分为 `tokens`、`base`、`app`、`auth`、`consumer`、`backoffice`、`guide`、`responsive`、`themes` 共 **9 个独立 CSS 模块**且保持 **0 处 `!important`**。正式生产版严格锁定单品牌视觉体系：消费端锁定**淘宝 2025 PC 紧凑流**（桌面居中版心 `1240px`，1920/1440 px 呈 6 列、1280 px 呈 5 列、390 px 呈 2 列且全断点零横向溢出，见表 4-3）；商户与平台后台锁定**阿里 Ant Design Pro / 千牛工作台**（56 px `#001529` 深海蓝顶栏、220 px 左侧蓝色指示条侧栏、4 张 KPI `ChartCard`、65/35 趋势与 Top-6 榜单双拼卡及双 Redis 安全/缓存监控大盘）；登录入口 [AuthDialog.js](../../frontend/src/components/AuthDialog.js) 采用 400 px 极简纯白弹窗与 SVG 小眼睛密码切换。[design-theme.js](../../frontend/src/services/design-theme.js) 在正式环境忽略本地实验缓存强制锁定 `taobao` + `antd`（清单 4-9），[DesignVariantSwitcher.js](../../frontend/src/components/DesignVariantSwitcher.js) 默认隐藏，仅在展示入口开放多主题对比。
+为兼容严格 CSP，前端彻底消除内联 `style`，将 14,889 行样式拆分为 `tokens`、`base`、`app`、`auth`、`consumer`、`backoffice`、`guide`、`responsive`、`themes` 共 **9 个独立 CSS 模块**且保持 **0 处 `!important`**。正式生产版严格锁定单品牌视觉体系：消费端锁定**淘宝 2025 PC 紧凑流**（桌面居中版心 `1240px`，1920/1440 px 呈 6 列、1280 px 呈 5 列、390 px 呈 2 列且全断点零横向溢出，见表 4-3）；商户与平台后台锁定**阿里 Ant Design Pro / 千牛工作台**（56 px `#001529` 深海蓝顶栏、220 px 左侧蓝色指示条侧栏、4 张 KPI `ChartCard`、65/35 趋势与 Top-6 榜单双拼卡及双 Redis 安全/缓存监控大盘）；登录入口 [AuthDialog.js](../../frontend/src/components/AuthDialog.vue) 采用 400 px 极简纯白弹窗与 SVG 小眼睛密码切换。[design-theme.js](../../frontend/src/services/design-theme.js) 在正式环境忽略本地实验缓存强制锁定 `taobao` + `antd`（清单 4-9），[DesignVariantSwitcher.js](../../frontend/src/components/DesignVariantSwitcher.vue) 默认隐藏，仅在展示入口开放多主题对比。
 
 ```javascript
 // 清单 4-9：design-theme.js（L177-L197）正式版淘宝2025+AntD千牛锁定与演示模式分流

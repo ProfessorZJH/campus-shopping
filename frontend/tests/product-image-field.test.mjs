@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
+
+registerSfcTestHooks();
 
 let watchers = [],
   unmountHooks = [];
@@ -16,7 +19,7 @@ globalThis.Vue = {
   watch: (getter, callback) => watchers.push({ getter, callback, previous: getter() }),
   onBeforeUnmount: (callback) => unmountHooks.push(callback),
 };
-const { default: field } = await import('../src/components/ProductImageField.js');
+const { default: field } = await import('../src/components/ProductImageField.vue');
 const { store } = await import('../src/services/store.js');
 const { resetCsrf } = await import('../src/services/api.js');
 const response = (data) => new Response(JSON.stringify({ code: '0000', data }), { status: 200 });
