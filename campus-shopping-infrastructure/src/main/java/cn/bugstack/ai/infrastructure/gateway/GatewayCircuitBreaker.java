@@ -31,15 +31,17 @@ public final class GatewayCircuitBreaker {
         Instant lastOpenedAt
     ) {}
 
-    /** 单次调用准入凭证；通过原子标记保证成功/失败/中性释放幂等且至多执行一次。 */
+    /** 单次调用准入凭证；通过原子标记与状态代次保证成功/失败/中性释放幂等且绝不跨代污染半开探针。 */
     public static final class Permit {
 
         private final boolean probeCall;
+        private final long generation;
         private final long startedAtMillis;
         private final AtomicBoolean completed = new AtomicBoolean(false);
 
-        private Permit(boolean probeCall, long startedAtMillis) {
+        private Permit(boolean probeCall, long generation, long startedAtMillis) {
             this.probeCall = probeCall;
+            this.generation = generation;
             this.startedAtMillis = startedAtMillis;
         }
 
@@ -58,6 +60,8 @@ public final class GatewayCircuitBreaker {
 
     private final CircuitBreaker delegate;
     private final Clock clock;
+    private final Object stateLock = new Object();
+    private long generation = 0L;
     private final AtomicLong openCount = new AtomicLong();
     private final AtomicLong rejectedCount = new AtomicLong();
     private final AtomicReference<Instant> lastOpenedAt = new AtomicReference<>();
@@ -92,6 +96,9 @@ public final class GatewayCircuitBreaker {
             .build();
         this.delegate = new CircuitBreakerStateMachine(name, config, this.clock);
         this.delegate.getEventPublisher().onStateTransition(event -> {
+            synchronized (stateLock) {
+                generation++;
+            }
             if (event.getStateTransition().getToState() == CircuitBreaker.State.OPEN) {
                 openCount.incrementAndGet();
                 lastOpenedAt.set(this.clock.instant());
@@ -111,40 +118,65 @@ public final class GatewayCircuitBreaker {
         return delegate.getState();
     }
 
+    private boolean isProbeState() {
+        CircuitBreaker.State current = delegate.getState();
+        return current != CircuitBreaker.State.CLOSED && current != CircuitBreaker.State.OPEN;
+    }
+
+    private boolean matchesActiveCycle(Permit permit) {
+        if (permit.generation != generation) return false;
+        return permit.probeCall ? isProbeState() : delegate.getState() == CircuitBreaker.State.CLOSED;
+    }
+
     /** 尝试获取下游调用准入凭证；熔断开启或探测名额耗尽时快速拒绝并返回 null。 */
     public Permit tryAcquire() {
-        if (!delegate.tryAcquirePermission()) {
-            rejectedCount.incrementAndGet();
-            return null;
+        synchronized (stateLock) {
+            if (!delegate.tryAcquirePermission()) {
+                rejectedCount.incrementAndGet();
+                return null;
+            }
+            boolean probe = delegate.getState() != CircuitBreaker.State.CLOSED;
+            return new Permit(probe, generation, clock.millis());
         }
-        boolean probe = delegate.getState() != CircuitBreaker.State.CLOSED;
-        return new Permit(probe, clock.millis());
     }
 
     /** 记录调用成功，并按注入时钟计算耗时以识别慢调用退化。 */
     public void recordSuccess(Permit permit) {
         if (permit == null || !permit.markCompleted()) return;
-        long elapsed = Math.max(0L, clock.millis() - permit.startedAtMillis);
-        delegate.onSuccess(elapsed, TimeUnit.MILLISECONDS);
+        synchronized (stateLock) {
+            if (!matchesActiveCycle(permit)) return;
+            long elapsed = Math.max(0L, clock.millis() - permit.startedAtMillis);
+            delegate.onSuccess(elapsed, TimeUnit.MILLISECONDS);
+        }
     }
 
     /** 记录调用成功并显式指定耗时毫秒。 */
     public void recordSuccess(Permit permit, long durationMillis) {
         if (permit == null || !permit.markCompleted()) return;
-        delegate.onSuccess(Math.max(0L, durationMillis), TimeUnit.MILLISECONDS);
+        synchronized (stateLock) {
+            if (!matchesActiveCycle(permit)) return;
+            delegate.onSuccess(Math.max(0L, durationMillis), TimeUnit.MILLISECONDS);
+        }
     }
 
     /** 记录下游健康故障（5xx / 传输异常 / 超时 / 响应破损）。 */
     public void recordFailure(Permit permit) {
         if (permit == null || !permit.markCompleted()) return;
-        long elapsed = Math.max(0L, clock.millis() - permit.startedAtMillis);
-        delegate.onError(elapsed, TimeUnit.MILLISECONDS, FAILURE_SIGNAL);
+        synchronized (stateLock) {
+            if (!matchesActiveCycle(permit)) return;
+            long elapsed = Math.max(0L, clock.millis() - permit.startedAtMillis);
+            delegate.onError(elapsed, TimeUnit.MILLISECONDS, FAILURE_SIGNAL);
+        }
     }
 
-    /** 中性释放凭证（4xx / 429 / 本地准入限流 / 客户端主动取消），绝不误判为下游健康故障。 */
+    /** 中性释放凭证（4xx / 429 / 本地准入限流 / 客户端主动取消），仅释放同代半开探测名额，绝不误判故障或串代释放。 */
     public void releaseNeutral(Permit permit) {
         if (permit == null || !permit.markCompleted()) return;
-        delegate.releasePermission();
+        synchronized (stateLock) {
+            if (permit.probeCall && permit.generation == generation && isProbeState()) {
+                delegate.releasePermission();
+            }
+        }
     }
 
     public Snapshot snapshot() {

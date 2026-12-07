@@ -918,6 +918,58 @@ class DeepOptimizationJavaCoreTest {
     }
 
     @Test
+    void circuitBreakerIsolatesPermitGenerationsAcrossStateCycles() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
+        GatewayCircuitBreaker breaker = new GatewayCircuitBreaker("ai.query", 2, Duration.ofSeconds(30), Duration.ofSeconds(15), Duration.ofSeconds(10), clock);
+
+        // 先在 CLOSED 阶段签发 3 个在途凭证，模拟慢请求跨越 OPEN -> HALF_OPEN 才迟到完成。
+        GatewayCircuitBreaker.Permit staleNeutral = breaker.tryAcquire();
+        GatewayCircuitBreaker.Permit staleSuccess = breaker.tryAcquire();
+        GatewayCircuitBreaker.Permit staleFailure = breaker.tryAcquire();
+        assertNotNull(staleNeutral);
+        assertNotNull(staleSuccess);
+        assertNotNull(staleFailure);
+        assertFalse(staleNeutral.halfOpenProbe());
+
+        // 另有 2 次失败触发熔断进入 OPEN。
+        for (int i = 0; i < 2; i++) {
+            var p = breaker.tryAcquire();
+            assertNotNull(p);
+            breaker.recordFailure(p);
+        }
+        assertEquals(CircuitBreaker.State.OPEN, breaker.state());
+
+        // 推进时钟进入 HALF_OPEN 并放行唯一探针。
+        clock.advance(Duration.ofSeconds(15));
+        GatewayCircuitBreaker.Permit activeProbe = breaker.tryAcquire();
+        assertNotNull(activeProbe);
+        assertTrue(activeProbe.halfOpenProbe());
+        assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
+        assertNull(breaker.tryAcquire(), "半开探针在途期间必须拒绝第二个并发请求");
+
+        // 迟到的旧 CLOSED 凭证无论中性释放、成功或失败，均不得释放当前半开探针名额或篡改状态。
+        breaker.releaseNeutral(staleNeutral);
+        assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
+        assertNull(breaker.tryAcquire(), "旧 CLOSED 中性释放绝不能释放当前 HALF_OPEN 探针容量");
+
+        breaker.recordSuccess(staleSuccess);
+        assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
+        assertNull(breaker.tryAcquire(), "旧 CLOSED 成功绝不能提前关闭当前 HALF_OPEN");
+
+        breaker.recordFailure(staleFailure);
+        assertEquals(CircuitBreaker.State.HALF_OPEN, breaker.state());
+        assertNull(breaker.tryAcquire(), "旧 CLOSED 失败绝不能误把当前 HALF_OPEN 打回 OPEN");
+
+        // 只有当前同代半开探针的中性释放才能归还名额。
+        breaker.releaseNeutral(activeProbe);
+        GatewayCircuitBreaker.Permit replacementProbe = breaker.tryAcquire();
+        assertNotNull(replacementProbe);
+        assertTrue(replacementProbe.halfOpenProbe());
+        breaker.recordSuccess(replacementProbe);
+        assertEquals(CircuitBreaker.State.CLOSED, breaker.state());
+    }
+
+    @Test
     void aiGatewayQueryStreamDoesNotTripCircuitBreakerOnLocalAdmissionSaturation() {
         AiGatewayService gateway = new AiGatewayService();
         var saturatedResources = mock(cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository.class);

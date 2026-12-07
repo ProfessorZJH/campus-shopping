@@ -119,11 +119,14 @@ def _extract_single_header(request: Request, header_name: str, fallback: str | N
 
 
 def _parse_deadline_seconds(request: Request) -> float | None:
-    """解析上游透传的 X-Deadline-Ms 剩余预算（单位毫秒），非法值静默忽略，合法值钳制在 [50ms, 180s]。"""
+    """解析上游透传的 X-Deadline-Ms 剩余预算（单位毫秒），仅接受纯 ASCII 十进制数字，非法值静默忽略并钳制在 [50ms, 180s]。"""
     ok, raw = _extract_single_header(request, "x-deadline-ms", None)
-    if not ok or not raw or not raw.isdigit() or len(raw) > 9:
+    if not ok or not isinstance(raw, str) or not raw or len(raw) > 9 or not _ASCII_DIGITS_RE.fullmatch(raw):
         return None
-    ms = int(raw)
+    try:
+        ms = int(raw)
+    except ValueError:
+        return None
     if ms <= 0:
         return _MIN_DEADLINE_HEADER_SECONDS
     return max(_MIN_DEADLINE_HEADER_SECONDS, min(_MAX_DEADLINE_HEADER_SECONDS, ms / 1000.0))
@@ -555,6 +558,12 @@ def create_app(settings: Settings | None = None):
         single_rid, raw_rid = _extract_single_header(http_request, "x-request-id", x_request_id)
         if not single_rid or not raw_rid or _has_control_or_non_ascii(raw_rid) or raw_rid != request.requestId:
             return JSONResponse(status_code=422, content={"errorCode": "REQUEST_ID_INVALID"}, headers=_NO_STORE_HEADERS)
+        header_deadline = _parse_deadline_seconds(http_request)
+        effective_turn_deadline = (
+            min(app.state.runtime_bridge._max_turn_seconds, header_deadline)
+            if header_deadline is not None
+            else None
+        )
         if not gate.acquire(blocking=False):
             return JSONResponse(status_code=429, content={"errorCode": "RUNTIME_BUSY"}, headers=_NO_STORE_HEADERS)
         permit_lock = threading.Lock()
@@ -574,13 +583,6 @@ def create_app(settings: Settings | None = None):
             with permit_lock:
                 permit_transferred = True
             return release_permit_once
-
-        header_deadline = _parse_deadline_seconds(http_request)
-        effective_turn_deadline = (
-            min(app.state.runtime_bridge._max_turn_seconds, header_deadline)
-            if header_deadline is not None
-            else None
-        )
         try:
             body = app.state.runtime_bridge.turn(
                 request,
@@ -653,9 +655,9 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/query", dependencies=[Depends(authorized)])
     def query(request: QueryRequest, http_request: Request):
+        deadline_sec = _parse_deadline_seconds(http_request)
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
-        deadline_sec = _parse_deadline_seconds(http_request)
         deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
             return answer(
@@ -679,10 +681,10 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/query/stream", dependencies=[Depends(authorized)])
     async def query_stream(request: QueryRequest, http_request: Request):
-        if not gate.acquire(blocking=False):
-            raise HTTPException(429, "推理服务繁忙")
         header_deadline_sec = _parse_deadline_seconds(http_request)
         stream_deadline_mono = (time.monotonic() + header_deadline_sec) if header_deadline_sec is not None else None
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "推理服务繁忙")
 
         release_lock = threading.Lock()
         released = False

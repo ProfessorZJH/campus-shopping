@@ -73,7 +73,7 @@ flowchart TB
 
 ### 2.1 Track 4A：`AiGatewayService` 职责拆解与 SSE/HTTP 传输硬化
 
-- **架构演进**：针对 [AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java) 原本集 HTTP 协议封装、熔断归类与增量字节流解析于一体的高复杂度结构，在 `cn.bugstack.ai.infrastructure.gateway` 包内按真实变化轴提炼包级私有协作者 `AiGatewayHttpTransport` 与 `AiSseStreamParser`，并与 [GatewayCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/GatewayCircuitBreaker.java)、[AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java) 保持零契约破坏协同（流式协议详见 [SDD-AI-STREAMING-13.md](../specs/SDD-AI-STREAMING-13.md)）。
+- **架构演进**：针对 [AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java) 原本集 HTTP 协议封装、熔断归类与增量字节流解析于一体的高复杂度结构，在 `cn.bugstack.ai.infrastructure.gateway` 包内按真实变化轴提炼包级私有协作者 `AiGatewayHttpTransport` 与 `AiSseStreamParser`，并与 `DownstreamCircuitBreaker.java`（后于 Phase 1.2 演进为 [GatewayCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/GatewayCircuitBreaker.java)）、[AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java) 保持零契约破坏协同（流式协议详见 [SDD-AI-STREAMING-13.md](../specs/SDD-AI-STREAMING-13.md)）。
 - **关键不变量**：
   1. **跨 TCP 分片多字节 UTF-8 无损解码**：多字节中文字符被任意切分在 `1..3` 字节网络块边界时，增量解码器严格保持零 `U+FFFD` 乱码，统一归一化 `\r\n`、`\n`、`\r` 行尾。
   2. **多维流式内存护栏**：强制执行单行字符上限、单事件字符上限、整流总字节上限与畸形帧洪峰熔断阈值，杜绝无换行超大帧导致 JVM OOM。
