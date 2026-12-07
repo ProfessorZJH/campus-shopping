@@ -2821,6 +2821,51 @@ class CommerceMySqlIntegrationTest {
     }
 
     @Test
+    void internalKnowledgeUploadAndReindexReloadFreshStatusUnderPropagationNever() {
+        var merchantInternalBase = knowledge.createBase(owner, merchant.id(), "商户内部知识", "MERCHANT_INTERNAL");
+        var platformInternalBase = knowledge.createBase(admin, null, "平台内部知识", "PLATFORM_INTERNAL");
+        byte[] firstPayload = "内部采购口令_fresh_ready".getBytes(StandardCharsets.UTF_8);
+        byte[] secondPayload = "内部采购口令_fail_then_recover".getBytes(StandardCharsets.UTF_8);
+        byte[] platformPayload = "平台内部规则_fresh_ready".getBytes(StandardCharsets.UTF_8);
+
+        doReturn("内部采购口令_fresh_ready").when(aiEngine).extract("rules.md", "text/markdown", firstPayload);
+        doReturn("内部采购口令_fail_then_recover").when(aiEngine).extract("retry.md", "text/markdown", secondPayload);
+        doReturn("平台内部规则_fresh_ready").when(aiEngine).extract("platform.md", "text/markdown", platformPayload);
+        doNothing().when(aiEngine).index(anyString(), eq("商户内部资料"), anyString(), eq(1), eq(false));
+        doNothing().when(aiEngine).index(anyString(), eq("平台内部资料"), anyString(), eq(1), eq(false));
+
+        // CR-08 回归：MERCHANT_INTERNAL / PLATFORM_INTERNAL 不触发外部审计写入，
+        // 在 Propagation.NEVER 外层同步下，completeIndex 内层事务提交后必须立即读到最新 READY，绝不能命中陈旧 L1 缓存返回 PENDING。
+        KnowledgeDocumentVO uploaded = knowledge.upload(owner, merchantInternalBase.id(), null, "商户内部资料", "rules.md", "text/markdown", firstPayload);
+        assertEquals("READY", uploaded.indexStatus());
+        assertEquals("", uploaded.error());
+        knowledge.publish(owner, uploaded.id());
+        assertEquals("PUBLISHED", aiState.document(uploaded.id()).status());
+
+        KnowledgeDocumentVO platformUploaded = knowledge.upload(
+            admin,
+            platformInternalBase.id(),
+            null,
+            "平台内部资料",
+            "platform.md",
+            "text/markdown",
+            platformPayload
+        );
+        assertEquals("READY", platformUploaded.indexStatus());
+
+        // 索引依赖失败时同样必须立即读到最新 FAILED（而非陈旧 PENDING），并在恢复重试后立即读到 READY。
+        doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(aiEngine).index(anyString(), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        KnowledgeDocumentVO failed = knowledge.upload(owner, merchantInternalBase.id(), null, "失败恢复资料", "retry.md", "text/markdown", secondPayload);
+        assertEquals("FAILED", failed.indexStatus());
+        assertFalse(failed.error().isBlank());
+
+        doNothing().when(aiEngine).index(eq(failed.id()), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        KnowledgeDocumentVO recovered = knowledge.index(owner, failed.id());
+        assertEquals("READY", recovered.indexStatus());
+        assertEquals("", recovered.error());
+    }
+
+    @Test
     void conversationLeaseIsPerIdAndExpiredOwnerCannotCommitOrReleaseSuccessor() {
         String firstId = "00000000-0000-0000-0000-000000000000";
         String secondId = "00000000-0000-0000-0000-000000000022";

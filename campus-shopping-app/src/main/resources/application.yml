@@ -39,6 +39,9 @@ mybatis:
   mapper-locations: classpath:/mybatis/mapper/*_mapper.xml
   configuration:
     map-underscore-to-camel-case: true
+    # Propagation.NEVER 在 Spring 默认 SYNCHRONIZATION_ALWAYS 下仍会绑定外层 SqlSession；
+    # 使用 statement 作用域彻底杜绝内层独立事务提交后，外层非事务查询命中陈旧 L1 缓存（CR-08）。
+    local-cache-scope: statement
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
 campus:
   redis:

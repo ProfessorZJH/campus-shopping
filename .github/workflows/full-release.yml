@@ -73,7 +73,12 @@ jobs:
           set -euo pipefail
           (cd ai-service && python -m pytest -q)
           python scripts/verify-evaluation-v2-smoke.py
-          bash ./mvnw -B -ntp -pl '!campus-shopping-app' install
+          MVN_RETRY_ARGS=(
+            -Daether.transport.http.retryHandler.count=5
+            -Daether.transport.http.retryHandler.interval=5000
+            -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
+          )
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl '!campus-shopping-app' install
           QUICK_TESTS=(
             SkuConstraintPolicyTest
             PurchaseConstraintTest
@@ -92,7 +97,7 @@ jobs:
             InsightsRetryAndFavoriteConsistencyTest
           )
           TEST_SPEC=$(IFS=,; echo "${QUICK_TESTS[*]}")
-          bash ./mvnw -B -ntp -pl campus-shopping-app test -Dtest="${TEST_SPEC}" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl campus-shopping-app test -Dtest="${TEST_SPEC}" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true
           for test_name in "${QUICK_TESTS[@]}"; do
             compgen -G "campus-shopping-app/target/surefire-reports/TEST-*.${test_name}.xml" >/dev/null || {
               echo "Missing expected Surefire report for ${test_name}" >&2
@@ -237,8 +242,13 @@ jobs:
           export EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results.json"
           export EVALUATION_SAFETY_OUTPUT="${{ github.workspace }}/var/evaluation/safety"
           export AGENT_RUNTIME_PROCESS_TEST=true
-          bash ./mvnw -B -ntp clean verify
-          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
+          MVN_RETRY_ARGS=(
+            -Daether.transport.http.retryHandler.count=5
+            -Daether.transport.http.retryHandler.interval=5000
+            -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
+          )
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify
+          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
           python scripts/generate-release-manifest.py --require-full-tests
       - name: Real Chromium QINIU CSP contract
         # fixture 由上一步的 Maven 测试（MediaAssetContractTest）写到 campus-shopping-app/target，
