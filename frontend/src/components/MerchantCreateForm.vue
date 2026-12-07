@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ProductImageListField from './ProductImageListField.js';
+import ProductImageListField from './ProductImageListField.vue';
 
 interface SkuDraft {
   specKey: string;

@@ -1,3 +1,4 @@
+<script>
 import { requestScope } from '../services/request-scope.js';
 import CartMerchantGroupCard, {
   buildCartMerchantGroups,
@@ -9,13 +10,13 @@ import CartMerchantGroupCard, {
   selectStoreSkus,
   toggleCartSkuSelection,
 } from '../components/CartMerchantGroupCard.vue';
-import ConsumerShell from '../components/ConsumerShell.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api, idempotency } from '../services/api.js';
 import { store, go, money, preview, notify } from '../services/store.js';
 import { DEMO_CART } from '../services/pages-demo.js';
 import { pathId, positiveInt } from '../services/page-utils.js';
-const { ref, computed, onMounted } = Vue;
+import { ref, computed, onMounted } from 'vue';
 
 const PICKUP_SLOTS = [
   { value: 'IMMEDIATE', label: '立即取餐' },
@@ -307,20 +308,37 @@ export default {
       load,
     };
   },
-  template: `<ConsumerShell active="cart">
+};
+</script>
+
+<template>
+  <ConsumerShell active="cart">
     <div class="mobile-page-top">
       <button aria-label="返回" @click="go('/')"><Icon name="arrowLeft" /></button>
       <b>购物车</b>
-      <button :disabled="busy || loading" aria-label="刷新" @click="load"><Icon name="refresh" /></button>
+      <button :disabled="busy || loading" aria-label="刷新" @click="load">
+        <Icon name="refresh" />
+      </button>
     </div>
 
     <div class="mall-cart-head desktop-only-head">
-      <h1>购物车 <span>全部商品 {{ items.length }}</span></h1>
-      <button type="button" class="outline-button small" :disabled="busy || loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+      <h1>
+        购物车 <span>全部商品 {{ items.length }}</span>
+      </h1>
+      <button type="button" class="outline-button small" :disabled="busy || loading" @click="load">
+        <Icon name="refresh" :size="14" />刷新
+      </button>
     </div>
 
     <StatusPanel v-if="loading" state="loading" message="正在加载购物车…" />
-    <StatusPanel v-if="error" state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load" />
+    <StatusPanel
+      v-if="error"
+      state="error"
+      :message="error"
+      action-label="重新加载"
+      :busy="loading"
+      @retry="load"
+    />
 
     <div v-if="!loading && !items.length && !error" class="mobile-empty cart-empty-box">
       <Icon name="cart" :size="38" />
@@ -364,40 +382,89 @@ export default {
             <h3>结算明细</h3>
             <span class="summary-verified-pill"><Icon name="shield" :size="12" />免配送费</span>
           </div>
-          <div class="summary-row"><span>取货门店</span><strong>{{ merchantName(merchantId) }}</strong></div>
-          <div class="summary-row"><span>已选商品</span><strong>{{ selectedQty }} 件</strong></div>
+          <div class="summary-row">
+            <span>取货门店</span><strong>{{ merchantName(merchantId) }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>已选商品</span><strong>{{ selectedQty }} 件</strong>
+          </div>
           <div class="summary-row"><span>打包费</span><strong>免费</strong></div>
 
           <div class="cart-inline-rituals">
             <div>
               <label class="checkout-ritual-label">取货时间</label>
               <div class="slot-pills">
-                <button v-for="slot in PICKUP_SLOTS" :key="slot.value" type="button" class="slot-pill" :class="{ active: pickupSlot === slot.value }" :aria-pressed="pickupSlot === slot.value" @click="pickupSlot = slot.value">{{ slot.label }}</button>
+                <button
+                  v-for="slot in PICKUP_SLOTS"
+                  :key="slot.value"
+                  type="button"
+                  class="slot-pill"
+                  :class="{ active: pickupSlot === slot.value }"
+                  :aria-pressed="pickupSlot === slot.value"
+                  @click="pickupSlot = slot.value"
+                >
+                  {{ slot.label }}
+                </button>
               </div>
             </div>
             <div>
               <label class="checkout-ritual-label" for="cart-remark-input">备注</label>
               <div class="quick-chip-row">
-                <button v-for="chip in REMARK_CHIPS" :key="chip" type="button" class="quick-chip" @click="appendRemark(chip)">+ {{ chip }}</button>
+                <button
+                  v-for="chip in REMARK_CHIPS"
+                  :key="chip"
+                  type="button"
+                  class="quick-chip"
+                  @click="appendRemark(chip)"
+                >
+                  + {{ chip }}
+                </button>
               </div>
-              <input id="cart-remark-input" v-model="buyerRemark" maxlength="200" class="admin-input checkout-remark-input" placeholder="选填：如少冰、三分糖…" />
+              <input
+                id="cart-remark-input"
+                v-model="buyerRemark"
+                maxlength="200"
+                class="admin-input checkout-remark-input"
+                placeholder="选填：如少冰、三分糖…"
+              />
             </div>
           </div>
 
-          <div class="mobile-summary-total"><span>合计</span><b>{{ money(total) }}</b></div>
-          <button class="teal-button checkout-submit-btn" :disabled="checkoutLocked" @click="checkout">{{ busy ? '提交中' : '提交订单' }}</button>
+          <div class="mobile-summary-total">
+            <span>合计</span><b>{{ money(total) }}</b>
+          </div>
+          <button
+            class="teal-button checkout-submit-btn"
+            :disabled="checkoutLocked"
+            @click="checkout"
+          >
+            {{ busy ? '提交中' : '提交订单' }}
+          </button>
         </div>
       </aside>
     </div>
 
     <div v-if="confirmOpen" v-modal="closeConfirm" class="ui-overlay" @click.self="closeConfirm">
-      <section class="product-sheet checkout-confirm" role="dialog" aria-modal="true" aria-label="确认订单">
-        <button class="sheet-close" aria-label="关闭" @click="closeConfirm"><Icon name="x" :size="18" /></button>
+      <section
+        class="product-sheet checkout-confirm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="确认订单"
+      >
+        <button class="sheet-close" aria-label="关闭" @click="closeConfirm">
+          <Icon name="x" :size="18" />
+        </button>
         <h3>确认订单</h3>
         <p class="checkout-note">请核对取货门店与商品明细（当前为模拟支付，不发生真实扣款）。</p>
         <StatusPanel v-if="confirmLoading" state="loading" message="正在确认最新库存…" />
         <template v-else-if="confirmError && !confirmItems.length">
-          <StatusPanel state="error" :message="confirmError" action-label="重新加载" :busy="confirmLoading" @retry="loadConfirmation" />
+          <StatusPanel
+            state="error"
+            :message="confirmError"
+            action-label="重新加载"
+            :busy="confirmLoading"
+            @retry="loadConfirmation"
+          />
           <button class="outline-button checkout-back" @click="closeConfirm">返回调整</button>
         </template>
         <template v-else>
@@ -405,7 +472,10 @@ export default {
             <div class="checkout-shop-badge">自提门店</div>
             <div>
               <strong>{{ confirmMerchant.name || '校内门店' }}</strong>
-              <span>{{ confirmMerchant.storeName || '门店' }} · {{ confirmMerchant.location || '校内自提点' }}</span>
+              <span
+                >{{ confirmMerchant.storeName || '门店' }} ·
+                {{ confirmMerchant.location || '校内自提点' }}</span
+              >
             </div>
           </section>
           <div class="checkout-lines">
@@ -417,15 +487,27 @@ export default {
               <b>{{ money(calcCartLineSubtotalCent(i)) }}</b>
             </div>
           </div>
-          <div class="checkout-total"><span>合计</span><b>{{ money(confirmTotal) }}</b></div>
-          <div v-if="confirmRetryable" class="mobile-hint" role="status">提交结果未知，可直接重试；同一内容不会重复下单。</div>
-          <div v-if="confirmError" class="inline-error" role="alert">{{ confirmError }} <button @click="loadConfirmation">刷新确认信息</button></div>
+          <div class="checkout-total">
+            <span>合计</span><b>{{ money(confirmTotal) }}</b>
+          </div>
+          <div v-if="confirmRetryable" class="mobile-hint" role="status">
+            提交结果未知，可直接重试；同一内容不会重复下单。
+          </div>
+          <div v-if="confirmError" class="inline-error" role="alert">
+            {{ confirmError }} <button @click="loadConfirmation">刷新确认信息</button>
+          </div>
           <div class="checkout-actions">
             <button class="outline-button" :disabled="busy" @click="closeConfirm">返回调整</button>
-            <button class="teal-button" :disabled="busy || confirmLoading || !!confirmError" @click="confirmCheckout">{{ busy ? '提交中…' : '确认下单（模拟支付）' }}</button>
+            <button
+              class="teal-button"
+              :disabled="busy || confirmLoading || !!confirmError"
+              @click="confirmCheckout"
+            >
+              {{ busy ? '提交中…' : '确认下单（模拟支付）' }}
+            </button>
           </div>
         </template>
       </section>
     </div>
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

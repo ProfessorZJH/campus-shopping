@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import ProductImage from './ProductImage.js';
-import ProductImageListField from './ProductImageListField.js';
+import ProductImage from './ProductImage.vue';
+import ProductImageListField from './ProductImageListField.vue';
 import { money, skuOf } from '../services/store.js';
 
 export interface MerchantSku {

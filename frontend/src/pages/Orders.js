@@ -2,7 +2,7 @@ import OrderDetailCard, { formatOrderCountdown } from '../components/OrderDetail
 import OrderTimelineDrawer from '../components/OrderTimelineDrawer.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
-import ConsumerShell from '../components/ConsumerShell.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api, query } from '../services/api.js';
 import {

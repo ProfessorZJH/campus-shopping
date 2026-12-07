@@ -1,4 +1,5 @@
-const { computed, ref, watch } = Vue;
+<script>
+import { computed, ref, watch } from 'vue';
 
 /** 商品图统一占位；接口无图、链接失效时不借用其他商品的图片。 */
 export default {
@@ -24,5 +25,9 @@ export default {
     }
     return { url, handleError };
   },
-  template: `<img :src="url" :alt="alt" :loading="loading" decoding="async" @error="handleError"/>`,
 };
+</script>
+
+<template>
+  <img :src="url" :alt="alt" :loading="loading" decoding="async" @error="handleError" />
+</template>

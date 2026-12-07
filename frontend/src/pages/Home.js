@@ -4,8 +4,8 @@ import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { requestScope } from '../services/request-scope.js';
 import { pathId, priceSku } from '../services/page-utils.js';
-import ConsumerShell from '../components/ConsumerShell.js';
-import ProductImage from '../components/ProductImage.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
+import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
 import {

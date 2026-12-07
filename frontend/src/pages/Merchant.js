@@ -4,9 +4,9 @@ import MerchantProductEditPanel from '../components/MerchantProductEditPanel.vue
 import { requestScope } from '../services/request-scope.js';
 import { priceSku } from '../services/page-utils.js';
 import { api, idempotency } from '../services/api.js';
-import AuthDialog from '../components/AuthDialog.js';
-import ProductImage from '../components/ProductImage.js';
-import BackofficeShell from '../components/BackofficeShell.js';
+import AuthDialog from '../components/AuthDialog.vue';
+import ProductImage from '../components/ProductImage.vue';
+import BackofficeShell from '../components/BackofficeShell.vue';
 import {
   store,
   money,

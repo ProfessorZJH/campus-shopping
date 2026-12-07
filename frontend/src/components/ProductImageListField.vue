@@ -1,9 +1,10 @@
+<script>
 import { requestScope } from '../services/request-scope.js';
 import { uploadedImageUrl } from '../services/media-url.js';
 import { store } from '../services/store.js';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
-const { ref, computed, watch, onBeforeUnmount } = Vue;
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 const VALID_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif']);
 const MAX_BYTES = 2000000;
 const MAX_IMAGES = 8;
@@ -259,5 +260,81 @@ export default {
       clearInvalid,
     };
   },
-  template: `<div class="product-image-list-field"><div class="product-image-list"><div v-for="(url,i) in values" :key="url" class="product-image-tile"><ProductImage :src="url" :alt="'商品图片'+(i+1)"/><span v-if="i===0">主图</span><div><button type="button" :aria-label="'左移商品图片'+(i+1)" :disabled="disabled||busy||i===0" @click="move(i,-1)">←</button><button type="button" :aria-label="'右移商品图片'+(i+1)" :disabled="disabled||busy||i===values.length-1" @click="move(i,1)">→</button><button type="button" :aria-label="'移除商品图片'+(i+1)" :disabled="disabled||busy" @click="remove(i)">删除</button></div></div></div><div v-if="failures.length" class="product-image-failures" role="status"><div v-for="item in failures" :key="item.id" class="product-image-failure"><span>{{item.name}}：{{item.message}}</span><button type="button" :aria-label="'重试图片'+item.name" :disabled="disabled||busy" @click="retry(item)">重试</button><button type="button" :aria-label="'移除失败图片'+item.name" :disabled="disabled||busy" @click="removeFailed(item.id)">移除</button></div></div><label class="image-upload-button" :class="{disabled:disabled||busy||values.length>=8}"><Icon name="upload" :size="15"/>{{busy?'上传中…':'添加图片'}}<input type="file" multiple accept="image/png,image/jpeg,image/gif" aria-label="选择商品图片" :disabled="disabled||busy||values.length>=8" @change="choose"/></label><small>最多 8 张；第一张为主图</small><span v-if="error||invalid" class="image-field-error" role="alert">{{error||'图片处理未完成，请重新选择或放弃本次选择'}}</span><span v-else-if="notice" class="image-field-notice" role="status">{{notice}}</span><button v-if="error||invalid" type="button" :disabled="disabled||busy" @click="clearInvalid">放弃本次图片选择</button></div>`,
 };
+</script>
+
+<template>
+  <div class="product-image-list-field">
+    <div class="product-image-list">
+      <div v-for="(url, i) in values" :key="url" class="product-image-tile">
+        <ProductImage :src="url" :alt="'商品图片' + (i + 1)" /><span v-if="i === 0">主图</span>
+        <div>
+          <button
+            type="button"
+            :aria-label="'左移商品图片' + (i + 1)"
+            :disabled="disabled || busy || i === 0"
+            @click="move(i, -1)"
+          >
+            ←</button
+          ><button
+            type="button"
+            :aria-label="'右移商品图片' + (i + 1)"
+            :disabled="disabled || busy || i === values.length - 1"
+            @click="move(i, 1)"
+          >
+            →</button
+          ><button
+            type="button"
+            :aria-label="'移除商品图片' + (i + 1)"
+            :disabled="disabled || busy"
+            @click="remove(i)"
+          >
+            删除
+          </button>
+        </div>
+      </div>
+    </div>
+    <div v-if="failures.length" class="product-image-failures" role="status">
+      <div v-for="item in failures" :key="item.id" class="product-image-failure">
+        <span>{{ item.name }}：{{ item.message }}</span
+        ><button
+          type="button"
+          :aria-label="'重试图片' + item.name"
+          :disabled="disabled || busy"
+          @click="retry(item)"
+        >
+          重试</button
+        ><button
+          type="button"
+          :aria-label="'移除失败图片' + item.name"
+          :disabled="disabled || busy"
+          @click="removeFailed(item.id)"
+        >
+          移除
+        </button>
+      </div>
+    </div>
+    <label class="image-upload-button" :class="{ disabled: disabled || busy || values.length >= 8 }"
+      ><Icon name="upload" :size="15" />{{ busy ? '上传中…' : '添加图片'
+      }}<input
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/gif"
+        aria-label="选择商品图片"
+        :disabled="disabled || busy || values.length >= 8"
+        @change="choose" /></label
+    ><small>最多 8 张；第一张为主图</small
+    ><span v-if="error || invalid" class="image-field-error" role="alert">{{
+      error || '图片处理未完成，请重新选择或放弃本次选择'
+    }}</span
+    ><span v-else-if="notice" class="image-field-notice" role="status">{{ notice }}</span
+    ><button
+      v-if="error || invalid"
+      type="button"
+      :disabled="disabled || busy"
+      @click="clearInvalid"
+    >
+      放弃本次图片选择
+    </button>
+  </div>
+</template>

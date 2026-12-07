@@ -165,7 +165,7 @@ export function shouldClearAccountStateOnIdentitySwitch(
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import UiPagination from './UiPagination.vue';
 import { api, resetCsrf } from '../services/api.js';
 import { invitationStatusLabel, pathId, priceSku } from '../services/page-utils.js';

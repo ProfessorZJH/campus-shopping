@@ -1,10 +1,10 @@
 import { requestScope } from '../services/request-scope.js';
-import ConsumerShell from '../components/ConsumerShell.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductGalleryAndSpecs, {
   resolveDefaultDetailSku,
   splitDetailPrice,
 } from '../components/ProductGalleryAndSpecs.vue';
-import ProductImage from '../components/ProductImage.js';
+import ProductImage from '../components/ProductImage.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api } from '../services/api.js';
 import {

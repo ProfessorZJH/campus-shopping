@@ -3,7 +3,7 @@ import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import GuideRecommendations from '../components/GuideRecommendations.vue';
-import ConsumerShell from '../components/ConsumerShell.js';
+import ConsumerShell from '../components/ConsumerShell.vue';
 import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';

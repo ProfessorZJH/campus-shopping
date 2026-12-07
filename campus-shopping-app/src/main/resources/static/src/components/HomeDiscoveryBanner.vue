@@ -223,7 +223,7 @@ export function normalizeDiscoveryFloors(
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import ProductImage from './ProductImage.js';
+import ProductImage from './ProductImage.vue';
 import { pathId } from '../services/page-utils.js';
 import { go } from '../services/store.js';
 
