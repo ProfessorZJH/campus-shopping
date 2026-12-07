@@ -47,6 +47,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     private static final int MAX_INSPECTED_PARAMS = 32;
     private static final int MAX_PERCENT_DECODE_ROUNDS = 2;
     private static final int MAX_STORE_KEY_LENGTH = 128;
+    private static final int EVICTION_SCAN_LIMIT = 16;
     private static final int BROWSE_PERMITS = 600;
     private static final int BROWSE_WINDOW_SECONDS = 60;
     private static final int MALICIOUS_UA_RETRY_SECONDS = 60;
@@ -142,6 +143,15 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
             }
         } else {
             retry = localBrowseWindows.acquire("public-browse-ip", ip, BROWSE_PERMITS, BROWSE_WINDOW_SECONDS, now);
+        }
+
+        if (retry == 0L) {
+            // 关闭 TOCTOU 竞态窗口：并发请求在通过首检后若同 IP 已在本地触发封禁，仍须拒绝放行。
+            long postBanSeconds = localBans.remainingSeconds(ip, now);
+            if (postBanSeconds > 0L) {
+                writeRateLimited(mapper, response, postBanSeconds);
+                return;
+            }
         }
 
         if (retry > 0) {
@@ -592,13 +602,27 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
                 earliestUntilMillis = nextEarliest;
             }
             while (entries.size() >= maxEntries) {
-                Iterator<Map.Entry<String, WindowEntry>> iterator = entries.entrySet().iterator();
-                if (!iterator.hasNext()) {
+                String victimKey = null;
+                int victimCount = Integer.MAX_VALUE;
+                int scanned = 0;
+                for (Map.Entry<String, WindowEntry> entry : entries.entrySet()) {
+                    int count = entry.getValue().count;
+                    if (count < victimCount) {
+                        victimCount = count;
+                        victimKey = entry.getKey();
+                        if (victimCount <= 1) {
+                            break;
+                        }
+                    }
+                    if (++scanned >= EVICTION_SCAN_LIMIT) {
+                        break;
+                    }
+                }
+                if (victimKey == null) {
                     earliestUntilMillis = Long.MAX_VALUE;
                     break;
                 }
-                iterator.next();
-                iterator.remove();
+                entries.remove(victimKey);
             }
         }
 
