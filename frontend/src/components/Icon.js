@@ -1,3 +1,5 @@
+import { h } from 'vue';
+
 const paths = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.3-4.3"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
@@ -92,7 +94,7 @@ export default {
   },
   setup(props) {
     return () =>
-      Vue.h('svg', {
+      h('svg', {
         viewBox: '0 0 24 24',
         width: props.size,
         height: props.size,

@@ -282,7 +282,7 @@ test('Guide page updates streamingText atomically and clears previewItems on res
   };
 
   const { replaceSession, store } = await import('../src/services/store.js');
-  const { default: Guide } = await import('../src/pages/Guide.js');
+  const { default: Guide } = await import('../src/pages/Guide.vue');
 
   t.after(() => {
     globalThis.window = prevWindow;

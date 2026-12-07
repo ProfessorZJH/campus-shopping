@@ -1,3 +1,4 @@
+import { onBeforeUnmount } from 'vue';
 import { store } from './store.js';
 
 /** 页面卸载或身份/路由/商户变化后，旧请求不得写回界面。写请求仍可能在服务端完成。 */
@@ -5,7 +6,7 @@ export function requestScope() {
   let alive = true,
     epoch = 0,
     controller;
-  Vue.onBeforeUnmount(() => {
+  onBeforeUnmount(() => {
     alive = false;
     controller?.abort();
   });

@@ -1,18 +1,18 @@
 <script>
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
 import { api } from './services/api.js';
-import Home from './pages/Home.js';
-import Guide from './pages/Guide.js';
-import Merchant from './pages/Merchant.js';
-import ProductDetail from './pages/ProductDetail.js';
+import Home from './pages/Home.vue';
+import Guide from './pages/Guide.vue';
+import Merchant from './pages/Merchant.vue';
+import ProductDetail from './pages/ProductDetail.vue';
 import Shop from './pages/Shop.vue';
 import Cart from './pages/Cart.vue';
-import Orders from './pages/Orders.js';
+import Orders from './pages/Orders.vue';
 import Account from './pages/Account.vue';
-import MerchantOps from './pages/MerchantOps.js';
+import MerchantOps from './pages/MerchantOps.vue';
 import Knowledge from './pages/Knowledge.vue';
 import KnowledgeDebug from './pages/KnowledgeDebug.vue';
-import Platform from './pages/Platform.js';
+import Platform from './pages/Platform.vue';
 import RoleManager from './pages/RoleManager.vue';
 import AuthDialog from './components/AuthDialog.vue';
 import NotFound from './components/NotFound.vue';

@@ -1,58 +1,11 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-function extractVueModuleScript(sfcSource) {
-  const regex = /<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/i;
-  const match = regex.exec(sfcSource);
-  return match ? match[1] : '';
-}
-
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const transpiled = ts.transpileModule(raw, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath,
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    if (url.endsWith('.vue')) {
-      const filePath = fileURLToPath(url);
-      const raw = readFileSync(filePath, 'utf8');
-      const scriptSource = extractVueModuleScript(raw);
-      const transpiled = ts.transpileModule(scriptSource, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: filePath + '.ts',
-      });
-      const hasDefault = /\bexport\s+default\b/.test(transpiled.outputText);
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: hasDefault
-          ? transpiled.outputText
-          : `${transpiled.outputText}\nexport default {};\n`,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 globalThis.window = { __CAMPUS_TEST_DEMO__: false, scrollTo() {} };
 globalThis.location = { search: '', hash: '' };
@@ -116,7 +69,7 @@ const {
   shouldResetMerchantContext,
   skuStatusReason,
   yuanToCent,
-} = await import('../src/pages/Merchant.js');
+} = await import('../src/pages/Merchant.vue');
 
 test('OrderDetailCard preserves snapshot-image immutability and computes order status/action visibility', () => {
   // Snapshot image only reads order line item imageUrl and never falls back to live catalog.
@@ -557,4 +510,39 @@ test('frontend/src contains zero v-html directives', () => {
   }
   walk(srcRoot);
   assert.deepEqual(offenders, []);
+});
+
+test('Phase 4A permanent gate: zero legacy JS template strings, zero window.Vue, and template-plugin removed', () => {
+  const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const srcRoot = path.join(frontendRoot, 'src');
+  assert.equal(
+    existsSync(path.join(frontendRoot, 'scripts/template-plugin.mjs')),
+    false,
+    'template-plugin.mjs must stay permanently deleted',
+  );
+  assert.equal(
+    existsSync(path.join(srcRoot, 'vue-runtime.js')),
+    false,
+    'vue-runtime.js must stay permanently deleted',
+  );
+  const templateOffenders = [];
+  const globalVueOffenders = [];
+  function walk(dir) {
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      const stat = statSync(full);
+      if (stat.isDirectory()) {
+        walk(full);
+      } else if (entry.endsWith('.js')) {
+        const text = readFileSync(full, 'utf8');
+        if (/\btemplate\s*:/.test(text)) templateOffenders.push(full);
+        if (/\b(?:window|globalThis)\.Vue\b|=\s*Vue\b|\bVue\.[a-zA-Z]/.test(text)) {
+          globalVueOffenders.push(full);
+        }
+      }
+    }
+  }
+  walk(srcRoot);
+  assert.deepEqual(templateOffenders, []);
+  assert.deepEqual(globalVueOffenders, []);
 });

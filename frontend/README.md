@@ -4,9 +4,9 @@
 
 ## 技术栈与边界
 
-- Vue 3 + Vite，消费者移动优先，商户与平台使用桌面工作台；新模块优先 Vue SFC/TypeScript，既有 JS 页面渐进迁移。
+- Vue 3 + Vite SFC（所有页面与组件均已收敛为标准 `.vue` 单文件组件），消费者移动优先，商户与平台使用桌面工作台。
 - 浏览器只调用同源 Java API，使用 Cookie Session、CSRF 和服务端 RBAC。演示数据只在显式 `?demo=1` 时启用，生产路径不使用前端假成交。
-- `src/vue-runtime.js` 是 `main.js` 的首个导入，为尚未迁移的 JS 组件注入 `window.Vue`；不要重复加载全局 Vue。
+- 所有模块直接通过标准 ES 模块 `import ... from 'vue'` 引入打包后的唯一 Vue 3 运行时，不再暴露全局 `window.Vue` 或加载外部 vendor 副本。
 - 异步页面必须按账号、商户、会话和请求代次隔离响应，旧请求不能覆盖当前主体。
 
 ## 构建

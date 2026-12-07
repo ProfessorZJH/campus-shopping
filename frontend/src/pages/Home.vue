@@ -1,3 +1,4 @@
+<script>
 import HomeDiscoveryBanner, { resolveStorePhoto } from '../components/HomeDiscoveryBanner.vue';
 import HomeProductQuickModal, { splitPriceParts } from '../components/HomeProductQuickModal.vue';
 import UiPagination from '../components/UiPagination.vue';
@@ -21,7 +22,7 @@ import {
   publicSearchCurrent,
 } from '../services/store.js';
 
-const { ref, computed, inject, onMounted } = Vue;
+import { ref, computed, inject, onMounted, watch } from 'vue';
 
 const DEFAULT_KEYWORDS = ['乌龙茶', '泡面', '纯牛奶', '果切', '中性笔', '抽纸'];
 const HISTORY_STORAGE_KEY = 'campus_search_history_v1';
@@ -168,7 +169,7 @@ export default {
       writeSearchHistory([]);
     }
 
-    Vue.watch(
+    watch(
       () => store.identityVersion,
       async () => {
         discovery.value = null;
@@ -531,7 +532,10 @@ export default {
       quickAdd,
     };
   },
-  template: `
+};
+</script>
+
+<template>
   <ConsumerShell active="home">
     <template #header-search>
       <div class="header-search-bundle">
@@ -553,7 +557,9 @@ export default {
             :class="{ active: search === k, 'is-hot-lead': ki === 0 }"
             @click="applyKeyword(k)"
           >
-            <Icon v-if="ki === 0" name="flame" :size="11" class="hot-lead-icon" /><span>{{ k }}</span>
+            <Icon v-if="ki === 0" name="flame" :size="11" class="hot-lead-icon" /><span>{{
+              k
+            }}</span>
           </button>
           <template v-if="searchHistory.length">
             <span class="search-history-sep">·</span>
@@ -567,7 +573,9 @@ export default {
             >
               {{ h }}
             </button>
-            <button type="button" class="search-history-clear" @click="clearSearchHistory">清空</button>
+            <button type="button" class="search-history-clear" @click="clearSearchHistory">
+              清空
+            </button>
           </template>
         </div>
       </div>
@@ -613,20 +621,84 @@ export default {
             <h2>商品目录</h2>
           </div>
           <div class="sort-tabs">
-            <button type="button" :class="{ active: sort === 'popular' }" @click="sort = 'popular'; page = 1; loadSearch()">最新</button>
-            <button type="button" :class="{ active: sort === 'sales' }" @click="sort = 'sales'; page = 1; loadSearch()">热销</button>
-            <button type="button" :class="{ active: sort === 'price' }" @click="sort = 'price'; page = 1; loadSearch()">价格</button>
-            <button type="button" :class="{ active: sort === 'priceDesc' }" @click="sort = 'priceDesc'; page = 1; loadSearch()">价格降序</button>
-            <button type="button" :class="{ active: sort === 'stock' }" @click="sort = 'stock'; page = 1; loadSearch()">库存</button>
+            <button
+              type="button"
+              :class="{ active: sort === 'popular' }"
+              @click="
+                sort = 'popular';
+                page = 1;
+                loadSearch();
+              "
+            >
+              最新
+            </button>
+            <button
+              type="button"
+              :class="{ active: sort === 'sales' }"
+              @click="
+                sort = 'sales';
+                page = 1;
+                loadSearch();
+              "
+            >
+              热销
+            </button>
+            <button
+              type="button"
+              :class="{ active: sort === 'price' }"
+              @click="
+                sort = 'price';
+                page = 1;
+                loadSearch();
+              "
+            >
+              价格
+            </button>
+            <button
+              type="button"
+              :class="{ active: sort === 'priceDesc' }"
+              @click="
+                sort = 'priceDesc';
+                page = 1;
+                loadSearch();
+              "
+            >
+              价格降序
+            </button>
+            <button
+              type="button"
+              :class="{ active: sort === 'stock' }"
+              @click="
+                sort = 'stock';
+                page = 1;
+                loadSearch();
+              "
+            >
+              库存
+            </button>
           </div>
         </div>
         <div class="price-filter" aria-label="价格筛选">
           <span class="price-filter-label">价格</span>
-          <input v-model="priceMin" inputmode="decimal" placeholder="¥最低" aria-label="最低价（元）" @keydown.enter="applyPrice" />
+          <input
+            v-model="priceMin"
+            inputmode="decimal"
+            placeholder="¥最低"
+            aria-label="最低价（元）"
+            @keydown.enter="applyPrice"
+          />
           <span>—</span>
-          <input v-model="priceMax" inputmode="decimal" placeholder="¥最高" aria-label="最高价（元）" @keydown.enter="applyPrice" />
+          <input
+            v-model="priceMax"
+            inputmode="decimal"
+            placeholder="¥最高"
+            aria-label="最高价（元）"
+            @keydown.enter="applyPrice"
+          />
           <button type="button" class="outline-button" @click="applyPrice">应用</button>
-          <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">清除价格</button>
+          <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">
+            清除价格
+          </button>
           <button type="button" class="price-filter-reset" @click="resetFilters">重置筛选</button>
         </div>
       </div>
@@ -637,7 +709,9 @@ export default {
       <StatusPanel v-if="store.loading" state="loading" message="正在加载商品…" />
       <div v-if="store.error" class="inline-error">
         <Icon name="alert" :size="18" />{{ store.error }}
-        <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">重试</button>
+        <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">
+          重试
+        </button>
       </div>
       <StatusPanel
         v-if="!store.loading && !shown.length && !store.error"
@@ -676,19 +750,35 @@ export default {
 
           <div class="home-product-info">
             <div class="home-product-title-line">
-              <span v-if="consumerMode === 'taobao'" class="rtl-inline-tag is-taobao" aria-hidden="true">自提</span>
-              <span v-else-if="consumerMode === 'jd'" class="rtl-inline-tag is-jd" aria-hidden="true">自营</span>
-              <button type="button" class="home-product-open" @click.stop="showDetail(p)">{{ p.title }}</button>
+              <span
+                v-if="consumerMode === 'taobao'"
+                class="rtl-inline-tag is-taobao"
+                aria-hidden="true"
+                >自提</span
+              >
+              <span
+                v-else-if="consumerMode === 'jd'"
+                class="rtl-inline-tag is-jd"
+                aria-hidden="true"
+                >自营</span
+              >
+              <button type="button" class="home-product-open" @click.stop="showDetail(p)">
+                {{ p.title }}
+              </button>
             </div>
 
             <div v-if="consumerMode === 'youpin'" class="yp-card-subtitle">
-              <span>{{ p.description || (p.merchantStoreName || p.merchantName || shopName(p.merchantId)) }}</span>
+              <span>{{
+                p.description || p.merchantStoreName || p.merchantName || shopName(p.merchantId)
+              }}</span>
               <span class="product-meta-dot">·</span>
               <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
             </div>
             <div v-else-if="consumerMode === 'xiaohongshu'" class="xhs-card-spec-row">
               <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
-              <span v-if="available(p) > 0 && available(p) <= 10" class="xhs-scarce-text">剩 {{ available(p) }}</span>
+              <span v-if="available(p) > 0 && available(p) <= 10" class="xhs-scarce-text"
+                >剩 {{ available(p) }}</span
+              >
             </div>
             <div v-else class="product-store-meta">
               <span>{{ p.merchantStoreName || p.merchantName || shopName(p.merchantId) }}</span>
@@ -698,12 +788,21 @@ export default {
 
             <div v-if="consumerMode === 'xiaohongshu'" class="xhs-note-footer">
               <div class="xhs-note-author">
-                <ProductImage class="xhs-author-avatar" :src="storePhotoByMerchantId(p.merchantId)" alt="" />
+                <ProductImage
+                  class="xhs-author-avatar"
+                  :src="storePhotoByMerchantId(p.merchantId)"
+                  alt=""
+                />
                 <span>{{ p.merchantStoreName || p.merchantName || shopName(p.merchantId) }}</span>
               </div>
               <div class="xhs-note-price-act">
                 <span class="price-main rtl-price">
-                  <em class="yen">¥</em><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{ splitPrice(cardSku(p)?.priceCent).dec }}</i><small v-if="p.skus?.length > 1" class="qi"> 起</small>
+                  <em class="yen">¥</em
+                  ><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
+                  ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
+                    splitPrice(cardSku(p)?.priceCent).dec
+                  }}</i
+                  ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
                 </span>
                 <button
                   type="button"
@@ -716,7 +815,9 @@ export default {
                   <template v-if="hasMultipleActiveSkus(p)">选规格</template>
                   <template v-else>
                     <Icon name="plus" :size="14" />
-                    <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{ quickAddedMap[p.productId] }}</em>
+                    <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
+                      quickAddedMap[p.productId]
+                    }}</em>
                   </template>
                 </button>
               </div>
@@ -724,7 +825,11 @@ export default {
 
             <div v-else class="product-price-row">
               <span class="price-main rtl-price">
-                <em class="yen">¥</em><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{ splitPrice(cardSku(p)?.priceCent).dec }}</i><small v-if="p.skus?.length > 1" class="qi"> 起</small>
+                <em class="yen">¥</em><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
+                ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
+                  splitPrice(cardSku(p)?.priceCent).dec
+                }}</i
+                ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
               </span>
               <button
                 type="button"
@@ -737,7 +842,9 @@ export default {
                 <template v-if="hasMultipleActiveSkus(p)">选规格</template>
                 <template v-else>
                   <Icon name="plus" :size="15" />
-                  <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{ quickAddedMap[p.productId] }}</em>
+                  <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
+                    quickAddedMap[p.productId]
+                  }}</em>
                 </template>
               </button>
             </div>
@@ -750,8 +857,14 @@ export default {
         :page="page"
         :has-next="pageInfo.hasNext"
         :busy="store.loading"
-        @previous="page--; loadSearch()"
-        @next="page++; loadSearch()"
+        @previous="
+          page--;
+          loadSearch();
+        "
+        @next="
+          page++;
+          loadSearch();
+        "
       >
         共 {{ pageInfo.total }} 件
       </UiPagination>
@@ -771,5 +884,5 @@ export default {
       :preview="preview"
       @close="selected = null"
     />
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

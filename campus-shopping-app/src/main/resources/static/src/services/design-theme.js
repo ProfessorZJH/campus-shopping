@@ -1,4 +1,4 @@
-const { reactive } = Vue;
+import { reactive } from 'vue';
 
 const STORAGE_KEY = 'campus_ui_theme_v8';
 

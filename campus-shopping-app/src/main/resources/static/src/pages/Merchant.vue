@@ -1,3 +1,4 @@
+<script>
 import MerchantCreateForm from '../components/MerchantCreateForm.vue';
 import MerchantFilterBar from '../components/MerchantFilterBar.vue';
 import MerchantProductEditPanel from '../components/MerchantProductEditPanel.vue';
@@ -19,7 +20,7 @@ import {
   invalidateMerchantSearch,
   hasPermission,
 } from '../services/store.js';
-const { ref, computed, watch, onMounted, onUnmounted } = Vue;
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 
 export function yuanToCent(value) {
   const v = String(value).trim();
@@ -757,40 +758,189 @@ export default {
       resetFilters,
     };
   },
-  template: `
+};
+</script>
+
+<template>
   <BackofficeShell title="商品管理">
-    <template #actions><div class="head-actions"><button class="outline-button small" @click="refreshPage" :disabled="store.loading"><Icon name="refresh" :size="16"/>刷新</button><button class="teal-button" @click="openCreate" :disabled="!owned"><Icon name="plus" :size="18"/>新增商品</button></div></template>
-    <div v-if="store.error" class="inline-error merchant-error"><Icon name="alert" :size="18"/>{{store.error}}<button v-if="!preview" class="merchant-login-action" @click="loginOpen=true">登录账号</button></div>
-    <div v-if="!canRead" class="ops-card access-denied">当前角色没有商品查看权限，请联系商户经营者授权。</div>
+    <template #actions
+      ><div class="head-actions">
+        <button class="outline-button small" @click="refreshPage" :disabled="store.loading">
+          <Icon name="refresh" :size="16" />刷新</button
+        ><button class="teal-button" @click="openCreate" :disabled="!owned">
+          <Icon name="plus" :size="18" />新增商品
+        </button>
+      </div></template
+    >
+    <div v-if="store.error" class="inline-error merchant-error">
+      <Icon name="alert" :size="18" />{{ store.error
+      }}<button v-if="!preview" class="merchant-login-action" @click="loginOpen = true">
+        登录账号
+      </button>
+    </div>
+    <div v-if="!canRead" class="ops-card access-denied">
+      当前角色没有商品查看权限，请联系商户经营者授权。
+    </div>
     <template v-else>
       <section class="inventory-summary" aria-label="商品概况">
-        <div class="summary-piece"><span class="summary-icon blue"><Icon name="package" :size="19"/></span><div><span>{{preview?'全部商品':'当前商品数'}}</span><strong>{{preview?count.all:store.merchantPage.total}}</strong></div></div>
-        <div class="summary-piece"><span class="summary-icon green"><Icon name="check" :size="19"/></span><div><span>当前页在售</span><strong>{{count.published}}</strong></div></div>
-        <div class="summary-piece"><span class="summary-icon orange"><Icon name="box" :size="19"/></span><div><span>当前页未上架</span><strong>{{count.unpublished}}</strong></div></div>
-        <div class="summary-piece"><span class="summary-icon red"><Icon name="alert" :size="19"/></span><div><span>低库存预警</span><strong>{{count.low}}</strong></div></div>
-        <div class="summary-stockbar"><div class="summary-stockbar-head"><span>当前页在售占比</span><strong>{{count.all?Math.round(count.published/count.all*100):0}}%</strong></div><div class="summary-stockbar-track"><svg class="progress-bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="100" height="6" rx="3" class="progress-track-bg"/><rect x="0" y="0" :width="count.all?Math.round(count.published/count.all*100):0" height="6" rx="3" class="progress-track-fill"/></svg></div></div>
+        <div class="summary-piece">
+          <span class="summary-icon blue"><Icon name="package" :size="19" /></span>
+          <div>
+            <span>{{ preview ? '全部商品' : '当前商品数' }}</span
+            ><strong>{{ preview ? count.all : store.merchantPage.total }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon green"><Icon name="check" :size="19" /></span>
+          <div>
+            <span>当前页在售</span><strong>{{ count.published }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon orange"><Icon name="box" :size="19" /></span>
+          <div>
+            <span>当前页未上架</span><strong>{{ count.unpublished }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon red"><Icon name="alert" :size="19" /></span>
+          <div>
+            <span>低库存预警</span><strong>{{ count.low }}</strong>
+          </div>
+        </div>
+        <div class="summary-stockbar">
+          <div class="summary-stockbar-head">
+            <span>当前页在售占比</span
+            ><strong>{{ count.all ? Math.round((count.published / count.all) * 100) : 0 }}%</strong>
+          </div>
+          <div class="summary-stockbar-track">
+            <svg
+              class="progress-bar-svg"
+              viewBox="0 0 100 6"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <rect x="0" y="0" width="100" height="6" rx="3" class="progress-track-bg" />
+              <rect
+                x="0"
+                y="0"
+                :width="count.all ? Math.round((count.published / count.all) * 100) : 0"
+                height="6"
+                rx="3"
+                class="progress-track-fill"
+              />
+            </svg>
+          </div>
+        </div>
       </section>
       <section class="product-workspace">
         <div class="product-list-panel">
-          <MerchantFilterBar v-model:search="search" v-model:category="category" v-model:status="status" v-model:sort="sort" :categories="store.categories" :preview="preview" :count="count" :merchant-total="store.merchantPage.total" :filtered-count="filtered.length" @reset="resetFilters" />
+          <MerchantFilterBar
+            v-model:search="search"
+            v-model:category="category"
+            v-model:status="status"
+            v-model:sort="sort"
+            :categories="store.categories"
+            :preview="preview"
+            :count="count"
+            :merchant-total="store.merchantPage.total"
+            :filtered-count="filtered.length"
+            @reset="resetFilters"
+          />
           <div class="product-table-scroll">
             <table class="product-table">
-              <thead><tr><th>商品</th><th>规格</th><th>分类</th><th class="t-right">售价</th><th class="t-right">可售</th><th>状态</th><th class="t-right">操作</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>规格</th>
+                  <th>分类</th>
+                  <th class="t-right">售价</th>
+                  <th class="t-right">可售</th>
+                  <th>状态</th>
+                  <th class="t-right">操作</th>
+                </tr>
+              </thead>
               <tbody>
-                <tr v-for="p in pageRows" :key="p.productId" :class="{'row-selected':selected?.productId===p.productId}" @click="choose(p)">
-                  <td><div class="table-product-cell"><ProductImage :src="p.imageUrl" :alt="p.title"/><div><button class="row-link" @click.stop="choose(p)" :aria-pressed="selected?.productId===p.productId">{{p.title}}</button><span>{{p.description||'—'}}</span></div></div></td>
-                  <td><div class="sku-column"><span>{{skuOf(p).specKey||'—'}}</span><small v-if="p.skus?.length>1">共 {{p.skus.length}} 个规格</small></div></td>
-                  <td><span class="category-label">{{tableCategory(p)}}</span></td>
-                  <td class="t-right table-price">{{priceSku(p) ? money(priceSku(p).priceCent)+' 起' : '暂无有效规格'}}</td>
-                  <td class="t-right" :class="{'red-text':available(p)<20}">{{available(p)}}</td>
-                  <td><span class="status-tag" :class="p.status==='PUBLISHED'?'published':p.status==='DRAFT'?'draft':'unpublished'"><i></i>{{p.status==='PUBLISHED'?'在售':p.status==='DRAFT'?'草稿':'已下架'}}</span></td>
-                  <td class="t-right"><button class="row-link" @click.stop="choose(p)">查看 <Icon name="chevronRight" :size="14" /></button></td>
+                <tr
+                  v-for="p in pageRows"
+                  :key="p.productId"
+                  :class="{ 'row-selected': selected?.productId === p.productId }"
+                  @click="choose(p)"
+                >
+                  <td>
+                    <div class="table-product-cell">
+                      <ProductImage :src="p.imageUrl" :alt="p.title" />
+                      <div>
+                        <button
+                          class="row-link"
+                          @click.stop="choose(p)"
+                          :aria-pressed="selected?.productId === p.productId"
+                        >
+                          {{ p.title }}</button
+                        ><span>{{ p.description || '—' }}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="sku-column">
+                      <span>{{ skuOf(p).specKey || '—' }}</span
+                      ><small v-if="p.skus?.length > 1">共 {{ p.skus.length }} 个规格</small>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="category-label">{{ tableCategory(p) }}</span>
+                  </td>
+                  <td class="t-right table-price">
+                    {{ priceSku(p) ? money(priceSku(p).priceCent) + ' 起' : '暂无有效规格' }}
+                  </td>
+                  <td class="t-right" :class="{ 'red-text': available(p) < 20 }">
+                    {{ available(p) }}
+                  </td>
+                  <td>
+                    <span
+                      class="status-tag"
+                      :class="
+                        p.status === 'PUBLISHED'
+                          ? 'published'
+                          : p.status === 'DRAFT'
+                            ? 'draft'
+                            : 'unpublished'
+                      "
+                      ><i></i
+                      >{{
+                        p.status === 'PUBLISHED' ? '在售' : p.status === 'DRAFT' ? '草稿' : '已下架'
+                      }}</span
+                    >
+                  </td>
+                  <td class="t-right">
+                    <button class="row-link" @click.stop="choose(p)">
+                      查看 <Icon name="chevronRight" :size="14" />
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
-            <div v-if="!pageRows.length" class="admin-empty"><Icon name="search" :size="23"/><span>没有符合条件的商品</span></div>
+            <div v-if="!pageRows.length" class="admin-empty">
+              <Icon name="search" :size="23" /><span>没有符合条件的商品</span>
+            </div>
           </div>
-          <div class="table-footer"><span>共 {{preview?filtered.length:store.merchantPage.total}} 条</span><div><button :disabled="page<=1" @click="page--" aria-label="上一页"><Icon name="arrowLeft" :size="16"/></button><button v-for="n in totalPages" :key="n" :class="{active:page===n}" @click="page=n">{{n}}</button><button :disabled="page>=totalPages" @click="page++" aria-label="下一页"><Icon name="chevronRight" :size="16"/></button></div></div>
+          <div class="table-footer">
+            <span>共 {{ preview ? filtered.length : store.merchantPage.total }} 条</span>
+            <div>
+              <button :disabled="page <= 1" @click="page--" aria-label="上一页">
+                <Icon name="arrowLeft" :size="16" /></button
+              ><button
+                v-for="n in totalPages"
+                :key="n"
+                :class="{ active: page === n }"
+                @click="page = n"
+              >
+                {{ n }}</button
+              ><button :disabled="page >= totalPages" @click="page++" aria-label="下一页">
+                <Icon name="chevronRight" :size="16" />
+              </button>
+            </div>
+          </div>
         </div>
         <MerchantProductEditPanel
           :selected="selected"
@@ -819,13 +969,33 @@ export default {
           @open-add-sku="openAddSku"
           @add-sku="addSku"
           @save-price="savePrice"
-          @close-modal="modal=''"
+          @close-modal="modal = ''"
         />
       </section>
     </template>
-    <div v-if="modal==='create'" v-modal="() => modal=''" class="ui-overlay" @click.self="modal=''">
-      <MerchantCreateForm v-model:form="form" :categories="store.categories" :merchant-id="store.merchantId" :preview="preview" :owned="owned" :saving="saving" :image-uploading="createImageUploading" :image-invalid="createImageInvalid" @close="modal=''" @submit="create" @add-sku="addCreateSku" @remove-sku="removeCreateSku" @image-busy="createImageUploading=$event" @image-invalid="createImageInvalid=$event"/>
+    <div
+      v-if="modal === 'create'"
+      v-modal="() => (modal = '')"
+      class="ui-overlay"
+      @click.self="modal = ''"
+    >
+      <MerchantCreateForm
+        v-model:form="form"
+        :categories="store.categories"
+        :merchant-id="store.merchantId"
+        :preview="preview"
+        :owned="owned"
+        :saving="saving"
+        :image-uploading="createImageUploading"
+        :image-invalid="createImageInvalid"
+        @close="modal = ''"
+        @submit="create"
+        @add-sku="addCreateSku"
+        @remove-sku="removeCreateSku"
+        @image-busy="createImageUploading = $event"
+        @image-invalid="createImageInvalid = $event"
+      />
     </div>
-    <AuthDialog v-if="loginOpen" @close="loginOpen=false" />
-  </BackofficeShell>`,
-};
+    <AuthDialog v-if="loginOpen" @close="loginOpen = false" />
+  </BackofficeShell>
+</template>

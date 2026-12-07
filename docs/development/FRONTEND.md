@@ -5,8 +5,8 @@
 ## 源码与运行时
 
 - 唯一源码在 `frontend/src/`，主入口为 `src/main.js`；`campus-shopping-app/src/main/resources/static/` 和 `frontend/ui.bundle.js` 是生成副本，禁止手改。
-- Vue 运行时由 `package.json` 锁定的 `vue` 提供。`src/vue-runtime.js` 必须保持为 `main.js` 的第一个导入：它把打包运行时写入 `window.Vue`，供尚未迁移的旧 JS 组件在模块求值时使用；页面和测试不再加载 `vendor/vue.global.prod.js`。
-- 新组件优先使用 `.vue` 单文件组件；旧 JS 组件在过渡期继续兼容。`vite.config.js` 和 `scripts/build.mjs` 均启用 `@vitejs/plugin-vue`，旧 JS 静态 `template` 仍由 `scripts/template-plugin.mjs` 预编译，不依赖运行时模板编译或 `unsafe-eval`。
+- Vue 运行时由 `package.json` 锁定的 `vue` 提供，全部页面与组件已收敛为标准 `.vue` SFC 并通过标准 ESM `import ... from 'vue'` 引入，不再注入 `window.Vue` 或加载 `vendor/vue.global.prod.js`。
+- `vite.config.js` 和 `scripts/build.mjs` 仅使用官方 `@vitejs/plugin-vue` 预编译 SFC 模板，不再存在自定义 AST 预编译插件，亦不依赖运行时模板编译或 `unsafe-eval`。
 - 公共状态反馈使用 `src/components/StatusPanel.vue`（加载、空态、错误重试、提交中禁用），卡片底色使用 `surface-card`；页面只在确有对应状态时接入，不改变业务动作本身。
 - 品牌变量、样式模块、按钮、表单、弹窗和分页的使用方式见 [前端设计与交互约定](FRONTEND-DESIGN.md)。`UiPagination.vue` 只管理翻页控件的显示与事件，分页数据和请求仍由页面持有。
 

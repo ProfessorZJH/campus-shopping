@@ -120,8 +120,8 @@ def case_shell_bundle():
                 browser = p.chromium.launch(**launch)
                 for base, name, label in entries:
                     page, requested, style_responses = open_page(browser, base, name)
-                    assert page.evaluate('typeof window.Vue === "object"'), label
-                    version = page.evaluate('window.Vue.version')
+                    assert page.evaluate('typeof window.Vue === "undefined"'), f'{label}: 不再污染全局 window.Vue'
+                    version = page.evaluate('document.querySelector("#app")?.__vue_app__?.version || ""')
                     assert version.startswith('3.'), version
                     assert page.locator('script[src*="vendor"]').count() == 0, label
                     assert page.locator('script:not([src])').count() == 0, label

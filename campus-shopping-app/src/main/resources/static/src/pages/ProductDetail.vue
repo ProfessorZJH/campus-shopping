@@ -1,3 +1,4 @@
+<script>
 import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductGalleryAndSpecs, {
@@ -17,7 +18,7 @@ import {
   updateFavoriteId,
 } from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
-const { ref, computed, onMounted } = Vue;
+import { ref, computed, onMounted } from 'vue';
 
 const STORE_PHOTOS = [
   './images/store-campus-hub.jpg',
@@ -298,7 +299,11 @@ export default {
       splitTags,
     };
   },
-  template: `<ConsumerShell active="home">
+};
+</script>
+
+<template>
+  <ConsumerShell active="home">
     <div class="mobile-page-top">
       <button aria-label="返回首页" @click="go('/')"><Icon name="arrowLeft" /></button>
       <b>商品详情</b>
@@ -306,7 +311,14 @@ export default {
     </div>
 
     <StatusPanel v-if="loading" state="loading" message="正在加载商品…" />
-    <StatusPanel v-else-if="error" state="error" :message="errorText" action-label="重新加载" :busy="loading" @retry="load" />
+    <StatusPanel
+      v-else-if="error"
+      state="error"
+      :message="errorText"
+      action-label="重新加载"
+      :busy="loading"
+      @retry="load"
+    />
 
     <template v-else-if="product">
       <nav class="mall-breadcrumb" aria-label="面包屑导航">
@@ -314,7 +326,9 @@ export default {
         <span>/</span>
         <span>{{ categoryName }}</span>
         <span>/</span>
-        <button type="button" @click="go('/shops/' + pathId(product.merchantId))">{{ product.merchantName || merchant.name || '校内门店' }}</button>
+        <button type="button" @click="go('/shops/' + pathId(product.merchantId))">
+          {{ product.merchantName || merchant.name || '校内门店' }}
+        </button>
         <span>/</span>
         <strong>{{ product.title }}</strong>
       </nav>
@@ -330,13 +344,26 @@ export default {
               <span class="pdp-store-cert">校内自提认证</span>
             </div>
             <div class="pdp-store-facts">
-              <span><Icon name="pin" :size="12" />{{ product.merchantStoreName || merchant.storeName || '门店' }} · {{ product.merchantLocation || merchant.location || '校园自提点' }}</span>
+              <span
+                ><Icon name="pin" :size="12" />{{
+                  product.merchantStoreName || merchant.storeName || '门店'
+                }}
+                · {{ product.merchantLocation || merchant.location || '校园自提点' }}</span
+              >
               <span class="pdp-fact-sep">·</span>
-              <span><Icon name="clock" :size="12" />{{ merchant.businessHours || '正常营业 · 到店即取' }}</span>
+              <span
+                ><Icon name="clock" :size="12" />{{
+                  merchant.businessHours || '正常营业 · 到店即取'
+                }}</span
+              >
             </div>
           </div>
         </div>
-        <button type="button" class="pdp-enter-store-btn" @click="go('/shops/' + pathId(product.merchantId))">
+        <button
+          type="button"
+          class="pdp-enter-store-btn"
+          @click="go('/shops/' + pathId(product.merchantId))"
+        >
           <Icon name="store" :size="14" />
           <span>进店逛逛</span>
           <Icon name="chevronRight" :size="13" />
@@ -357,53 +384,116 @@ export default {
       />
 
       <div class="pdp-section-tabs" role="tablist" aria-label="详情内容导航">
-        <button type="button" :class="{ active: activeSection === 'detail' }" @click="jumpSection('detail')">商品详情</button>
-        <button type="button" :class="{ active: activeSection === 'reviews' }" @click="jumpSection('reviews')">商品评价 <span>({{ reviewSummary?.totalCount || 0 }})</span></button>
-        <button v-if="relatedProducts.length" type="button" :class="{ active: activeSection === 'reco' }" @click="jumpSection('reco')">店内热销</button>
+        <button
+          type="button"
+          :class="{ active: activeSection === 'detail' }"
+          @click="jumpSection('detail')"
+        >
+          商品详情
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeSection === 'reviews' }"
+          @click="jumpSection('reviews')"
+        >
+          商品评价 <span>({{ reviewSummary?.totalCount || 0 }})</span>
+        </button>
+        <button
+          v-if="relatedProducts.length"
+          type="button"
+          :class="{ active: activeSection === 'reco' }"
+          @click="jumpSection('reco')"
+        >
+          店内热销
+        </button>
       </div>
 
       <div class="detail-sections">
         <section ref="detailSectionEl" class="detail-card pdp-spec-card">
           <div class="detail-section-head"><h2>商品详情</h2></div>
           <div class="pdp-spec-grid">
-            <div><span>商品名称</span><strong>{{ product.title }}</strong></div>
-            <div><span>所属分类</span><strong>{{ categoryName }}</strong></div>
-            <div><span>当前规格</span><strong>{{ sku.specKey || '标准装' }}</strong></div>
+            <div>
+              <span>商品名称</span><strong>{{ product.title }}</strong>
+            </div>
+            <div>
+              <span>所属分类</span><strong>{{ categoryName }}</strong>
+            </div>
+            <div>
+              <span>当前规格</span><strong>{{ sku.specKey || '标准装' }}</strong>
+            </div>
             <div><span>取货方式</span><strong>校内门店凭码自提</strong></div>
           </div>
-          <p class="pdp-rich-desc">{{ product.description || '校内合作门店正品直供，下单支付后凭 6 位取件码或二维码到店即取。' }}</p>
+          <p class="pdp-rich-desc">
+            {{
+              product.description ||
+              '校内合作门店正品直供，下单支付后凭 6 位取件码或二维码到店即取。'
+            }}
+          </p>
         </section>
 
         <section ref="reviewsSectionEl" class="detail-card detail-reviews-card">
           <div class="detail-section-head">
             <h2>商品评价 ({{ reviewSummary?.totalCount || 0 }})</h2>
-            <div v-if="reviewSummary?.totalCount" class="review-summary-pill"><b>{{ reviewSummary.averageRating.toFixed(1) }} ★</b></div>
+            <div v-if="reviewSummary?.totalCount" class="review-summary-pill">
+              <b>{{ reviewSummary.averageRating.toFixed(1) }} ★</b>
+            </div>
           </div>
           <div v-if="reviewSummary?.items?.length" class="review-list">
             <article v-for="r in reviewSummary.items" :key="r.id" class="review-item">
               <div class="review-item-head">
-                <span class="review-buyer"><span class="buyer-mini-avatar">{{ (r.buyerDisplayName || '同').slice(0, 1) }}</span>{{ r.buyerDisplayName || '同学' }}</span>
-                <span class="review-stars-static">{{ '★'.repeat(Math.max(1, Math.min(5, r.rating || 5))) }}</span>
+                <span class="review-buyer"
+                  ><span class="buyer-mini-avatar">{{
+                    (r.buyerDisplayName || '同').slice(0, 1)
+                  }}</span
+                  >{{ r.buyerDisplayName || '同学' }}</span
+                >
+                <span class="review-stars-static">{{
+                  '★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))
+                }}</span>
                 <small>{{ dateTime(r.createdAt) }}</small>
               </div>
-              <div v-if="r.tags" class="review-tag-row"><span v-for="t in splitTags(r.tags)" :key="t" class="review-tag-chip">{{ t }}</span></div>
+              <div v-if="r.tags" class="review-tag-row">
+                <span v-for="t in splitTags(r.tags)" :key="t" class="review-tag-chip">{{ t }}</span>
+              </div>
               <p class="review-body">{{ r.content }}</p>
             </article>
           </div>
           <p v-else class="muted-short">暂无评价，取货完成后可在订单页写评价</p>
         </section>
 
-        <section v-if="relatedProducts.length" ref="recoSectionEl" class="detail-card detail-reco-card">
+        <section
+          v-if="relatedProducts.length"
+          ref="recoSectionEl"
+          class="detail-card detail-reco-card"
+        >
           <div class="detail-section-head"><h2>店内热销</h2></div>
           <div class="detail-reco-grid">
-            <button v-for="rp in relatedProducts" :key="rp.productId" type="button" class="detail-reco-item" @click="go('/product/' + pathId(rp.productId))">
-              <div class="detail-reco-photo"><ProductImage :src="rp.imageUrl" :alt="rp.title" /></div>
+            <button
+              v-for="rp in relatedProducts"
+              :key="rp.productId"
+              type="button"
+              class="detail-reco-item"
+              @click="go('/product/' + pathId(rp.productId))"
+            >
+              <div class="detail-reco-photo">
+                <ProductImage :src="rp.imageUrl" :alt="rp.title" />
+              </div>
               <strong>{{ rp.title }}</strong>
-              <b class="rtl-price"><em class="yen">¥</em><b class="int">{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).int }}</b><i v-if="splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec" class="dec">{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec }}</i></b>
+              <b class="rtl-price"
+                ><em class="yen">¥</em
+                ><b class="int">{{
+                  splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).int
+                }}</b
+                ><i
+                  v-if="splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec"
+                  class="dec"
+                  >{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec }}</i
+                ></b
+              >
             </button>
           </div>
         </section>
       </div>
     </template>
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

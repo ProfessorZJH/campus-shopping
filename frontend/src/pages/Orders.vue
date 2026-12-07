@@ -1,3 +1,4 @@
+<script>
 import OrderDetailCard, { formatOrderCountdown } from '../components/OrderDetailCard.vue';
 import OrderTimelineDrawer from '../components/OrderTimelineDrawer.vue';
 import UiPagination from '../components/UiPagination.vue';
@@ -15,7 +16,7 @@ import { createRealtimeClient } from '../services/realtime-client';
 import { store, go, preview, notify } from '../services/store.js';
 import { DEMO_ORDERS } from '../services/pages-demo.js';
 import { pathId, safeDecodeId } from '../services/page-utils.js';
-const { ref, computed, onMounted, onUnmounted, watch } = Vue;
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 const ORDER_TABS = [
   ['ALL', '全部'],
@@ -284,11 +285,17 @@ export default {
       load,
     };
   },
-  template: `<ConsumerShell active="orders">
+};
+</script>
+
+<template>
+  <ConsumerShell active="orders">
     <div class="mobile-page-top">
       <button aria-label="返回" @click="go(id ? '/orders' : '/')"><Icon name="arrowLeft" /></button>
       <b>{{ id ? '订单详情' : '我的订单' }}</b>
-      <button :disabled="busy || loading" aria-label="刷新" @click="load"><Icon name="refresh" /></button>
+      <button :disabled="busy || loading" aria-label="刷新" @click="load">
+        <Icon name="refresh" />
+      </button>
     </div>
     <div class="mall-orders-head desktop-only-head">
       <div class="mall-orders-title-left">
@@ -303,18 +310,53 @@ export default {
     </div>
     <StatusPanel v-if="loading" state="loading" message="正在加载订单…" />
     <template v-else-if="error">
-      <StatusPanel state="error" :message="error" action-label="重新加载" :busy="loading" @retry="load" />
+      <StatusPanel
+        state="error"
+        :message="error"
+        action-label="重新加载"
+        :busy="loading"
+        @retry="load"
+      />
       <OrderTimelineDrawer mode="offline-list" :offline-snapshots="offlineSnapshots" />
     </template>
     <template v-else-if="!id">
       <div class="order-tabs tmall-order-tabs">
-        <button v-for="t in ORDER_TABS" :key="t[0]" :class="{ active: tab === t[0] }" @click="page = 1; tab = t[0]">{{ t[1] }}</button>
+        <button
+          v-for="t in ORDER_TABS"
+          :key="t[0]"
+          :class="{ active: tab === t[0] }"
+          @click="
+            page = 1;
+            tab = t[0];
+          "
+        >
+          {{ t[1] }}
+        </button>
       </div>
-      <StatusPanel v-if="!filtered.length" state="empty" :message="tab === 'ALL' ? '暂无订单' : '暂无符合状态的订单'" />
+      <StatusPanel
+        v-if="!filtered.length"
+        state="empty"
+        :message="tab === 'ALL' ? '暂无订单' : '暂无符合状态的订单'"
+      />
       <div v-else class="orders-grid">
-        <OrderDetailCard v-for="o in filtered" :key="o.orderId" mode="summary" :order="o" :merchant-title="merchantName(o.merchantId, o)" @open="(oid) => go('/orders/' + pathId(oid))" />
+        <OrderDetailCard
+          v-for="o in filtered"
+          :key="o.orderId"
+          mode="summary"
+          :order="o"
+          :merchant-title="merchantName(o.merchantId, o)"
+          @open="(oid) => go('/orders/' + pathId(oid))"
+        />
       </div>
-      <UiPagination v-if="!preview && pageInfo.total > 0" :page="page" :has-next="pageInfo.hasNext" :busy="loading" @previous="page--" @next="page++">共 {{ pageInfo.total }} 单</UiPagination>
+      <UiPagination
+        v-if="!preview && pageInfo.total > 0"
+        :page="page"
+        :has-next="pageInfo.hasNext"
+        :busy="loading"
+        @previous="page--"
+        @next="page++"
+        >共 {{ pageInfo.total }} 单</UiPagination
+      >
     </template>
     <OrderDetailCard
       v-else-if="detail"
@@ -337,5 +379,5 @@ export default {
       @submit-review="submitReview"
     />
     <StatusPanel v-else state="empty" message="未找到订单" />
-  </ConsumerShell>`,
-};
+  </ConsumerShell>
+</template>

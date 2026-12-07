@@ -120,7 +120,7 @@ flowchart TB
 
 ### 2.7 Track 4G：前端剩余大型页面 Vue 3 SFC 模块化收官
 
-- **架构演进**：继 Wave 3 完成首页与平台页重构后，围绕剩余三大核心页面 [MerchantOps.js](../../frontend/src/pages/MerchantOps.js)、[ProductDetail.js](../../frontend/src/pages/ProductDetail.js) 与 [Cart.js](../../frontend/src/pages/Cart.vue) 提炼高内聚 Vue 3 TypeScript 单文件组件（`MerchantPickupVerifyPanel.vue`、`MerchantTeamPanel.vue`、`ProductGalleryAndSpecs.vue`、`CartMerchantGroupCard.vue`），统一经 [build-ui-bundle.py](../../scripts/build-ui-bundle.py) 生成确定性静态产物（规范见 [FRONTEND.md](../development/FRONTEND.md)）。
+- **架构演进**：继 Wave 3 完成首页与平台页重构后，围绕剩余三大核心页面 [MerchantOps.js](../../frontend/src/pages/MerchantOps.vue)、[ProductDetail.js](../../frontend/src/pages/ProductDetail.vue) 与 [Cart.js](../../frontend/src/pages/Cart.vue) 提炼高内聚 Vue 3 TypeScript 单文件组件（`MerchantPickupVerifyPanel.vue`、`MerchantTeamPanel.vue`、`ProductGalleryAndSpecs.vue`、`CartMerchantGroupCard.vue`），统一经 [build-ui-bundle.py](../../scripts/build-ui-bundle.py) 生成确定性静态产物（规范见 [FRONTEND.md](../development/FRONTEND.md)）。
 - **关键不变量**：100% 保持既有 Playwright 契约选择器、焦点与键盘可达性、购物车刷新期间结算锁定、未知结果重试复用幂等键、切换规格重置数量、Owner 专属团队管理守卫及全仓零 `v-html`、零新增第三方运行时依赖与 `320px..1440px` 零横向溢出。
 
 ### 2.8 Track 4H：真实全栈业务流集成套件与 MyBatis SQL 安全静态门禁

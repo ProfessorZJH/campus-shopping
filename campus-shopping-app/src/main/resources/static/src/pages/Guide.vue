@@ -1,3 +1,4 @@
+<script>
 import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
@@ -12,7 +13,7 @@ import {
   guideStageLabel,
 } from '../services/guide-conversation.js';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
-const { ref, computed, nextTick, onMounted, onUnmounted, watch } = Vue;
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
   if (!event || event.key !== 'Enter') return 'noop';
@@ -670,40 +671,134 @@ export default {
       newConversation,
     };
   },
-  template: `
-    <ConsumerShell active="ai">
-      <div class="guide-shell" :class="{'has-proposal': showProposal}">
-        <section class="ai-wenwen-topbar">
-          <div class="wenwen-brand">
-            <span class="wenwen-avatar" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M11 3L13.1 8.9L19 11L13.1 13.1L11 19L8.9 13.1L3 11L8.9 8.9L11 3Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                <path d="M18.5 15L19.4 17.6L22 18.5L19.4 19.4L18.5 22L17.6 19.4L15 18.5L17.6 17.6L18.5 15Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-              </svg>
-            </span>
-            <div class="wenwen-brand-copy">
-              <div class="wenwen-title-row">
-                <h1><span>AI</span> 导购助手</h1>
-                <span class="wenwen-live-pill"><i class="wenwen-live-dot" aria-hidden="true"></i>现货实时核验</span>
-              </div>
-              <p>说出预算、口味或场景，直接挑好校内现货并核验门店规则</p>
-            </div>
-          </div>
-          <GuideHistory v-if="!preview" :open="historyOpen" :conversations="conversations" :thinking="thinking" :opening-conversation="openingConversation" :confirming-proposal="proposalBusy" :has-more="historyHasMore" :loading="loadingHistory" :format-time="formatHistoryTime" @new="newConversation" @toggle="historyOpen=!historyOpen;historyOpen&&loadHistory()" @open="openConversation" @more="loadHistory(false)"/>
-        </section>
-        <div class="ai-workspace" :class="{'has-proposal': showProposal}">
-          <div class="ai-workspace-main">
-            <GuideConversation :messages="messages" :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stream-progress="streamProgress" :stream-stage="streamStage" :stage-label="stageLabel" :streaming-text="streamingText" :error="error" @prompt="ask"/>
-            <div v-if="error && !thinking" class="guide-error-actions">
-              <button ref="retryBtnRef" type="button" class="ghost-button guide-retry-btn" @click="retryFailedTurn">重试提问</button>
-            </div>
-            <GuidePreviewStrip :thinking="thinking" :reconnecting="reconnecting" :cancel-requested="cancelRequested" :stage="streamStage" :stage-label="stageLabel" :progress="streamProgress" :items="previewItems" :citations="previewCitations" @detail="openDetail"/>
-            <GuideComposer v-model="input" :prompts="prompts" :thinking="thinking" :opening-conversation="openingConversation" :proposal-busy="proposalBusy" :cancel-requested="cancelRequested" :can-cancel="!!store.conversationId" @submit="ask" @cancel="cancelTurn"/>
-          </div>
-          <aside v-if="showProposal" class="ai-workspace-side">
-            <GuideRecommendations :items="items" :selected-ids="selectedIds" :total="total" :feedback="proposalFeedback" :preview="preview" :thinking="thinking" :confirming="confirmingProposal" :rejecting="rejectingProposal" :proposal-status="proposal?.status" @toggle="toggle" @detail="openDetail" @reject="reject" @confirm="confirm" @cart="go('/cart')"/>
-          </aside>
-        </div>
-      </div>
-    </ConsumerShell>`,
 };
+</script>
+
+<template>
+  <ConsumerShell active="ai">
+    <div class="guide-shell" :class="{ 'has-proposal': showProposal }">
+      <section class="ai-wenwen-topbar">
+        <div class="wenwen-brand">
+          <span class="wenwen-avatar" aria-hidden="true">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M11 3L13.1 8.9L19 11L13.1 13.1L11 19L8.9 13.1L3 11L8.9 8.9L11 3Z"
+                fill="currentColor"
+                fill-opacity="0.18"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M18.5 15L19.4 17.6L22 18.5L19.4 19.4L18.5 22L17.6 19.4L15 18.5L17.6 17.6L18.5 15Z"
+                fill="currentColor"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <div class="wenwen-brand-copy">
+            <div class="wenwen-title-row">
+              <h1><span>AI</span> 导购助手</h1>
+              <span class="wenwen-live-pill"
+                ><i class="wenwen-live-dot" aria-hidden="true"></i>现货实时核验</span
+              >
+            </div>
+            <p>说出预算、口味或场景，直接挑好校内现货并核验门店规则</p>
+          </div>
+        </div>
+        <GuideHistory
+          v-if="!preview"
+          :open="historyOpen"
+          :conversations="conversations"
+          :thinking="thinking"
+          :opening-conversation="openingConversation"
+          :confirming-proposal="proposalBusy"
+          :has-more="historyHasMore"
+          :loading="loadingHistory"
+          :format-time="formatHistoryTime"
+          @new="newConversation"
+          @toggle="
+            historyOpen = !historyOpen;
+            historyOpen && loadHistory();
+          "
+          @open="openConversation"
+          @more="loadHistory(false)"
+        />
+      </section>
+      <div class="ai-workspace" :class="{ 'has-proposal': showProposal }">
+        <div class="ai-workspace-main">
+          <GuideConversation
+            :messages="messages"
+            :thinking="thinking"
+            :reconnecting="reconnecting"
+            :cancel-requested="cancelRequested"
+            :stream-progress="streamProgress"
+            :stream-stage="streamStage"
+            :stage-label="stageLabel"
+            :streaming-text="streamingText"
+            :error="error"
+            @prompt="ask"
+          />
+          <div v-if="error && !thinking" class="guide-error-actions">
+            <button
+              ref="retryBtnRef"
+              type="button"
+              class="ghost-button guide-retry-btn"
+              @click="retryFailedTurn"
+            >
+              重试提问
+            </button>
+          </div>
+          <GuidePreviewStrip
+            :thinking="thinking"
+            :reconnecting="reconnecting"
+            :cancel-requested="cancelRequested"
+            :stage="streamStage"
+            :stage-label="stageLabel"
+            :progress="streamProgress"
+            :items="previewItems"
+            :citations="previewCitations"
+            @detail="openDetail"
+          />
+          <GuideComposer
+            v-model="input"
+            :prompts="prompts"
+            :thinking="thinking"
+            :opening-conversation="openingConversation"
+            :proposal-busy="proposalBusy"
+            :cancel-requested="cancelRequested"
+            :can-cancel="!!store.conversationId"
+            @submit="ask"
+            @cancel="cancelTurn"
+          />
+        </div>
+        <aside v-if="showProposal" class="ai-workspace-side">
+          <GuideRecommendations
+            :items="items"
+            :selected-ids="selectedIds"
+            :total="total"
+            :feedback="proposalFeedback"
+            :preview="preview"
+            :thinking="thinking"
+            :confirming="confirmingProposal"
+            :rejecting="rejectingProposal"
+            :proposal-status="proposal?.status"
+            @toggle="toggle"
+            @detail="openDetail"
+            @reject="reject"
+            @confirm="confirm"
+            @cart="go('/cart')"
+          />
+        </aside>
+      </div>
+    </div>
+  </ConsumerShell>
+</template>

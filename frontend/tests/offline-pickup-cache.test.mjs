@@ -1,30 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
 
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith('.ts')) {
-      const raw = readFileSync(fileURLToPath(url), 'utf8');
-      const transpiled = ts.transpileModule(raw, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: fileURLToPath(url),
-      });
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: transpiled.outputText,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
+registerSfcTestHooks();
 
 globalThis.window = { __CAMPUS_TEST_DEMO__: false, scrollTo() {} };
 globalThis.location = { search: '', hash: '' };
