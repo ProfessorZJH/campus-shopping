@@ -1138,6 +1138,15 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         }
 
         @Override
+        public java.util.Map<String, Long> countDocumentsByIndexStatus() {
+            java.util.Map<String, Long> counts = new java.util.HashMap<>();
+            for (DocRow d : docs.values()) {
+                counts.merge(d.indexStatus, 1L, Long::sum);
+            }
+            return java.util.Map.copyOf(counts);
+        }
+
+        @Override
         public List<KnowledgeScopeVO> visibleScope(List<String> baseIds) {
             if (baseIds.isEmpty()) return List.of();
             return docs

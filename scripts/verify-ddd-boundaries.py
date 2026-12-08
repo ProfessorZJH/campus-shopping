@@ -13,7 +13,8 @@ DOMAIN = ROOT/'campus-shopping-domain/src/main/java/cn/bugstack/ai/domain'
 OWNERS = {'IAccessDao': 'iam_', 'IUserAccountDao': 'iam_', 'IAiDao': 'ai_',
           'ICatalogDao': 'cat_', 'ICatalogQueryDao': 'cat_', 'IInventoryDao': 'inv_',
           'IInventoryQueryDao': 'inv_', 'ITradingDao': 'trd_', 'IOrderEventDao': 'trd_', 'IFulfillmentDao': 'ful_',
-          'IMerchantDao': 'mer_', 'IMerchantApplicationDao': 'mer_', 'IAgentRunDao': 'ai_'}
+          'IMerchantDao': 'mer_', 'IMerchantApplicationDao': 'mer_', 'IAgentRunDao': 'ai_',
+          'IAsyncOutboxDao': 'async_outbox_'}
 # 同库单体的明确只读投影。新增跨域表必须说明业务目的并修改此白名单。
 READS = {
     ('ICatalogQueryDao', 'search'): {'mer_merchant', 'inv_stock_balance', 'trd_order_item', 'trd_order'},
@@ -67,6 +68,7 @@ def sql_errors(owner, statement, kind, sql):
     if 'QueryDao' in owner and (kind != 'select' or re.search(r'\bFOR\s+UPDATE\b', sql, re.I)):
         errors.append('query-side-write-or-lock')
     sql = re.sub(r'ON\s+DUPLICATE\s+KEY\s+UPDATE.*', '', sql, flags=re.I|re.S)
+    sql = re.sub(r'\bFOR\s+UPDATE(?:\s+(?:SKIP\s+LOCKED|NOWAIT))?\b', '', sql, flags=re.I)
     tables = set(re.findall(r'\b(?:FROM|JOIN|UPDATE|INTO)\s+([a-z][a-z_0-9]+)', sql, re.I))
     for table in tables - cte_names(sql):
         if table == 'recent':  # ai_message 的有界子查询别名。

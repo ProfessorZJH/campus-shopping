@@ -131,4 +131,7 @@ UPDATE ai_proposal SET status=#{status},selection_hash=#{selectionHash} WHERE id
 SELECT * FROM ai_proposal WHERE user_id=#{user} AND conversation_id=#{conversation} ORDER BY created_at DESC,id LIMIT 20
     </select>
     <select id="countDocuments" resultType="long">SELECT COUNT(*) FROM ai_document WHERE base_id=#{base}</select>
+    <select id="countDocumentsByIndexStatus" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeIndexStatusCountPO">
+SELECT index_status, COUNT(*) AS count FROM ai_document GROUP BY index_status
+    </select>
 </mapper>
