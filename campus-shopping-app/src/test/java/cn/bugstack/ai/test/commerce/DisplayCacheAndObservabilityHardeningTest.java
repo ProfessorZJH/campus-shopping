@@ -789,7 +789,7 @@ class DisplayCacheAndObservabilityHardeningTest {
                 labelPair.pattern() +
                 "(?:\\s*,\\s*" +
                 labelPair.pattern() +
-                ")*\\s*,?\\s*)?)\\})?\\s+([0-9]+(?:\\.[0-9]+)?)$"
+                ")*\\s*,?\\s*)?)\\})?\\s+([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)$"
         );
         for (String line : prom.split("\n")) {
             if (line.isEmpty() || line.startsWith("# HELP ") || line.startsWith("# TYPE ")) continue;

@@ -9,6 +9,9 @@ import math
 import re
 from typing import Any, Mapping
 
+from prometheus_client import CollectorRegistry, generate_latest
+from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily, HistogramMetricFamily
+
 _LATENCY_WINDOW_SIZE = 256
 _MAX_TRACKED_OPERATIONS = 128
 _MAX_TRACKED_ROUTES = 64
@@ -477,6 +480,76 @@ def format_prometheus_sample(
     return f"{safe_name}{label_str} {val_str}"
 
 
+def _sanitize_label_for_client(value: Any) -> str:
+    """在交给 prometheus_client 转义前剥离孤立代理项与非 \\n 控制字符，彻底杜绝原始 CR 或 C0/C1 控制符进入 0.0.4 报文。"""
+    text = _strip_surrogates("" if value is None else str(value))
+    out: list[str] = []
+    for ch in text:
+        code = ord(ch)
+        if ch == "\n":
+            out.append("\n")
+        elif ch == "\r":
+            out.append(" ")
+        elif code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F or ch in ("\u2028", "\u2029"):
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _render_families_text(families: list[Any]) -> str:
+    """通过官方 prometheus_client CollectorRegistry + generate_latest 序列化标准 Prometheus 0.0.4 文本。"""
+
+    class _SnapshotCollector:
+        def collect(self):
+            yield from families
+
+    registry = CollectorRegistry(auto_describe=False)
+    registry.register(_SnapshotCollector())
+    return generate_latest(registry).decode("utf-8").replace("\r", "")
+
+
+def _sanitize_help_for_client(value: Any) -> str:
+    """剥离 HELP 文本中的 CR/LF、孤立代理项与 C0/C1 控制符，交由 prometheus_client 统一执行反斜杠转义（避免双重转义）。"""
+    text = _strip_surrogates("" if value is None else str(value))
+    out: list[str] = []
+    for ch in text:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F or ch in ("\u2028", "\u2029"):
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _build_summary_quantile_family(
+    metric_name: str,
+    help_text: str,
+    label_name: str,
+    latency_map: Mapping[str, list[float]],
+    *,
+    quantiles: tuple[tuple[str, float], ...] = (("0.5", 0.50), ("0.95", 0.95), ("0.99", 0.99)),
+    metric_type: str = "gauge",
+) -> Any:
+    safe_name = validate_metric_name(metric_name)
+    safe_label = validate_label_name(label_name)
+    if metric_type not in _PROM_VALID_TYPES:
+        raise ValueError("invalid prometheus metric type")
+    clean_help = _sanitize_help_for_client(help_text)
+    if metric_type == "counter":
+        base_name = safe_name[:-6] if safe_name.endswith("_total") else safe_name
+        family: Any = CounterMetricFamily(base_name, clean_help, labels=[safe_label, "quantile"])
+    else:
+        family = GaugeMetricFamily(safe_name, clean_help, labels=[safe_label, "quantile"])
+    for key in sorted(latency_map):
+        vals = latency_map[key]
+        safe_key = _sanitize_label_for_client(key)
+        for q_label, q_val in quantiles:
+            p_ms = _nearest_rank_percentile(vals, q_val)
+            family.add_metric([safe_key, _sanitize_label_for_client(q_label)], float(p_ms))
+    return family
+
+
 def render_summary_quantiles(
     metric_name: str,
     help_text: str,
@@ -486,21 +559,47 @@ def render_summary_quantiles(
     quantiles: tuple[tuple[str, float], ...] = (("0.5", 0.50), ("0.95", 0.95), ("0.99", 0.99)),
     metric_type: str = "gauge",
 ) -> list[str]:
+    family = _build_summary_quantile_family(
+        metric_name,
+        help_text,
+        label_name,
+        latency_map,
+        quantiles=quantiles,
+        metric_type=metric_type,
+    )
+    return _render_families_text([family]).splitlines()
+
+
+def _build_histogram_metric_family(
+    metric_name: str,
+    help_text: str,
+    stage_names: tuple[str, ...],
+    buckets_ms: tuple[float, ...],
+    hist_buckets: Mapping[str, Mapping[float, int]],
+    hist_sum: Mapping[str, float],
+    hist_count: Mapping[str, int],
+) -> HistogramMetricFamily:
     safe_name = validate_metric_name(metric_name)
-    safe_label = validate_label_name(label_name)
-    if metric_type not in _PROM_VALID_TYPES:
-        raise ValueError("invalid prometheus metric type")
-    lines = [
-        f"# HELP {safe_name} {_prom_escape_help(help_text)}",
-        f"# TYPE {safe_name} {metric_type}",
-    ]
-    for key in sorted(latency_map):
-        vals = latency_map[key]
-        esc_key = _prom_escape(key)
-        for q_label, q_val in quantiles:
-            p_ms = _nearest_rank_percentile(vals, q_val)
-            lines.append(f'{safe_name}{{{safe_label}="{esc_key}",quantile="{_prom_escape(q_label)}"}} {p_ms}')
-    return lines
+    family = HistogramMetricFamily(safe_name, _sanitize_help_for_client(help_text), labels=["stage"])
+    for stage in stage_names:
+        safe_stage = _sanitize_label_for_client(stage)
+        stage_buckets = hist_buckets.get(stage, {})
+        running = 0
+        bucket_pairs: list[tuple[str, float]] = []
+        for le in buckets_ms:
+            if isinstance(le, bool) or not isinstance(le, (int, float)):
+                continue
+            le_float = float(le)
+            if not math.isfinite(le_float) or le_float < 0.0:
+                continue
+            le_str = str(int(le_float)) if le_float.is_integer() else str(le_float)
+            running = max(running, _safe_nonneg_int(stage_buckets.get(le, 0)))
+            bucket_pairs.append((le_str, float(running)))
+        total_cnt = max(running, _safe_nonneg_int(hist_count.get(stage, 0)))
+        bucket_pairs.append(("+Inf", float(total_cnt)))
+        safe_sum = round(_safe_nonneg_float(hist_sum.get(stage, 0.0)), 3)
+        family.add_metric([safe_stage], buckets=bucket_pairs, sum_value=safe_sum)
+    return family
 
 
 def render_histogram_family(
@@ -512,32 +611,16 @@ def render_histogram_family(
     hist_sum: Mapping[str, float],
     hist_count: Mapping[str, int],
 ) -> list[str]:
-    safe_name = validate_metric_name(metric_name)
-    lines = [
-        f"# HELP {safe_name} {_prom_escape_help(help_text)}",
-        f"# TYPE {safe_name} histogram",
-    ]
-    for stage in stage_names:
-        esc_stage = _prom_escape(stage)
-        stage_buckets = hist_buckets.get(stage, {})
-        running = 0
-        for le in buckets_ms:
-            if isinstance(le, bool) or not isinstance(le, (int, float)):
-                continue
-            le_float = float(le)
-            if not math.isfinite(le_float) or le_float < 0.0:
-                continue
-            le_str = str(int(le_float)) if le_float.is_integer() else str(le_float)
-            running = max(running, _safe_nonneg_int(stage_buckets.get(le, 0)))
-            lines.append(
-                f'{safe_name}_bucket{{stage="{esc_stage}",le="{le_str}"}} {running}'
-            )
-        total_cnt = max(running, _safe_nonneg_int(hist_count.get(stage, 0)))
-        lines.append(f'{safe_name}_bucket{{stage="{esc_stage}",le="+Inf"}} {total_cnt}')
-        safe_sum = _safe_nonneg_float(hist_sum.get(stage, 0.0))
-        lines.append(f'{safe_name}_sum{{stage="{esc_stage}"}} {safe_sum:.3f}')
-        lines.append(f'{safe_name}_count{{stage="{esc_stage}"}} {total_cnt}')
-    return lines
+    family = _build_histogram_metric_family(
+        metric_name,
+        help_text,
+        stage_names,
+        buckets_ms,
+        hist_buckets,
+        hist_sum,
+        hist_count,
+    )
+    return _render_families_text([family]).splitlines()
 
 
 def build_stage_timings_snapshot(
@@ -590,7 +673,7 @@ def render_prometheus_exposition(
     err_reasons_copy: Mapping[tuple[str, str], int],
     gate_snapshot: dict[str, Any] | None = None,
 ) -> str:
-    """将已快照的可公开运维指标渲染为严格 Prometheus 0.0.4 文本（零原始 CR、零 NaN/Inf、零凭据）。"""
+    """将已快照的可公开运维指标经由官方 prometheus_client 渲染为标准 Prometheus 0.0.4 文本（零原始 CR、零 NaN/Inf、零凭据）。"""
     calls_ops: dict[str, int] = {}
     failures_ops: dict[str, int] = {}
     duration_ops: dict[str, float] = {}
@@ -602,46 +685,50 @@ def render_prometheus_exposition(
         elif key.endswith(".duration_ms"):
             duration_ops[key[:-12]] = _safe_nonneg_float(val)
 
-    lines: list[str] = [
-        "# HELP campus_ai_operation_calls_total Total observed calls per operation.",
-        "# TYPE campus_ai_operation_calls_total counter",
-    ]
-    for op in sorted(calls_ops):
-        lines.append(format_prometheus_sample("campus_ai_operation_calls_total", calls_ops[op], {"operation": op}, integer=True))
+    families: list[Any] = []
 
-    lines.extend([
-        "# HELP campus_ai_operation_failures_total Total failures per operation.",
-        "# TYPE campus_ai_operation_failures_total counter",
-    ])
+    calls_family = CounterMetricFamily(
+        "campus_ai_operation_calls",
+        "Total observed calls per operation.",
+        labels=["operation"],
+    )
+    for op in sorted(calls_ops):
+        calls_family.add_metric([_sanitize_label_for_client(op)], float(calls_ops[op]))
+    families.append(calls_family)
+
+    failures_family = CounterMetricFamily(
+        "campus_ai_operation_failures",
+        "Total failures per operation.",
+        labels=["operation"],
+    )
     for op in sorted(failures_ops):
-        lines.append(format_prometheus_sample("campus_ai_operation_failures_total", failures_ops[op], {"operation": op}, integer=True))
+        failures_family.add_metric([_sanitize_label_for_client(op)], float(failures_ops[op]))
+    families.append(failures_family)
 
     if err_reasons_copy:
-        lines.extend([
-            "# HELP campus_ai_operation_error_reasons_total Total failures by operation and bounded error reason.",
-            "# TYPE campus_ai_operation_error_reasons_total counter",
-        ])
-        for op, reason in sorted(err_reasons_copy):
-            lines.append(
-                format_prometheus_sample(
-                    "campus_ai_operation_error_reasons_total",
-                    err_reasons_copy[(op, reason)],
-                    {"operation": op, "reason": reason},
-                    integer=True,
-                )
-            )
-
-    lines.extend([
-        "# HELP campus_ai_operation_duration_ms_total Cumulative duration in milliseconds per operation.",
-        "# TYPE campus_ai_operation_duration_ms_total counter",
-    ])
-    for op in sorted(duration_ops):
-        lines.append(
-            format_prometheus_sample("campus_ai_operation_duration_ms_total", duration_ops[op], {"operation": op}, precision=2)
+        err_family = CounterMetricFamily(
+            "campus_ai_operation_error_reasons",
+            "Total failures by operation and bounded error reason.",
+            labels=["operation", "reason"],
         )
+        for op, reason in sorted(err_reasons_copy):
+            err_family.add_metric(
+                [_sanitize_label_for_client(op), _sanitize_label_for_client(reason)],
+                float(_safe_nonneg_int(err_reasons_copy[(op, reason)])),
+            )
+        families.append(err_family)
 
-    lines.extend(
-        render_summary_quantiles(
+    duration_family = CounterMetricFamily(
+        "campus_ai_operation_duration_ms",
+        "Cumulative duration in milliseconds per operation.",
+        labels=["operation"],
+    )
+    for op in sorted(duration_ops):
+        duration_family.add_metric([_sanitize_label_for_client(op)], round(duration_ops[op], 2))
+    families.append(duration_family)
+
+    families.append(
+        _build_summary_quantile_family(
             "campus_ai_operation_latency_ms",
             "Sliding-window latency percentiles (last 256 samples) in milliseconds.",
             "operation",
@@ -650,23 +737,21 @@ def render_prometheus_exposition(
     )
 
     if route_counts_copy:
-        lines.extend([
-            "# HELP campus_ai_http_route_requests_total Total HTTP requests by bounded route and status class.",
-            "# TYPE campus_ai_http_route_requests_total counter",
-        ])
+        route_family = CounterMetricFamily(
+            "campus_ai_http_route_requests",
+            "Total HTTP requests by bounded route and status class.",
+            labels=["route", "status"],
+        )
         for route, status_cls in sorted(route_counts_copy):
-            lines.append(
-                format_prometheus_sample(
-                    "campus_ai_http_route_requests_total",
-                    route_counts_copy[(route, status_cls)],
-                    {"route": route, "status": status_cls},
-                    integer=True,
-                )
+            route_family.add_metric(
+                [_sanitize_label_for_client(route), _sanitize_label_for_client(status_cls)],
+                float(_safe_nonneg_int(route_counts_copy[(route, status_cls)])),
             )
+        families.append(route_family)
 
     if route_lat_copy:
-        lines.extend(
-            render_summary_quantiles(
+        families.append(
+            _build_summary_quantile_family(
                 "campus_ai_http_route_latency_ms",
                 "Sliding-window HTTP route latency percentiles in milliseconds.",
                 "route",
@@ -674,18 +759,16 @@ def render_prometheus_exposition(
             )
         )
 
-    for metric_name, help_text, count_key in (
-        ("campus_ai_embedding_cache_hits_total", "Total embedding cache hits.", "embedding.cache_hits"),
-        ("campus_ai_embedding_cache_misses_total", "Total embedding cache misses.", "embedding.cache_misses"),
-        ("campus_ai_retrieval_cache_hits_total", "Total retrieval cache hits.", "retrieval.cache_hits"),
-        ("campus_ai_retrieval_cache_misses_total", "Total retrieval cache misses.", "retrieval.cache_misses"),
+    for base_name, help_text, count_key in (
+        ("campus_ai_embedding_cache_hits", "Total embedding cache hits.", "embedding.cache_hits"),
+        ("campus_ai_embedding_cache_misses", "Total embedding cache misses.", "embedding.cache_misses"),
+        ("campus_ai_retrieval_cache_hits", "Total retrieval cache hits.", "retrieval.cache_hits"),
+        ("campus_ai_retrieval_cache_misses", "Total retrieval cache misses.", "retrieval.cache_misses"),
     ):
-        lines.append(f"# HELP {metric_name} {help_text}")
-        lines.append(f"# TYPE {metric_name} counter")
-        lines.append(format_prometheus_sample(metric_name, raw_counts.get(count_key, 0), integer=True))
+        families.append(CounterMetricFamily(base_name, help_text, value=float(_safe_nonneg_int(raw_counts.get(count_key, 0)))))
 
-    lines.extend(
-        render_histogram_family(
+    families.append(
+        _build_histogram_metric_family(
             "campus_ai_stage_duration_ms",
             "Pipeline stage duration histogram in milliseconds.",
             _STAGE_NAMES,
@@ -699,14 +782,33 @@ def render_prometheus_exposition(
     if isinstance(gate_snapshot, dict):
         raw_dist = gate_snapshot.get("distributed")
         dist_val = 1 if (raw_dist is True or (not isinstance(raw_dist, bool) and isinstance(raw_dist, int) and raw_dist == 1)) else 0
-        for metric_name, help_text, metric_type, val in (
-            ("campus_ai_execution_gate_capacity", "Configured max concurrent execution permits.", "gauge", gate_snapshot.get("capacity", 0)),
-            ("campus_ai_execution_gate_active", "Currently active in-flight executions.", "gauge", gate_snapshot.get("active", 0)),
-            ("campus_ai_execution_gate_rejected_total", "Total requests rejected due to capacity limit.", "counter", gate_snapshot.get("rejected", 0)),
-            ("campus_ai_execution_gate_distributed", "Whether Redis distributed gate is active (1=yes, 0=local).", "gauge", dist_val),
-        ):
-            lines.append(f"# HELP {metric_name} {help_text}")
-            lines.append(f"# TYPE {metric_name} {metric_type}")
-            lines.append(format_prometheus_sample(metric_name, val, integer=True))
+        families.append(
+            GaugeMetricFamily(
+                "campus_ai_execution_gate_capacity",
+                "Configured max concurrent execution permits.",
+                value=float(_safe_nonneg_int(gate_snapshot.get("capacity", 0))),
+            )
+        )
+        families.append(
+            GaugeMetricFamily(
+                "campus_ai_execution_gate_active",
+                "Currently active in-flight executions.",
+                value=float(_safe_nonneg_int(gate_snapshot.get("active", 0))),
+            )
+        )
+        families.append(
+            CounterMetricFamily(
+                "campus_ai_execution_gate_rejected",
+                "Total requests rejected due to capacity limit.",
+                value=float(_safe_nonneg_int(gate_snapshot.get("rejected", 0))),
+            )
+        )
+        families.append(
+            GaugeMetricFamily(
+                "campus_ai_execution_gate_distributed",
+                "Whether Redis distributed gate is active (1=yes, 0=local).",
+                value=float(dist_val),
+            )
+        )
 
-    return "\n".join(lines).replace("\r", "") + "\n"
+    return _render_families_text(families)
