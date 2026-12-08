@@ -93,6 +93,12 @@ class RealtimePermissionIsolationTest {
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "UNKNOWN_SENSITIVE_EVENT", "secretRef", "should-never-deliver"));
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "permission.changed", "merchantId", "m-1"));
 
+            // 等待异步扇出完成至末尾控制事件送达，再做强断言（杜绝异步时序误报）。
+            awaitCondition(() -> productClerk.events.stream().anyMatch(e -> e.contains("event:permission.changed")));
+            awaitCondition(() -> orderClerk.events.stream().anyMatch(e -> e.contains("event:permission.changed")));
+            awaitCondition(() -> aftersaleClerk.events.stream().anyMatch(e -> e.contains("event:permission.changed")));
+            awaitCondition(() -> ownerFull.events.stream().anyMatch(e -> e.contains("event:permission.changed")));
+
             // 1. 仅有 product.read 的受限成员：0 收到订单/自提/售后/未知事件，但正常收到商品变更与权限控制事件
             assertTrue(
                 productClerk.events
@@ -208,6 +214,9 @@ class RealtimePermissionIsolationTest {
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID", "orderId", "ord-before-downgrade", "merchantId", "m-1"));
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "resync.required", "merchantId", "m-1"));
 
+            awaitCondition(() -> noPerm.events.stream().anyMatch(e -> e.contains("event:resync.required")));
+            awaitCondition(() -> dynamicClerk.events.stream().anyMatch(e -> e.contains("event:resync.required")));
+
             // 未声明任何商户权限的成员必须 fail-closed 拒绝所有业务事件，但仍可收到 resync.required 控制事件
             assertTrue(noPerm.events.stream().noneMatch(e -> e.contains("ord-before-downgrade")));
             assertTrue(noPerm.events.stream().anyMatch(e -> e.contains("event:resync.required")));
@@ -220,6 +229,7 @@ class RealtimePermissionIsolationTest {
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID", "orderId", "ord-after-downgrade", "merchantId", "m-1"));
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "PRODUCT_UPDATED", "productId", "prod-after-downgrade", "merchantId", "m-1"));
 
+            awaitCondition(() -> dynamicClerk.events.stream().anyMatch(e -> e.contains("prod-after-downgrade")));
             assertTrue(dynamicClerk.events.stream().noneMatch(e -> e.contains("ord-after-downgrade")), "降权失效缓存后绝不能再收到订单事件");
             assertTrue(dynamicClerk.events.stream().anyMatch(e -> e.contains("prod-after-downgrade")), "降权后仍拥有的商品读权限事件应继续正常推送");
 
@@ -227,10 +237,25 @@ class RealtimePermissionIsolationTest {
             clerkPerms.set(Set.of());
             clock.advance(Duration.ofSeconds(6));
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "PRODUCT_UPDATED", "productId", "prod-after-ttl-revoke", "merchantId", "m-1"));
+            hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "permission.changed", "merchantId", "m-1"));
+            awaitCondition(() -> dynamicClerk.events.stream().anyMatch(e -> e.contains("event:permission.changed")));
             assertTrue(dynamicClerk.events.stream().noneMatch(e -> e.contains("prod-after-ttl-revoke")));
         } finally {
             endpoint.stop();
         }
+    }
+
+    private static void awaitCondition(java.util.function.BooleanSupplier cond) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+        while (!cond.getAsBoolean() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertTrue(cond.getAsBoolean(), "等待异步 SSE 事件投递超时");
     }
 
     private static WorkspaceSnapshot snapshot(MembershipVO membership, Map<String, Set<String>> permissions) {

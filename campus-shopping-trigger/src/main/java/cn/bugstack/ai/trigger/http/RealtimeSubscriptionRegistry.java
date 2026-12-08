@@ -115,7 +115,8 @@ final class RealtimeSubscriptionRegistry {
                 return new RegistrationOutcome(false, dropped);
             }
             active.add(conn);
-            dq.addLast(conn);
+            // removeLocked 在 maxPerUser=1 驱逐唯一旧连接后会移除空队列，此处必须重新挂回 byUser 索引。
+            byUser.computeIfAbsent(conn.userId, k -> new ArrayDeque<>()).addLast(conn);
             for (String ch : conn.channels) byChannel.computeIfAbsent(ch, k -> new LinkedHashSet<>()).add(conn);
             if (conn.adminAuthorized.get()) admins.add(conn);
         }

@@ -96,6 +96,7 @@ class RealtimeEventEndpointDecompositionTest {
                 "user:u-safe",
                 Map.of("type", "ORDER_PAID\r\nevent:evil\ndata:forged", "orderId", "ord-1\u0085\u2028INJECT", "secret", "TOP_SECRET")
             );
+            awaitCondition(() -> sub.events.stream().anyMatch(e -> e.contains("ORDER_PAID")));
             String frame = sub.events
                 .stream()
                 .filter(e -> e.contains("ORDER_PAID"))
@@ -141,13 +142,15 @@ class RealtimeEventEndpointDecompositionTest {
             RecordingSseEmitter buyer = (RecordingSseEmitter) endpoint.stream(principal("buyer-1"));
 
             hub.publishRealtimeEventAfterCommit("admin:platform", Map.of("type", "MERCHANT_REVIEWED", "merchantId", "m-9"));
-            assertTrue(admin.events.stream().anyMatch(e -> e.contains("m-9")));
+            awaitCondition(() -> admin.events.stream().anyMatch(e -> e.contains("m-9")));
             assertTrue(merchant.events.stream().noneMatch(e -> e.contains("m-9")));
             assertTrue(buyer.events.stream().noneMatch(e -> e.contains("m-9")));
 
             isAdmin.set(false);
             endpoint.invalidateMembershipCache("admin-1");
             hub.publishRealtimeEventAfterCommit("admin:platform", Map.of("type", "MERCHANT_REVIEWED", "merchantId", "m-10"));
+            hub.publishRealtimeEventAfterCommit("user:admin-1", Map.of("type", "ORDER_READY", "orderId", "ord-barrier"));
+            awaitCondition(() -> admin.events.stream().anyMatch(e -> e.contains("ord-barrier")));
             assertTrue(admin.events.stream().noneMatch(e -> e.contains("m-10")));
         } finally {
             endpoint.stop();
@@ -182,9 +185,10 @@ class RealtimeEventEndpointDecompositionTest {
             endpoint.stream(principal("u-shared"));
             RecordingSseEmitter healthy = (RecordingSseEmitter) endpoint.stream(principal("u-shared"));
             hub.publishRealtimeEventAfterCommit("user:u-shared", Map.of("type", "ORDER_PAID", "orderId", "ord-ok"));
+            awaitCondition(() -> healthy.events.stream().anyMatch(e -> e.contains("ord-ok")));
+            awaitCondition(() -> endpoint.activeConnectionCount() == 1 && endpoint.failedEvictionCount() == 1L);
             assertEquals(1, endpoint.activeConnectionCount());
             assertEquals(1L, endpoint.failedEvictionCount());
-            assertTrue(healthy.events.stream().anyMatch(e -> e.contains("ord-ok")));
         } finally {
             endpoint.destroy();
         }
@@ -192,6 +196,95 @@ class RealtimeEventEndpointDecompositionTest {
         endpoint.start();
         endpoint.stop();
         assertFalse(isThreadAlive(endpoint.heartbeatThreadName()));
+    }
+
+    @Test
+    void maxConnectionsPerUserOneEvictsPreviousConnectionAcrossRepeatedReconnects() {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, u -> emptySnapshot(), clock, 60_000L, 1, 64, 5_000L) {
+            @Override
+            protected SseEmitter createEmitter(long timeoutMs) {
+                return new RecordingSseEmitter(timeoutMs);
+            }
+        };
+        try {
+            List<RecordingSseEmitter> emitters = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                emitters.add((RecordingSseEmitter) endpoint.stream(principal("solo-user")));
+                assertEquals(1, endpoint.activeConnectionCount(), "maxConnectionsPerUser=1 重复重连后活跃数必须恒为 1");
+                assertEquals(i, endpoint.evictedConnectionCount(), "每次重连必须准确驱逐前一条连接");
+            }
+            for (int i = 0; i < 4; i++) {
+                assertTrue(emitters.get(i).completed.get(), "前 4 条旧连接均应已被驱逐关闭");
+            }
+            assertFalse(emitters.get(4).completed.get());
+        } finally {
+            endpoint.stop();
+        }
+    }
+
+    @Test
+    void slowBlockedSubscriberDoesNotStallPublishOrHealthySubscriberAndIsEvictedOnTimeout() throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        CountDownLatch slowRelease = new CountDownLatch(1);
+        AtomicBoolean slowFirst = new AtomicBoolean(true);
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, u -> emptySnapshot(), clock, 60_000L, 5, 64, 5_000L, 120L) {
+            @Override
+            protected SseEmitter createEmitter(long timeoutMs) {
+                if (slowFirst.compareAndSet(true, false)) {
+                    return new RecordingSseEmitter(timeoutMs) {
+                        private boolean handshakeDone = false;
+
+                        @Override
+                        public void send(SseEventBuilder builder) throws IOException {
+                            if (!handshakeDone) {
+                                handshakeDone = true;
+                                super.send(builder);
+                                return;
+                            }
+                            try {
+                                slowRelease.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("interrupted-slow-client", e);
+                            }
+                        }
+                    };
+                }
+                return new RecordingSseEmitter(timeoutMs);
+            }
+        };
+        try {
+            RecordingSseEmitter slow = (RecordingSseEmitter) endpoint.stream(principal("u-mixed"));
+            RecordingSseEmitter healthy = (RecordingSseEmitter) endpoint.stream(principal("u-mixed"));
+
+            long startNs = System.nanoTime();
+            hub.publishRealtimeEventAfterCommit("user:u-mixed", Map.of("type", "ORDER_READY", "orderId", "ord-fast"));
+            long publishElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+            assertTrue(publishElapsedMs < 200L, "慢 SSE 订阅者绝不得阻塞业务发布线程，实际耗时ms=" + publishElapsedMs);
+
+            awaitCondition(() -> healthy.events.stream().anyMatch(e -> e.contains("ord-fast")));
+            awaitCondition(() -> slow.completed.get() && endpoint.activeConnectionCount() == 1 && endpoint.failedEvictionCount() >= 1L);
+            assertEquals(1, endpoint.activeConnectionCount());
+        } finally {
+            slowRelease.countDown();
+            endpoint.stop();
+        }
+    }
+
+    private static void awaitCondition(java.util.function.BooleanSupplier cond) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!cond.getAsBoolean() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertTrue(cond.getAsBoolean(), "等待异步 SSE 事件投递超时");
     }
 
     private JsonNode parseJson(String frame) throws Exception {

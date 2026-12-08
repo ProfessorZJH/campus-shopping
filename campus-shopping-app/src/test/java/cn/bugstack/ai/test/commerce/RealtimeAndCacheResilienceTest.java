@@ -66,6 +66,9 @@ class RealtimeAndCacheResilienceTest {
             );
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID", "orderId", "ord-2", "merchantId", "m-1", "pinCode", "654321"));
 
+            awaitCondition(() -> buyer.events.stream().anyMatch(e -> e.contains("ord-1")));
+            awaitCondition(() -> merchant.events.stream().anyMatch(e -> e.contains("ord-2")));
+
             String buyerFrame = buyer.events
                 .stream()
                 .filter(e -> e.contains("ord-1"))
@@ -116,17 +119,32 @@ class RealtimeAndCacheResilienceTest {
             assertEquals(2, endpoint.activeConnectionCount());
 
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID", "orderId", "ord-before"));
-            assertTrue(s2.events.stream().anyMatch(e -> e.contains("ord-before")));
-            assertTrue(s3.events.stream().anyMatch(e -> e.contains("ord-before")));
+            awaitCondition(() -> s2.events.stream().anyMatch(e -> e.contains("ord-before")));
+            awaitCondition(() -> s3.events.stream().anyMatch(e -> e.contains("ord-before")));
 
             activeMember.set(false);
             endpoint.invalidateMembershipCache("staff-1");
             hub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID", "orderId", "ord-after"));
+            hub.publishRealtimeEventAfterCommit("user:staff-1", Map.of("type", "ORDER_READY", "orderId", "ord-barrier"));
+            awaitCondition(() -> s2.events.stream().anyMatch(e -> e.contains("ord-barrier")));
             assertTrue(s2.events.stream().noneMatch(e -> e.contains("ord-after")));
             assertTrue(s3.events.stream().noneMatch(e -> e.contains("ord-after")));
         } finally {
             endpoint.stop();
         }
+    }
+
+    private static void awaitCondition(java.util.function.BooleanSupplier cond) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!cond.getAsBoolean() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertTrue(cond.getAsBoolean(), "等待异步 SSE 事件投递超时");
     }
 
     @Test

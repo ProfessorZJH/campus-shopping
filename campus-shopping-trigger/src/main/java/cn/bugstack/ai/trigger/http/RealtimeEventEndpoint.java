@@ -64,7 +64,12 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
     @Value("${campus.realtime.retry-ms:3000}")
     private volatile long retryMs = DEFAULT_RETRY_MS;
 
-    private final String heartbeatThreadName = "campus-realtime-sse-heartbeat-" + INSTANCE_SEQ.incrementAndGet();
+    @Value("${campus.realtime.send-timeout-ms:2000}")
+    private volatile long sendTimeoutMs = 2_000L;
+
+    private final long instanceSeq = INSTANCE_SEQ.incrementAndGet();
+    private final String heartbeatThreadName = "campus-realtime-sse-heartbeat-" + instanceSeq;
+    private final String fanoutThreadPrefix = "campus-realtime-sse-fanout-" + instanceSeq + "-";
     private final Clock clock;
     private final RealtimeSubscriptionRegistry registry;
     private final Object lifecycleLock = new Object();
@@ -74,8 +79,10 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
     private final AtomicLong eventSeq = new AtomicLong();
     private final AtomicLong heartbeatCount = new AtomicLong();
     private final AtomicLong failedEvictions = new AtomicLong();
+    private final AtomicLong fanoutThreadSeq = new AtomicLong();
     private volatile AutoCloseable hubSubscription;
     private volatile ScheduledExecutorService heartbeatExecutor;
+    private volatile ExecutorService fanoutExecutor;
 
     @Autowired
     public RealtimeEventEndpoint() {
@@ -94,6 +101,19 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
     }
 
     public RealtimeEventEndpoint(ICampusRedisPort hub, IWorkspaceQueryCase ws, Clock clock, long heartbeatMs, int perUser, int global, long authTtlMs) {
+        this(hub, ws, clock, heartbeatMs, perUser, global, authTtlMs, 2_000L);
+    }
+
+    public RealtimeEventEndpoint(
+        ICampusRedisPort hub,
+        IWorkspaceQueryCase ws,
+        Clock clock,
+        long heartbeatMs,
+        int perUser,
+        int global,
+        long authTtlMs,
+        long sendTimeoutMs
+    ) {
         this(clock);
         this.redisHub = hub;
         this.workspaceQuery = ws;
@@ -101,6 +121,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         this.maxConnectionsPerUser = Math.max(1, perUser);
         this.maxGlobalConnections = Math.max(1, global);
         this.membershipRecheckTtlMs = Math.max(0L, authTtlMs);
+        this.sendTimeoutMs = Math.max(50L, sendTimeoutMs);
         start();
     }
 
@@ -116,8 +137,23 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
                 t.setDaemon(true);
                 return t;
             });
+            ThreadPoolExecutor fanout = new ThreadPoolExecutor(
+                2,
+                4,
+                30L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(256),
+                r -> {
+                    Thread t = new Thread(r, fanoutThreadPrefix + fanoutThreadSeq.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.AbortPolicy()
+            );
+            fanout.allowCoreThreadTimeOut(true);
             exec.scheduleWithFixedDelay(this::sendHeartbeats, interval, interval, TimeUnit.MILLISECONDS);
             heartbeatExecutor = exec;
+            fanoutExecutor = fanout;
             running.set(true);
             accepting.set(true);
         }
@@ -127,6 +163,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
     public void stop() {
         AutoCloseable sub;
         ScheduledExecutorService exec;
+        ExecutorService fanout;
         synchronized (lifecycleLock) {
             stopped.set(true);
             accepting.set(false);
@@ -135,21 +172,27 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
             hubSubscription = null;
             exec = heartbeatExecutor;
             heartbeatExecutor = null;
+            fanout = fanoutExecutor;
+            fanoutExecutor = null;
         }
         if (sub != null) {
             try {
                 sub.close();
             } catch (Exception ignored) {}
         }
-        if (exec != null) {
-            exec.shutdownNow();
-            try {
-                exec.awaitTermination(2, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        shutdownExecutor(exec);
+        shutdownExecutor(fanout);
         for (ClientConnection conn : registry.drainAll()) completeConnection(conn);
+    }
+
+    private static void shutdownExecutor(ExecutorService executor) {
+        if (executor == null) return;
+        executor.shutdownNow();
+        try {
+            executor.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
@@ -289,48 +332,75 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         Instant at = parseOccurredAt(rawPayload.get("occurredAt"));
         String eventId = nextEventId();
         String json = serializeSignalJson(eventId, eventType, entity[0], entity[1], at);
-        for (ClientConnection conn : targets) {
-            if (!accepting.get() || conn.closed.get()) continue;
-            boolean failed = false;
-            conn.sendLock.lock();
-            try {
-                if (!conn.closed.get()) conn.emitter.send(SseEmitter.event().id(eventId).name(eventType).data(json, TEXT_PLAIN_UTF8));
-            } catch (Exception error) {
-                failed = true;
-                log.debug("realtime_sse_send_failed diagnostic={}", FailureDiagnostics.describe(error));
-            } finally {
-                conn.sendLock.unlock();
-            }
-            if (failed) {
-                failedEvictions.incrementAndGet();
-                closeConnection(conn, true);
-            }
-        }
+        deliverAsyncBounded(targets, conn -> conn.emitter.send(SseEmitter.event().id(eventId).name(eventType).data(json, TEXT_PLAIN_UTF8)));
     }
 
     private void sendHeartbeats() {
         if (!accepting.get()) return;
         List<ClientConnection> snapshot = registry.snapshotActiveConnections();
         registry.pruneRevokedChannels(snapshot, accepting::get);
-        for (ClientConnection conn : snapshot) {
+        deliverAsyncBounded(snapshot, conn -> {
+            conn.emitter.send(SseEmitter.event().comment("keep-alive"));
+            heartbeatCount.incrementAndGet();
+        });
+    }
+
+    /** 独立有界线程池异步隔离投递 + 超时看门狗驱逐慢客户端，绝不阻塞业务发布线程、心跳线程或其他健康订阅者。 */
+    private void deliverAsyncBounded(List<ClientConnection> targets, CheckedSend sendAction) {
+        ExecutorService fanout = fanoutExecutor;
+        ScheduledExecutorService watchdog = heartbeatExecutor;
+        if (fanout == null || fanout.isShutdown()) return;
+        long timeoutMs = Math.max(50L, sendTimeoutMs);
+        for (ClientConnection conn : targets) {
             if (!accepting.get() || conn.closed.get()) continue;
-            boolean failed = false;
-            conn.sendLock.lock();
             try {
-                if (!conn.closed.get()) {
-                    conn.emitter.send(SseEmitter.event().comment("keep-alive"));
-                    heartbeatCount.incrementAndGet();
+                Future<?> task = fanout.submit(() -> {
+                    boolean locked = false;
+                    boolean failed = false;
+                    try {
+                        locked = conn.sendLock.tryLock(timeoutMs, TimeUnit.MILLISECONDS);
+                        if (!locked) {
+                            failed = true;
+                        } else if (!conn.closed.get() && accepting.get()) {
+                            sendAction.send(conn);
+                        }
+                    } catch (Exception error) {
+                        failed = true;
+                        log.debug("realtime_sse_send_failed diagnostic={}", FailureDiagnostics.describe(error));
+                    } finally {
+                        if (locked) conn.sendLock.unlock();
+                    }
+                    if (failed && closeConnection(conn, true)) {
+                        failedEvictions.incrementAndGet();
+                    }
+                });
+                if (watchdog != null && !watchdog.isShutdown()) {
+                    try {
+                        watchdog.schedule(
+                            () -> {
+                                if (!task.isDone()) {
+                                    task.cancel(true);
+                                    if (closeConnection(conn, true)) {
+                                        failedEvictions.incrementAndGet();
+                                    }
+                                }
+                            },
+                            timeoutMs,
+                            TimeUnit.MILLISECONDS
+                        );
+                    } catch (RejectedExecutionException ignored) {}
                 }
-            } catch (Exception error) {
-                failed = true;
-            } finally {
-                conn.sendLock.unlock();
-            }
-            if (failed) {
-                failedEvictions.incrementAndGet();
-                closeConnection(conn, true);
+            } catch (RejectedExecutionException saturated) {
+                if (closeConnection(conn, true)) {
+                    failedEvictions.incrementAndGet();
+                }
             }
         }
+    }
+
+    @FunctionalInterface
+    private interface CheckedSend {
+        void send(ClientConnection conn) throws Exception;
     }
 
     private void sendSignalLocked(ClientConnection conn, String eventType, String entityType, String entityId, long retryDelayMs, Instant at) throws Exception {
@@ -351,8 +421,12 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         }
     }
 
-    private void closeConnection(ClientConnection conn, boolean completeEmitter) {
-        if (registry.unregister(conn) && completeEmitter) completeConnection(conn);
+    private boolean closeConnection(ClientConnection conn, boolean completeEmitter) {
+        if (registry.unregister(conn)) {
+            if (completeEmitter) completeConnection(conn);
+            return true;
+        }
+        return false;
     }
 
     private void completeConnection(ClientConnection conn) {
