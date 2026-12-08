@@ -59,11 +59,11 @@
 .consumer-header-inner {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 12px 18px;
+  padding: 8px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 
 /* ---------- 2. 顶部大厂工具窄条 (.bt-utility-bar: 淘宝 / 京东 / 小米有品) ---------- */
@@ -95,8 +95,8 @@
 .bt-utility-inner {
   max-width: 1240px;
   margin: 0 auto;
-  min-height: 32px;
-  padding: 3px 18px;
+  min-height: 28px;
+  padding: 2px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6826,5 +6826,373 @@
 
   .campus-daypart-copy {
     font-size: 12px;
+  }
+}
+
+/* ==========================================================================
+   校园即时零售首屏重构（扁平化去嵌套 + AI 场景导购前置 + 门店名/地址零省略）
+   ========================================================================== */
+.bt-util-pickup-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #6b7280;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.bt-util-pickup-note svg {
+  color: var(--color-brand);
+}
+
+.campus-command-bar {
+  background: #ffffff;
+  border: 1px solid #e8ebf0;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.campus-top-row {
+  padding: 0 14px;
+  border-bottom: 1px solid #eef0f4;
+  background: #ffffff;
+}
+
+.campus-cat-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.campus-cat-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.campus-cat-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 0;
+  background: transparent;
+  color: #374151;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.campus-cat-tab:hover,
+.campus-cat-tab.active,
+.campus-cat-tab.categoryActive {
+  color: #ff5000;
+  font-weight: 700;
+}
+
+.campus-cat-tab.active::after,
+.campus-cat-tab.categoryActive::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  background: #ff5000;
+}
+
+.campus-cat-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.campus-ai-strip {
+  padding: 10px 14px;
+  background: linear-gradient(90deg, #fff8f3 0%, #ffffff 55%);
+  border-bottom: 1px solid #eef0f4;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.campus-ai-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.campus-daypart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #ffefe5;
+  color: #d94300;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.campus-ai-sub {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.campus-ai-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1px solid #ffd4b8;
+  border-radius: 6px;
+  padding: 3px 4px 3px 10px;
+  transition: border-color 0.15s ease;
+}
+
+.campus-ai-form:focus-within {
+  border-color: #ff5000;
+}
+
+.campus-ai-input-icon {
+  color: #ff5000;
+  flex-shrink: 0;
+}
+
+.campus-ai-form input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: #1f2329;
+  font-size: 13px;
+  outline: none;
+}
+
+.campus-ai-submit {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 5px;
+  background: #ff5000;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.campus-ai-submit:hover {
+  background: #e64600;
+}
+
+.campus-ai-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.campus-ai-chip {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.campus-ai-chip:hover {
+  border-color: #ff5000;
+  color: #ff5000;
+  background: #fff5ee;
+}
+
+.campus-store-bar {
+  padding: 9px 14px 10px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.campus-store-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.campus-store-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2329;
+}
+
+.campus-store-title svg {
+  color: #ff5000;
+}
+
+.campus-store-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.campus-store-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #eceef2;
+  text-align: left;
+  min-width: 0;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.campus-store-item:hover,
+.campus-store-item.active {
+  border-color: #ff5000;
+  background: #fff9f5;
+}
+
+.campus-store-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.campus-store-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+/* 门店名称与取货位置禁止粗暴单行省略，确保学生完整看清门店归属 */
+.campus-store-copy strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2329;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.campus-store-copy small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #6b7280;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* 商品卡片扁平化与售罄异常态 */
+.home-product.card-taobao {
+  border-radius: 8px;
+  border-color: #e8ebf0;
+  box-shadow: none;
+}
+
+.home-product.card-taobao:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.home-product.is-soldout-card .home-product-photo img {
+  filter: grayscale(0.65);
+  opacity: 0.72;
+}
+
+.rtl-plus-btn.is-soldout-btn {
+  width: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #eef0f4;
+  color: #86909c;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: not-allowed;
+}
+
+.product-store-name {
+  color: #4b5563;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.product-spec-copy {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.discovery-secondary-floor {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e8ebf0;
+}
+
+@media (min-width: 960px) {
+  .campus-ai-strip {
+    grid-template-columns: auto minmax(280px, 1fr);
+    align-items: center;
+    gap: 8px 14px;
+  }
+
+  .campus-ai-chips {
+    grid-column: 1 / -1;
+  }
+
+  .campus-store-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .consumer-header-inner {
+    padding: 8px 12px;
+    gap: 10px;
+  }
+
+  .campus-top-row,
+  .campus-ai-strip,
+  .campus-store-bar {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .campus-ai-sub {
+    display: none;
+  }
+
+  .campus-store-grid {
+    grid-template-columns: 1fr;
   }
 }

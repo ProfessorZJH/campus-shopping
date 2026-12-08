@@ -10,6 +10,7 @@ import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
+import { designTheme } from '../services/design-theme.js';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
@@ -192,6 +193,17 @@ export default {
       if (preview) {
         messages.value = DEMO_CHAT.map((m) => ({ ...m, time: '20:14' }));
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
+      }
+      // 接收首页 AI 场景条或快捷提问传入的预算/场景草稿，登录后自动直达流式导购。
+      const incomingPrompt = String(designTheme.aiPromptDraft || '').trim();
+      const autoSend = Boolean(designTheme.aiAutoSubmit);
+      if (incomingPrompt) {
+        designTheme.aiPromptDraft = '';
+        designTheme.aiAutoSubmit = false;
+        input.value = incomingPrompt;
+        if (autoSend && !preview && store.user) {
+          send(incomingPrompt);
+        }
       }
     });
 

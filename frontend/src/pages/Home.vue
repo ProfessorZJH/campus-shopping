@@ -1,5 +1,9 @@
 <script>
-import HomeDiscoveryBanner, { resolveStorePhoto } from '../components/HomeDiscoveryBanner.vue';
+import HomeDiscoveryBanner, {
+  discoveryMinPriceCent,
+  normalizeDiscoveryFloors,
+  resolveStorePhoto,
+} from '../components/HomeDiscoveryBanner.vue';
 import HomeProductQuickModal, { splitPriceParts } from '../components/HomeProductQuickModal.vue';
 import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
@@ -12,6 +16,7 @@ import { designTheme } from '../services/design-theme.js';
 import {
   store,
   go,
+  money,
   available,
   shopName,
   preview,
@@ -237,6 +242,9 @@ export default {
         page.value === 1 &&
         sort.value === 'popular',
       ),
+    );
+    const discoveryFloors = computed(() =>
+      showDiscoveryFloors.value ? normalizeDiscoveryFloors(discovery.value) : [],
     );
 
     function resolveSortEnum(value) {
@@ -481,8 +489,10 @@ export default {
     return {
       store,
       go,
+      money,
       openLogin,
       splitPrice: splitPriceParts,
+      discoveryMinPriceCent,
       available,
       shopName,
       preview,
@@ -490,6 +500,7 @@ export default {
       searchPlaceholder,
       discovery,
       showDiscoveryFloors,
+      discoveryFloors,
       keywords,
       searchHistory,
       clearSearchHistory,
@@ -725,7 +736,11 @@ export default {
         <article
           v-for="p in shown"
           :key="p.productId"
-          :class="['home-product', 'card-' + consumerMode]"
+          :class="[
+            'home-product',
+            'card-' + consumerMode,
+            { 'is-soldout-card': available(p) <= 0 },
+          ]"
           @click="showDetail(p)"
         >
           <div class="home-product-photo">
@@ -738,13 +753,13 @@ export default {
                 'is-scarce': !p.tag && available(p) > 0 && available(p) <= 10,
               }"
             >
-              {{ available(p) <= 0 ? '暂时售罄' : p.tag ? p.tag : '仅剩 ' + available(p) + ' 件' }}
+              {{ available(p) <= 0 ? '已售罄' : p.tag ? p.tag : '仅剩 ' + available(p) + ' 件' }}
             </span>
             <span
               v-else-if="consumerMode === 'youpin' && available(p) <= 0"
               class="product-photo-badge is-soldout"
             >
-              暂时售罄
+              已售罄
             </span>
           </div>
 
@@ -754,7 +769,7 @@ export default {
                 v-if="consumerMode === 'taobao'"
                 class="rtl-inline-tag is-taobao"
                 aria-hidden="true"
-                >自提</span
+                >现货</span
               >
               <span
                 v-else-if="consumerMode === 'jd'"
@@ -781,9 +796,11 @@ export default {
               >
             </div>
             <div v-else class="product-store-meta">
-              <span>{{ p.merchantStoreName || p.merchantName || shopName(p.merchantId) }}</span>
+              <span class="product-store-name">{{
+                p.merchantStoreName || p.merchantName || shopName(p.merchantId)
+              }}</span>
               <span class="product-meta-dot">·</span>
-              <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
+              <span class="product-spec-copy">{{ cardSku(p)?.specKey || '标准装' }}</span>
             </div>
 
             <div v-if="consumerMode === 'xiaohongshu'" class="xhs-note-footer">
@@ -807,12 +824,22 @@ export default {
                 <button
                   type="button"
                   class="rtl-plus-btn"
-                  :class="{ 'is-spec': hasMultipleActiveSkus(p) }"
-                  :disabled="quickAddingId === p.productId"
-                  :aria-label="hasMultipleActiveSkus(p) ? '选规格 ' + p.title : '加购 ' + p.title"
+                  :class="{
+                    'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
+                    'is-soldout-btn': available(p) <= 0,
+                  }"
+                  :disabled="quickAddingId === p.productId || available(p) <= 0"
+                  :aria-label="
+                    available(p) <= 0
+                      ? '已售罄 ' + p.title
+                      : hasMultipleActiveSkus(p)
+                        ? '选规格 ' + p.title
+                        : '加购 ' + p.title
+                  "
                   @click.stop="quickAdd(p)"
                 >
-                  <template v-if="hasMultipleActiveSkus(p)">选规格</template>
+                  <template v-if="available(p) <= 0">已售罄</template>
+                  <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
                   <template v-else>
                     <Icon name="plus" :size="14" />
                     <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
@@ -834,12 +861,22 @@ export default {
               <button
                 type="button"
                 class="rtl-plus-btn"
-                :class="{ 'is-spec': hasMultipleActiveSkus(p) }"
-                :disabled="quickAddingId === p.productId"
-                :aria-label="hasMultipleActiveSkus(p) ? '选规格 ' + p.title : '加购 ' + p.title"
+                :class="{
+                  'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
+                  'is-soldout-btn': available(p) <= 0,
+                }"
+                :disabled="quickAddingId === p.productId || available(p) <= 0"
+                :aria-label="
+                  available(p) <= 0
+                    ? '已售罄 ' + p.title
+                    : hasMultipleActiveSkus(p)
+                      ? '选规格 ' + p.title
+                      : '加购 ' + p.title
+                "
                 @click.stop="quickAdd(p)"
               >
-                <template v-if="hasMultipleActiveSkus(p)">选规格</template>
+                <template v-if="available(p) <= 0">已售罄</template>
+                <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
                 <template v-else>
                   <Icon name="plus" :size="15" />
                   <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
@@ -869,6 +906,33 @@ export default {
         共 {{ pageInfo.total }} 件
       </UiPagination>
     </section>
+
+    <!-- 个性化推荐与热销榜置于主货架下方，确保首屏优先呈现可筛选、可一键加购的现货目录 -->
+    <template v-if="discoveryFloors.length">
+      <section
+        v-for="floor in discoveryFloors"
+        :key="floor.title"
+        :aria-label="floor.title"
+        class="reco-section discovery-secondary-floor"
+      >
+        <h2>{{ floor.title }}</h2>
+        <div :class="['home-product-grid', 'grid-' + consumerMode]">
+          <button
+            v-for="p in floor.items"
+            :key="p.productId"
+            type="button"
+            class="discovery-product"
+            @click="go('/product/' + pathId(p.productId))"
+          >
+            <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
+            <div class="home-product-info">
+              <span>{{ p.title }}</span>
+              <b>{{ money(discoveryMinPriceCent(p)) }}</b>
+            </div>
+          </button>
+        </div>
+      </section>
+    </template>
 
     <div v-if="store.cartCount > 0 && !selected && !preview" class="floating-cart-pill">
       <span>已选 {{ store.cartCount }} 件商品</span>

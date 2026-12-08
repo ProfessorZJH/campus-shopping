@@ -182,8 +182,8 @@ export default {
           <button type="button" class="campus-location xhs-logo-btn" @click="go('/')">
             <BrandLogo :size="34" />
             <div class="brand-wordmark-col">
-              <span class="location-name">青柠市集</span>
-              <small class="brand-sub-en">RED CAMPUS</small>
+              <span class="location-name">青柠校园</span>
+              <small class="brand-sub-en">LIME CAMPUS</small>
             </div>
           </button>
 
@@ -420,15 +420,16 @@ export default {
                   </button>
                 </div>
               </div>
-              <span class="bt-util-slogan">校内现货 · 凭码免运费自提</span>
+              <span class="bt-util-slogan">校内现货 · 凭 6 位核销码到店自提 · 未取随时退</span>
             </template>
             <span v-else-if="consumerMode === 'youpin'" class="bt-util-slogan">
-              青柠严选校园品质好物 · 下课顺路即取
+              青柠校园品质好物 · 下课顺路即取
             </span>
+            <span v-else class="bt-util-slogan">校内自提 · 免配送费 · 未取自动退</span>
           </div>
 
           <div class="bt-utility-right">
-            <!-- 京东 PC / 小米有品 PC 经典右置登录位 -->
+            <!-- 京东 / 有品模式右置登录位；顶栏仅保留辅助工具，订单/购物车/AI 导购统一收敛至主导航 -->
             <template v-if="consumerMode !== 'taobao'">
               <span v-if="store.preview" class="demo-pill" title="仅用于视觉预览">设计预览</span>
               <button
@@ -489,32 +490,9 @@ export default {
               <span class="bt-util-sep" aria-hidden="true"></span>
             </template>
 
-            <a
-              href="#/orders"
-              class="bt-util-link bt-util-desktop"
-              :aria-current="consumerNavAriaCurrent(active, 'orders')"
-              @click.prevent="go('/orders')"
-            >
-              我的订单
-            </a>
-            <a
-              v-if="consumerMode === 'taobao'"
-              href="#/cart"
-              class="bt-util-link bt-util-desktop"
-              :aria-current="consumerNavAriaCurrent(active, 'cart')"
-              @click.prevent="go('/cart')"
-            >
-              <Icon name="cart" :size="12" /><span>购物车</span>
-              <em v-if="store.cartCount > 0" class="bt-util-badge">{{ store.cartCount }}</em>
-            </a>
-            <a
-              href="#/ai"
-              class="bt-util-link bt-util-accent bt-util-desktop"
-              :aria-current="consumerNavAriaCurrent(active, 'ai')"
-              @click.prevent="go('/ai')"
-            >
-              <Icon name="sparkles" :size="12" /><span>AI 导购</span>
-            </a>
+            <span class="bt-util-pickup-note bt-util-desktop">
+              <Icon name="shield" :size="12" /><span>校内门店直取 · 下单锁库存</span>
+            </span>
             <a
               v-if="hasWorkbench && !store.preview"
               :href="'#' + workbenchPath"
@@ -532,21 +510,21 @@ export default {
         <div :class="['consumer-header-inner', consumerMode + '-header-inner']">
           <div class="header-brand-group">
             <button type="button" class="campus-location" @click="go('/')">
-              <BrandLogo :size="consumerMode === 'youpin' ? 35 : 38" />
+              <BrandLogo :size="consumerMode === 'youpin' ? 32 : 34" />
               <div class="brand-wordmark-col">
                 <span class="location-name">{{
                   consumerMode === 'jd'
                     ? '青柠自营'
                     : consumerMode === 'youpin'
-                      ? '青柠有品'
+                      ? '青柠严选'
                       : '青柠校园'
                 }}</span>
                 <small class="brand-sub-en">{{
                   consumerMode === 'jd'
-                    ? 'JD CAMPUS'
+                    ? 'LIME SELECT'
                     : consumerMode === 'youpin'
-                      ? 'YOUPIN SELECT'
-                      : 'TAOBAO CAMPUS'
+                      ? 'LIME LIFE'
+                      : 'LIME CAMPUS'
                 }}</small>
               </div>
             </button>
