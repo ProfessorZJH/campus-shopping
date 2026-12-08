@@ -6972,10 +6972,12 @@
   flex: 1;
   min-width: 0;
   height: 30px;
+  padding-right: 6px;
   border: 0;
   background: transparent;
   color: #1f2329;
   font-size: 13px;
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -7142,6 +7144,12 @@
   cursor: not-allowed;
 }
 
+.product-store-meta {
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 2px;
+}
+
 .product-store-name {
   color: #4b5563;
   font-weight: 500;
@@ -7149,8 +7157,10 @@
 }
 
 .product-spec-copy {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .discovery-secondary-floor {
@@ -7175,10 +7185,14 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .consumer-header-inner {
-    padding: 8px 12px;
-    gap: 10px;
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .campus-command-bar {
+    margin-bottom: 10px;
   }
 
   .campus-top-row,
@@ -7188,11 +7202,61 @@
     padding-right: 10px;
   }
 
+  .campus-cat-tab {
+    height: 36px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+
+  .campus-ai-strip {
+    padding-top: 7px;
+    padding-bottom: 7px;
+    gap: 6px;
+  }
+
   .campus-ai-sub {
     display: none;
   }
 
+  .campus-ai-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 8px;
+  }
+
+  .campus-ai-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .campus-store-bar {
+    padding-top: 6px;
+    padding-bottom: 7px;
+    gap: 6px;
+  }
+
   .campus-store-grid {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-right: 8px;
+  }
+
+  .campus-store-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .campus-store-item {
+    flex: 0 0 auto;
+    width: 178px;
+    padding: 6px 8px;
+    gap: 7px;
+  }
+
+  .campus-store-avatar {
+    width: 30px;
+    height: 30px;
   }
 }

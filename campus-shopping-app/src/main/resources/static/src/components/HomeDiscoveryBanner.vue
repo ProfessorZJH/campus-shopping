@@ -378,7 +378,7 @@ onUnmounted(() => {
         <input
           v-model="aiDraft"
           type="text"
-          placeholder="例如：预算 25 元帮我搭一份夜宵，要泡面和无糖乌龙茶…"
+          placeholder="试试：25元搭夜宵 / 35元考试文具"
           aria-label="向 AI 导购描述预算和需求"
         />
         <button type="submit" class="campus-ai-submit">问 AI 导购</button>
