@@ -63,6 +63,15 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
   assert.ok(bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'));
   const homeSrc = readFileSync(join(srcRoot, 'pages', 'Home.vue'), 'utf8');
   assert.ok(homeSrc.includes('is-soldout-card') && homeSrc.includes('已售罄'));
+  const guideSrc = readFileSync(join(srcRoot, 'pages', 'Guide.vue'), 'utf8');
+  assert.ok(
+    guideSrc.includes('ask(incomingPrompt)') && !guideSrc.includes('send(incomingPrompt)'),
+    'Guide.vue must auto-submit homepage handoff prompt via ask(), never undefined send()',
+  );
+  assert.ok(
+    guideSrc.includes('if (!store.user)'),
+    'Guide.vue must retain pending homepage prompt draft across guest login remount',
+  );
 });
 
 test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic reset with clearPreview, and drops stale deltas', async () => {

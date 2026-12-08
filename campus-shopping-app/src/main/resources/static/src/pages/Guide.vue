@@ -182,8 +182,39 @@ export default {
       loadingHistory.value = false;
       historyOpen.value = false;
       resetStreamTransient();
-      if (now) loadHistory();
+      if (was) {
+        // 已登录用户退出或切换账号时，必须清理跨身份遗留草稿，避免串号泄露。
+        designTheme.aiPromptDraft = '';
+        designTheme.aiAutoSubmit = false;
+      }
+      if (now) {
+        loadHistory();
+        consumeIncomingPrompt();
+      }
     });
+
+    function consumeIncomingPrompt() {
+      const incomingPrompt = String(designTheme.aiPromptDraft || '').trim();
+      const autoSend = Boolean(designTheme.aiAutoSubmit);
+      if (!incomingPrompt) return;
+      if (preview) {
+        designTheme.aiPromptDraft = '';
+        designTheme.aiAutoSubmit = false;
+        input.value = incomingPrompt;
+        return;
+      }
+      if (!store.user) {
+        // 未登录访客先预填输入框并保留草稿，完成登录并重挂载后仍可自动继续提问。
+        input.value = incomingPrompt;
+        return;
+      }
+      designTheme.aiPromptDraft = '';
+      designTheme.aiAutoSubmit = false;
+      input.value = incomingPrompt;
+      if (autoSend) {
+        ask(incomingPrompt);
+      }
+    }
 
     onMounted(() => {
       if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -195,16 +226,7 @@ export default {
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
       }
       // 接收首页 AI 场景条或快捷提问传入的预算/场景草稿，登录后自动直达流式导购。
-      const incomingPrompt = String(designTheme.aiPromptDraft || '').trim();
-      const autoSend = Boolean(designTheme.aiAutoSubmit);
-      if (incomingPrompt) {
-        designTheme.aiPromptDraft = '';
-        designTheme.aiAutoSubmit = false;
-        input.value = incomingPrompt;
-        if (autoSend && !preview && store.user) {
-          send(incomingPrompt);
-        }
-      }
+      consumeIncomingPrompt();
     });
 
     onUnmounted(() => {
