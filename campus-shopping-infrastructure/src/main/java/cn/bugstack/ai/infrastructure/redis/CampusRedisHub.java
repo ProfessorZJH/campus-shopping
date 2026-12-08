@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
-import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
@@ -20,12 +19,14 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * 双 Redis 7 支柱协同门面（兼容 Redis 3.2 与 Redis 7.4）：
+ * 双 Redis 协同门面（兼容 Redis 3.2 与 Redis 7.4）：
  * - redis-security（委托 {@link RedisSecuritySupport}）：取餐叫号、6 位核销码原子消费、防爆破锁定、IP 惩戒封禁与防爬/防刷计数；
- * - redis-cache（委托 {@link RedisHotRankingSupport}、{@link RedisRealtimeBrokerSupport} 与 {@link RedisAsyncRetrySupport}）：
- *   校园热搜/热销日分桶衰减榜、ItemCF 共购、用户足迹、实时事件 Pub/Sub 扇出、有界异步补偿与定时任务游标。
+ * - redis-cache（委托 {@link RedisHotRankingSupport} 与 {@link RedisRealtimeBrokerSupport}）：
+ *   校园热搜/热销日分桶衰减榜、ItemCF 共购、用户足迹、实时事件 best-effort Pub/Sub 扇出与定时任务游标。
  */
 @Slf4j
 @Component
@@ -41,22 +42,11 @@ public class CampusRedisHub implements ICampusRedisPort {
     @Value("${campus.redis.ranking.half-life-days:3.0}")
     private volatile double rankingHalfLifeDays = RedisHotRankingSupport.DEFAULT_HALF_LIFE_DAYS;
 
-    @Value("${campus.redis.retry.max-queue-size:256}")
-    private volatile int retryMaxQueueSize = RedisAsyncRetrySupport.DEFAULT_MAX_QUEUE_SIZE;
-
-    @Value("${campus.redis.retry.max-attempts:3}")
-    private volatile int retryMaxAttempts = RedisAsyncRetrySupport.DEFAULT_MAX_ATTEMPTS;
-
-    @Value("${campus.redis.retry.initial-delay-ms:200}")
-    private volatile long retryInitialDelayMs = RedisAsyncRetrySupport.DEFAULT_INITIAL_DELAY_MS;
-
-    private final RedisAsyncRetrySupport retrySupport;
     private final RedisSecuritySupport securitySupport;
     private final RedisHotRankingSupport hotRankingSupport;
     private final RedisRealtimeBrokerSupport realtimeBrokerSupport;
 
     private volatile String localExpiryCursor = "";
-    private volatile LongSupplier delayedQueueSizeSupplier = () -> 0L;
 
     @Autowired
     public CampusRedisHub(ObjectProvider<RedisClients> clients, ObjectMapper mapper, ObjectProvider<DisplayCache> displayCache) {
@@ -72,44 +62,42 @@ public class CampusRedisHub implements ICampusRedisPort {
         ObjectMapper effectiveMapper = mapper == null ? new ObjectMapper() : mapper;
         this.clients = clients;
         this.displayCache = displayCache;
-        this.retrySupport = new RedisAsyncRetrySupport(() -> retryMaxQueueSize, () -> retryMaxAttempts, () -> retryInitialDelayMs);
         this.securitySupport = new RedisSecuritySupport(this::redis, effectiveClock, degradedRedisFallbacks);
         this.hotRankingSupport = new RedisHotRankingSupport(
             this::redis,
-            retrySupport,
+            CampusRedisHub::afterCommit,
             effectiveClock,
             () -> rankingWindowDays,
             () -> rankingHalfLifeDays,
             degradedRedisFallbacks
         );
-        this.realtimeBrokerSupport = new RedisRealtimeBrokerSupport(this::redis, effectiveMapper, retrySupport, degradedRedisFallbacks);
+        this.realtimeBrokerSupport = new RedisRealtimeBrokerSupport(this::redis, effectiveMapper, CampusRedisHub::afterCommit, degradedRedisFallbacks);
+    }
+
+    /** 活跃事务内推迟到提交后执行，避免事务回滚时污染 Redis 榜单或提前广播实时事件。 */
+    static void afterCommit(Runnable task) {
+        if (task == null) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            task.run();
+                        } catch (RuntimeException error) {
+                            log.warn("redis_after_commit_task_failed error={}", error.getClass().getSimpleName());
+                        }
+                    }
+                }
+            );
+        } else {
+            task.run();
+        }
     }
 
     public void configureRanking(int windowDays, double halfLifeDays) {
         this.rankingWindowDays = Math.max(1, Math.min(windowDays, RedisHotRankingSupport.MAX_DAILY_WINDOW_DAYS));
         this.rankingHalfLifeDays = Double.isFinite(halfLifeDays) && halfLifeDays > 0.0d ? halfLifeDays : RedisHotRankingSupport.DEFAULT_HALF_LIFE_DAYS;
-    }
-
-    public void configureRetry(int maxQueueSize, int maxAttempts, long initialDelayMs) {
-        this.retryMaxQueueSize = Math.max(1, maxQueueSize);
-        this.retryMaxAttempts = Math.max(1, maxAttempts);
-        this.retryInitialDelayMs = Math.max(1L, initialDelayMs);
-    }
-
-    public long asyncRetryQueued() {
-        return retrySupport.queuedCount();
-    }
-
-    public long asyncRetrySucceeded() {
-        return retrySupport.succeededCount();
-    }
-
-    public long asyncRetryDropped() {
-        return retrySupport.droppedCount();
-    }
-
-    public int pendingAsyncRetries() {
-        return retrySupport.pendingCount();
     }
 
     public long degradedRedisFallbacks() {
@@ -132,14 +120,9 @@ public class CampusRedisHub implements ICampusRedisPort {
         return hotRankingSupport.fallbackHits();
     }
 
-    public String retryThreadName() {
-        return retrySupport.retryThreadName();
-    }
-
     @PreDestroy
     public void shutdown() {
         realtimeBrokerSupport.shutdown();
-        retrySupport.shutdown();
     }
 
     @Override
@@ -275,11 +258,6 @@ public class CampusRedisHub implements ICampusRedisPort {
     }
 
     @Override
-    public void setDelayedExpiryQueueSizeSupplier(LongSupplier supplier) {
-        this.delayedQueueSizeSupplier = supplier == null ? () -> 0L : supplier;
-    }
-
-    @Override
     public RedisTelemetryVO telemetry() {
         RedisClients redis = redis();
         boolean enabled = redis != null;
@@ -296,12 +274,6 @@ public class CampusRedisHub implements ICampusRedisPort {
         long pinLockout = securitySupport.readPinLockout(redis);
         DisplayCache dc = displayCache == null ? null : displayCache.getIfAvailable();
         long cacheFailures = dc == null ? 0L : dc.failures();
-        long delaySize = 0L;
-        try {
-            delaySize = delayedQueueSizeSupplier.getAsLong();
-        } catch (RuntimeException ignored) {
-            // 遥测读取允许延时队列暂不可用。
-        }
         return new RedisTelemetryVO(
             enabled,
             securityConnected,
@@ -315,7 +287,7 @@ public class CampusRedisHub implements ICampusRedisPort {
             topHotKeywords(10),
             topSellingProductIds(10),
             realtimeBrokerSupport.activeSubscriberCount(),
-            delaySize
+            0L
         );
     }
 

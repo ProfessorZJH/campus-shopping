@@ -4,11 +4,10 @@ import cn.bugstack.ai.cases.trading.model.OrderReadModel;
 import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupTokenVO;
 import cn.bugstack.ai.domain.trading.model.valobj.AfterSaleVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO;
-import cn.bugstack.ai.domain.trading.service.IOrderExpiryHandler;
 import java.util.List;
 
 /** 支付、关闭、履约和售后均以订单行锁为竞争边界。 */
-public interface IOrderLifecycleCase extends IOrderExpiryHandler {
+public interface IOrderLifecycleCase {
     OrderReadModel pay(String buyer, String order);
 
     default OrderReadModel pay(String buyer, String order, String channel) {

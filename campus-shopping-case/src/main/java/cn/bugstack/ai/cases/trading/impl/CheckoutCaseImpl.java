@@ -18,7 +18,6 @@ import cn.bugstack.ai.domain.trading.model.aggregate.OrderAggregate;
 import cn.bugstack.ai.domain.trading.model.entity.*;
 import cn.bugstack.ai.domain.trading.model.valobj.PickupSlotPolicy;
 import cn.bugstack.ai.domain.trading.service.ICartService;
-import cn.bugstack.ai.domain.trading.service.IOrderDelayScheduler;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderService;
@@ -53,9 +52,6 @@ public class CheckoutCaseImpl implements ICheckoutCase {
 
     @Autowired(required = false)
     private IOrderQueryService orderQuery;
-
-    @Autowired(required = false)
-    private IOrderDelayScheduler delayScheduler;
 
     @Autowired(required = false)
     private ICampusRedisPort redisHub;
@@ -180,9 +176,6 @@ public class CheckoutCaseImpl implements ICheckoutCase {
         cart.consumeCart(buyer, snapshots);
         trading.finishCheckout(buyer, key, orderId);
         events.record(orderId, null, "ORDER_CREATED", buyer, "BUYER", "");
-        if (delayScheduler != null) {
-            delayScheduler.scheduleOrderExpiryAfterCommit(orderId, minutes * 60L);
-        }
         return query.view(order);
     }
 

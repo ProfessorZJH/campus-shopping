@@ -120,3 +120,13 @@ campus:
     enabled: true
   security:
     rate-limit-enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        # 严格禁止匿名暴露 /actuator/** 端点；Prometheus 抓取统一经管理员强鉴权的 /api/v1/admin/observability/metrics 出口。
+        exclude: "*"
+  prometheus:
+    metrics:
+      export:
+        enabled: true

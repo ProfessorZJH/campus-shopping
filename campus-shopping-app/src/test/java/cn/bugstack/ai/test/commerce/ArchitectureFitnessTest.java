@@ -115,18 +115,15 @@ class ArchitectureFitnessTest {
         "cn.bugstack.ai.infrastructure.redis.RedisRealtimeBrokerSupport",
         "cn.bugstack.ai.infrastructure.redis.CampusRedisHub"
     );
-    /** Phase 2 待删除只缩不增历史豁免清单：OrderDelayCoordinator 迁移至 MySQL 扫表并删除后同步清空。 */
-    private static final Set<String> PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST = Set.of("cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator");
+    /** Phase 2 历史豁免清单已清零：OrderDelayCoordinator 与 RedisAsyncRetrySupport 已物理删除，禁止业务定时任务再碰 redis-cache。 */
+    private static final Set<String> PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST = Set.of();
     private static final Pattern PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile("(?i)(?:redis-security|AI_REDIS_SECURITY_URL)");
     private static final Pattern COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile(
         "(?i)(?:redis-security|AI_REDIS_SECURITY_URL|REDIS_SECURITY_PASSWORD)"
     );
-    /** Phase 1 豁免清单（只缩不增）：手写 RESP2 已清零（已迁移官方 redis-py）；禁止仓库新增手写 RESP2、手拼 Prometheus 或自研熔断状态机。 */
+    /** Phase 1 豁免清单（只缩不增）：手写 RESP2 与手拼 Prometheus 均已清零（已迁移 redis-py / Micrometer / prometheus-client）；禁止仓库新增。 */
     private static final Set<String> PHASE1_LEGACY_RESP2_FILES = Set.of();
-    private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of(
-        "ai-service/app/observability_prometheus.py",
-        "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ObservabilityMetricsRegistry.java"
-    );
+    private static final Set<String> PHASE1_LEGACY_PROMETHEUS_TEXT_FILES = Set.of();
     private static final Set<String> PHASE1_LEGACY_CIRCUIT_BREAKER_FILES = Set.of(
         // Java 侧已迁至编程式 Resilience4j 并删除 DownstreamCircuitBreaker；仅保留存量 Python EndpointCircuitBreaker 待后续收敛。
         "ai-service/app/provider_http.py"

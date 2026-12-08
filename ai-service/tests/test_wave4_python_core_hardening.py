@@ -1083,7 +1083,16 @@ def test_adversarial_review_fixes_port_zero_cumulative_duration_prefixed_secrets
     with obs.lock:
         obs.counts["llm.duration_ms"] = obs._MAX_LATENCY_MS * 3.0
     prom = render_prometheus_metrics()
-    assert f'campus_ai_operation_duration_ms_total{{operation="llm"}} {obs._MAX_LATENCY_MS * 3.0:.2f}' in prom
+    from prometheus_client.parser import text_string_to_metric_families
+
+    dur_samples = [
+        sample.value
+        for family in text_string_to_metric_families(prom)
+        if family.name == "campus_ai_operation_duration_ms"
+        for sample in family.samples
+        if sample.name == "campus_ai_operation_duration_ms_total" and sample.labels.get("operation") == "llm"
+    ]
+    assert dur_samples == [pytest.approx(obs._MAX_LATENCY_MS * 3.0)]
 
     cleaned = safe_log_fields(
         note="redis_password=TOP_SECRET_1 milvus_token=TOP_SECRET_2 x-service-key:TOP_SECRET_3",
