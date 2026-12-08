@@ -647,19 +647,30 @@ def is_valid_vector(vector: Any) -> bool:
 
 
 def extract_embedding_vectors(data: list[dict[str, Any]], expected_count: int) -> list[list[float]]:
-    """按 index 排序并严格校验上游向量嵌入批量响应。"""
-    if any(
-        not isinstance(item, dict)
-        or isinstance(item.get("index"), bool)
-        or not isinstance(item.get("index"), int)
-        for item in data
-    ):
-        raise ValueError("向量嵌入响应格式无效")
-    ordered = sorted(data, key=lambda x: x["index"])
-    if len(ordered) != expected_count:
+    """按 index 排序并严格校验上游向量嵌入批量响应（兼容 Proto3 省略默认值 index=0）。"""
+    indexed: list[tuple[int, dict[str, Any]]] = []
+    seen_indices: set[int] = set()
+    for item in data:
+        if not isinstance(item, dict):
+            raise ValueError("向量嵌入响应格式无效")
+        if "index" in item:
+            raw_idx = item["index"]
+            if isinstance(raw_idx, bool) or not isinstance(raw_idx, int):
+                raise ValueError("向量嵌入响应格式无效")
+            idx = raw_idx
+        else:
+            # 部分 OpenAI 兼容端点（如 Gemini Proto3 JSON）省略默认值为 0 的 index 字段；
+            # 仅允许唯一一条缺省项映射至 index=0，并强制最终索引集合严格覆盖 0..expected_count-1。
+            idx = 0
+        if idx < 0 or idx >= expected_count or idx in seen_indices:
+            raise ValueError("向量嵌入响应格式无效")
+        seen_indices.add(idx)
+        indexed.append((idx, item))
+    if len(indexed) != expected_count:
         raise ValueError("向量数量不匹配")
+    indexed.sort(key=lambda pair: pair[0])
     vectors: list[list[float]] = []
-    for item in ordered:
+    for _idx, item in indexed:
         vector = item.get("embedding")
         if not is_valid_vector(vector):
             raise ValueError("非法向量结果")

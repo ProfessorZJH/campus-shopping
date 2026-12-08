@@ -311,6 +311,26 @@ def test_outbound_url_hygiene_and_comprehensive_secret_redaction():
     assert "llm.vendor.test" not in str(safe.request.url)
 
 
+def test_extract_embedding_vectors_supports_proto3_default_zero_index_and_rejects_ambiguous():
+    # Single-item Proto3 response omitting default index=0 (Gemini OpenAI-compat behavior)
+    assert provider_http.extract_embedding_vectors([{"embedding": [0.1, 0.2]}], 1) == [[0.1, 0.2]]
+    # Batch response with index=0 omitted and out-of-order explicit indices
+    assert provider_http.extract_embedding_vectors(
+        [{"index": 1, "embedding": [0.3, 0.4]}, {"embedding": [0.1, 0.2]}],
+        2,
+    ) == [[0.1, 0.2], [0.3, 0.4]]
+    # Ambiguous batch (two items missing index) or invalid/duplicate/out-of-range indices must fail
+    for bad in (
+        [{"embedding": [0.1]}, {"embedding": [0.2]}],
+        [{"index": 0, "embedding": [0.1]}, {"index": 0, "embedding": [0.2]}],
+        [{"index": True, "embedding": [0.1]}],
+        [{"index": -1, "embedding": [0.1]}],
+        [{"index": 2, "embedding": [0.1]}],
+    ):
+        with pytest.raises(ValueError):
+            provider_http.extract_embedding_vectors(bad, len(bad))
+
+
 # ---------------------------------------------------------------------------
 # 3. provider_stream: UTF-8 chunk splitting, CRLF/CR/LF, bounds, NDJSON, [DONE]
 # ---------------------------------------------------------------------------

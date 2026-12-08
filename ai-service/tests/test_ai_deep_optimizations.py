@@ -568,6 +568,32 @@ def test_audit_sse_protocol_accepts_preview_before_delta_and_rejects_preview_aft
     assert bad["eventOrderValid"] is False
     assert "PREVIEW_AFTER_DELTA" in bad["protocolErrors"]
 
+    reset_ok = _audit_sse_protocol(
+        http_status=200,
+        event_sequence=["started", "proposal_preview", "progress", "delta", "reset", "completed"],
+        protocol_errors=[],
+        completed_payload={"answer": "安全重置后答复"},
+        deltas=["安全重置后答复"],
+        non_completed_texts=[],
+        stream_text_enabled=True,
+    )
+    assert reset_ok["eventOrderValid"] is True
+    assert reset_ok["answerConsistent"] is True
+    assert reset_ok["cleanTermination"] is True
+
+    reset_bad = _audit_sse_protocol(
+        http_status=200,
+        event_sequence=["started", "reset", "progress", "completed"],
+        protocol_errors=["INVALID_RESET_PAYLOAD"],
+        completed_payload={"answer": "安全重置后答复"},
+        deltas=["安全重置后答复"],
+        non_completed_texts=[],
+        stream_text_enabled=True,
+    )
+    assert reset_bad["eventOrderValid"] is False
+    assert "PROGRESS_AFTER_DELTA" in reset_bad["protocolErrors"]
+    assert "INVALID_RESET_PAYLOAD" in reset_bad["protocolErrors"]
+
 
 # ---------------------------------------------------------------------------
 # 5. Distributed ExecutionGate & W3C Observability + /metrics
