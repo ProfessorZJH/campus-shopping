@@ -323,7 +323,8 @@ def solve_ranked_candidates(
         and not model.is_comparison
         and bool(_GENERIC_COMBO_RE.search(question))
     )
-    if generic_combo and len(candidates) > 1:
+    bundle_fallback = model.purchase_mode == 'BUNDLE' and not model.is_comparison
+    if (generic_combo or bundle_fallback) and len(candidates) > 1:
         cand_scores = {o['skuId']: rerank_map[o['skuId']].score for o in candidates if o['skuId'] in rerank_map}
         cand_lookup = {o['skuId']: o for o in candidates}
         diverse_skus = mmr_category_rerank(
@@ -353,7 +354,13 @@ def solve_ranked_candidates(
             seen_skus.add(sid)
             recs.append({'skuId': sid, 'quantity': unit_qty, 'reason': '与当前需求相关，数量、库存和预算已校验'})
             total += o['priceCent'] * unit_qty
-        return SolveResult(recs, candidates, 'EXPLORE_MMR', total_price_cent=total, solve_ms=(time.perf_counter() - t0) * 1000.0)
+        return SolveResult(
+            recs,
+            candidates,
+            'BUNDLE_FALLBACK_MMR' if bundle_fallback else 'EXPLORE_MMR',
+            total_price_cent=total,
+            solve_ms=(time.perf_counter() - t0) * 1000.0,
+        )
 
     max_recs = model.max_items
     top_head_chars = _title_head_chars(candidates[0].get('title', '')) if candidates else set()

@@ -325,6 +325,7 @@ export default {
       onEvent: (frame) => {
         if (busy.value || loading.value) return;
         if (
+          frame.event === 'resync.required' ||
           frame.event.startsWith('ORDER_') ||
           frame.event.startsWith('PICKUP_') ||
           frame.event.startsWith('AFTERSALE_') ||

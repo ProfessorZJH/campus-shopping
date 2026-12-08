@@ -11,5 +11,20 @@ public record AiAnswerVO(
     String warning,
     List<AiCitationVO> citations,
     List<AiRecommendationVO> recommendations,
-    long latencyMs
-) {}
+    long latencyMs,
+    Long budgetMaxCent,
+    boolean specConstrained
+) {
+    public AiAnswerVO(
+        String answer,
+        String mode,
+        String retrievalMode,
+        String rewrittenQuery,
+        String warning,
+        List<AiCitationVO> citations,
+        List<AiRecommendationVO> recommendations,
+        long latencyMs
+    ) {
+        this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, false);
+    }
+}

@@ -395,10 +395,10 @@ class ChaosFaultInjectionIntegrationTest {
     }
 
     /**
-     * 场景 3：DisplayCache 在模拟 Redis 瞬时宕机下的 16 线程冷热键并发单飞防击穿、故障计数递增及恢复后 L2 命中验证。
+     * 场景 3：纯 L2 DisplayCache（ADR-03）在模拟 Redis 宕机期间 fail-open 回源并计故障指标，恢复后自动回填与命中 L2 及空值哨兵。
      */
     @Test
-    void displayCacheSingleFlightStampedeUnderRedisOutagePreventsDbAvalancheAndRecovers() throws Exception {
+    void displayCacheFailsOpenUnderRedisOutageAndRecoversCleanly() {
         MutableClock clock = new MutableClock(BASE_TIME);
         AtomicBoolean redisOutage = new AtomicBoolean(true);
         Map<String, String> backingL2 = new ConcurrentHashMap<>();
@@ -407,147 +407,49 @@ class ChaosFaultInjectionIntegrationTest {
         RedissonClient cacheClient = fakeRedissonClient(backingL2, redisOutage::get, redisOutage::get, redisOutage::get);
 
         RedisClients clients = new RedisClients(securityClient, cacheClient, "cs:w3:chaos");
-        DisplayCache cache = new DisplayCache(providerOfBean("redisClients", RedisClients.class, clients), MAPPER, clock, 5_000L, 64);
-
-        int threads = 16;
-        ExecutorService pool = newTrackedFixedPool(threads, "w3-cache-stampede");
+        DisplayCache cache = new DisplayCache(providerOfBean("redisClients", RedisClients.class, clients), MAPPER, clock);
         TypeReference<Map<String, Object>> mapType = new TypeReference<>() {};
         AtomicInteger dbLoads = new AtomicInteger(0);
 
-        // 阶段 A：冷键在 Redis 宕机期间遭遇 16 线程冲击 —— 领队进入回源后放行 15 个并发跟随线程，确定性验证单飞合流。
-        CountDownLatch leaderEnteredDb = new CountDownLatch(1);
-        CountDownLatch releaseLeaderDb = new CountDownLatch(1);
-        CountDownLatch followersStart = new CountDownLatch(1);
-        List<Future<Map<String, Object>>> coldFutures = new ArrayList<>(threads);
-        try {
-            coldFutures.add(
-                pool.submit(() ->
-                    cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
-                        dbLoads.incrementAndGet();
-                        leaderEnteredDb.countDown();
-                        awaitLatch(releaseLeaderDb, "等待冷键单飞跟随者汇合");
-                        Map<String, Object> snapshot = new LinkedHashMap<>();
-                        snapshot.put("skuId", "sku-hot-01");
-                        snapshot.put("priceCent", 1290);
-                        return snapshot;
-                    })
-                )
-            );
-            assertTrue(leaderEnteredDb.await(5, TimeUnit.SECONDS), "单飞领队应进入数据库回源加载器");
+        Map<String, Object> fallback = cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
+            dbLoads.incrementAndGet();
+            return Map.of("skuId", "sku-hot-01", "priceCent", 1290);
+        });
+        assertEquals(1290, fallback.get("priceCent"));
+        assertEquals(1, dbLoads.get());
+        assertTrue(cache.failures() >= 1L, "Redis 宕机应准确累计缓存失败诊断计数");
 
-            for (int i = 1; i < threads; i++) {
-                coldFutures.add(
-                    pool.submit(() -> {
-                        awaitLatch(followersStart, "并发跟随者起跑门闩");
-                        return cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
-                            dbLoads.incrementAndGet();
-                            return Map.of("skuId", "unexpected-duplicate-load", "priceCent", -1);
-                        });
-                    })
-                );
-            }
-            followersStart.countDown();
-            awaitSpinUntil(() -> cache.coalescedWaiters() >= threads - 1, Duration.ofSeconds(5), "15 个并发跟随线程应全部进入单飞等待");
-            releaseLeaderDb.countDown();
-
-            Set<Map<String, Object>> distinctInstances = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Future<Map<String, Object>> f : coldFutures) {
-                Map<String, Object> val = f.get(5, TimeUnit.SECONDS);
-                assertEquals("sku-hot-01", val.get("skuId"));
-                assertEquals(1290, val.get("priceCent"));
-                distinctInstances.add(val);
-            }
-            assertEquals(1, dbLoads.get(), "Redis 故障下 16 并发冷读必须单飞合流为严格 1 次 DB 回源");
-            assertEquals(15L, cache.coalescedWaiters());
-            assertTrue(cache.failures() >= 16L, "每次 Redis 读异常均应计入降级失败指标，实际=" + cache.failures());
-            assertEquals(threads, distinctInstances.size(), "每个调用方必须收到防御性反序列化独立副本");
-        } finally {
-            releaseLeaderDb.countDown();
-            followersStart.countDown();
-        }
-
-        // 阶段 B：热键在微 TTL 窗口内再次遭遇 16 线程并发读取 —— 100% 命中进程内 L1，零 Redis 调用、零 DB 回源。
-        long failuresBeforeHotL1 = cache.failures();
-        CyclicBarrier hotBarrier = new CyclicBarrier(threads);
-        List<Future<Map<String, Object>>> hotFutures = new ArrayList<>(threads);
-        for (int i = 0; i < threads; i++) {
-            hotFutures.add(
-                pool.submit(() -> {
-                    hotBarrier.await(5, TimeUnit.SECONDS);
-                    return cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
-                        dbLoads.incrementAndGet();
-                        return Map.of("skuId", "unexpected");
-                    });
-                })
-            );
-        }
-        for (Future<Map<String, Object>> f : hotFutures) {
-            assertEquals("sku-hot-01", f.get(5, TimeUnit.SECONDS).get("skuId"));
-        }
-        assertEquals(1, dbLoads.get(), "L1 有效期内热键并发读不得触发 DB 回源");
-        assertEquals(16L, cache.l1Hits());
-        assertEquals(failuresBeforeHotL1, cache.failures(), "命中 L1 时不应产生额外 Redis 故障调用");
-
-        // 阶段 C：推进时钟使热键 L1 过期，同时模拟 Redis 仍在故障，再次验证 16 并发过期重刷仅触发 1 次 DB 回源。
-        clock.advance(Duration.ofSeconds(6));
-        CountDownLatch refreshEntered = new CountDownLatch(1);
-        CountDownLatch releaseRefresh = new CountDownLatch(1);
-        CountDownLatch refreshFollowers = new CountDownLatch(1);
-        List<Future<Map<String, Object>>> refreshFutures = new ArrayList<>(threads);
-        try {
-            refreshFutures.add(
-                pool.submit(() ->
-                    cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
-                        dbLoads.incrementAndGet();
-                        refreshEntered.countDown();
-                        awaitLatch(releaseRefresh, "等待热键过期重刷单飞合流");
-                        return Map.of("skuId", "sku-hot-01", "priceCent", 1190);
-                    })
-                )
-            );
-            assertTrue(refreshEntered.await(5, TimeUnit.SECONDS));
-            for (int i = 1; i < threads; i++) {
-                refreshFutures.add(
-                    pool.submit(() -> {
-                        awaitLatch(refreshFollowers, "热键重刷跟随门闩");
-                        return cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
-                            dbLoads.incrementAndGet();
-                            return Map.of("skuId", "unexpected");
-                        });
-                    })
-                );
-            }
-            refreshFollowers.countDown();
-            awaitSpinUntil(() -> cache.coalescedWaiters() >= 30L, Duration.ofSeconds(5), "第二轮 15 个跟随者应全部汇合");
-            releaseRefresh.countDown();
-            for (Future<Map<String, Object>> f : refreshFutures) {
-                assertEquals(1190, f.get(5, TimeUnit.SECONDS).get("priceCent"));
-            }
-            assertEquals(2, dbLoads.get(), "两轮共 48 次高并发请求仅允许产生 2 次真实 DB 回源");
-        } finally {
-            releaseRefresh.countDown();
-            refreshFollowers.countDown();
-        }
-
-        // 阶段 D：Redis 恢复在线后，L1 过期回源写入 L2，再下一次 L1 过期直接命中 L2 Redis。
         redisOutage.set(false);
-        clock.advance(Duration.ofSeconds(6));
         Map<String, Object> repopulated = cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
             dbLoads.incrementAndGet();
             return Map.of("skuId", "sku-hot-01", "priceCent", 1090);
         });
         assertEquals(1090, repopulated.get("priceCent"));
-        assertEquals(3, dbLoads.get());
+        assertEquals(2, dbLoads.get());
         assertTrue(backingL2.containsKey("cs:w3:chaos:display:v1:catalog:detail:sku-hot-01"), "Redis 恢复后应回填 L2 键");
 
-        clock.advance(Duration.ofSeconds(6));
         Map<String, Object> fromL2 = cache.readWithNullSentinel("catalog:detail:sku-hot-01", 60, mapType, () -> {
             dbLoads.incrementAndGet();
             return Map.of("skuId", "should-not-load");
         });
         assertEquals(1090, fromL2.get("priceCent"));
-        assertEquals(3, dbLoads.get(), "命中健康 L2 时不得再访问数据库");
+        assertEquals(2, dbLoads.get(), "命中健康 L2 时不得再访问数据库");
         assertEquals(1L, cache.l2Hits());
+
+        assertNull(
+            cache.readWithNullSentinel("catalog:detail:missing", 60, mapType, () -> {
+                dbLoads.incrementAndGet();
+                return null;
+            })
+        );
+        assertNull(
+            cache.readWithNullSentinel("catalog:detail:missing", 60, mapType, () -> {
+                dbLoads.incrementAndGet();
+                return Map.of("unexpected", true);
+            })
+        );
+        assertEquals(3, dbLoads.get());
+        assertEquals(2L, cache.l2Hits());
     }
 
     /**
@@ -713,9 +615,7 @@ class ChaosFaultInjectionIntegrationTest {
         DisplayCache cache = new DisplayCache(
             providerOfBean("flakyRedis", RedisClients.class, new RedisClients(securityClient, cacheClient, "cs:w3:soak")),
             MAPPER,
-            clock,
-            2_000L,
-            32
+            clock
         );
         ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry();
 

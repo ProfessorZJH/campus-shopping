@@ -151,10 +151,14 @@ export default {
       canConnect: () => !preview && Boolean(store.user?.userId),
       onEvent: (frame) => {
         if (busy.value || loading.value) return;
+        const isResync = frame.event === 'resync.required';
         const payloadOrderId =
-          frame.payload && typeof frame.payload === 'object' ? frame.payload.orderId : '';
-        if (id.value && payloadOrderId && payloadOrderId !== id.value) return;
+          frame.payload && typeof frame.payload === 'object'
+            ? frame.payload.entityId || frame.payload.orderId || ''
+            : '';
+        if (!isResync && id.value && payloadOrderId && payloadOrderId !== id.value) return;
         if (
+          isResync ||
           frame.event.startsWith('ORDER_') ||
           frame.event.startsWith('PICKUP_') ||
           frame.event.startsWith('AFTERSALE_') ||

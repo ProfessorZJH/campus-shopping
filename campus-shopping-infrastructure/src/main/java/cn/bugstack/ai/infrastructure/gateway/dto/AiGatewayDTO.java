@@ -147,8 +147,23 @@ public final class AiGatewayDTO {
         String warning,
         List<Citation> citations,
         List<Recommendation> recommendations,
-        long latencyMs
-    ) {}
+        long latencyMs,
+        Long budgetMaxCent,
+        Boolean specConstrained
+    ) {
+        public Answer(
+            String answer,
+            String mode,
+            String retrievalMode,
+            String rewrittenQuery,
+            String warning,
+            List<Citation> citations,
+            List<Recommendation> recommendations,
+            long latencyMs
+        ) {
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null);
+        }
+    }
 
     public record Index(String documentId, String title, String content, int documentVersion, boolean externalAllowed) {
         public Index(String documentId, String title, String content, boolean externalAllowed) {

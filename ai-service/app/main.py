@@ -660,7 +660,8 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(429, "推理服务繁忙")
         deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
-            return answer(
+            constraints_meta: dict[str, Any] = {}
+            result = answer(
                 store,
                 request.question,
                 request.allowedDocumentIds,
@@ -668,9 +669,15 @@ def create_app(settings: Settings | None = None):
                 [h.model_dump() for h in request.history],
                 request.retrievalQuery,
                 request.semanticSkuIds,
+                _constraints=constraints_meta,
                 external_document_ids=request.externalDocumentIds,
                 answer_preview=request.answerPreview,
             )
+            return {
+                **result,
+                "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
+                "specConstrained": bool(constraints_meta.get("specConstrained")),
+            }
         except Exception as error:
             failure("query", error)
             raise HTTPException(503, "检索暂不可用") from None
@@ -882,6 +889,7 @@ def create_app(settings: Settings | None = None):
                     if enable_delta:
                         extra_kwargs["_stream_delta"] = emit_delta
                         extra_kwargs["_stream_reset"] = emit_reset
+                    constraints_meta: dict[str, Any] = {}
                     result = answer(
                         store,
                         request.question,
@@ -890,6 +898,7 @@ def create_app(settings: Settings | None = None):
                         [h.model_dump() for h in request.history],
                         request.retrievalQuery,
                         request.semanticSkuIds,
+                        _constraints=constraints_meta,
                         external_document_ids=request.externalDocumentIds,
                         _stream_progress=progress if settings.llm_key else None,
                         answer_preview=request.answerPreview,
@@ -902,7 +911,16 @@ def create_app(settings: Settings | None = None):
                                 if stopped.is_set():
                                     raise StreamCancelled()
                                 publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
-                    publish("completed", result)
+                    completed_payload = (
+                        {
+                            **result,
+                            "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
+                            "specConstrained": bool(constraints_meta.get("specConstrained")),
+                        }
+                        if isinstance(result, dict)
+                        else result
+                    )
+                    publish("completed", completed_payload)
                 except StreamCancelled:
                     if not stopped.is_set():
                         publish("failed", {"errorCode": "CANCELLED"})

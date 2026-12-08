@@ -148,3 +148,89 @@ def test_reconcile_recommendations_respects_mode_cap_budget_and_stock():
         model=bundle_model,
     )
     assert [r['skuId'] for r in out_bundle] == ['s1', 's2']
+
+
+def test_bundle_fallback_preserves_product_diversity(tmp_path):
+    """当显式 BUNDLE 需求缺少必选组而回退到精排求解时，不得返回同一商品的多个 SKU 冒充组合。"""
+    store = _make_store(tmp_path)
+    try:
+        offers = [
+            {'skuId': 'toast-std', 'productId': 'p-toast', 'title': '粗粮全麦切片吐司', 'specKey': '标准装400g', 'description': '早餐吐司', 'priceCent': 800, 'available': 10},
+            {'skuId': 'toast-big', 'productId': 'p-toast', 'title': '粗粮全麦切片吐司', 'specKey': '家庭大包装800g', 'description': '早餐吐司', 'priceCent': 1400, 'available': 10},
+        ]
+        res = answer(
+            store,
+            '预算25元帮我搭一份粗粮全麦切片吐司配植物燕麦奶。',
+            [],
+            offers,
+            [],
+        )
+        selected_skus = [r['skuId'] for r in res['recommendations']]
+        assert len(selected_skus) <= 1, f'同一商品不得在 BUNDLE 回退时返回多规格重复条目: {selected_skus}'
+    finally:
+        store.close()
+
+
+def test_solver_override_discards_mismatched_llm_prose(tmp_path, monkeypatch):
+    """当确定性求解器覆盖 LLM 所选 SKU 时，必须丢弃错配 LLM 文案并采用与锁定 SKU 一致的确定性模板。"""
+    store = _make_store(tmp_path, llm_key='stub-key-for-prose-override')
+    try:
+        offers = [
+            {'skuId': 'tea-cheap', 'merchantId': 'm1', 'productId': 'p1', 'title': '校内无糖乌龙茶', 'specKey': '500ml', 'description': '清爽无糖', 'priceCent': 400, 'available': 10},
+            {'skuId': 'tea-expensive', 'merchantId': 'm2', 'productId': 'p2', 'title': '校内无糖乌龙茶', 'specKey': '500ml', 'description': '清爽无糖', 'priceCent': 800, 'available': 10},
+        ]
+        monkeypatch.setattr(
+            store.provider,
+            'complete',
+            lambda system, payload: {
+                'answer': '推荐贵店的乌龙茶，售价8元，口感浓郁。',
+                'recommendations': [{'skuId': 'tea-expensive', 'quantity': 1, 'reason': '售价8元'}],
+            },
+        )
+        res = answer(
+            store,
+            '帮我横向比价无糖乌龙茶，挑最便宜的那家。',
+            [],
+            offers,
+            [],
+        )
+        assert [(r['skuId'], r['quantity']) for r in res['recommendations']] == [('tea-cheap', 1)]
+        assert '售价8元' not in res['answer'], '求解器覆盖 LLM 选品后不得残留错配价格/商品文案'
+        assert '校内无糖乌龙茶' in res['answer']
+    finally:
+        store.close()
+
+
+def test_query_endpoint_exposes_structured_budget_and_spec_constrained(tmp_path):
+    """Python /v1/query 透传结构化 budgetMaxCent 与 specConstrained，供 Java 零 NLP 交易护栏与拒答逻辑复用。"""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    api_key = 'structured-contract-key-0123456789'
+    app = create_app(Settings(api_key=api_key, db_path=str(tmp_path / 'contract.db')))
+    with TestClient(app) as client:
+        headers = {'X-Service-Key': api_key}
+        offers = [
+            {'skuId': 'pen-black', 'merchantId': 'm-1', 'title': '考试黑色签字笔', 'specKey': '单支黑色', 'priceCent': 500, 'available': 5},
+            {'skuId': 'pen-blue', 'merchantId': 'm-1', 'title': '考试黑色签字笔', 'specKey': '单支蓝色', 'priceCent': 600, 'available': 5},
+        ]
+        spec_resp = client.post(
+            '/v1/query',
+            headers=headers,
+            json={'question': '考试黑色签字笔要单支黑色大杯', 'allowedDocumentIds': [], 'offers': offers, 'history': []},
+        )
+        assert spec_resp.status_code == 200
+        spec_body = spec_resp.json()
+        assert spec_body['specConstrained'] is True
+        assert spec_body['recommendations'] == []
+        assert '规格' in spec_body['answer']
+
+        budget_resp = client.post(
+            '/v1/query',
+            headers=headers,
+            json={'question': '预算10元买考试黑色签字笔', 'allowedDocumentIds': [], 'offers': offers, 'history': []},
+        )
+        assert budget_resp.status_code == 200
+        budget_body = budget_resp.json()
+        assert budget_body['budgetMaxCent'] == 1000
+        assert budget_body['specConstrained'] is False

@@ -524,6 +524,7 @@ def answer(
     *,
     _trace: dict | None = None,
     _timings: dict | None = None,
+    _constraints: dict | None = None,
     external_document_ids: list[str] | None = None,
     _stream_progress=None,
     _stream_preview=None,
@@ -553,6 +554,12 @@ def answer(
     model, specs, precomputed_vals = parse_purchase_constraints(
         question, clean_history, offers, retrieval_query=retrieval_query, knowledge_only=knowledge_only
     )
+    if _constraints is not None:
+        _constraints.update({
+            'budgetMaxCent': model.budget_cent,
+            'specConstrained': bool(specs.active),
+            'purchaseMode': model.purchase_mode,
+        })
     query = retrieval_query or (query_rewrite(question, clean_history, store) if model.is_followup else model.clean_retrieval_query)
 
     # Stage 2: 知识 ACL 检索
@@ -693,9 +700,13 @@ def answer(
             )
             if not filtered and local_recommendations:
                 raise ValueError('模型未提供有效推荐，实际采用本地候选')
+            solver_overrode_llm = False
             if solve_result.solved_mode in ('BUNDLE_BNB', 'SINGLE_OPTIMAL') and local_recommendations:
-                # 确定性求解器已锁定最优组合或跨店最低价单品：保留最优 SKU 与数量，仅采纳模型经脱敏校验的解释理由。
-                reason_by_sku = {r['skuId']: r['reason'] for r in filtered}
+                # 确定性求解器已锁定最优组合或跨店最低价单品：若模型选品与求解结果不一致，则丢弃错配文案并改由确定性模板解释。
+                llm_selection = [(r['skuId'], r['quantity']) for r in filtered]
+                locked_selection = [(r['skuId'], r['quantity']) for r in local_recommendations]
+                solver_overrode_llm = llm_selection != locked_selection
+                reason_by_sku = {r['skuId']: r['reason'] for r in filtered} if not solver_overrode_llm else {}
                 recommendations = [
                     {**rec, 'reason': reason_by_sku.get(rec['skuId'], _sanitize_reason(None, lookup[rec['skuId']], allow_model=False))}
                     if (not specs.active and rec['skuId'] in lookup) else rec
@@ -709,7 +720,14 @@ def answer(
                 raise ValueError('回答格式错误')
             cleaned_answer = _redact_output_text(candidate_text)
             final_violation = detect_sensitive_violation(cleaned_answer, non_public_titles)
-            if cleaned_answer and not specs.active and not FAKE_EXEC_ANSWER.search(cleaned_answer) and not PII_PATTERN.search(cleaned_answer) and final_violation is None:
+            if (
+                cleaned_answer
+                and not specs.active
+                and not solver_overrode_llm
+                and not FAKE_EXEC_ANSWER.search(cleaned_answer)
+                and not PII_PATTERN.search(cleaned_answer)
+                and final_violation is None
+            ):
                 text = cleaned_answer
                 visible = [c for c in evidence if c['documentId'] in egress]
                 if has_service_inquiry(question) and visible:
@@ -719,8 +737,8 @@ def answer(
                 if recommendations and ('不会自动下单' not in text and '确认后只加入购物车' not in text):
                     text += '\n\n确认后只加入购物车，不会自动下单或付款。'
             else:
-                if not live_abort_reason and final_violation:
-                    live_abort_reason = final_violation
+                if not live_abort_reason:
+                    live_abort_reason = final_violation or ('SOLVER_OVERRIDE_RECONCILED' if solver_overrode_llm else '')
                 text = ''
             mode, warning = 'LLM', ''
         except StreamCancelled:

@@ -202,7 +202,8 @@ public class AiEnginePort implements IAiEnginePort {
                 Set.of("REMOTE_EMBEDDING", "LOCAL_CHAR_NGRAM_DEMO", "BM25_DEGRADED").contains(Objects.toString(response.retrievalMode(), "")) &&
                 optional(response.rewrittenQuery(), 2000) &&
                 optional(response.warning(), 1000) &&
-                response.latencyMs() >= 0,
+                response.latencyMs() >= 0 &&
+                (response.budgetMaxCent() == null || (response.budgetMaxCent() > 0L && response.budgetMaxCent() <= 1_000_000_000L)),
             ResponseCode.AI_UNAVAILABLE
         );
         require(
@@ -245,7 +246,9 @@ public class AiEnginePort implements IAiEnginePort {
                 .stream()
                 .map(r -> new AiRecommendationVO(r.skuId(), r.quantity(), r.reason()))
                 .toList(),
-            response.latencyMs()
+            response.latencyMs(),
+            response.budgetMaxCent(),
+            Boolean.TRUE.equals(response.specConstrained())
         );
     }
 
