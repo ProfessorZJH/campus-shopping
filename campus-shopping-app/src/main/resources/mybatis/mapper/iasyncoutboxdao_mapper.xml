@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.bugstack.ai.infrastructure.dao.IAsyncOutboxDao">
+    <sql id="outboxColumns">
+        id, task_type, dedupe_key, aggregate_id, payload_json, status, attempt_count, max_attempts,
+        attempt_token, lease_expires_at, next_run_at, last_error, created_at, updated_at
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO async_outbox_task(
+            id, task_type, dedupe_key, aggregate_id, payload_json, status, attempt_count, max_attempts,
+            attempt_token, lease_expires_at, next_run_at, last_error, created_at, updated_at
+        ) VALUES(
+            #{p.id}, #{p.taskType}, #{p.dedupeKey}, #{p.aggregateId}, #{p.payloadJson}, #{p.status},
+            #{p.attemptCount}, #{p.maxAttempts}, #{p.attemptToken}, #{p.leaseExpiresAt},
+            #{p.nextRunAt}, #{p.lastError}, #{p.createdAt}, #{p.updatedAt}
+        )
+    </insert>
+
+    <select id="findActiveByDedupe" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
+        SELECT <include refid="outboxColumns"/>
+        FROM async_outbox_task
+        WHERE task_type = #{taskType}
+          AND dedupe_key = #{dedupeKey}
+          AND status IN ('PENDING', 'PROCESSING')
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <select id="findById" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
+        SELECT <include refid="outboxColumns"/>
+        FROM async_outbox_task
+        WHERE id = #{id}
+    </select>
+
+    <select id="lockDueForClaim" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
+        SELECT <include refid="outboxColumns"/>
+        FROM async_outbox_task
+        WHERE (status = 'PENDING' AND next_run_at &lt;= #{now})
+           OR (status = 'PROCESSING' AND lease_expires_at IS NOT NULL AND lease_expires_at &lt;= #{now})
+        ORDER BY next_run_at ASC, id ASC
+        LIMIT #{limit}
+        FOR UPDATE SKIP LOCKED
+    </select>
+
+    <select id="lockClaimableById" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
+        SELECT <include refid="outboxColumns"/>
+        FROM async_outbox_task
+        WHERE id = #{id}
+          AND (
+              status = 'PENDING'
+              OR (status = 'PROCESSING' AND lease_expires_at IS NOT NULL AND lease_expires_at &lt;= #{now})
+          )
+        FOR UPDATE
+    </select>
+
+    <update id="markClaimed">
+        UPDATE async_outbox_task
+        SET status = 'PROCESSING',
+            attempt_count = attempt_count + 1,
+            attempt_token = #{attemptToken},
+            lease_expires_at = #{leaseExpiresAt},
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND (
+              status = 'PENDING'
+              OR (status = 'PROCESSING' AND lease_expires_at IS NOT NULL AND lease_expires_at &lt;= #{now})
+          )
+    </update>
+
+    <update id="markSucceeded">
+        UPDATE async_outbox_task
+        SET status = 'SUCCEEDED',
+            attempt_token = NULL,
+            lease_expires_at = NULL,
+            last_error = '',
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND status = 'PROCESSING'
+          AND attempt_token = #{attemptToken}
+    </update>
+
+    <update id="markFailed">
+        UPDATE async_outbox_task
+        SET status = #{status},
+            attempt_token = NULL,
+            lease_expires_at = NULL,
+            next_run_at = #{nextRunAt},
+            last_error = #{lastError},
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND status = 'PROCESSING'
+          AND attempt_token = #{attemptToken}
+    </update>
+
+    <select id="countByStatus" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM async_outbox_task WHERE status = #{status}
+    </select>
+</mapper>

@@ -6,6 +6,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexAttemptVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import java.util.List;
+import java.util.Map;
 
 /** 按业务能力限定的领域端口。 */
 public interface IKnowledgeRepository {
@@ -18,6 +19,7 @@ public interface IKnowledgeRepository {
     List<KnowledgeScopeVO> visibleScope(List<String> bases);
     List<KnowledgeDocumentVO> documentsByIds(List<String> ids);
     long countDocuments(String base);
+    Map<String, Long> countDocumentsByIndexStatus();
     void reserveDocumentQuota(String base, long bytes, int maxDocuments, long maxBytes);
     void reserveIndexQuota(String id, int maxPerMinute, int maxConcurrent);
     void beginIndex(String id, String attempt);

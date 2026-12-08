@@ -98,6 +98,7 @@ def main(out: Path | None = None):
                 need(table in tables,str(path)+' 插入未知表 '+table)
                 for col in columns.split(','):need(col.strip().strip('`') in tables.get(table,set()),str(path)+' 插入未知列 '+table+'.'+col)
             table_sql=re.sub(r'ON\s+DUPLICATE\s+KEY\s+UPDATE.*','',sql,flags=re.I|re.S)
+            table_sql=re.sub(r'\bFOR\s+UPDATE(?:\s+(?:SKIP\s+LOCKED|NOWAIT))?\b','',table_sql,flags=re.I)
             aliases = cte_names(table_sql)
             for table in re.findall(r'(?:FROM|JOIN|UPDATE|INTO)\s+([a-z][a-z_0-9]+)',table_sql,re.I):
                 if table.lower() in {'set','select','user_id','id','status','application_id','code'}:continue

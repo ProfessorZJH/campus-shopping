@@ -11,10 +11,13 @@ import cn.bugstack.ai.infrastructure.dao.IAiDao;
 import cn.bugstack.ai.infrastructure.dao.po.DocumentRootPO;
 import cn.bugstack.ai.infrastructure.dao.po.KnowledgeBasePO;
 import cn.bugstack.ai.infrastructure.dao.po.KnowledgeDocumentPO;
+import cn.bugstack.ai.infrastructure.dao.po.KnowledgeIndexStatusCountPO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import jakarta.annotation.Resource;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
@@ -73,6 +76,20 @@ public class KnowledgeRepository implements IKnowledgeRepository {
 
     public long countDocuments(String base) {
         return dao.countDocuments(base);
+    }
+
+    public Map<String, Long> countDocumentsByIndexStatus() {
+        List<KnowledgeIndexStatusCountPO> rows = dao.countDocumentsByIndexStatus();
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Long> result = new LinkedHashMap<>();
+        for (KnowledgeIndexStatusCountPO row : rows) {
+            if (row != null && row.getIndexStatus() != null && !row.getIndexStatus().isBlank()) {
+                result.put(row.getIndexStatus(), Math.max(0L, row.getCount()));
+            }
+        }
+        return Map.copyOf(result);
     }
 
     public List<KnowledgeScopeVO> visibleScope(List<String> bases) {

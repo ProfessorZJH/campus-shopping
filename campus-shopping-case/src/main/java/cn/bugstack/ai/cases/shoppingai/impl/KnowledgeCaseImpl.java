@@ -2,11 +2,16 @@ package cn.bugstack.ai.cases.shoppingai.impl;
 
 import static cn.bugstack.ai.types.common.Checks.*;
 
+import cn.bugstack.ai.cases.shoppingai.IAsyncOutboxCase;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAsyncOutboxRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxPayload;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
@@ -24,8 +29,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 知识发布指针是权限事实，Qdrant 里的旧向量不决定可见性。 */
 @Service
@@ -44,6 +53,18 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     private final IAccessService access;
     private final IUserAccountService accounts;
     private final IMerchantService merchants;
+
+    @Autowired(required = false)
+    private IAsyncOutboxRepository outbox;
+
+    @Autowired(required = false)
+    private IAsyncOutboxCase outboxCase;
+
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    @Value("${campus.ai.knowledge-index.async-only:false}")
+    private boolean asyncIndexOnly;
 
     public KnowledgeCaseImpl(
         IKnowledgeService state,
@@ -160,7 +181,7 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         return loadAuthorizedDocument(actor, id, "knowledge.read");
     }
 
-    /** 提取和建索引发生在数据库短事务之外，不持锁等待模型/向量库。 */
+    /** 提取和建索引发生在数据库短事务之外，不持锁等待模型/向量库；文档落库与 Outbox 建索引任务在同一短事务原子提交。 */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
     public KnowledgeDocumentVO upload(String actor, String base, String root, String title, String filename, String mime, byte[] bytes) {
         KnowledgeBaseVO authorized = manage(actor, base, "knowledge.manage");
@@ -171,9 +192,40 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         String extracted = engine.extract(payload.filename(), payload.contentType(), bytes);
         String content = KnowledgeUploadPayloadVO.requireValidExtractedContent(extracted);
         manage(actor, authorized.id(), "knowledge.manage");
-        var d = state.createDocument(normalizedRoot, authorized.id(), normalizedTitle, content);
-        return index(actor, d.id());
+        if (outbox == null) {
+            var d = state.createDocument(normalizedRoot, authorized.id(), normalizedTitle, content);
+            return index(actor, d.id());
+        }
+        CreatedWithOutbox created = createDocumentAndEnqueueOutbox(actor, normalizedRoot, authorized.id(), normalizedTitle, content);
+        if (asyncIndexOnly || outboxCase == null) {
+            return created.document();
+        }
+        outboxCase.executeNow(created.task().id());
+        return state.document(created.document().id());
     }
+
+    private CreatedWithOutbox createDocumentAndEnqueueOutbox(String actor, String root, String baseId, String title, String content) {
+        if (transactionManager == null) {
+            KnowledgeDocumentVO doc = state.createDocument(root, baseId, title, content);
+            AsyncOutboxTaskVO task = enqueueKnowledgeIndexTask(actor, doc);
+            return new CreatedWithOutbox(doc, task);
+        }
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        CreatedWithOutbox created = tx.execute(status -> {
+            KnowledgeDocumentVO doc = state.createDocument(root, baseId, title, content);
+            AsyncOutboxTaskVO task = enqueueKnowledgeIndexTask(actor, doc);
+            return new CreatedWithOutbox(doc, task);
+        });
+        require(created != null, ResponseCode.STATE_CONFLICT);
+        return created;
+    }
+
+    private AsyncOutboxTaskVO enqueueKnowledgeIndexTask(String actor, KnowledgeDocumentVO doc) {
+        String payloadJson = AsyncOutboxPayload.encode(Map.of("documentId", doc.id(), "actor", actor == null ? "" : actor));
+        return outbox.enqueueIfAbsentActive(AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(), doc.id() + ":" + doc.version(), doc.id(), payloadJson, 5);
+    }
+
+    private record CreatedWithOutbox(KnowledgeDocumentVO document, AsyncOutboxTaskVO task) {}
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
     public KnowledgeDocumentVO index(String actor, String id) {

@@ -79,7 +79,7 @@ class PlatformGovernanceCaseTest {
         when(catalog.count(isNull(), eq(""), isNull(), eq(true))).thenReturn(0L);
         when(afterSales.countAfterSales(isNull(), isNull(), eq("REQUESTED"))).thenReturn(0L);
         when(afterSales.countAfterSales(isNull(), isNull(), eq("DISPUTED"))).thenReturn(0L);
-        when(knowledge.bases()).thenReturn(List.of());
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of());
     }
 
     @Test
@@ -167,7 +167,7 @@ class PlatformGovernanceCaseTest {
         IAfterSaleQueryService afterSales = mock(IAfterSaleQueryService.class);
         IKnowledgeService knowledge = mock(IKnowledgeService.class);
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
-        when(knowledge.bases()).thenReturn(null);
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(null);
 
         PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
         PlatformGovernanceSnapshot snap = useCase.overview("admin-1", null);
@@ -207,8 +207,7 @@ class PlatformGovernanceCaseTest {
         when(merchants.count(true)).thenReturn(6L);
         when(catalog.count(null, "", null, false)).thenReturn(40L);
         when(catalog.count(null, "", null, true)).thenReturn(35L);
-        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-1", "平台规则", null, "PUBLIC")));
-        when(knowledge.documents("kb-1", 1, 100)).thenReturn(List.of(doc("d-ready", "kb-1", "READY")));
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("READY", 1L));
 
         PlatformGovernanceSnapshot healthy = useCase.overview("admin-1", 14);
         assertEquals("HEALTHY", healthy.healthLevel());
@@ -227,10 +226,7 @@ class PlatformGovernanceCaseTest {
         when(applications.count(null, "SUBMITTED")).thenReturn(2L);
         when(afterSales.countAfterSales(null, null, "REQUESTED")).thenReturn(1L);
         when(afterSales.countAfterSales(null, null, "DISPUTED")).thenReturn(0L);
-        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-1", "平台规则", null, "PUBLIC")));
-        when(knowledge.documents("kb-1", 1, 100)).thenReturn(
-            List.of(doc("d-f1", "kb-1", "FAILED"), doc("d-f2", "kb-1", "FAILED"), doc("d-p1", "kb-1", "PENDING"))
-        );
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", 2L, "PENDING", 1L));
 
         PlatformGovernanceSnapshot attention = useCase.overview("admin-1", 7);
         assertEquals("ATTENTION", attention.healthLevel());
@@ -263,14 +259,9 @@ class PlatformGovernanceCaseTest {
         assertEquals("HIGH", criticalByDispute.riskAlerts().get(0).severity());
         assertEquals("/admin/disputes", criticalByDispute.riskAlerts().get(0).targetRoute());
 
-        // 3b. CRITICAL 条件二：failedKnowledgeDocs >= 3（含跨知识库与重复 docId 去重）
+        // 3b. CRITICAL 条件二：failedKnowledgeDocs >= 3（直接走数据库 GROUP BY 聚合，不依赖分页扫描）
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
-        when(knowledge.bases()).thenReturn(
-            Arrays.asList(new KnowledgeBaseVO("kb-1", "库1", null, "PUBLIC"), null, new KnowledgeBaseVO("kb-2", "库2", "m-1", "MERCHANT_INTERNAL"))
-        );
-        KnowledgeDocumentVO dupFail = doc("d-fail-1", "kb-1", "FAILED");
-        when(knowledge.documents("kb-1", 1, 100)).thenReturn(Arrays.asList(dupFail, dupFail, doc("d-fail-2", "kb-1", "FAILED"), null));
-        when(knowledge.documents("kb-2", 1, 100)).thenReturn(List.of(doc("d-fail-3", "kb-2", "FAILED")));
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", 3L, "READY", 10L));
         PlatformGovernanceSnapshot criticalByKnowledge = useCase.overview("admin-1", 7);
         assertEquals("CRITICAL", criticalByKnowledge.healthLevel());
         assertEquals(3L, criticalByKnowledge.failedKnowledgeDocs());
@@ -306,17 +297,7 @@ class PlatformGovernanceCaseTest {
         when(catalog.count(null, "", null, true)).thenReturn(12L);
         when(afterSales.countAfterSales(null, null, "REQUESTED")).thenReturn(2L); // LOW, count=2
         when(afterSales.countAfterSales(null, null, "DISPUTED")).thenReturn(4L); // HIGH, count=4
-        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-1", "库1", null, "PUBLIC")));
-        when(knowledge.documents("kb-1", 1, 100)).thenReturn(
-            List.of(
-                doc("f-1", "kb-1", "FAILED"),
-                doc("f-2", "kb-1", "FAILED"),
-                doc("f-3", "kb-1", "FAILED"), // HIGH, count=3 (ties SUSPENDED_MERCHANTS -> KNOWLEDGE_INDEX_FAILURES < SUSPENDED_MERCHANTS)
-                doc("p-1", "kb-1", "PENDING"),
-                doc("p-2", "kb-1", "PENDING"),
-                doc("p-3", "kb-1", "PENDING") // LOW, count=3 (higher than OPEN_AFTER_SALES count=2)
-            )
-        );
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", 3L, "PENDING", 3L));
 
         PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
         PlatformGovernanceSnapshot snap = useCase.overview("admin-1", 7);
@@ -506,7 +487,7 @@ class PlatformGovernanceCaseTest {
     }
 
     @Test
-    void enforcesBoundedKnowledgePaginationStopsOnStagnantPagesAndDeduplicatesBases() {
+    void aggregatesKnowledgeStatusDirectlyWithoutPageTruncationLimit() {
         IAccessService access = mock(IAccessService.class);
         IMerchantService merchants = mock(IMerchantService.class);
         IMerchantApplicationService applications = mock(IMerchantApplicationService.class);
@@ -515,63 +496,24 @@ class PlatformGovernanceCaseTest {
         IKnowledgeService knowledge = mock(IKnowledgeService.class);
         PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
 
-        // 1. 单库多页扫描 + 重复知识库去重 + null 文档页零 NPE
+        // CR-04 回归：超过旧 100 页（10,000 份）上限的大规模知识文档通过 GROUP BY index_status 直接精准聚合，零静默截断且零分页循环。
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
-        KnowledgeBaseVO base1 = new KnowledgeBaseVO("kb-multi", "多页库", null, "PUBLIC");
-        KnowledgeBaseVO baseNull = new KnowledgeBaseVO("kb-null", "空返回库", null, "PUBLIC");
-        when(knowledge.bases()).thenReturn(List.of(base1, base1, baseNull));
-        List<KnowledgeDocumentVO> fullPage1 = new ArrayList<>();
-        for (int i = 0; i < 100; i++) {
-            fullPage1.add(doc("p1-" + i, "kb-multi", i < 2 ? "FAILED" : "READY"));
-        }
-        when(knowledge.documents("kb-multi", 1, 100)).thenReturn(fullPage1);
-        when(knowledge.documents("kb-multi", 2, 100)).thenReturn(List.of(doc("p2-0", "kb-multi", "FAILED"), doc("p2-1", "kb-multi", "PENDING")));
-        when(knowledge.documents("kb-null", 1, 100)).thenReturn(null);
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", 12_345L, "PENDING", 25_678L, "READY", 100_000L));
 
-        PlatformGovernanceSnapshot multiSnap = useCase.overview("admin-1", 7);
-        assertEquals(3L, multiSnap.failedKnowledgeDocs());
-        assertEquals(1L, multiSnap.indexingKnowledgeDocs());
-        verify(knowledge, times(1)).documents("kb-multi", 1, 100);
-        verify(knowledge, times(1)).documents("kb-multi", 2, 100);
-        verify(knowledge, never()).documents("kb-multi", 3, 100);
-        verify(knowledge, times(1)).documents("kb-null", 1, 100);
+        PlatformGovernanceSnapshot bigSnap = useCase.overview("admin-1", 7);
+        assertEquals(12_345L, bigSnap.failedKnowledgeDocs());
+        assertEquals(25_678L, bigSnap.indexingKnowledgeDocs());
+        assertEquals("CRITICAL", bigSnap.healthLevel());
+        verify(knowledge, times(1)).countDocumentsByIndexStatus();
+        verify(knowledge, never()).bases();
+        verify(knowledge, never()).documents(anyString(), anyInt(), anyInt());
 
-        // 2. 停滞重复页保护：第 2 页全部为已见文档时立即终止，不空转至 20 页上限
-        reset(knowledge);
-        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-stagnant", "停滞库", null, "PUBLIC")));
-        List<KnowledgeDocumentVO> repeatedPage = new ArrayList<>();
-        for (int i = 0; i < 100; i++) {
-            repeatedPage.add(doc("dup-" + i, "kb-stagnant", i == 0 ? "FAILED" : "READY"));
-        }
-        when(knowledge.documents(eq("kb-stagnant"), anyInt(), eq(100))).thenReturn(repeatedPage);
-        PlatformGovernanceSnapshot stagnantSnap = useCase.overview("admin-1", 7);
-        assertEquals(1L, stagnantSnap.failedKnowledgeDocs());
-        verify(knowledge, times(2)).documents(eq("kb-stagnant"), anyInt(), eq(100));
-
-        // 3. 单库页数硬上限（20 页）与全局总页数硬上限（100 页），杜绝无限分页循环
-        reset(knowledge);
-        List<KnowledgeBaseVO> manyBases = new ArrayList<>();
-        for (int b = 0; b < 8; b++) {
-            manyBases.add(new KnowledgeBaseVO("kb-" + b, "库-" + b, null, "PUBLIC"));
-        }
-        when(knowledge.bases()).thenReturn(manyBases);
-        AtomicInteger totalCalls = new AtomicInteger();
-        when(knowledge.documents(anyString(), anyInt(), eq(100))).thenAnswer(inv -> {
-            totalCalls.incrementAndGet();
-            String baseId = inv.getArgument(0);
-            int page = inv.getArgument(1);
-            List<KnowledgeDocumentVO> batch = new ArrayList<>(100);
-            for (int i = 0; i < 100; i++) {
-                batch.add(doc(baseId + "-p" + page + "-" + i, baseId, i == 0 ? "PENDING" : "READY"));
-            }
-            return batch;
-        });
-
-        PlatformGovernanceSnapshot cappedSnap = useCase.overview("admin-1", 7);
-        assertEquals(100, totalCalls.get(), "全局文档扫描必须严格受限于 MAX_TOTAL_DOC_PAGES=100");
-        assertEquals(100L, cappedSnap.indexingKnowledgeDocs());
-        verify(knowledge, times(20)).documents(eq("kb-0"), anyInt(), eq(100));
-        verify(knowledge, never()).documents(eq("kb-5"), anyInt(), eq(100));
+        // 负数异常计数安全钳制为 0
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", -5L, "PENDING", -2L));
+        PlatformGovernanceSnapshot clampedKnowledge = useCase.overview("admin-1", 7);
+        assertEquals(0L, clampedKnowledge.failedKnowledgeDocs());
+        assertEquals(0L, clampedKnowledge.indexingKnowledgeDocs());
+        assertEquals("HEALTHY", clampedKnowledge.healthLevel());
     }
 
     @Test
@@ -592,7 +534,7 @@ class PlatformGovernanceCaseTest {
         when(catalog.count(null, "", null, true)).thenReturn(20L);
         when(afterSales.countAfterSales(null, null, "REQUESTED")).thenReturn(-1L);
         when(afterSales.countAfterSales(null, null, "DISPUTED")).thenReturn(-2L);
-        when(knowledge.bases()).thenReturn(List.of());
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of());
 
         PlatformGovernanceSnapshot clamped = useCase.overview("admin-1", 7);
         assertEquals(4L, clamped.totalMerchants());
@@ -655,25 +597,7 @@ class PlatformGovernanceCaseTest {
         IKnowledgeService knowledge = mock(IKnowledgeService.class);
         stubAllZeros(merchants, applications, catalog, afterSales, knowledge);
 
-        when(knowledge.bases()).thenReturn(List.of(new KnowledgeBaseVO("kb-sec", "sk-live-secret-99999", null, "PLATFORM_INTERNAL")));
-        when(knowledge.documents("kb-sec", 1, 100)).thenReturn(
-            List.of(
-                new KnowledgeDocumentVO(
-                    "doc-sec-1",
-                    "root-sec-1",
-                    "kb-sec",
-                    "13800138000 ops@campus-secret.edu",
-                    null,
-                    "PLATFORM_INTERNAL",
-                    1,
-                    "DRAFT",
-                    "FAILED",
-                    "password=SuperSecretPassword123",
-                    "java.sql.SQLException: Access denied for user root@10.0.0.1",
-                    FIXED_NOW
-                )
-            )
-        );
+        when(knowledge.countDocumentsByIndexStatus()).thenReturn(Map.of("FAILED", 1L));
 
         PlatformGovernanceCaseImpl useCase = new PlatformGovernanceCaseImpl(access, merchants, applications, catalog, afterSales, knowledge, FIXED_CLOCK);
         PlatformGovernanceSnapshot snap = useCase.overview("admin-1", 7);

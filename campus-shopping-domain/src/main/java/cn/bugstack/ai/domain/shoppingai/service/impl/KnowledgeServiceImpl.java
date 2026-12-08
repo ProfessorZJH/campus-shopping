@@ -12,6 +12,7 @@ import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -112,6 +113,11 @@ public class KnowledgeServiceImpl implements IKnowledgeService {
     public long countDocuments(String base) {
         String normalizedBase = requireSafeId(base);
         return repository.countDocuments(normalizedBase);
+    }
+
+    public Map<String, Long> countDocumentsByIndexStatus() {
+        Map<String, Long> counts = repository.countDocumentsByIndexStatus();
+        return counts == null ? Map.of() : Map.copyOf(counts);
     }
 
     public List<KnowledgeScopeVO> visibleScope(List<String> bases) {

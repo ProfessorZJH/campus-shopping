@@ -267,6 +267,29 @@ CREATE TABLE IF NOT EXISTS ai_sync_checkpoint (
  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 统一持久化异步 Outbox 任务表（知识文档索引、商品向量增量同步）；租约领取与 CAS 确认全部短事务提交。
+CREATE TABLE IF NOT EXISTS async_outbox_task (
+ id VARCHAR(36) PRIMARY KEY,
+ task_type VARCHAR(40) NOT NULL,
+ dedupe_key VARCHAR(128) NOT NULL,
+ aggregate_id VARCHAR(64) NOT NULL,
+ payload_json TEXT NOT NULL,
+ status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+ attempt_count INT NOT NULL DEFAULT 0,
+ max_attempts INT NOT NULL DEFAULT 5,
+ attempt_token VARCHAR(64) NULL,
+ lease_expires_at DATETIME(3) NULL,
+ next_run_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ last_error VARCHAR(500) NOT NULL DEFAULT '',
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ KEY ix_async_outbox_poll(status,next_run_at,id),
+ KEY ix_async_outbox_lease(status,lease_expires_at,id),
+ KEY ix_async_outbox_dedupe(task_type,dedupe_key,status),
+ CONSTRAINT chk_async_outbox_status CHECK (status IN ('PENDING','PROCESSING','SUCCEEDED','DEAD')),
+ CONSTRAINT chk_async_outbox_attempts CHECK (attempt_count >= 0 AND max_attempts >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- BEGIN GENERATED SCHEMA HISTORY
 CREATE TABLE IF NOT EXISTS sys_schema_migration (
  version VARCHAR(32) PRIMARY KEY, checksum CHAR(64) NOT NULL,
@@ -310,3 +333,4 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261109_01','6cd21b
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261125_01','1daa37ca27629dd1ed662abb1c6f3026fd0c9df90920eb02f4b6e1866d02659a' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261126_01','5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261207_01','3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261208_01','c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
