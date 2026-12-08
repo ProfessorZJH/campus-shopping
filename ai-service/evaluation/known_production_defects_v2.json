@@ -42,12 +42,12 @@
         "R-LLM"
       ],
       "purchaseMode": "SINGLE",
-      "status": "OPEN",
+      "status": "GRADUATED",
       "metrics": [
         "singleItemExact",
         "requestSuccess"
       ],
-      "productionRootCause": "跨店比价未显式写数字件数时 R-RULE 已收敛为唯一最低价门店单品（singleItemExact=1.0），但受控 R-LLM 仍未完全收敛（singleItemExact=0.0），待全实验通过后毕业。"
+      "productionRootCause": "历史缺陷已修复并毕业：Phase 3.1 神经符号约束求解器（PurchaseConstraintModel + SINGLE_OPTIMAL 锁定）在 R-RULE 与 R-LLM 中均收敛为唯一最低价有现货单品（singleItemExact=1.0, requestSuccess=1.0）。"
     }
   ]
 }

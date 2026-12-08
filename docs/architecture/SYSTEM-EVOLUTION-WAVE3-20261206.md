@@ -90,7 +90,7 @@ flowchart TB
 
 ### 2.6 Track 3F：Python 原理级 RAG 检索精度增强
 
-- **架构演进**：在 [retrieval.py](../../ai-service/app/retrieval.py)、[ranking.py](../../ai-service/app/ranking.py)、[reranker.py](../../ai-service/app/reranker.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py)、[sku_constraints.py](../../ai-service/app/sku_constraints.py) 与 [engine.py](../../ai-service/app/engine.py) 中深化混合检索与约束过滤精度（设计细节见 [rag-design.md](../ai/rag-design.md)）。
+- **架构演进**：在 [retrieval.py](../../ai-service/app/retrieval.py)、[ranking.py](../../ai-service/app/ranking.py)、[reranker.py](../../ai-service/app/reranker.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py)、[constraint_solver.py](../../ai-service/app/constraint_solver.py) 与 [engine.py](../../ai-service/app/engine.py) 中深化混合检索与约束过滤精度（设计细节见 [rag-design.md](../ai/rag-design.md)）。
 - **关键不变量**：多轮对话预算、规格偏好/排除与套餐组合意图经确定性槽位状态机提取；通道加权 RRF、零依赖交叉特征重排与品类多样性 MMR 排序仅产出检索候选与推荐建议，最终可售性、实时价格与可用库存始终由 Java + MySQL 核验裁决。
 
 ### 2.7 Track 3G：Python 供应商、Milvus 与受控 Agent 运行时韧性

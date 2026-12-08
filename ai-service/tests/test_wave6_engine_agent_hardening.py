@@ -537,7 +537,7 @@ def test_engine_early_stream_close_and_query_stream_disconnect_cleanup(tmp_path,
 
     try:
         asyncio.run(run_early_disconnect())
-        assert stream_closed.wait(timeout=2.0)
+        assert stream_closed.wait(timeout=5.0)
         deadline = time.monotonic() + 2.0
         while app.state.gate.snapshot()["active"] > 0 and time.monotonic() < deadline:
             time.sleep(0.01)

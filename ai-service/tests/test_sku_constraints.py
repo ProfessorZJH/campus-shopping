@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.engine import FOLLOWUP
 from app.main import create_app
-from app.sku_constraints import NEGATIVE, spec_constraints
+from app.slot_tracker import NEGATIVE, spec_constraints
 
 
 @pytest.fixture
@@ -137,7 +137,7 @@ def test_llm_uses_same_filtered_candidates_and_safe_fallback(api, monkeypatch, b
 def test_shared_java_python_spec_contract():
     import json
     from pathlib import Path
-    from app.sku_constraints import spec_constraints
+    from app.slot_tracker import spec_constraints
     from app.engine import FOLLOWUP
     rows = json.loads((Path(__file__).resolve().parents[2] / 'campus-shopping-app/src/test/resources/sku-contract.json').read_text(encoding='utf-8'))
     for row in rows:

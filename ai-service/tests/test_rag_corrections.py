@@ -8,7 +8,7 @@ from app.engine import FOLLOWUP
 from app.config import Settings
 from app.retrieval import KnowledgeStore
 from app.sqlite_migration import migrate
-from app.sku_constraints import spec_constraints
+from app.slot_tracker import spec_constraints
 from evaluation.dataset import load
 from evaluation.metrics import evidence_metrics
 

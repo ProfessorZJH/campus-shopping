@@ -890,6 +890,41 @@ class ArchitectureFitnessTest {
     }
 
     @Test
+    void javaDomainAndCaseForbidColloquialNlpConstraintRegexesAndKeepLiveTradeVerification() throws IOException {
+        Path removedSkuPolicy = repoRoot.resolve("campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/SkuConstraintPolicy.java");
+        Path removedConstraintSet = repoRoot.resolve("campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/ConstraintSet.java");
+        assertFalse(Files.exists(removedSkuPolicy), "ADR-02: SkuConstraintPolicy.java 必须保持物理删除，禁止回流 Java 侧规格正则");
+        assertFalse(Files.exists(removedConstraintSet), "ADR-02: ConstraintSet.java 必须保持物理删除，禁止回流 Java 侧口语预算/数量正则");
+
+        Pattern forbiddenNlpConstraintRegex = Pattern.compile("不要推荐\\|不想要|规格为\\|规格是|二三十|十二三|预算不变\\|原预算");
+        List<String> violations = new ArrayList<>();
+        for (String module : List.of("campus-shopping-domain", "campus-shopping-case")) {
+            Path srcRoot = repoRoot.resolve(module).resolve("src/main/java");
+            try (var walk = Files.walk(srcRoot)) {
+                for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    String src = stripJavaComments(Files.readString(file, StandardCharsets.UTF_8));
+                    if (forbiddenNlpConstraintRegex.matcher(src).find()) {
+                        violations.add(repoRoot.relativize(file) + " 违反 ADR-02：在 Java 领域/用例层引入中文口语商品约束正则");
+                    }
+                }
+            }
+        }
+        assertTrue(violations.isEmpty(), () -> String.join("\n", violations));
+
+        String confirmSrc = Files.readString(
+            repoRoot.resolve("campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ProposalConfirmationCaseImpl.java"),
+            StandardCharsets.UTF_8
+        );
+        assertTrue(
+            confirmSrc.contains("saleOffersForUpdate") &&
+                confirmSrc.contains("stocksForConfirmation") &&
+                confirmSrc.contains("requireActiveForNewTrade") &&
+                confirmSrc.contains("quoteVersion"),
+            "ADR-02: ProposalConfirmationCaseImpl 必须持续保留实时 MySQL 报价、库存锁、商户营业与 quoteVersion 复验"
+        );
+    }
+
+    @Test
     void aiStreamingProtocolContractStaysAlignedAcrossStack() throws IOException {
         List<String> requiredFiles = List.of(
             AI_STREAMING_DOC_PATH,
