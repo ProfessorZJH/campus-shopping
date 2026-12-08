@@ -46,8 +46,6 @@ class RedisServerFaultIsolationTest {
             assertEquals(0, quota.acquire("isolation", "source", 2, 60));
             assertEquals("cached", cache.read("item", 10, type, () -> "cached"));
             (stopCache ? display : security).close();
-            // 清空本机 L1 微 TTL 快照，确保后续读取真实穿透到 L2 Redis 以验证双实例故障隔离。
-            cache.clearLocal();
             if (stopCache) {
                 assertEquals("database", cache.read("item", 10, type, () -> "database"));
                 assertTrue(cache.failures() > 0);
