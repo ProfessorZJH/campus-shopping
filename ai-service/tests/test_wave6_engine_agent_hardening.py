@@ -503,8 +503,9 @@ def test_engine_early_stream_close_and_query_stream_disconnect_cleanup(tmp_path,
             if not sent_req:
                 sent_req = True
                 return {"type": "http.request", "body": payload_bytes, "more_body": False}
-            if not disconnected:
-                await asyncio.sleep(0.02)
+            wait_deadline = time.monotonic() + 5.0
+            while not disconnected and not first_chunk_sent.is_set() and time.monotonic() < wait_deadline:
+                await asyncio.sleep(0.01)
             return {"type": "http.disconnect"}
 
         async def _send(msg):
