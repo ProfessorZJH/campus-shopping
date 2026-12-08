@@ -19,7 +19,6 @@ WRITERS = [
     "scripts/smoke-agent-v1-1-m1-e2e.py",
     "scripts/smoke-agent-v1-1-m1-milvus-java-fact.py",
     "scripts/smoke-agent-v1-1-m2-http.py",
-    "scripts/smoke-agent-v1-1-m2-runtime-bridge.py",
     "scripts/smoke-agent-v1-1.py",
     "scripts/smoke-ai-live.py",
     "scripts/smoke-ai-local.py",

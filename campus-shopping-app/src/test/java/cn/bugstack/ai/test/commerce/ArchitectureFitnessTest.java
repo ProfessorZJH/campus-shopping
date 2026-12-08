@@ -940,6 +940,23 @@ class ArchitectureFitnessTest {
     }
 
     @Test
+    void agentRuntimeStaysStatelessBoundedUnder250LinesWithoutRuntimeBridge() throws IOException {
+        Path removedBridge = repoRoot.resolve("ai-service/app/runtime_bridge.py");
+        assertFalse(Files.exists(removedBridge), "ADR-05: runtime_bridge.py 必须保持物理删除，禁止回退自研续传状态机");
+
+        Path runtimePath = repoRoot.resolve("ai-service/app/agent_runtime.py");
+        assertTrue(Files.isRegularFile(runtimePath), "缺少 ai-service/app/agent_runtime.py");
+        List<String> runtimeLines = Files.readAllLines(runtimePath, StandardCharsets.UTF_8);
+        assertTrue(runtimeLines.size() <= 250, "ADR-05: agent_runtime.py 必须保持精简无状态实现（<=250行），当前行数=" + runtimeLines.size());
+        String runtimeSrc = String.join("\n", runtimeLines);
+        assertTrue(runtimeSrc.contains("BoundedReadOnlyToolLoop"), "ADR-05: agent_runtime.py 应暴露 BoundedReadOnlyToolLoop");
+        assertFalse(runtimeSrc.contains("ToolCallAccumulator"), "ADR-05: agent_runtime.py 不得回退引入复杂流式工具拼装状态机");
+
+        String mainSrc = Files.readString(repoRoot.resolve(AI_SERVICE_MAIN_PATH), StandardCharsets.UTF_8);
+        assertFalse(mainSrc.contains("/internal/v1/agent/runtime/turn"), "ADR-05: main.py 不得回退暴露 /internal/v1/agent/runtime/turn 桥接路由");
+    }
+
+    @Test
     void aiStreamingProtocolContractStaysAlignedAcrossStack() throws IOException {
         List<String> requiredFiles = List.of(
             AI_STREAMING_DOC_PATH,

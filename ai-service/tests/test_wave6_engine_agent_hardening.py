@@ -1,4 +1,4 @@
-"""Wave 6 Track 6E 专项韧性回归测试：覆盖 engine.py、agent_runtime.py 与 runtime_bridge.py 的输入/幻觉/流式/截止/签名与脱敏边界。"""
+"""Wave 6 Track 6E 专项韧性回归测试：覆盖 engine.py 与 agent_runtime.py 的输入/幻觉/流式/截止与脱敏边界。"""
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +24,6 @@ from app.agent_contract import (
 from app.agent_runtime import (
     AgentModelError,
     AgentRuntime,
-    ToolCallAccumulator,
 )
 from app.config import Settings
 from app.engine import (
@@ -43,15 +42,6 @@ from app.engine import (
 )
 from app.main import create_app
 from app.retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore
-from app.runtime_bridge import (
-    PROTOCOL_VERSION,
-    RuntimeBridge,
-    RuntimeBridgeError,
-    RuntimeBridgeRequest,
-    RuntimeScope,
-    RuntimeToolDefinition,
-    capability_signature,
-)
 from pydantic import BaseModel, ConfigDict
 
 
@@ -111,45 +101,6 @@ def _tool_turn(call_id: str = "call-1", query: str = "茶") -> dict[str, Any]:
         "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
     }
 
-
-def _runtime_scope(*, expiry: float | None = None) -> RuntimeScope:
-    return RuntimeScope(
-        userId="u-w6",
-        identityKind="consumer",
-        authorizedMerchantIds=[],
-        permissions=[PRODUCT_SEARCH_PERMISSION],
-        conversationId="conv-w6",
-        turnToken="tok-w6",
-        turnExpiresAt=expiry if expiry is not None else time.time() + 300.0,
-    )
-
-
-def _bridge_request(
-    *,
-    run_id: str = "run-w6-1",
-    request_id: str = "req-w6-1",
-    phase: str = "START",
-    question: str | None = "推荐校园无糖乌龙茶",
-    continuation_id: str | None = None,
-    results: list[dict[str, Any]] | None = None,
-    scope: RuntimeScope | None = None,
-) -> RuntimeBridgeRequest:
-    return RuntimeBridgeRequest(
-        protocolVersion=PROTOCOL_VERSION,
-        runId=run_id,
-        requestId=request_id,
-        phase=phase,
-        question=question if phase == "START" else None,
-        continuationId=continuation_id,
-        scope=scope or _runtime_scope(),
-        allowedTools=[
-            RuntimeToolDefinition(
-                name="search_products",
-                parameters={"type": "object", "properties": {"query": {"type": "string"}}},
-            )
-        ],
-        toolResults=results or [],
-    )
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -777,23 +728,8 @@ def test_agent_runtime_caps_max_tool_calls_max_steps_and_oversized_args_and_tool
     assert res_big_run.tool_calls[0].status == "REJECTED"
     assert res_big_run.tool_calls[0].error_code == "TOOL_RESULT_TOO_LARGE"
 
-    res_big_stream = rt_out.run_stream("超大工具输出流式", _agent_scope())
-    assert res_big_stream.status == "FAILED"
-    assert res_big_stream.error_code == "TOOL_RESULT_TOO_LARGE"
-    assert res_big_stream.tool_calls[0].error_code == "TOOL_RESULT_TOO_LARGE"
 
-    # 5) 流式空分片洪水与孤立代理项被 ToolCallAccumulator 拦截。
-    acc_flood = ToolCallAccumulator(max_chunks=5)
-    with pytest.raises(AgentContractError, match="STREAM_CHUNK_LIMIT"):
-        for _ in range(10):
-            acc_flood.accept({"choices": [{"delta": {}}]})
-
-    acc_surr = ToolCallAccumulator()
-    with pytest.raises(AgentContractError, match="INVALID_STREAM_CONTENT"):
-        acc_surr.accept({"choices": [{"delta": {"content": "bad\ud800text"}}]})
-
-
-def test_agent_runtime_tight_deadline_early_stream_close_base_exception_and_redaction(caplog):
+def test_agent_runtime_tight_deadline_and_redaction(caplog):
     # 1) 紧截止时间强制中止，且 diagnostics / 日志 / AgentModelError 绝不泄露凭据或取件码。
     unblock = threading.Event()
 
@@ -827,249 +763,6 @@ def test_agent_runtime_tight_deadline_early_stream_close_base_exception_and_reda
     sanitized_err = AgentModelError("Bearer secret-abc sk-999999 pickupPin=123456")
     assert sanitized_err.code == "MODEL_ERROR"
     assert "secret-abc" not in str(sanitized_err)
-
-    # 2) iter_stream() 提前 gen.close() 零线程泄漏、零 ValueError: generator already executing。
-    stream_closed = threading.Event()
-    close_errors: list[BaseException] = []
-
-    class InfiniteStreamModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            try:
-                for i in range(500):
-                    yield {"choices": [{"delta": {"content": f"块{i}"}}]}
-                    time.sleep(0.005)
-                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
-            except BaseException as exc:
-                if not isinstance(exc, GeneratorExit):
-                    close_errors.append(exc)
-                raise
-            finally:
-                stream_closed.set()
-
-    rt_stream = AgentRuntime(InfiniteStreamModel(), default_registry(_searcher), evidence_status="STUB")
-    gen = rt_stream.iter_stream("流式早退清理", _agent_scope())
-    first_event = next(gen)
-    assert first_event["type"] == "delta"
-    gen.close()
-
-    assert stream_closed.wait(timeout=1.0)
-    assert close_errors == []
-    assert rt_stream.diagnostics()["activeRuns"] == 0
-    assert rt_stream.diagnostics()["cancelled"] == 1
-    assert not any(t.name == "agent-runtime-stream" and t.is_alive() for t in threading.enumerate())
-
-    # 3) 队列满时工作线程抛出 BaseException -> 绝不丢异常、绝不卡到超时、零僵尸线程。
-    class WorkerFatal(BaseException):
-        pass
-
-    fatal_closed = threading.Event()
-
-    class QueueFloodFatalModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            try:
-                for i in range(80):
-                    yield {"choices": [{"delta": {"content": f"c{i}"}}]}
-                raise WorkerFatal("fatal-worker-abort")
-            finally:
-                fatal_closed.set()
-
-    rt_fatal = AgentRuntime(QueueFloodFatalModel(), default_registry(_searcher), max_run_seconds=5.0, evidence_status="STUB")
-    started_fatal = time.perf_counter()
-    with pytest.raises(WorkerFatal):
-        rt_fatal.run_stream("队列满异常", _agent_scope())
-    elapsed_fatal = time.perf_counter() - started_fatal
-    assert elapsed_fatal < 2.0
-    assert fatal_closed.wait(timeout=1.0)
-    assert rt_fatal.diagnostics()["activeRuns"] == 0
-    assert rt_fatal.diagnostics()["failed"] == 1
-    assert not any(t.name == "agent-runtime-stream" and t.is_alive() for t in threading.enumerate())
-
-
-# ---------------------------------------------------------------------------
-# 5. runtime_bridge.py: Signature verification/replay/expiry, BaseException & redaction
-# ---------------------------------------------------------------------------
-
-
-def test_runtime_bridge_malformed_expired_and_replayed_signature_rejection(tmp_path):
-    calls = {"n": 0}
-
-    class CountingModel:
-        def complete(self, **kwargs):
-            calls["n"] += 1
-            return {"choices": [{"message": {"content": f"核验答复-{calls['n']}"}}], "usage": {"total_tokens": 5}}
-
-    bridge = RuntimeBridge(_make_settings(tmp_path, name="br-sig.db"), model=CountingModel(), max_cached_states=1)
-    cap = "cap-w6-valid"
-    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
-
-    # 1) 畸形签名/非十六进制/大写/超长/空白填充密钥/孤立代理项/空配置密钥均拒绝 401 AUTH_INVALID。
-    req = _bridge_request(request_id="req-sig-1")
-    valid_sig = capability_signature(SERVICE_KEY, req.runId, req.requestId, req.scope.turnExpiresAt)
-
-    bad_auth_cases = [
-        {"service_key": f" {SERVICE_KEY} ", "capability": cap, "signature": valid_sig, "capability_digest": dig},
-        {"service_key": SERVICE_KEY + "\ud800", "capability": cap, "signature": valid_sig, "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": "   ", "signature": valid_sig, "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": "cap\ud800bad", "signature": valid_sig, "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": cap, "signature": valid_sig.upper(), "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": cap, "signature": valid_sig[:-1], "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": cap, "signature": "z" * 64, "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": cap, "signature": None, "capability_digest": dig},
-        {"service_key": SERVICE_KEY, "capability": cap, "signature": valid_sig, "capability_digest": "0" * 64},
-    ]
-    for kwargs in bad_auth_cases:
-        with pytest.raises(RuntimeBridgeError) as err:
-            bridge.turn(req, **kwargs)
-        assert err.value.code == "AUTH_INVALID" and err.value.status == 401
-
-    # 空配置 api_key 必须 fail-closed。
-    empty_key_bridge = RuntimeBridge(
-        replace(_make_settings(tmp_path, name="br-empty.db"), api_key="   "),
-        model=CountingModel(),
-    )
-    with pytest.raises(RuntimeBridgeError) as empty_err:
-        empty_key_bridge.turn(req, service_key="   ", capability=cap, signature=valid_sig, capability_digest=dig)
-    assert empty_err.value.code == "AUTH_INVALID" and empty_err.value.status == 401
-
-    # 2) 过期租约即使签名正确也必须拒绝 422 TURN_LEASE_EXPIRED。
-    expired_req = _bridge_request(request_id="req-expired", scope=_runtime_scope(expiry=time.time() - 5.0))
-    expired_sig = capability_signature(SERVICE_KEY, expired_req.runId, expired_req.requestId, expired_req.scope.turnExpiresAt)
-    with pytest.raises(RuntimeBridgeError) as exp_err:
-        bridge.turn(expired_req, service_key=SERVICE_KEY, capability=cap, signature=expired_sig, capability_digest=dig)
-    assert exp_err.value.code == "TURN_LEASE_EXPIRED" and exp_err.value.status == 422
-
-    # 3) 成功提交后：不同 capability 复用同 (runId, requestId) 拒绝 409 REQUEST_CONFLICT；
-    #    响应被 LRU 淘汰后重放已消费签名拒绝 409 SIGNATURE_REPLAYED 且不重复调用模型。
-    first = bridge.turn(req, service_key=SERVICE_KEY, capability=cap, signature=valid_sig, capability_digest=dig)
-    assert first.status == "FINAL" and calls["n"] == 1
-
-    alt_cap = "cap-w6-swapped"
-    alt_dig = hashlib.sha256(alt_cap.encode("utf-8")).hexdigest()
-    with pytest.raises(RuntimeBridgeError) as swap_err:
-        bridge.turn(req, service_key=SERVICE_KEY, capability=alt_cap, signature=valid_sig, capability_digest=alt_dig)
-    assert swap_err.value.code == "REQUEST_CONFLICT" and swap_err.value.status == 409
-
-    # 第二个请求将 max_cached_states=1 中的首个响应逐出缓存。
-    req2 = _bridge_request(request_id="req-sig-2")
-    sig2 = capability_signature(SERVICE_KEY, req2.runId, req2.requestId, req2.scope.turnExpiresAt)
-    second = bridge.turn(req2, service_key=SERVICE_KEY, capability=cap, signature=sig2, capability_digest=dig)
-    assert second.status == "FINAL" and calls["n"] == 2
-
-    # 重放已被逐出的旧签名必须被 SIGNATURE_REPLAYED 拦截，绝不重新触发模型。
-    with pytest.raises(RuntimeBridgeError) as replay_err:
-        bridge.turn(req, service_key=SERVICE_KEY, capability=cap, signature=valid_sig, capability_digest=dig)
-    assert replay_err.value.code == "SIGNATURE_REPLAYED" and replay_err.value.status == 409
-    assert calls["n"] == 2
-
-
-def test_runtime_bridge_redacts_credentials_pins_and_cleans_up_worker_base_exception(tmp_path, caplog):
-    cap = "cap-w6-redact"
-    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
-
-    # 1) RuntimeBridgeError 自身拒绝非稳定错误码（凭据/取件码/堆栈无法透传）。
-    dirty_err = RuntimeBridgeError("Bearer secret-tok-1 sk-live-999999 X-Service-Key: k999 pickupPin=849201", 503)
-    assert dirty_err.code == "AI_UNAVAILABLE"
-    assert "secret-tok-1" not in str(dirty_err)
-    assert "849201" not in str(dirty_err)
-
-    # 2) 模型抛出含凭据与取件码的未预期 RuntimeError -> 转为稳定 503 AI_UNAVAILABLE，日志与错误均零明文泄露。
-    class SecretCrashingModel:
-        def complete(self, **kwargs):
-            raise RuntimeError(
-                "downstream fail Bearer leak-bearer-111 sk-leak-222222 X-Service-Key=leak-svc-333 取件码：849201"
-            )
-
-    b_crash = RuntimeBridge(_make_settings(tmp_path, name="br-crash.db"), model=SecretCrashingModel())
-    req_c = _bridge_request(request_id="req-crash-1")
-    sig_c = capability_signature(SERVICE_KEY, req_c.runId, req_c.requestId, req_c.scope.turnExpiresAt)
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        with pytest.raises(RuntimeBridgeError) as err_c:
-            b_crash.turn(req_c, service_key=SERVICE_KEY, capability=cap, signature=sig_c, capability_digest=dig)
-    assert err_c.value.code == "AI_UNAVAILABLE" and err_c.value.status == 503
-    assert b_crash.diagnostics()["inflightRequests"] == 0
-    assert b_crash.diagnostics()["turnsFailed"] == 1
-    for secret in ("leak-bearer-111", "sk-leak-222222", "leak-svc-333", "849201"):
-        assert secret not in str(err_c.value)
-        assert secret not in caplog.text
-
-    # 3) 模型最终答复含凭据/取件码/孤立代理项 -> 响应严格脱敏，且正常中文文案完好。
-    class LeakyAnswerModel:
-        def complete(self, **kwargs):
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "content": (
-                                "已为您查到无糖乌龙茶\ud800，调试回显："
-                                "Bearer ans-bearer-1 sk-ans-222222 nvapi-ans-333333 "
-                                "X-Service-Key: ans-svc-444 pickupPin=849201 取件码：654321"
-                            )
-                        }
-                    }
-                ],
-                "usage": {"total_tokens": 9},
-            }
-
-    b_ans = RuntimeBridge(_make_settings(tmp_path, name="br-ans.db"), model=LeakyAnswerModel())
-    req_a = _bridge_request(request_id="req-ans-1")
-    sig_a = capability_signature(SERVICE_KEY, req_a.runId, req_a.requestId, req_a.scope.turnExpiresAt)
-    res_a = b_ans.turn(req_a, service_key=SERVICE_KEY, capability=cap, signature=sig_a, capability_digest=dig)
-    assert res_a.status == "FINAL" and res_a.answer is not None
-    assert "无糖乌龙茶" in res_a.answer
-    res_a.answer.encode("utf-8")
-    for secret in ("ans-bearer-1", "sk-ans-222222", "nvapi-ans-333333", "ans-svc-444", "849201", "654321", "\ud800"):
-        assert secret not in res_a.answer
-
-    # 4) 模型返回超大 dict 工具参数（非 str）被 422 INVALID_TOOL_ARGUMENTS 拒绝。
-    class GiantDictBridgeModel:
-        def complete(self, **kwargs):
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "tool_calls": [
-                                {
-                                    "id": "call-giant",
-                                    "type": "function",
-                                    "function": {"name": "search_products", "arguments": {"query": "茶" * 30_000}},
-                                }
-                            ]
-                        }
-                    }
-                ]
-            }
-
-    b_big = RuntimeBridge(_make_settings(tmp_path, name="br-big.db"), model=GiantDictBridgeModel())
-    req_b = _bridge_request(request_id="req-big-arg")
-    sig_b = capability_signature(SERVICE_KEY, req_b.runId, req_b.requestId, req_b.scope.turnExpiresAt)
-    with pytest.raises(RuntimeBridgeError) as err_b:
-        b_big.turn(req_b, service_key=SERVICE_KEY, capability=cap, signature=sig_b, capability_digest=dig)
-    assert err_b.value.code == "INVALID_TOOL_ARGUMENTS" and err_b.value.status == 422
-
-    # 5) 工作线程抛出 BaseException -> 仍清理 inflight 状态、递增失败计数且不遗留僵尸线程。
-    class BridgeWorkerAbort(BaseException):
-        pass
-
-    class BaseExcModel:
-        def complete(self, **kwargs):
-            raise BridgeWorkerAbort("abort")
-
-    b_base = RuntimeBridge(_make_settings(tmp_path, name="br-base.db"), model=BaseExcModel())
-    req_base = _bridge_request(request_id="req-base-exc")
-    sig_base = capability_signature(SERVICE_KEY, req_base.runId, req_base.requestId, req_base.scope.turnExpiresAt)
-    with pytest.raises(BridgeWorkerAbort):
-        b_base.turn(req_base, service_key=SERVICE_KEY, capability=cap, signature=sig_base, capability_digest=dig)
-    diag_base = b_base.diagnostics()
-    assert diag_base["inflightRequests"] == 0
-    assert diag_base["activeContinuations"] == 0
-    assert diag_base["turnsFailed"] == 1
-    assert not any(t.name == "runtime-bridge-model" and t.is_alive() for t in threading.enumerate())
 
 
 # ---------------------------------------------------------------------------
@@ -1205,47 +898,7 @@ def test_engine_adversarial_sanitization_reconciliation_and_streaming_secret_lea
         app.state.store.close()
 
 
-def test_agent_runtime_blocked_next_close_and_deep_nest_multibyte_caps():
-    # 1) 上游生成器阻塞在 next() 中，调用方 gen.close() 不被永久阻塞，且解阻后零 ValueError: generator already executing。
-    entered_block = threading.Event()
-    unblock = threading.Event()
-    stream_closed = threading.Event()
-    close_errors: list[BaseException] = []
-
-    class BlockedNextStreamModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            try:
-                yield {"choices": [{"delta": {"content": "首段"}}]}
-                entered_block.set()
-                unblock.wait(timeout=5.0)
-                yield {"choices": [{"delta": {"content": "尾段"}, "finish_reason": "stop"}]}
-            except BaseException as exc:
-                if not isinstance(exc, GeneratorExit):
-                    close_errors.append(exc)
-                raise
-            finally:
-                stream_closed.set()
-
-    rt_block = AgentRuntime(BlockedNextStreamModel(), default_registry(_searcher), evidence_status="STUB")
-    gen = rt_block.iter_stream("阻塞next早退", _agent_scope())
-    try:
-        ev = next(gen)
-        assert ev["type"] == "delta" and ev["text"] == "首段"
-        assert entered_block.wait(timeout=1.0)
-        started = time.perf_counter()
-        gen.close()
-        elapsed = time.perf_counter() - started
-        assert elapsed < 1.0
-    finally:
-        unblock.set()
-    assert stream_closed.wait(timeout=1.0)
-    assert close_errors == []
-    assert rt_block.diagnostics()["activeRuns"] == 0
-    assert rt_block.diagnostics()["cancelled"] == 1
-
+def test_agent_runtime_deep_nest_multibyte_and_conversation_caps():
     # 2) 多字节 UTF-8 字符串（字符数 < 字节上限，但 UTF-8 字节数 > 上限）与深层嵌套 dict / NaN 均被拦截。
     # 20 个 4 字节 emoji 仅 20 字符，但 UTF-8 为 80 字节（> 64 字节上限）。
     emoji_20 = "😀" * 20
@@ -1280,8 +933,6 @@ def test_agent_runtime_blocked_next_close_and_deep_nest_multibyte_caps():
     rt_mb = AgentRuntime(MultiByteArgsModel(), default_registry(_searcher), max_tool_arguments_bytes=64, evidence_status="STUB")
     res_mb_run = rt_mb.run("多字节参数", _agent_scope())
     assert res_mb_run.status == "FAILED" and res_mb_run.error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
-    res_mb_stream = rt_mb.run_stream("多字节流式参数", _agent_scope())
-    assert res_mb_stream.status == "FAILED" and res_mb_stream.error_code == "STREAM_TOOL_ARGUMENTS_TOO_LARGE"
 
     # 深层嵌套 dict (> MAX_JSON_DEPTH) 与 NaN 常量无法绕过参数校验。
     deep: dict[str, Any] = {"leaf": "x"}
@@ -1314,7 +965,6 @@ def test_agent_runtime_blocked_next_close_and_deep_nest_multibyte_caps():
 
     rt_deep = AgentRuntime(DeepNestedModel(), default_registry(_searcher), evidence_status="STUB")
     assert rt_deep.run("深层嵌套", _agent_scope()).error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
-    assert rt_deep.run_stream("流式NaN", _agent_scope()).error_code == "INVALID_STREAM_TOOL_ARGUMENTS"
 
     # 3) assistant tool_calls 累计字节数受 MAX_TOTAL_MESSAGES_BYTES 约束（防止通过多次大参数调用绕过会话字节上限）。
     class BigArgInput(BaseModel):
@@ -1362,127 +1012,4 @@ def test_agent_runtime_blocked_next_close_and_deep_nest_multibyte_caps():
     res_conv = rt_conv.run("会话容量上限", _agent_scope())
     assert res_conv.status == "FAILED" and res_conv.error_code == "CONVERSATION_TOO_LARGE"
 
-
-def test_runtime_bridge_idempotent_retry_after_503_and_deep_nest_conversation_caps(tmp_path):
-    cap = "cap-w6-adv"
-    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
-
-    # 1) 模拟 Java AgentRuntimeGateway 瞬态 503 重试：使用完全相同的 requestId 与 signature 重试必须成功，
-    #    且成功后的幂等重试（缓存命中且指纹一致）直接返回缓存响应而不重复调用模型。
-    attempts = {"n": 0}
-
-    class Transient503ThenOkModel:
-        def complete(self, **kwargs):
-            attempts["n"] += 1
-            if attempts["n"] == 1:
-                raise AgentModelError("UPSTREAM_5XX")
-            return {"choices": [{"message": {"content": '核验成功 {"pickup_pin": "849201"}'}}], "usage": {"total_tokens": 7}}
-
-    br_retry = RuntimeBridge(_make_settings(tmp_path, name="br-retry.db"), model=Transient503ThenOkModel())
-    req_retry = _bridge_request(request_id="req-same-sig-retry")
-    sig_retry = capability_signature(SERVICE_KEY, req_retry.runId, req_retry.requestId, req_retry.scope.turnExpiresAt)
-
-    with pytest.raises(RuntimeBridgeError) as err_503:
-        br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
-    assert err_503.value.code == "UPSTREAM_5XX" and err_503.value.status == 503
-
-    # 使用完全相同的 requestId 与 signature 进行瞬态重试必须成功（且引号键 pickup_pin 被脱敏）。
-    ok_res = br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
-    assert ok_res.status == "FINAL" and ok_res.answer is not None
-    assert "849201" not in ok_res.answer
-    assert attempts["n"] == 2
-
-    # 已成功缓存后的相同请求幂等重试返回同一结果且不再触发模型。
-    cached_res = br_retry.turn(req_retry, service_key=SERVICE_KEY, capability=cap, signature=sig_retry, capability_digest=dig)
-    assert cached_res == ok_res
-    assert attempts["n"] == 2
-
-    # 2) CONTINUE 中深层嵌套 dict（depth > 64）与双层转义膨胀不得触发未捕获 RecursionError 或绕过 MAX_CONVERSATION_BYTES。
-    class MultiCallBridgeModel:
-        def __init__(self):
-            self.step = 0
-
-        def complete(self, **kwargs):
-            self.step += 1
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "tool_calls": [
-                                {
-                                    "id": f"call-mc-{i}",
-                                    "type": "function",
-                                    "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
-                                }
-                                for i in range(4)
-                            ]
-                        }
-                    }
-                ]
-            }
-
-    br_cap = RuntimeBridge(_make_settings(tmp_path, name="br-cap.db"), model=MultiCallBridgeModel())
-    start_req = _bridge_request(request_id="req-cap-start")
-    start_sig = capability_signature(SERVICE_KEY, start_req.runId, start_req.requestId, start_req.scope.turnExpiresAt)
-    start_res = br_cap.turn(start_req, service_key=SERVICE_KEY, capability=cap, signature=start_sig, capability_digest=dig)
-    assert start_res.status == "TOOL_CALLS" and len(start_res.toolCalls) == 4
-
-    # 深层嵌套 dict -> 422 INVALID_CONTINUE（绝不抛出未捕获 RecursionError）。
-    deep_res: dict[str, Any] = {"leaf": "ok"}
-    for _ in range(90):
-        deep_res = {"nested": deep_res}
-    deep_cont = _bridge_request(
-        phase="CONTINUE",
-        request_id="req-cap-deep",
-        continuation_id=start_res.continuationId,
-        scope=start_req.scope,
-        results=[
-            {"callId": f"call-mc-{i}", "name": "search_products", "result": deep_res if i == 0 else {"ok": True}}
-            for i in range(4)
-        ],
-    )
-    deep_sig = capability_signature(SERVICE_KEY, deep_cont.runId, deep_cont.requestId, deep_cont.scope.turnExpiresAt)
-    with pytest.raises(RuntimeBridgeError) as err_deep:
-        br_cap.turn(deep_cont, service_key=SERVICE_KEY, capability=cap, signature=deep_sig, capability_digest=dig)
-    assert err_deep.value.code == "INVALID_CONTINUE" and err_deep.value.status == 422
-
-    # 利用大量双引号在 tool message 二次 JSON 转义时膨胀（单条 serialized_result <= 65536 字节，但 4 条实际消息体远超 262144 字节）。
-    quote_heavy = {"blob": '"' * 30_000}
-    assert len(json.dumps(quote_heavy, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 65_536
-    overflow_cont = _bridge_request(
-        phase="CONTINUE",
-        request_id="req-cap-overflow",
-        continuation_id=start_res.continuationId,
-        scope=start_req.scope,
-        results=[
-            {"callId": f"call-mc-{i}", "name": "search_products", "result": quote_heavy}
-            for i in range(4)
-        ],
-    )
-    overflow_sig = capability_signature(SERVICE_KEY, overflow_cont.runId, overflow_cont.requestId, overflow_cont.scope.turnExpiresAt)
-    with pytest.raises(RuntimeBridgeError) as err_ov:
-        br_cap.turn(overflow_cont, service_key=SERVICE_KEY, capability=cap, signature=overflow_sig, capability_digest=dig)
-    assert err_ov.value.code == "TOOL_RESULT_TOO_LARGE" and err_ov.value.status == 422
-
-    # 3) call_id 含孤立 UTF-16 代理项被拒绝 422 INVALID_TOOL_CALL。
-    class SurrogateCallIdModel:
-        def complete(self, **kwargs):
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "tool_calls": [
-                                {"id": "call-\ud800-bad", "type": "function", "function": {"name": "search_products", "arguments": '{"query":"茶"}'}}
-                            ]
-                        }
-                    }
-                ]
-            }
-
-    br_sur = RuntimeBridge(_make_settings(tmp_path, name="br-sur.db"), model=SurrogateCallIdModel())
-    req_sur = _bridge_request(request_id="req-sur-callid")
-    sig_sur = capability_signature(SERVICE_KEY, req_sur.runId, req_sur.requestId, req_sur.scope.turnExpiresAt)
-    with pytest.raises(RuntimeBridgeError) as err_sur:
-        br_sur.turn(req_sur, service_key=SERVICE_KEY, capability=cap, signature=sig_sur, capability_digest=dig)
-    assert err_sur.value.code == "INVALID_TOOL_CALL" and err_sur.value.status == 422
 

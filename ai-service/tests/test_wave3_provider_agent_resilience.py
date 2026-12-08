@@ -1,4 +1,4 @@
-"""Wave 3 Track 3G 韧性回归测试：覆盖 Provider、AgentProvider、MilvusREST、AgentRuntime 与 RuntimeBridge。"""
+"""Wave 3 Track 3G 韧性回归测试：覆盖 Provider、AgentProvider、MilvusREST 与 AgentRuntime。"""
 from __future__ import annotations
 
 import concurrent.futures
@@ -14,7 +14,7 @@ import pytest
 
 from app.agent_contract import AgentContractError, AgentScope, default_registry
 from app.agent_provider import OpenAICompatibleToolModel
-from app.agent_runtime import AgentModelError, AgentRuntime, ToolCallAccumulator
+from app.agent_runtime import AgentModelError, AgentRuntime
 from app.config import Settings
 from app.milvus_rest import MilvusCircuitOpenError, MilvusRestClient, MilvusRestError
 from app.observability import (
@@ -28,15 +28,6 @@ from app.provider import (
     Provider,
     build_outbound_headers,
     sanitize_traceparent,
-)
-from app.runtime_bridge import (
-    PROTOCOL_VERSION,
-    RuntimeBridge,
-    RuntimeBridgeError,
-    RuntimeBridgeRequest,
-    RuntimeScope,
-    RuntimeToolDefinition,
-    capability_signature,
 )
 
 
@@ -84,45 +75,6 @@ def _agent_scope(*, expires: float | None = None) -> AgentScope:
         lease_checker=lambda token, _: token == "turn-wave3-token",
     )
 
-
-def _runtime_scope(expiry: float | None = None) -> RuntimeScope:
-    return RuntimeScope(
-        userId="u-wave3",
-        identityKind="consumer",
-        authorizedMerchantIds=[],
-        permissions=["catalog.product.search"],
-        conversationId="conv-wave3",
-        turnToken="turn-token-wave3",
-        turnExpiresAt=expiry if expiry is not None else time.time() + 300,
-    )
-
-
-def _bridge_request(
-    *,
-    run_id: str = "run-w3",
-    request_id: str = "req-w3-1",
-    phase: str = "START",
-    question: str | None = "找无糖茶",
-    continuation_id: str | None = None,
-    results: list[dict[str, Any]] | None = None,
-    scope: RuntimeScope | None = None,
-) -> RuntimeBridgeRequest:
-    return RuntimeBridgeRequest(
-        protocolVersion=PROTOCOL_VERSION,
-        runId=run_id,
-        requestId=request_id,
-        phase=phase,
-        question=question if phase == "START" else None,
-        continuationId=continuation_id,
-        scope=scope or _runtime_scope(),
-        allowedTools=[
-            RuntimeToolDefinition(
-                name="search_products",
-                parameters={"type": "object", "properties": {"query": {"type": "string"}}},
-            )
-        ],
-        toolResults=results or [],
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -766,107 +718,8 @@ def test_agent_runtime_enforces_deadline_even_when_upstream_or_tool_hangs():
         release_tool.set()
 
 
-def test_agent_runtime_clean_cancellation_closes_stream_and_stops_immediately():
-    stream_closed = threading.Event()
-    cancel_event = threading.Event()
 
-    class CancellableStreamModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            try:
-                yield {"choices": [{"delta": {"content": "chunk-1"}}]}
-                cancel_event.set()
-                yield {"choices": [{"delta": {"content": "chunk-2"}}]}
-                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
-            finally:
-                stream_closed.set()
-
-    runtime = AgentRuntime(CancellableStreamModel(), default_registry(_searcher), evidence_status="STUB")
-    result = runtime.run_stream("取消测试", _agent_scope(), cancel_event=cancel_event)
-    assert result.status == "FAILED"
-    assert result.error_code == "RUN_CANCELLED"
-    assert stream_closed.is_set()
-    assert runtime.diagnostics()["cancelled"] == 1
-    assert runtime.diagnostics()["activeRuns"] == 0
-
-
-def test_stream_accumulator_enforces_call_and_argument_size_caps():
-    acc = ToolCallAccumulator()
-    with pytest.raises(AgentContractError, match="STREAM_TOOL_CALL_LIMIT"):
-        for idx in range(20):
-            acc.accept(
-                {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {"index": idx, "id": f"c-{idx}", "function": {"name": "search_products", "arguments": "{}"}}
-                                ]
-                            }
-                        }
-                    ]
-                }
-            )
-
-
-def test_runtime_bridge_signature_verification_and_crlf_smuggling_rejection(tmp_path):
-    class FinalModel:
-        def complete(self, **kwargs):
-            return {"choices": [{"message": {"content": "核验完成"}}], "usage": {"total_tokens": 4}}
-
-    bridge = RuntimeBridge(_make_settings(tmp_path), model=FinalModel())
-    req = _bridge_request()
-    cap = "cap-wave3"
-    sig = capability_signature(SERVICE_KEY, req.runId, req.requestId, req.scope.turnExpiresAt)
-    dig = hashlib.sha256(cap.encode()).hexdigest()
-
-    # 1. Valid signature succeeds.
-    ok = bridge.turn(req, service_key=SERVICE_KEY, capability=cap, signature=sig, capability_digest=dig, traceparent=VALID_TRACEPARENT)
-    assert ok.status == "FINAL"
-
-    # 2. Tampered signature or non-hex digest rejected with 401 AUTH_INVALID.
-    req2 = _bridge_request(request_id="req-w3-2")
-    sig2 = capability_signature(SERVICE_KEY, req2.runId, req2.requestId, req2.scope.turnExpiresAt)
-    tampered_sig = ("0" if sig2[0] != "0" else "1") + sig2[1:]
-    with pytest.raises(RuntimeBridgeError) as err_sig:
-        bridge.turn(req2, service_key=SERVICE_KEY, capability=cap, signature=tampered_sig, capability_digest=dig)
-    assert err_sig.value.code == "AUTH_INVALID" and err_sig.value.status == 401
-
-    # 3. CRLF smuggling in capability / service_key / signature / traceparent rejected.
-    with pytest.raises(RuntimeBridgeError) as err_crlf_cap:
-        bridge.turn(req2, service_key=SERVICE_KEY, capability="cap\r\nX-Injected: 1", signature=sig2, capability_digest=dig)
-    assert err_crlf_cap.value.code == "AUTH_INVALID" and err_crlf_cap.value.status == 401
-
-    with pytest.raises(RuntimeBridgeError) as err_crlf_tp:
-        bridge.turn(
-            req2,
-            service_key=SERVICE_KEY,
-            capability=cap,
-            signature=sig2,
-            capability_digest=dig,
-            traceparent=VALID_TRACEPARENT + "\r\nX-Evil: 1",
-        )
-    assert err_crlf_tp.value.code == "INVALID_HEADER" and err_crlf_tp.value.status == 422
-
-    # 4. Canonical pipe delimiter smuggling in runId/requestId rejected at schema & signature level.
-    with pytest.raises(Exception):
-        _bridge_request(run_id="run|smuggled", request_id="req-1")
-    with pytest.raises(ValueError):
-        capability_signature(SERVICE_KEY, "run|smuggled", "req-1", time.time() + 100)
-    with pytest.raises(Exception):
-        _bridge_request(request_id="req\r\nX-Evil: 1")
-
-    # 5. Cancel event aborts cleanly without calling model.
-    cancel = threading.Event()
-    cancel.set()
-    with pytest.raises(RuntimeBridgeError) as err_cancel:
-        bridge.turn(req2, service_key=SERVICE_KEY, capability=cap, signature=sig2, capability_digest=dig, cancel_event=cancel)
-    assert err_cancel.value.code == "RUN_CANCELLED" and err_cancel.value.status == 499
-
-
-def test_multithreaded_concurrent_run_isolation_for_runtime_and_bridge(tmp_path):
+def test_multithreaded_concurrent_run_isolation_for_runtime(tmp_path):
     class PerRunEchoModel:
         def complete(self, *, messages, tools, metadata):
             user_text = messages[0]["content"]
@@ -899,80 +752,6 @@ def test_multithreaded_concurrent_run_isolation_for_runtime_and_bridge(tmp_path)
     assert len(set(run_ids)) == 16
     assert runtime.diagnostics()["completed"] == 16
     assert runtime.diagnostics()["activeRuns"] == 0
-
-    # Concurrent isolated RuntimeBridge START -> CONTINUE flows across 8 threads.
-    class BridgeEchoModel:
-        def complete(self, *, messages, tools, metadata):
-            phase = metadata["phase"]
-            run_id = metadata["runId"]
-            if phase == "START":
-                return {
-                    "choices": [
-                        {
-                            "message": {
-                                "tool_calls": [
-                                    {
-                                        "id": f"call-{run_id}",
-                                        "type": "function",
-                                        "function": {"name": "search_products", "arguments": json.dumps({"query": run_id})},
-                                    }
-                                ]
-                            }
-                        }
-                    ],
-                    "usage": {"total_tokens": 3},
-                }
-            tool_msg = json.loads(messages[-1]["content"])
-            return {
-                "choices": [{"message": {"content": f"DONE:{run_id}:{tool_msg['tag']}"}}],
-                "usage": {"total_tokens": 2},
-            }
-
-    bridge = RuntimeBridge(_make_settings(tmp_path), model=BridgeEchoModel())
-    cap = "cap-concurrent"
-    dig = hashlib.sha256(cap.encode()).hexdigest()
-
-    def bridge_flow(idx: int) -> str:
-        run_id = f"run-conc-{idx}"
-        sc = _runtime_scope()
-        start_req = _bridge_request(run_id=run_id, request_id=f"req-s-{idx}", question=f"q-{idx}", scope=sc)
-        r1 = bridge.turn(
-            start_req,
-            service_key=SERVICE_KEY,
-            capability=cap,
-            signature=capability_signature(SERVICE_KEY, start_req.runId, start_req.requestId, sc.turnExpiresAt),
-            capability_digest=dig,
-        )
-        assert r1.status == "TOOL_CALLS"
-        assert r1.toolCalls[0].callId == f"call-{run_id}"
-
-        cont_req = _bridge_request(
-            run_id=run_id,
-            request_id=f"req-c-{idx}",
-            phase="CONTINUE",
-            continuation_id=r1.continuationId,
-            scope=sc,
-            results=[{"callId": f"call-{run_id}", "name": "search_products", "result": {"tag": f"tag-{idx}"}}],
-        )
-        r2 = bridge.turn(
-            cont_req,
-            service_key=SERVICE_KEY,
-            capability=cap,
-            signature=capability_signature(SERVICE_KEY, cont_req.runId, cont_req.requestId, sc.turnExpiresAt),
-            capability_digest=dig,
-        )
-        assert r2.status == "FINAL"
-        assert r2.answer == f"DONE:{run_id}:tag-{idx}"
-        return r2.answer
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        answers = list(pool.map(bridge_flow, range(12)))
-    assert len(set(answers)) == 12
-    diag = bridge.diagnostics()
-    assert diag["inflightRequests"] == 0
-    assert diag["activeContinuations"] == 0
-    assert diag["turnsTotal"] == 24
-    assert diag["turnsFailed"] == 0
 
 
 def test_circuit_breaker_allows_only_single_concurrent_half_open_probe():
@@ -1049,73 +828,6 @@ def test_agent_provider_stream_retries_pre_body_only_and_closes_pooled_client(tm
     finally:
         server.shutdown()
         server.server_close()
-
-
-def test_runtime_bridge_post_model_lease_expiry_oversized_tool_result_and_log_redaction(tmp_path, caplog):
-    secret_question = "BRIDGE_SECRET_PROMPT_XYZ_555"
-
-    class SlowModel:
-        def complete(self, **kwargs):
-            time.sleep(0.05)
-            return {"choices": [{"message": {"content": "late answer"}}]}
-
-    bridge = RuntimeBridge(_make_settings(tmp_path), model=SlowModel())
-    cap = "cap-expiry"
-    dig = hashlib.sha256(cap.encode()).hexdigest()
-    short_scope = _runtime_scope(expiry=time.time() + 0.02)
-    req = _bridge_request(request_id="req-expire-mid", question=secret_question, scope=short_scope)
-    sig = capability_signature(SERVICE_KEY, req.runId, req.requestId, short_scope.turnExpiresAt)
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        with pytest.raises(RuntimeBridgeError) as err:
-            bridge.turn(req, service_key=SERVICE_KEY, capability=cap, signature=sig, capability_digest=dig)
-    assert err.value.code == "TURN_LEASE_EXPIRED" and err.value.status == 422
-    assert secret_question not in caplog.text
-    assert SERVICE_KEY not in caplog.text
-
-    # Oversized tool result in CONTINUE is rejected before invoking model.
-    class ToolThenFinal:
-        def complete(self, **kwargs):
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "tool_calls": [
-                                {
-                                    "id": "call-big",
-                                    "type": "function",
-                                    "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
-                                }
-                            ]
-                        }
-                    }
-                ]
-            }
-
-    bridge2 = RuntimeBridge(_make_settings(tmp_path), model=ToolThenFinal())
-    s_req = _bridge_request(request_id="req-big-start")
-    r1 = bridge2.turn(
-        s_req,
-        service_key=SERVICE_KEY,
-        capability=cap,
-        signature=capability_signature(SERVICE_KEY, s_req.runId, s_req.requestId, s_req.scope.turnExpiresAt),
-        capability_digest=dig,
-    )
-    c_req = _bridge_request(
-        request_id="req-big-cont",
-        phase="CONTINUE",
-        continuation_id=r1.continuationId,
-        scope=s_req.scope,
-        results=[{"callId": "call-big", "name": "search_products", "result": {"blob": "B" * 80_000}}],
-    )
-    with pytest.raises(RuntimeBridgeError) as big_err:
-        bridge2.turn(
-            c_req,
-            service_key=SERVICE_KEY,
-            capability=cap,
-            signature=capability_signature(SERVICE_KEY, c_req.runId, c_req.requestId, c_req.scope.turnExpiresAt),
-            capability_digest=dig,
-        )
-    assert big_err.value.code == "TOOL_RESULT_TOO_LARGE" and big_err.value.status == 422
 
 
 
@@ -1439,57 +1151,7 @@ def test_milvus_rest_rejects_string_sequence_splitting_bad_uri_and_slow_drip_tim
         http_client.close()
 
 
-def test_agent_runtime_run_stream_aborts_hung_stream_and_preserves_contextvars_and_lease_expiry():
-    # 1) run_stream preserves ContextVars inside the streaming generator.
-    seen_trace: list[str] = []
-
-    class ContextTraceStreamModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            seen_trace.append(obs_trace_id.get())
-            yield {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
-
-    tok = obs_trace_id.set(VALID_TRACE_ID)
-    try:
-        res_ok = AgentRuntime(ContextTraceStreamModel(), default_registry(_searcher), evidence_status="STUB").run_stream(
-            "ctx", _agent_scope()
-        )
-        assert res_ok.status == "COMPLETED"
-        assert seen_trace == [VALID_TRACE_ID]
-    finally:
-        obs_trace_id.reset(tok)
-
-    # 2) run_stream aborts hung stream promptly at deadline AND closes generator cleanly when unblocked (no generator-already-executing leak).
-    unblock = threading.Event()
-    stream_closed = threading.Event()
-
-    class HungStreamModel:
-        def complete(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-        def stream(self, *, messages, tools, metadata):
-            try:
-                yield {"choices": [{"delta": {"content": "part"}}]}
-                unblock.wait(timeout=3.0)
-                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
-            finally:
-                stream_closed.set()
-
-    runtime_stream = AgentRuntime(HungStreamModel(), default_registry(_searcher), max_run_seconds=0.12, evidence_status="STUB")
-    try:
-        started = time.perf_counter()
-        res_timeout = runtime_stream.run_stream("挂起流测试", _agent_scope())
-        elapsed = time.perf_counter() - started
-        assert res_timeout.status == "FAILED"
-        assert res_timeout.error_code == "RUN_DEADLINE_EXCEEDED"
-        assert elapsed < 1.0
-        assert runtime_stream.diagnostics()["activeRuns"] == 0
-    finally:
-        unblock.set()
-    assert stream_closed.wait(timeout=1.0)
-
+def test_agent_runtime_enforces_lease_expiry_and_tool_call_cap():
     # 3) run() aborts promptly on turn lease expiry even when max_run_seconds is large (60s).
     unblock_lease = threading.Event()
 
@@ -1537,89 +1199,3 @@ def test_agent_runtime_run_stream_aborts_hung_stream_and_preserves_contextvars_a
     assert res_cap.status == "FAILED" and res_cap.error_code == "TOOL_CALL_LIMIT"
 
 
-def test_runtime_bridge_aborts_hung_model_on_deadline_and_cancel_and_rejects_malformed_tool_calls(tmp_path):
-    cap = "cap-bridge-hang"
-    dig = hashlib.sha256(cap.encode()).hexdigest()
-
-    # 1) Hung model aborts promptly on deadline_seconds and cleans up inflight tracking.
-    release_deadline = threading.Event()
-
-    class HungBridgeModel:
-        def complete(self, **kwargs):
-            release_deadline.wait(timeout=5.0)
-            return {"choices": [{"message": {"content": "too late"}}]}
-
-    bridge = RuntimeBridge(_make_settings(tmp_path), model=HungBridgeModel())
-    req1 = _bridge_request(request_id="req-hang-deadline")
-    sig1 = capability_signature(SERVICE_KEY, req1.runId, req1.requestId, req1.scope.turnExpiresAt)
-    try:
-        started = time.perf_counter()
-        with pytest.raises(RuntimeBridgeError) as err_to:
-            bridge.turn(req1, service_key=SERVICE_KEY, capability=cap, signature=sig1, capability_digest=dig, deadline_seconds=0.12)
-        elapsed = time.perf_counter() - started
-        assert err_to.value.code == "UPSTREAM_TIMEOUT" and err_to.value.status == 503
-        assert elapsed < 1.0
-        assert bridge.diagnostics()["inflightRequests"] == 0
-    finally:
-        release_deadline.set()
-
-    # 2) Hung model aborts promptly when cancel_event fires mid-call.
-    entered = threading.Event()
-    release_cancel = threading.Event()
-    cancel_ev = threading.Event()
-
-    class CancellableBridgeModel:
-        def complete(self, **kwargs):
-            entered.set()
-            release_cancel.wait(timeout=5.0)
-            return {"choices": [{"message": {"content": "too late"}}]}
-
-    bridge_cancel = RuntimeBridge(_make_settings(tmp_path), model=CancellableBridgeModel())
-    req2 = _bridge_request(request_id="req-hang-cancel")
-    sig2 = capability_signature(SERVICE_KEY, req2.runId, req2.requestId, req2.scope.turnExpiresAt)
-
-    def _trigger_cancel() -> None:
-        if entered.wait(timeout=2.0):
-            cancel_ev.set()
-
-    canceller = threading.Thread(target=_trigger_cancel, daemon=True)
-    canceller.start()
-    try:
-        started = time.perf_counter()
-        with pytest.raises(RuntimeBridgeError) as err_c:
-            bridge_cancel.turn(req2, service_key=SERVICE_KEY, capability=cap, signature=sig2, capability_digest=dig, cancel_event=cancel_ev)
-        elapsed = time.perf_counter() - started
-        assert err_c.value.code == "RUN_CANCELLED" and err_c.value.status == 499
-        assert elapsed < 1.0
-        assert bridge_cancel.diagnostics()["inflightRequests"] == 0
-    finally:
-        release_cancel.set()
-        canceller.join(timeout=1.0)
-
-    # 3) Malformed tool_calls (non-mapping function, non-function type, non-list tool_calls) and invalid deadline/scope rejected cleanly.
-    for bad_resp, expected_code in [
-        ({"choices": [{"message": {"tool_calls": "not-a-list"}}]}, "INVALID_MODEL_RESPONSE"),
-        ({"choices": [{"message": {"tool_calls": [{"id": "c1", "type": "custom", "function": {"name": "search_products", "arguments": "{}"}}]}}]}, "INVALID_TOOL_CALL"),
-        ({"choices": [{"message": {"tool_calls": [{"id": "c1", "type": "function", "function": "not-a-dict"}]}}]}, "INVALID_TOOL_CALL"),
-    ]:
-        b = RuntimeBridge(_make_settings(tmp_path), model=type("M", (), {"complete": lambda self, **kw: bad_resp})())
-        r = _bridge_request(request_id=f"req-bad-{expected_code}")
-        s = capability_signature(SERVICE_KEY, r.runId, r.requestId, r.scope.turnExpiresAt)
-        with pytest.raises(RuntimeBridgeError) as bad_err:
-            b.turn(r, service_key=SERVICE_KEY, capability=cap, signature=s, capability_digest=dig)
-        assert bad_err.value.code == expected_code and bad_err.value.status == 422
-
-    with pytest.raises(ValueError):
-        RuntimeBridge(_make_settings(tmp_path), max_turn_seconds=float("nan"))
-    with pytest.raises(ValueError):
-        bridge.turn(req1, service_key=SERVICE_KEY, capability=cap, signature=sig1, capability_digest=dig, deadline_seconds=float("inf"))
-    with pytest.raises(Exception):
-        RuntimeScope(
-            userId="u-1",
-            identityKind="consumer",
-            authorizedMerchantIds=["m-1\r\nX-Evil: 1"],
-            permissions=["catalog.product.search"],
-            conversationId="c-1",
-            turnToken="tok",
-            turnExpiresAt=time.time() + 100,
-        )
