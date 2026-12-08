@@ -7259,4 +7259,13 @@
     width: 30px;
     height: 30px;
   }
+
+  .home-product.card-taobao .home-product-photo {
+    aspect-ratio: 4 / 3;
+  }
+
+  .home-product.card-taobao .home-product-info {
+    padding: 7px 8px 8px;
+    gap: 4px;
+  }
 }
