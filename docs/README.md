@@ -41,6 +41,7 @@
 
 | 内容 | 当前入口 |
 |---|---|
+| 最新架构收敛终态验证 | [架构收敛终态验证与实验报告（PR #122–#135）](testing/ARCHITECTURE-CONVERGENCE-FINAL-20261208.md) |
 | 最新综合审查记录 | [答辩前多维审查修复](testing/DEFENSE-REVIEW-FIXES-20261118.md) |
 | 最新全链路 UI/UX 验收 | [产品收束与去 AI 味验收](testing/UX-CONVERGENCE-POLISH-20261118.md) |
 | 最新隔离真实后端 | [MySQL/Redis/Spring/FastAPI/浏览器全栈](testing/FULL-STACK-ISOLATION-20261121.md) |
