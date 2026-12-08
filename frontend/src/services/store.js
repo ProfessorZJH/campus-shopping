@@ -2,6 +2,8 @@ import { reactive } from 'vue';
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
 import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
+import { createFavoritesSync } from './favorites-store.ts';
+import { realtimeHub } from './realtime-hub.ts';
 export const preview =
   window.__CAMPUS_TEST_DEMO__ === true ||
   (typeof document !== 'undefined' && document.documentElement?.dataset?.demoEntry === '1') ||
@@ -114,12 +116,13 @@ export function replaceSession(user) {
   clearTimeout(toastTimer);
   toastTimer = undefined;
   store.merchantPage = { page: 1, size: 9, total: 0, hasNext: false };
+  if (previousActor && previousActor !== nextActor) {
+    favoritesSync.broadcastClear(previousActor);
+  }
+  realtimeHub.resetIdentity();
   if (nextUser && !preview) warmCsrf();
 }
-export function setFavoriteIds(ids) {
-  store.favoriteIds = Array.isArray(ids) ? [...new Set(ids)] : [];
-}
-export function updateFavoriteId(productId, favorited) {
+function applyFavoriteLocal(productId, favorited) {
   if (!productId) return;
   const current = Array.isArray(store.favoriteIds) ? store.favoriteIds : [];
   if (favorited) {
@@ -127,6 +130,28 @@ export function updateFavoriteId(productId, favorited) {
   } else {
     store.favoriteIds = current.filter((id) => id !== productId);
   }
+}
+const favoritesSync = createFavoritesSync({
+  getActorId: () => actorId(store.user),
+  onToggle: (productId, favorited) => applyFavoriteLocal(productId, favorited),
+  onReplace: (ids) => {
+    store.favoriteIds = [...new Set(ids)];
+  },
+  onClear: () => {
+    store.favoriteIds = null;
+  },
+});
+export function setFavoriteIds(ids) {
+  const unique = Array.isArray(ids) ? [...new Set(ids)] : [];
+  store.favoriteIds = unique;
+  const actor = actorId(store.user);
+  if (actor) favoritesSync.broadcastReplace(actor, unique);
+}
+export function updateFavoriteId(productId, favorited) {
+  if (!productId) return;
+  applyFavoriteLocal(productId, favorited);
+  const actor = actorId(store.user);
+  if (actor) favoritesSync.broadcastToggle(actor, productId, Boolean(favorited));
 }
 onUnauthorized(() => {
   if (hasSessionResidue()) replaceSession(null);

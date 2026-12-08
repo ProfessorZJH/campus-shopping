@@ -11,7 +11,7 @@ import OperationsCharts from '../components/OperationsCharts.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
-import { createRealtimeClient } from '../services/realtime-client';
+import { realtimeHub } from '../services/realtime-hub';
 import BackofficeShell from '../components/BackofficeShell.vue';
 import ProductImage from '../components/ProductImage.vue';
 import { api, query, idempotency } from '../services/api.js';
@@ -311,33 +311,34 @@ export default {
       }
     }
 
-    let realtimeReloadTimer;
-    const realtime = createRealtimeClient({
-      merchantId: () => store.merchantId,
-      canConnect: () =>
-        !preview &&
-        Boolean(store.user?.userId) &&
-        Boolean(store.merchantId) &&
-        !restricted.value &&
-        ['/merchant', '/merchant/orders', '/merchant/pickup', '/merchant/aftersales'].includes(
-          route.value,
-        ),
-      onEvent: (frame) => {
-        if (busy.value || loading.value) return;
-        if (
+    let realtimeSub = null;
+    const ensureRealtimeSubscription = () => {
+      if (realtimeSub) return;
+      realtimeSub = realtimeHub.subscribe({
+        userId: () => store.user?.userId,
+        merchantId: () => store.merchantId,
+        canConnect: () =>
+          !preview &&
+          Boolean(store.user?.userId) &&
+          Boolean(store.merchantId) &&
+          !restricted.value &&
+          ['/merchant', '/merchant/orders', '/merchant/pickup', '/merchant/aftersales'].includes(
+            route.value,
+          ),
+        matchesRefresh: (frame) =>
           frame.event === 'resync.required' ||
           frame.event.startsWith('ORDER_') ||
           frame.event.startsWith('PICKUP_') ||
           frame.event.startsWith('AFTERSALE_') ||
-          frame.event.startsWith('REFUND_')
-        ) {
-          clearTimeout(realtimeReloadTimer);
-          realtimeReloadTimer = setTimeout(() => {
-            if (!busy.value && !loading.value) load();
-          }, 350);
-        }
-      },
-    });
+          frame.event.startsWith('REFUND_'),
+        debounceMs: 350,
+        resyncJitterMaxMs: 400,
+        resyncOnVisible: true,
+        onRefresh: () => {
+          if (!busy.value && !loading.value) load();
+        },
+      });
+    };
     const resolveAllowedOpsView = (raw) => {
       const parsed = parseOpsView(raw);
       if (parsed === 'audit' && !canAudit.value) return 'overview';
@@ -347,7 +348,7 @@ export default {
     opsView.value = resolveAllowedOpsView(store.route);
     onMounted(() => {
       load();
-      realtime.connect();
+      ensureRealtimeSubscription();
     });
     watch([() => store.route, canAudit, canInsights], ([next]) => {
       opsView.value = resolveAllowedOpsView(next);
@@ -355,7 +356,6 @@ export default {
     watch(
       [() => store.identityVersion, () => store.merchantId, route, restricted],
       ([nextIdentity, nextMid], [prevIdentity, prevMid]) => {
-        clearTimeout(realtimeReloadTimer);
         if (nextIdentity !== prevIdentity || (prevMid && nextMid !== prevMid)) {
           ++loadVersion;
           ++historyVersion;
@@ -374,17 +374,17 @@ export default {
           historyEvents.value = [];
           historyError.value = '';
         }
-        if (nextIdentity !== prevIdentity || nextMid !== prevMid) realtime.resetIdentity();
-        else realtime.disconnect();
-        realtime.connect();
+        realtimeSub?.refreshContext({
+          resetIdentity: nextIdentity !== prevIdentity || nextMid !== prevMid,
+        });
       },
     );
     let searchDelay;
     onUnmounted(() => {
       ++loadVersion;
       clearTimeout(searchDelay);
-      clearTimeout(realtimeReloadTimer);
-      realtime.disconnect();
+      realtimeSub?.unsubscribe();
+      realtimeSub = null;
     });
     let resettingPage = false;
     watch(

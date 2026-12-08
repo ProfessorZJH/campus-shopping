@@ -2,6 +2,9 @@
  * 传输层类型定义，字段与后端 HTTP / SSE 契约保持一致。
  * 这里只描述 HTTP 与流式事件响应结构，不复制领域状态机或权限规则。
  */
+export type { ApiEndpoints } from '../api/generated';
+export type * as GeneratedApi from '../api/generated';
+
 export interface ApiEnvelope<T> {
   code: string;
   info: string;

@@ -12,7 +12,7 @@ import {
   syncOrdersPickupCache,
   upsertPickupSnapshot,
 } from '../services/offline-pickup-cache';
-import { createRealtimeClient } from '../services/realtime-client';
+import { realtimeHub } from '../services/realtime-hub';
 import { store, go, preview, notify } from '../services/store.js';
 import { DEMO_ORDERS } from '../services/pages-demo.js';
 import { pathId, safeDecodeId } from '../services/page-utils.js';
@@ -45,7 +45,6 @@ export default {
       offlineSnapshots = ref([]),
       offlineTokenFallback = ref(null);
     let tickTimer = null,
-      realtimeReloadTimer = null,
       loadEpoch = 0,
       mutationEpoch = 0;
 
@@ -147,42 +146,43 @@ export default {
       }
     }
 
-    const realtime = createRealtimeClient({
-      canConnect: () => !preview && Boolean(store.user?.userId),
-      onEvent: (frame) => {
-        if (busy.value || loading.value) return;
-        const isResync = frame.event === 'resync.required';
-        const payloadOrderId =
-          frame.payload && typeof frame.payload === 'object'
-            ? frame.payload.entityId || frame.payload.orderId || ''
-            : '';
-        if (!isResync && id.value && payloadOrderId && payloadOrderId !== id.value) return;
-        if (
-          isResync ||
-          frame.event.startsWith('ORDER_') ||
-          frame.event.startsWith('PICKUP_') ||
-          frame.event.startsWith('AFTERSALE_') ||
-          frame.event.startsWith('REFUND_')
-        ) {
-          clearTimeout(realtimeReloadTimer);
-          realtimeReloadTimer = setTimeout(() => {
-            if (!busy.value && !loading.value) load();
-          }, 350);
-        }
-      },
-    });
+    let realtimeSub = null;
 
     onMounted(() => {
       load();
-      realtime.connect();
+      realtimeSub = realtimeHub.subscribe({
+        userId: () => store.user?.userId,
+        canConnect: () => !preview && Boolean(store.user?.userId),
+        matchesRefresh: (frame) => {
+          const isResync = frame.event === 'resync.required';
+          const payloadOrderId =
+            frame.payload && typeof frame.payload === 'object'
+              ? frame.payload.entityId || frame.payload.orderId || ''
+              : '';
+          if (!isResync && id.value && payloadOrderId && payloadOrderId !== id.value) return false;
+          return (
+            isResync ||
+            frame.event.startsWith('ORDER_') ||
+            frame.event.startsWith('PICKUP_') ||
+            frame.event.startsWith('AFTERSALE_') ||
+            frame.event.startsWith('REFUND_')
+          );
+        },
+        debounceMs: 350,
+        resyncJitterMaxMs: 400,
+        resyncOnVisible: true,
+        onRefresh: () => {
+          if (!busy.value && !loading.value) load();
+        },
+      });
       tickTimer = setInterval(() => (nowMs.value = Date.now()), 1000);
     });
     onUnmounted(() => {
       ++loadEpoch;
       ++mutationEpoch;
       clearInterval(tickTimer);
-      clearTimeout(realtimeReloadTimer);
-      realtime.disconnect();
+      realtimeSub?.unsubscribe();
+      realtimeSub = null;
     });
     watch([page, tab], () => {
       if (!id.value) load();
@@ -190,10 +190,8 @@ export default {
     watch(
       () => store.identityVersion,
       () => {
-        clearTimeout(realtimeReloadTimer);
         clearIdentityState();
-        realtime.resetIdentity();
-        realtime.connect();
+        realtimeSub?.refreshContext({ resetIdentity: true });
         load();
       },
     );
