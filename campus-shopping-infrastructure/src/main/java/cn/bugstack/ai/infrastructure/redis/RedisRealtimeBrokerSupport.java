@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RTopic;
@@ -23,7 +24,7 @@ import org.redisson.client.codec.StringCodec;
 /**
  * 实时事件 Pub/Sub 代理与本地扇出协作者（redis-cache）：
  * 在事务提交后发布脱敏不可变快照（兼容 null 字段值、剔除敏感凭据键），
- * Redis RTopic 广播异常时立即本地扇出并提交有界异步补偿；单订阅方异常严格隔离，绝不影响其他健康订阅方。
+ * Redis RTopic 广播异常时立即本地扇出（Signal-Only best-effort，不维护内存重试线程池）；单订阅方异常严格隔离。
  */
 @Slf4j
 final class RedisRealtimeBrokerSupport {
@@ -32,7 +33,7 @@ final class RedisRealtimeBrokerSupport {
 
     private final Supplier<RedisClients> redisSupplier;
     private final ObjectMapper mapper;
-    private final RedisAsyncRetrySupport retrySupport;
+    private final Consumer<Runnable> afterCommitRunner;
     private final AtomicLong degradedRedisFallbacks;
 
     private final CopyOnWriteArrayList<ListenerRegistration> localListeners = new CopyOnWriteArrayList<>();
@@ -48,12 +49,12 @@ final class RedisRealtimeBrokerSupport {
     RedisRealtimeBrokerSupport(
         Supplier<RedisClients> redisSupplier,
         ObjectMapper mapper,
-        RedisAsyncRetrySupport retrySupport,
+        Consumer<Runnable> afterCommitRunner,
         AtomicLong degradedRedisFallbacks
     ) {
         this.redisSupplier = redisSupplier;
         this.mapper = mapper;
-        this.retrySupport = retrySupport;
+        this.afterCommitRunner = afterCommitRunner;
         this.degradedRedisFallbacks = degradedRedisFallbacks;
     }
 
@@ -83,7 +84,7 @@ final class RedisRealtimeBrokerSupport {
             sanitizedPayloads.incrementAndGet();
         }
         Map<String, Object> safePayload = outcome.payload();
-        retrySupport.afterCommit(() -> publishNow(channelKey, safePayload));
+        afterCommitRunner.accept(() -> publishNow(channelKey, safePayload));
     }
 
     AutoCloseable subscribe(BiConsumer<String, Map<String, Object>> listener) {
@@ -145,7 +146,6 @@ final class RedisRealtimeBrokerSupport {
                 degradedRedisFallbacks.incrementAndGet();
                 log.warn("redis_realtime_publish_degraded error={}", error.getClass().getSimpleName());
                 dispatchLocal(channelKey, payload);
-                retrySupport.enqueue("realtime_publish", () -> retryPublish(channelKey, payload));
                 return;
             }
         }
@@ -158,18 +158,6 @@ final class RedisRealtimeBrokerSupport {
         envelope.put("payload", payload);
         RTopic topic = redis.cache().getTopic(redis.namespace() + ":topic:rt", StringCodec.INSTANCE);
         return topic.publish(mapper.writeValueAsString(envelope));
-    }
-
-    private boolean retryPublish(String channelKey, Map<String, Object> payload) {
-        if (shuttingDown.get()) return false;
-        RedisClients redis = redisSupplier.get();
-        if (redis == null) return false;
-        try {
-            publishToRedis(redis, channelKey, payload);
-            return true;
-        } catch (Exception error) {
-            return false;
-        }
     }
 
     private void ensureTopicSubscribed() {

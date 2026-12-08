@@ -268,7 +268,6 @@ class InsightsRetryAndFavoriteConsistencyTest {
         beans.registerSingleton("redisClients", new RedisClients(secClient, cacheClient, "cs:test:cr05"));
 
         CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), new ObjectMapper(), null, FIXED_CLOCK);
-        hub.configureRetry(64, 3, 10L);
         try {
             // 1) 在活跃事务内调用时仅注册 afterCommit，提交前不写入 Redis；提交后单次 best-effort 写入且失败绝不重试
             TransactionSynchronizationManager.initSynchronization();
@@ -280,12 +279,7 @@ class InsightsRetryAndFavoriteConsistencyTest {
             }
             TransactionSynchronizationManager.clearSynchronization();
 
-            // 等待远超 10ms 退避窗口，确认绝无二次 ZINCRBY 重试
-            Thread.sleep(150L);
-
             assertEquals(1, batchExecutions.get(), "非幂等 ZINCRBY 失败后必须仅执行 1 次，严禁异步重试翻倍");
-            assertEquals(0L, hub.asyncRetryQueued(), "sales_rank 绝不可入队 asyncRetry");
-            assertEquals(0, hub.pendingAsyncRetries());
             assertEquals(1L, hub.degradedRedisFallbacks(), "Redis 写异常应累计降级计数");
             assertEquals(1L, hub.hotRankingFallbackHits(), "热销榜写入降级应累计 fallbackHits");
 

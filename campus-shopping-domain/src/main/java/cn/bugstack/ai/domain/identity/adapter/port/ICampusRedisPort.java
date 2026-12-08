@@ -49,7 +49,5 @@ public interface ICampusRedisPort {
 
     void saveExpiryCursor(String cursor);
 
-    void setDelayedExpiryQueueSizeSupplier(java.util.function.LongSupplier supplier);
-
     RedisTelemetryVO telemetry();
 }

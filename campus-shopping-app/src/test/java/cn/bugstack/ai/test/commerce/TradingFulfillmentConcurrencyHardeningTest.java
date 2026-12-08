@@ -35,16 +35,12 @@ import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.domain.trading.model.valobj.CartItemVO;
 import cn.bugstack.ai.domain.trading.model.valobj.CheckoutRequestVO;
 import cn.bugstack.ai.domain.trading.service.ICartService;
-import cn.bugstack.ai.domain.trading.service.IOrderDelayScheduler;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
 import cn.bugstack.ai.domain.trading.service.IOrderExpiryCoordinator;
-import cn.bugstack.ai.domain.trading.service.IOrderExpiryHandler;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderService;
 import cn.bugstack.ai.domain.trading.service.impl.CartServiceImpl;
 import cn.bugstack.ai.domain.trading.service.impl.OrderServiceImpl;
-import cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator;
-import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.FulfillmentController;
 import cn.bugstack.ai.trigger.job.OrderExpiryJob;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -527,350 +523,6 @@ class TradingFulfillmentConcurrencyHardeningTest {
         }
     }
 
-    // ==================== 2. OrderDelayCoordinator 损坏载荷韧性与并发竞态 ====================
-
-    @Test
-    @Timeout(10)
-    @SuppressWarnings("unchecked")
-    void orderDelayCoordinatorIsolatesCorruptPayloadsAndContinuesHealthyPolling() throws Exception {
-        RedissonClient security = mock(RedissonClient.class);
-        RedissonClient cache = mock(RedissonClient.class);
-        RBlockingDeque<String> deque = mock(RBlockingDeque.class);
-        RDelayedQueue<String> delayedQueue = mock(RDelayedQueue.class);
-        IOrderExpiryHandler handler = mock(IOrderExpiryHandler.class);
-        when(cache.<String>getBlockingDeque("cs:w6:corrupt:delay:order-expire", StringCodec.INSTANCE)).thenReturn(deque);
-        when(cache.getDelayedQueue(deque)).thenReturn(delayedQueue);
-
-        CountDownLatch allHealthyConsumed = new CountDownLatch(1);
-        CountDownLatch enteredWait = new CountDownLatch(1);
-        AtomicInteger step = new AtomicInteger();
-        String oversized = "x".repeat(65);
-        when(deque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
-            int s = step.incrementAndGet();
-            return switch (s) {
-                case 1 -> "ord-bad\r\nLOG_INJECTION_PAYLOAD";
-                case 2 -> "ord-null\u0000corrupt";
-                case 3 -> "ord with spaces";
-                case 4 -> oversized;
-                case 5 -> "ord-healthy-1";
-                case 6 -> throw new IllegalStateException("PRIVATE corrupt redis frame secret_key=XYZ");
-                case 7 -> "ord-healthy-2";
-                default -> {
-                    enteredWait.countDown();
-                    new CountDownLatch(1).await();
-                    yield null;
-                }
-            };
-        });
-
-        List<String> handled = new CopyOnWriteArrayList<>();
-        doAnswer(inv -> {
-            String orderId = inv.getArgument(0);
-            handled.add(orderId);
-            if ("ord-healthy-2".equals(orderId)) {
-                allHealthyConsumed.countDown();
-            }
-            return null;
-        })
-            .when(handler)
-            .expire(anyString());
-
-        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:corrupt"));
-        beans.registerSingleton("expiryHandler", handler);
-        OrderDelayCoordinator coordinator = new OrderDelayCoordinator(
-            beans.getBeanProvider(RedisClients.class),
-            beans.getBeanProvider(IOrderExpiryHandler.class),
-            beans.getBeanProvider(ICampusRedisPort.class)
-        );
-        ReflectionTestUtils.setField(coordinator, "initialPollBackoffMs", 5L);
-        ReflectionTestUtils.setField(coordinator, "maxPollBackoffMs", 15L);
-
-        // 入队与取消入口也必须拦截控制字符、内部空白与超长损坏载荷，零 Redis 污染。
-        coordinator.offerNow("ord\nbad", 60);
-        coordinator.offerNow("ord\u0000bad", 60);
-        coordinator.offerNow("ord bad", 60);
-        coordinator.offerNow(oversized, 60);
-        coordinator.cancelNow("ord\r\nbad");
-        assertEquals(5L, coordinator.skippedCount());
-        verifyNoInteractions(delayedQueue, deque);
-
-        Logger logger = (Logger) LoggerFactory.getLogger(OrderDelayCoordinator.class);
-        ListAppender<ILoggingEvent> capture = new ListAppender<>();
-        capture.start();
-        logger.addAppender(capture);
-        try {
-            coordinator.start();
-            assertTrue(allHealthyConsumed.await(5, TimeUnit.SECONDS), "损坏载荷与瞬时故障后必须继续消费健康订单");
-            assertTrue(enteredWait.await(5, TimeUnit.SECONDS));
-            assertEquals(List.of("ord-healthy-1", "ord-healthy-2"), handled);
-            assertEquals(2L, coordinator.expiredHandledCount());
-            assertEquals(1L, coordinator.redisFailures());
-            assertEquals(9L, coordinator.skippedCount(), "5 次非法入参 + 4 条队列损坏消息均应跳过并计数");
-
-            for (ILoggingEvent event : capture.list) {
-                String msg = event.getFormattedMessage();
-                assertFalse(msg.contains("LOG_INJECTION_PAYLOAD"), "损坏载荷原文不得进入日志");
-                assertFalse(msg.contains("secret_key=XYZ"), "下游异常原文不得进入日志");
-                assertFalse(msg.contains("PRIVATE"));
-            }
-        } finally {
-            coordinator.stop();
-            logger.detachAppender(capture);
-            capture.stop();
-        }
-
-        assertFalse(coordinator.isRunning());
-        assertFalse(isThreadAlive(coordinator.workerThreadName()));
-        verify(delayedQueue, times(1)).destroy();
-    }
-
-    @Test
-    @Timeout(15)
-    @SuppressWarnings("unchecked")
-    void orderDelayCoordinatorEnqueuePollShutdownRaceLeaksZeroThreadsAndPreservesInterrupt() throws Exception {
-        RedissonClient security = mock(RedissonClient.class);
-        RedissonClient cache = mock(RedissonClient.class);
-        RBlockingDeque<String> deque = mock(RBlockingDeque.class);
-        AtomicInteger createdQueues = new AtomicInteger();
-        AtomicInteger destroyedQueues = new AtomicInteger();
-        when(cache.<String>getBlockingDeque("cs:w6:race:delay:order-expire", StringCodec.INSTANCE)).thenReturn(deque);
-        when(deque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
-            Thread.sleep(20);
-            return "ord-polled-1";
-        });
-        when(cache.getDelayedQueue(deque)).thenAnswer(inv -> {
-            createdQueues.incrementAndGet();
-            RDelayedQueue<String> q = mock(RDelayedQueue.class);
-            doAnswer(d -> {
-                destroyedQueues.incrementAndGet();
-                return null;
-            })
-                .when(q)
-                .destroy();
-            return q;
-        });
-
-        IOrderExpiryHandler handler = mock(IOrderExpiryHandler.class);
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        try {
-            for (int round = 0; round < 8; round++) {
-                DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-                beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:race"));
-                beans.registerSingleton("expiryHandler", handler);
-                OrderDelayCoordinator coordinator = new OrderDelayCoordinator(
-                    beans.getBeanProvider(RedisClients.class),
-                    beans.getBeanProvider(IOrderExpiryHandler.class),
-                    beans.getBeanProvider(ICampusRedisPort.class)
-                );
-
-                CountDownLatch gate = new CountDownLatch(1);
-                Future<?> fStart = pool.submit(() -> {
-                    awaitLatch(gate);
-                    coordinator.start();
-                });
-                Future<?> fOffer = pool.submit(() -> {
-                    awaitLatch(gate);
-                    for (int i = 0; i < 15; i++) {
-                        coordinator.offerNow("ord-r-" + i, 60);
-                    }
-                });
-                Future<?> fCancel = pool.submit(() -> {
-                    awaitLatch(gate);
-                    for (int i = 0; i < 15; i++) {
-                        coordinator.cancelNow("ord-r-" + i);
-                    }
-                });
-                Future<?> fStop = pool.submit(() -> {
-                    awaitLatch(gate);
-                    coordinator.stop();
-                });
-                gate.countDown();
-                fStart.get(5, TimeUnit.SECONDS);
-                fOffer.get(5, TimeUnit.SECONDS);
-                fCancel.get(5, TimeUnit.SECONDS);
-                fStop.get(5, TimeUnit.SECONDS);
-                coordinator.stop();
-
-                assertFalse(coordinator.isRunning());
-                assertFalse(isThreadAlive(coordinator.workerThreadName()), "并发停机后不得遗留后台线程");
-            }
-            assertEquals(createdQueues.get(), destroyedQueues.get(), "每个创建的 RDelayedQueue 必须被销毁，零泄漏");
-        } finally {
-            pool.shutdownNow();
-        }
-
-        // 调用 stop() 时若当前线程在 join 中被中断，必须保留当前线程的中断标志位。
-        RBlockingDeque<String> slowDeque = mock(RBlockingDeque.class);
-        CountDownLatch workerBlocked = new CountDownLatch(1);
-        CountDownLatch releaseWorker = new CountDownLatch(1);
-        when(cache.<String>getBlockingDeque("cs:w6:int:delay:order-expire", StringCodec.INSTANCE)).thenReturn(slowDeque);
-        when(slowDeque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
-            workerBlocked.countDown();
-            while (releaseWorker.getCount() > 0) {
-                try {
-                    releaseWorker.await(5, TimeUnit.SECONDS);
-                } catch (InterruptedException ignored) {
-                    // 故意延迟退出，强制触发 stop() 中 t.join(...) 捕获 InterruptedException。
-                }
-            }
-            return null;
-        });
-        DefaultListableBeanFactory intBeans = new DefaultListableBeanFactory();
-        intBeans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:int"));
-        OrderDelayCoordinator intCoordinator = new OrderDelayCoordinator(
-            intBeans.getBeanProvider(RedisClients.class),
-            intBeans.getBeanProvider(IOrderExpiryHandler.class),
-            intBeans.getBeanProvider(ICampusRedisPort.class)
-        );
-        intCoordinator.start();
-        assertTrue(workerBlocked.await(5, TimeUnit.SECONDS));
-        Thread.currentThread().interrupt();
-        try {
-            intCoordinator.stop();
-            assertTrue(Thread.currentThread().isInterrupted(), "stop() join 被中断时必须恢复当前线程的中断标志");
-        } finally {
-            Thread.interrupted();
-            releaseWorker.countDown();
-            intCoordinator.stop();
-        }
-        assertFalse(isThreadAlive(intCoordinator.workerThreadName()));
-    }
-
-    @Test
-    @Timeout(15)
-    @SuppressWarnings("unchecked")
-    void orderDelayCoordinatorStopDuringStartAndInterruptedStopRetryLeakZeroThreadsOrQueues() throws Exception {
-        RedissonClient security = mock(RedissonClient.class);
-        RedissonClient cache = mock(RedissonClient.class);
-
-        // 1) stop() 在 start() 阻塞于 getDelayedQueue(...) 期间到达：绝不派生孤儿后台线程，且队列精确销毁 1 次。
-        RBlockingDeque<String> startRaceDeque = mock(RBlockingDeque.class);
-        RDelayedQueue<String> startRaceQueue = mock(RDelayedQueue.class);
-        CountDownLatch enteredGetDelayedQueue = new CountDownLatch(1);
-        CountDownLatch releaseGetDelayedQueue = new CountDownLatch(1);
-        AtomicInteger startRaceDestroyed = new AtomicInteger();
-        when(cache.<String>getBlockingDeque("cs:w6:stopinstart:delay:order-expire", StringCodec.INSTANCE)).thenReturn(startRaceDeque);
-        when(cache.getDelayedQueue(startRaceDeque)).thenAnswer(inv -> {
-            enteredGetDelayedQueue.countDown();
-            assertTrue(releaseGetDelayedQueue.await(5, TimeUnit.SECONDS));
-            return startRaceQueue;
-        });
-        doAnswer(inv -> {
-            startRaceDestroyed.incrementAndGet();
-            return null;
-        })
-            .when(startRaceQueue)
-            .destroy();
-
-        DefaultListableBeanFactory beans1 = new DefaultListableBeanFactory();
-        beans1.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:stopinstart"));
-        OrderDelayCoordinator startRaceCoord = new OrderDelayCoordinator(
-            beans1.getBeanProvider(RedisClients.class),
-            beans1.getBeanProvider(IOrderExpiryHandler.class),
-            beans1.getBeanProvider(ICampusRedisPort.class)
-        );
-
-        ExecutorService pool = Executors.newFixedThreadPool(3);
-        try {
-            Future<?> startFuture = pool.submit(startRaceCoord::start);
-            assertTrue(enteredGetDelayedQueue.await(5, TimeUnit.SECONDS));
-
-            Future<?> stopFuture = pool.submit(startRaceCoord::stop);
-            // 给 stop() 时间置位 stopped=true 并等待 queueLock，再释放 getDelayedQueue。
-            Thread.sleep(40);
-            releaseGetDelayedQueue.countDown();
-            startFuture.get(5, TimeUnit.SECONDS);
-            stopFuture.get(5, TimeUnit.SECONDS);
-
-            assertFalse(startRaceCoord.isRunning(), "start() 期间收到 stop() 后 running 必须为 false");
-            assertFalse(isThreadAlive(startRaceCoord.workerThreadName()), "start() 期间收到 stop() 绝不得遗留孤儿线程");
-            assertEquals(1, startRaceDestroyed.get(), "停机期间初始化的 RDelayedQueue 必须精确销毁 1 次");
-            verifyNoInteractions(startRaceDeque);
-
-            // 2) 首次 stop() 被中断返回时 worker 仍存活；再次 stop() 必须真正 join 等待 worker 退出，且不双销毁队列。
-            RBlockingDeque<String> retryDeque = mock(RBlockingDeque.class);
-            RDelayedQueue<String> retryQueue = mock(RDelayedQueue.class);
-            AtomicInteger retryDestroyed = new AtomicInteger();
-            CountDownLatch enteredRetryPoll = new CountDownLatch(1);
-            CountDownLatch releaseRetryPoll = new CountDownLatch(1);
-            AtomicBoolean workerCleanlyExited = new AtomicBoolean(false);
-            when(cache.<String>getBlockingDeque("cs:w6:retryjoin:delay:order-expire", StringCodec.INSTANCE)).thenReturn(retryDeque);
-            when(cache.getDelayedQueue(retryDeque)).thenReturn(retryQueue);
-            doAnswer(inv -> {
-                retryDestroyed.incrementAndGet();
-                return null;
-            })
-                .when(retryQueue)
-                .destroy();
-            when(retryDeque.poll(2, TimeUnit.SECONDS)).thenAnswer(inv -> {
-                enteredRetryPoll.countDown();
-                while (releaseRetryPoll.getCount() > 0) {
-                    try {
-                        releaseRetryPoll.await(5, TimeUnit.SECONDS);
-                    } catch (InterruptedException ignored) {
-                        // 模拟阻塞退出延迟
-                    }
-                }
-                // 放行后再滞留 80ms，确保若第二次 stop() 丢失 worker 引用则无法等待退出。
-                long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(80);
-                while (System.nanoTime() < end) {
-                    try {
-                        Thread.sleep(10);
-                    } catch (InterruptedException ignored) {
-                        // 继续完成收尾
-                    }
-                }
-                workerCleanlyExited.set(true);
-                return null;
-            });
-
-            DefaultListableBeanFactory beans2 = new DefaultListableBeanFactory();
-            beans2.registerSingleton("redisClients", new RedisClients(security, cache, "cs:w6:retryjoin"));
-            OrderDelayCoordinator retryCoord = new OrderDelayCoordinator(
-                beans2.getBeanProvider(RedisClients.class),
-                beans2.getBeanProvider(IOrderExpiryHandler.class),
-                beans2.getBeanProvider(ICampusRedisPort.class)
-            );
-            retryCoord.start();
-            assertTrue(enteredRetryPoll.await(5, TimeUnit.SECONDS));
-
-            Thread.currentThread().interrupt();
-            try {
-                retryCoord.stop();
-                assertTrue(Thread.currentThread().isInterrupted());
-            } finally {
-                Thread.interrupted();
-            }
-            // 首次 stop() 因中断提前返回，此时 worker 仍存活；放行后并发两次 stop() 都必须等 worker 完全退出。
-            assertTrue(isThreadAlive(retryCoord.workerThreadName()));
-            releaseRetryPoll.countDown();
-
-            CountDownLatch stopGate = new CountDownLatch(1);
-            Future<?> stopA = pool.submit(() -> {
-                awaitLatch(stopGate);
-                retryCoord.stop();
-                assertTrue(workerCleanlyExited.get(), "并发 stop() A 不得在 worker 退出前提前返回");
-                assertFalse(isThreadAlive(retryCoord.workerThreadName()));
-            });
-            Future<?> stopB = pool.submit(() -> {
-                awaitLatch(stopGate);
-                retryCoord.stop();
-                assertTrue(workerCleanlyExited.get(), "并发 stop() B 不得在 worker 退出前提前返回");
-                assertFalse(isThreadAlive(retryCoord.workerThreadName()));
-            });
-            stopGate.countDown();
-            stopA.get(5, TimeUnit.SECONDS);
-            stopB.get(5, TimeUnit.SECONDS);
-
-            assertFalse(retryCoord.isRunning());
-            assertFalse(isThreadAlive(retryCoord.workerThreadName()));
-            assertEquals(1, retryDestroyed.get(), "多次/并发 stop() 只能销毁 RDelayedQueue 一次");
-        } finally {
-            pool.shutdownNow();
-        }
-    }
-
     private static void awaitLatch(CountDownLatch latch) {
         try {
             latch.await(5, TimeUnit.SECONDS);
@@ -1057,10 +709,8 @@ class TradingFulfillmentConcurrencyHardeningTest {
         IOrderEventService events = mock(IOrderEventService.class);
         ICartService cart = mock(ICartService.class);
         IOrderQueryCase query = mock(IOrderQueryCase.class);
-        IOrderDelayScheduler delayScheduler = mock(IOrderDelayScheduler.class);
 
         CheckoutCaseImpl checkout = new CheckoutCaseImpl(accounts, merchants, catalog, inventory, trading, events, cart, query, FIXED_CLOCK);
-        ReflectionTestUtils.setField(checkout, "delayScheduler", delayScheduler);
 
         when(trading.beginCheckout(eq("buyer-1"), eq("idem-order-1"), anyString())).thenReturn(null);
         when(merchants.requireActiveForNewTrade("merchant-1")).thenReturn(activeMerchant("merchant-1", "store-1"));
@@ -1118,7 +768,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
         assertEquals(1400L, result.totalCent());
         assertEquals(expectedSortedSkus, result.items().stream().map(OrderItemEntity::skuId).toList());
 
-        InOrder inOrder = inOrder(accounts, trading, cart, merchants, catalog, inventory, events, delayScheduler, query);
+        InOrder inOrder = inOrder(accounts, trading, cart, merchants, catalog, inventory, events, query);
         inOrder.verify(accounts).requireActive("buyer-1");
         inOrder.verify(trading).beginCheckout(eq("buyer-1"), eq("idem-order-1"), anyString());
         inOrder.verify(cart).lockCart("buyer-1");
@@ -1149,7 +799,6 @@ class TradingFulfillmentConcurrencyHardeningTest {
         inOrder.verify(cart).consumeCart(eq("buyer-1"), argThat(list -> list.stream().map(OrderItemEntity::skuId).toList().equals(expectedSortedSkus)));
         inOrder.verify(trading).finishCheckout("buyer-1", "idem-order-1", createdOrder.get().getId());
         inOrder.verify(events).record(createdOrder.get().getId(), null, "ORDER_CREATED", "buyer-1", "BUYER", "");
-        inOrder.verify(delayScheduler).scheduleOrderExpiryAfterCommit(createdOrder.get().getId(), 900L);
         inOrder.verify(query).view(createdOrder.get());
 
         // 验证超过 Integer.MAX_VALUE（21.47 亿分）但在领域单价上限（1 亿分）内的合法大额订单按 64 位 long 精确计算，不发生 32 位截断。

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -48,7 +49,7 @@ final class RedisHotRankingSupport {
     private static final int MAX_COPURCHASE_PAIR_ITEMS = 32;
 
     private final Supplier<RedisClients> redisSupplier;
-    private final RedisAsyncRetrySupport retrySupport;
+    private final Consumer<Runnable> afterCommitRunner;
     private final Clock clock;
     private final IntSupplier rankingWindowDaysSupplier;
     private final DoubleSupplier rankingHalfLifeDaysSupplier;
@@ -75,14 +76,14 @@ final class RedisHotRankingSupport {
 
     RedisHotRankingSupport(
         Supplier<RedisClients> redisSupplier,
-        RedisAsyncRetrySupport retrySupport,
+        Consumer<Runnable> afterCommitRunner,
         Clock clock,
         IntSupplier rankingWindowDaysSupplier,
         DoubleSupplier rankingHalfLifeDaysSupplier,
         AtomicLong degradedRedisFallbacks
     ) {
         this.redisSupplier = redisSupplier;
-        this.retrySupport = retrySupport;
+        this.afterCommitRunner = afterCommitRunner;
         this.clock = clock;
         this.rankingWindowDaysSupplier = rankingWindowDaysSupplier;
         this.rankingHalfLifeDaysSupplier = rankingHalfLifeDaysSupplier;
@@ -103,7 +104,7 @@ final class RedisHotRankingSupport {
         if (distinct.isEmpty()) return;
         Map<String, String> categorySnapshot = copyNullableMap(categories);
         Map<String, Integer> quantitySnapshot = copyNullableMap(quantities);
-        retrySupport.afterCommit(() -> updateSalesRank(distinct, categorySnapshot, quantitySnapshot));
+        afterCommitRunner.accept(() -> updateSalesRank(distinct, categorySnapshot, quantitySnapshot));
     }
 
     void recordSearchKeyword(String keyword) {

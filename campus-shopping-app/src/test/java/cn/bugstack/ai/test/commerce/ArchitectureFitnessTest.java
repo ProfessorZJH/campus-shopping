@@ -115,8 +115,8 @@ class ArchitectureFitnessTest {
         "cn.bugstack.ai.infrastructure.redis.RedisRealtimeBrokerSupport",
         "cn.bugstack.ai.infrastructure.redis.CampusRedisHub"
     );
-    /** Phase 2 待删除只缩不增历史豁免清单：OrderDelayCoordinator 迁移至 MySQL 扫表并删除后同步清空。 */
-    private static final Set<String> PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST = Set.of("cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator");
+    /** Phase 2 历史豁免清单已清零：OrderDelayCoordinator 与 RedisAsyncRetrySupport 已物理删除，禁止业务定时任务再碰 redis-cache。 */
+    private static final Set<String> PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST = Set.of();
     private static final Pattern PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile("(?i)(?:redis-security|AI_REDIS_SECURITY_URL)");
     private static final Pattern COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN = Pattern.compile(
         "(?i)(?:redis-security|AI_REDIS_SECURITY_URL|REDIS_SECURITY_PASSWORD)"
