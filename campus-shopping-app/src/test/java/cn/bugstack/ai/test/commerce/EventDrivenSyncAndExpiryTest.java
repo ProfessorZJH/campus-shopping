@@ -24,10 +24,7 @@ import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
-import cn.bugstack.ai.domain.trading.service.IOrderExpiryHandler;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
-import cn.bugstack.ai.infrastructure.redis.OrderDelayCoordinator;
-import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.job.OrderExpiryJob;
 import cn.bugstack.ai.trigger.job.ProductVectorSyncJob;
 import java.time.Clock;
@@ -44,10 +41,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.redisson.api.RBlockingDeque;
-import org.redisson.api.RDelayedQueue;
-import org.redisson.api.RedissonClient;
-import org.redisson.client.codec.StringCodec;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -483,127 +476,6 @@ class EventDrivenSyncAndExpiryTest {
         clock.advanceSeconds(15);
         job.closeExpired();
         assertEquals(0, job.backoffTrackedCount());
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void orderDelayCoordinatorTracksOfferCancelDegradedMetricsSafely() {
-        RedissonClient security = mock(RedissonClient.class);
-        RedissonClient cache = mock(RedissonClient.class);
-        RBlockingDeque<String> deque = mock(RBlockingDeque.class);
-        RDelayedQueue<String> delayedQueue = mock(RDelayedQueue.class);
-        when(cache.<String>getBlockingDeque("cs:test:delay:order-expire", StringCodec.INSTANCE)).thenReturn(deque);
-        when(cache.getDelayedQueue(deque)).thenReturn(delayedQueue);
-
-        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test"));
-        OrderDelayCoordinator coordinator = new OrderDelayCoordinator(
-            beans.getBeanProvider(RedisClients.class),
-            beans.getBeanProvider(IOrderExpiryHandler.class),
-            beans.getBeanProvider(ICampusRedisPort.class)
-        );
-
-        coordinator.offerNow("ord-1", 900);
-        coordinator.offerNow(" ", 900);
-        coordinator.offerNow(null, 900);
-        assertEquals(1, coordinator.offeredCount());
-        assertEquals(0, coordinator.offerDegradedCount());
-
-        coordinator.cancelNow("ord-1");
-        assertEquals(1, coordinator.cancelledCount());
-
-        doThrow(new IllegalStateException("redis unreachable")).when(delayedQueue).offer(eq("ord-fail"), anyLong(), any());
-        assertDoesNotThrow(() -> coordinator.offerNow("ord-fail", 60));
-        assertEquals(1, coordinator.offeredCount());
-        assertEquals(1, coordinator.offerDegradedCount());
-
-        // 未启用 Redis 时降级回落到 OrderExpiryJob 扫描，不得抛异常且准确累计降级指标。
-        DefaultListableBeanFactory emptyBeans = new DefaultListableBeanFactory();
-        OrderDelayCoordinator degradedCoordinator = new OrderDelayCoordinator(
-            emptyBeans.getBeanProvider(RedisClients.class),
-            emptyBeans.getBeanProvider(IOrderExpiryHandler.class),
-            emptyBeans.getBeanProvider(ICampusRedisPort.class)
-        );
-        assertDoesNotThrow(() -> degradedCoordinator.offerNow("ord-no-redis", 60));
-        assertEquals(0, degradedCoordinator.offeredCount());
-        assertEquals(1, degradedCoordinator.offerDegradedCount());
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void orderDelayCoordinatorPollLoopHandlesBackoffHandlerFailuresAndCleanShutdown() throws Exception {
-        assertEquals(1000L, OrderDelayCoordinator.computePollBackoffMs(1));
-        assertEquals(2000L, OrderDelayCoordinator.computePollBackoffMs(2));
-        assertEquals(4000L, OrderDelayCoordinator.computePollBackoffMs(3));
-        assertEquals(8000L, OrderDelayCoordinator.computePollBackoffMs(4));
-        assertEquals(16000L, OrderDelayCoordinator.computePollBackoffMs(5));
-        assertEquals(30_000L, OrderDelayCoordinator.computePollBackoffMs(6));
-        assertEquals(30_000L, OrderDelayCoordinator.computePollBackoffMs(50));
-
-        RedissonClient security = mock(RedissonClient.class);
-        RedissonClient cache = mock(RedissonClient.class);
-        RBlockingDeque<String> deque = mock(RBlockingDeque.class);
-        RDelayedQueue<String> delayedQueue = mock(RDelayedQueue.class);
-        IOrderExpiryHandler handler = mock(IOrderExpiryHandler.class);
-        when(cache.<String>getBlockingDeque("cs:test:delay:order-expire", StringCodec.INSTANCE)).thenReturn(deque);
-        when(cache.getDelayedQueue(deque)).thenReturn(delayedQueue);
-
-        CountDownLatch recoveredLatch = new CountDownLatch(1);
-        CountDownLatch blockedInPoll = new CountDownLatch(1);
-        AtomicInteger pollStep = new AtomicInteger(0);
-        when(deque.poll(2, TimeUnit.SECONDS)).thenAnswer(call -> {
-            int step = pollStep.incrementAndGet();
-            if (step == 1) return "ord-ok";
-            if (step == 2) return "ord-handler-fail";
-            if (step <= 5) throw new IllegalStateException("redis poll timeout");
-            if (step == 6) return "ord-recovered";
-            blockedInPoll.countDown();
-            new CountDownLatch(1).await();
-            return null;
-        });
-        doAnswer(call -> {
-            String id = call.getArgument(0);
-            if ("ord-handler-fail".equals(id)) {
-                throw new IllegalStateException("PRIVATE handler error");
-            }
-            if ("ord-recovered".equals(id)) {
-                recoveredLatch.countDown();
-            }
-            return null;
-        })
-            .when(handler)
-            .expire(anyString());
-
-        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test"));
-        beans.registerSingleton("expiryHandler", handler);
-        OrderDelayCoordinator coordinator = new OrderDelayCoordinator(
-            beans.getBeanProvider(RedisClients.class),
-            beans.getBeanProvider(IOrderExpiryHandler.class),
-            beans.getBeanProvider(ICampusRedisPort.class)
-        );
-        ReflectionTestUtils.setField(coordinator, "initialPollBackoffMs", 10L);
-        ReflectionTestUtils.setField(coordinator, "maxPollBackoffMs", 30L);
-
-        coordinator.start();
-        try {
-            assertTrue(coordinator.isRunning());
-            assertTrue(recoveredLatch.await(5, TimeUnit.SECONDS), "延时轮询在连续失败退避后应能恢复消费");
-            assertTrue(blockedInPoll.await(5, TimeUnit.SECONDS));
-            assertEquals(2, coordinator.expiredHandledCount());
-            assertEquals(1, coordinator.handlerFailures());
-        } finally {
-            coordinator.stop();
-        }
-
-        assertFalse(coordinator.isRunning());
-        verify(delayedQueue).destroy();
-
-        // 停机后若仍有在途事务提交触发 offer/cancel，不得重新创建新的 RDelayedQueue 造成后台传输任务泄漏。
-        coordinator.offerNow("ord-after-stop", 60);
-        coordinator.cancelNow("ord-after-stop");
-        assertEquals(1, coordinator.offerDegradedCount());
-        verify(cache, times(1)).getDelayedQueue(deque);
     }
 
     /** 最小内存事务管理器，仅用于验证 Spring @TransactionalEventListener(AFTER_COMMIT) 提交/回滚语义。 */

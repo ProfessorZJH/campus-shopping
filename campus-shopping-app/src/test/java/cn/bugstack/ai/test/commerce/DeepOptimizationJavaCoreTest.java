@@ -693,13 +693,9 @@ class DeepOptimizationJavaCoreTest {
         });
 
         CampusRedisHub retryHub = new CampusRedisHub(redisBeans.getBeanProvider(RedisClients.class), new ObjectMapper(), null, clock);
-        retryHub.configureRetry(256, 3, 20L);
         try {
             retryHub.recordOrderPaid(List.of("p-retry"), Map.of("p-retry", "drink"), Map.of("p-retry", 2));
-            Thread.sleep(80L);
             assertEquals(1, batchExecutions.get(), "非幂等 sales_rank ZINCRBY 失败后绝不得二次重试");
-            assertEquals(0L, retryHub.asyncRetryQueued(), "非幂等 sales_rank 不得入队异步重试");
-            assertEquals(0, retryHub.pendingAsyncRetries());
             assertEquals(1L, retryHub.degradedRedisFallbacks());
             assertEquals(1L, retryHub.hotRankingFallbackHits());
             // 验证同一 RBatch 同时写入累计键与 UTC 日分桶键（带 14 天 TTL）。
@@ -707,24 +703,24 @@ class DeepOptimizationJavaCoreTest {
             verify(batch, times(1)).getScoredSortedSet("cs:test:opt:rank:sales:campus:day:20261207", StringCodec.INSTANCE);
             verify(asyncSet, times(1)).expireAsync(Duration.ofDays(14));
 
-            // 模拟 realtime publish 瞬时失败与重试恢复。
+            // 模拟 realtime publish 瞬时失败：best-effort 立即本地扇出并累计降级计数，绝不派生内存异步重试线程。
             RTopic topic = mock(RTopic.class);
             when(cacheClient.getTopic("cs:test:opt:topic:rt", StringCodec.INSTANCE)).thenReturn(topic);
             AtomicInteger pubAttempts = new AtomicInteger();
-            CountDownLatch pubRecovered = new CountDownLatch(1);
             when(topic.publish(anyString())).thenAnswer(inv -> {
-                if (pubAttempts.incrementAndGet() == 1) throw new RuntimeException("topic-timeout");
-                pubRecovered.countDown();
-                return 1L;
+                pubAttempts.incrementAndGet();
+                throw new RuntimeException("topic-timeout");
             });
-            retryHub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID"));
-            assertTrue(pubRecovered.await(3, TimeUnit.SECONDS), "实时事件发布失败应异步重试成功");
-            long pubDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (retryHub.asyncRetrySucceeded() < 1L && System.nanoTime() < pubDeadline) {
-                Thread.sleep(10);
+            List<Map<String, Object>> localReceived = new java.util.concurrent.CopyOnWriteArrayList<>();
+            AutoCloseable sub = retryHub.subscribeRealtimeEvents((ch, payload) -> localReceived.add(payload));
+            try {
+                retryHub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("type", "ORDER_PAID"));
+                assertEquals(1, pubAttempts.get(), "best-effort 实时广播失败不启动异步重试线程池");
+                assertEquals(1, localReceived.size(), "Redis 发布失败时应立即本地扇出");
+                assertEquals(2L, retryHub.degradedRedisFallbacks());
+            } finally {
+                sub.close();
             }
-            assertEquals(1L, retryHub.asyncRetrySucceeded());
-            assertEquals(0L, retryHub.asyncRetryDropped());
 
             // 模拟旧库无日分桶数据时智能回落累计榜（恢复 batch.execute 正常返回空桶，验证回落累计榜逻辑）。
             doReturn(null).when(batch).execute();
@@ -738,17 +734,6 @@ class DeepOptimizationJavaCoreTest {
             when(legacySet.valueRangeReversed(0, 4)).thenReturn(List.of("p-legacy-top"));
 
             assertEquals(List.of("p-legacy-top"), retryHub.topDecayedSellingProductIds(5, 7));
-
-            // 验证重试队列上限丢弃保护（maxQueueSize = 1 时持续失败任务触发丢弃计数）。
-            retryHub.configureRetry(1, 1, 80L);
-            when(topic.publish(anyString())).thenThrow(new RuntimeException("persistent-outage"));
-            retryHub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("seq", 1));
-            retryHub.publishRealtimeEventAfterCommit("merchant:m-1", Map.of("seq", 2));
-            long dropDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (retryHub.asyncRetryDropped() < 2L && System.nanoTime() < dropDeadline) {
-                Thread.sleep(10);
-            }
-            assertTrue(retryHub.asyncRetryDropped() >= 2L, "超出队列容量与重试耗尽均应计入 asyncRetryDropped");
         } finally {
             retryHub.shutdown();
         }
@@ -1032,7 +1017,6 @@ class DeepOptimizationJavaCoreTest {
         when(topic.publish(anyString())).thenThrow(new RuntimeException("transient-outage"));
 
         CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), new ObjectMapper(), null, clock);
-        hub.configureRetry(16, 3, 5000L);
         try {
             // 含 null 值的支付渠道/取餐码或类目映射绝不能触发 Map.copyOf NPE 导致事务回滚。
             Map<String, Object> nullablePayload = new LinkedHashMap<>();
@@ -1053,12 +1037,10 @@ class DeepOptimizationJavaCoreTest {
             when(batch.execute()).thenThrow(new RuntimeException("transient-outage"));
             assertDoesNotThrow(() -> hub.recordOrderPaid(List.of("p-1"), nullableCategories, nullableQuantities));
 
-            assertEquals(1, hub.pendingAsyncRetries(), "仅 realtime_publish 延迟重试应处于待执行队列，非幂等 sales_rank 不入队");
+            assertEquals(2L, hub.degradedRedisFallbacks(), "Redis 故障均应无 NPE 降级并累计诊断计数");
         } finally {
             hub.shutdown();
         }
-        assertEquals(0, hub.pendingAsyncRetries(), "@PreDestroy 停机后待重试计数必须清零");
-        assertEquals(1L, hub.asyncRetryDropped(), "被停机取消的排队重试必须计入 asyncRetryDropped");
     }
 
     @Test
