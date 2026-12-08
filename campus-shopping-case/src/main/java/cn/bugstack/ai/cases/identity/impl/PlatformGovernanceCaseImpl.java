@@ -7,8 +7,6 @@ import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantApplicationStatusEnumVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantApplicationService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexStatusEnumVO;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.domain.trading.model.valobj.AfterSaleStatusEnumVO;
@@ -19,15 +17,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 平台运营治理总览只读用例：纯只读组合既有领域读能力，不引入新 SQL/DDL，
- * 先完成平台管理员实时复权，再确定性计算全站健康等级、风险告警与行动建议。
+ * 平台运营治理总览只读用例：纯只读组合既有领域读能力与数据库 GROUP BY 聚合计数，
+ * 先完成平台管理员实时复权，再确定性计算全站健康等级、风险告警与行动建议（彻底消除扫描上限导致的静默截断）。
  */
 @Service
 @Transactional(readOnly = true)
@@ -56,9 +53,6 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
     private static final int DEFAULT_DAYS = 7;
     private static final int MIN_DAYS = 1;
     private static final int MAX_DAYS = 30;
-    private static final int PAGE_SIZE = 100;
-    private static final int MAX_DOC_PAGES_PER_BASE = 20;
-    private static final int MAX_TOTAL_DOC_PAGES = 100;
     private static final int MAX_RISK_ALERTS = 10;
     private static final int MAX_ACTION_HINTS = 6;
     private static final long CRITICAL_FAILED_DOCS_THRESHOLD = 3L;
@@ -112,8 +106,8 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         long platformReviewAfterSales = nonNegative(afterSales.countAfterSales(null, null, AfterSaleStatusEnumVO.DISPUTED.getCode()));
         long openAfterSales = addSaturated(requestedAfterSales, platformReviewAfterSales);
 
-        // 4. 有界分页扫描全站知识库文档索引状态。
-        KnowledgeDocStats knowledgeStats = scanKnowledgeDocuments();
+        // 4. 数据库 GROUP BY index_status 直接聚合全站知识文档索引状态（无扫描页数截断）。
+        KnowledgeDocStats knowledgeStats = countKnowledgeDocuments();
         long failedKnowledgeDocs = knowledgeStats.failedDocs();
         long indexingKnowledgeDocs = knowledgeStats.indexingDocs();
 
@@ -172,48 +166,15 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         );
     }
 
-    private KnowledgeDocStats scanKnowledgeDocuments() {
-        List<KnowledgeBaseVO> bases = knowledge.bases();
-        if (bases == null || bases.isEmpty()) {
+    private KnowledgeDocStats countKnowledgeDocuments() {
+        Map<String, Long> byStatus = knowledge.countDocumentsByIndexStatus();
+        if (byStatus == null || byStatus.isEmpty()) {
             return new KnowledgeDocStats(0L, 0L);
         }
-        long failedDocs = 0L;
-        long indexingDocs = 0L;
-        int totalPagesScanned = 0;
-        Set<String> seenBaseIds = new HashSet<>();
-        Set<String> seenDocIds = new HashSet<>();
-
-        for (KnowledgeBaseVO base : bases) {
-            if (totalPagesScanned >= MAX_TOTAL_DOC_PAGES) {
-                break;
-            }
-            if (base == null || base.id() == null || base.id().isBlank() || !seenBaseIds.add(base.id())) {
-                continue;
-            }
-            for (int page = 1; page <= MAX_DOC_PAGES_PER_BASE && totalPagesScanned < MAX_TOTAL_DOC_PAGES; page++) {
-                List<KnowledgeDocumentVO> docs = knowledge.documents(base.id(), page, PAGE_SIZE);
-                totalPagesScanned++;
-                if (docs == null || docs.isEmpty()) {
-                    break;
-                }
-                boolean progressed = false;
-                for (KnowledgeDocumentVO doc : docs) {
-                    if (doc == null || doc.id() == null || doc.id().isBlank() || !seenDocIds.add(doc.id())) {
-                        continue;
-                    }
-                    progressed = true;
-                    KnowledgeIndexStatusEnumVO indexState = doc.indexState();
-                    if (indexState == KnowledgeIndexStatusEnumVO.FAILED) {
-                        failedDocs++;
-                    } else if (indexState == KnowledgeIndexStatusEnumVO.PENDING) {
-                        indexingDocs++;
-                    }
-                }
-                if (!progressed || docs.size() < PAGE_SIZE) {
-                    break;
-                }
-            }
-        }
+        Long rawFailed = byStatus.get(KnowledgeIndexStatusEnumVO.FAILED.getCode());
+        Long rawPending = byStatus.get(KnowledgeIndexStatusEnumVO.PENDING.getCode());
+        long failedDocs = rawFailed == null ? 0L : nonNegative(rawFailed);
+        long indexingDocs = rawPending == null ? 0L : nonNegative(rawPending);
         return new KnowledgeDocStats(failedDocs, indexingDocs);
     }
 

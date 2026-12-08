@@ -5,6 +5,7 @@ import cn.bugstack.ai.infrastructure.dao.po.ConversationTurnStatusPO;
 import cn.bugstack.ai.infrastructure.dao.po.DocumentRootPO;
 import cn.bugstack.ai.infrastructure.dao.po.KnowledgeBasePO;
 import cn.bugstack.ai.infrastructure.dao.po.KnowledgeDocumentPO;
+import cn.bugstack.ai.infrastructure.dao.po.KnowledgeIndexStatusCountPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessageCitationPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessagePO;
 import cn.bugstack.ai.infrastructure.dao.po.ProposalPO;
@@ -40,6 +41,7 @@ public interface IAiDao {
     List<String> activeIndexes(@Param("owner") String owner);
     List<KnowledgeDocumentPO> documents(@Param("base") String base, @Param("offset") int offset, @Param("limit") int limit);
     long countDocuments(@Param("base") String base);
+    List<KnowledgeIndexStatusCountPO> countDocumentsByIndexStatus();
     List<KnowledgeDocumentPO> visibleScope(@Param("baseIds") List<String> baseIds);
     List<KnowledgeDocumentPO> documentsByIds(@Param("ids") List<String> ids);
     int beginIndex(@Param("id") String id, @Param("attempt") String attempt);

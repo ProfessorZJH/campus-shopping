@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "f80be1ed4a0d6db40f071aeabe795b7dd60010ef82fc54282d18a680885d46d6",
+  "schemaFingerprint": "fd9df3d82b874ddb4c23317ec8ee2c41e974317ad03a7b685982ba7f63f622a4",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -116,6 +116,11 @@
       "version": "V20261207_01",
       "file": "V20261207_01__fulfillment_active_pin_uniqueness.sql",
       "sha256": "3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b"
+    },
+    {
+      "version": "V20261208_01",
+      "file": "V20261208_01__async_outbox_task.sql",
+      "sha256": "c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb"
     }
   ]
 }

@@ -625,6 +625,15 @@ class KnowledgeLifecycleResilienceTest {
         }
 
         @Override
+        public java.util.Map<String, Long> countDocumentsByIndexStatus() {
+            java.util.Map<String, Long> counts = new java.util.HashMap<>();
+            for (DocState d : docs.values()) {
+                counts.merge(d.indexStatus, 1L, Long::sum);
+            }
+            return java.util.Map.copyOf(counts);
+        }
+
+        @Override
         public void reserveDocumentQuota(String base, long bytes, int maxDocuments, long maxBytes) {
             String owner = ownerOf(base);
             int currentCount = docCounts.getOrDefault(owner, 0);

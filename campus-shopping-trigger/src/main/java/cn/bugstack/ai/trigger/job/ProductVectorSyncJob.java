@@ -4,6 +4,9 @@ import cn.bugstack.ai.cases.catalog.model.ProductCatalogChangedEvent;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAsyncOutboxRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxPayload;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import jakarta.annotation.PreDestroy;
@@ -14,11 +17,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -113,10 +118,35 @@ public class ProductVectorSyncJob {
         );
     }
 
-    /** 仅在商品写事务提交后入队脏商品 ID；队列满时降级标记全量核对，避免无界内存增长。 */
+    @Autowired(required = false)
+    private IAsyncOutboxRepository outbox;
+
+    /** 商品写事务提交前持久化 PRODUCT_VECTOR_SYNC Outbox 任务，进程崩溃不丢失增量同步信号。 */
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    public void persistOutboxOnProductCatalogChanged(ProductCatalogChangedEvent event) {
+        if (event == null || stopping.get() || outbox == null) {
+            return;
+        }
+        if (!isSafeProductId(event.productId())) {
+            return;
+        }
+        String normalizedId = event.productId().strip();
+        try {
+            String payloadJson = AsyncOutboxPayload.encode(Map.of("productId", normalizedId));
+            outbox.enqueueIfAbsentActive(AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(), normalizedId, normalizedId, payloadJson, 5);
+        } catch (RuntimeException e) {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw e;
+            }
+            log.warn("product_vector_outbox_enqueue_failed productId={} diagnostic={}", normalizedId, FailureDiagnostics.describe(e));
+            fullSweepRequested.set(true);
+        }
+    }
+
+    /** 未挂载持久化 Outbox 仓储时回退至事务后有界内存脏队列；挂载 Outbox 后由 AsyncOutboxWorker 持久消费。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onProductCatalogChanged(ProductCatalogChangedEvent event) {
-        if (event == null || stopping.get()) {
+        if (event == null || stopping.get() || outbox != null) {
             return;
         }
         enqueueDirty(event.productId(), true);
