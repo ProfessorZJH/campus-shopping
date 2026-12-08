@@ -370,7 +370,7 @@ onUnmounted(() => {
         <span class="campus-daypart-pill">
           <Icon name="clock" :size="12" />{{ daypart.label }}
         </span>
-        <strong class="hero-title"><span>AI</span> 预算搭配导购</strong>
+        <strong class="hero-title"><span>AI</span> 导购</strong>
         <span class="campus-ai-sub">按预算与实时库存直接配齐商品卡片，确认后一键加购</span>
       </div>
       <form class="campus-ai-form" @submit.prevent="launchAiGuide()">
