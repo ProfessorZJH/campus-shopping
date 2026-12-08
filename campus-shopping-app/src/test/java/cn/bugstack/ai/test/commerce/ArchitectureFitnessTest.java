@@ -128,8 +128,7 @@ class ArchitectureFitnessTest {
         "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ObservabilityMetricsRegistry.java"
     );
     private static final Set<String> PHASE1_LEGACY_CIRCUIT_BREAKER_FILES = Set.of(
-        "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/DownstreamCircuitBreaker.java",
-        // 存量 Python EndpointCircuitBreaker 位于 provider_http.py，纳入只缩不增清单防止新增第二套 Python 自研熔断状态机。
+        // Java 侧已迁至编程式 Resilience4j 并删除 DownstreamCircuitBreaker；仅保留存量 Python EndpointCircuitBreaker 待后续收敛。
         "ai-service/app/provider_http.py"
     );
     private static final Pattern HAND_ROLLED_RESP2_PATTERN = Pattern.compile(

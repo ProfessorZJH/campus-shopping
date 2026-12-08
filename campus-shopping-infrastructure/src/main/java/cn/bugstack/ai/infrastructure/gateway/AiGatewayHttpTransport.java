@@ -39,6 +39,7 @@ final class AiGatewayHttpTransport {
     static final int MAX_TIMEOUT_SECONDS = 120;
     static final int MAX_JSON_RESPONSE_BYTES = 1_000_000;
     static final int MAX_ERROR_DRAIN_BYTES = 65_536;
+    static final String DEADLINE_HEADER = "X-Deadline-Ms";
 
     private static final int TRACEPARENT_LENGTH = 55;
     private static final int MAX_REQUEST_ID_LENGTH = 128;
@@ -109,19 +110,23 @@ final class AiGatewayHttpTransport {
         int timeoutSeconds,
         ObjectMapper mapper,
         IAiResourceRepository resources,
-        DownstreamCircuitBreaker breaker,
-        DownstreamCircuitBreaker.Permit breakerPermit,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
         String requestId,
         String path,
         Object payload,
         Class<T> type
     ) {
         CompletableFuture<HttpResponse<byte[]>> pending = null;
+        AtomicReference<Runnable> activeBodyCancel = new AtomicReference<>();
+        AtomicBoolean aborted = new AtomicBoolean(false);
         long started = System.nanoTime();
+        int timeout = clampTimeoutSeconds(timeoutSeconds);
+        // CR-07：在获取并发许可与序列化之前即锁定单调纳秒总截止时间，共享于全链路预算。
+        long deadlineNanos = started + TimeUnit.SECONDS.toNanos(timeout);
         int status = 0;
         boolean success = false;
         String failureType = "RemoteStatus";
-        int timeout = clampTimeoutSeconds(timeoutSeconds);
         try (var permit = resources.acquire()) {
             String requestBody;
             try {
@@ -132,21 +137,39 @@ final class AiGatewayHttpTransport {
                 releaseBreakerNeutral(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0L) {
+                throw new TimeoutException("AI 请求总截止时间已耗尽");
+            }
+            long remainingMillis = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos));
             HttpRequest request;
             try {
-                request = buildJsonPostRequest(baseUrl, path, key, requestBody, null, timeout, requestId);
+                request = buildJsonPostRequest(baseUrl, path, key, requestBody, null, remainingMillis, requestId);
             } catch (AppException | IllegalArgumentException e) {
                 failureType = e.getClass().getSimpleName();
                 log.debug("ai_request_build_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
                 releaseBreakerNeutral(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
-            pending = client.sendAsync(request, responseInfo ->
-                responseInfo.statusCode() / 100 == 2
-                    ? new BoundedHttpBodySubscriber(MAX_JSON_RESPONSE_BYTES)
-                    : new BoundedDiscardingBodySubscriber(MAX_ERROR_DRAIN_BYTES)
-            );
-            HttpResponse<byte[]> response = pending.get(timeout, TimeUnit.SECONDS);
+            pending = client.sendAsync(request, responseInfo -> {
+                if (responseInfo.statusCode() / 100 == 2) {
+                    BoundedHttpBodySubscriber sub = new BoundedHttpBodySubscriber(MAX_JSON_RESPONSE_BYTES);
+                    Runnable prev = activeBodyCancel.getAndSet(sub::cancel);
+                    if (prev != null) prev.run();
+                    if (aborted.get()) sub.cancel();
+                    return sub;
+                }
+                BoundedDiscardingBodySubscriber sub = new BoundedDiscardingBodySubscriber(MAX_ERROR_DRAIN_BYTES);
+                Runnable prev = activeBodyCancel.getAndSet(sub::cancel);
+                if (prev != null) prev.run();
+                if (aborted.get()) sub.cancel();
+                return sub;
+            });
+            long waitNanos = deadlineNanos - System.nanoTime();
+            if (waitNanos <= 0L) {
+                throw new TimeoutException("AI 请求总截止时间已耗尽");
+            }
+            HttpResponse<byte[]> response = pending.get(waitNanos, TimeUnit.NANOSECONDS);
             status = response.statusCode();
             if (status / 100 != 2) {
                 // 提取服务明确拒绝的文件输入属于用户可纠正的上传错误；不回显远端正文，也不计为下游故障。
@@ -194,6 +217,12 @@ final class AiGatewayHttpTransport {
             releaseBreakerNeutral(breaker, breakerPermit);
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         } finally {
+            if (!success) {
+                aborted.set(true);
+                // CR-07：必须先 cancel 底层 Flow.Subscription 强关 TCP，再 cancel CompletableFuture。
+                Runnable cancelSub = activeBodyCancel.getAndSet(null);
+                if (cancelSub != null) cancelSub.run();
+            }
             releaseBreakerNeutral(breaker, breakerPermit);
             if (pending != null && !pending.isDone()) pending.cancel(true);
             if (!success) {
@@ -219,8 +248,8 @@ final class AiGatewayHttpTransport {
         int timeoutSeconds,
         ObjectMapper mapper,
         IAiResourceRepository resources,
-        DownstreamCircuitBreaker breaker,
-        DownstreamCircuitBreaker.Permit breakerPermit,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
         String requestId,
         String path,
         Object payload,
@@ -228,6 +257,8 @@ final class AiGatewayHttpTransport {
     ) {
         long started = System.nanoTime();
         int timeout = clampTimeoutSeconds(timeoutSeconds);
+        // CR-07：总截止时间覆盖许可排队、序列化、建连与完整 SSE 消费全周期。
+        long deadline = started + TimeUnit.SECONDS.toNanos(timeout);
         CompletableFuture<HttpResponse<AiSseStreamParser.StreamChunkQueue>> future = null;
         AtomicReference<AiSseStreamParser.StreamChunkQueue> createdStream = new AtomicReference<>();
         AtomicBoolean aborted = new AtomicBoolean(false);
@@ -247,10 +278,16 @@ final class AiGatewayHttpTransport {
                     releaseBreakerNeutral(breaker, breakerPermit);
                     throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 }
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
+                long preSendRemainingNanos = deadline - System.nanoTime();
+                if (preSendRemainingNanos <= 0L) {
+                    failureType = "TimeoutException";
+                    recordBreakerFailure(breaker, breakerPermit);
+                    throw unavailable(new TimeoutException("AI 流式请求总截止时间已耗尽"));
+                }
+                long remainingMillis = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(preSendRemainingNanos));
                 HttpRequest httpRequest;
                 try {
-                    httpRequest = buildJsonPostRequest(baseUrl, path, key, requestBody, "text/event-stream", timeout, requestId);
+                    httpRequest = buildJsonPostRequest(baseUrl, path, key, requestBody, "text/event-stream", remainingMillis, requestId);
                 } catch (AppException | IllegalArgumentException e) {
                     failureType = e.getClass().getSimpleName();
                     log.debug("ai_request_build_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
@@ -274,6 +311,9 @@ final class AiGatewayHttpTransport {
                     response = future.get(remainingNanos, TimeUnit.NANOSECONDS);
                 } catch (TimeoutException e) {
                     failureType = e.getClass().getSimpleName();
+                    aborted.set(true);
+                    AiSseStreamParser.StreamChunkQueue sub = createdStream.get();
+                    if (sub != null) sub.close();
                     future.cancel(true);
                     recordBreakerFailure(breaker, breakerPermit);
                     throw unavailable(e);
@@ -362,13 +402,19 @@ final class AiGatewayHttpTransport {
     }
 
     HttpRequest buildJsonPostRequest(String baseUrl, String path, String key, String requestBody, String acceptHeader, int timeoutSeconds, String requestId) {
+        return buildJsonPostRequest(baseUrl, path, key, requestBody, acceptHeader, TimeUnit.SECONDS.toMillis(clampTimeoutSeconds(timeoutSeconds)), requestId);
+    }
+
+    HttpRequest buildJsonPostRequest(String baseUrl, String path, String key, String requestBody, String acceptHeader, long timeoutMillis, String requestId) {
         if (baseUrl == null || baseUrl.isBlank() || !isValidServiceKey(key)) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
+        long safeMillis = Math.max(1L, Math.min(timeoutMillis, TimeUnit.SECONDS.toMillis(MAX_TIMEOUT_SECONDS)));
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/$", "") + path))
-            .timeout(Duration.ofSeconds(timeoutSeconds))
+            .timeout(Duration.ofMillis(safeMillis))
             .header("Content-Type", "application/json")
-            .header("X-Service-Key", key);
+            .header("X-Service-Key", key)
+            .header(DEADLINE_HEADER, Long.toString(safeMillis));
         if (acceptHeader != null && !acceptHeader.isBlank()) {
             if (!isSafeHeaderValue(acceptHeader)) {
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
@@ -380,7 +426,7 @@ final class AiGatewayHttpTransport {
     }
 
     /** 4xx（含 429 限流/背压与调用方校验失败）不计入下游熔断故障；仅 5xx/非预期状态触发熔断统计。 */
-    static void classifyNon2xxBreaker(int status, DownstreamCircuitBreaker breaker, DownstreamCircuitBreaker.Permit breakerPermit) {
+    static void classifyNon2xxBreaker(int status, GatewayCircuitBreaker breaker, GatewayCircuitBreaker.Permit breakerPermit) {
         if (isClientOrRateLimitStatus(status)) {
             releaseBreakerNeutral(breaker, breakerPermit);
         } else {
@@ -392,15 +438,15 @@ final class AiGatewayHttpTransport {
         return status >= 400 && status < 500;
     }
 
-    static void recordBreakerSuccess(DownstreamCircuitBreaker breaker, DownstreamCircuitBreaker.Permit permit) {
+    static void recordBreakerSuccess(GatewayCircuitBreaker breaker, GatewayCircuitBreaker.Permit permit) {
         if (breaker != null && permit != null) breaker.recordSuccess(permit);
     }
 
-    static void recordBreakerFailure(DownstreamCircuitBreaker breaker, DownstreamCircuitBreaker.Permit permit) {
+    static void recordBreakerFailure(GatewayCircuitBreaker breaker, GatewayCircuitBreaker.Permit permit) {
         if (breaker != null && permit != null) breaker.recordFailure(permit);
     }
 
-    static void releaseBreakerNeutral(DownstreamCircuitBreaker breaker, DownstreamCircuitBreaker.Permit permit) {
+    static void releaseBreakerNeutral(GatewayCircuitBreaker breaker, GatewayCircuitBreaker.Permit permit) {
         if (breaker != null && permit != null) breaker.releaseNeutral(permit);
     }
 
@@ -467,16 +513,24 @@ final class AiGatewayHttpTransport {
         return new AppException(ResponseCode.AI_UNAVAILABLE.getCode(), ResponseCode.AI_UNAVAILABLE.getInfo(), cause);
     }
 
-    /** 有界丢弃非 2xx 错误响应体：避免读取下游正文或被超大错误包拖垮，同时在上限内排空连接复用。 */
+    /** 有界丢弃非 2xx 错误响应体：避免读取下游正文或被超大错误包拖垮，并在取消时立刻强关底层流。 */
     static final class BoundedDiscardingBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
 
         private final int limit;
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        private Flow.Subscription subscription;
+        private final AtomicReference<Flow.Subscription> subscriptionRef = new AtomicReference<>();
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private int discarded;
 
         BoundedDiscardingBodySubscriber(int limit) {
             this.limit = Math.max(1, limit);
+        }
+
+        void cancel() {
+            cancelled.set(true);
+            Flow.Subscription sub = subscriptionRef.getAndSet(null);
+            if (sub != null) sub.cancel();
+            result.complete(EMPTY_BYTES);
         }
 
         @Override
@@ -486,18 +540,30 @@ final class AiGatewayHttpTransport {
 
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
-            this.subscription = subscription;
+            if (cancelled.get()) {
+                subscription.cancel();
+                result.complete(EMPTY_BYTES);
+                return;
+            }
+            subscriptionRef.set(subscription);
+            if (cancelled.get()) {
+                Flow.Subscription current = subscriptionRef.getAndSet(null);
+                if (current != null) current.cancel();
+                result.complete(EMPTY_BYTES);
+                return;
+            }
             subscription.request(Long.MAX_VALUE);
         }
 
         @Override
         public void onNext(List<ByteBuffer> buffers) {
-            if (result.isDone()) return;
+            if (cancelled.get() || result.isDone()) return;
             for (ByteBuffer buffer : buffers) {
                 int remaining = buffer.remaining();
                 buffer.position(buffer.limit());
                 if (remaining > limit - discarded) {
-                    if (subscription != null) subscription.cancel();
+                    Flow.Subscription sub = subscriptionRef.getAndSet(null);
+                    if (sub != null) sub.cancel();
                     result.complete(EMPTY_BYTES);
                     return;
                 }
@@ -507,11 +573,13 @@ final class AiGatewayHttpTransport {
 
         @Override
         public void onError(Throwable failure) {
+            subscriptionRef.set(null);
             result.complete(EMPTY_BYTES);
         }
 
         @Override
         public void onComplete() {
+            subscriptionRef.set(null);
             result.complete(EMPTY_BYTES);
         }
     }

@@ -12,7 +12,10 @@ import codecs
 from dataclasses import dataclass
 import json
 import re
+import time
 from typing import Any, Callable, Iterator
+
+from .provider_http import abort_response_stream, arm_deadline_watchdog, tighten_response_read_timeout
 
 
 MAX_STREAM_LINE_BYTES = 65_536
@@ -148,6 +151,10 @@ class BoundedUtf8LineDecoder:
         return [self._flush_line()]
 
 
+def _close_stream_response(response: Any) -> None:
+    abort_response_stream(response)
+
+
 def iter_bounded_sse_lines(
     response: Any,
     *,
@@ -159,53 +166,79 @@ def iter_bounded_sse_lines(
     total_error: Callable[[], BaseException],
     timeout_error: Callable[[], BaseException],
 ) -> Iterator[str]:
-    """按有界原始字节块读取 SSE/NDJSON 文本行，彻底阻断无换行超大单行触发的 OOM。"""
-    iter_bytes_fn = getattr(response, "iter_bytes", None)
-    if callable(iter_bytes_fn):
-        decoder = BoundedUtf8LineDecoder(
-            max_line_bytes=max_line_bytes,
-            max_total_bytes=max_total_bytes,
-            line_error=line_error,
-            total_error=total_error,
-        )
-        for chunk in iter_bytes_fn():
-            if clock() >= deadline:
-                raise timeout_error() from None
-            if not chunk:
-                continue
-            for line in decoder.feed(chunk):
+    """按有界原始字节块读取 SSE/NDJSON 文本行，彻底阻断无换行超大单行 OOM 与慢滴流/响应头延迟后卡死续命。"""
+    if clock is time.monotonic:
+        if clock() >= deadline:
+            abort_response_stream(response)
+            raise timeout_error() from None
+        tighten_response_read_timeout(response, deadline, clock=clock)
+    timer, watchdog_fired = arm_deadline_watchdog(response, deadline, clock=clock)
+
+    try:
+        iter_bytes_fn = getattr(response, "iter_bytes", None)
+        if callable(iter_bytes_fn):
+            decoder = BoundedUtf8LineDecoder(
+                max_line_bytes=max_line_bytes,
+                max_total_bytes=max_total_bytes,
+                line_error=line_error,
+                total_error=total_error,
+            )
+            for chunk in iter_bytes_fn():
+                if clock() >= deadline:
+                    abort_response_stream(response)
+                    raise timeout_error() from None
+                if not chunk:
+                    tighten_response_read_timeout(response, deadline, clock=clock)
+                    continue
+                for line in decoder.feed(chunk):
+                    yield line
+                    if clock() >= deadline:
+                        abort_response_stream(response)
+                        raise timeout_error() from None
+                tighten_response_read_timeout(response, deadline, clock=clock)
+            for line in decoder.finish():
                 yield line
                 if clock() >= deadline:
+                    abort_response_stream(response)
                     raise timeout_error() from None
-        for line in decoder.finish():
-            yield line
-            if clock() >= deadline:
-                raise timeout_error() from None
-        return
+            return
 
-    total_raw_bytes = 0
-    for line in response.iter_lines():
-        if clock() >= deadline:
+        total_raw_bytes = 0
+        for line in response.iter_lines():
+            if clock() >= deadline:
+                abort_response_stream(response)
+                raise timeout_error() from None
+            if isinstance(line, bytes):
+                raw_wire_len = len(line) + 1
+                raw_content = line[:-1] if line.endswith(b"\r") else line
+                total_raw_bytes += raw_wire_len
+                if total_raw_bytes > max_total_bytes:
+                    raise total_error()
+                if len(raw_content) > max_line_bytes:
+                    raise line_error()
+                line = raw_content.decode("utf-8", "replace")
+            else:
+                if line.endswith("\r"):
+                    line = line[:-1]
+                line_bytes = len(line.encode("utf-8"))
+                total_raw_bytes += line_bytes + 1
+                if total_raw_bytes > max_total_bytes:
+                    raise total_error()
+                if line_bytes > max_line_bytes:
+                    raise line_error()
+            yield line
+            tighten_response_read_timeout(response, deadline, clock=clock)
+    except BaseException as exc:
+        if watchdog_fired.is_set() or (
+            clock is time.monotonic
+            and (clock() >= deadline or (exc.__class__.__name__ == "ReadTimeout" and clock() >= deadline - 0.05))
+        ):
+            abort_response_stream(response)
             raise timeout_error() from None
-        if isinstance(line, bytes):
-            raw_wire_len = len(line) + 1
-            raw_content = line[:-1] if line.endswith(b"\r") else line
-            total_raw_bytes += raw_wire_len
-            if total_raw_bytes > max_total_bytes:
-                raise total_error()
-            if len(raw_content) > max_line_bytes:
-                raise line_error()
-            line = raw_content.decode("utf-8", "replace")
-        else:
-            if line.endswith("\r"):
-                line = line[:-1]
-            line_bytes = len(line.encode("utf-8"))
-            total_raw_bytes += line_bytes + 1
-            if total_raw_bytes > max_total_bytes:
-                raise total_error()
-            if line_bytes > max_line_bytes:
-                raise line_error()
-        yield line
+        raise
+    finally:
+        if timer is not None:
+            timer.cancel()
 
 
 class IncrementalStreamParser:
