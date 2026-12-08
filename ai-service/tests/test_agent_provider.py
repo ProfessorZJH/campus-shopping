@@ -218,12 +218,13 @@ def test_runtime_llm_updates_readiness_dependency_state(tmp_path, monkeypatch):
     monkeypatch.setattr("app.agent_provider.httpx.Client", lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs))
     cfg = settings(tmp_path)
     app = create_app(cfg)
+    model = OpenAICompatibleToolModel(cfg)
     try:
         with TestClient(app) as client:
             before = client.get("/ready", headers={"X-Service-Key": KEY}).json()
             assert before["dependencies"]["llm"]["state"] == "UNVERIFIED"
 
-            app.state.runtime_bridge.model.complete(messages=[{"role": "user", "content": "测试就绪"}], tools=TOOLS, metadata={"runId": "r-ready"})
+            model.complete(messages=[{"role": "user", "content": "测试就绪"}], tools=TOOLS, metadata={"runId": "r-ready"})
             after_ok = client.get("/ready", headers={"X-Service-Key": KEY}).json()
             assert after_ok["dependencies"]["llm"]["state"] == "UP"
 
@@ -231,10 +232,11 @@ def test_runtime_llm_updates_readiness_dependency_state(tmp_path, monkeypatch):
             _time.sleep(0.01)
             state["status"] = 503
             with pytest.raises(AgentModelError, match="UPSTREAM_5XX"):
-                app.state.runtime_bridge.model.complete(messages=[{"role": "user", "content": "测试降级"}], tools=TOOLS, metadata={"runId": "r-fail"})
+                model.complete(messages=[{"role": "user", "content": "测试降级"}], tools=TOOLS, metadata={"runId": "r-fail"})
             after_fail = client.get("/ready", headers={"X-Service-Key": KEY}).json()
             assert after_fail["dependencies"]["llm"]["state"] == "DEGRADED"
     finally:
+        model.close()
         app.state.store.close()
 
 

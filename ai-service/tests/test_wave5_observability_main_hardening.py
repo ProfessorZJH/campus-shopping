@@ -585,24 +585,18 @@ def test_metrics_and_readiness_headers_and_lifespan_graceful_shutdown(tmp_path, 
     class FakeClient:
         def close(self):
             closed.append("products.client")
+            raise RuntimeError("close failure sk-live-SHUTDOWNSECRET")
 
     class FakeExecutor:
         def shutdown(self, wait=True):
             closed.append(f"executor:wait={wait}")
 
-    orig_bridge_close = app.state.runtime_bridge.close
     orig_store_close = app.state.store.close
-
-    def failing_bridge_close():
-        closed.append("runtime_bridge")
-        orig_bridge_close()
-        raise RuntimeError("close failure sk-live-SHUTDOWNSECRET")
 
     def tracked_store_close():
         closed.append("store")
         orig_store_close()
 
-    app.state.runtime_bridge.close = failing_bridge_close
     app.state.products._client = FakeClient()
     app.state.executor = FakeExecutor()
     app.state.store.close = tracked_store_close
@@ -624,8 +618,8 @@ def test_metrics_and_readiness_headers_and_lifespan_graceful_shutdown(tmp_path, 
             assert rd.headers["cache-control"] == "no-store"
             assert rd.json()["storage"] == "UP"
 
-    # Even though runtime_bridge.close raised, ALL remaining resources were still cleanly closed and zero secret logged.
-    assert closed == ["runtime_bridge", "products.client", "executor:wait=False", "store"]
+    # Even though products.client.close raised, ALL remaining resources were still cleanly closed and zero secret logged.
+    assert closed == ["products.client", "executor:wait=False", "store"]
     assert "sk-live-SHUTDOWNSECRET" not in caplog.text
 
 
@@ -737,124 +731,18 @@ def test_request_body_limit_blocks_cl_te_smuggling_crlf_huge_int_head_and_enforc
     assert reads_ok == 2 and downstream_called == 1
 
 
-def test_verify_service_key_fail_closed_and_runtime_turn_header_hardening(tmp_path):
-    """验证空/畸形服务端密钥 fail-closed，以及 /internal/v1/agent/runtime/turn 的重复头、no-store 与 traceparent 隔离。"""
-    import hashlib
-    from app.runtime_bridge import RuntimeBridgeRequest, RuntimeScope, RuntimeToolDefinition, capability_signature
-
+def test_verify_service_key_fail_closed_and_removed_runtime_turn_route(tmp_path):
+    """验证空/畸形服务端密钥 fail-closed，以及 Phase 3.2 已物理移除 /internal/v1/agent/runtime/turn 路由。"""
     # Empty, whitespace-only, control-char, surrogate, or None configured secrets ALWAYS fail closed.
     for bad_expected in ("", "   ", KEY + "\r\n", KEY + "\ud800", None):
         assert _verify_service_key(bad_expected if isinstance(bad_expected, str) else "", bad_expected) is False  # type: ignore[arg-type]
         assert _verify_service_key(KEY, bad_expected) is False  # type: ignore[arg-type]
 
-    class StubModel:
-        def complete(self, **kwargs):
-            return {"choices": [{"message": {"content": "导购回复正常"}}], "usage": {"total_tokens": 12}}
-
-        def close(self):
-            pass
-
     app = create_app(Settings(KEY, str(tmp_path / "rt.db")))
-    app.state.runtime_bridge.model = StubModel()
-
-    req = RuntimeBridgeRequest(
-        runId="run-w5-adv-1",
-        requestId="req-w5-adv-12345678",
-        phase="START",
-        question="推荐一款无糖茶饮",
-        scope=RuntimeScope(
-            userId="u1",
-            identityKind="consumer",
-            conversationId="c1",
-            turnToken="tok-1",
-            turnExpiresAt=4102444800.0,
-        ),
-        allowedTools=[RuntimeToolDefinition(name="search_products", readOnly=True)],
-    )
-    payload_bytes = json.dumps(req.model_dump(by_alias=True, exclude_none=True)).encode("utf-8")
-    cap = "cap-w5-secret"
-    sig = capability_signature(KEY, req.runId, req.requestId, req.scope.turnExpiresAt)
-    dig = hashlib.sha256(cap.encode("utf-8")).hexdigest()
-
-    async def send_runtime_raw(headers: list[tuple[bytes, bytes]]) -> tuple[int, dict[bytes, bytes], dict[str, Any]]:
-        status = 0
-        out_headers: dict[bytes, bytes] = {}
-        chunks: list[bytes] = []
-        sent_body = False
-
-        async def _recv():
-            nonlocal sent_body
-            if not sent_body:
-                sent_body = True
-                return {"type": "http.request", "body": payload_bytes, "more_body": False}
-            return {"type": "http.disconnect"}
-
-        async def _send(msg):
-            nonlocal status
-            if msg["type"] == "http.response.start":
-                status = msg["status"]
-                out_headers.update(dict(msg["headers"]))
-            elif msg["type"] == "http.response.body":
-                chunks.append(msg.get("body", b""))
-
-        await app(
-            {
-                "type": "http",
-                "asgi": {"version": "3.0"},
-                "http_version": "1.1",
-                "method": "POST",
-                "scheme": "http",
-                "path": "/internal/v1/agent/runtime/turn",
-                "raw_path": b"/internal/v1/agent/runtime/turn",
-                "query_string": b"",
-                "headers": headers,
-                "client": ("127.0.0.1", 12345),
-                "server": ("testserver", 80),
-            },
-            _recv,
-            _send,
-        )
-        return status, out_headers, json.loads(b"".join(chunks).decode("utf-8"))
-
-    base_headers = [
-        (b"content-type", b"application/json"),
-        (b"x-service-key", KEY.encode("ascii")),
-        (b"x-agent-capability", cap.encode("ascii")),
-        (b"x-agent-capability-signature", sig.encode("ascii")),
-        (b"x-agent-capability-digest", dig.encode("ascii")),
-        (b"x-request-id", req.requestId.encode("ascii")),
-    ]
-
-    # 1) Valid request propagates traceparent child span, X-Request-ID, and enforces no-store on 200.
-    st_ok, hdrs_ok, body_ok = asyncio.run(send_runtime_raw(base_headers + [(b"traceparent", VALID_TP.encode("ascii"))]))
-    assert st_ok == 200
-    assert body_ok["status"] == "FINAL"
-    assert body_ok["answer"] == "导购回复正常"
-    assert hdrs_ok[b"cache-control"] == b"no-store"
-    assert hdrs_ok[b"x-content-type-options"] == b"nosniff"
-    assert hdrs_ok[b"x-request-id"].decode("ascii") == req.requestId
-    tp_out = hdrs_ok[b"traceparent"].decode("ascii")
-    assert tp_out.startswith(f"00-{VALID_TID}-") and tp_out != VALID_TP
-
-    # 2) CRLF traceparent on runtime/turn is stripped & minted cleanly without injecting headers.
-    st_crlf, hdrs_crlf, _ = asyncio.run(
-        send_runtime_raw(base_headers + [(b"traceparent", (VALID_TP + "\r\nX-Evil: 1").encode("ascii"))])
-    )
-    assert st_crlf == 200
-    assert not hdrs_crlf[b"traceparent"].decode("ascii").startswith(f"00-{VALID_TID}-")
-    assert b"x-evil" not in hdrs_crlf
-
-    # 3) Duplicate X-Request-ID -> 422 REQUEST_ID_INVALID; duplicate capability headers -> 401 AUTH_INVALID.
-    st_dup_rid, _, body_dup_rid = asyncio.run(
-        send_runtime_raw(base_headers + [(b"x-request-id", b"req-other-12345678")])
-    )
-    assert st_dup_rid == 422 and body_dup_rid == {"errorCode": "REQUEST_ID_INVALID"}
-
-    st_dup_cap, _, body_dup_cap = asyncio.run(
-        send_runtime_raw(base_headers + [(b"x-agent-capability", b"cap-other")])
-    )
-    assert st_dup_cap == 401 and body_dup_cap == {"errorCode": "AUTH_INVALID"}
-    app.state.store.close()
+    assert not hasattr(app.state, "runtime_bridge")
+    with TestClient(app, headers={"X-Service-Key": KEY}) as client:
+        resp = client.post("/internal/v1/agent/runtime/turn", json={})
+        assert resp.status_code == 404
 
 
 def test_500_correlation_redaction_bypasses_and_sse_surrogates(tmp_path, monkeypatch, caplog):
@@ -944,13 +832,8 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
     app = create_app(Settings(KEY, str(tmp_path / "life-async.db")))
     events: list[str] = []
 
-    class AsyncAcloseClient:
+    class HangingAsyncClient:
         async def aclose(self):
-            await asyncio.sleep(0)
-            events.append("async_aclose")
-
-    class HangingAsyncRedis:
-        async def close(self):
             events.append("hanging_started")
             await asyncio.sleep(10.0)
             events.append("hanging_finished")
@@ -964,8 +847,7 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
             raise TypeError("internal body bug sk-live-EXECSECRET")
 
     exec_mock = TypeErrorBodyExecutor()
-    app.state.products._client = AsyncAcloseClient()
-    app.state.runtime_bridge = HangingAsyncRedis()
+    app.state.products._client = HangingAsyncClient()
     app.state.executor = exec_mock
 
     orig_store_close = app.state.store.close
@@ -980,7 +862,7 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
         with TestClient(app, headers={"X-Service-Key": KEY}) as client:
             assert client.get("/health").status_code == 200
 
-    assert events == ["hanging_started", "async_aclose", "async_store_close"]
+    assert events == ["hanging_started", "async_store_close"]
     assert exec_mock.calls == [False]  # Never retried with blocking wait=True.
     assert "sk-live-EXECSECRET" not in caplog.text
 

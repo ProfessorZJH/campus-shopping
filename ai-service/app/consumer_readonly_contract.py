@@ -1,9 +1,9 @@
 """Versioned consumer read-only tool contracts.
 
-This module deliberately stays outside :func:`default_registry` and
-``RuntimeBridge._tools`` until the Java gateway and Python schemas are
-released together.  Tests and a future loopback adapter can opt in by
-calling :func:`consumer_readonly_registry` with ``enabled=True``.
+This module deliberately stays outside :func:`default_registry` until the Java
+gateway and Python schemas are released together. Tests and a future loopback
+adapter can opt in by calling :func:`consumer_readonly_registry` with
+``enabled=True``.
 """
 from __future__ import annotations
 

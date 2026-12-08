@@ -444,15 +444,9 @@ def test_redis_cache_concurrent_high_cardinality_lru_bound():
 # ---------------------------------------------------------------------------
 
 
-def test_execution_gate_capacity_validation_concurrency_and_runtime_worker_permit_handoff(
+def test_execution_gate_capacity_validation_and_concurrency(
     isolated_observability, tmp_path
 ):
-    from datetime import datetime, timedelta, timezone
-    from fastapi.testclient import TestClient
-    import hashlib
-    from app.main import create_app
-    from app.runtime_bridge import capability_signature
-
     # 1) ADR-03 方案 Y：不再暴露 DistributedExecutionGate，仅保留轻量进程内 ExecutionGate。
     assert not hasattr(obs, "DistributedExecutionGate")
     with pytest.raises(ValueError):
@@ -487,78 +481,6 @@ def test_execution_gate_capacity_validation_concurrency_and_runtime_worker_permi
         th.join(timeout=15)
     assert not stress_errors
     assert stress_gate.snapshot()["active"] == 0
-
-    # 3) AGENTS.md 强不变量回归：/internal/v1/agent/runtime/turn 超时时若模型工作线程未退出，
-    #    必须继续持有 ExecutionGate 许可直到工作线程真正退出，防止绕过并发上限。
-    svc_key = "wave4-permit-handoff-key-24chars"
-    cap = "cap-permit-handoff"
-    dig = hashlib.sha256(cap.encode()).hexdigest()
-    worker_entered = threading.Event()
-    allow_worker_exit = threading.Event()
-
-    class SlowModel:
-        def complete(self, **kwargs):
-            worker_entered.set()
-            allow_worker_exit.wait(timeout=5.0)
-            return {"choices": [{"message": {"content": "late finish"}}]}
-
-    app = create_app(Settings(svc_key, str(tmp_path / "permit.db"), max_concurrent_requests=1))
-    app.state.runtime_bridge.model = SlowModel()
-    app.state.runtime_bridge._max_turn_seconds = 0.12
-
-    expires = (datetime.now(timezone.utc) + timedelta(seconds=120)).timestamp()
-    req_body = {
-        "protocolVersion": "1.0",
-        "runId": "run-permit-1",
-        "requestId": "req-permit-1",
-        "phase": "START",
-        "question": "推荐护眼台灯",
-        "scope": {
-            "userId": "u1",
-            "identityKind": "consumer",
-            "conversationId": "c1",
-            "turnToken": "tok-1",
-            "turnExpiresAt": expires,
-        },
-        "allowedTools": [
-            {
-                "name": "search_products",
-                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-            }
-        ],
-    }
-    sig1 = capability_signature(svc_key, "run-permit-1", "req-permit-1", expires)
-    headers1 = {
-        "X-Service-Key": svc_key,
-        "X-Agent-Capability": cap,
-        "X-Agent-Capability-Signature": sig1,
-        "X-Agent-Capability-Digest": dig,
-        "X-Request-ID": "req-permit-1",
-    }
-    try:
-        with TestClient(app) as client:
-            r1 = client.post("/internal/v1/agent/runtime/turn", json=req_body, headers=headers1)
-            assert r1.status_code == 503
-            assert r1.json()["errorCode"] == "UPSTREAM_TIMEOUT"
-            assert worker_entered.is_set()
-            # 工作线程仍在阻塞执行，许可必须继续持有，第 2 个并发请求必须被 429 拒绝！
-            assert app.state.gate.snapshot()["active"] == 1
-
-            req_body2 = {**req_body, "requestId": "req-permit-2"}
-            sig2 = capability_signature(svc_key, "run-permit-1", "req-permit-2", expires)
-            headers2 = {**headers1, "X-Agent-Capability-Signature": sig2, "X-Request-ID": "req-permit-2"}
-            r2 = client.post("/internal/v1/agent/runtime/turn", json=req_body2, headers=headers2)
-            assert r2.status_code == 429
-            assert r2.json()["errorCode"] == "RUNTIME_BUSY"
-
-            # 放行后台工作线程，许可应在退出后归零并恢复准入。
-            allow_worker_exit.set()
-            deadline = time.monotonic() + 2.0
-            while app.state.gate.snapshot()["active"] != 0 and time.monotonic() < deadline:
-                time.sleep(0.01)
-            assert app.state.gate.snapshot()["active"] == 0
-    finally:
-        allow_worker_exit.set()
 
 
 def test_observability_bounded_cardinality_prometheus_escaping_nan_clamping_and_log_redaction(
