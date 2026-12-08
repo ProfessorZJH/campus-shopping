@@ -16,7 +16,7 @@ from app.agent_contract import (
     UnknownToolError,
     default_registry,
 )
-from app.agent_runtime import AgentContractError, AgentRuntime, ToolCallAccumulator
+from app.agent_runtime import AgentContractError, AgentRuntime, BoundedReadOnlyToolLoop
 from app.agent_evidence import EvidenceRecorder, safe_exception_code, safe_metadata
 from app.config import Settings
 from app.main import create_app
@@ -356,196 +356,25 @@ def test_fact_revalidation_accepts_any_available_sku_for_a_product():
     assert [candidate["productId"] for candidate in result] == ["p-1"]
 
 
-def test_stream_accumulator_preserves_repeated_argument_fragments():
-    accumulator = ToolCallAccumulator()
-    accumulator.accept(
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "tool_calls": [
-                            {
-                                "index": 0,
-                                "id": "call-1",
-                                "function": {"name": "search_products", "arguments": "{\"query\":\""},
-                            }
-                        ]
-                    }
-                }
-            ]
-        }
-    )
-    accumulator.accept({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "ab"}}]}}]})
-    accumulator.accept({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "ab"}}]}}]})
-    accumulator.accept({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "\"}"}}]}}]})
-    accumulator.accept({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
-    content, calls, usage = accumulator.finish()
-    assert content == ""
-    assert len(calls) == 1 and calls[0].arguments == {"query": "abab"}
-    assert usage == {}
+def test_bounded_readonly_tool_loop_is_stateless_and_respects_step_and_cancel_caps():
+    import threading
 
+    loop = BoundedReadOnlyToolLoop(FakeModel([tool_call(), {"message": {"role": "assistant", "content": "只读查询完成"}, "finish_reason": "stop"}]), default_registry(searcher), evidence_status="STUB")
+    assert loop is not None
+    res = loop.run("查茶", scope())
+    assert res.status == "COMPLETED"
+    assert len(res.tool_calls) == 1
+    diag = loop.diagnostics()
+    assert diag["stateless"] is True
+    assert diag["maxSteps"] == 3
+    assert diag["completed"] == 1
+    assert diag["activeRuns"] == 0
 
-def test_stream_accumulator_requires_terminal_finish_reason_and_provider_call_id():
-    accumulator = ToolCallAccumulator()
-    accumulator.accept(
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "tool_calls": [
-                            {"index": 0, "function": {"name": "search_products", "arguments": '{"query":"茶"}'}}
-                        ]
-                    }
-                }
-            ]
-        }
-    )
-    with pytest.raises(AgentContractError, match="STREAM_NOT_NORMALLY_TERMINATED"):
-        accumulator.finish()
-
-    accumulator.accept({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
-    with pytest.raises(AgentContractError, match="INVALID_STREAM_TOOL_CALL"):
-        accumulator.finish()
-
-
-def test_stream_accumulator_rejects_non_function_tool_type():
-    accumulator = ToolCallAccumulator()
-    with pytest.raises(AgentContractError, match="INVALID_STREAM_TOOL_CALL"):
-        accumulator.accept(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "type": "custom",
-                                    "id": "call-1",
-                                    "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
-                                }
-                            ]
-                        }
-                    }
-                ]
-            }
-        )
-
-
-def test_stream_accumulator_rejects_conflicting_call_identity_and_tool_only_without_calls():
-    accumulator = ToolCallAccumulator()
-    accumulator.accept(
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "tool_calls": [
-                            {"index": 0, "id": "call-1", "function": {"name": "search_products", "arguments": "{"}},
-                        ]
-                    }
-                }
-            ]
-        }
-    )
-    with pytest.raises(AgentContractError, match="STREAM_TOOL_CALL_CONFLICT"):
-        accumulator.accept(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {"index": 0, "id": "call-2", "function": {"arguments": "}"}},
-                            ]
-                        }
-                    }
-                ]
-            }
-        )
-
-    empty = ToolCallAccumulator()
-    empty.accept({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})
-    with pytest.raises(AgentContractError, match="STREAM_TOOL_CALL_FINISH_MISMATCH"):
-        empty.finish()
-
-
-@pytest.mark.parametrize("index", [-1, True, 1.5, "1"])
-def test_stream_accumulator_rejects_malformed_tool_index(index):
-    accumulator = ToolCallAccumulator()
-    with pytest.raises(AgentContractError, match="INVALID_STREAM_TOOL_CALL"):
-        accumulator.accept(
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {"index": index, "id": "call-1", "function": {"name": "search_products", "arguments": "{}"}},
-                            ]
-                        }
-                    }
-                ]
-            }
-        )
-
-
-def test_stream_accumulator_deduplicates_only_explicit_event_replays():
-    accumulator = ToolCallAccumulator()
-    chunk = {
-        "_event_id": "event-1",
-        "choices": [{"delta": {"content": "a"}}],
-    }
-    accumulator.accept(chunk)
-    accumulator.accept(chunk)
-    accumulator.accept({"choices": [{"delta": {}, "finish_reason": "stop"}]})
-    content, calls, _ = accumulator.finish()
-    assert content == "a"
-    assert calls == []
-
-
-def test_stream_runtime_executes_tool_once_and_handles_invalid_json_safely():
-    stream = [
-        [
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call-1",
-                                    "function": {"name": "search_products", "arguments": "{\"query\":"},
-                                }
-                            ]
-                        }
-                    }
-                ]
-            },
-            {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "\"茶\"}"}}]}}]},
-            {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
-        ],
-        [{"choices": [{"delta": {"content": "完成"}, "finish_reason": "stop"}]}],
-    ]
-    runtime = AgentRuntime(FakeModel(stream), default_registry(searcher), evidence_status="STUB")
-    result = runtime.run_stream("查茶", scope())
-    assert result.status == "COMPLETED"
-    assert len(result.tool_calls) == 1
-    assert result.tool_calls[0].status == "SUCCEEDED"
-
-    bad = ToolCallAccumulator()
-    bad.accept(
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "tool_calls": [
-                            {"index": 0, "function": {"name": "search_products", "arguments": "{bad"}}
-                        ]
-                    },
-                    "finish_reason": "tool_calls",
-                }
-            ]
-        }
-    )
-    with pytest.raises(Exception):
-        bad.finish()
+    cancel = threading.Event()
+    cancel.set()
+    cancelled = BoundedReadOnlyToolLoop(FakeModel([tool_call()]), default_registry(searcher), evidence_status="STUB").run("取消", scope(), cancel_event=cancel)
+    assert cancelled.status == "FAILED"
+    assert cancelled.error_code == "RUN_CANCELLED"
 
 
 def test_runtime_rejects_native_tool_call_without_provider_id():

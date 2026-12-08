@@ -43,7 +43,6 @@ from .observability import (
 from .product_index import ProductIndex
 from .provider_http import request_deadline_mono
 from .retrieval import KnowledgeStore
-from .runtime_bridge import RuntimeBridge, RuntimeBridgeError, RuntimeBridgeRequest
 
 _DEFAULT_BODY_LIMIT_BYTES = 4_000_000
 _MAX_DEADLINE_HEADER_SECONDS = 180.0
@@ -389,7 +388,6 @@ def create_app(settings: Settings | None = None):
             yield
         finally:
             with anyio.CancelScope(shield=True):
-                await _safe_close("runtime_bridge", getattr(app.state, "runtime_bridge", None))
                 products_ref = getattr(app.state, "products", None)
                 has_products_closer = products_ref is not None and (
                     callable(getattr(products_ref, "aclose", None)) or callable(getattr(products_ref, "close", None))
@@ -411,7 +409,6 @@ def create_app(settings: Settings | None = None):
     app.state.store = store
     app.state.products = products
     app.state.gate = gate
-    app.state.runtime_bridge = RuntimeBridge(settings)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_request: Request, exc: RequestValidationError):
@@ -535,74 +532,6 @@ def create_app(settings: Settings | None = None):
             },
             headers=_NO_STORE_HEADERS,
         )
-
-    @app.post("/internal/v1/agent/runtime/turn")
-    def agent_runtime_turn(
-        request: RuntimeBridgeRequest,
-        http_request: Request,
-        x_service_key: Annotated[str | None, Header(alias="X-Service-Key")] = None,
-        x_agent_capability: Annotated[str | None, Header(alias="X-Agent-Capability")] = None,
-        x_agent_capability_signature: Annotated[str | None, Header(alias="X-Agent-Capability-Signature")] = None,
-        x_agent_capability_digest: Annotated[str | None, Header(alias="X-Agent-Capability-Digest")] = None,
-        x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
-    ):
-        single, raw_key = _extract_single_header(http_request, "x-service-key", x_service_key)
-        if not single or not _verify_service_key(raw_key, settings.api_key):
-            return JSONResponse(status_code=401, content={"errorCode": "AUTH_INVALID"}, headers=_NO_STORE_HEADERS)
-        single_cap, raw_cap = _extract_single_header(http_request, "x-agent-capability", x_agent_capability)
-        single_sig, raw_sig = _extract_single_header(
-            http_request, "x-agent-capability-signature", x_agent_capability_signature
-        )
-        single_dig, raw_dig = _extract_single_header(http_request, "x-agent-capability-digest", x_agent_capability_digest)
-        if not (single_cap and single_sig and single_dig):
-            return JSONResponse(status_code=401, content={"errorCode": "AUTH_INVALID"}, headers=_NO_STORE_HEADERS)
-        single_rid, raw_rid = _extract_single_header(http_request, "x-request-id", x_request_id)
-        if not single_rid or not raw_rid or _has_control_or_non_ascii(raw_rid) or raw_rid != request.requestId:
-            return JSONResponse(status_code=422, content={"errorCode": "REQUEST_ID_INVALID"}, headers=_NO_STORE_HEADERS)
-        header_deadline = _parse_deadline_seconds(http_request)
-        effective_turn_deadline = (
-            min(app.state.runtime_bridge._max_turn_seconds, header_deadline)
-            if header_deadline is not None
-            else None
-        )
-        if not gate.acquire(blocking=False):
-            return JSONResponse(status_code=429, content={"errorCode": "RUNTIME_BUSY"}, headers=_NO_STORE_HEADERS)
-        permit_lock = threading.Lock()
-        permit_released = False
-        permit_transferred = False
-
-        def release_permit_once() -> None:
-            nonlocal permit_released
-            with permit_lock:
-                if permit_released:
-                    return
-                permit_released = True
-            gate.release()
-
-        def handoff_permit():
-            nonlocal permit_transferred
-            with permit_lock:
-                permit_transferred = True
-            return release_permit_once
-        try:
-            body = app.state.runtime_bridge.turn(
-                request,
-                service_key=raw_key or "",
-                capability=raw_cap,
-                signature=raw_sig,
-                capability_digest=raw_dig,
-                deadline_seconds=effective_turn_deadline,
-                on_worker_detached=handoff_permit,
-            ).model_dump(by_alias=True, exclude_none=True)
-            return JSONResponse(content=body, headers=_NO_STORE_HEADERS)
-        except RuntimeBridgeError as error:
-            return JSONResponse(status_code=error.status, content={"errorCode": error.code}, headers=_NO_STORE_HEADERS)
-        except Exception as error:
-            failure("agent.runtime", error)
-            return JSONResponse(status_code=503, content={"errorCode": "AI_UNAVAILABLE"}, headers=_NO_STORE_HEADERS)
-        finally:
-            if not permit_transferred:
-                release_permit_once()
 
     @app.post("/v1/index", dependencies=[Depends(authorized)])
     def index(request: IndexRequest):

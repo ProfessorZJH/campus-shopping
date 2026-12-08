@@ -149,16 +149,8 @@ def run_stub(recorder: EvidenceRecorder) -> None:
 
     recorder.check("stub_native_tool_call_and_continued_answer", native_tool_call)
 
-    def streaming_tool_call():
-        streamed = AgentRuntime(ScriptedModel(), registry, model_name="controlled-stub", evidence_status="STUB").run_stream("找茶", scope())
-        if streamed.status != "COMPLETED" or len(streamed.tool_calls) != 1:
-            raise AssertionError("Stub streaming tool call contract failed")
-        return {"toolCalls": len(streamed.tool_calls), "durationMs": streamed.duration_ms}
-
-    recorder.check("stub_streaming_tool_arguments_execute_once", streaming_tool_call)
-
     def no_business_write():
-        if searcher.calls != 2:
+        if searcher.calls != 1:
             raise AssertionError("stub should invoke only the read-only searcher")
         return {"businessWrites": False, "registeredTools": [item["function"]["name"] for item in registry.definitions()]}
 
@@ -168,13 +160,11 @@ def run_stub(recorder: EvidenceRecorder) -> None:
 def run_real_model(recorder: EvidenceRecorder, settings: Settings) -> None:
     if not live_configured(settings)["llm"]:
         recorder.mark_not_run("real_native_tool_call", "LLM_BASE_URL/LLM_API_KEY/LLM_MODEL 未完整配置")
-        recorder.mark_not_run("real_streaming_tool_call", "LLM_BASE_URL/LLM_API_KEY/LLM_MODEL 未完整配置")
         return
     try:
         validate_service_url(settings.llm_url, "LLM", settings.trusted_http_hosts)
     except ValueError:
         recorder.mark_not_run("real_native_tool_call", "LLM 服务地址未通过 TLS/内网 HTTP 安全校验")
-        recorder.mark_not_run("real_streaming_tool_call", "LLM 服务地址未通过 TLS/内网 HTTP 安全校验")
         return
     searcher = FixtureSearcher()
     runtime = AgentRuntime(
@@ -200,22 +190,6 @@ def run_real_model(recorder: EvidenceRecorder, settings: Settings) -> None:
         }
 
     recorder.check("real_native_tool_call", native_tool_call)
-
-    def streaming_tool_call():
-        result = runtime.run_stream("请流式检索无糖茶", scope())
-        if result.status != "COMPLETED" or not result.tool_calls:
-            raise AgentModelError(result.error_code or "REAL_STREAMING_TOOL_CALL_FAILED")
-        return {
-            "model": settings.llm_model,
-            "toolCalls": len(result.tool_calls),
-            "toolCallStatuses": [item.status for item in result.tool_calls],
-            "continuedAnswer": bool(result.answer.strip()),
-            "answerChars": len(result.answer),
-            "usage": result.usage,
-            "durationMs": result.duration_ms,
-        }
-
-    recorder.check("real_streaming_tool_call", streaming_tool_call)
 
 
 def run_real_embedding(recorder: EvidenceRecorder, settings: Settings) -> None:
