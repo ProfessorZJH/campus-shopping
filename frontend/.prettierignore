@@ -1,0 +1,4 @@
+# Auto-generated OpenAPI TypeScript contract (verified by python scripts/generate-ts-api.py --check)
+src/api/generated.ts
+ui.bundle.js
+ui-build.json

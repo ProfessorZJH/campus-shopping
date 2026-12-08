@@ -10,7 +10,7 @@ import {
   replaceSession,
 } from '../services/store.js';
 import { api } from '../services/api.js';
-import { createRealtimeClient } from '../services/realtime-client.ts';
+import { realtimeHub } from '../services/realtime-hub.ts';
 import AuthDialog from './AuthDialog.vue';
 import { designTheme } from '../services/design-theme.js';
 import { merchantNav, adminNav, merchantPermissions } from '../services/backoffice-metadata.js';
@@ -67,7 +67,7 @@ export default {
       if (nav?.clientWidth)
         nav.querySelector('button.active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     };
-    const realtime = createRealtimeClient({
+    const realtimeSub = realtimeHub.subscribe({
       merchantId: () => store.merchantId,
       userId: currentActorId,
       canConnect: () => props.role === 'merchant' && !preview && Boolean(currentActorId()),
@@ -93,12 +93,9 @@ export default {
     watch(
       [() => props.role, () => store.merchantId, currentActorId, () => store.identityVersion],
       ([, nextMid, nextActor, nextVer], [, prevMid, prevActor, prevVer] = []) => {
-        if (nextVer !== prevVer || nextActor !== prevActor || nextMid !== prevMid) {
-          realtime.resetIdentity();
-        } else {
-          realtime.disconnect();
-        }
-        realtime.connect();
+        const identityChanged =
+          nextVer !== prevVer || nextActor !== prevActor || nextMid !== prevMid;
+        realtimeSub.refreshContext({ resetIdentity: identityChanged });
       },
       { immediate: true },
     );
@@ -117,7 +114,7 @@ export default {
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('keydown', onDocKey);
       }
-      realtime.disconnect({ clearLastEventId: true });
+      realtimeSub.unsubscribe();
     });
     async function switchShop(e) {
       if (preview) {
@@ -140,12 +137,12 @@ export default {
         go('/');
         return;
       }
-      realtime.resetIdentity();
+      realtimeHub.resetIdentity();
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
         if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
-          realtime.connect();
+          realtimeSub.refreshContext();
           notify(err.message);
           return;
         }
