@@ -12,7 +12,7 @@ from app.main import create_app
 from app.retrieval import bm25
 from .provenance import RecordedProvider
 
-KNOWN_SSE_EVENTS = frozenset({"started", "proposal_preview", "progress", "delta", "completed", "failed", "cancelled"})
+KNOWN_SSE_EVENTS = frozenset({"started", "proposal_preview", "progress", "delta", "reset", "completed", "failed", "cancelled"})
 TERMINAL_SSE_EVENTS = frozenset({"completed", "failed", "cancelled"})
 
 
@@ -176,7 +176,7 @@ def _audit_sse_protocol(
         for idx, ev in enumerate(event_sequence):
             if ev not in KNOWN_SSE_EVENTS:
                 errors.append(f"UNKNOWN_EVENT:{ev}")
-            if ev == "delta":
+            if ev in ("delta", "reset"):
                 seen_delta = True
             elif ev == "progress" and seen_delta:
                 errors.append("PROGRESS_AFTER_DELTA")
@@ -197,7 +197,7 @@ def _audit_sse_protocol(
             "PREVIEW_AFTER_DELTA",
             "STARTED_OUT_OF_ORDER",
         )
-    ) and not any(e.startswith(("UNKNOWN_EVENT:", "INVALID_EVENT_JSON:", "INVALID_PROGRESS", "INVALID_DELTA", "INVALID_PREVIEW")) for e in errors)
+    ) and not any(e.startswith(("UNKNOWN_EVENT:", "INVALID_EVENT_JSON:", "INVALID_PROGRESS", "INVALID_DELTA", "INVALID_PREVIEW", "INVALID_RESET")) for e in errors)
     if not event_sequence or http_status != 200:
         event_order_valid = False
 
@@ -327,6 +327,23 @@ async def _measure_stream_once(app, api_key: str, payload: dict[str, Any]) -> di
                     # 重置仅重置最终展示拼接缓存，绝不擦除已发帧的安全审计记录（exposed_* 仍保留全部历史帧）。
                     deltas.clear()
                 deltas.append(txt)
+        elif ev_name == "reset":
+            schema_ver = parsed.get("schemaVersion")
+            rev = parsed.get("revision")
+            repl = parsed.get("replacementText")
+            if (
+                schema_ver != 2
+                or isinstance(rev, bool)
+                or not isinstance(rev, int)
+                or rev < 2
+                or not isinstance(repl, str)
+            ):
+                protocol_errors.append("INVALID_RESET_PAYLOAD")
+            else:
+                # CR-02 v2 独立 reset 仅重置最终展示拼接缓存，绝不擦除已发帧的安全审计记录（exposed_* 仍保留全部历史帧）。
+                deltas.clear()
+                if repl:
+                    deltas.append(repl)
         elif ev_name == "completed":
             completed_ms = elapsed_ms
             completed_payload = parsed
