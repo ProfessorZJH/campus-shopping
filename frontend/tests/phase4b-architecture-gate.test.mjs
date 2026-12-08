@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { registerSfcTestHooks } from './sfc-loader.mjs';
 
 registerSfcTestHooks();
+
+const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
 
 const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
   await import('../src/services/ai-stream-client.ts');
@@ -19,7 +22,7 @@ function walkFiles(dir, out = []) {
 }
 
 test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createRealtimeClient and OpenAPI generated.ts exists', () => {
-  const srcRoot = resolve('src');
+  const srcRoot = FRONTEND_SRC_ROOT;
   const vueFiles = walkFiles(srcRoot).filter((f) => f.endsWith('.vue'));
   assert.ok(vueFiles.length >= 25, 'expected SFC pages and components under frontend/src');
 
