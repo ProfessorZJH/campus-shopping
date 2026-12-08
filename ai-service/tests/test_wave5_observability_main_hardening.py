@@ -151,13 +151,13 @@ def test_prometheus_module_escaping_validation_nan_inf_negative_clamping_and_zer
     assert rendered.endswith("\n")
     assert "nan" not in rendered.lower()
     assert " inf" not in rendered.lower()
-    assert 'campus_ai_operation_calls_total{operation="llm"} 0' in rendered
-    assert 'campus_ai_operation_duration_ms_total{operation="llm"} 0.00' in rendered
-    assert 'campus_ai_operation_calls_total{operation="bad\\r\\nop"} 3' in rendered
+    assert 'campus_ai_operation_calls_total{operation="llm"} 0.0' in rendered
+    assert 'campus_ai_operation_duration_ms_total{operation="llm"} 0.0' in rendered
+    assert 'campus_ai_operation_calls_total{operation="bad \\nop"} 3.0' in rendered
     assert 'campus_ai_operation_latency_ms{operation="llm",quantile="0.5"} 12.5' in rendered
-    assert "campus_ai_execution_gate_active 0" in rendered
-    assert "campus_ai_execution_gate_rejected_total 0" in rendered
-    assert "campus_ai_execution_gate_distributed 1" in rendered
+    assert "campus_ai_execution_gate_active 0.0" in rendered
+    assert "campus_ai_execution_gate_rejected_total 0.0" in rendered
+    assert "campus_ai_execution_gate_distributed 1.0" in rendered
 
 
 def test_prometheus_high_cardinality_capping_and_reexports(isolated_observability):
@@ -1015,10 +1015,10 @@ def test_prometheus_edge_cases_neg_zero_overflow_c1_nel_monotonic_hist_and_cap_b
         {"retrievalMs": 3},
     )
     hist_text = "\n".join(hist_lines)
-    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="1"} 5' in hist_text
-    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="5"} 5' in hist_text
-    assert 'campus_ai_hist_bucket{stage="retrievalMs",le="+Inf"} 5' in hist_text
-    assert 'campus_ai_hist_count{stage="retrievalMs"} 5' in hist_text
+    assert 'campus_ai_hist_bucket{le="1",stage="retrievalMs"} 5.0' in hist_text
+    assert 'campus_ai_hist_bucket{le="5",stage="retrievalMs"} 5.0' in hist_text
+    assert 'campus_ai_hist_bucket{le="+Inf",stage="retrievalMs"} 5.0' in hist_text
+    assert 'campus_ai_hist_count{stage="retrievalMs"} 5.0' in hist_text
     assert "-0.0" not in hist_text and "nan" not in hist_text.lower()
 
     # 4) gate_snapshot distributed=NaN or "false" MUST render 0 (not truthy 1).
@@ -1034,8 +1034,8 @@ def test_prometheus_edge_cases_neg_zero_overflow_c1_nel_monotonic_hist_and_cap_b
             err_reasons_copy={},
             gate_snapshot={"capacity": True, "active": False, "rejected": True, "distributed": bad_dist},
         )
-        assert "campus_ai_execution_gate_distributed 0\n" in out
-        assert "campus_ai_execution_gate_capacity 0\n" in out
+        assert "campus_ai_execution_gate_distributed 0.0\n" in out
+        assert "campus_ai_execution_gate_capacity 0.0\n" in out
 
     # 5) Cardinality cap cannot be bypassed via pre-populated counts; tracked error-only ops stay tracked.
     obs.record_error_reason("tracked_err_only_op", "TimeoutError")

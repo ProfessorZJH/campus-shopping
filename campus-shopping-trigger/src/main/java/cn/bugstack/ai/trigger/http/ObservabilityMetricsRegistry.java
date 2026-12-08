@@ -1,5 +1,10 @@
 package cn.bugstack.ai.trigger.http;
 
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
@@ -23,11 +28,13 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * 零外部依赖的进程内可观测性指标注册中心。
- * 采用有界路由桶（最多 128 个）与无锁 512 采样环形缓冲区，实时计算 P50/P95/P99 延迟并渲染 Prometheus 0.0.4 文本。
+ * 进程内可观测性指标注册中心（基于 Micrometer / PrometheusMeterRegistry 输出标准 Prometheus 0.0.4 文本）。
+ * 采用有界路由桶（最多 128 个）与无锁 512 采样环形缓冲区，实时计算 P50/P95/P99 延迟并同步绑定至 Micrometer。
  */
 @Component
 public class ObservabilityMetricsRegistry {
@@ -136,6 +143,26 @@ public class ObservabilityMetricsRegistry {
     private final AtomicInteger normalRouteCount = new AtomicInteger();
     private final ConcurrentHashMap<String, LongAdder> customCounters = new ConcurrentHashMap<>();
     private final AtomicInteger customCounterCount = new AtomicInteger();
+
+    public ObservabilityMetricsRegistry() {
+        this((MeterRegistry) null);
+    }
+
+    @Autowired
+    public ObservabilityMetricsRegistry(ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable());
+    }
+
+    ObservabilityMetricsRegistry(MeterRegistry meterRegistry) {
+        if (meterRegistry != null) {
+            Gauge.builder("campus_http_inflight_requests", inFlight, AtomicLong::get)
+                .description("Current number of in-flight HTTP requests.")
+                .register(meterRegistry);
+            Gauge.builder("campus_uptime_seconds", this, ignored -> Math.max(0L, ManagementFactory.getRuntimeMXBean().getUptime() / 1000L))
+                .description("Application JVM uptime in seconds.")
+                .register(meterRegistry);
+        }
+    }
 
     public void onRequestStart() {
         inFlight.incrementAndGet();
@@ -258,104 +285,80 @@ public class ObservabilityMetricsRegistry {
         );
     }
 
-    /** 输出兼容 Prometheus 0.0.4 文本抓取协议的指标报文。 */
+    /** 通过官方 Micrometer PrometheusMeterRegistry 输出兼容 Prometheus 0.0.4 文本抓取协议的指标报文。 */
     public String renderPrometheus() {
         Snapshot snap = snapshot();
-        StringBuilder sb = new StringBuilder(2048);
-
-        sb.append("# HELP campus_http_requests_total Total HTTP requests partitioned by method, normalized route, and status class.\n");
-        sb.append("# TYPE campus_http_requests_total counter\n");
-        for (RouteSnapshot r : snap.routes()) {
-            String m = escapeLabel(r.method());
-            String path = escapeLabel(r.route());
-            sb.append("campus_http_requests_total{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",status_class=\"2xx\"} ")
-                .append(r.status2xx())
-                .append('\n');
-            sb.append("campus_http_requests_total{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",status_class=\"4xx\"} ")
-                .append(r.status4xx())
-                .append('\n');
-            sb.append("campus_http_requests_total{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",status_class=\"5xx\"} ")
-                .append(r.status5xx())
-                .append('\n');
-        }
-
-        sb.append("# HELP campus_http_request_duration_ms HTTP request latency percentiles in milliseconds.\n");
-        sb.append("# TYPE campus_http_request_duration_ms gauge\n");
-        for (RouteSnapshot r : snap.routes()) {
-            String m = escapeLabel(r.method());
-            String path = escapeLabel(r.route());
-            sb.append("campus_http_request_duration_ms{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",quantile=\"0.5\"} ")
-                .append(formatMs(r.p50LatencyMs()))
-                .append('\n');
-            sb.append("campus_http_request_duration_ms{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",quantile=\"0.95\"} ")
-                .append(formatMs(r.p95LatencyMs()))
-                .append('\n');
-            sb.append("campus_http_request_duration_ms{method=\"")
-                .append(m)
-                .append("\",route=\"")
-                .append(path)
-                .append("\",quantile=\"0.99\"} ")
-                .append(formatMs(r.p99LatencyMs()))
-                .append('\n');
-        }
-
-        sb.append("# HELP campus_http_inflight_requests Current number of in-flight HTTP requests.\n");
-        sb.append("# TYPE campus_http_inflight_requests gauge\n");
-        sb.append("campus_http_inflight_requests ").append(snap.inFlightRequests()).append('\n');
-
-        sb.append("# HELP campus_jvm_memory_used_bytes JVM memory currently used in bytes.\n");
-        sb.append("# TYPE campus_jvm_memory_used_bytes gauge\n");
-        sb.append("campus_jvm_memory_used_bytes{area=\"heap\"} ").append(snap.heapUsedBytes()).append('\n');
-        sb.append("campus_jvm_memory_used_bytes{area=\"nonheap\"} ").append(snap.nonHeapUsedBytes()).append('\n');
-
-        sb.append("# HELP campus_jvm_memory_max_bytes JVM maximum heap memory in bytes.\n");
-        sb.append("# TYPE campus_jvm_memory_max_bytes gauge\n");
-        sb.append("campus_jvm_memory_max_bytes{area=\"heap\"} ").append(snap.heapMaxBytes()).append('\n');
-
-        sb.append("# HELP campus_jvm_threads_live Current live JVM thread count.\n");
-        sb.append("# TYPE campus_jvm_threads_live gauge\n");
-        sb.append("campus_jvm_threads_live ").append(snap.liveThreads()).append('\n');
-
-        sb.append("# HELP campus_jvm_gc_count_total Total JVM garbage collection count.\n");
-        sb.append("# TYPE campus_jvm_gc_count_total counter\n");
-        sb.append("campus_jvm_gc_count_total ").append(snap.gcCount()).append('\n');
-
-        sb.append("# HELP campus_jvm_gc_time_ms_total Total JVM garbage collection elapsed milliseconds.\n");
-        sb.append("# TYPE campus_jvm_gc_time_ms_total counter\n");
-        sb.append("campus_jvm_gc_time_ms_total ").append(snap.gcTimeMs()).append('\n');
-
-        sb.append("# HELP campus_uptime_seconds Application JVM uptime in seconds.\n");
-        sb.append("# TYPE campus_uptime_seconds gauge\n");
-        sb.append("campus_uptime_seconds ").append(snap.uptimeSeconds()).append('\n');
-
-        if (!snap.customCounters().isEmpty()) {
-            sb.append("# HELP campus_business_events_total Custom domain and operational counters.\n");
-            sb.append("# TYPE campus_business_events_total counter\n");
-            for (Map.Entry<String, Long> entry : snap.customCounters().entrySet()) {
-                sb.append("campus_business_events_total{name=\"").append(escapeLabel(entry.getKey())).append("\"} ").append(entry.getValue()).append('\n');
+        PrometheusMeterRegistry scrapeRegistry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        try {
+            if (snap.routes().isEmpty()) {
+                FunctionCounter.builder("campus_http_requests", snap, Snapshot::totalRequests)
+                    .description("Total HTTP requests partitioned by method, normalized route, and status class.")
+                    .tags("method", "NONE", "route", "/", "status_class", "2xx")
+                    .register(scrapeRegistry);
+                Gauge.builder("campus_http_request_duration_ms", snap, ignored -> 0.0)
+                    .description("HTTP request latency percentiles in milliseconds.")
+                    .tags("method", "NONE", "route", "/", "quantile", "0.5")
+                    .register(scrapeRegistry);
             }
+            for (RouteSnapshot r : snap.routes()) {
+                FunctionCounter.builder("campus_http_requests", r, RouteSnapshot::status2xx)
+                    .description("Total HTTP requests partitioned by method, normalized route, and status class.")
+                    .tags("method", r.method(), "route", r.route(), "status_class", "2xx")
+                    .register(scrapeRegistry);
+                FunctionCounter.builder("campus_http_requests", r, RouteSnapshot::status4xx)
+                    .description("Total HTTP requests partitioned by method, normalized route, and status class.")
+                    .tags("method", r.method(), "route", r.route(), "status_class", "4xx")
+                    .register(scrapeRegistry);
+                FunctionCounter.builder("campus_http_requests", r, RouteSnapshot::status5xx)
+                    .description("Total HTTP requests partitioned by method, normalized route, and status class.")
+                    .tags("method", r.method(), "route", r.route(), "status_class", "5xx")
+                    .register(scrapeRegistry);
+                Gauge.builder("campus_http_request_duration_ms", r, RouteSnapshot::p50LatencyMs)
+                    .description("HTTP request latency percentiles in milliseconds.")
+                    .tags("method", r.method(), "route", r.route(), "quantile", "0.5")
+                    .register(scrapeRegistry);
+                Gauge.builder("campus_http_request_duration_ms", r, RouteSnapshot::p95LatencyMs)
+                    .description("HTTP request latency percentiles in milliseconds.")
+                    .tags("method", r.method(), "route", r.route(), "quantile", "0.95")
+                    .register(scrapeRegistry);
+                Gauge.builder("campus_http_request_duration_ms", r, RouteSnapshot::p99LatencyMs)
+                    .description("HTTP request latency percentiles in milliseconds.")
+                    .tags("method", r.method(), "route", r.route(), "quantile", "0.99")
+                    .register(scrapeRegistry);
+            }
+
+            Gauge.builder("campus_http_inflight_requests", snap, Snapshot::inFlightRequests)
+                .description("Current number of in-flight HTTP requests.")
+                .register(scrapeRegistry);
+            Gauge.builder("campus_jvm_memory_used_bytes", snap, Snapshot::heapUsedBytes)
+                .description("JVM memory currently used in bytes.")
+                .tag("area", "heap")
+                .register(scrapeRegistry);
+            Gauge.builder("campus_jvm_memory_used_bytes", snap, Snapshot::nonHeapUsedBytes)
+                .description("JVM memory currently used in bytes.")
+                .tag("area", "nonheap")
+                .register(scrapeRegistry);
+            Gauge.builder("campus_jvm_memory_max_bytes", snap, Snapshot::heapMaxBytes)
+                .description("JVM maximum heap memory in bytes.")
+                .tag("area", "heap")
+                .register(scrapeRegistry);
+            Gauge.builder("campus_jvm_threads_live", snap, Snapshot::liveThreads).description("Current live JVM thread count.").register(scrapeRegistry);
+            FunctionCounter.builder("campus_jvm_gc_count", snap, Snapshot::gcCount).description("Total JVM garbage collection count.").register(scrapeRegistry);
+            FunctionCounter.builder("campus_jvm_gc_time_ms", snap, Snapshot::gcTimeMs)
+                .description("Total JVM garbage collection elapsed milliseconds.")
+                .register(scrapeRegistry);
+            Gauge.builder("campus_uptime_seconds", snap, Snapshot::uptimeSeconds).description("Application JVM uptime in seconds.").register(scrapeRegistry);
+
+            for (Map.Entry<String, Long> entry : snap.customCounters().entrySet()) {
+                FunctionCounter.builder("campus_business_events", entry, Map.Entry::getValue)
+                    .description("Custom domain and operational counters.")
+                    .tag("name", entry.getKey())
+                    .register(scrapeRegistry);
+            }
+            return scrapeRegistry.scrape();
+        } finally {
+            scrapeRegistry.close();
         }
-        return sb.toString();
     }
 
     /**
@@ -555,10 +558,6 @@ public class ObservabilityMetricsRegistry {
     private static long clampDurationNanos(long elapsedNanos) {
         if (elapsedNanos <= 0L) return 0L;
         return Math.min(elapsedNanos, MAX_DURATION_NANOS);
-    }
-
-    private static String formatMs(double ms) {
-        return String.format(Locale.ROOT, "%.3f", sanitizeNonNegative(ms));
     }
 
     private static double nanosToMs(long nanos) {

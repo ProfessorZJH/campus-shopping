@@ -612,7 +612,7 @@ class AuditAndObservabilityTest {
         assertTrue(prom.contains("# TYPE campus_http_requests_total counter"));
         assertTrue(prom.contains("campus_http_requests_total{method=\"GET\",route=\"/api/v1/discovery/home\",status_class=\"2xx\"} 600"));
         assertTrue(prom.contains("route=\"/api/v1/quote\\\"slash\\\\test\""));
-        assertTrue(prom.contains("campus_http_request_duration_ms{method=\"GET\",route=\"/api/v1/discovery/home\",quantile=\"0.99\"}"));
+        assertTrue(prom.contains("campus_http_request_duration_ms{method=\"GET\",quantile=\"0.99\",route=\"/api/v1/discovery/home\"}"));
         assertTrue(prom.contains("campus_http_inflight_requests 0"));
         assertTrue(prom.contains("campus_jvm_memory_used_bytes{area=\"heap\"}"));
         assertTrue(prom.contains("campus_jvm_threads_live "));
