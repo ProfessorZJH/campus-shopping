@@ -16,6 +16,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -345,61 +346,92 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         });
     }
 
-    /** 独立有界线程池异步隔离投递 + 超时看门狗驱逐慢客户端，绝不阻塞业务发布线程、心跳线程或其他健康订阅者。 */
+    /** 每连接有界 FIFO 邮箱 + 独立有界线程池单飞排空 + 超时看门狗驱逐，保证单连接严格保序且慢客户端绝不拖垮线程池。 */
     private void deliverAsyncBounded(List<ClientConnection> targets, CheckedSend sendAction) {
-        ExecutorService fanout = fanoutExecutor;
-        ScheduledExecutorService watchdog = heartbeatExecutor;
-        if (fanout == null || fanout.isShutdown()) return;
-        long timeoutMs = Math.max(50L, sendTimeoutMs);
+        if (fanoutExecutor == null || fanoutExecutor.isShutdown()) return;
         for (ClientConnection conn : targets) {
             if (!accepting.get() || conn.closed.get()) continue;
-            try {
-                Future<?> task = fanout.submit(() -> {
-                    boolean locked = false;
-                    boolean failed = false;
-                    try {
-                        locked = conn.sendLock.tryLock(timeoutMs, TimeUnit.MILLISECONDS);
-                        if (!locked) {
-                            failed = true;
-                        } else if (!conn.closed.get() && accepting.get()) {
-                            sendAction.send(conn);
-                        }
-                    } catch (Exception error) {
-                        failed = true;
-                        log.debug("realtime_sse_send_failed diagnostic={}", FailureDiagnostics.describe(error));
-                    } finally {
-                        if (locked) conn.sendLock.unlock();
-                    }
-                    if (failed && closeConnection(conn, true)) {
-                        failedEvictions.incrementAndGet();
-                    }
-                });
-                if (watchdog != null && !watchdog.isShutdown()) {
-                    try {
-                        watchdog.schedule(
-                            () -> {
-                                if (!task.isDone()) {
-                                    task.cancel(true);
-                                    if (closeConnection(conn, true)) {
-                                        failedEvictions.incrementAndGet();
-                                    }
-                                }
-                            },
-                            timeoutMs,
-                            TimeUnit.MILLISECONDS
-                        );
-                    } catch (RejectedExecutionException ignored) {}
-                }
-            } catch (RejectedExecutionException saturated) {
-                if (closeConnection(conn, true)) {
-                    failedEvictions.incrementAndGet();
-                }
+            if (!conn.outboundQueue.offer(sendAction)) {
+                conn.outboundQueue.clear();
+                if (closeConnection(conn, true)) failedEvictions.incrementAndGet();
+                continue;
             }
+            scheduleDrain(conn);
+        }
+    }
+
+    private void scheduleDrain(ClientConnection conn) {
+        ExecutorService fanout = fanoutExecutor;
+        ScheduledExecutorService watchdog = heartbeatExecutor;
+        if (fanout == null || fanout.isShutdown() || !accepting.get() || conn.closed.get()) {
+            conn.outboundQueue.clear();
+            return;
+        }
+        if (!conn.draining.compareAndSet(false, true)) return;
+        CheckedSend action = conn.outboundQueue.poll();
+        if (action == null) {
+            conn.draining.set(false);
+            if (!conn.outboundQueue.isEmpty() && accepting.get() && !conn.closed.get()) scheduleDrain(conn);
+            return;
+        }
+        long timeoutMs = Math.max(50L, sendTimeoutMs);
+        AtomicBoolean sendDone = new AtomicBoolean(false);
+        AtomicReference<ScheduledFuture<?>> wdRef = new AtomicReference<>();
+        try {
+            Future<?> task = fanout.submit(() -> {
+                boolean locked = false;
+                boolean failed = false;
+                try {
+                    locked = conn.sendLock.tryLock(timeoutMs, TimeUnit.MILLISECONDS);
+                    if (!locked) {
+                        failed = true;
+                    } else if (!conn.closed.get() && accepting.get()) {
+                        action.send(conn);
+                    }
+                } catch (Exception error) {
+                    failed = true;
+                    log.debug("realtime_sse_send_failed diagnostic={}", FailureDiagnostics.describe(error));
+                } finally {
+                    sendDone.set(true);
+                    ScheduledFuture<?> wd = wdRef.getAndSet(null);
+                    if (wd != null) wd.cancel(false);
+                    if (locked) conn.sendLock.unlock();
+                }
+                if (failed || conn.closed.get() || !accepting.get()) {
+                    conn.outboundQueue.clear();
+                    conn.draining.set(false);
+                    if (failed && closeConnection(conn, true)) failedEvictions.incrementAndGet();
+                } else {
+                    conn.draining.set(false);
+                    if (!conn.outboundQueue.isEmpty() && accepting.get() && !conn.closed.get()) scheduleDrain(conn);
+                }
+            });
+            if (watchdog != null && !watchdog.isShutdown()) {
+                try {
+                    ScheduledFuture<?> wd = watchdog.schedule(
+                        () -> {
+                            if (!sendDone.get() && !task.isDone()) {
+                                task.cancel(true);
+                                conn.outboundQueue.clear();
+                                if (closeConnection(conn, true)) failedEvictions.incrementAndGet();
+                            }
+                        },
+                        timeoutMs,
+                        TimeUnit.MILLISECONDS
+                    );
+                    wdRef.set(wd);
+                    if (sendDone.get() && wdRef.compareAndSet(wd, null)) wd.cancel(false);
+                } catch (RejectedExecutionException ignored) {}
+            }
+        } catch (RejectedExecutionException saturated) {
+            conn.outboundQueue.clear();
+            conn.draining.set(false);
+            if (closeConnection(conn, true)) failedEvictions.incrementAndGet();
         }
     }
 
     @FunctionalInterface
-    private interface CheckedSend {
+    interface CheckedSend {
         void send(ClientConnection conn) throws Exception;
     }
 

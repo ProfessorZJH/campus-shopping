@@ -6,6 +6,7 @@ import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import java.time.Clock;
 import java.util.*;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -134,7 +135,10 @@ final class RealtimeSubscriptionRegistry {
     List<ClientConnection> drainAll() {
         synchronized (admissionLock) {
             List<ClientConnection> all = new ArrayList<>(active);
-            for (ClientConnection c : all) c.closed.set(true);
+            for (ClientConnection c : all) {
+                c.closed.set(true);
+                c.outboundQueue.clear();
+            }
             active.clear();
             byUser.clear();
             byChannel.clear();
@@ -290,6 +294,7 @@ final class RealtimeSubscriptionRegistry {
 
     private boolean removeLocked(ClientConnection conn) {
         boolean first = conn.closed.compareAndSet(false, true);
+        conn.outboundQueue.clear();
         boolean removed = active.remove(conn);
         Deque<ClientConnection> dq = byUser.get(conn.userId);
         if (dq != null) {
@@ -362,12 +367,16 @@ final class RealtimeSubscriptionRegistry {
 
     static final class ClientConnection {
 
+        static final int MAX_OUTBOUND_QUEUE = 64;
+
         final String userId;
         final SseEmitter emitter;
         final Set<String> channels = ConcurrentHashMap.newKeySet();
         final AtomicBoolean adminAuthorized = new AtomicBoolean(false);
         final AtomicBoolean closed = new AtomicBoolean(false);
         final AtomicBoolean emitterCompleted = new AtomicBoolean(false);
+        final AtomicBoolean draining = new AtomicBoolean(false);
+        final ArrayBlockingQueue<RealtimeEventEndpoint.CheckedSend> outboundQueue = new ArrayBlockingQueue<>(MAX_OUTBOUND_QUEUE);
         final ReentrantLock sendLock = new ReentrantLock();
 
         ClientConnection(String userId, SseEmitter emitter) {

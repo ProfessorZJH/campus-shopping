@@ -274,6 +274,62 @@ class RealtimeEventEndpointDecompositionTest {
         }
     }
 
+    @Test
+    void perConnectionBurstPreservesStrictFifoOrderWhileSlowSubscriberBlocks() {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        CampusRedisHub hub = newLocalHub();
+        CountDownLatch slowRelease = new CountDownLatch(1);
+        AtomicBoolean slowFirst = new AtomicBoolean(true);
+        RealtimeEventEndpoint endpoint = new RealtimeEventEndpoint(hub, u -> emptySnapshot(), clock, 60_000L, 5, 64, 5_000L, 200L) {
+            @Override
+            protected SseEmitter createEmitter(long timeoutMs) {
+                if (slowFirst.compareAndSet(true, false)) {
+                    return new RecordingSseEmitter(timeoutMs) {
+                        private boolean handshakeDone = false;
+
+                        @Override
+                        public void send(SseEventBuilder builder) throws IOException {
+                            if (!handshakeDone) {
+                                handshakeDone = true;
+                                super.send(builder);
+                                return;
+                            }
+                            try {
+                                slowRelease.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("interrupted-slow", e);
+                            }
+                        }
+                    };
+                }
+                return new RecordingSseEmitter(timeoutMs);
+            }
+        };
+        try {
+            endpoint.stream(principal("u-fifo"));
+            RecordingSseEmitter healthy = (RecordingSseEmitter) endpoint.stream(principal("u-fifo"));
+            for (int i = 1; i <= 25; i++) {
+                hub.publishRealtimeEventAfterCommit("user:u-fifo", Map.of("type", "ORDER_STATUS_CHANGED", "orderId", String.format("ord-%02d", i)));
+            }
+            awaitCondition(() -> healthy.events.stream().anyMatch(e -> e.contains("ord-25")));
+            List<String> receivedOrder = healthy.events
+                .stream()
+                .filter(e -> e.contains("ORDER_STATUS_CHANGED"))
+                .map(e -> {
+                    int idx = e.indexOf("ord-");
+                    return e.substring(idx, idx + 6);
+                })
+                .toList();
+            List<String> expectedOrder = new ArrayList<>();
+            for (int i = 1; i <= 25; i++) expectedOrder.add(String.format("ord-%02d", i));
+            assertEquals(expectedOrder, receivedOrder, "单连接突发送达必须严格保持 FIFO 顺序且不受慢连接干扰");
+        } finally {
+            slowRelease.countDown();
+            endpoint.stop();
+        }
+    }
+
     private static void awaitCondition(java.util.function.BooleanSupplier cond) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
         while (!cond.getAsBoolean() && System.nanoTime() < deadline) {
