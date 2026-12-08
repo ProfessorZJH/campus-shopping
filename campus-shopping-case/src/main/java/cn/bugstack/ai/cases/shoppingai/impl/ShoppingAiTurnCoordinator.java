@@ -29,7 +29,6 @@ import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.shoppingai.service.RecommendationPolicy;
 import cn.bugstack.ai.domain.shoppingai.service.ShoppingAnswerPolicy;
-import cn.bugstack.ai.domain.shoppingai.service.SkuConstraintPolicy;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -344,7 +343,7 @@ final class ShoppingAiTurnCoordinator {
         require(rawCitations.stream().allMatch(c -> c != null), ResponseCode.KNOWLEDGE_NOT_READY);
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, rawCitations, current);
         List<AiRecommendationVO> rawRecommendations = answer.recommendations() == null ? List.of() : answer.recommendations();
-        List<ProposalItemVO> items = reconcileProposalItems(context, rawRecommendations);
+        List<ProposalItemVO> items = reconcileProposalItems(context, rawRecommendations, answer.budgetMaxCent());
         AiAnswerVO safe = buildSafeAnswer(context, answer, citations, rawRecommendations, items, current);
 
         // 落库前执行最终权限与轮次活性复核，确保撤销授权或迟到取消绝不写入旧结果。
@@ -556,8 +555,8 @@ final class ShoppingAiTurnCoordinator {
         return List.copyOf(verified);
     }
 
-    /** 最终提案条目必须经过 RecommendationPolicy 与 Java 实时候选快照双重校验，零幻觉 SKU 穿透。 */
-    private List<ProposalItemVO> reconcileProposalItems(TurnContext context, List<AiRecommendationVO> rawRecommendations) {
+    /** 最终提案条目必须经过 ADR-02 纯结构化交易护栏（含 Python 结构化预算上限）与 Java 实时候选快照双重校验，零幻觉 SKU 穿透。 */
+    private List<ProposalItemVO> reconcileProposalItems(TurnContext context, List<AiRecommendationVO> rawRecommendations, Long budgetMaxCent) {
         if (context.knowledgeOnly() || rawRecommendations.isEmpty()) return List.of();
         List<AiRecommendationVO> cleanRecommendations = rawRecommendations
             .stream()
@@ -566,13 +565,7 @@ final class ShoppingAiTurnCoordinator {
         if (cleanRecommendations.isEmpty()) return List.of();
         List<ProposalItemVO> quotes = context.candidateSnapshot().quotes();
         Map<String, Long> available = context.candidateSnapshot().available();
-        List<String> userHistory = context
-            .history()
-            .stream()
-            .filter(m -> "user".equals(m.role()))
-            .map(MessageVO::content)
-            .toList();
-        List<ProposalItemVO> selected = RecommendationPolicy.select(cleanRecommendations, quotes, available, context.question(), userHistory);
+        List<ProposalItemVO> selected = RecommendationPolicy.select(cleanRecommendations, quotes, available, budgetMaxCent);
         if (selected.isEmpty()) return List.of();
         Map<String, ProposalItemVO> quotesBySku = indexQuotesBySku(quotes);
         List<ProposalItemVO> reconciled = new ArrayList<>(selected.size());
@@ -614,24 +607,14 @@ final class ShoppingAiTurnCoordinator {
             .stream()
             .map(i -> new AiRecommendationVO(i.skuId(), i.quantity(), sanitizeReason(i.reason(), i.specKey())))
             .toList();
-        List<ProposalItemVO> quotes = context.candidateSnapshot().quotes();
-        var specs = SkuConstraintPolicy.resolve(
-            context.question(),
-            context
-                .history()
-                .stream()
-                .filter(m -> "user".equals(m.role()))
-                .map(MessageVO::content)
-                .toList(),
-            quotes.stream().map(ProposalItemVO::specKey).toList(),
-            quotes.stream().map(ProposalItemVO::title).toList()
-        );
         Map<String, String> visibilityByDoc = currentScope
             .stream()
             .collect(Collectors.toMap(KnowledgeScopeVO::id, KnowledgeScopeVO::visibility, (first, second) -> first));
         boolean hasNonPublicCitation = citations.stream().anyMatch(c -> !"PUBLIC".equals(visibilityByDoc.get(c.documentId())));
         boolean replacementRequest = REPLACEMENT_PATTERN.matcher(context.question()).find();
-        boolean rejectedRecommendation = !context.knowledgeOnly() && items.isEmpty() && (replacementRequest || !rawRecommendations.isEmpty() || specs.active());
+        boolean specConstrained = answer.specConstrained();
+        boolean rejectedRecommendation =
+            !context.knowledgeOnly() && items.isEmpty() && (replacementRequest || !rawRecommendations.isEmpty() || specConstrained);
         String safeText;
         if ("LLM".equals(answer.mode()) && !hasNonPublicCitation && !rejectedRecommendation && isSafeNaturalAnswer(answer.answer())) {
             String natural = answer.answer().trim();
@@ -641,7 +624,7 @@ final class ShoppingAiTurnCoordinator {
             safeText = natural;
         } else {
             safeText = ShoppingAnswerPolicy.evidenceAnswer(citations);
-            if (!context.knowledgeOnly() && (replacementRequest || !items.isEmpty() || !rawRecommendations.isEmpty() || specs.active())) {
+            if (!context.knowledgeOnly() && (replacementRequest || !items.isEmpty() || !rawRecommendations.isEmpty() || specConstrained)) {
                 String recommendationText = items.isEmpty()
                     ? replacementRequest
                         ? "当前没有找到符合要求的替代商品，请放宽规格或预算后重试。"
@@ -664,7 +647,9 @@ final class ShoppingAiTurnCoordinator {
             sanitizeWarning(answer.warning(), context.question()),
             List.copyOf(citations),
             verified,
-            answer.latencyMs()
+            answer.latencyMs(),
+            answer.budgetMaxCent(),
+            specConstrained
         );
     }
 

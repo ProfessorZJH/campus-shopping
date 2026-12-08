@@ -276,7 +276,7 @@ flowchart LR
 
 ### 4.4.2 Python 确定性中文预算/数量状态机与正负向规格硬约束
 
-系统在 [engine.py](../../ai-service/app/engine.py) 与 [sku_constraints.py](../../ai-service/app/sku_constraints.py) 中坚持商业硬约束由确定性程序前置裁决：
+系统在 [engine.py](../../ai-service/app/engine.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py) 与 [constraint_solver.py](../../ai-service/app/constraint_solver.py) 中坚持商业硬约束由确定性程序前置裁决：
 - **确定性中文预算与数量状态机**：`chinese_integer` 支持完整中文数词与小数 `Decimal` 整数分换算，将意图分为 `VALID`、`UNSPECIFIED`、`AMBIGUOUS`、`INVALID` 四态；遇“二三十元”“十几个”等模糊区间（`UNCERTAIN`）或矛盾多金额立即判定 `AMBIGUOUS` 并要求澄清；严格上界（“低于 30 元”）自动减 1 分，数量硬限定 `1..99` 整数，追问语句经 `purchase_constraints` 逆向继承历史有效约束。
 - **正负向规格硬约束与双重否定拦截**：基于候选真实 `specKey` 与结构化属性划分颜色、包装、容量、重量、长度、尺码等维度，经 NFKC 归一化解析 `required` 与 `forbidden` 集合，并用 `PRICE_CLAUSE`、`MERCHANT_SCOPE` 过滤非规格否定误判；遇“不是不要/并非不要”双重否定、正负交集冲突或未知排除属性（`forbidden - known_values`）统一置位 `ambiguous = True` 拦截澄清，绝不私自替代规格。
 - **二次 RRF 精排与 `LOCAL_FALLBACK` 兜底**：仅合格候选参与本地 BM25、语义位次与标题 2/3-gram 融合取 Top 12；一旦模型输出池外 SKU、违背规格、编造“已下单/已付款”等虚假执行文案（`FAKE_EXEC_ANSWER`）或上游异常，立即切换 `LOCAL_FALLBACK` 输出已核验本地候选并附加“确认后只加入购物车，不会自动下单或付款”提示。

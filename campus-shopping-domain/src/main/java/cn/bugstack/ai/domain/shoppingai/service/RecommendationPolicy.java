@@ -10,8 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 导购纯规则：排名融合、跨商品规格配额、建议去重和库存约束。无外部依赖或跨领域类型。 */
+/** 导购纯规则（ADR-02）：排名融合、跨商品规格配额与 6 条零 NLP 正则结构化交易护栏（在售/去重/数量库存/单提案上限/预算实算/权威快照）。 */
 public final class RecommendationPolicy {
+
+    public static final int MIN_SKU_QUANTITY = 1;
+    public static final int MAX_SKU_QUANTITY = 99;
+    public static final int MAX_PROPOSAL_SKUS = 10;
+    public static final int MAX_PROPOSAL_TOTAL_QTY = 50;
 
     private RecommendationPolicy() {}
 
@@ -52,39 +57,65 @@ public final class RecommendationPolicy {
     }
 
     public static List<ProposalItemVO> select(List<AiRecommendationVO> recommendations, List<ProposalItemVO> quotes, Map<String, Long> available) {
-        return select(recommendations, quotes, available, "", List.of());
+        return select(recommendations, quotes, available, null);
     }
 
+    /**
+     * ADR-02 零 NLP 正则结构化交易护栏：
+     * 1. SKU 必须存在于 Java 实时可售报价快照（上架/活跃/正常营业商户、正价且非负 quoteVersion）；
+     * 2. SKU 严格去重；
+     * 3. 单品数量锁定 1..99 且不超过实时可售库存；
+     * 4. 单提案结构上限：至多 10 个不同 SKU、总件数至多 50 件（废除旧单品截断，完整支持多品组合提案）；
+     * 5. 若提供显式结构化 budgetMaxCent，以 MySQL 实时单价防溢出重算累计总价不得超预算；
+     * 6. 价格、版本、商户归属与商品元数据全部回填 Java 权威快照，绝不信任模型返回值。
+     */
     public static List<ProposalItemVO> select(
         List<AiRecommendationVO> recommendations,
         List<ProposalItemVO> quotes,
         Map<String, Long> available,
-        String question,
-        List<String> userHistory
+        Long budgetMaxCent
     ) {
-        var constraints = ConstraintSet.resolve(question, userHistory, quotes);
-        if (constraints.clarification()) return List.of();
-        var specs = constraints.specs();
+        if (recommendations == null || recommendations.isEmpty() || quotes == null || quotes.isEmpty()) return List.of();
+        if (budgetMaxCent != null && budgetMaxCent < 0L) return List.of();
         Map<String, ProposalItemVO> allowed = new HashMap<>();
-        quotes.forEach(q -> allowed.put(q.skuId(), q));
+        for (ProposalItemVO quote : quotes) {
+            if (quote != null && quote.skuId() != null) allowed.put(quote.skuId(), quote);
+        }
         List<ProposalItemVO> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        long spent = 0;
-        for (var recommendation : recommendations) {
-            var quote = allowed.get(recommendation.skuId());
+        long spent = 0L;
+        int totalQuantity = 0;
+        for (AiRecommendationVO recommendation : recommendations) {
+            if (result.size() >= MAX_PROPOSAL_SKUS) break;
+            if (recommendation == null || recommendation.skuId() == null) continue;
+            ProposalItemVO quote = allowed.get(recommendation.skuId());
+            int qty = recommendation.quantity();
             if (
                 quote == null ||
-                !specs.accepts(quote.specKey()) ||
-                quote.priceCent() <= 0 ||
+                quote.merchantId() == null ||
+                quote.merchantId().isBlank() ||
+                quote.priceCent() <= 0L ||
+                quote.quoteVersion() < 0L ||
                 seen.contains(quote.skuId()) ||
-                recommendation.quantity() < 1 ||
-                recommendation.quantity() > 99 ||
-                (constraints.requestedQuantity() != null && recommendation.quantity() != constraints.requestedQuantity()) ||
-                (constraints.budgetCent() != null && quote.priceCent() > (constraints.budgetCent() - spent) / recommendation.quantity()) ||
-                available.getOrDefault(quote.skuId(), 0L) < recommendation.quantity()
+                qty < MIN_SKU_QUANTITY ||
+                qty > MAX_SKU_QUANTITY ||
+                totalQuantity + qty > MAX_PROPOSAL_TOTAL_QTY ||
+                available == null ||
+                available.getOrDefault(quote.skuId(), 0L) < qty
             ) continue;
+            long nextSpent = spent;
+            if (budgetMaxCent != null) {
+                try {
+                    long lineTotal = Math.multiplyExact(quote.priceCent(), (long) qty);
+                    nextSpent = Math.addExact(spent, lineTotal);
+                } catch (ArithmeticException overflow) {
+                    continue;
+                }
+                if (nextSpent > budgetMaxCent) continue;
+            }
             seen.add(quote.skuId());
-            if (constraints.budgetCent() != null) spent += quote.priceCent() * recommendation.quantity();
+            spent = nextSpent;
+            totalQuantity += qty;
             result.add(
                 new ProposalItemVO(
                     quote.skuId(),
@@ -93,13 +124,12 @@ public final class RecommendationPolicy {
                     quote.specKey(),
                     quote.priceCent(),
                     quote.quoteVersion(),
-                    recommendation.quantity(),
+                    qty,
                     quote.imageUrl(),
                     quote.productId(),
                     cleanReason(recommendation.reason())
                 )
             );
-            if (result.size() == (constraints.requestedQuantity() == null ? 3 : 1)) break;
         }
         return List.copyOf(result);
     }

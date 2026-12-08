@@ -56,7 +56,7 @@ from app.ranking import (
     stable_top_k,
 )
 from app.redis_cache import RedisCache, _MAX_TTL_SECONDS
-from app.sku_constraints import spec_constraints
+from app.slot_tracker import spec_constraints
 from app.slot_tracker import (
     FOLLOWUP,
     budget_intent,

@@ -885,6 +885,87 @@ class ShoppingAiCaseDecompositionTest {
         assertRedacted(debugResult.query(), "postgres://", "pw123");
     }
 
+    @Test
+    void structuredBudgetGuardAndSpecConstrainedRefusalEnforcedWithoutJavaNlp() {
+        Fixture fx = new Fixture();
+        when(fx.catalog.candidateRecall(anyList(), anyInt())).thenReturn(
+            List.of(new ProductCandidateSnapshot("p-1", List.of("sku-a")), new ProductCandidateSnapshot("p-2", List.of("sku-b")))
+        );
+        when(fx.catalog.availableOffers(anyList())).thenReturn(
+            List.of(
+                new SkuOfferVO("sku-a", "p-1", "m-1", "s-1", "考试黑色签字笔", "单支黑色", 600L, 1L, "PUBLISHED", "ACTIVE", "", "顺滑"),
+                new SkuOfferVO("sku-b", "p-2", "m-1", "s-1", "考试蓝色签字笔", "单支蓝色", 600L, 1L, "PUBLISHED", "ACTIVE", "", "顺滑")
+            )
+        );
+        when(fx.inventory.stocks(anyList())).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-a", 10, 0, 1), new StockVO("m-1", "s-1", "sku-b", 10, 0, 1)));
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+
+        // 1. Python 传回结构化预算 1000 分（10 元）但返回两个 600 分 SKU 时，Java 最终护栏必须按累计预算截断为仅 1 个 SKU。
+        ConversationTurnVO budgetTurn = new ConversationTurnVO("conv-budget", "buyer-1", "tok-budget");
+        when(fx.conversations.beginTurn("buyer-1", "conv-budget", "十块钱以内买签字笔")).thenReturn(budgetTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-budget")).thenReturn(new ConversationTurnStatusVO("conv-budget", "RUNNING", null));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO(
+                "推荐两款签字笔",
+                "LLM",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "签字笔",
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-a", 1, "推荐A"), new AiRecommendationVO("sku-b", 1, "推荐B")),
+                12,
+                1000L,
+                false
+            )
+        );
+        ChatResult budgetResult = useCase.chat("buyer-1", "conv-budget", "十块钱以内买签字笔");
+        assertEquals(1, budgetResult.answer().recommendations().size(), "累计价格超预算的第二条 SKU 必须被 Java 结构化预算护栏拒绝");
+        assertEquals("sku-a", budgetResult.answer().recommendations().get(0).skuId());
+
+        // 2. Python 标记 specConstrained=true 且返回空推荐（即使存在公开知识引用），Java 不得被知识摘要覆盖，必须明确提示核实规格且零提案。
+        KnowledgeScopeVO pubScope = new KnowledgeScopeVO("doc-pub", "文具店自提规则", "PUBLIC");
+        when(fx.knowledge.readableScope("buyer-1")).thenReturn(List.of(pubScope));
+        when(fx.knowledge.citationDocuments("buyer-1", List.of("doc-pub"))).thenReturn(
+            List.of(
+                new KnowledgeDocumentVO(
+                    "doc-pub",
+                    "root-pub",
+                    "base-pub",
+                    "文具店自提规则",
+                    "m-1",
+                    "PUBLIC",
+                    1,
+                    "PUBLISHED",
+                    "READY",
+                    "西门自提",
+                    "",
+                    BASE_TIME
+                )
+            )
+        );
+        ConversationTurnVO specTurn = new ConversationTurnVO("conv-spec", "buyer-1", "tok-spec");
+        when(fx.conversations.beginTurn("buyer-1", "conv-spec", "考试黑色签字笔要单支黑色大杯")).thenReturn(specTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-spec")).thenReturn(new ConversationTurnStatusVO("conv-spec", "RUNNING", null));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO(
+                "无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。",
+                "LOCAL_RETRIEVAL_DEMO",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "考试黑色签字笔要单支黑色大杯",
+                "规格要求冲突或无法核实。",
+                List.of(new AiCitationVO("doc-pub", "c-pub", "文具店自提规则", "西门自提", 0.9)),
+                List.of(),
+                9,
+                null,
+                true
+            )
+        );
+        ChatResult specResult = useCase.chat("buyer-1", "conv-spec", "考试黑色签字笔要单支黑色大杯");
+        assertNull(specResult.proposal(), "无法核实未知规格时不得创建提案");
+        assertTrue(specResult.answer().recommendations().isEmpty());
+        assertTrue(specResult.answer().answer().contains("规格"), "拒答文案必须明确提及规格要求而非退化为纯知识引用");
+    }
+
     private static void assertCode(ResponseCode expected, Runnable action) {
         AppException ex = assertThrows(AppException.class, action::run);
         assertEquals(expected.getCode(), ex.getCode());

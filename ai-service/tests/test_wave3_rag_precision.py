@@ -19,7 +19,7 @@ from app.retrieval import (
     _query_phrase_weights,
     _strip_doc_header_echo,
 )
-from app.sku_constraints import spec_constraints
+from app.slot_tracker import spec_constraints
 
 
 def _make_store(tmp_path) -> KnowledgeStore:

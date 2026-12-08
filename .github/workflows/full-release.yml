@@ -80,7 +80,6 @@ jobs:
           )
           bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl '!campus-shopping-app' install
           QUICK_TESTS=(
-            SkuConstraintPolicyTest
             PurchaseConstraintTest
             DddRulesTest
             ProductionDomainRulesTest
