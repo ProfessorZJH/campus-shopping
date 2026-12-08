@@ -254,16 +254,17 @@ class _ProviderCore:
                     audit(s.embedding_url, "embedding." + input_type, len(batch), payload)
                     try:
                         data = self._post_embed(client, payload, allow_retry=real_http and len(batch) == 1, deadline=deadline)
+                        vectors = extract_embedding_vectors(data, len(batch))
                     except httpx.HTTPStatusError as error:
                         status = getattr(getattr(error, "response", None), "status_code", None)
                         if len(batch) <= 1 or status not in (413, 422, 500):
                             raise
-                        data = []
+                        vectors = []
                         for text in batch:
                             single_payload = {**payload, "input": [text]}
                             audit(s.embedding_url, "embedding." + input_type, 1, single_payload)
-                            data.extend(self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline))
-                    vectors = extract_embedding_vectors(data, len(batch))
+                            single_data = self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline)
+                            vectors.extend(extract_embedding_vectors(single_data, 1))
                     for (_, cache_key, orig_indices), vector in zip(slice_items, vectors):
                         for orig_idx in orig_indices:
                             resolved[orig_idx] = vector
