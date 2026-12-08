@@ -295,14 +295,27 @@ def _apply_doc_diversity_damping(
     return damped
 
 from .provider import Provider
+from .milvus_rest import MilvusRestError
 from .reranker import CrossEncoderReranker
+
+_MILVUS_KNOWLEDGE_BATCH_SIZE = 32
+_MILVUS_FILTER_ID_BATCH = 64
+_MILVUS_DOC_ID_FORBIDDEN_RE = re.compile(r'[\x00-\x1f\x7f\ud800-\udfff\s"\'\\;]|--|/\*|\*/')
+
+
+def _validate_milvus_doc_id(doc_id: str) -> str:
+    if not isinstance(doc_id, str) or not 1 <= len(doc_id) <= 64 or _MILVUS_DOC_ID_FORBIDDEN_RE.search(doc_id):
+        raise ValueError('知识文档 ID 包含非法字符')
+    return doc_id
+
 
 class KnowledgeStore:
     _CHUNK_CACHE_MAX = 4096
 
-    def __init__(self,settings: Settings):
+    def __init__(self, settings: Settings, *, milvus_client: Any = None):
         self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
         self._qdrant_lock=threading.Lock();self._qdrant_client: httpx.Client | None=None
+        self._milvus_lock=threading.Lock();self._milvus_client=milvus_client;self._milvus_verified_dims: dict[tuple[int, str], int]={}
         self._chunk_cache_lock=threading.Lock()
         self._retrieval_cache=RetrievalCache()
         self._subject_cache: OrderedDict[tuple[int, tuple[str, ...]], tuple[dict[str, str], tuple[str, ...]]] = OrderedDict()
@@ -491,6 +504,14 @@ class KnowledgeStore:
             scored.append((i, base_total + 0.35 * best_window_idf))
         scored.sort(key=lambda item: (-item[1], rows[item[0]]['id']))
         return scored[:30]
+    @property
+    def vector_backend(self) -> str:
+        return self.settings.resolved_knowledge_backend
+
+    @property
+    def knowledge_collection(self) -> str:
+        return self.settings.resolved_knowledge_collection
+
     def close(self):
         self._retrieval_cache.clear()
         with self._chunk_cache_lock:
@@ -501,9 +522,139 @@ class KnowledgeStore:
                 try:self._qdrant_client.close()
                 except Exception:pass
             self._qdrant_client=None
+        with self._milvus_lock:
+            if self._milvus_client is not None:
+                close_fn = getattr(self._milvus_client, 'close', None)
+                if callable(close_fn):
+                    try:close_fn()
+                    except Exception:pass
+            self._milvus_client=None
+            self._milvus_verified_dims.clear()
         if hasattr(self,'reranker') and self.reranker is not None:self.reranker.close()
         if hasattr(self.provider,'close'):self.provider.close()
         self.db.close()
+
+    def _milvus_connect(self):
+        if self._milvus_client is None:
+            with self._milvus_lock:
+                if self._milvus_client is None:
+                    transport = getattr(self.settings, 'milvus_transport', 'auto')
+                    use_rest = transport == 'rest' or (transport == 'auto' and self.settings.milvus_uri.startswith('https://'))
+                    if use_rest:
+                        from .milvus_rest import MilvusRestClient
+                        self._milvus_client = MilvusRestClient(uri=self.settings.milvus_uri, token=self.settings.milvus_token, timeout=10)
+                    else:
+                        from pymilvus import MilvusClient
+                        self._milvus_client = MilvusClient(uri=self.settings.milvus_uri, token=self.settings.milvus_token, timeout=10)
+        return self._milvus_client
+
+    def _ensure_milvus_collection(self, size: int) -> None:
+        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+            raise ValueError('知识集合向量维度无效')
+        client = self._milvus_connect()
+        col = self.knowledge_collection
+        key = (id(client), col)
+        with self._milvus_lock:
+            if self._milvus_verified_dims.get(key) == size:
+                return
+        if not client.has_collection(collection_name=col):
+            client.create_collection(
+                collection_name=col,
+                dimension=size,
+                id_type='string',
+                max_length=64,
+                metric_type='COSINE',
+                auto_id=False,
+            )
+            with self._milvus_lock:
+                self._milvus_verified_dims[key] = size
+            return
+        desc = client.describe_collection(collection_name=col)
+        fields = desc.get('fields', []) if isinstance(desc, dict) else []
+        vector_field = next((f for f in fields if isinstance(f, dict) and f.get('name') == 'vector'), None)
+        params = (vector_field or {}).get('params') or {}
+        declared = params.get('dim') or params.get('dimension')
+        if declared and int(declared) != size:
+            raise ValueError('知识集合维度与当前 embedding 模型不一致，请新建版本化集合')
+        with self._milvus_lock:
+            self._milvus_verified_dims[key] = size
+
+    @observed('milvus.knowledge')
+    def _upsert_milvus_doc(self, doc_id: str, version: int, model: str, rows: list[tuple], vectors: list[list[float]]) -> None:
+        safe_id = _validate_milvus_doc_id(doc_id)
+        self._ensure_milvus_collection(len(vectors[0]))
+        client = self._milvus_connect()
+        col = self.knowledge_collection
+        records = [
+            {
+                'id': row[0],
+                'vector': vectors[i],
+                'document_id': safe_id,
+                'ordinal': i,
+                'model': model,
+                'document_version': version,
+            }
+            for i, row in enumerate(rows)
+        ]
+        for start in range(0, len(records), _MILVUS_KNOWLEDGE_BATCH_SIZE):
+            client.upsert(collection_name=col, data=records[start:start + _MILVUS_KNOWLEDGE_BATCH_SIZE])
+
+    @observed('milvus.knowledge')
+    def _delete_milvus_doc(self, doc_id: str) -> None:
+        safe_id = _validate_milvus_doc_id(doc_id)
+        client = self._milvus_connect()
+        col = self.knowledge_collection
+        if not client.has_collection(collection_name=col):
+            return
+        client.delete(collection_name=col, filter='document_id == ' + json.dumps(safe_id, ensure_ascii=False))
+
+    @observed('milvus.knowledge')
+    def _search_milvus(self, vector: list[float], remote_ids: list[str], model_tag: str, by_id: dict[str, int], rows: list[dict]) -> list[tuple[int, float]]:
+        client = self._milvus_connect()
+        col = self.knowledge_collection
+        if not client.has_collection(collection_name=col):
+            return []
+        safe_ids = []
+        for doc_id in remote_ids:
+            try:
+                safe_ids.append(_validate_milvus_doc_id(doc_id))
+            except ValueError:
+                continue
+        if not safe_ids:
+            return []
+        best_by_idx: dict[int, float] = {}
+        model_expr = json.dumps(model_tag, ensure_ascii=False)
+        for start in range(0, len(safe_ids), _MILVUS_FILTER_ID_BATCH):
+            batch = safe_ids[start:start + _MILVUS_FILTER_ID_BATCH]
+            expr = f'document_id in {json.dumps(batch, ensure_ascii=False)} and model == {model_expr}'
+            raw = client.search(
+                collection_name=col,
+                data=[vector],
+                filter=expr,
+                limit=30,
+                output_fields=['document_id', 'model'],
+                metric_type='COSINE',
+            )
+            hits = raw[0] if raw and isinstance(raw, list) and isinstance(raw[0], list) else (raw if isinstance(raw, list) else [])
+            for hit in hits:
+                if not isinstance(hit, dict):
+                    continue
+                cid = str(hit.get('id', ''))
+                if cid not in by_id:
+                    continue
+                idx = by_id[cid]
+                entity = hit.get('entity') if isinstance(hit.get('entity'), dict) else hit
+                hit_doc_id = entity.get('document_id')
+                if hit_doc_id is not None and hit_doc_id != rows[idx]['doc_id']:
+                    continue
+                raw_score = hit.get('distance', hit.get('score'))
+                if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)) or not math.isfinite(raw_score):
+                    continue
+                score = float(raw_score)
+                if score > 0.05 and score > best_by_idx.get(idx, 0.0):
+                    best_by_idx[idx] = score
+        return sorted(best_by_idx.items(), key=lambda x: -x[1])[:30]
+
     @observed('qdrant')
     def _qdrant(self,method: str,path: str,body: dict|None=None):
         s=self.settings
@@ -544,12 +695,17 @@ class KnowledgeStore:
         model=self.provider.model_tag if external_allowed else 'local-char-ngram-v1'
         vectors=self.provider.embed(pieces) if external_allowed else [local_vector(t) for t in pieces]
         rows=[(str(uuid.uuid5(uuid.NAMESPACE_URL,doc_id+':'+str(i))),doc_id,title,body,i,json.dumps(vectors[i]),model) for i,body in enumerate(pieces)]
-        # 远端写入成功后才标记本地就绪；重试使用稳定点ID，不生成重复分片。
-        if self.settings.qdrant_url and external_allowed:
+        backend=self.vector_backend
+        # 远端写入成功后才标记本地就绪；内部文档（external_allowed=False）物理零外发，绝不写入远端向量库。
+        if backend=='milvus' and external_allowed:
+            self._upsert_milvus_doc(doc_id,version,model,rows,vectors)
+        elif backend=='milvus' and not external_allowed and prior_model and prior_model!='local-char-ngram-v1':
+            self._delete_milvus_doc(doc_id)
+        elif backend=='qdrant' and external_allowed:
             self._ensure_collection(len(vectors[0]))
             points=[{'id':row[0],'vector':vectors[i],'payload':{'document_id':doc_id,'ordinal':i,'model':model}} for i,row in enumerate(rows)]
             self._qdrant('PUT','/collections/'+self.settings.collection+'/points?wait=true',{'points':points})
-        elif self.settings.qdrant_url and not external_allowed and prior_model and prior_model!='local-char-ngram-v1':
+        elif backend=='qdrant' and not external_allowed and prior_model and prior_model!='local-char-ngram-v1':
             self._delete_qdrant_doc(doc_id)
         deleted_during_index=False
         with self.lock:
@@ -566,7 +722,10 @@ class KnowledgeStore:
                 except Exception:self.db.execute('ROLLBACK');raise
         self._evict_doc_cache(doc_id)
         if deleted_during_index:
-            if self.settings.qdrant_url and external_allowed:
+            if external_allowed and backend=='milvus':
+                try:self._delete_milvus_doc(doc_id)
+                except Exception as error:failure('knowledge.delete_race_cleanup',error)
+            elif external_allowed and backend=='qdrant':
                 try:self._delete_qdrant_doc(doc_id)
                 except Exception as error:failure('knowledge.delete_race_cleanup',error)
             raise ValueError('文档在索引期间已被删除')
@@ -577,7 +736,9 @@ class KnowledgeStore:
             self._delete_epoch[doc_id]=self._delete_epoch.get(doc_id,0)+1
             self._retrieval_cache.invalidate(doc_id)
         try:
-            if self.settings.qdrant_url:self._delete_qdrant_doc(doc_id)
+            backend=self.vector_backend
+            if backend=='milvus':self._delete_milvus_doc(doc_id)
+            elif backend=='qdrant':self._delete_qdrant_doc(doc_id)
             with self.lock:
                 self.db.execute('BEGIN IMMEDIATE')
                 try:
@@ -615,10 +776,11 @@ class KnowledgeStore:
             cached=self._retrieval_cache.get(lookup_key)
             if cached is not None:
                 return cached
-        use_qdrant = bool(self.settings.qdrant_url)
+        backend = self.vector_backend
+        use_remote_vector = backend in ('milvus', 'qdrant')
         select_cols = (
             "c.id,c.doc_id,c.title,c.body,c.ordinal,CASE WHEN c.model='local-char-ngram-v1' THEN c.embedding ELSE NULL END AS embedding,c.model,d.version AS document_version"
-            if use_qdrant
+            if use_remote_vector
             else "c.id,c.doc_id,c.title,c.body,c.ordinal,c.embedding,c.model,d.version AS document_version"
         )
         with self.lock:
@@ -646,7 +808,7 @@ class KnowledgeStore:
         features = [
             self._chunk_features(
                 r,
-                need_vector=need_local_vecs and (r['model'] == 'local-char-ngram-v1' or (not use_qdrant and r['doc_id'] in egress and r['model'] == self.provider.model_tag)),
+                need_vector=need_local_vecs and (r['model'] == 'local-char-ngram-v1' or (not use_remote_vector and r['doc_id'] in egress and r['model'] == self.provider.model_tag)),
             )
             for r in rows
         ]
@@ -670,7 +832,10 @@ class KnowledgeStore:
                 dense=sorted(dense,key=lambda x:-x[1])[:30]
                 raise _SparseOnly()
             vector=self.provider.embed([query],input_type="query")[0]
-            if use_qdrant:
+            if backend=='milvus':
+                dense.extend(self._search_milvus(vector,remote_ids,self.provider.model_tag,by_id,rows))
+                dense=sorted(dense,key=lambda x:-x[1])[:30]
+            elif backend=='qdrant':
                 result=self._qdrant('POST','/collections/'+self.settings.collection+'/points/query',{'query':vector,'filter':{'must':[{'key':'document_id','match':{'any':remote_ids}},{'key':'model','match':{'value':self.provider.model_tag}}]},'limit':30,'with_payload':False})
                 dense.extend((by_id[str(p['id'])],p['score']) for p in result['points'] if str(p['id']) in by_id and p['score']>0.05)
                 dense=sorted(dense,key=lambda x:-x[1])[:30]
@@ -690,7 +855,7 @@ class KnowledgeStore:
                 dense=sorted(dense,key=lambda x:-x[1])[:30]
         except _SparseOnly:
             pass
-        except (httpx.HTTPError,ValueError,KeyError,TypeError) as error:
+        except (httpx.HTTPError,MilvusRestError,ValueError,KeyError,TypeError) as error:
             failure('knowledge.vector_fallback', error)
             mode='BM25_DEGRADED'
         scores:dict[int,float]={}

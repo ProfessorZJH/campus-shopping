@@ -45,6 +45,8 @@ class Settings:
     milvus_uri: str = ""
     milvus_token: str = ""
     product_collection: str = "campus_products_v1"
+    knowledge_collection: str = ""
+    knowledge_vector_backend: str = "auto"
     max_concurrent_requests: int = 4
     llm_timeout_seconds: int = 60
     trusted_http_hosts: tuple[str, ...] = ('milvus', 'qdrant')
@@ -56,6 +58,20 @@ class Settings:
     reranker_key: str = ""
     reranker_model: str = ""
 
+    @property
+    def resolved_knowledge_collection(self) -> str:
+        return self.knowledge_collection or self.collection
+
+    @property
+    def resolved_knowledge_backend(self) -> str:
+        if self.knowledge_vector_backend != "auto":
+            return self.knowledge_vector_backend
+        if self.qdrant_url:
+            return "qdrant"
+        if self.milvus_uri and self.embedding_key:
+            return "milvus"
+        return "local"
+
     @classmethod
     def from_env(cls):
         return cls(api_key=os.getenv("AI_SERVICE_KEY", ""),db_path=os.getenv("AI_DB_PATH", "./var/knowledge.sqlite3"),
@@ -66,6 +82,8 @@ class Settings:
             milvus_uri=os.getenv("MILVUS_URI", "").rstrip("/"),milvus_token=os.getenv("MILVUS_TOKEN", ""),
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
             product_collection=os.getenv("MILVUS_PRODUCT_COLLECTION", "campus_products_v1"),
+            knowledge_collection=os.getenv("MILVUS_KNOWLEDGE_COLLECTION", "").strip(),
+            knowledge_vector_backend=(os.getenv("KNOWLEDGE_VECTOR_BACKEND", "auto").strip().lower() or "auto"),
             max_concurrent_requests=int(os.getenv("AI_MAX_CONCURRENT_REQUESTS", "4")),
             llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
             trusted_http_hosts=tuple(x.strip().lower() for x in os.getenv('AI_TRUSTED_HTTP_HOSTS', 'milvus,qdrant').split(',') if x.strip()),
@@ -84,6 +102,10 @@ class Settings:
         import re
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",self.collection):
             raise ValueError("非法向量集合名")
+        if self.knowledge_collection and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.knowledge_collection):
+            raise ValueError("非法 Milvus 知识集合名")
+        if self.knowledge_vector_backend not in ("auto", "milvus", "qdrant", "local"):
+            raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus、qdrant 或 local")
         for prefix in ("embedding", "llm", "reranker"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):
@@ -95,7 +117,13 @@ class Settings:
         if bool(self.milvus_uri)!=bool(self.milvus_token):
             raise ValueError("Milvus 的地址与凭据必须一起配置")
         if self.milvus_uri and not (self.embedding_url and self.embedding_key and self.embedding_model):
-            raise ValueError("Milvus 商品语义索引必须配置完整 Embedding 模型")
+            raise ValueError("Milvus 语义索引必须配置完整 Embedding 模型")
+        if self.knowledge_vector_backend == "milvus" and not self.milvus_uri:
+            raise ValueError("KNOWLEDGE_VECTOR_BACKEND=milvus 必须配置 MILVUS_URI 与 MILVUS_TOKEN")
+        if self.knowledge_vector_backend == "qdrant" and not self.qdrant_url:
+            raise ValueError("KNOWLEDGE_VECTOR_BACKEND=qdrant 必须配置 QDRANT_URL 与 QDRANT_API_KEY")
+        if self.resolved_knowledge_backend == "milvus" and self.resolved_knowledge_collection == self.product_collection:
+            raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
         for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
                                       (self.reranker_url, 'Reranker', False),
                                       (self.qdrant_url, 'Qdrant', True), (self.milvus_uri, 'Milvus', True)):

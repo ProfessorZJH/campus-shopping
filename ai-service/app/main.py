@@ -510,7 +510,8 @@ def create_app(settings: Settings | None = None):
             ("llm", bool(settings.llm_key)),
             ("embedding", bool(settings.embedding_key)),
             ("product.search", products.enabled),
-            ("qdrant", bool(settings.qdrant_url)),
+            ("milvus.knowledge", store.vector_backend == "milvus"),
+            ("qdrant", store.vector_backend == "qdrant"),
             ("knowledge.index", True),
         ]:
             success = values.get(name + ".last_success_at", 0)
