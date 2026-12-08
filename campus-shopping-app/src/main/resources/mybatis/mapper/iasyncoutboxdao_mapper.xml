@@ -27,16 +27,6 @@
         LIMIT 1
     </select>
 
-    <select id="findPendingByDedupe" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
-        SELECT <include refid="outboxColumns"/>
-        FROM async_outbox_task
-        WHERE task_type = #{taskType}
-          AND dedupe_key = #{dedupeKey}
-          AND status = 'PENDING'
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-    </select>
-
     <select id="findById" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
         SELECT <include refid="outboxColumns"/>
         FROM async_outbox_task
@@ -44,11 +34,24 @@
     </select>
 
     <select id="lockDueForClaim" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
-        SELECT <include refid="outboxColumns"/>
-        FROM async_outbox_task
-        WHERE (status = 'PENDING' AND next_run_at &lt;= #{now})
-           OR (status = 'PROCESSING' AND lease_expires_at IS NOT NULL AND lease_expires_at &lt;= #{now})
-        ORDER BY next_run_at ASC, id ASC
+        SELECT
+            t.id, t.task_type, t.dedupe_key, t.aggregate_id, t.payload_json, t.status, t.attempt_count, t.max_attempts,
+            t.attempt_token, t.lease_expires_at, t.next_run_at, t.last_error, t.created_at, t.updated_at
+        FROM async_outbox_task t
+        WHERE (
+            (t.status = 'PENDING' AND t.next_run_at &lt;= #{now}
+             AND NOT EXISTS (
+                 SELECT 1 FROM async_outbox_task earlier
+                 WHERE earlier.task_type = t.task_type
+                   AND earlier.dedupe_key = t.dedupe_key
+                   AND (
+                       (earlier.status = 'PROCESSING' AND (earlier.lease_expires_at IS NULL OR earlier.lease_expires_at &gt; #{now}))
+                       OR (earlier.status = 'PENDING' AND (earlier.created_at &lt; t.created_at OR (earlier.created_at = t.created_at AND earlier.id &lt; t.id)))
+                   )
+             ))
+            OR (t.status = 'PROCESSING' AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at &lt;= #{now})
+        )
+        ORDER BY t.next_run_at ASC, t.created_at ASC, t.id ASC
         LIMIT #{limit}
         FOR UPDATE SKIP LOCKED
     </select>

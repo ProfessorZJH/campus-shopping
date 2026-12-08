@@ -13,8 +13,6 @@ public interface IAsyncOutboxDao {
 
     AsyncOutboxTaskPO findActiveByDedupe(@Param("taskType") String taskType, @Param("dedupeKey") String dedupeKey);
 
-    AsyncOutboxTaskPO findPendingByDedupe(@Param("taskType") String taskType, @Param("dedupeKey") String dedupeKey);
-
     AsyncOutboxTaskPO findById(@Param("id") String id);
 
     List<AsyncOutboxTaskPO> lockDueForClaim(@Param("now") Instant now, @Param("limit") int limit);

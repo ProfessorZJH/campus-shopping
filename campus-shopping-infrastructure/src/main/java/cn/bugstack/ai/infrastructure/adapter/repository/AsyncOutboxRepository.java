@@ -34,23 +34,14 @@ public class AsyncOutboxRepository implements IAsyncOutboxRepository {
     public AsyncOutboxTaskVO enqueueIfAbsentActive(String taskType, String dedupeKey, String aggregateId, String payloadJson, int maxAttempts) {
         boolean mutableProductSync = AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode().equals(taskType);
         Instant now = now();
-        Instant nextRunAt = now;
-        if (mutableProductSync) {
-            // 商品增量同步属于可变聚合：仅合并尚未领取的 PENDING 任务；若已有在途 PROCESSING 任务，必须登记一条后继 PENDING 防止遗漏新变更。
-            AsyncOutboxTaskPO pending = dao.findPendingByDedupe(taskType, dedupeKey);
-            if (pending != null) {
-                return toVO(pending);
-            }
-            AsyncOutboxTaskPO inFlight = dao.findActiveByDedupe(taskType, dedupeKey);
-            if (inFlight != null && AsyncOutboxTaskStatusEnumVO.PROCESSING.getCode().equals(inFlight.getStatus())) {
-                nextRunAt = now.plusSeconds(2);
-            }
-        } else {
+        if (!mutableProductSync) {
             AsyncOutboxTaskPO existing = dao.findActiveByDedupe(taskType, dedupeKey);
             if (existing != null) {
                 return toVO(existing);
             }
         }
+        // 商品增量同步为可变聚合：BEFORE_COMMIT 始终追加独立 PENDING 行，避免无锁读与 REPEATABLE READ 吞掉变更；
+        // 消费端 lockDueForClaim 按同 dedupe_key 严格 FIFO 串行化，彻底消除多实例乱序覆盖。
         int safeMaxAttempts = Math.max(1, Math.min(20, maxAttempts));
         AsyncOutboxTaskPO created = AsyncOutboxTaskPO.builder()
             .id(UUID.randomUUID().toString())
@@ -63,7 +54,7 @@ public class AsyncOutboxRepository implements IAsyncOutboxRepository {
             .maxAttempts(safeMaxAttempts)
             .attemptToken(null)
             .leaseExpiresAt(null)
-            .nextRunAt(nextRunAt)
+            .nextRunAt(now)
             .lastError("")
             .createdAt(now)
             .updatedAt(now)

@@ -323,11 +323,11 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
             ProductVectorSyncJob job = new ProductVectorSyncJob(catalog, engine);
             ReflectionTestUtils.setField(job, "outbox", repo);
 
-            // 1. 商品变更事件在 BEFORE_COMMIT 写入持久化 Outbox（重复变更自动去重）。
+            // 1. 商品变更事件在 BEFORE_COMMIT 写入持久化 Outbox（每次变更追加独立 PENDING 行，杜绝无锁合并丢更新，消费端按 dedupe_key FIFO 串行化）。
             job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "UPDATED"));
             job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "PRICE_CHANGED"));
             job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-off-2", "UNPUBLISHED"));
-            assertEquals(2L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
+            assertEquals(3L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
 
             // 挂载持久化 Outbox 后，AFTER_COMMIT 内存队列不再重复堆积。
             job.onProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "UPDATED"));
@@ -348,10 +348,10 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
             IAccessService access = mock(IAccessService.class);
             AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
 
-            assertEquals(2, outboxCase.drainBatch(10));
-            verify(engine, times(1)).indexProducts(List.of(new ProductIndexVO("prod-pub-1", "m-1", "无糖乌龙茶", "校园饮品", "beverage", List.of())));
+            assertEquals(3, outboxCase.drainBatch(10));
+            verify(engine, times(2)).indexProducts(List.of(new ProductIndexVO("prod-pub-1", "m-1", "无糖乌龙茶", "校园饮品", "beverage", List.of())));
             verify(engine, times(1)).deleteProducts(List.of("prod-off-2"));
-            assertEquals(2L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode()));
+            assertEquals(3L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode()));
         }
     }
 
@@ -477,6 +477,7 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
         try (SqlSession session = factory.openSession(true)) {
             AsyncOutboxRepository repo = newRepository(session, clock);
 
+            // 1. 同一商品在 BEFORE_COMMIT 连续变更均追加独立 PENDING 行（绝不靠无锁 SELECT 合并吞掉未提交变更）。
             AsyncOutboxTaskVO first = repo.enqueueIfAbsentActive(
                 AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
                 "prod-mut-1",
@@ -484,36 +485,46 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
                 AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
                 5
             );
-            List<AsyncOutboxTaskVO> claimed = repo.claimBatch(1, 120);
-            assertEquals(1, claimed.size());
-            assertEquals(first.id(), claimed.get(0).id());
-
-            // 在途 PROCESSING 期间再次发生商品更新：必须保留一条后继 PENDING，不能被 PROCESSING 去重吞掉。
-            AsyncOutboxTaskVO successor = repo.enqueueIfAbsentActive(
+            clock.advance(Duration.ofMillis(10));
+            AsyncOutboxTaskVO second = repo.enqueueIfAbsentActive(
                 AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
                 "prod-mut-1",
                 "prod-mut-1",
                 AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
                 5
             );
-            assertNotEquals(first.id(), successor.id());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), successor.status());
+            assertNotEquals(first.id(), second.id());
 
-            // 在后继仍处于 PENDING 期间的第三次快速更新可安全合并为同一条后继任务。
-            AsyncOutboxTaskVO coalesced = repo.enqueueIfAbsentActive(
+            // 2. Worker 1 领取最早任务 first；只要 first 仍在未过期 PROCESSING 中（哪怕推迟 30s），Worker 2 绝不能并发领取同商品后继任务 second！
+            List<AsyncOutboxTaskVO> claimed1 = repo.claimBatch(1, 120);
+            assertEquals(1, claimed1.size());
+            assertEquals(first.id(), claimed1.get(0).id());
+
+            clock.advance(Duration.ofSeconds(30));
+            assertTrue(repo.claimBatch(1, 120).isEmpty(), "前序同商品同步任务未完成前，后继任务绝不能被其他实例并发乱序领取");
+
+            // 3. 在途 PROCESSING 期间再次发生第三次商品变更：同样持久化 third 且被串行门禁阻塞至前序完成。
+            AsyncOutboxTaskVO third = repo.enqueueIfAbsentActive(
                 AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
                 "prod-mut-1",
                 "prod-mut-1",
                 AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
                 5
             );
-            assertEquals(successor.id(), coalesced.id());
+            assertNotEquals(second.id(), third.id());
+            assertTrue(repo.claimBatch(1, 120).isEmpty());
 
-            assertTrue(repo.completeSucceeded(claimed.get(0).id(), claimed.get(0).attemptToken()));
-            clock.advance(Duration.ofSeconds(3));
-            List<AsyncOutboxTaskVO> secondClaim = repo.claimBatch(1, 120);
-            assertEquals(1, secondClaim.size());
-            assertEquals(successor.id(), secondClaim.get(0).id());
+            // 4. first 完成后按严格 FIFO 顺序依次领取 second -> third，绝不乱序并发写向量库。
+            assertTrue(repo.completeSucceeded(claimed1.get(0).id(), claimed1.get(0).attemptToken()));
+            List<AsyncOutboxTaskVO> claimed2 = repo.claimBatch(1, 120);
+            assertEquals(1, claimed2.size());
+            assertEquals(second.id(), claimed2.get(0).id());
+            assertTrue(repo.claimBatch(1, 120).isEmpty(), "second 在途期间 third 同样必须串行等待");
+
+            assertTrue(repo.completeSucceeded(claimed2.get(0).id(), claimed2.get(0).attemptToken()));
+            List<AsyncOutboxTaskVO> claimed3 = repo.claimBatch(1, 120);
+            assertEquals(1, claimed3.size());
+            assertEquals(third.id(), claimed3.get(0).id());
         }
     }
 
@@ -536,6 +547,7 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
                 AsyncOutboxPayload.encode(Map.of("productId", "prod-slow-1")),
                 5
             );
+            clock.advance(Duration.ofMillis(10));
             AsyncOutboxTaskVO t2 = repo.enqueueIfAbsentActive(
                 AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
                 "prod-slow-2",
