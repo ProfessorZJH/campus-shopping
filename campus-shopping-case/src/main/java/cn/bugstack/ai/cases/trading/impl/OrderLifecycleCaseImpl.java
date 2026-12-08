@@ -24,7 +24,6 @@ import cn.bugstack.ai.domain.trading.model.valobj.AfterSaleVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO;
 import cn.bugstack.ai.domain.trading.model.valobj.OrderStatusEnumVO;
 import cn.bugstack.ai.domain.trading.service.IAfterSaleService;
-import cn.bugstack.ai.domain.trading.service.IOrderDelayScheduler;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
 import cn.bugstack.ai.domain.trading.service.IOrderService;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -64,9 +63,6 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
 
     @Autowired(required = false)
     private ICatalogService catalogService;
-
-    @Autowired(required = false)
-    private IOrderDelayScheduler delayScheduler;
 
     public OrderLifecycleCaseImpl(
         IOrderService trading,
@@ -115,7 +111,6 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             trading.save(o);
             events.record(orderId, null, "PAYMENT_SUCCEEDED", buyer, "BUYER", "");
             recordPaidAnalyticsAndBroadcast(o, pickupCode);
-            cancelOrderExpiry(orderId);
         }
         return query.view(o);
     }
@@ -177,7 +172,6 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             inventory.release(orderId);
             trading.save(o);
             events.record(orderId, null, "CANCELED", buyer, "BUYER", "");
-            cancelOrderExpiry(orderId);
         }
         return query.view(o);
     }
@@ -190,14 +184,6 @@ public class OrderLifecycleCaseImpl implements IOrderLifecycleCase {
             inventory.release(orderId);
             trading.save(o);
             events.record(orderId, null, "EXPIRED", null, "SYSTEM", "");
-            cancelOrderExpiry(orderId);
-        }
-    }
-
-    /** 订单脱离待付款后撤销延时关单任务，避免已支付或已取消订单长期滞留 Redis 延时队列。 */
-    private void cancelOrderExpiry(String orderId) {
-        if (delayScheduler != null) {
-            delayScheduler.cancelOrderExpiryAfterCommit(orderId);
         }
     }
 

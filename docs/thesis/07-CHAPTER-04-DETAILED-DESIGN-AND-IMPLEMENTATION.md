@@ -194,7 +194,7 @@ flowchart TD
 
 ### 4.3.2 Redisson `RDelayedQueue` 精准超时关单与事务提交后双队列精准剔除
 
-新建订单默认享有 15 分钟支付窗口（支持在 `1..60` 分钟区间配置），逾期未付必须准时释放预占库存。为兼顾秒级释放精度与低数据库轮询压力，系统在 [OrderDelayCoordinator.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/OrderDelayCoordinator.java) 中采用“Redisson `RDelayedQueue` 精准主驱动 + 游标定时巡检兜底”双轨架构：下单事务通过 `scheduleOrderExpiryAfterCommit` 仅在数据库提交后才将 `orderId` 投递至 `redis-cache` 中的 `{ns}:delay:order-expire` 延时队列，防止回滚订单产生幽灵任务；后台守护线程 `order-delay-expiry` 阻塞消费关联 `RBlockingDeque` 并调用幂等关单处理器 `IOrderExpiryHandler.expire(orderId)`。
+新建订单默认享有 15 分钟支付窗口（支持在 `1..60` 分钟区间配置），逾期未付必须准时释放预占库存。为兼顾秒级释放精度与低数据库轮询压力，系统在 `OrderDelayCoordinator.java` 中采用“Redisson `RDelayedQueue` 精准主驱动 + 游标定时巡检兜底”双轨架构：下单事务通过 `scheduleOrderExpiryAfterCommit` 仅在数据库提交后才将 `orderId` 投递至 `redis-cache` 中的 `{ns}:delay:order-expire` 延时队列，防止回滚订单产生幽灵任务；后台守护线程 `order-delay-expiry` 阻塞消费关联 `RBlockingDeque` 并调用幂等关单处理器 `IOrderExpiryHandler.expire(orderId)`。
 
 若订单在 15 分钟内已完成模拟支付、由买家主动取消或被兜底任务关闭，却未及时清理延时队列中的旧条目，不仅会在到期时触发无效回表空跑，还会造成平台监控大盘中的“延时关单队列深度”指标虚高失真。为此，协调器实现了 `cancelOrderExpiryAfterCommit`（清单 4-5）与 `cancelNow`（清单 4-6），在 `OrderLifecycleCaseImpl` 的 **`pay`（支付成功）、`cancel`（买家取消）与 `expire`（逾期关闭）三条脱离待付款状态的路径中统一接线**：仅当数据库事务确认提交后，同时从延时区 `RDelayedQueue` 与就绪区 `RBlockingDeque` 精准移除残留 `orderId`，彻底消除幽灵任务与队列虚高。
 

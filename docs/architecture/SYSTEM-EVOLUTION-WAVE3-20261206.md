@@ -62,7 +62,7 @@ flowchart TB
 
 ### 2.1 Track 3A：Redis Hub 职责解耦与多级缓存韧性
 
-- **架构演进**：围绕 [CampusRedisHub.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/CampusRedisHub.java)、[DisplayCache.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/DisplayCache.java)、[OrderDelayCoordinator.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/OrderDelayCoordinator.java) 与 [RedisClients.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/RedisClients.java)，收敛双 Redis（`security` 安全状态实例 vs `cache` 展示缓存实例）的职责边界，严格遵循 [SDD-REDIS-12.md](../specs/SDD-REDIS-12.md)。
+- **架构演进**：围绕 [CampusRedisHub.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/CampusRedisHub.java)、[DisplayCache.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/DisplayCache.java)、`OrderDelayCoordinator.java` 与 [RedisClients.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/RedisClients.java)，收敛双 Redis（`security` 安全状态实例 vs `cache` 展示缓存实例）的职责边界，严格遵循 [SDD-REDIS-12.md](../specs/SDD-REDIS-12.md)。
 - **关键不变量**：`DisplayCache` 采用进程内微 TTL L1（防御性反序列化 JSON 独立副本防止调用方可变污染）、256 分片失效纪元（`evictEpochs` 关闭 L2 驱逐往返期间的旧值回填窗口）与进程内有界单飞合流（`FlightHandle`）；Redis L2 瞬时不可用时自动在本地合流回源 MySQL，绝不引发数据库雪崩或覆盖已提交交易事实。
 
 ### 2.2 Track 3B：AI 流式传输与下游网关韧性加固
