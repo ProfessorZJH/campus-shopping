@@ -890,6 +890,21 @@ class ArchitectureFitnessTest {
     }
 
     @Test
+    void displayCacheAndRealtimeStaySlimWithoutJvmL1OrReplayBuffer() throws IOException {
+        Path displayCachePath = repoRoot.resolve("campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/redis/DisplayCache.java");
+        String displayCacheSrc = Files.readString(displayCachePath, StandardCharsets.UTF_8);
+        assertFalse(displayCacheSrc.contains("evictEpochs"), "ADR-03: DisplayCache 不得回退引入 256 分片 L1 纪元");
+        assertFalse(displayCacheSrc.contains("FlightHandle"), "ADR-03: DisplayCache 不得回退引入进程内单飞状态");
+        assertFalse(displayCacheSrc.contains("l1Cache"), "ADR-03: DisplayCache 必须保持纯 Redisson L2，不得回退引入进程内 L1");
+
+        Path removedWriter = repoRoot.resolve("campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/RealtimeEventFrameWriter.java");
+        assertFalse(Files.exists(removedWriter), "ADR-04: RealtimeEventFrameWriter 必须保持删除状态");
+        String registrySrc = Files.readString(repoRoot.resolve(REALTIME_SUBSCRIPTION_REGISTRY_PATH), StandardCharsets.UTF_8);
+        assertFalse(registrySrc.contains("channelBuffers"), "ADR-04: RealtimeSubscriptionRegistry 不得回退引入 JVM 环形重放缓冲");
+        assertFalse(registrySrc.contains("BufferedEvent"), "ADR-04: RealtimeSubscriptionRegistry 不得回退引入服务端事件重放");
+    }
+
+    @Test
     void aiStreamingProtocolContractStaysAlignedAcrossStack() throws IOException {
         List<String> requiredFiles = List.of(
             AI_STREAMING_DOC_PATH,

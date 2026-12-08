@@ -132,9 +132,12 @@ class RealtimePermissionIsolationTest {
             assertFalse(orderPaidFrame.contains("RAW_PICKUP_TOKEN"), "商户 SSE 帧不得泄露 token/qrPayload");
             assertFalse(orderPaidFrame.contains("qrPayload"), "商户 SSE 帧不得包含 qrPayload 字段");
             JsonNode orderPaidJson = parseEventDataJson(orderPaidFrame);
-            assertEquals("ORDER_PAID", orderPaidJson.get("type").asText());
-            assertEquals("ord-sec-100", orderPaidJson.get("orderId").asText());
-            assertEquals("m-1", orderPaidJson.get("merchantId").asText());
+            assertEquals(5, orderPaidJson.size(), "Signal-Only SSE 帧必须严格锁定 5 个白名单字段");
+            assertEquals("ORDER_PAID", orderPaidJson.get("eventType").asText());
+            assertEquals("ORDER", orderPaidJson.get("entityType").asText());
+            assertEquals("ord-sec-100", orderPaidJson.get("entityId").asText());
+            assertNotNull(orderPaidJson.get("eventId"));
+            assertNotNull(orderPaidJson.get("occurredAt"));
             assertNull(orderPaidJson.get("pickupCode"));
             assertNull(orderPaidJson.get("pinCode"));
             assertNull(orderPaidJson.get("token"));
@@ -159,8 +162,9 @@ class RealtimePermissionIsolationTest {
             assertTrue(ownerFull.events.stream().noneMatch(e -> e.contains("should-never-deliver")), "未知商户业务事件即使对 OWNER 也必须 fail-closed 拒绝");
             assertTrue(ownerFull.events.stream().anyMatch(e -> e.contains("ord-sec-100") && !e.contains("A-108")));
 
-            // 5. Last-Event-ID 断线重放同样严格执行商户业务级 RBAC 与脱敏，绝不借重放越权
+            // 5. ADR-04：携带 Last-Event-ID 断线重连不再从 JVM 内存重放任何业务事件，而是立即下发抖动 resync.required 通知前端重查 MySQL
             RecordingSseEmitter productReplay = (RecordingSseEmitter) endpoint.stream(principal("product-clerk"), "0", null);
+            assertTrue(productReplay.events.stream().anyMatch(e -> e.contains("event:resync.required")), "带游标重连必须下发 resync.required");
             assertTrue(
                 productReplay.events
                     .stream()
@@ -170,16 +174,15 @@ class RealtimePermissionIsolationTest {
                             e.contains("ord-sec-101") ||
                             e.contains("ord-sec-102") ||
                             e.contains("as-100") ||
+                            e.contains("prod-100") ||
                             e.contains("should-never-deliver")
                     ),
-                "product.read 成员重放 Last-Event-ID 时绝不能越权拿到订单/自提/售后事件"
+                "无服务端重放缓冲时带游标重连绝不重放任何历史业务帧"
             );
-            assertTrue(productReplay.events.stream().anyMatch(e -> e.contains("prod-100")));
 
             RecordingSseEmitter orderReplay = (RecordingSseEmitter) endpoint.stream(principal("order-clerk"), "0", null);
-            assertTrue(orderReplay.events.stream().anyMatch(e -> e.contains("ord-sec-100")));
+            assertTrue(orderReplay.events.stream().anyMatch(e -> e.contains("event:resync.required")));
             assertTrue(orderReplay.events.stream().noneMatch(e -> e.contains("A-108") || e.contains("849201") || e.contains("RAW_PICKUP_TOKEN")));
-            assertTrue(orderReplay.events.stream().noneMatch(e -> e.contains("as-100") || e.contains("prod-100")));
         } finally {
             endpoint.stop();
         }
@@ -235,7 +238,7 @@ class RealtimePermissionIsolationTest {
     }
 
     private RealtimeEventEndpoint newRecordingEndpoint(CampusRedisHub hub, IWorkspaceQueryCase workspace, Clock clock) {
-        return new RealtimeEventEndpoint(hub, workspace, clock, 60_000L, 5, 64, 64, 1024, 300_000L, 5_000L, 65_536, 1_000L) {
+        return new RealtimeEventEndpoint(hub, workspace, clock, 60_000L, 5, 64, 5_000L) {
             @Override
             protected SseEmitter createEmitter(long timeoutMs) {
                 return new RecordingSseEmitter(timeoutMs);

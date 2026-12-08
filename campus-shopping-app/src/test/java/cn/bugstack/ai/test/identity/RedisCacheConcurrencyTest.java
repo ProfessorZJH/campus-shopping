@@ -95,8 +95,7 @@ class RedisCacheConcurrencyTest {
         assertTrue(bucket.remainTimeToLive() > 0);
         assertEquals(1, cache.failures());
         bucket.set("{broken-again", Duration.ofSeconds(30));
-        // 直接篡改 Redis L2 后清空 L1，并用独立对端实例模拟多实例并发修复（不受同机单飞合流影响）。
-        cache.clearLocal();
+        // 直接篡改 Redis L2，并用独立对端实例模拟多实例并发修复。
         var peerBeans = new DefaultListableBeanFactory();
         peerBeans.registerSingleton("clients", clients);
         var peerCache = new DisplayCache(peerBeans.getBeanProvider(RedisClients.class), new ObjectMapper());
