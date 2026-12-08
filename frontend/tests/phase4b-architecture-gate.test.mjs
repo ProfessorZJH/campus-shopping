@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
+
+registerSfcTestHooks();
+
+const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
+
+const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
+  await import('../src/services/ai-stream-client.ts');
+
+function walkFiles(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walkFiles(full, out);
+    else out.push(full);
+  }
+  return out;
+}
+
+test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createRealtimeClient and OpenAPI generated.ts exists', () => {
+  const srcRoot = FRONTEND_SRC_ROOT;
+  const vueFiles = walkFiles(srcRoot).filter((f) => f.endsWith('.vue'));
+  assert.ok(vueFiles.length >= 25, 'expected SFC pages and components under frontend/src');
+
+  const directViolations = [];
+  for (const file of vueFiles) {
+    const content = readFileSync(file, 'utf8');
+    if (/\bcreateRealtimeClient\b/.test(content)) {
+      directViolations.push(file);
+    }
+  }
+  assert.deepEqual(
+    directViolations,
+    [],
+    'ADR-04 / Phase 4B: 所有 Vue 组件与页面必须通过共享 realtimeHub 订阅，禁止直接创建重复 createRealtimeClient 连接',
+  );
+
+  const generatedTs = readFileSync(join(srcRoot, 'api', 'generated.ts'), 'utf8');
+  assert.ok(generatedTs.startsWith('/* AUTO-GENERATED FROM docs/api/openapi.json'));
+  assert.ok(generatedTs.includes('export interface ApiEndpoints'));
+
+  for (const barrel of ['api/index.ts', 'shared/index.ts', 'features/index.ts']) {
+    const barrelContent = readFileSync(join(srcRoot, barrel), 'utf8');
+    assert.ok(barrelContent.includes('export '), `missing exports in ${barrel}`);
+  }
+});
+
+test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic reset with clearPreview, and drops stale deltas', async () => {
+  const resets = [];
+  const deltas = [];
+  const previews = [];
+  let completedPayload = null;
+
+  const client = createAiStreamClient({
+    request: async () => null,
+    streamRequest: async (_path, { onEvent }) => {
+      await onEvent('proposal_preview', {
+        conversationId: 'conv-v2',
+        revision: 1,
+        items: [
+          {
+            skuId: 'sku-bad',
+            title: '旧预览',
+            specKey: '默认',
+            priceCent: 999,
+            quoteVersion: 1,
+            quantity: 1,
+            merchantId: 'm1',
+            imageUrl: '',
+          },
+        ],
+      });
+      await onEvent('delta', { schemaVersion: 2, revision: 1, text: '未审草稿' });
+      await onEvent('reset', {
+        schemaVersion: 2,
+        revision: 2,
+        clearPreview: true,
+        replacementText: '已复核安全回答',
+        reason: 'SENSITIVE_DELTA_WINDOW',
+      });
+      // 陈旧 revision=1 的 delta 与 proposal_preview 必须被严格丢弃。
+      await onEvent('delta', { schemaVersion: 2, revision: 1, text: '陈旧分片必须丢弃' });
+      await onEvent('proposal_preview', {
+        conversationId: 'conv-v2',
+        revision: 1,
+        items: [
+          {
+            skuId: 'sku-stale',
+            title: '陈旧预览',
+            specKey: '默认',
+            priceCent: 999,
+            quoteVersion: 1,
+            quantity: 1,
+            merchantId: 'm1',
+            imageUrl: '',
+          },
+        ],
+      });
+      await onEvent('delta', { schemaVersion: 2, revision: 2, text: '（已校验库存）' });
+      await onEvent('completed', {
+        data: {
+          conversationId: 'conv-v2',
+          answer: '已复核安全回答（已校验库存）',
+          mode: 'LLM',
+          retrievalMode: 'REMOTE_EMBEDDING',
+          warning: null,
+          citations: [],
+          proposal: null,
+          latencyMs: 42,
+        },
+      });
+    },
+  });
+
+  assert.equal(client.schemaVersion, AI_STREAM_SCHEMA_VERSION);
+  const res = await client.streamTurn({
+    question: '推荐无糖茶',
+    onProposalPreview: (p) => previews.push(p),
+    onDelta: (chunk, acc) => deltas.push([chunk, acc]),
+    onReset: (evt) => resets.push(evt),
+    onCompleted: (payload) => {
+      completedPayload = payload;
+    },
+  });
+
+  assert.equal(res.completed, true);
+  assert.equal(previews.length, 1);
+  assert.equal(resets.length, 1);
+  assert.deepEqual(resets[0], {
+    schemaVersion: 2,
+    revision: 2,
+    clearPreview: true,
+    replacementText: '已复核安全回答',
+    streamedText: '已复核安全回答',
+    reason: 'SENSITIVE_DELTA_WINDOW',
+  });
+  assert.deepEqual(deltas, [
+    ['未审草稿', '未审草稿'],
+    ['（已校验库存）', '已复核安全回答（已校验库存）'],
+  ]);
+  assert.equal(completedPayload.answer, '已复核安全回答（已校验库存）');
+
+  assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).schemaVersion, 2);
+  assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).clearPreview, true);
+});

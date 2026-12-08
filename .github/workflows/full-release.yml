@@ -57,6 +57,7 @@ jobs:
           npm run typecheck --prefix frontend
           node --test frontend/tests/*.test.mjs
           python scripts/build-ui-bundle.py --check
+          python scripts/generate-ts-api.py --check
           python scripts/schema_contract.py --check
           python scripts/verify-supply-chain.py
           python scripts/verify-api-contract.py
@@ -149,6 +150,7 @@ jobs:
           node --test frontend/tests/*.test.mjs
           npm audit --prefix frontend --audit-level=high
           python scripts/build-ui-bundle.py --check
+          python scripts/generate-ts-api.py --check
           python scripts/schema_contract.py --check
           python scripts/verify-supply-chain.py
       - name: API / SDD / source safety checks

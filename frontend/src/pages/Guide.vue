@@ -8,10 +8,7 @@ import ConsumerShell from '../components/ConsumerShell.vue';
 import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
-import {
-  createGuideConversationTransport,
-  guideStageLabel,
-} from '../services/guide-conversation.js';
+import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
@@ -73,7 +70,7 @@ export default {
     GuideRecommendations,
   },
   setup() {
-    const conversationTransport = createGuideConversationTransport();
+    const conversationTransport = createAiStreamClient();
     const input = ref('');
     const thinking = ref(false);
     const selectedIds = ref([]);
