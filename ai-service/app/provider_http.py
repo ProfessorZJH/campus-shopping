@@ -14,6 +14,7 @@ from ipaddress import IPv4Address, IPv6Address, ip_address
 import json
 import math
 import re
+import socket
 import threading
 import time
 from typing import Any, Callable, Iterable, Mapping, TypeVar
@@ -29,12 +30,128 @@ from .observability import (
 )
 
 
+from contextvars import ContextVar
+
+request_deadline_mono: ContextVar[float | None] = ContextVar("campus_ai_request_deadline_mono", default=None)
+
+
+class DeadlineExceededError(httpx.ReadTimeout):
+    """总截止时间耗尽异常（httpx.ReadTimeout 子类，确保调用方强关底层连接并立即中止）。"""
+
+
 class EmbeddingCircuitOpenError(httpx.HTTPError):
     """远端向量嵌入软熔断开启，供检索层立即降级为 BM25。"""
 
 
 class LlmCircuitOpenError(httpx.HTTPError):
     """远端聊天模型软熔断开启，防止下游持续故障拖垮工作线程。"""
+
+
+def tighten_deadline(deadline: float, *, clock: Callable[[], float] | None = None) -> float:
+    """结合上游透传的 X-Deadline-Ms 预算收紧本地截止时间（只收紧不放宽）。"""
+    eff_clock = clock or time.monotonic
+    if eff_clock is not time.monotonic:
+        return deadline
+    req_deadline = request_deadline_mono.get()
+    return min(deadline, req_deadline) if req_deadline is not None else deadline
+
+
+def _extract_response_socket(response: Any) -> socket.socket | None:
+    """提取 httpx/httpcore 同步响应底层原始 socket，用于收紧内核读超时及跨线程强制中断阻塞 recv。"""
+    ext = getattr(response, "extensions", None)
+    if isinstance(ext, dict):
+        network_stream = ext.get("network_stream")
+        if network_stream is not None:
+            get_extra = getattr(network_stream, "get_extra_info", None)
+            if callable(get_extra):
+                try:
+                    sock = get_extra("socket")
+                    if isinstance(sock, socket.socket):
+                        return sock
+                except Exception:
+                    pass
+            raw_sock = getattr(network_stream, "_sock", None)
+            if isinstance(raw_sock, socket.socket):
+                return raw_sock
+    return None
+
+
+def tighten_response_read_timeout(
+    response: Any,
+    deadline: float | None,
+    *,
+    clock: Callable[[], float] | None = None,
+) -> float | None:
+    """按剩余总截止时间动态收紧响应底层 socket 与 httpcore 每次读超时，防止响应头耗时耗尽预算后正文仍按旧超时阻塞。"""
+    if deadline is None or (clock is not None and clock is not time.monotonic):
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return remaining
+    eff = max(0.001, remaining)
+    req_ext = getattr(getattr(response, "request", None), "extensions", None)
+    if isinstance(req_ext, dict):
+        timeout_cfg = req_ext.get("timeout")
+        if isinstance(timeout_cfg, dict):
+            timeout_cfg["read"] = eff
+    sock = _extract_response_socket(response)
+    if sock is not None:
+        try:
+            sock.settimeout(eff)
+        except Exception:
+            pass
+    return remaining
+
+
+def abort_response_stream(response: Any) -> None:
+    """强中断底层活跃 socket 读操作并关闭响应流，确保截止时间到期时立即唤醒阻塞线程。"""
+    sock = _extract_response_socket(response)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            sock.close()
+        except Exception:
+            pass
+    close_fn = getattr(response, "close", None)
+    if callable(close_fn):
+        try:
+            close_fn()
+        except Exception:
+            pass
+
+
+_close_response_quietly = abort_response_stream
+
+
+def arm_deadline_watchdog(
+    response: Any,
+    deadline: float | None,
+    *,
+    clock: Callable[[], float] | None,
+) -> tuple[threading.Timer | None, threading.Event]:
+    fired = threading.Event()
+    if deadline is None or (clock is not None and clock is not time.monotonic):
+        return None, fired
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        fired.set()
+        abort_response_stream(response)
+        return None, fired
+
+    def _on_deadline() -> None:
+        fired.set()
+        abort_response_stream(response)
+
+    timer = threading.Timer(remaining, _on_deadline)
+    timer.daemon = True
+    timer.start()
+    return timer, fired
+
+
+_arm_deadline_watchdog = arm_deadline_watchdog
 
 
 RETRYABLE_HTTP_STATUSES = frozenset({502, 503, 504})
@@ -290,27 +407,50 @@ def read_bounded_response_bytes(
     timeout_error: Callable[[], BaseException] | None = None,
     chunk_size: int = 65_536,
 ) -> bytes:
-    """按有界分块读取响应字节流，超限或超时立即中止且不分配超过 max_bytes 的内存。"""
+    """按有界分块读取响应字节流，超限或总截止时间耗尽时强关连接并立即中止。"""
     if max_bytes <= 0:
         raise ValueError("响应容量上限必须为正整数")
     validate_stream_response_headers(response, max_response_bytes=max_bytes)
     eff_clock = clock or time.monotonic
-    data = bytearray()
-    for part in response.iter_bytes(chunk_size=chunk_size):
-        if deadline is not None and eff_clock() >= deadline:
-            if timeout_error is not None:
-                raise timeout_error() from None
-            raise httpx.ReadTimeout("上游响应读取超时") from None
-        if not part:
-            continue
-        if len(part) > max_bytes - len(data):
-            raise ValueError("供应商响应超过容量限制")
-        data.extend(part)
-    if deadline is not None and eff_clock() >= deadline:
+
+    def _raise_deadline() -> None:
+        _close_response_quietly(response)
         if timeout_error is not None:
             raise timeout_error() from None
-        raise httpx.ReadTimeout("上游响应读取超时") from None
-    return bytes(data)
+        raise DeadlineExceededError("上游响应读取超时") from None
+
+    use_wall_clock = clock is None or clock is time.monotonic
+    if deadline is not None and use_wall_clock and eff_clock() >= deadline:
+        _raise_deadline()
+    tighten_response_read_timeout(response, deadline, clock=clock)
+    data = bytearray()
+    timer, watchdog_fired = arm_deadline_watchdog(response, deadline, clock=clock)
+    try:
+        for part in response.iter_bytes(chunk_size=chunk_size):
+            if deadline is not None and eff_clock() >= deadline:
+                _raise_deadline()
+            if not part:
+                tighten_response_read_timeout(response, deadline, clock=clock)
+                continue
+            if len(part) > max_bytes - len(data):
+                abort_response_stream(response)
+                raise ValueError("供应商响应超过容量限制")
+            data.extend(part)
+            tighten_response_read_timeout(response, deadline, clock=clock)
+        if deadline is not None and eff_clock() >= deadline:
+            _raise_deadline()
+        return bytes(data)
+    except BaseException as exc:
+        if watchdog_fired.is_set() or (
+            deadline is not None
+            and use_wall_clock
+            and (eff_clock() >= deadline or (isinstance(exc, httpx.ReadTimeout) and eff_clock() >= deadline - 0.05))
+        ):
+            _raise_deadline()
+        raise
+    finally:
+        if timer is not None:
+            timer.cancel()
 
 
 def read_bounded_json(
@@ -324,8 +464,10 @@ def read_bounded_json(
     clock: Callable[[], float] | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    """在字节上限内读取并解析上游 JSON 对象响应。"""
+    """在字节上限与总截止时间内读取并解析上游 JSON 对象响应。"""
     merged_headers = {**(headers or {}), "Accept-Encoding": "identity"}
+    if deadline is not None and "timeout" not in kwargs and isinstance(client, _REAL_HTTPX_CLIENT):
+        kwargs["timeout"] = remaining_timeout(deadline, clock=clock)
     with client.stream(method, url, headers=merged_headers, **kwargs) as response:
         response.raise_for_status()
         raw = read_bounded_response_bytes(response, max_bytes=limit, deadline=deadline, clock=clock)

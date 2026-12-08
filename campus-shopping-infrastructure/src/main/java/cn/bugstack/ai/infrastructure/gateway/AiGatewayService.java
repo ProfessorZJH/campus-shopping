@@ -76,7 +76,7 @@ public class AiGatewayService {
     @Resource
     private IAiResourceRepository resources;
 
-    private volatile Map<String, DownstreamCircuitBreaker> breakers = createBreakers(Clock.systemUTC());
+    private volatile Map<String, GatewayCircuitBreaker> breakers = createBreakers(Clock.systemUTC());
     private final AiGatewayHttpTransport transport = new AiGatewayHttpTransport(log);
     private final AiSseStreamParser sseParser = new AiSseStreamParser(log);
 
@@ -102,13 +102,13 @@ public class AiGatewayService {
         this.breakers = createBreakers(clock == null ? Clock.systemUTC() : clock);
     }
 
-    public Map<String, DownstreamCircuitBreaker.Snapshot> circuitBreakerSnapshots() {
-        Map<String, DownstreamCircuitBreaker.Snapshot> snapshots = new LinkedHashMap<>();
+    public Map<String, GatewayCircuitBreaker.Snapshot> circuitBreakerSnapshots() {
+        Map<String, GatewayCircuitBreaker.Snapshot> snapshots = new LinkedHashMap<>();
         breakers.forEach((capability, breaker) -> snapshots.put(capability, breaker.snapshot()));
         return Map.copyOf(snapshots);
     }
 
-    public DownstreamCircuitBreaker circuitBreaker(String capability) {
+    public GatewayCircuitBreaker circuitBreaker(String capability) {
         return breakers.get(capability);
     }
 
@@ -160,8 +160,8 @@ public class AiGatewayService {
         transport.requireServiceKey(key);
         AiGatewayDTO.Query payload = ensureStreamTextFlag(request);
         String requestId = transport.resolveRequestId();
-        DownstreamCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
-        DownstreamCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/query/stream", requestId);
+        GatewayCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
+        GatewayCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/query/stream", requestId);
         AiSseStreamParser.Limits limits = new AiSseStreamParser.Limits(maxSseLineChars, maxSseEventChars, maxSseTotalBytes);
         return transport.postSseStream(
             url,
@@ -234,8 +234,8 @@ public class AiGatewayService {
     private <T> T post(String path, Object payload, Class<T> type, String capability) {
         transport.requireServiceKey(key);
         String requestId = transport.resolveRequestId();
-        DownstreamCircuitBreaker breaker = breakerFor(capability);
-        DownstreamCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, path, requestId);
+        GatewayCircuitBreaker breaker = breakerFor(capability);
+        GatewayCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, path, requestId);
         return transport.postJson(url, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
     }
 
@@ -254,27 +254,27 @@ public class AiGatewayService {
         );
     }
 
-    private Map<String, DownstreamCircuitBreaker> createBreakers(Clock clock) {
+    private Map<String, GatewayCircuitBreaker> createBreakers(Clock clock) {
         int threshold = Math.max(1, circuitBreakerFailureThreshold);
         Duration window = Duration.ofSeconds(Math.max(1, circuitBreakerSlidingWindowSeconds));
         Duration open = Duration.ofSeconds(Math.max(1, circuitBreakerOpenDurationSeconds));
         Duration slow = circuitBreakerSlowCallThresholdMs > 0L ? Duration.ofMillis(circuitBreakerSlowCallThresholdMs) : Duration.ZERO;
-        Map<String, DownstreamCircuitBreaker> map = new LinkedHashMap<>();
-        map.put(CAPABILITY_RECALL, new DownstreamCircuitBreaker("ai." + CAPABILITY_RECALL, threshold, window, open, slow, clock));
-        map.put(CAPABILITY_QUERY, new DownstreamCircuitBreaker("ai." + CAPABILITY_QUERY, threshold, window, open, slow, clock));
-        map.put(CAPABILITY_PRODUCT_SEARCH, new DownstreamCircuitBreaker("ai." + CAPABILITY_PRODUCT_SEARCH, threshold, window, open, slow, clock));
-        map.put(CAPABILITY_INDEX, new DownstreamCircuitBreaker("ai." + CAPABILITY_INDEX, threshold, window, open, slow, clock));
+        Map<String, GatewayCircuitBreaker> map = new LinkedHashMap<>();
+        map.put(CAPABILITY_RECALL, new GatewayCircuitBreaker("ai." + CAPABILITY_RECALL, threshold, window, open, slow, clock));
+        map.put(CAPABILITY_QUERY, new GatewayCircuitBreaker("ai." + CAPABILITY_QUERY, threshold, window, open, slow, clock));
+        map.put(CAPABILITY_PRODUCT_SEARCH, new GatewayCircuitBreaker("ai." + CAPABILITY_PRODUCT_SEARCH, threshold, window, open, slow, clock));
+        map.put(CAPABILITY_INDEX, new GatewayCircuitBreaker("ai." + CAPABILITY_INDEX, threshold, window, open, slow, clock));
         return Map.copyOf(map);
     }
 
-    private DownstreamCircuitBreaker breakerFor(String capability) {
-        Map<String, DownstreamCircuitBreaker> current = this.breakers;
+    private GatewayCircuitBreaker breakerFor(String capability) {
+        Map<String, GatewayCircuitBreaker> current = this.breakers;
         return current == null ? null : current.get(capability);
     }
 
-    private DownstreamCircuitBreaker.Permit acquireBreaker(DownstreamCircuitBreaker breaker, String path, String requestId) {
+    private GatewayCircuitBreaker.Permit acquireBreaker(GatewayCircuitBreaker breaker, String path, String requestId) {
         if (!circuitBreakerEnabled || breaker == null) return null;
-        DownstreamCircuitBreaker.Permit permit = breaker.tryAcquire();
+        GatewayCircuitBreaker.Permit permit = breaker.tryAcquire();
         if (permit == null) {
             log.warn("ai_circuit_open operation={} capability={} request_id={}", path, breaker.name(), requestId);
             throw new AppException(ResponseCode.AI_UNAVAILABLE);

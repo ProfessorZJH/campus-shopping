@@ -10,7 +10,7 @@ import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.agent.AgentScopeVO;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.infrastructure.redis.DisplayCache;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
@@ -20,6 +20,7 @@ import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
@@ -195,8 +196,8 @@ class ChaosFaultInjectionIntegrationTest {
             assertNoSecretOrBodyLeakage(ex);
             assertEquals(i, queryStubHits.get());
         }
-        DownstreamCircuitBreaker queryBreaker = gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY);
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, queryBreaker.state());
+        GatewayCircuitBreaker queryBreaker = gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY);
+        assertEquals(CircuitBreaker.State.OPEN, queryBreaker.state());
         assertEquals(1L, queryBreaker.snapshot().openCount());
         assertEquals(0, permitRepo.inFlight(), "下游 502/503 失败后必须立即归还本地 AI 准入许可");
 
@@ -213,7 +214,7 @@ class ChaosFaultInjectionIntegrationTest {
         AppException reopenEx = assertThrows(AppException.class, () -> gateway.query(queryReq));
         assertNoSecretOrBodyLeakage(reopenEx);
         assertEquals(5, queryStubHits.get());
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, queryBreaker.state());
+        assertEquals(CircuitBreaker.State.OPEN, queryBreaker.state());
         assertEquals(2L, queryBreaker.snapshot().openCount());
 
         // 4. 再次推进时钟并将桩切回 200：使用门闩定格 HALF_OPEN 单探测在途状态，验证并发旁路请求被本地快速拦截，探测完成后闭合熔断器。
@@ -229,7 +230,7 @@ class ChaosFaultInjectionIntegrationTest {
         try {
             Future<AiGatewayDTO.Answer> probeFuture = pool.submit(() -> gateway.query(queryReq));
             assertTrue(probeInStub.await(5, TimeUnit.SECONDS), "HALF_OPEN 探测请求应进入回环桩");
-            assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, queryBreaker.state());
+            assertEquals(CircuitBreaker.State.HALF_OPEN, queryBreaker.state());
 
             CountDownLatch concurrentGate = new CountDownLatch(1);
             List<Future<AppException>> rejectedFutures = new ArrayList<>();
@@ -256,7 +257,7 @@ class ChaosFaultInjectionIntegrationTest {
 
         assertNull(stubFailure.get(), () -> "回环桩发生异步错误: " + stubFailure.get());
         assertEquals("乌龙茶库存充足，可到店自提", probeAnswer.answer());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, queryBreaker.state());
+        assertEquals(CircuitBreaker.State.CLOSED, queryBreaker.state());
         assertEquals(0, queryBreaker.snapshot().recentFailures());
         assertEquals("乌龙茶库存充足，可到店自提", gateway.query(queryReq).answer());
         assertEquals(7, queryStubHits.get());

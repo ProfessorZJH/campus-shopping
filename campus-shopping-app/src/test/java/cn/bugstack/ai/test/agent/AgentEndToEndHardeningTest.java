@@ -72,13 +72,14 @@ import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
 import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeSignature;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -630,7 +631,7 @@ class AgentEndToEndHardeningTest {
 
         MDC.put("traceparent", VALID_TRACEPARENT);
         AgentRuntimeCommandVO cmd503 = runtimeCommand("run-gw-1", "req-gw-503", CAPABILITY);
-        AgentRuntimeResultVO result = gateway(5, new DownstreamCircuitBreaker("agent-runtime-test")).run(cmd503);
+        AgentRuntimeResultVO result = gateway(5, new GatewayCircuitBreaker("agent-runtime-test")).run(cmd503);
         assertEquals(AgentRuntimeStatusVO.FINAL, result.status());
         assertEquals(2, attempts.get());
         assertEquals(capturedHeaders.get(0), capturedHeaders.get(1));
@@ -654,7 +655,7 @@ class AgentEndToEndHardeningTest {
         });
         server.start();
 
-        DownstreamCircuitBreaker breaker = new DownstreamCircuitBreaker(
+        GatewayCircuitBreaker breaker = new GatewayCircuitBreaker(
             "agent-runtime-4xx",
             2,
             Duration.ofSeconds(30),
@@ -666,7 +667,7 @@ class AgentEndToEndHardeningTest {
         AppException err = assertThrows(AppException.class, () -> gw4xx.run(runtimeCommand("run-gw-1", "req-gw-403", CAPABILITY)));
         assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
         assertEquals(1, fourXxHits.get());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gw4xx.circuitBreakerSnapshot().state());
+        assertEquals(CircuitBreaker.State.CLOSED, gw4xx.circuitBreakerSnapshot().state());
         assertEquals(0, gw4xx.circuitBreakerSnapshot().recentFailures());
     }
 
@@ -682,7 +683,7 @@ class AgentEndToEndHardeningTest {
         });
         server.start();
 
-        AgentRuntimeGateway gw = gateway(5, new DownstreamCircuitBreaker("agent-runtime-hdr"));
+        AgentRuntimeGateway gw = gateway(5, new GatewayCircuitBreaker("agent-runtime-hdr"));
 
         // runId / requestId / capabilityToken 含 CR/LF/NUL/管道符在发请求前即拒绝，服务端零命中。
         assertEquals(
@@ -748,13 +749,13 @@ class AgentEndToEndHardeningTest {
             server.start();
 
             AppException oversizedContentLength = assertThrows(AppException.class, () ->
-                gateway(5, new DownstreamCircuitBreaker("agent-runtime-big-1")).run(runtimeCommand("run-big", "req-big", CAPABILITY))
+                gateway(5, new GatewayCircuitBreaker("agent-runtime-big-1")).run(runtimeCommand("run-big", "req-big", CAPABILITY))
             );
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), oversizedContentLength.getCode());
             assertEquals(1, oversizedHits.get());
 
             AppException oversizedChunked = assertThrows(AppException.class, () ->
-                gateway(5, new DownstreamCircuitBreaker("agent-runtime-big-2")).run(runtimeCommand("run-big", "req-big", CAPABILITY))
+                gateway(5, new GatewayCircuitBreaker("agent-runtime-big-2")).run(runtimeCommand("run-big", "req-big", CAPABILITY))
             );
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), oversizedChunked.getCode());
             assertEquals(2, oversizedHits.get());
@@ -767,7 +768,7 @@ class AgentEndToEndHardeningTest {
             server.start();
 
             AppException err = assertThrows(AppException.class, () ->
-                gateway(5, new DownstreamCircuitBreaker("agent-runtime-sec")).run(runtimeCommand("run-sec", "req-sec", CAPABILITY))
+                gateway(5, new GatewayCircuitBreaker("agent-runtime-sec")).run(runtimeCommand("run-sec", "req-sec", CAPABILITY))
             );
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), err.getCode());
             String exceptionText = err.getInfo() + "|" + err.getMessage();
@@ -806,7 +807,7 @@ class AgentEndToEndHardeningTest {
         });
         server.start();
 
-        DownstreamCircuitBreaker breaker = new DownstreamCircuitBreaker(
+        GatewayCircuitBreaker breaker = new GatewayCircuitBreaker(
             "agent-runtime-cb",
             2,
             Duration.ofSeconds(30),
@@ -826,7 +827,7 @@ class AgentEndToEndHardeningTest {
             assertThrows(AppException.class, () -> gw.run(runtimeCommand("run-cb", "req-cb-2", CAPABILITY))).getCode()
         );
         assertEquals(2, hits.get());
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gw.circuitBreakerSnapshot().state());
+        assertEquals(CircuitBreaker.State.OPEN, gw.circuitBreakerSnapshot().state());
 
         // 熔断打开期间直接快速失败，不触达 HTTP 服务端。
         assertEquals(
@@ -841,7 +842,7 @@ class AgentEndToEndHardeningTest {
         AgentRuntimeResultVO recovered = gw.run(runtimeCommand("run-cb", "req-cb-recover", CAPABILITY));
         assertEquals(AgentRuntimeStatusVO.FINAL, recovered.status());
         assertEquals(3, hits.get());
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gw.circuitBreakerSnapshot().state());
+        assertEquals(CircuitBreaker.State.CLOSED, gw.circuitBreakerSnapshot().state());
     }
 
     @Test
@@ -1180,7 +1181,7 @@ class AgentEndToEndHardeningTest {
                 true,
                 2,
                 null,
-                new DownstreamCircuitBreaker("agent-runtime-tarpit")
+                new GatewayCircuitBreaker("agent-runtime-tarpit")
             );
             AgentRuntimeResultVO recovered = gw.run(runtimeCommand("run-tarpit", "req-tarpit", CAPABILITY));
             long elapsedMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
@@ -1197,7 +1198,7 @@ class AgentEndToEndHardeningTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<IAiResourceRepository> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(saturatedRepo);
-        DownstreamCircuitBreaker localBreaker = new DownstreamCircuitBreaker(
+        GatewayCircuitBreaker localBreaker = new GatewayCircuitBreaker(
             "agent-runtime-local-adm",
             1,
             Duration.ofSeconds(30),
@@ -1210,11 +1211,11 @@ class AgentEndToEndHardeningTest {
             ResponseCode.AI_UNAVAILABLE.getCode(),
             assertThrows(AppException.class, () -> admGw.run(runtimeCommand("run-adm", "req-adm", CAPABILITY))).getCode()
         );
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, admGw.circuitBreakerSnapshot().state());
+        assertEquals(CircuitBreaker.State.CLOSED, admGw.circuitBreakerSnapshot().state());
         assertEquals(0, admGw.circuitBreakerSnapshot().recentFailures());
 
         // 3. 空白 24 空格 serviceKey、非法 baseUrl、含非 ASCII 或前后空格的头字段均快速失败为 AppException 且不污染熔断器。
-        DownstreamCircuitBreaker cfgBreaker = new DownstreamCircuitBreaker("agent-runtime-cfg");
+        GatewayCircuitBreaker cfgBreaker = new GatewayCircuitBreaker("agent-runtime-cfg");
         AgentRuntimeGateway blankKeyGw = new AgentRuntimeGateway(mapper, "http://127.0.0.1:1", " ".repeat(32), true, 5, null, cfgBreaker);
         assertEquals(
             ResponseCode.AI_UNAVAILABLE.getCode(),
@@ -1264,13 +1265,13 @@ class AgentEndToEndHardeningTest {
         assertEquals(
             ResponseCode.AI_UNAVAILABLE.getCode(),
             assertThrows(AppException.class, () ->
-                gateway(5, new DownstreamCircuitBreaker("agent-runtime-dup")).run(runtimeCommand("run-dup", "req-dup", CAPABILITY))
+                gateway(5, new GatewayCircuitBreaker("agent-runtime-dup")).run(runtimeCommand("run-dup", "req-dup", CAPABILITY))
             ).getCode()
         );
         assertEquals(
             ResponseCode.AI_UNAVAILABLE.getCode(),
             assertThrows(AppException.class, () ->
-                gateway(5, new DownstreamCircuitBreaker("agent-runtime-ev")).run(runtimeCommand("run-ev", "req-ev", CAPABILITY))
+                gateway(5, new GatewayCircuitBreaker("agent-runtime-ev")).run(runtimeCommand("run-ev", "req-ev", CAPABILITY))
             ).getCode()
         );
     }
@@ -1366,7 +1367,7 @@ class AgentEndToEndHardeningTest {
         return new AgentRunVO(runId, userId, "idem-" + runId, Fingerprints.sha256(CAPABILITY), scope, tools, AgentRunStatusVO.CREATED, NOW, NOW, 0);
     }
 
-    private AgentRuntimeGateway gateway(int timeoutSeconds, DownstreamCircuitBreaker breaker) {
+    private AgentRuntimeGateway gateway(int timeoutSeconds, GatewayCircuitBreaker breaker) {
         return new AgentRuntimeGateway(mapper, "http://127.0.0.1:" + server.getAddress().getPort(), SERVICE_KEY, true, timeoutSeconds, null, breaker);
     }
 

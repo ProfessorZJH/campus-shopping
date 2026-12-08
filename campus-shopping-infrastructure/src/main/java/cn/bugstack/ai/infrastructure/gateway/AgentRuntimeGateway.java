@@ -91,10 +91,10 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     private final boolean enabled;
     private final int timeoutSeconds;
     private final ObjectProvider<IAiResourceRepository> resources;
-    private final DownstreamCircuitBreaker circuitBreaker;
+    private final GatewayCircuitBreaker circuitBreaker;
 
     public AgentRuntimeGateway(ObjectMapper mapper, String baseUrl, String serviceKey, boolean enabled, int timeoutSeconds) {
-        this(mapper, baseUrl, serviceKey, enabled, timeoutSeconds, null, new DownstreamCircuitBreaker("agent-runtime"));
+        this(mapper, baseUrl, serviceKey, enabled, timeoutSeconds, null, new GatewayCircuitBreaker("agent-runtime"));
     }
 
     @Autowired
@@ -106,7 +106,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         @Value("${campus.ai.agent-runtime.timeout-seconds:60}") int timeoutSeconds,
         ObjectProvider<IAiResourceRepository> resources
     ) {
-        this(mapper, baseUrl, serviceKey, enabled, timeoutSeconds, resources, new DownstreamCircuitBreaker("agent-runtime"));
+        this(mapper, baseUrl, serviceKey, enabled, timeoutSeconds, resources, new GatewayCircuitBreaker("agent-runtime"));
     }
 
     public AgentRuntimeGateway(
@@ -116,7 +116,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         boolean enabled,
         int timeoutSeconds,
         ObjectProvider<IAiResourceRepository> resources,
-        DownstreamCircuitBreaker circuitBreaker
+        GatewayCircuitBreaker circuitBreaker
     ) {
         this.mapper = mapper;
         this.strictResultReader =
@@ -136,7 +136,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         this.enabled = enabled;
         this.timeoutSeconds = Math.max(1, Math.min(timeoutSeconds, 120));
         this.resources = resources;
-        this.circuitBreaker = circuitBreaker == null ? new DownstreamCircuitBreaker("agent-runtime") : circuitBreaker;
+        this.circuitBreaker = circuitBreaker == null ? new GatewayCircuitBreaker("agent-runtime") : circuitBreaker;
         this.client = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(5))
@@ -145,7 +145,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
     }
 
     /** 无锁读取当前 Runtime 熔断器状态快照，用于监控与隔离诊断。 */
-    public DownstreamCircuitBreaker.Snapshot circuitBreakerSnapshot() {
+    public GatewayCircuitBreaker.Snapshot circuitBreakerSnapshot() {
         return circuitBreaker.snapshot();
     }
 
@@ -225,7 +225,7 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
         );
         long deadlineNanos = started + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         String traceparent = validTraceparent(MDC.get(TRACEPARENT_HEADER));
-        DownstreamCircuitBreaker.Permit breakerPermit = circuitBreaker.tryAcquire();
+        GatewayCircuitBreaker.Permit breakerPermit = circuitBreaker.tryAcquire();
         if (breakerPermit == null) {
             log.warn("agent_runtime_circuit_open request_id={}", safeLogToken(requestId));
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
@@ -295,19 +295,23 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
             if (remainingMillis <= 0) {
                 throw unavailable("TimeoutException", requestId, started, null);
             }
+            long safeRemainingMillis = Math.max(1L, remainingMillis);
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(endpoint)
-                .timeout(Duration.ofMillis(Math.max(1L, remainingMillis)))
+                .timeout(Duration.ofMillis(safeRemainingMillis))
                 .header("Content-Type", "application/json")
                 .header("X-Service-Key", serviceKey)
                 .header("X-Agent-Capability", capabilityToken)
                 .header("X-Agent-Capability-Digest", capabilityDigest)
                 .header("X-Agent-Capability-Signature", signature)
-                .header("X-Request-ID", requestId);
+                .header("X-Request-ID", requestId)
+                .header(AiGatewayHttpTransport.DEADLINE_HEADER, Long.toString(safeRemainingMillis));
             if (traceparent != null) {
                 requestBuilder.header(TRACEPARENT_HEADER, traceparent);
             }
             HttpRequest request = requestBuilder.POST(HttpRequest.BodyPublishers.ofByteArray(requestBody)).build();
             AtomicInteger observedStatus = new AtomicInteger(0);
+            java.util.concurrent.atomic.AtomicReference<Runnable> activeBodyCancel = new java.util.concurrent.atomic.AtomicReference<>();
+            AtomicBoolean attemptAborted = new AtomicBoolean(false);
             CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(request, responseInfo -> {
                 int status = responseInfo.statusCode();
                 observedStatus.set(status);
@@ -322,10 +326,14 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 if (!hasValidDeclaredContentLength(responseInfo.headers().allValues("Content-Length"))) {
                     return new TerminalBodySubscriber("AI 响应超过允许大小");
                 }
-                return new BoundedHttpBodySubscriber(MAX_RESPONSE_BYTES);
+                BoundedHttpBodySubscriber sub = new BoundedHttpBodySubscriber(MAX_RESPONSE_BYTES);
+                Runnable prev = activeBodyCancel.getAndSet(sub::cancel);
+                if (prev != null) prev.run();
+                if (attemptAborted.get()) sub.cancel();
+                return sub;
             });
             try {
-                HttpResponse<byte[]> response = future.get(remainingMillis, TimeUnit.MILLISECONDS);
+                HttpResponse<byte[]> response = future.get(safeRemainingMillis, TimeUnit.MILLISECONDS);
                 int status = response.statusCode();
                 if (status / 100 == 2) {
                     return response;
@@ -342,9 +350,15 @@ public class AgentRuntimeGateway implements IAgentRuntimePort {
                 }
                 throw unavailable("http_" + status, requestId, started, null);
             } catch (InterruptedException error) {
+                attemptAborted.set(true);
+                Runnable cancelSub = activeBodyCancel.getAndSet(null);
+                if (cancelSub != null) cancelSub.run();
                 future.cancel(true);
                 throw error;
             } catch (TimeoutException error) {
+                attemptAborted.set(true);
+                Runnable cancelSub = activeBodyCancel.getAndSet(null);
+                if (cancelSub != null) cancelSub.run();
                 future.cancel(true);
                 throw unavailable("TimeoutException", requestId, started, null);
             } catch (ExecutionException error) {

@@ -22,7 +22,7 @@ import cn.bugstack.ai.infrastructure.adapter.repository.AccessRepository;
 import cn.bugstack.ai.infrastructure.adapter.repository.AiResourceRepository;
 import cn.bugstack.ai.infrastructure.dao.IAccessDao;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
-import cn.bugstack.ai.infrastructure.gateway.DownstreamCircuitBreaker;
+import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.AuditController;
@@ -35,6 +35,7 @@ import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -83,7 +84,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 全栈回环线协议集成测试套件：
  * 1. 基于真实 loopback HttpServer 与 java.net.http.HttpClient 验证两阶段 SSE 协议与 W3C traceparent 透传；
- * 2. 验证 DownstreamCircuitBreaker 在真实 503 故障下的熔断打开、本地快速拒绝、半开单探测恢复及 400/422 校验错误不误熔断；
+ * 2. 验证 GatewayCircuitBreaker 在真实 503 故障下的熔断打开、本地快速拒绝、半开单探测恢复及 400/422 校验错误不误熔断；
  * 3. 验证 RequestCorrelationFilter + ObservabilityMetricsRegistry + ObservabilityController/Endpoint + AuditController 端到端链路与鉴权边界。
  */
 class FullStackGatewayIntegrationTest {
@@ -265,7 +266,7 @@ class FullStackGatewayIntegrationTest {
         assertEquals("text/event-stream", seenAccept.get());
         assertNotNull(seenPayload.get());
         assertTrue(seenPayload.get().path("streamText").asBoolean(), "流式请求必须显式声明 streamText=true");
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
+        assertEquals(CircuitBreaker.State.CLOSED, gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).state());
     }
 
     @Test
@@ -351,8 +352,8 @@ class FullStackGatewayIntegrationTest {
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), ex.getCode());
             assertEquals(i, recallHits.get());
         }
-        DownstreamCircuitBreaker.Snapshot opened = gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot();
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, opened.state());
+        GatewayCircuitBreaker.Snapshot opened = gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot();
+        assertEquals(CircuitBreaker.State.OPEN, opened.state());
         assertEquals(1L, opened.openCount());
 
         // 2. 熔断窗口期内快速拒绝，不发出任何下游 Socket 请求。
@@ -367,7 +368,7 @@ class FullStackGatewayIntegrationTest {
         clock.advance(Duration.ofSeconds(15));
         assertThrows(AppException.class, () -> gateway.recall(recallReq));
         assertEquals(4, recallHits.get(), "半开窗口应放行一次真实探测");
-        assertEquals(DownstreamCircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+        assertEquals(CircuitBreaker.State.OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
         assertEquals(2L, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot().openCount());
 
         // 4. 再次推进时钟越过熔断窗口并将下游切为 200，验证 HALF_OPEN 期间并发请求被本地快速拒绝，单探测成功后恢复 CLOSED。
@@ -387,7 +388,7 @@ class FullStackGatewayIntegrationTest {
         try {
             Future<AiGatewayDTO.RecallResponse> probeFuture = probeExecutor.submit(() -> gateway.recall(recallReq));
             assertTrue(probeEntered.await(5, TimeUnit.SECONDS), "半开单探测必须进入回环下游");
-            assertEquals(DownstreamCircuitBreaker.State.HALF_OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
+            assertEquals(CircuitBreaker.State.HALF_OPEN, gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).state());
             AppException concurrentRejected = assertThrows(AppException.class, () -> gateway.recall(recallReq));
             assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), concurrentRejected.getCode());
             assertEquals(5, recallHits.get(), "HALF_OPEN 探测在途期间不得放行第二个并发请求");
@@ -400,8 +401,8 @@ class FullStackGatewayIntegrationTest {
         assertEquals("校园笔记本", recovered.query());
         assertEquals(List.of("校园", "笔记本"), recovered.terms());
         assertEquals(5, recallHits.get());
-        DownstreamCircuitBreaker.Snapshot closed = gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot();
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, closed.state());
+        GatewayCircuitBreaker.Snapshot closed = gateway.circuitBreaker(AiGatewayService.CAPABILITY_RECALL).snapshot();
+        assertEquals(CircuitBreaker.State.CLOSED, closed.state());
         assertEquals(0, closed.recentFailures());
 
         // 恢复后后续正常请求持续放行。
@@ -422,8 +423,8 @@ class FullStackGatewayIntegrationTest {
             assertEquals(ResponseCode.UPLOAD_INVALID.getCode(), ex.getCode());
         }
         assertEquals(4, extractHits.get(), "400/422 属于输入校验拒绝，不应触发本地拦截");
-        DownstreamCircuitBreaker.Snapshot indexSnap = gateway.circuitBreaker(AiGatewayService.CAPABILITY_INDEX).snapshot();
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, indexSnap.state());
+        GatewayCircuitBreaker.Snapshot indexSnap = gateway.circuitBreaker(AiGatewayService.CAPABILITY_INDEX).snapshot();
+        assertEquals(CircuitBreaker.State.CLOSED, indexSnap.state());
         assertEquals(0L, indexSnap.openCount());
         assertEquals(0, indexSnap.recentFailures());
 
@@ -438,8 +439,8 @@ class FullStackGatewayIntegrationTest {
             assertEquals(422, ex.status());
         }
         assertEquals(4, streamHits.get());
-        DownstreamCircuitBreaker.Snapshot querySnap = gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot();
-        assertEquals(DownstreamCircuitBreaker.State.CLOSED, querySnap.state());
+        GatewayCircuitBreaker.Snapshot querySnap = gateway.circuitBreaker(AiGatewayService.CAPABILITY_QUERY).snapshot();
+        assertEquals(CircuitBreaker.State.CLOSED, querySnap.state());
         assertEquals(0L, querySnap.openCount());
         assertEquals(0, querySnap.recentFailures());
 
