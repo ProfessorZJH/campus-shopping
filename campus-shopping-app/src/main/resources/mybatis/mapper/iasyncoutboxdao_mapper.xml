@@ -27,6 +27,16 @@
         LIMIT 1
     </select>
 
+    <select id="findPendingByDedupe" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
+        SELECT <include refid="outboxColumns"/>
+        FROM async_outbox_task
+        WHERE task_type = #{taskType}
+          AND dedupe_key = #{dedupeKey}
+          AND status = 'PENDING'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    </select>
+
     <select id="findById" resultType="cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO" useCache="false" flushCache="true">
         SELECT <include refid="outboxColumns"/>
         FROM async_outbox_task

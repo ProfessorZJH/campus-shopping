@@ -2,6 +2,7 @@ package cn.bugstack.ai.infrastructure.adapter.repository;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAsyncOutboxRepository;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskStatusEnumVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskVO;
 import cn.bugstack.ai.infrastructure.dao.IAsyncOutboxDao;
 import cn.bugstack.ai.infrastructure.dao.po.AsyncOutboxTaskPO;
@@ -31,11 +32,25 @@ public class AsyncOutboxRepository implements IAsyncOutboxRepository {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AsyncOutboxTaskVO enqueueIfAbsentActive(String taskType, String dedupeKey, String aggregateId, String payloadJson, int maxAttempts) {
-        AsyncOutboxTaskPO existing = dao.findActiveByDedupe(taskType, dedupeKey);
-        if (existing != null) {
-            return toVO(existing);
-        }
+        boolean mutableProductSync = AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode().equals(taskType);
         Instant now = now();
+        Instant nextRunAt = now;
+        if (mutableProductSync) {
+            // 商品增量同步属于可变聚合：仅合并尚未领取的 PENDING 任务；若已有在途 PROCESSING 任务，必须登记一条后继 PENDING 防止遗漏新变更。
+            AsyncOutboxTaskPO pending = dao.findPendingByDedupe(taskType, dedupeKey);
+            if (pending != null) {
+                return toVO(pending);
+            }
+            AsyncOutboxTaskPO inFlight = dao.findActiveByDedupe(taskType, dedupeKey);
+            if (inFlight != null && AsyncOutboxTaskStatusEnumVO.PROCESSING.getCode().equals(inFlight.getStatus())) {
+                nextRunAt = now.plusSeconds(2);
+            }
+        } else {
+            AsyncOutboxTaskPO existing = dao.findActiveByDedupe(taskType, dedupeKey);
+            if (existing != null) {
+                return toVO(existing);
+            }
+        }
         int safeMaxAttempts = Math.max(1, Math.min(20, maxAttempts));
         AsyncOutboxTaskPO created = AsyncOutboxTaskPO.builder()
             .id(UUID.randomUUID().toString())
@@ -48,7 +63,7 @@ public class AsyncOutboxRepository implements IAsyncOutboxRepository {
             .maxAttempts(safeMaxAttempts)
             .attemptToken(null)
             .leaseExpiresAt(null)
-            .nextRunAt(now)
+            .nextRunAt(nextRunAt)
             .lastError("")
             .createdAt(now)
             .updatedAt(now)

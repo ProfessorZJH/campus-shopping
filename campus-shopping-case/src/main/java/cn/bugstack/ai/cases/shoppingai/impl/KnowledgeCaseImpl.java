@@ -222,7 +222,8 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
 
     private AsyncOutboxTaskVO enqueueKnowledgeIndexTask(String actor, KnowledgeDocumentVO doc) {
         String payloadJson = AsyncOutboxPayload.encode(Map.of("documentId", doc.id(), "actor", actor == null ? "" : actor));
-        return outbox.enqueueIfAbsentActive(AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(), doc.id() + ":" + doc.version(), doc.id(), payloadJson, 5);
+        // 12 次退避重试（单次租约冲突退避 >=60s）足以越过崩溃遗留的 600s 文档索引租约并自动恢复。
+        return outbox.enqueueIfAbsentActive(AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(), doc.id() + ":" + doc.version(), doc.id(), payloadJson, 12);
     }
 
     private record CreatedWithOutbox(KnowledgeDocumentVO document, AsyncOutboxTaskVO task) {}

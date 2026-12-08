@@ -12,6 +12,7 @@ import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxPayload;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskStatusEnumVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskVO;
@@ -401,6 +402,169 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
             assertEquals(4L, counts.get("FAILED"));
             assertEquals(3L, counts.get("PENDING"));
             assertEquals(5L, counts.get("READY"));
+        }
+    }
+
+    @Test
+    void knowledgeOutboxDefersActiveIndexLeaseConflictAndRateLimitInsteadOfMarkingDead() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T05:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("outbox_lease_retry_" + UUID.randomUUID().toString().replace("-", ""));
+
+        try (SqlSession session = factory.openSession(true)) {
+            AsyncOutboxRepository repo = newRepository(session, clock);
+            IKnowledgeService knowledge = mock(IKnowledgeService.class);
+            IAiEnginePort engine = mock(IAiEnginePort.class);
+            IAccessService access = mock(IAccessService.class);
+            ICatalogService catalog = mock(ICatalogService.class);
+
+            KnowledgeDocumentVO pendingDoc = new KnowledgeDocumentVO(
+                "doc-lease-1",
+                "root-lease",
+                "base-1",
+                "校园导购手册",
+                null,
+                "PUBLIC",
+                1,
+                "DRAFT",
+                "PENDING",
+                "内容正文",
+                "",
+                clock.instant()
+            );
+            when(knowledge.document("doc-lease-1")).thenReturn(pendingDoc);
+            KnowledgeIndexAttemptVO attempt = new KnowledgeIndexAttemptVO("doc-lease-1", "tok-recovered");
+            when(knowledge.beginIndex("doc-lease-1"))
+                .thenThrow(new AppException(ResponseCode.STATE_CONFLICT))
+                .thenThrow(new AppException(ResponseCode.AUTH_RATE_LIMITED))
+                .thenReturn(attempt);
+            when(knowledge.completeIndex(attempt, true, "")).thenReturn(true);
+
+            AsyncOutboxTaskVO task = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(),
+                "doc-lease-1:1",
+                "doc-lease-1",
+                AsyncOutboxPayload.encode(Map.of("documentId", "doc-lease-1", "actor", "admin-1")),
+                12
+            );
+            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
+
+            // 第 1 次：命中崩溃遗留 600s 文档租约（STATE_CONFLICT），不得标记 DEAD，应至少推迟 60s 且不破坏文档原 attempt。
+            assertEquals(1, outboxCase.drainBatch(10));
+            AsyncOutboxTaskVO afterConflict = repo.findById(task.id());
+            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), afterConflict.status());
+            assertFalse(afterConflict.nextRunAt().isBefore(clock.instant().plusSeconds(60)));
+            verify(knowledge, never()).completeIndex(any(), anyBoolean(), anyString());
+
+            // 第 2 次：60s 后遇到索引配额限流（AUTH_RATE_LIMITED），同样保持 PENDING 可重试。
+            clock.advance(Duration.ofSeconds(61));
+            assertEquals(1, outboxCase.drainBatch(10));
+            AsyncOutboxTaskVO afterRateLimit = repo.findById(task.id());
+            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), afterRateLimit.status());
+
+            // 第 3 次：租约过期后成功领取并完成建索引。
+            clock.advance(Duration.ofSeconds(60));
+            assertEquals(1, outboxCase.drainBatch(10));
+            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(task.id()).status());
+            verify(engine, times(1)).index("doc-lease-1", "校园导购手册", "内容正文", 1, true);
+        }
+    }
+
+    @Test
+    void productVectorOutboxPreservesMutationsArrivingWhileSyncIsInFlight() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T06:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("outbox_inflight_prod_" + UUID.randomUUID().toString().replace("-", ""));
+
+        try (SqlSession session = factory.openSession(true)) {
+            AsyncOutboxRepository repo = newRepository(session, clock);
+
+            AsyncOutboxTaskVO first = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
+                "prod-mut-1",
+                "prod-mut-1",
+                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
+                5
+            );
+            List<AsyncOutboxTaskVO> claimed = repo.claimBatch(1, 120);
+            assertEquals(1, claimed.size());
+            assertEquals(first.id(), claimed.get(0).id());
+
+            // 在途 PROCESSING 期间再次发生商品更新：必须保留一条后继 PENDING，不能被 PROCESSING 去重吞掉。
+            AsyncOutboxTaskVO successor = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
+                "prod-mut-1",
+                "prod-mut-1",
+                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
+                5
+            );
+            assertNotEquals(first.id(), successor.id());
+            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), successor.status());
+
+            // 在后继仍处于 PENDING 期间的第三次快速更新可安全合并为同一条后继任务。
+            AsyncOutboxTaskVO coalesced = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
+                "prod-mut-1",
+                "prod-mut-1",
+                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
+                5
+            );
+            assertEquals(successor.id(), coalesced.id());
+
+            assertTrue(repo.completeSucceeded(claimed.get(0).id(), claimed.get(0).attemptToken()));
+            clock.advance(Duration.ofSeconds(3));
+            List<AsyncOutboxTaskVO> secondClaim = repo.claimBatch(1, 120);
+            assertEquals(1, secondClaim.size());
+            assertEquals(successor.id(), secondClaim.get(0).id());
+        }
+    }
+
+    @Test
+    void drainBatchClaimsEachTaskJustBeforeExecutionPreventingStaleLeaseAcrossSlowCalls() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T07:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("outbox_jit_lease_" + UUID.randomUUID().toString().replace("-", ""));
+
+        try (SqlSession session = factory.openSession(true)) {
+            AsyncOutboxRepository repo = newRepository(session, clock);
+            IKnowledgeService knowledge = mock(IKnowledgeService.class);
+            IAiEnginePort engine = mock(IAiEnginePort.class);
+            IAccessService access = mock(IAccessService.class);
+            ICatalogService catalog = mock(ICatalogService.class);
+
+            AsyncOutboxTaskVO t1 = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
+                "prod-slow-1",
+                "prod-slow-1",
+                AsyncOutboxPayload.encode(Map.of("productId", "prod-slow-1")),
+                5
+            );
+            AsyncOutboxTaskVO t2 = repo.enqueueIfAbsentActive(
+                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
+                "prod-slow-2",
+                "prod-slow-2",
+                AsyncOutboxPayload.encode(Map.of("productId", "prod-slow-2")),
+                5
+            );
+            when(catalog.recallByIds(anyList())).thenReturn(List.of());
+            doAnswer(inv -> {
+                List<String> ids = inv.getArgument(0);
+                if (ids.contains("prod-slow-1")) {
+                    // 模拟第一条远端调用耗时 150s（超过单条 120s 租约）；若批量预领取，第二条此时租约已过期。
+                    clock.advance(Duration.ofSeconds(150));
+                    assertEquals(
+                        AsyncOutboxTaskStatusEnumVO.PENDING.getCode(),
+                        repo.findById(t2.id()).status(),
+                        "第二条任务应在执行前就近领取，而非提前占锁过期"
+                    );
+                }
+                return null;
+            })
+                .when(engine)
+                .deleteProducts(anyList());
+
+            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
+            assertEquals(2, outboxCase.drainBatch(10));
+            // 第一条虽已超 120s 租约，无其他实例接管时 CAS 仍凭唯一 attemptToken 提交；第二条在 t+150s 才领取并带全新租约成功提交。
+            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(t1.id()).status());
+            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(t2.id()).status());
         }
     }
 }

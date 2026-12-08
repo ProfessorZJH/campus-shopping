@@ -41,6 +41,7 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
     private static final Logger log = LoggerFactory.getLogger(AsyncOutboxCaseImpl.class);
     static final int DEFAULT_LEASE_SECONDS = 120;
     private static final long BASE_BACKOFF_SECONDS = 5L;
+    private static final long LEASE_CONFLICT_BACKOFF_SECONDS = 60L;
     private static final long MAX_BACKOFF_SECONDS = 300L;
 
     private final IAsyncOutboxRepository outbox;
@@ -72,16 +73,18 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public int drainBatch(int batchSize) {
-        List<AsyncOutboxTaskVO> claimed = outbox.claimBatch(batchSize, DEFAULT_LEASE_SECONDS);
-        if (claimed == null || claimed.isEmpty()) {
-            return 0;
-        }
+        int safeBatch = Math.max(1, Math.min(100, batchSize));
         int processed = 0;
-        for (AsyncOutboxTaskVO task : claimed) {
+        // 逐条就近领取租约，避免整批预领取时前序慢调用拖垮后续任务的 120s 租约并引发多实例乱序并发写。
+        for (int i = 0; i < safeBatch; i++) {
             if (Thread.currentThread().isInterrupted()) {
                 break;
             }
-            processClaimedTask(task, false);
+            List<AsyncOutboxTaskVO> claimed = outbox.claimBatch(1, DEFAULT_LEASE_SECONDS);
+            if (claimed == null || claimed.isEmpty()) {
+                break;
+            }
+            processClaimedTask(claimed.get(0), false);
             processed++;
         }
         return processed;
@@ -98,6 +101,10 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
     }
 
     private boolean processClaimedTask(AsyncOutboxTaskVO task, boolean propagateUnexpected) {
+        if (task.leaseExpiresAt() != null && !clock.instant().isBefore(task.leaseExpiresAt())) {
+            log.warn("outbox_lease_expired_before_dispatch taskId={} taskType={} attempt={}", task.id(), task.taskType(), task.attemptCount());
+            return false;
+        }
         String previousReqId = MDC.get("requestId");
         boolean generatedReqId = previousReqId == null || previousReqId.isBlank();
         if (generatedReqId) {
@@ -112,9 +119,12 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
             return committed;
         } catch (AppException e) {
             String diagnostic = FailureDiagnostics.describe(e);
-            boolean retryable = ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode());
+            boolean retryable = isRetryableCode(e.getCode());
             boolean dead = !retryable || task.attemptCount() >= task.maxAttempts();
-            Instant nextRun = clock.instant().plusSeconds(backoffSeconds(task.attemptCount()));
+            long delaySec = ResponseCode.STATE_CONFLICT.getCode().equals(e.getCode())
+                ? Math.max(LEASE_CONFLICT_BACKOFF_SECONDS, backoffSeconds(task.attemptCount()))
+                : backoffSeconds(task.attemptCount());
+            Instant nextRun = clock.instant().plusSeconds(delaySec);
             outbox.completeFailed(task.id(), task.attemptToken(), dead, nextRun, diagnostic);
             log.warn(
                 "outbox_task_failed taskId={} taskType={} attempt={}/{} dead={} code={} diagnostic={}",
@@ -173,6 +183,10 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
         String documentId = textField(payload, "documentId", task.aggregateId());
         String actor = textField(payload, "actor", "");
         KnowledgeDocumentVO doc = knowledge.document(documentId);
+        // 不可变文档版本若已由在途或先前尝试完成建索引，幂等视为成功。
+        if ("READY".equals(doc.indexStatus())) {
+            return;
+        }
         var attempt = knowledge.beginIndex(doc.id());
         require(attempt != null && doc.id().equals(attempt.documentId()), ResponseCode.STATE_CONFLICT);
         boolean indexed = false;
@@ -197,6 +211,15 @@ public class AsyncOutboxCaseImpl implements IAsyncOutboxCase {
         if (indexed) {
             require(knowledge.completeIndex(attempt, true, ""), ResponseCode.STATE_CONFLICT);
         }
+    }
+
+    private static boolean isRetryableCode(String code) {
+        return (
+            ResponseCode.AI_UNAVAILABLE.getCode().equals(code) ||
+            ResponseCode.AUTH_RATE_LIMITED.getCode().equals(code) ||
+            ResponseCode.STATE_CONFLICT.getCode().equals(code) ||
+            ResponseCode.UN_ERROR.getCode().equals(code)
+        );
     }
 
     private void executeProductVectorSync(AsyncOutboxTaskVO task) {
