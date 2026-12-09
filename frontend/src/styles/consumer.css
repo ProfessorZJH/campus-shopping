@@ -13713,3 +13713,24 @@ html[data-consumer-theme='taobao'] body,
     height: 56px;
   }
 }
+
+
+/* ==========================================================================
+   V5.3 首页商品卡极简收紧（删除规格/速览行后收紧门店行到价格栏垂距）
+   ========================================================================== */
+
+.home-product.card-taobao .home-product-info {
+  padding: 7px 4px 3px !important;
+  gap: 4px !important;
+}
+
+.home-product.card-taobao .product-store-chip-row {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.home-product.card-taobao .product-price-row {
+  margin-top: 2px !important;
+  padding-top: 2px !important;
+  min-height: 30px !important;
+}

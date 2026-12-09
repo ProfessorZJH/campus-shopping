@@ -6,7 +6,7 @@ import HomeDiscoveryBanner, {
 } from '../components/HomeDiscoveryBanner.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import HomePickupBag from '../components/HomePickupBag.vue';
-import HomeProductQuickModal, {
+import {
   formatCardPriceParts,
   formatShortStoreLabel,
   resolveCategoryPriceAdvantage,
@@ -75,7 +75,6 @@ export default {
     HomeDiscoveryBanner,
     HomeImageSearchModal,
     HomePickupBag,
-    HomeProductQuickModal,
   },
   setup() {
     const scope = requestScope();
@@ -94,7 +93,6 @@ export default {
     const appliedMin = ref(null);
     const appliedMax = ref(null);
     const priceError = ref('');
-    const selected = ref(null);
     const quickAddingId = ref('');
     const bagQtyBySku = ref({});
     const bagRefreshKey = ref(0);
@@ -589,10 +587,6 @@ export default {
       loadSearch({ syncUrl: true });
     }
 
-    function showDetail(p) {
-      selected.value = p;
-    }
-
     function openDetailInNewTab(p) {
       if (!p?.productId) return;
       const targetPath = '/detail/' + pathId(p.productId);
@@ -611,13 +605,13 @@ export default {
     /** 即时零售标品一键加购：现货卡片点 + 直接加默认现货规格（未登录暂存本地购物袋，登录走服务端实时复验）。 */
     async function stepCardQty(p, delta) {
       if (preview) {
-        showDetail(p);
+        openDetailInNewTab(p);
         return;
       }
       if (quickAddingId.value) return;
       const targetSku = cardSku(p);
       if (!targetSku?.skuId) {
-        showDetail(p);
+        openDetailInNewTab(p);
         return;
       }
       const currentQty = Number(bagQtyBySku.value[targetSku.skuId] || 0);
@@ -727,7 +721,6 @@ export default {
       seckillProducts,
       storePhotoByMerchantId,
       currentShopName,
-      selected,
       quickAddingId,
       bagQtyBySku,
       bagRefreshKey,
@@ -767,7 +760,6 @@ export default {
       applyPrice,
       clearPrice,
       resetFilters,
-      showDetail,
       openDetailInNewTab,
       stepCardQty,
       quickAdd,
@@ -1314,32 +1306,15 @@ export default {
                   >剩 {{ available(p) }}</span
                 >
               </div>
-              <template v-else-if="consumerMode === 'taobao'">
-                <div class="product-store-chip-row">
-                  <span class="product-store-chip">
-                    <Icon name="pin" :size="10" />
-                    <span>{{ shortStoreLabel(p) }} · 到店直取</span>
-                  </span>
-                  <span v-if="available(p) > 0" class="product-stock-hint">
-                    余{{ available(p) }}件
-                  </span>
-                </div>
-                <div class="product-spec-row">
-                  <span class="product-spec-copy">{{ cardSku(p)?.specKey || '标准装' }}</span>
-                  <button
-                    type="button"
-                    class="product-spec-trigger home-product-open"
-                    :aria-label="'快速查看 ' + p.title"
-                    @click.stop="showDetail(p)"
-                  >
-                    {{
-                      available(p) > 0 && hasMultipleActiveSkus(p)
-                        ? activeSkuCount(p) + '规格 ▾'
-                        : '速览'
-                    }}
-                  </button>
-                </div>
-              </template>
+              <div v-else-if="consumerMode === 'taobao'" class="product-store-chip-row">
+                <span class="product-store-chip">
+                  <Icon name="pin" :size="10" />
+                  <span>{{ shortStoreLabel(p) }} · 到店直取</span>
+                </span>
+                <span v-if="available(p) > 0" class="product-stock-hint">
+                  余{{ available(p) }}件
+                </span>
+              </div>
               <div v-else class="product-store-meta">
                 <span class="product-store-name">{{
                   p.merchantStoreName || p.merchantName || shopName(p.merchantId)
@@ -1499,7 +1474,7 @@ export default {
     </template>
 
     <div
-      v-if="store.cartCount > 0 && !selected && !preview"
+      v-if="store.cartCount > 0 && !preview"
       class="floating-cart-pill"
       :class="{ 'hide-on-desktop-bag': consumerMode === 'taobao' }"
     >
@@ -1508,16 +1483,6 @@ export default {
         去结算 <Icon name="chevronRight" :size="14" />
       </button>
     </div>
-
-    <HomeProductQuickModal
-      v-if="selected"
-      :product="selected"
-      :shop-title="currentShopName(selected)"
-      :preview="preview"
-      @close="selected = null"
-      @added="bagRefreshKey += 1"
-      @switch-product="(alt) => (selected = alt)"
-    />
 
     <HomeImageSearchModal
       v-if="imageSearchOpen"
@@ -1528,7 +1493,7 @@ export default {
       @open-detail="
         (prod) => {
           imageSearchOpen = false;
-          showDetail(prod);
+          openDetailInNewTab(prod);
         }
       "
       @open-login="
