@@ -10880,3 +10880,504 @@ html[data-consumer-theme='taobao'] body,
     gap: 16px;
   }
 }
+
+
+/* ==========================================================================
+   V4.2 淘宝 2025 精致下拉浮层体系：
+   1. 统一浮层动效与柔和层次阴影 (.tb25-popover-panel / .user-menu-popover / .variant-switcher-panel)
+   2. 富信息自提门店下拉卡片（实景圆图 + 实时款数 + 勾选态 + 进店快捷）
+   3. 搜索智能联想下拉面板（实时现货直达 + 最近搜索 + 校园热搜榜 + AI 导购快捷）
+   4. 价格区间快捷预算浮层
+   ========================================================================== */
+
+@keyframes tb25PopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tb25-popover-panel,
+.consumer-mode-taobao .user-menu-popover,
+.consumer-mode-taobao .variant-switcher-panel {
+  border: 1px solid #eef0f4;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 18px 48px rgba(17, 25, 45, 0.14),
+    0 2px 8px rgba(17, 25, 45, 0.04);
+  animation: tb25PopIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.header-store-chevron {
+  transition: transform 0.16s ease;
+  color: #8c93a0;
+  flex-shrink: 0;
+}
+
+.header-store-chevron.rotated {
+  transform: rotate(180deg);
+  color: #ff5000;
+}
+
+.header-store-trigger.is-open {
+  background: #fff3eb;
+  box-shadow: 0 0 0 1.5px rgba(255, 80, 0, 0.28);
+}
+
+/* 1. 富信息自提门店下拉面板 */
+.header-store-menu.tb25-popover-panel {
+  width: 368px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  gap: 8px;
+  top: calc(100% + 8px);
+}
+
+.tb25-store-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid #f2f3f5;
+}
+
+.tb25-store-pop-head strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #11192d;
+}
+
+.tb25-store-pop-head span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0e8a56;
+  background: #ecf9f2;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.header-store-menu button.tb25-store-pop-all {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: #f6f7f9;
+  border: 1.5px solid transparent;
+}
+
+.header-store-menu button.tb25-store-pop-all:hover,
+.header-store-menu button.tb25-store-pop-all.active {
+  background: #fff5ee;
+  border-color: #ffd5ba;
+}
+
+.tb25-store-pop-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #ff5000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(17, 25, 45, 0.06);
+}
+
+.tb25-store-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tb25-store-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: #ffffff;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.tb25-store-pop-row:hover {
+  background: #f8f9fb;
+}
+
+.tb25-store-pop-row.active {
+  background: #fff6f0;
+  border-color: #ffd5ba;
+}
+
+.header-store-menu button.tb25-store-pop-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  background: transparent;
+}
+
+.header-store-menu button.tb25-store-pop-main:hover {
+  background: transparent;
+}
+
+.tb25-store-pop-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f2f3f5;
+}
+
+.tb25-store-pop-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tb25-store-pop-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #11192d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-store-pop-row.active .tb25-store-pop-copy strong {
+  color: #ff5000;
+}
+
+.tb25-store-pop-copy small {
+  font-size: 11px;
+  color: #8c93a0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-store-pop-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #50607a;
+  background: #f2f4f7;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.tb25-pop-check {
+  color: #ff5000;
+  flex-shrink: 0;
+}
+
+.header-store-menu button.tb25-store-pop-enter {
+  width: auto;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #f2f4f7;
+  color: #50607a;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.header-store-menu button.tb25-store-pop-enter:hover {
+  background: #ff5000;
+  color: #ffffff;
+}
+
+/* 2. 淘宝风格搜索智能联想下拉面板 */
+.header-search-bundle {
+  position: relative;
+}
+
+.big-search.is-focused {
+  box-shadow: 0 0 0 3px rgba(255, 80, 0, 0.12);
+}
+
+.tb25-search-suggest {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 65;
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tb25-suggest-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tb25-suggest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tb25-suggest-head strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #50607a;
+}
+
+.tb25-suggest-all,
+.tb25-suggest-clear {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ff5000;
+  background: transparent;
+  padding: 2px 4px;
+}
+
+.tb25-suggest-clear {
+  color: #8c93a0;
+}
+
+.tb25-suggest-clear:hover {
+  color: #ff5000;
+}
+
+.tb25-suggest-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #ff5000;
+  background: #fff3eb;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.tb25-suggest-products {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tb25-suggest-product-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.tb25-suggest-product-row:hover {
+  background: #f6f7f9;
+}
+
+.tb25-suggest-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f6f7f9;
+}
+
+.tb25-suggest-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tb25-suggest-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #11192d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-suggest-copy small {
+  font-size: 11px;
+  color: #8c93a0;
+}
+
+.tb25-suggest-price {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ff5000;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.tb25-suggest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.tb25-suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #f6f7f9;
+  color: #3d4859;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tb25-suggest-chip:hover {
+  background: #fff3eb;
+  color: #ff5000;
+}
+
+.tb25-hot-rank-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.tb25-hot-rank-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: transparent;
+  color: #11192d;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tb25-hot-rank-item:hover {
+  background: #fff5ee;
+  color: #ff5000;
+}
+
+.tb25-hot-rank-no {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: #f0f2f5;
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 800;
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tb25-hot-rank-no.rank-1 {
+  background: #ff5000;
+  color: #ffffff;
+}
+
+.tb25-hot-rank-no.rank-2 {
+  background: #ff7a1f;
+  color: #ffffff;
+}
+
+.tb25-hot-rank-no.rank-3 {
+  background: #ffa040;
+  color: #ffffff;
+}
+
+.tb25-hot-tag {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #fff0e6;
+  color: #ff5000;
+  font-size: 10px;
+  font-weight: 700;
+  font-style: normal;
+}
+
+.tb25-suggest-ai-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #fff5ee 0%, #fff9f5 100%);
+  color: #50607a;
+  font-size: 12.5px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.tb25-suggest-ai-foot b,
+.tb25-suggest-ai-foot svg {
+  color: #ff5000;
+}
+
+.tb25-suggest-ai-foot:hover {
+  background: #ffece0;
+}
+
+/* 3. 价格区间快捷预算浮层 */
+.price-filter {
+  position: relative;
+}
+
+.tb25-price-presets {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.tb25-preset-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #8c93a0;
+}
+
+.tb25-preset-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tb25-preset-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f6f7f9;
+  color: #2c3442;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.14s ease;
+}
+
+.tb25-preset-pill:hover {
+  background: #ff5000;
+  color: #ffffff;
+}

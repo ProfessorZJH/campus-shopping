@@ -35,7 +35,14 @@ import {
   publicSearchCurrent,
 } from '../services/store.js';
 
-import { ref, computed, inject, onMounted, watch } from 'vue';
+import { ref, computed, inject, onMounted, onUnmounted, watch } from 'vue';
+
+const PRICE_PRESETS = [
+  { label: '10元内', min: '', max: '10' },
+  { label: '10-30元', min: '10', max: '30' },
+  { label: '30-100元', min: '30', max: '100' },
+  { label: '100元以上', min: '100', max: '' },
+];
 
 const DEFAULT_KEYWORDS = ['乌龙茶', '泡面', '纯牛奶', '果切', '中性笔', '抽纸'];
 const HISTORY_STORAGE_KEY = 'campus_search_history_v1';
@@ -93,6 +100,11 @@ export default {
     const bagRefreshKey = ref(0);
     const imageSearchOpen = ref(false);
     const storeMenuOpen = ref(false);
+    const searchSuggestOpen = ref(false);
+    const pricePresetOpen = ref(false);
+    const storeSwitcherRef = ref(null);
+    const searchBundleRef = ref(null);
+    const priceFilterRef = ref(null);
     const inStockOnly = ref(false);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
@@ -158,6 +170,52 @@ export default {
 
     function currentShopName(p) {
       return merchantMap.value.get(p?.merchantId)?.merchant?.name || p?.merchantName || '校内门店';
+    }
+
+    function storeInStockCount(merchantId) {
+      return store.products.filter(
+        (p) =>
+          p.status === 'PUBLISHED' &&
+          (!merchantId || p.merchantId === merchantId) &&
+          available(p) > 0,
+      ).length;
+    }
+
+    const searchMatches = computed(() => {
+      const q = String(search.value || '')
+        .trim()
+        .toLowerCase();
+      if (!q) return [];
+      return store.products
+        .filter(
+          (p) =>
+            p.status === 'PUBLISHED' &&
+            (String(p.title || '') + ' ' + String(p.description || '') + ' ' + currentShopName(p))
+              .toLowerCase()
+              .includes(q),
+        )
+        .slice(0, 5);
+    });
+
+    function onDocClickPopovers(event) {
+      const t = event?.target;
+      if (storeMenuOpen.value && storeSwitcherRef.value && !storeSwitcherRef.value.contains(t)) {
+        storeMenuOpen.value = false;
+      }
+      if (searchSuggestOpen.value && searchBundleRef.value && !searchBundleRef.value.contains(t)) {
+        searchSuggestOpen.value = false;
+      }
+      if (pricePresetOpen.value && priceFilterRef.value && !priceFilterRef.value.contains(t)) {
+        pricePresetOpen.value = false;
+      }
+    }
+
+    function onDocKeyPopovers(event) {
+      if (event?.key === 'Escape') {
+        storeMenuOpen.value = false;
+        searchSuggestOpen.value = false;
+        pricePresetOpen.value = false;
+      }
     }
 
     function syncUrlQuery() {
@@ -234,6 +292,17 @@ export default {
         loadSearch();
       } else {
         loadPublic({ signal: initReq.signal });
+      }
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('click', onDocClickPopovers);
+        document.addEventListener('keydown', onDocKeyPopovers);
+      }
+    });
+
+    onUnmounted(() => {
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('click', onDocClickPopovers);
+        document.removeEventListener('keydown', onDocKeyPopovers);
       }
     });
 
@@ -387,13 +456,22 @@ export default {
 
     function applyKeyword(word) {
       search.value = word;
+      searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
     }
 
     function submitSearch() {
+      searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
+    }
+
+    function applyPricePreset(preset) {
+      priceMin.value = preset.min;
+      priceMax.value = preset.max;
+      pricePresetOpen.value = false;
+      applyPrice();
     }
 
     /** 卡片在有价格筛选时展示命中区间的最低有效规格，不能把区间外的最低价当作结果。 */
@@ -639,6 +717,15 @@ export default {
       bagRefreshKey,
       imageSearchOpen,
       storeMenuOpen,
+      searchSuggestOpen,
+      pricePresetOpen,
+      storeSwitcherRef,
+      searchBundleRef,
+      priceFilterRef,
+      PRICE_PRESETS,
+      searchMatches,
+      storeInStockCount,
+      applyPricePreset,
       activeMerchantObj,
       cardSku,
       cardPriceCent,
@@ -675,10 +762,11 @@ export default {
 <template>
   <ConsumerShell active="home">
     <template v-if="consumerMode === 'taobao'" #header-store>
-      <div class="header-store-switcher">
+      <div ref="storeSwitcherRef" class="header-store-switcher">
         <button
           type="button"
           class="header-store-trigger"
+          :class="{ 'is-open': storeMenuOpen }"
           :aria-expanded="storeMenuOpen"
           aria-label="切换校园自提门店"
           @click="storeMenuOpen = !storeMenuOpen"
@@ -696,42 +784,94 @@ export default {
               '按门店查看校内实时现货'
             }}</small>
           </div>
-          <Icon name="chevronDown" :size="13" />
+          <Icon
+            name="chevronDown"
+            :size="13"
+            class="header-store-chevron"
+            :class="{ rotated: storeMenuOpen }"
+          />
         </button>
-        <div v-if="storeMenuOpen" class="header-store-menu" role="menu" aria-label="选择自提门店">
+        <div
+          v-if="storeMenuOpen"
+          class="header-store-menu tb25-popover-panel"
+          role="menu"
+          aria-label="选择自提门店"
+        >
+          <div class="tb25-store-pop-head">
+            <strong>选择校内自提门店</strong>
+            <span>{{ shops.length || 4 }} 家营业中</span>
+          </div>
           <button
             type="button"
             role="menuitem"
+            class="tb25-store-pop-all"
             :class="{ active: !merchant }"
             @click="selectHeaderStore('')"
           >
-            <strong>全部校内门店</strong>
-            <small>汇总展示全校所有在售现货</small>
+            <span class="tb25-store-pop-icon"><Icon name="store" :size="16" /></span>
+            <div class="tb25-store-pop-copy">
+              <strong>全部校内门店</strong>
+              <small>汇总全校 {{ storeInStockCount('') }} 款实时现货</small>
+            </div>
+            <Icon v-if="!merchant" name="check" :size="15" class="tb25-pop-check" />
           </button>
-          <button
-            v-for="m in shops"
-            :key="'hs-' + m.merchantId"
-            type="button"
-            role="menuitem"
-            :class="{ active: merchant === m.merchantId }"
-            @click="selectHeaderStore(m.merchantId)"
-          >
-            <strong>{{ m.name }}</strong>
-            <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
-          </button>
+          <div class="tb25-store-pop-list">
+            <div
+              v-for="m in shops"
+              :key="'hs-' + m.merchantId"
+              class="tb25-store-pop-row"
+              :class="{ active: merchant === m.merchantId }"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="tb25-store-pop-main"
+                @click="selectHeaderStore(m.merchantId)"
+              >
+                <ProductImage
+                  class="tb25-store-pop-avatar"
+                  :src="storePhotoByMerchantId(m.merchantId)"
+                  :alt="m.name"
+                />
+                <div class="tb25-store-pop-copy">
+                  <strong>{{ m.name }}</strong>
+                  <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
+                </div>
+                <span class="tb25-store-pop-count">{{ storeInStockCount(m.merchantId) }}款</span>
+                <Icon
+                  v-if="merchant === m.merchantId"
+                  name="check"
+                  :size="15"
+                  class="tb25-pop-check"
+                />
+              </button>
+              <button
+                type="button"
+                class="tb25-store-pop-enter"
+                :aria-label="'进入 ' + m.name"
+                @click.stop="
+                  storeMenuOpen = false;
+                  go('/shops/' + pathId(m.merchantId));
+                "
+              >
+                进店
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </template>
 
     <template #header-search>
-      <div class="header-search-bundle">
+      <div ref="searchBundleRef" class="header-search-bundle">
         <div class="header-search-row">
-          <div class="big-search">
+          <div class="big-search" :class="{ 'is-focused': searchSuggestOpen }">
             <Icon name="search" :size="17" class="big-search-icon" />
             <input
               v-model="search"
               :placeholder="searchPlaceholder"
               aria-label="搜索校园商品"
+              @focus="searchSuggestOpen = true"
               @keydown.enter="submitSearch"
             />
             <button type="button" @click="submitSearch">搜索</button>
@@ -756,6 +896,91 @@ export default {
           >
             <Icon name="sparkles" :size="15" />
             <span>问 AI</span>
+          </button>
+        </div>
+
+        <!-- 淘宝 2025 风格搜索智能联想下拉面板（热搜榜 + 最近搜索 + 实时商品联想） -->
+        <div
+          v-if="consumerMode === 'taobao' && searchSuggestOpen"
+          class="tb25-search-suggest tb25-popover-panel"
+          role="region"
+          aria-label="搜索联想与校园热搜"
+        >
+          <div v-if="searchMatches.length" class="tb25-suggest-section">
+            <div class="tb25-suggest-head">
+              <strong>校内现货直达</strong>
+              <button type="button" class="tb25-suggest-all" @click="submitSearch">
+                搜索「{{ search.trim() }}」全部结果 →
+              </button>
+            </div>
+            <div class="tb25-suggest-products">
+              <button
+                v-for="item in searchMatches"
+                :key="'sug-' + item.productId"
+                type="button"
+                class="tb25-suggest-product-row"
+                @click="
+                  searchSuggestOpen = false;
+                  showDetail(item);
+                "
+              >
+                <ProductImage class="tb25-suggest-thumb" :src="item.imageUrl" :alt="item.title" />
+                <div class="tb25-suggest-copy">
+                  <strong>{{ item.title }}</strong>
+                  <small
+                    >{{ shortStoreLabel(item) }} · {{ cardSku(item)?.specKey || '标准装' }}</small
+                  >
+                </div>
+                <b class="tb25-suggest-price"
+                  >¥{{ (Number(cardSku(item)?.priceCent || 0) / 100).toFixed(2) }}</b
+                >
+              </button>
+            </div>
+          </div>
+
+          <div v-if="searchHistory.length" class="tb25-suggest-section">
+            <div class="tb25-suggest-head">
+              <strong>最近搜索</strong>
+              <button type="button" class="tb25-suggest-clear" @click="clearSearchHistory">
+                清空历史
+              </button>
+            </div>
+            <div class="tb25-suggest-chips">
+              <button
+                v-for="h in searchHistory"
+                :key="'sh-' + h"
+                type="button"
+                class="tb25-suggest-chip"
+                @click="applyKeyword(h)"
+              >
+                <Icon name="clock" :size="12" /><span>{{ h }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="tb25-suggest-section">
+            <div class="tb25-suggest-head">
+              <strong>校园大家都在搜</strong>
+              <span class="tb25-suggest-badge">实时热榜</span>
+            </div>
+            <div class="tb25-hot-rank-grid">
+              <button
+                v-for="(k, ki) in keywords.slice(0, 6)"
+                :key="'hr-' + k"
+                type="button"
+                class="tb25-hot-rank-item"
+                @click="applyKeyword(k)"
+              >
+                <em class="tb25-hot-rank-no" :class="'rank-' + (ki + 1)">{{ ki + 1 }}</em>
+                <span>{{ k }}</span>
+                <i v-if="ki < 2" class="tb25-hot-tag">热</i>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="tb25-suggest-ai-foot" @click="askAiFromSearch">
+            <Icon name="sparkles" :size="14" />
+            <span>想按预算搭配？直接交给 <b>AI 导购</b> 实时挑校内现货 →</span>
           </button>
         </div>
         <div class="popular-tags">
@@ -927,13 +1152,14 @@ export default {
                 <span>仅看现货</span>
               </button>
             </div>
-            <div class="price-filter" aria-label="价格筛选">
+            <div ref="priceFilterRef" class="price-filter" aria-label="价格筛选">
               <span class="price-filter-label">价格</span>
               <input
                 v-model="priceMin"
                 inputmode="decimal"
                 placeholder="¥最低"
                 aria-label="最低价（元）"
+                @focus="pricePresetOpen = true"
                 @keydown.enter="applyPrice"
               />
               <span>—</span>
@@ -942,6 +1168,7 @@ export default {
                 inputmode="decimal"
                 placeholder="¥最高"
                 aria-label="最高价（元）"
+                @focus="pricePresetOpen = true"
                 @keydown.enter="applyPrice"
               />
               <button type="button" class="outline-button" @click="applyPrice">应用</button>
@@ -951,6 +1178,24 @@ export default {
               <button type="button" class="price-filter-reset" @click="resetFilters">
                 重置筛选
               </button>
+              <div
+                v-if="consumerMode === 'taobao' && pricePresetOpen"
+                class="tb25-price-presets tb25-popover-panel"
+                aria-label="快捷预算区间"
+              >
+                <span class="tb25-preset-title">快捷预算</span>
+                <div class="tb25-preset-list">
+                  <button
+                    v-for="preset in PRICE_PRESETS"
+                    :key="preset.label"
+                    type="button"
+                    class="tb25-preset-pill"
+                    @click="applyPricePreset(preset)"
+                  >
+                    {{ preset.label }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
