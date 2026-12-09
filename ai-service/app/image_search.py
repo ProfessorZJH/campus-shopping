@@ -165,10 +165,10 @@ def vision_analyze_image(
         ],
     }
 
-    timeout_sec = min(25.0, max(5.0, float(settings.llm_timeout_seconds)))
+    timeout_sec = min(12.0, max(5.0, float(settings.llm_timeout_seconds)))
     deadline = tighten_deadline(clock() + timeout_sec, clock=clock)
     try:
-        with httpx.Client(timeout=remaining_timeout(deadline, clock=clock, connect_cap=10.0), follow_redirects=False) as client:
+        with httpx.Client(timeout=remaining_timeout(deadline, clock=clock, connect_cap=6.0), follow_redirects=False) as client:
             result = read_bounded_json(
                 client,
                 "POST",
@@ -242,14 +242,22 @@ def _rank_offers(
         except Exception:
             semantic_ranks = {}
 
-    # 2. 若未启用商品向量索引但已配置远端 Embedding（如 Gemini gemini-embedding-001），使用真实语义余弦相似度补充排序
+    # 2. 若词法与分类强命中不足 3 件且已配置远端 Embedding，才额外用语义余弦相似度补充召回，避免交互式识图多一次 20+ 商品批嵌入耗时
+    strong_lex_hits = 0
+    for offer in offers:
+        title_l = str(offer.get("title") or "").lower()
+        cat_l = str(offer.get("categoryCode") or "").lower()
+        if (category_code and cat_l == category_code) or any(k.lower() in title_l for k in keywords if k):
+            strong_lex_hits += 1
+
     embed_scores: dict[str, float] = {}
     if (
         not semantic_ranks
+        and strong_lex_hits < 3
         and provider is not None
         and getattr(getattr(provider, "settings", None), "embedding_key", "")
         and query_text
-        and len(offers) <= 60
+        and len(offers) <= 24
     ):
         try:
             q_vec = provider.embed([query_text], input_type="query")[0]
