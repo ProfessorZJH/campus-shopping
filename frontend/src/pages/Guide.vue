@@ -3,7 +3,6 @@ import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
-import GuideRecommendations from '../components/GuideRecommendations.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import HomePickupBag from '../components/HomePickupBag.vue';
 import ConsumerShell from '../components/ConsumerShell.vue';
@@ -13,9 +12,13 @@ import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import {
   applyStructuredConstraints,
+  detectPreferredProposalView,
   extractBudgetCentFromText,
+  isOrderInquiryAnswer,
+  shouldShowClarifySelector,
   summarizeProposalStores,
 } from '../services/guide-helpers';
+import { createStreamPacer } from '../services/stream-pacer';
 import { store, go, skuOf, shopName, preview, previewGuard, notify } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
 import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue';
@@ -37,7 +40,7 @@ const prompts = [
   {
     label: '课间低糖提神',
     icon: 'clock',
-    query: '预算20元推荐无糖饮料或咖啡，顺便问自提几点关门？',
+    query: '预算20元以内推荐无糖乌龙茶或美式咖啡，顺便问自提几点关门？',
   },
   {
     label: '宿舍常备补给',
@@ -93,7 +96,6 @@ export default {
     GuideConversation,
     GuideHistory,
     GuidePreviewStrip,
-    GuideRecommendations,
     HomeImageSearchModal,
     HomePickupBag,
   },
@@ -127,6 +129,7 @@ export default {
     const streamProgress = ref(0);
     const streamStage = ref('');
     const streamingText = ref('');
+    const displayedStreamingText = ref('');
     const previewItems = ref([]);
     const previewCitations = ref([]);
     const reconnecting = ref(false);
@@ -140,6 +143,26 @@ export default {
     let conversationEpoch = 0,
       historyEpoch = 0,
       activeStreamController = null;
+
+    const livePacer = createStreamPacer({
+      onUpdate: (text) => {
+        displayedStreamingText.value = text;
+      },
+    });
+    let revealPacer = null;
+
+    function stopRevealPacer() {
+      if (revealPacer) {
+        revealPacer.cancel();
+        revealPacer = null;
+      }
+      for (const m of messages.value) {
+        if (m && m.streamingReveal) {
+          m.displayedContent = m.content;
+          m.streamingReveal = false;
+        }
+      }
+    }
 
     const currentActorId = () => store.user?.userId || store.user?.id || store.user?.username || '';
 
@@ -204,9 +227,11 @@ export default {
     });
 
     function resetStreamTransient() {
+      livePacer.cancel();
       streamProgress.value = 0;
       streamStage.value = '';
       streamingText.value = '';
+      displayedStreamingText.value = '';
       previewItems.value = [];
       previewCitations.value = [];
       reconnecting.value = false;
@@ -214,6 +239,7 @@ export default {
     }
 
     function stopActiveStream() {
+      stopRevealPacer();
       const controller = activeStreamController;
       activeStreamController = null;
       try {
@@ -236,6 +262,25 @@ export default {
         }
       } catch {
         // 单元测试或离线环境未提供门店列表时静默降级
+      }
+    }
+
+    async function hydrateLiveOrderCard(targetMessage, stamp, identity, actor) {
+      if (preview || !store.user) {
+        targetMessage.orderCard = { loading: false, orders: [] };
+        return;
+      }
+      try {
+        const res = await api('/orders?page=1&size=3');
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        const rows = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+        targetMessage.orderCard = {
+          loading: false,
+          orders: rows.slice(0, 3),
+        };
+      } catch {
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        targetMessage.orderCard = { loading: false, orders: [] };
       }
     }
 
@@ -334,7 +379,7 @@ export default {
       resetStreamTransient();
     });
 
-    function applyChatAnswer(answer, stamp) {
+    function applyChatAnswer(answer, stamp, identity, actor, alreadyDisplayedPrefix = '') {
       if (stamp !== conversationEpoch || !answer) return;
       store.conversationId = answer.conversationId || store.conversationId;
       mode.value = answer.mode || '';
@@ -343,27 +388,90 @@ export default {
       } else {
         lastBudgetMaxCent.value = extractBudgetCentFromText(lastQuestionText.value);
       }
+      const finalAnswer = answer.answer || '暂时没有找到合适答案';
       const nextProposal = answer.proposal || null;
-      messages.value.push({
+      const citations = citationsOf(answer);
+      const preferredView = detectPreferredProposalView(lastQuestionText.value, finalAnswer);
+      const orderInquiry = isOrderInquiryAnswer(lastQuestionText.value, finalAnswer);
+      const showClarify = shouldShowClarifySelector({
+        question: lastQuestionText.value,
+        answer: finalAnswer,
+        hasProposal: Boolean(nextProposal?.items?.length),
+        isOrderInquiry: orderInquiry,
+        hasCitations: citations.length > 0,
+      });
+
+      const hasBrowserRaf =
+        typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function';
+      const startPrefix =
+        hasBrowserRaf && alreadyDisplayedPrefix && finalAnswer.startsWith(alreadyDisplayedPrefix)
+          ? alreadyDisplayedPrefix
+          : '';
+      const needsSmoothReveal = hasBrowserRaf && startPrefix.length < finalAnswer.length;
+
+      const assistantMsg = {
         role: 'assistant',
-        content: answer.answer || '暂时没有找到合适答案',
+        content: finalAnswer,
+        displayedContent: needsSmoothReveal ? startPrefix : finalAnswer,
+        streamingReveal: needsSmoothReveal,
+        questionText: lastQuestionText.value,
         warning: answer.warning,
-        citations: citationsOf(answer),
+        citations,
         time: formatTime(),
+        defaultView: preferredView,
         traceMeta: {
           latencyMs: answer.latencyMs,
           mode: answer.mode,
           retrievalMode: answer.retrievalMode,
           itemCount: nextProposal?.items?.length || 0,
         },
-      });
+        proposalSnapshot: nextProposal?.items?.length
+          ? {
+              proposalId: nextProposal.id,
+              status: nextProposal.status,
+              items: nextProposal.items.map((i) => ({ ...i })),
+              defaultView: preferredView,
+              budgetMaxCent: lastBudgetMaxCent.value,
+            }
+          : null,
+        orderCard: orderInquiry ? { loading: true, orders: [] } : null,
+        showClarify,
+      };
+
+      stopRevealPacer();
+      messages.value.push(assistantMsg);
+      const reactiveMsg = messages.value[messages.value.length - 1];
       proposal.value = nextProposal;
       selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
       proposalFeedback.value = '';
+
+      if (needsSmoothReveal) {
+        revealPacer = createStreamPacer({
+          maxFinishFrames: 30,
+          onUpdate: (partial) => {
+            if (stamp !== conversationEpoch) return;
+            reactiveMsg.displayedContent = partial;
+          },
+          onComplete: () => {
+            if (stamp !== conversationEpoch) return;
+            reactiveMsg.displayedContent = finalAnswer;
+            reactiveMsg.streamingReveal = false;
+          },
+        });
+        if (startPrefix) {
+          revealPacer.reset(startPrefix);
+        }
+        revealPacer.finish(finalAnswer);
+      }
+
+      if (orderInquiry) {
+        hydrateLiveOrderCard(reactiveMsg, stamp, identity, actor);
+      }
     }
 
     function applyConversationSnapshot(snapshot, id, stamp) {
       if (stamp !== conversationEpoch || !snapshot) return false;
+      stopRevealPacer();
       store.conversationId = id;
       messages.value = snapshot.messages.map((m) => ({
         role: m.role,
@@ -478,12 +586,27 @@ export default {
       lastFailedQuestion.value = '';
       lastQuestionText.value = text;
       proposalFeedback.value = '';
+      // 开启新一轮提问时，将旧提案保存在上一轮消息的 proposalSnapshot 里，并清空当前活跃提案以便新回合原地生长
+      if (!preview && proposal.value?.items?.length) {
+        const lastAssistant = [...messages.value].reverse().find((m) => m.role === 'assistant');
+        if (lastAssistant && !lastAssistant.proposalSnapshot) {
+          lastAssistant.proposalSnapshot = {
+            proposalId: proposal.value.id,
+            status: proposal.value.status,
+            items: proposal.value.items.map((i) => ({ ...i })),
+            budgetMaxCent: lastBudgetMaxCent.value,
+          };
+        }
+        proposal.value = null;
+        selectedIds.value = [];
+      }
       messages.value.push({ role: 'user', content: text, time: formatTime() });
       if (preview) {
         lastBudgetMaxCent.value = extractBudgetCentFromText(text) || activeBudgetCent.value || 3000;
         messages.value.push({
           role: 'assistant',
-          content: '为你挑了几款校内现货搭配，可以在下方对比或调整勾选。',
+          content: '为你挑了几款校内现货搭配，可以在下方切换「卡片 / PK 对比」并调整勾选。',
+          questionText: text,
           time: formatTime(),
           demo: true,
         });
@@ -526,10 +649,13 @@ export default {
           onDelta: (_chunk, accumulated) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamingText.value = accumulated;
+            livePacer.pushTarget(accumulated);
           },
           onReset: (resetEvent) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
-            streamingText.value = resetEvent?.streamedText ?? '';
+            const replacement = resetEvent?.streamedText ?? '';
+            streamingText.value = replacement;
+            livePacer.reset(replacement);
             if (resetEvent?.clearPreview !== false) {
               previewItems.value = [];
               previewCitations.value = [];
@@ -538,14 +664,17 @@ export default {
           onCompleted: (answer) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;
+            const prefix = livePacer.getDisplayed();
             resetStreamTransient();
-            applyChatAnswer(answer, stamp);
+            applyChatAnswer(answer, stamp, identity, actor, prefix);
           },
           onCancelled: () => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             cancelled = true;
             cancelRequested.value = true;
+            livePacer.cancel();
             streamingText.value = '';
+            displayedStreamingText.value = '';
             previewItems.value = [];
             previewCitations.value = [];
           },
@@ -705,6 +834,11 @@ export default {
       go('/detail/' + encodeURIComponent(item.productId));
     }
 
+    function openOrderDetail(orderId) {
+      if (orderId) go('/orders/' + encodeURIComponent(orderId));
+      else go('/orders');
+    }
+
     function swapProposalItem(item) {
       if (!item?.title || thinking.value || proposalBusy.value) return;
       ask(
@@ -841,6 +975,7 @@ export default {
       ask,
       toggle,
       openDetail,
+      openOrderDetail,
       swapProposalItem,
       confirm,
       reject,
@@ -858,6 +993,7 @@ export default {
       streamStage,
       stageLabel,
       streamingText,
+      displayedStreamingText,
       previewItems,
       previewCitations,
       reconnecting,
@@ -882,7 +1018,7 @@ export default {
 <template>
   <ConsumerShell active="ai">
     <div class="guide-shell guide-workbench-3col" :class="{ 'has-proposal': showProposal }">
-      <!-- 左栏：新建对话 + 历史会话 + 快捷场景 -->
+      <!-- 左栏：新建对话 + 历史会话 + 高频场景 -->
       <aside class="guide-left-rail" aria-label="AI 导购快捷场景与历史">
         <div class="guide-left-card">
           <GuideHistory
@@ -923,7 +1059,7 @@ export default {
         </div>
       </aside>
 
-      <!-- 中栏：AI 智能导购对话主舞台 + 无缝嵌入式 GenUI 推荐组合卡 + 结构化约束栏 -->
+      <!-- 中栏：流式对话 + 嵌入式生成式 UI (GenUI) 消息流 + 结构化约束栏 -->
       <section class="ai-workspace-main guide-center-stage" aria-label="AI 智能导购对话">
         <header class="guide-center-head">
           <div class="wenwen-brand">
@@ -935,10 +1071,10 @@ export default {
                 <h1><span>AI</span> 智能导购</h1>
                 <span class="wenwen-live-pill">
                   <i class="wenwen-live-dot" aria-hidden="true"></i>
-                  校内现货实时核验
+                  流式生成式 UI · 实时核验
                 </span>
               </div>
-              <p>实时核验 MySQL 价格与库存 · 勾选方案一键加购</p>
+              <p>实时流式回答 · 动态嵌入商品搭配、PK 对比、订单取件与偏好选择组件</p>
             </div>
           </div>
         </header>
@@ -951,14 +1087,31 @@ export default {
           :stream-progress="streamProgress"
           :stream-stage="streamStage"
           :stage-label="stageLabel"
-          :streaming-text="streamingText"
+          :streaming-text="displayedStreamingText"
           :error="error"
-          :preview-item-count="previewItems.length"
-          :has-proposal="showProposal"
+          :preview="preview"
+          :preview-items="previewItems"
+          :display-items="displayItems"
+          :selected-ids="effectiveSelectedIds"
+          :total="total"
+          :show-proposal="showProposal"
+          :is-preview-stage="isPreviewStage"
+          :proposal-status="proposal?.status"
+          :proposal-feedback="proposalFeedback"
+          :confirming-proposal="confirmingProposal"
+          :rejecting-proposal="rejectingProposal"
           :multi-store="multiStore"
           :budget-max-cent="effectiveBudgetCent"
+          :proposal-expires-at="proposal?.expiresAt"
           @prompt="ask"
           @open-orders="go('/orders')"
+          @open-order="openOrderDetail"
+          @toggle="toggle"
+          @detail="openDetail"
+          @swap-item="swapProposalItem"
+          @reject="reject"
+          @confirm="confirm"
+          @cart="go('/cart')"
         />
 
         <div v-if="error && !thinking" class="guide-error-actions">
@@ -983,30 +1136,6 @@ export default {
           :citations="previewCitations"
           @detail="openDetail"
         />
-
-        <div v-if="showProposal" class="guide-inline-proposal-wrap">
-          <GuideRecommendations
-            :items="displayItems"
-            :selected-ids="effectiveSelectedIds"
-            :total="total"
-            :feedback="proposalFeedback"
-            :preview="preview"
-            :preview-stage="isPreviewStage"
-            :thinking="thinking"
-            :confirming="confirmingProposal"
-            :rejecting="rejectingProposal"
-            :proposal-status="proposal?.status"
-            :budget-max-cent="effectiveBudgetCent"
-            :expires-at="proposal?.expiresAt"
-            @toggle="toggle"
-            @detail="openDetail"
-            @swap-item="swapProposalItem"
-            @prompt="ask"
-            @reject="reject"
-            @confirm="confirm"
-            @cart="go('/cart')"
-          />
-        </div>
 
         <div class="guide-composer-dock">
           <div class="guide-constraint-bar" aria-label="导购快捷条件">

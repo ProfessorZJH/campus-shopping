@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import GenUiClarifyCard from './GenUiClarifyCard.vue';
+import GenUiOrderCard, { type GenUiOrderSummary } from './GenUiOrderCard.vue';
+import GuideRecommendations from './GuideRecommendations.vue';
 import {
   buildFollowUpChips,
+  detectPreferredProposalView,
   isOrderInquiryAnswer,
   parseRichBlocks,
   resolveVerificationSteps,
+  shouldShowClarifySelector,
+  type GenUiProposalViewMode,
 } from '../services/guide-helpers';
+import { shopName } from '../services/store.js';
 
 interface Citation {
   documentId?: string;
@@ -20,15 +27,50 @@ export interface TraceMeta {
   itemCount?: number;
 }
 
-interface Message {
+export interface ProposalSnapshotItem {
+  skuId: string;
+  productId?: string | null;
+  merchantId?: string;
+  merchantName?: string;
+  title: string;
+  specKey: string;
+  priceCent: number;
+  quantity?: number;
+  available?: number | null;
+  imageUrl?: string;
+  product?: { imageUrl?: string };
+  detailAvailable?: boolean;
+  detailUnavailableReason?: string | null;
+  reason?: string;
+}
+
+export interface ProposalSnapshot {
+  proposalId?: string;
+  status?: string;
+  items: ProposalSnapshotItem[];
+  defaultView?: GenUiProposalViewMode;
+  budgetMaxCent?: number | null;
+}
+
+export interface Message {
   role: string;
   content: string;
+  displayedContent?: string;
+  streamingReveal?: boolean;
+  questionText?: string;
   warning?: string;
   citations?: Citation[];
   citationStatus?: string;
   time?: string;
   demo?: boolean;
   traceMeta?: TraceMeta;
+  proposalSnapshot?: ProposalSnapshot | null;
+  defaultView?: GenUiProposalViewMode;
+  orderCard?: {
+    loading: boolean;
+    orders: GenUiOrderSummary[];
+  } | null;
+  showClarify?: boolean;
 }
 
 const props = withDefaults(
@@ -42,23 +84,52 @@ const props = withDefaults(
     stageLabel?: string;
     streamingText?: string;
     error: string;
-    previewItemCount?: number;
-    hasProposal?: boolean;
+    preview?: boolean;
+    previewItems?: ProposalSnapshotItem[];
+    displayItems?: ProposalSnapshotItem[];
+    selectedIds?: string[];
+    total?: number;
+    showProposal?: boolean;
+    isPreviewStage?: boolean;
+    proposalStatus?: string;
+    proposalFeedback?: string;
+    confirmingProposal?: boolean;
+    rejectingProposal?: boolean;
     multiStore?: boolean;
     budgetMaxCent?: number | null;
+    proposalExpiresAt?: string | null;
   }>(),
   {
-    previewItemCount: 0,
-    hasProposal: false,
+    preview: false,
+    previewItems: () => [],
+    displayItems: () => [],
+    selectedIds: () => [],
+    total: 0,
+    showProposal: false,
+    isPreviewStage: false,
+    proposalStatus: 'PENDING',
+    proposalFeedback: '',
+    confirmingProposal: false,
+    rejectingProposal: false,
     multiStore: false,
     budgetMaxCent: null,
+    proposalExpiresAt: null,
   },
 );
 
 defineEmits<{
   prompt: [query: string];
   'open-orders': [];
+  'open-order': [orderId: string];
+  toggle: [skuId: string];
+  detail: [item: ProposalSnapshotItem];
+  'swap-item': [item: ProposalSnapshotItem];
+  reject: [];
+  confirm: [];
+  cart: [];
 }>();
+
+const scrollAnchorRef = ref<HTMLElement | null>(null);
 
 const sceneCards = [
   {
@@ -71,7 +142,7 @@ const sceneCards = [
     title: '课间低糖提神',
     desc: '20元内无糖茶饮与门店营业时间',
     icon: 'clock',
-    query: '预算20元以内推荐无糖饮料或咖啡，顺便问自提几点关门？',
+    query: '预算20元以内推荐无糖乌龙茶或美式咖啡，顺便问自提几点关门？',
   },
   {
     title: '宿舍常备补给',
@@ -105,7 +176,7 @@ const lastAssistantMessage = computed(() =>
   lastAssistantIndex.value >= 0 ? props.messages[lastAssistantIndex.value] : null,
 );
 
-const showOrderAction = computed(
+const activeOrderInquiry = computed(
   () =>
     !props.thinking &&
     !!lastAssistantMessage.value &&
@@ -117,10 +188,10 @@ const followUpChips = computed(() => {
   return buildFollowUpChips({
     lastQuestion: lastUserQuestion.value,
     lastAnswer: lastAssistantMessage.value.content,
-    hasProposal: Boolean(props.hasProposal),
+    hasProposal: Boolean(props.showProposal && !props.isPreviewStage),
     multiStore: Boolean(props.multiStore),
     budgetCent: props.budgetMaxCent,
-    isOrderInquiry: showOrderAction.value,
+    isOrderInquiry: activeOrderInquiry.value,
   });
 });
 
@@ -128,11 +199,60 @@ const liveSteps = computed(() =>
   resolveVerificationSteps(
     props.streamStage || 'recall',
     props.thinking,
-    (props.previewItemCount || 0) > 0,
+    (props.previewItems?.length || 0) > 0,
   ),
 );
 
 const doneSteps = resolveVerificationSteps('done', false, true);
+
+function messageVisibleText(message: Message): string {
+  if (message.streamingReveal && typeof message.displayedContent === 'string') {
+    return message.displayedContent;
+  }
+  return message.content;
+}
+
+function isMessageActiveProposalOwner(index: number): boolean {
+  return (
+    index === lastAssistantIndex.value &&
+    Boolean(props.showProposal) &&
+    !props.isPreviewStage &&
+    (props.displayItems?.length || 0) > 0
+  );
+}
+
+function messageProposalDefaultView(message: Message): GenUiProposalViewMode {
+  if (message.defaultView) return message.defaultView;
+  return detectPreferredProposalView(
+    message.questionText || lastUserQuestion.value,
+    message.content,
+  );
+}
+
+function shouldRenderClarify(message: Message, index: number): boolean {
+  if (index !== lastAssistantIndex.value || props.thinking || props.preview) return false;
+  if (typeof message.showClarify === 'boolean') return message.showClarify;
+  return shouldShowClarifySelector({
+    question: message.questionText || lastUserQuestion.value,
+    answer: message.content,
+    hasProposal: Boolean(props.showProposal && !props.isPreviewStage),
+    isOrderInquiry: activeOrderInquiry.value,
+    hasCitations: Boolean(message.citations?.length),
+  });
+}
+
+function fixedMoney(cent?: number | null): string {
+  const num = Number(cent || 0);
+  if (!Number.isFinite(num)) return '¥0.00';
+  return `¥${(num / 100).toFixed(2)}`;
+}
+
+function snapshotTotal(snapshot: ProposalSnapshot): number {
+  return (snapshot.items || []).reduce(
+    (sum, item) => sum + Number(item.priceCent || 0) * Number(item.quantity || 1),
+    0,
+  );
+}
 
 function formatLatency(ms?: number): string {
   const num = Number(ms || 0);
@@ -159,6 +279,29 @@ function friendlyWarning(raw?: string): string {
   }
   return text;
 }
+
+function scrollAnchorIntoView() {
+  if (typeof window === 'undefined') return;
+  const el = scrollAnchorRef.value;
+  if (!el || typeof el.scrollIntoView !== 'function') return;
+  const rect = el.getBoundingClientRect?.();
+  if (rect && rect.bottom > window.innerHeight - 90) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+watch(
+  () => [
+    props.messages.length,
+    props.streamingText?.length || 0,
+    lastAssistantMessage.value?.displayedContent?.length || 0,
+    props.previewItems?.length || 0,
+  ],
+  async () => {
+    await nextTick();
+    scrollAnchorIntoView();
+  },
+);
 </script>
 
 <template>
@@ -192,7 +335,7 @@ function friendlyWarning(raw?: string): string {
         </span>
         <div>
           <h2>今天想买点什么？</h2>
-          <p>说清预算、口味或自提点，直接核验校内实时现货并生成可加购方案</p>
+          <p>支持流式问答与嵌入式生成式 UI：直出比价矩阵、预算进度、实时订单与现货搭配</p>
         </div>
       </div>
       <div class="wenwen-scene-grid">
@@ -246,7 +389,7 @@ function friendlyWarning(raw?: string): string {
         </svg>
       </span>
       <div class="chat-body">
-        <!-- 折叠式 AI 实时核验步骤摘要（默认收起，点击可查看核验链路） -->
+        <!-- GenUI Block 1: 折叠式 AI 实时核验步骤摘要 -->
         <details v-if="message.role !== 'user' && message.traceMeta" class="guide-trace-details">
           <summary class="guide-trace-summary">
             <Icon name="shield" :size="13" />
@@ -268,18 +411,23 @@ function friendlyWarning(raw?: string): string {
           </summary>
           <ol class="guide-trace-steps">
             <li v-for="step in doneSteps" :key="step.id" class="guide-trace-step is-done">
-              <span class="guide-step-dot" aria-hidden="true"
-                ><Icon name="check" :size="10"
-              /></span>
+              <span class="guide-step-dot" aria-hidden="true">
+                <Icon name="check" :size="10" />
+              </span>
               <span>{{ step.label }}</span>
             </li>
           </ol>
         </details>
 
+        <!-- 主消息气泡（支持尾段 60fps 平滑流式打字与光标） -->
         <div v-if="message.role === 'user'" class="chat-bubble">{{ message.content }}</div>
-        <div v-else class="chat-bubble chat-rich-lines">
+        <div
+          v-else
+          class="chat-bubble chat-rich-lines"
+          :class="{ 'chat-streaming-bubble': message.streamingReveal }"
+        >
           <p
-            v-for="(block, pi) in parseRichBlocks(message.content)"
+            v-for="(block, pi) in parseRichBlocks(messageVisibleText(message))"
             :key="pi"
             class="chat-rich-line"
             :class="{
@@ -300,11 +448,19 @@ function friendlyWarning(raw?: string): string {
             <span :class="block.kind === 'knowledge' ? 'knowledge-source-text' : 'chat-line-body'">
               <template v-for="(seg, si) in block.segments" :key="si">
                 <strong v-if="seg.kind === 'bold'" class="chat-bold-token">{{ seg.text }}</strong>
-                <span v-else-if="seg.kind === 'price'" class="chat-price-token">{{
-                  seg.text
-                }}</span>
+                <span v-else-if="seg.kind === 'price'" class="chat-price-token">
+                  {{ seg.text }}
+                </span>
                 <template v-else>{{ seg.text }}</template>
               </template>
+              <span
+                v-if="
+                  message.streamingReveal &&
+                  pi === parseRichBlocks(messageVisibleText(message)).length - 1
+                "
+                class="stream-cursor"
+                aria-hidden="true"
+              ></span>
             </span>
           </p>
         </div>
@@ -313,20 +469,89 @@ function friendlyWarning(raw?: string): string {
           {{ friendlyWarning(message.warning) }}
         </div>
 
-        <!-- 订单/取餐查询直达卡片 -->
-        <div v-if="index === lastAssistantIndex && showOrderAction" class="guide-order-action-card">
-          <div class="guide-order-action-copy">
-            <Icon name="order" :size="16" />
-            <div>
-              <strong>需要核对 6 位取件码或订单状态？</strong>
-              <small>直达订单中心查看实时备货进度与门店自提地址</small>
-            </div>
-          </div>
-          <button type="button" class="guide-order-action-btn" @click="$emit('open-orders')">
-            查看订单与取件码 →
-          </button>
+        <!-- GenUI Block 2: 嵌入式当轮动态推荐 / 自动 PK 对比矩阵卡片 -->
+        <div
+          v-if="message.role !== 'user' && isMessageActiveProposalOwner(index)"
+          class="genui-inline-block guide-inline-proposal-wrap"
+        >
+          <GuideRecommendations
+            :items="displayItems"
+            :selected-ids="selectedIds"
+            :total="total"
+            :feedback="proposalFeedback"
+            :preview="preview"
+            :preview-stage="false"
+            :thinking="thinking"
+            :confirming="confirmingProposal"
+            :rejecting="rejectingProposal"
+            :proposal-status="proposalStatus"
+            :budget-max-cent="budgetMaxCent"
+            :expires-at="proposalExpiresAt"
+            :default-view="messageProposalDefaultView(message)"
+            @toggle="$emit('toggle', $event)"
+            @detail="$emit('detail', $event)"
+            @swap-item="$emit('swap-item', $event)"
+            @prompt="$emit('prompt', $event)"
+            @reject="$emit('reject')"
+            @confirm="$emit('confirm')"
+            @cart="$emit('cart')"
+          />
         </div>
 
+        <!-- GenUI Block 2B: 历史轮次保留的只读方案快照（多轮对话不丢上下文） -->
+        <div
+          v-else-if="
+            message.role !== 'user' &&
+            message.proposalSnapshot?.items?.length &&
+            index !== lastAssistantIndex
+          "
+          class="genui-history-snapshot"
+        >
+          <div class="genui-history-head">
+            <span class="genui-widget-badge">本轮方案记录</span>
+            <small>
+              {{ message.proposalSnapshot.items.length }} 款商品 · 合计
+              {{ fixedMoney(snapshotTotal(message.proposalSnapshot)) }}
+            </small>
+          </div>
+          <div class="genui-history-pills">
+            <button
+              v-for="item in message.proposalSnapshot.items"
+              :key="item.skuId"
+              type="button"
+              class="genui-history-item-pill"
+              :disabled="!item.detailAvailable || !item.productId"
+              @click="$emit('detail', item)"
+            >
+              <span>{{ item.title }}</span>
+              <small>{{
+                item.merchantName || (item.merchantId ? shopName(item.merchantId) : '校内自提点')
+              }}</small>
+              <b>{{ fixedMoney(item.priceCent) }}</b>
+            </button>
+          </div>
+        </div>
+
+        <!-- GenUI Block 3: 嵌入式真实订单与取件码状态组件 -->
+        <div v-if="message.role !== 'user' && message.orderCard" class="genui-inline-block">
+          <GenUiOrderCard
+            :orders="message.orderCard.orders"
+            :loading="message.orderCard.loading"
+            @open-orders="$emit('open-orders')"
+            @open-order="$emit('open-order', $event)"
+            @prompt="$emit('prompt', $event)"
+          />
+        </div>
+
+        <!-- GenUI Block 4: 嵌入式模糊需求澄清选择器组件 -->
+        <div
+          v-if="message.role !== 'user' && shouldRenderClarify(message, index)"
+          class="genui-inline-block"
+        >
+          <GenUiClarifyCard :disabled="thinking" @prompt="$emit('prompt', $event)" />
+        </div>
+
+        <!-- GenUI Block 5: 门店规则知识引用卡片 -->
         <div v-if="message.citations?.length" class="citation-chips">
           <details
             v-for="(citation, ci) in message.citations"
@@ -359,7 +584,7 @@ function friendlyWarning(raw?: string): string {
           当前无法核验这条历史引用，来源已隐藏
         </div>
 
-        <!-- 零打字上下文追问胶囊（仅展示在最新一轮 AI 回答下方） -->
+        <!-- GenUI Block 6: 零打字上下文追问胶囊 -->
         <div
           v-if="index === lastAssistantIndex && followUpChips.length"
           class="guide-followup-bar"
@@ -383,7 +608,7 @@ function friendlyWarning(raw?: string): string {
       </div>
     </div>
 
-    <!-- 流式生成与统一 3 步核验进度条 -->
+    <!-- 流式生成中的活体 AI 回合：3 步核验条 + 60fps 实时逐字气泡 + 实时生长的候选卡片 -->
     <div v-if="thinking" class="chat-row is-assistant">
       <span class="chat-avatar" aria-hidden="true">
         <svg
@@ -417,8 +642,8 @@ function friendlyWarning(raw?: string): string {
             <small v-if="reconnecting">网络波动，正在恢复…</small>
             <small v-else-if="cancelRequested">正在停止…</small>
             <small v-else>{{ stageLabel || '正在为你挑选商品…' }}</small>
-            <span v-if="previewItemCount > 0" class="guide-trace-count">
-              已核验 {{ previewItemCount }} 款现货
+            <span v-if="previewItems.length > 0" class="guide-trace-count">
+              已核验 {{ previewItems.length }} 款现货
             </span>
           </div>
           <ol class="guide-trace-steps is-inline">
@@ -459,9 +684,9 @@ function friendlyWarning(raw?: string): string {
             <span class="streaming-line-text">
               <template v-for="(seg, si) in block.segments" :key="si">
                 <strong v-if="seg.kind === 'bold'" class="chat-bold-token">{{ seg.text }}</strong>
-                <span v-else-if="seg.kind === 'price'" class="chat-price-token">{{
-                  seg.text
-                }}</span>
+                <span v-else-if="seg.kind === 'price'" class="chat-price-token">
+                  {{ seg.text }}
+                </span>
                 <template v-else>{{ seg.text }}</template>
               </template>
               <span
@@ -472,9 +697,31 @@ function friendlyWarning(raw?: string): string {
             </span>
           </p>
         </div>
+
+        <!-- 实时流式生长的现货候选 GenUI 组件（与最终推荐无缝原地衔接） -->
+        <div
+          v-if="isPreviewStage && previewItems.length"
+          class="genui-inline-block guide-inline-proposal-wrap"
+        >
+          <GuideRecommendations
+            :items="previewItems"
+            :selected-ids="selectedIds"
+            :total="total"
+            feedback=""
+            :preview="preview"
+            :preview-stage="true"
+            :thinking="true"
+            :confirming="false"
+            :rejecting="false"
+            proposal-status="PENDING"
+            :budget-max-cent="budgetMaxCent"
+            @detail="$emit('detail', $event)"
+          />
+        </div>
       </div>
     </div>
 
     <div v-if="error" class="inline-error"><Icon name="alert" :size="17" />{{ error }}</div>
+    <div ref="scrollAnchorRef" class="chat-scroll-anchor" aria-hidden="true"></div>
   </section>
 </template>

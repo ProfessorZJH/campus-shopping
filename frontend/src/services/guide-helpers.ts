@@ -273,8 +273,11 @@ export function resolveVerificationSteps(
 export function isOrderInquiryAnswer(question?: string, answer?: string): boolean {
   const q = String(question || '');
   const a = String(answer || '');
-  const qHit = /(订单|取餐|取货|取件码|备好货|待自提)/.test(q);
-  const aHit = /(取件码|待自提|待付款|已备好|自提订单|订单号|暂无.*订单)/.test(a);
+  const qHit =
+    /(我的订单|查订单|订单.*进度|订单.*备|取餐进度|取货进度|备好货|待自提|取件码是多少|查看订单)/.test(
+      q,
+    );
+  const aHit = /(您的订单|你的订单|暂无.*订单|订单号)/.test(a);
   return qHit || aHit;
 }
 
@@ -320,9 +323,9 @@ export function buildFollowUpChips(options: {
       });
     }
     chips.push({
-      label: '对比哪款更划算',
+      label: 'PK 对比参数与价格',
       icon: 'shield',
-      query: '帮我对比一下刚才推荐的这几款商品，各自适合什么场景、哪款性价比更高？',
+      query: '预算30元以内，帮我推荐并对比泡面和无糖乌龙茶的规格和价格',
     });
     return chips.slice(0, 4);
   }
@@ -385,4 +388,140 @@ export function applyStructuredConstraints(
   if (!suffixes.length) return base;
   const joined = `${base}（${suffixes.join('，')}）`;
   return joined.length <= 500 ? joined : base;
+}
+
+/* ==========================================================================
+   Generative UI (GenUI) 动态组件协议与意图编排器
+   按每轮对话意图 + 实时核验数据，动态决定在对话流内部挂载哪些交互组件：
+   - comparison 意图 -> proposal_deck 自动以 PK 对比矩阵形态展开
+   - order 意图 -> order_status_cards 直出真实订单状态与自提入口卡
+   - ambiguous/empty 意图 -> clarify_selector 直出可交互偏好选择卡片
+   ========================================================================== */
+
+export type GenUiProposalViewMode = 'cards' | 'compare';
+
+export interface ClarifyGroup {
+  key: 'budget' | 'scene' | 'taste';
+  label: string;
+  options: Array<{ label: string; value: string }>;
+}
+
+export const CLARIFY_PREFERENCE_GROUPS: ClarifyGroup[] = [
+  {
+    key: 'budget',
+    label: '预算上限',
+    options: [
+      { label: '15元内', value: '预算15元以内' },
+      { label: '20元内', value: '预算20元以内' },
+      { label: '30元内', value: '预算30元以内' },
+      { label: '50元内', value: '预算50元以内' },
+    ],
+  },
+  {
+    key: 'scene',
+    label: '消费场景',
+    options: [
+      { label: '熬夜泡面夜宵', value: '泡面和无糖乌龙茶' },
+      { label: '早八咖啡提神', value: '咖啡或无糖茶饮' },
+      { label: '宿舍抽纸牛奶', value: '抽纸和纯牛奶' },
+      { label: '鲜切水果零食', value: '水果杯或学习零食' },
+    ],
+  },
+  {
+    key: 'taste',
+    label: '额外要求',
+    options: [
+      { label: '无糖/低糖', value: '优先无糖或低糖' },
+      { label: '同店一次取', value: '优先同一家自提点现货' },
+      { label: '高性价比', value: '优先性价比更高' },
+    ],
+  },
+];
+
+/**
+ * 识别用户是否在要求“对比/PK/哪款更划算”，若是则让 GenUI 自动直接展开 PK 对比矩阵。
+ */
+export function detectPreferredProposalView(
+  question?: string,
+  answer?: string,
+): GenUiProposalViewMode {
+  const q = String(question || '');
+  const a = String(answer || '');
+  if (/(对比|比较|PK|pk|哪款更划算|哪款更好|怎么选|区别|优缺点|横评)/.test(q)) {
+    return 'compare';
+  }
+  if (/(性价比对比|对比如下|区别如下)/.test(a)) {
+    return 'compare';
+  }
+  return 'cards';
+}
+
+/**
+ * 判断本轮是否应动态插入“交互式需求澄清选择器” GenUI 卡片：
+ * 仅在没有生成商品方案且非订单查询、且提问较泛或未召回商品时触发。
+ */
+export function shouldShowClarifySelector(options: {
+  question?: string;
+  answer?: string;
+  hasProposal: boolean;
+  isOrderInquiry: boolean;
+  hasCitations?: boolean;
+}): boolean {
+  if (options.hasProposal || options.isOrderInquiry) return false;
+  const q = String(options.question || '').trim();
+  const a = String(options.answer || '').trim();
+  if (
+    /(没有找到足够相关|抱歉，当前没有可用|当前没有可用的商品|无法给出具体的商品|请补充品类|无法确认具体商品)/.test(
+      a,
+    )
+  ) {
+    return true;
+  }
+  if (!options.hasCitations && /(随便推荐|不知道买啥|有什么好买|推荐点|帮我选)/.test(q)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 将用户在 ClarifySelector GenUI 卡片中勾选的偏好组合成高命中率的精准导购提问。
+ */
+export function buildClarifiedPrompt(
+  selected: Partial<Record<ClarifyGroup['key'], string>>,
+): string {
+  const parts: string[] = [];
+  if (selected.budget) parts.push(selected.budget);
+  const scene = selected.scene || '泡面、零食或饮品';
+  parts.push(`帮我推荐${scene}`);
+  if (selected.taste) parts.push(selected.taste);
+  return parts.join('，');
+}
+
+/**
+ * 将后端订单状态码映射为面向消费者的中文徽章与色调，仅用于只读展示。
+ */
+export function formatOrderStatusMeta(status?: string): {
+  label: string;
+  tone: 'ready' | 'pending' | 'progress' | 'done' | 'muted';
+  hint: string;
+} {
+  const code = String(status || '')
+    .trim()
+    .toUpperCase();
+  if (code === 'READY_FOR_PICKUP') {
+    return { label: '待自提 · 已备好', tone: 'ready', hint: '请前往自提点出示 6 位取件码核销' };
+  }
+  if (code === 'PAID') {
+    return { label: '商家备货中', tone: 'progress', hint: '门店正在加紧打包，备好后可凭码自提' };
+  }
+  if (code === 'CREATED' || code === 'PENDING_PAYMENT') {
+    return { label: '待付款', tone: 'pending', hint: '请在支付有效期内完成付款锁库存' };
+  }
+  if (code === 'COMPLETED') {
+    return { label: '已完成', tone: 'done', hint: '已完成校内自提核销' };
+  }
+  if (code === 'REFUNDED' || code === 'CANCELLED') {
+    return { label: code === 'REFUNDED' ? '已退款' : '已取消', tone: 'muted', hint: '订单已关闭' };
+  }
+  return { label: code || '处理中', tone: 'muted', hint: '点击查看订单实时详情' };
 }

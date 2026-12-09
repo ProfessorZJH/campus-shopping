@@ -2416,4 +2416,400 @@
   .guide-inline-proposal-wrap .rec-cards.is-two-col {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .guide-trace-summary {
+    font-size: 11.5px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+}
+
+/* ==========================================================================
+   V6.1 真·嵌入式生成式 UI（GenUI In-Message Blocks）+ 60fps 平滑流式动效
+   ========================================================================== */
+
+@keyframes genuiFadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.genui-inline-block {
+  margin-top: 8px;
+  width: 100%;
+  animation: genuiFadeRise 0.22s ease-out;
+}
+
+.chat-row.is-assistant .chat-body {
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-scroll-anchor {
+  height: 1px;
+  width: 100%;
+}
+
+.genui-widget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.genui-widget-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.genui-widget-title strong {
+  font-size: 13.5px;
+  color: #111827;
+}
+
+.genui-widget-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff3eb;
+  color: #e64600;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.genui-widget-badge.is-live {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.genui-link-btn {
+  border: 0;
+  background: transparent;
+  color: #ff5000;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+/* 历史轮次方案紧凑快照（多轮对话不丢上下文） */
+.genui-history-snapshot {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #eceef2;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.genui-history-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.genui-history-head small {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.genui-history-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.genui-history-item-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.genui-history-item-pill:hover:not(:disabled) {
+  border-color: #ff5000;
+}
+
+.genui-history-item-pill small {
+  color: #6b7280;
+  font-size: 11px;
+}
+
+.genui-history-item-pill b {
+  color: #ff4d15;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 嵌入式真实订单与取件码 GenUI 卡片 */
+.genui-order-widget {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #d1fae5;
+  background: linear-gradient(180deg, #f5fdf9 0%, #ffffff 100%);
+}
+
+.genui-order-skeleton {
+  padding: 10px 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+.genui-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.genui-order-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.genui-order-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.genui-order-shop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.genui-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.genui-status-pill.tone-ready {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.genui-status-pill.tone-progress {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.genui-status-pill.tone-pending {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.genui-status-pill.tone-done,
+.genui-status-pill.tone-muted {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.genui-order-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.genui-order-copy strong {
+  display: block;
+  font-size: 13px;
+  color: #111827;
+}
+
+.genui-order-copy small {
+  display: block;
+  font-size: 11.5px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.genui-order-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.genui-order-price {
+  color: #ff4d15;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.genui-order-cta {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.genui-order-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.genui-order-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.genui-order-empty-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.genui-pill-cta {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: #ff5000;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.genui-pill-ghost {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 嵌入式交互式需求澄清选择器 GenUI 卡片 */
+.genui-clarify-widget {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #ffe0cc;
+  background: linear-gradient(180deg, #fffaf6 0%, #ffffff 100%);
+}
+
+.genui-clarify-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.genui-clarify-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.genui-clarify-label {
+  width: 56px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.genui-clarify-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+
+.genui-clarify-chip {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.genui-clarify-chip:hover:not(:disabled) {
+  border-color: #ff6a00;
+  color: #ff5000;
+}
+
+.genui-clarify-chip.is-selected {
+  border-color: #ff5000;
+  background: #fff1e8;
+  color: #e64600;
+  font-weight: 700;
+}
+
+.genui-clarify-foot {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.genui-clarify-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(255, 80, 0, 0.22);
+}
+
+.genui-clarify-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

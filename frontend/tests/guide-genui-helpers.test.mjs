@@ -6,17 +6,22 @@ registerSfcTestHooks();
 
 const {
   applyStructuredConstraints,
+  buildClarifiedPrompt,
   buildFollowUpChips,
   computeBudgetProgress,
+  detectPreferredProposalView,
   extractBudgetCentFromText,
   formatExpiryHint,
+  formatOrderStatusMeta,
   formatUnavailableReason,
   isOrderInquiryAnswer,
   parseRichBlocks,
   parseRichInlineSegments,
   resolveVerificationSteps,
+  shouldShowClarifySelector,
   summarizeProposalStores,
 } = await import('../src/services/guide-helpers.ts');
+const { computeStepChars, createStreamPacer } = await import('../src/services/stream-pacer.ts');
 
 test('parseRichInlineSegments splits bold and price tokens without HTML', () => {
   const segs = parseRichInlineSegments('推荐 **生椰拿铁** 校内自提价 ¥13.90，性价比极高');
@@ -127,4 +132,59 @@ test('applyStructuredConstraints, isOrderInquiryAnswer, and buildFollowUpChips w
   assert.equal(proposalChips.length, 3);
   assert.ok(proposalChips.some((c) => c.label.includes('25 元')));
   assert.ok(proposalChips.some((c) => c.label === '换成同店自提'));
+});
+
+test('GenUI intent planners select PK comparison view, clarify widget, and order status badges', () => {
+  assert.equal(detectPreferredProposalView('对比一下这几款哪款更划算？', ''), 'compare');
+  assert.equal(detectPreferredProposalView('预算30元以内买泡面和饮料', ''), 'cards');
+
+  assert.equal(
+    shouldShowClarifySelector({
+      question: '随便推荐点什么',
+      answer: '抱歉，当前没有可用商品，请补充品类或预算。',
+      hasProposal: false,
+      isOrderInquiry: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldShowClarifySelector({
+      question: '帮我看看我的订单',
+      answer: '当前暂无订单',
+      hasProposal: false,
+      isOrderInquiry: true,
+    }),
+    false,
+  );
+
+  assert.equal(
+    buildClarifiedPrompt({
+      budget: '预算20元以内',
+      scene: '咖啡或无糖茶饮',
+      taste: '优先无糖或低糖',
+    }),
+    '预算20元以内，帮我推荐咖啡或无糖茶饮，优先无糖或低糖',
+  );
+
+  assert.equal(formatOrderStatusMeta('READY_FOR_PICKUP').tone, 'ready');
+  assert.equal(formatOrderStatusMeta('PAID').tone, 'progress');
+});
+
+test('createStreamPacer smoothly paces frames when rAF exists and flushes synchronously in Node', () => {
+  assert.equal(computeStepChars(8, false), 2);
+  assert.ok(computeStepChars(120, true, 24) >= 5);
+
+  const updates = [];
+  let completed = '';
+  const pacer = createStreamPacer({
+    onUpdate: (txt) => updates.push(txt),
+    onComplete: (txt) => {
+      completed = txt;
+    },
+  });
+  pacer.pushTarget('你好，这是流式输出');
+  assert.equal(pacer.getDisplayed(), '你好，这是流式输出');
+  pacer.finish('你好，这是流式输出完成');
+  assert.equal(completed, '你好，这是流式输出完成');
+  assert.ok(updates.length >= 2);
 });

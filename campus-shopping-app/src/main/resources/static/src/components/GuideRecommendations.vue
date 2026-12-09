@@ -46,6 +46,7 @@ const props = withDefaults(
     previewStage?: boolean;
     budgetMaxCent?: number | null;
     expiresAt?: string | null;
+    defaultView?: 'cards' | 'compare';
   }>(),
   {
     rejecting: false,
@@ -53,6 +54,7 @@ const props = withDefaults(
     previewStage: false,
     budgetMaxCent: null,
     expiresAt: null,
+    defaultView: 'cards',
   },
 );
 
@@ -66,13 +68,17 @@ defineEmits<{
   prompt: [query: string];
 }>();
 
-const viewMode = ref<'cards' | 'compare'>('cards');
+const viewMode = ref<'cards' | 'compare'>(
+  props.defaultView === 'compare' && props.items.length >= 2 ? 'compare' : 'cards',
+);
 
 watch(
-  () => props.items.length,
-  (count) => {
-    if (count < 2 && viewMode.value === 'compare') {
+  () => [props.defaultView, props.items.length] as const,
+  ([preferred, count]) => {
+    if (count < 2) {
       viewMode.value = 'cards';
+    } else if (preferred === 'compare') {
+      viewMode.value = 'compare';
     }
   },
 );
