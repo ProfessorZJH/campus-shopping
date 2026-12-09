@@ -11,7 +11,12 @@ import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
-import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
+import {
+  applyStructuredConstraints,
+  extractBudgetCentFromText,
+  summarizeProposalStores,
+} from '../services/guide-helpers';
+import { store, go, skuOf, shopName, preview, previewGuard, notify } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
 import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
@@ -27,7 +32,7 @@ const prompts = [
   {
     label: '30元内夜宵',
     icon: 'sparkles',
-    query: '预算30元以内，帮我配一套今晚熬夜复习的提神夜宵，要校内现货',
+    query: '预算30元以内，帮我推荐泡面和无糖乌龙茶',
   },
   {
     label: '课间低糖提神',
@@ -46,7 +51,11 @@ const prompts = [
   },
 ];
 
-const BUDGET_CHIPS = ['预算20元以内', '预算30元以内', '预算50元以内', '仅看校内实时现货'];
+const STRUCTURED_BUDGET_OPTIONS = [
+  { label: '20元内', cent: 2000 },
+  { label: '30元内', cent: 3000 },
+  { label: '50元内', cent: 5000 },
+];
 
 const PROPOSAL_FAILURE_MESSAGES = {
   AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
@@ -124,6 +133,10 @@ export default {
     const cancelRequested = ref(false);
     const lastFailedQuestion = ref('');
     const retryBtnRef = ref(null);
+    const activeBudgetCent = ref(null);
+    const sameStoreOnly = ref(false);
+    const lastBudgetMaxCent = ref(null);
+    const lastQuestionText = ref('');
     let conversationEpoch = 0,
       historyEpoch = 0,
       activeStreamController = null;
@@ -146,18 +159,49 @@ export default {
             title: p.title,
             specKey: skuOf(p).specKey,
             priceCent: skuOf(p).priceCent,
+            available: skuOf(p).available,
             quantity: 1,
             merchantId: p.merchantId,
             detailAvailable: true,
           }))
         : (proposal.value?.items || []).map((i) => ({ ...i })),
     );
+
+    const isPreviewStage = computed(
+      () => !preview && thinking.value && !items.value.length && previewItems.value.length > 0,
+    );
+
+    const displayItems = computed(() =>
+      isPreviewStage.value ? previewItems.value.map((i) => ({ ...i })) : items.value,
+    );
+
+    const effectiveSelectedIds = computed(() =>
+      isPreviewStage.value ? previewItems.value.map((i) => i.skuId) : selectedIds.value,
+    );
+
     const total = computed(() =>
-      items.value
-        .filter((i) => selectedIds.value.includes(i.skuId))
+      displayItems.value
+        .filter((i) => effectiveSelectedIds.value.includes(i.skuId))
         .reduce((n, i) => n + Number(i.priceCent) * Number(i.quantity || 1), 0),
     );
-    const showProposal = computed(() => preview || !!proposal.value?.items?.length);
+
+    const showProposal = computed(
+      () => preview || !!proposal.value?.items?.length || isPreviewStage.value,
+    );
+
+    const effectiveBudgetCent = computed(() => {
+      if (lastBudgetMaxCent.value && lastBudgetMaxCent.value > 0) return lastBudgetMaxCent.value;
+      if (activeBudgetCent.value && activeBudgetCent.value > 0) return activeBudgetCent.value;
+      return extractBudgetCentFromText(lastQuestionText.value);
+    });
+
+    const multiStore = computed(() => {
+      const target = displayItems.value.filter((i) => effectiveSelectedIds.value.includes(i.skuId));
+      const summary = summarizeProposalStores(target.length ? target : displayItems.value, (id) =>
+        id ? shopName(id) : '校内自提点',
+      );
+      return summary.multiStore;
+    });
 
     function resetStreamTransient() {
       streamProgress.value = 0;
@@ -183,6 +227,18 @@ export default {
       }
     }
 
+    async function ensureMerchantsLoaded() {
+      if (preview || (Array.isArray(store.merchants) && store.merchants.length > 0)) return;
+      try {
+        const list = await api('/merchants/public');
+        if (Array.isArray(list) && list.length > 0) {
+          store.merchants = list;
+        }
+      } catch {
+        // 单元测试或离线环境未提供门店列表时静默降级
+      }
+    }
+
     // 同一 AI 页面内退出/切换账号时，不能保留上一身份的本地会话与回答。
     watch([() => store.identityVersion, currentActorId], ([nextVer, now], [prevVer, was] = []) => {
       if (preview || (nextVer === prevVer && now === was)) return;
@@ -200,6 +256,10 @@ export default {
       mode.value = '';
       error.value = '';
       lastFailedQuestion.value = '';
+      lastBudgetMaxCent.value = null;
+      lastQuestionText.value = '';
+      activeBudgetCent.value = null;
+      sameStoreOnly.value = false;
       input.value = '';
       thinking.value = false;
       confirmingProposal.value = false;
@@ -215,6 +275,7 @@ export default {
       }
       if (now) {
         loadHistory();
+        ensureMerchantsLoaded();
         consumeIncomingPrompt();
       }
     });
@@ -246,10 +307,14 @@ export default {
       if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         document.addEventListener('keydown', onDocKeydown);
       }
-      if (!preview) loadHistory();
+      if (!preview) {
+        loadHistory();
+        ensureMerchantsLoaded();
+      }
       if (preview) {
         messages.value = DEMO_CHAT.map((m) => ({ ...m, time: '20:14' }));
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
+        lastBudgetMaxCent.value = 3000;
       }
       // 接收首页 AI 场景条或快捷提问传入的预算/场景草稿，登录后自动直达流式导购。
       consumeIncomingPrompt();
@@ -273,14 +338,26 @@ export default {
       if (stamp !== conversationEpoch || !answer) return;
       store.conversationId = answer.conversationId || store.conversationId;
       mode.value = answer.mode || '';
+      if (typeof answer.budgetMaxCent === 'number' && answer.budgetMaxCent > 0) {
+        lastBudgetMaxCent.value = answer.budgetMaxCent;
+      } else {
+        lastBudgetMaxCent.value = extractBudgetCentFromText(lastQuestionText.value);
+      }
+      const nextProposal = answer.proposal || null;
       messages.value.push({
         role: 'assistant',
         content: answer.answer || '暂时没有找到合适答案',
         warning: answer.warning,
         citations: citationsOf(answer),
         time: formatTime(),
+        traceMeta: {
+          latencyMs: answer.latencyMs,
+          mode: answer.mode,
+          retrievalMode: answer.retrievalMode,
+          itemCount: nextProposal?.items?.length || 0,
+        },
       });
-      proposal.value = answer.proposal || null;
+      proposal.value = nextProposal;
       selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
       proposalFeedback.value = '';
     }
@@ -293,8 +370,11 @@ export default {
         content: m.content,
         citations: citationsOf(m),
         citationStatus: m.citationStatus || 'MISSING',
-        time: '历史消息',
+        time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
       }));
+      const lastUser = [...snapshot.messages].reverse().find((m) => m.role === 'user');
+      lastQuestionText.value = lastUser?.content || '';
+      lastBudgetMaxCent.value = extractBudgetCentFromText(lastQuestionText.value);
       proposal.value = snapshot.proposal;
       selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
       return true;
@@ -374,8 +454,15 @@ export default {
     }
 
     async function ask(question = input.value) {
-      const text = String(question || '').trim();
-      if (!text || thinking.value || openingConversation.value || proposalBusy.value) return;
+      const rawText = String(question || '').trim();
+      if (!rawText || thinking.value || openingConversation.value || proposalBusy.value) return;
+      const isFromComposer = question === undefined || question === input.value;
+      const text = isFromComposer
+        ? applyStructuredConstraints(rawText, {
+            budgetCent: activeBudgetCent.value,
+            sameStoreOnly: sameStoreOnly.value,
+          })
+        : rawText;
       if (text.length > 500) {
         notify('问题不能超过500字');
         return;
@@ -389,12 +476,14 @@ export default {
       input.value = '';
       error.value = '';
       lastFailedQuestion.value = '';
+      lastQuestionText.value = text;
       proposalFeedback.value = '';
       messages.value.push({ role: 'user', content: text, time: formatTime() });
       if (preview) {
+        lastBudgetMaxCent.value = extractBudgetCentFromText(text) || activeBudgetCent.value || 3000;
         messages.value.push({
           role: 'assistant',
-          content: '为你挑了几款商品，看看有没有喜欢的。',
+          content: '为你挑了几款校内现货搭配，可以在下方对比或调整勾选。',
           time: formatTime(),
           demo: true,
         });
@@ -465,7 +554,7 @@ export default {
         cancelled = result.cancelled;
         if (cancelled && !completed && isTurnCurrent(stamp, identity, actor)) {
           messages.value.pop();
-          input.value = text;
+          input.value = rawText;
           notify('已停止本次生成');
         }
       } catch (err) {
@@ -491,9 +580,9 @@ export default {
         }
         if (isTurnCurrent(stamp, identity, actor) && !cancelled) {
           error.value = err.status === 401 ? '请先登录账号再使用 AI 导购' : err.message;
-          lastFailedQuestion.value = text;
+          lastFailedQuestion.value = rawText;
           messages.value.pop();
-          input.value = text;
+          input.value = rawText;
           restoreRetryFocus = true;
         }
       } finally {
@@ -589,6 +678,8 @@ export default {
       mode.value = '';
       error.value = '';
       lastFailedQuestion.value = '';
+      lastBudgetMaxCent.value = null;
+      lastQuestionText.value = '';
       input.value = '';
       thinking.value = false;
       openingConversation.value = false;
@@ -604,14 +695,21 @@ export default {
 
     function openDetail(item) {
       if (preview) {
-        if (item?.productId) go('/product/' + encodeURIComponent(item.productId));
+        if (item?.productId) go('/detail/' + encodeURIComponent(item.productId));
         return;
       }
       if (!item?.detailAvailable || !item?.productId) {
         notify('该商品详情暂不可用，请重新咨询');
         return;
       }
-      go('/product/' + encodeURIComponent(item.productId));
+      go('/detail/' + encodeURIComponent(item.productId));
+    }
+
+    function swapProposalItem(item) {
+      if (!item?.title || thinking.value || proposalBusy.value) return;
+      ask(
+        `保留其余搭配，把「${item.title}」换成另一款性价比更高的校内现货替代品，总价不要超出当前预算`,
+      );
     }
 
     const currentProposal = (stamp, identity, actor, proposalId) =>
@@ -682,17 +780,36 @@ export default {
       }
     }
 
-    function appendConstraint(chip) {
-      const current = String(input.value || '').trim();
-      if (current.includes(chip)) return;
-      input.value = current ? `${current}，${chip}` : `${chip}，帮我推荐校内现货搭配`;
+    function toggleBudgetConstraint(cent) {
+      activeBudgetCent.value = activeBudgetCent.value === cent ? null : cent;
+    }
+
+    function toggleSameStoreConstraint() {
+      sameStoreOnly.value = !sameStoreOnly.value;
+    }
+
+    function onImageSearchKeyword(keyword) {
+      imageSearchOpen.value = false;
+      const clean = String(keyword || '').trim();
+      if (!clean) return;
+      const queryText = `帮我找校内现货「${clean}」并推荐高性价比搭配`;
+      if (!preview && !store.user) {
+        input.value = queryText;
+        openLogin();
+        return;
+      }
+      ask(queryText);
     }
 
     function openImageMatchProduct(product) {
       imageSearchOpen.value = false;
       if (product?.productId) {
-        go('/product/' + encodeURIComponent(product.productId));
+        go('/detail/' + encodeURIComponent(product.productId));
       }
+    }
+
+    function onImageSearchCartAdded() {
+      bagRefreshKey.value += 1;
     }
 
     return {
@@ -702,13 +819,20 @@ export default {
       openLogin,
       bagRefreshKey,
       imageSearchOpen,
-      BUDGET_CHIPS,
+      STRUCTURED_BUDGET_OPTIONS,
+      activeBudgetCent,
+      sameStoreOnly,
+      effectiveBudgetCent,
+      multiStore,
       prompts,
       messages,
       input,
       thinking,
       items,
+      displayItems,
+      isPreviewStage,
       selectedIds,
+      effectiveSelectedIds,
       total,
       showProposal,
       proposal,
@@ -717,6 +841,7 @@ export default {
       ask,
       toggle,
       openDetail,
+      swapProposalItem,
       confirm,
       reject,
       historyOpen,
@@ -744,8 +869,11 @@ export default {
       loadHistory,
       openConversation,
       newConversation,
-      appendConstraint,
+      toggleBudgetConstraint,
+      toggleSameStoreConstraint,
+      onImageSearchKeyword,
       openImageMatchProduct,
+      onImageSearchCartAdded,
     };
   },
 };
@@ -754,7 +882,7 @@ export default {
 <template>
   <ConsumerShell active="ai">
     <div class="guide-shell guide-workbench-3col" :class="{ 'has-proposal': showProposal }">
-      <!-- 左栏：新建对话 + 快捷校园场景 + 历史对话（对齐图 2 左侧边栏） -->
+      <!-- 左栏：新建对话 + 历史会话 + 快捷场景 -->
       <aside class="guide-left-rail" aria-label="AI 导购快捷场景与历史">
         <div class="guide-left-card">
           <GuideHistory
@@ -777,7 +905,7 @@ export default {
           />
           <div class="guide-left-section-title">
             <Icon name="sparkles" :size="13" />
-            <span>快捷场景</span>
+            <span>高频场景</span>
           </div>
           <div class="guide-scene-list quick-prompts">
             <button
@@ -795,7 +923,7 @@ export default {
         </div>
       </aside>
 
-      <!-- 中栏：AI 智能导购对话主舞台 + 嵌入横向推荐组合卡 + 约束快捷胶囊 -->
+      <!-- 中栏：AI 智能导购对话主舞台 + 无缝嵌入式 GenUI 推荐组合卡 + 结构化约束栏 -->
       <section class="ai-workspace-main guide-center-stage" aria-label="AI 智能导购对话">
         <header class="guide-center-head">
           <div class="wenwen-brand">
@@ -804,13 +932,13 @@ export default {
             </span>
             <div class="wenwen-brand-copy">
               <div class="wenwen-title-row">
-                <h1><span>AI</span> 智能导购对话</h1>
+                <h1><span>AI</span> 智能导购</h1>
                 <span class="wenwen-live-pill">
                   <i class="wenwen-live-dot" aria-hidden="true"></i>
-                  {{ thinking ? stageLabel || '实时核验现货中' : '现货实时核验' }}
+                  校内现货实时核验
                 </span>
               </div>
-              <p>Agentic Commerce AI · 说出预算、门店或场景，直接核验校内实时现货</p>
+              <p>实时核验 MySQL 价格与库存 · 勾选方案一键加购</p>
             </div>
           </div>
         </header>
@@ -825,7 +953,12 @@ export default {
           :stage-label="stageLabel"
           :streaming-text="streamingText"
           :error="error"
+          :preview-item-count="previewItems.length"
+          :has-proposal="showProposal"
+          :multi-store="multiStore"
+          :budget-max-cent="effectiveBudgetCent"
           @prompt="ask"
+          @open-orders="go('/orders')"
         />
 
         <div v-if="error && !thinking" class="guide-error-actions">
@@ -853,57 +986,77 @@ export default {
 
         <div v-if="showProposal" class="guide-inline-proposal-wrap">
           <GuideRecommendations
-            :items="items"
-            :selected-ids="selectedIds"
+            :items="displayItems"
+            :selected-ids="effectiveSelectedIds"
             :total="total"
             :feedback="proposalFeedback"
             :preview="preview"
+            :preview-stage="isPreviewStage"
             :thinking="thinking"
             :confirming="confirmingProposal"
             :rejecting="rejectingProposal"
             :proposal-status="proposal?.status"
+            :budget-max-cent="effectiveBudgetCent"
+            :expires-at="proposal?.expiresAt"
             @toggle="toggle"
             @detail="openDetail"
+            @swap-item="swapProposalItem"
+            @prompt="ask"
             @reject="reject"
             @confirm="confirm"
             @cart="go('/cart')"
           />
         </div>
 
-        <div class="guide-constraint-bar" aria-label="导购快捷条件">
-          <button
-            v-for="chip in BUDGET_CHIPS"
-            :key="chip"
-            type="button"
-            class="guide-constraint-chip"
-            :disabled="thinking || openingConversation"
-            @click="appendConstraint(chip)"
-          >
-            {{ chip }}
-          </button>
-          <button
-            v-if="!preview"
-            type="button"
-            class="guide-constraint-chip is-camera"
-            :disabled="thinking"
-            @click="imageSearchOpen = true"
-          >
-            <Icon name="camera" :size="13" />
-            <span>拍照搜同款</span>
-          </button>
-        </div>
+        <div class="guide-composer-dock">
+          <div class="guide-constraint-bar" aria-label="导购快捷条件">
+            <button
+              v-for="opt in STRUCTURED_BUDGET_OPTIONS"
+              :key="opt.cent"
+              type="button"
+              class="guide-constraint-chip"
+              :class="{ 'is-active': activeBudgetCent === opt.cent }"
+              :aria-pressed="activeBudgetCent === opt.cent"
+              :disabled="thinking || openingConversation"
+              @click="toggleBudgetConstraint(opt.cent)"
+            >
+              <span>{{ opt.label }}</span>
+            </button>
+            <button
+              type="button"
+              class="guide-constraint-chip"
+              :class="{ 'is-active': sameStoreOnly }"
+              :aria-pressed="sameStoreOnly"
+              :disabled="thinking || openingConversation"
+              @click="toggleSameStoreConstraint"
+            >
+              <Icon name="store" :size="12" />
+              <span>同店自提</span>
+            </button>
+            <button
+              v-if="!preview"
+              type="button"
+              class="guide-constraint-chip is-camera"
+              :disabled="thinking"
+              @click="imageSearchOpen = true"
+            >
+              <Icon name="camera" :size="13" />
+              <span>拍照搭单</span>
+            </button>
+          </div>
 
-        <GuideComposer
-          v-model="input"
-          :prompts="[]"
-          :thinking="thinking"
-          :opening-conversation="openingConversation"
-          :proposal-busy="proposalBusy"
-          :cancel-requested="cancelRequested"
-          :can-cancel="!!store.conversationId"
-          @submit="ask"
-          @cancel="cancelTurn"
-        />
+          <GuideComposer
+            v-model="input"
+            :prompts="[]"
+            :thinking="thinking"
+            :opening-conversation="openingConversation"
+            :proposal-busy="proposalBusy"
+            :cancel-requested="cancelRequested"
+            :can-cancel="!!store.conversationId"
+            @submit="ask"
+            @cancel="cancelTurn"
+          />
+        </div>
       </section>
 
       <!-- 右栏：实时自提购物车（直连 /api/v1/cart，AI 确认加购后即时同步） -->
@@ -919,8 +1072,12 @@ export default {
 
     <HomeImageSearchModal
       v-if="imageSearchOpen"
+      :preview="preview"
       @close="imageSearchOpen = false"
-      @select-product="openImageMatchProduct"
+      @apply-keyword="onImageSearchKeyword"
+      @open-detail="openImageMatchProduct"
+      @open-login="openLogin"
+      @cart-added="onImageSearchCartAdded"
     />
   </ConsumerShell>
 </template>

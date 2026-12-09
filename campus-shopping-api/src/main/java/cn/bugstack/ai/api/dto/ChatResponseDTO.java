@@ -19,4 +19,5 @@ public class ChatResponseDTO {
     private List<CitationResponseDTO> citations;
     private ProposalResponseDTO proposal;
     private Long latencyMs;
+    private Long budgetMaxCent;
 }

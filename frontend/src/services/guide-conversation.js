@@ -211,7 +211,10 @@ export function createGuideConversationTransport({
     return {
       id,
       messages: messageHistory,
-      proposal: proposalList.find((item) => item.status === 'PENDING') || null,
+      proposal:
+        proposalList.find((item) => item.status === 'PENDING') ||
+        proposalList.find((item) => item.status === 'CONFIRMED') ||
+        null,
     };
   }
 

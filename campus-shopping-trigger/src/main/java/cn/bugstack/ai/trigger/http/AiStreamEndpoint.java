@@ -491,6 +491,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
             )
             .proposal(proposal(result.proposal()))
             .latencyMs(answer.latencyMs())
+            .budgetMaxCent(answer.budgetMaxCent())
             .build();
     }
 
@@ -520,6 +521,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     .quantity(item.quantity())
                     .detailAvailable(true)
                     .reason(item.reason() == null ? "" : item.reason())
+                    .available(item.available())
                     .build()
             )
             .toList();

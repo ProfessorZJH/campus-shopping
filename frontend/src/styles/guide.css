@@ -1386,7 +1386,6 @@
   }
 }
 
-
 /* ==========================================================================
    V3 AI 导购三栏 Agentic Commerce 工作台（对齐图 2 排版结构）
    左栏：新建对话 + 快捷场景 + 历史会话
@@ -1665,7 +1664,6 @@
   }
 }
 
-
 /* ---------- V4 AI 导购三栏工作台同步淘宝 2025 纯白通透 + 暖橙聚焦 ---------- */
 .guide-left-card,
 .guide-center-stage,
@@ -1718,7 +1716,6 @@
   color: #ff5000;
 }
 
-
 /* ---------- V4.1 AI 导购三栏工作台撑满宽屏高宽占比 ---------- */
 .guide-shell.guide-workbench-3col,
 .guide-shell.guide-workbench-3col.has-proposal {
@@ -1744,5 +1741,679 @@
   .guide-shell.guide-workbench-3col.has-proposal {
     grid-template-columns: 276px minmax(0, 1fr) 368px;
     gap: 20px;
+  }
+}
+
+/* ==========================================================================
+   V6.0 Commercial GenUI AI Workbench（对标大厂 AI 导购工作台 + 平板/移动端修复）
+   - 统一折叠式 AI 实时核验步骤条（消除 3 处重复进度提示）
+   - 富文本金额高亮与条目层级（零 v-html）
+   - 实时预算进度条 + 跨门店自提提醒 + 卡片/PK 对比矩阵 + 单品换一款
+   - 上下文零打字追问胶囊 + 订单进度直达卡 + 结构化约束开关胶囊
+   - 修复 960–1219px 右栏折行错位与 <=768px 移动端输入区布局
+   ========================================================================== */
+
+/* 2 款推荐时使用对称双列，避免 3 列网格留出 1/3 空白 */
+.guide-inline-proposal-wrap .rec-cards.is-two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.guide-inline-proposal-wrap .rec-cards.is-single-col {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 桌面与平板端左栏粘性跟随，消除长对话滚动后的左侧大面积空白 */
+@media (min-width: 960px) {
+  .guide-shell.guide-workbench-3col .guide-left-rail {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+  }
+
+  .guide-shell.guide-workbench-3col .guide-left-card {
+    position: static;
+  }
+}
+
+@media (min-width: 1220px) {
+  .guide-shell.guide-workbench-3col .guide-right-rail {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+  }
+
+  .guide-shell.guide-workbench-3col .pickup-bag-panel.pickup-bag-docked {
+    position: static;
+  }
+}
+
+/* 修复 960px–1219px 平板 3 子项落在 2 列网格导致的 232px 窄栏塌陷 */
+@media (min-width: 960px) and (max-width: 1219px) {
+  .guide-shell.guide-workbench-3col,
+  .guide-shell.guide-workbench-3col.has-proposal {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+
+  .guide-shell.guide-workbench-3col .guide-right-rail {
+    grid-column: 1 / -1;
+  }
+
+  .guide-shell.guide-workbench-3col .pickup-bag-panel.pickup-bag-docked {
+    position: static;
+    max-height: none;
+  }
+}
+
+/* 统一折叠式 AI 核验步骤条 */
+.guide-trace-details {
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid #eceef2;
+  background: #fafbfc;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.guide-trace-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+  cursor: pointer;
+  user-select: none;
+}
+
+.guide-trace-summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-trace-summary svg {
+  color: #0e8a56;
+  flex-shrink: 0;
+}
+
+.guide-trace-caret {
+  margin-left: auto;
+  display: inline-flex;
+  color: #8c96a6;
+  transition: transform 0.16s ease;
+}
+
+.guide-trace-details[open] .guide-trace-caret {
+  transform: rotate(180deg);
+}
+
+.guide-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff3eb;
+  color: #c2410c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.guide-trace-steps {
+  list-style: none;
+  margin: 0;
+  padding: 6px 12px 9px;
+  border-top: 1px solid #eef0f4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.guide-trace-steps.is-inline {
+  padding: 6px 0 0;
+  margin-top: 6px;
+  border-top: 1px dashed #e5e7eb;
+}
+
+.guide-trace-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.guide-trace-step.is-done {
+  color: #0f7648;
+  font-weight: 600;
+}
+
+.guide-trace-step.is-active {
+  color: #ff5000;
+  font-weight: 700;
+}
+
+.guide-step-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #d1d5db;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.guide-trace-step.is-done .guide-step-dot {
+  border-color: #10b981;
+  background: #10b981;
+  color: #ffffff;
+}
+
+.guide-trace-step.is-active .guide-step-dot {
+  border-color: #ff5000;
+  background: #fff3eb;
+  box-shadow: 0 0 0 3px rgba(255, 80, 0, 0.14);
+}
+
+.guide-live-trace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+}
+
+.guide-trace-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 富文本（零 v-html）金额高亮与条目排版 */
+.chat-bold-token {
+  font-weight: 700;
+  color: #111827;
+}
+
+.chat-price-token {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #fff2ea;
+  color: #ff4d00;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-bullet-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.chat-bullet-marker {
+  color: #ff5000;
+  font-weight: 700;
+  flex-shrink: 0;
+  min-width: 14px;
+}
+
+.chat-line-body {
+  min-width: 0;
+  flex: 1;
+}
+
+/* 订单查询直达操作卡片 */
+.guide-order-action-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #fed7aa;
+  background: linear-gradient(90deg, #fff9f5 0%, #ffffff 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.guide-order-action-copy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #9a3412;
+  min-width: 0;
+}
+
+.guide-order-action-copy strong {
+  display: block;
+  font-size: 13px;
+  color: #1f2937;
+}
+
+.guide-order-action-copy small {
+  display: block;
+  font-size: 11.5px;
+  color: #6b7280;
+}
+
+.guide-order-action-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* 零打字上下文追问胶囊 */
+.guide-followup-bar {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guide-followup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.guide-followup-chip:hover {
+  border-color: #ff5000;
+  background: #fff5ef;
+  color: #ff5000;
+}
+
+/* 推荐组合卡 V6.0：预算进度条 + 跨店提醒 + 视图切换 + PK 对比矩阵 */
+.recommendation-panel.is-preview-stage {
+  border-style: dashed;
+  border-color: #ff9c6e;
+}
+
+.rec-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rec-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+
+.rec-view-btn {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.rec-view-btn.is-active {
+  background: #ffffff;
+  color: #ff5000;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.rec-budget-bar {
+  margin: 10px 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #eceef2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rec-budget-bar.is-over {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.rec-budget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #4b5563;
+  flex-wrap: wrap;
+}
+
+.rec-budget-head strong {
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-budget-status {
+  font-weight: 700;
+  color: #0e8a56;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-budget-bar.is-over .rec-budget-status {
+  color: #dc2626;
+}
+
+.rec-budget-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #eef0f4;
+  overflow: hidden;
+}
+
+.rec-budget-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16a366 0%, #10b981 100%);
+  transition: width 0.2s ease;
+}
+
+.rec-budget-bar.is-over .rec-budget-fill {
+  background: linear-gradient(90deg, #f97316 0%, #ef4444 100%);
+}
+
+.rec-store-banner {
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-store-copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.rec-store-action {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #f59e0b;
+  background: #ffffff;
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rec-store-action:hover:not(:disabled) {
+  background: #fef3c7;
+}
+
+.rec-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rec-stock-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rec-stock-pill.is-low {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.rec-spec-line {
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-card-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rec-swap-link {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rec-swap-link:hover:not(:disabled) {
+  border-color: #ff5000;
+  color: #ff5000;
+  background: #fff5ef;
+}
+
+.ghost-confirmed {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: default;
+}
+
+/* PK 参数对比表格 */
+.rec-pk-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #eceef2;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.rec-pk-table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rec-pk-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6b7280;
+  background: #f9fafb;
+  border-bottom: 1px solid #eef0f4;
+  white-space: nowrap;
+}
+
+.rec-pk-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #f3f4f6;
+  vertical-align: middle;
+}
+
+.rec-pk-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rec-pk-table .rec-item.is-pk-row {
+  position: static;
+  display: table-row;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #ffffff;
+}
+
+.rec-pk-table .rec-item.is-pk-row.is-checked {
+  background: #fffaf7;
+}
+
+.rec-pk-table .rec-check.is-inline {
+  position: static;
+  width: 22px;
+  height: 22px;
+}
+
+.rec-pk-title {
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.35;
+}
+
+.rec-pk-spec,
+.rec-pk-sub,
+.rec-pk-muted {
+  display: block;
+  font-size: 11px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.rec-pk-price {
+  color: #ff4d15;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-pk-reason {
+  color: #374151;
+  line-height: 1.4;
+}
+
+.rec-pk-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* 底部结构化约束栏 + 输入框一体化停靠 */
+.guide-composer-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-constraint-chip.is-active {
+  background: #fff0e6;
+  color: #e64600;
+  box-shadow: inset 0 0 0 1px #ff6a00;
+  font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  .guide-shell.guide-workbench-3col {
+    gap: 10px;
+    padding-bottom: 136px;
+  }
+
+  .guide-left-card {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .guide-left-card .ai-history-head {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .guide-left-card .ai-history-head button {
+    height: 34px;
+    font-size: 12.5px;
+  }
+
+  .guide-left-section-title {
+    display: none;
+  }
+
+  .guide-scene-list {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .guide-scene-item {
+    width: auto;
+    flex-shrink: 0;
+    padding: 6px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .guide-constraint-bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+  }
+
+  .guide-constraint-chip {
+    flex-shrink: 0;
+  }
+
+  .guide-inline-proposal-wrap .rec-cards,
+  .guide-inline-proposal-wrap .rec-cards.is-two-col {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

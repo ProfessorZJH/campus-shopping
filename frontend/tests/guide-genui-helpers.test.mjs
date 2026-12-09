@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerSfcTestHooks } from './sfc-loader.mjs';
+
+registerSfcTestHooks();
+
+const {
+  applyStructuredConstraints,
+  buildFollowUpChips,
+  computeBudgetProgress,
+  extractBudgetCentFromText,
+  formatExpiryHint,
+  formatUnavailableReason,
+  isOrderInquiryAnswer,
+  parseRichBlocks,
+  parseRichInlineSegments,
+  resolveVerificationSteps,
+  summarizeProposalStores,
+} = await import('../src/services/guide-helpers.ts');
+
+test('parseRichInlineSegments splits bold and price tokens without HTML', () => {
+  const segs = parseRichInlineSegments('推荐 **生椰拿铁** 校内自提价 ¥13.90，性价比极高');
+  assert.deepEqual(segs, [
+    { kind: 'text', text: '推荐 ' },
+    { kind: 'bold', text: '生椰拿铁' },
+    { kind: 'text', text: ' 校内自提价 ' },
+    { kind: 'price', text: '¥13.90' },
+    { kind: 'text', text: '，性价比极高' },
+  ]);
+});
+
+test('parseRichBlocks classifies bullets, knowledge citations, and strips boilerplate', () => {
+  const blocks = parseRichBlocks(
+    [
+      '为你搭配如下：',
+      '- **三得利乌龙茶** ¥5.50，解渴无糖',
+      '《北苑门店自提规则》22:30 停止接单',
+      '确认后只加入购物车，不直接扣款。',
+    ].join('\n'),
+  );
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[0].kind, 'paragraph');
+  assert.equal(blocks[1].kind, 'bullet');
+  assert.equal(blocks[1].marker, '•');
+  assert.equal(blocks[2].kind, 'knowledge');
+});
+
+test('extractBudgetCentFromText and computeBudgetProgress compute exact remaining and over-budget states', () => {
+  assert.equal(extractBudgetCentFromText('预算30元以内，帮我搭夜宵'), 3000);
+  assert.equal(extractBudgetCentFromText('25.5元内买饮料和零食'), 2550);
+  assert.equal(extractBudgetCentFromText('推荐一下牛奶'), null);
+
+  const ok = computeBudgetProgress(2200, 3000);
+  assert.equal(ok.active, true);
+  assert.equal(ok.overBudget, false);
+  assert.equal(ok.remainingCent, 800);
+  assert.equal(ok.ratio, 73);
+
+  const over = computeBudgetProgress(3400, 3000);
+  assert.equal(over.active, true);
+  assert.equal(over.overBudget, true);
+  assert.equal(over.remainingCent, -400);
+  assert.equal(over.ratio, 100);
+});
+
+test('summarizeProposalStores identifies single-store vs multi-store pickup combinations', () => {
+  const resolver = (id) => ({ m1: '北苑便利站', m2: '图书馆咖啡吧' })[id] || '校内自提点';
+  const multi = summarizeProposalStores(
+    [
+      { merchantId: 'm1', merchantName: '' },
+      { merchantId: 'm2', merchantName: '图书馆咖啡吧' },
+    ],
+    resolver,
+  );
+  assert.equal(multi.storeCount, 2);
+  assert.equal(multi.multiStore, true);
+  assert.deepEqual(multi.storeNames.sort(), ['北苑便利站', '图书馆咖啡吧']);
+
+  const single = summarizeProposalStores([{ merchantId: 'm1' }, { merchantId: 'm1' }], resolver);
+  assert.equal(single.storeCount, 1);
+  assert.equal(single.multiStore, false);
+});
+
+test('formatExpiryHint, formatUnavailableReason, and resolveVerificationSteps handle live states', () => {
+  const now = Date.UTC(2026, 11, 9, 10, 0, 0);
+  const future = new Date(now + 15 * 60 * 1000).toISOString();
+  const past = new Date(now - 60 * 1000).toISOString();
+  assert.equal(formatExpiryHint(future, now), '实时报价有效 · 约 15 分钟内可加购');
+  assert.equal(formatExpiryHint(past, now), '报价已过期，建议重新咨询');
+  assert.equal(formatUnavailableReason('MERCHANT_INACTIVE'), '门店暂歇');
+
+  const recallSteps = resolveVerificationSteps('recall', true, false);
+  assert.deepEqual(
+    recallSteps.map((s) => s.state),
+    ['active', 'pending', 'pending'],
+  );
+  const verifySteps = resolveVerificationSteps('verifying', true, false);
+  assert.deepEqual(
+    verifySteps.map((s) => s.state),
+    ['done', 'active', 'pending'],
+  );
+  const genSteps = resolveVerificationSteps('generating', true, true);
+  assert.deepEqual(
+    genSteps.map((s) => s.state),
+    ['done', 'done', 'active'],
+  );
+});
+
+test('applyStructuredConstraints, isOrderInquiryAnswer, and buildFollowUpChips work cleanly', () => {
+  assert.equal(
+    applyStructuredConstraints('帮我买点熬夜零食', { budgetCent: 3000, sameStoreOnly: true }),
+    '帮我买点熬夜零食（预算30元以内，优先同一家校内自提点现货）',
+  );
+  assert.equal(
+    applyStructuredConstraints('预算20元以内买无糖茶', { budgetCent: 3000, sameStoreOnly: false }),
+    '预算20元以内买无糖茶',
+  );
+  assert.equal(isOrderInquiryAnswer('帮我看看我的订单备好货了吗？', '暂无待自提订单'), true);
+  assert.equal(isOrderInquiryAnswer('推荐零食', '为你推荐坚果和乌龙茶'), false);
+
+  const proposalChips = buildFollowUpChips({
+    hasProposal: true,
+    multiStore: true,
+    budgetCent: 3000,
+    isOrderInquiry: false,
+  });
+  assert.equal(proposalChips.length, 3);
+  assert.ok(proposalChips.some((c) => c.label.includes('25 元')));
+  assert.ok(proposalChips.some((c) => c.label === '换成同店自提'));
+});

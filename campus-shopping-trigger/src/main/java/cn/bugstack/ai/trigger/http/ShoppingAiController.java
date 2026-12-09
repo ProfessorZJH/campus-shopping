@@ -74,6 +74,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                 )
                 .proposal(proposal(result.proposal()))
                 .latencyMs(answer.latencyMs())
+                .budgetMaxCent(answer.budgetMaxCent())
                 .build();
         });
     }
@@ -387,6 +388,7 @@ public class ShoppingAiController implements IShoppingAiApi {
             .detailAvailable(available)
             .detailUnavailableReason(reason)
             .reason(i.reason() == null ? "" : i.reason())
+            .available(i.available())
             .build();
     }
 
