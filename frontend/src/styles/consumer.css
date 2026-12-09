@@ -8497,24 +8497,32 @@
   .campus-scene-top {
     padding: 8px 10px 6px;
     gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .campus-scene-top-left {
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
   }
 
   .campus-scene-heading {
     font-size: 13.5px;
   }
 
+  .campus-daypart-pill {
+    display: none;
+  }
+
   .campus-scene-top-right {
     width: 100%;
     min-width: 0;
-    justify-content: space-between;
   }
 
   .campus-ai-form.is-inline-head {
     max-width: none;
-  }
-
-  .campus-scene-ai-cta {
-    display: none;
+    width: 100%;
   }
 
   .campus-scene-grid {

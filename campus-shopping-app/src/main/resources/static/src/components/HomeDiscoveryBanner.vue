@@ -437,12 +437,8 @@ onUnmounted(() => {
             placeholder="试试：25元搭夜宵 / 35元考试文具"
             aria-label="向 AI 导购描述预算和需求"
           />
-          <button type="submit" class="campus-ai-submit">问 AI</button>
+          <button type="submit" class="campus-ai-submit">问 AI 导购</button>
         </form>
-        <button type="button" class="campus-scene-ai-cta" @click="launchAiGuide(daypartAiPrompt)">
-          <Icon name="sparkles" :size="13" />
-          <span>试试 AI 帮我搭配</span>
-        </button>
       </div>
     </div>
 

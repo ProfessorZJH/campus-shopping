@@ -202,9 +202,16 @@ function proceedToCart() {
 
 onMounted(loadBag);
 
-watch([() => store.identityVersion, () => store.user?.userId, () => props.refreshKey], () => {
-  loadBag();
-});
+watch(
+  [
+    () => store.identityVersion,
+    () => (store.user as { userId?: string } | null)?.userId || '',
+    () => props.refreshKey,
+  ],
+  () => {
+    loadBag();
+  },
+);
 </script>
 
 <template>
