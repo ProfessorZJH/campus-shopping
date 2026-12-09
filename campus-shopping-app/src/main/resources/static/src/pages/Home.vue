@@ -593,6 +593,21 @@ export default {
       selected.value = p;
     }
 
+    function openDetailInNewTab(p) {
+      if (!p?.productId) return;
+      const targetPath = '/detail/' + pathId(p.productId);
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.open === 'function' &&
+        window.location?.protocol !== 'about:'
+      ) {
+        const base = window.location.href.split('#')[0];
+        window.open(base + '#' + targetPath, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      go(targetPath);
+    }
+
     /** 即时零售标品一键加购：现货卡片点 + 直接加默认现货规格（未登录暂存本地购物袋，登录走服务端实时复验）。 */
     async function stepCardQty(p, delta) {
       if (preview) {
@@ -678,6 +693,7 @@ export default {
     return {
       store,
       go,
+      pathId,
       money,
       openLogin,
       splitPrice: splitPriceParts,
@@ -752,6 +768,7 @@ export default {
       clearPrice,
       resetFilters,
       showDetail,
+      openDetailInNewTab,
       stepCardQty,
       quickAdd,
     };
@@ -917,7 +934,7 @@ export default {
                 class="tb25-suggest-product-row"
                 @click="
                   searchSuggestOpen = false;
-                  showDetail(item);
+                  openDetailInNewTab(item);
                 "
               >
                 <ProductImage class="tb25-suggest-thumb" :src="item.imageUrl" :alt="item.title" />
@@ -1031,7 +1048,7 @@ export default {
       @reset-channel="resetChannel"
       @trigger-banner="triggerBanner"
       @trigger-seckill-sort="triggerSeckillSort"
-      @open-quick-detail="showDetail"
+      @open-quick-detail="openDetailInNewTab"
       @open-login="openLogin"
     />
 
@@ -1223,7 +1240,7 @@ export default {
               'card-' + consumerMode,
               { 'is-soldout-card': available(p) <= 0 },
             ]"
-            @click="showDetail(p)"
+            @click="openDetailInNewTab(p)"
           >
             <div class="home-product-photo">
               <ProductImage :src="p.imageUrl" :alt="p.title" />
@@ -1273,9 +1290,15 @@ export default {
                 <span v-if="consumerMode === 'jd'" class="rtl-inline-tag is-jd" aria-hidden="true"
                   >自营</span
                 >
-                <button type="button" class="home-product-open" @click.stop="showDetail(p)">
+                <a
+                  class="home-product-title-link"
+                  :href="'#/detail/' + pathId(p.productId)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  @click.prevent.stop="openDetailInNewTab(p)"
+                >
                   {{ p.title }}
-                </button>
+                </a>
               </div>
 
               <div v-if="consumerMode === 'youpin'" class="yp-card-subtitle">
@@ -1304,12 +1327,16 @@ export default {
                 <div class="product-spec-row">
                   <span class="product-spec-copy">{{ cardSku(p)?.specKey || '标准装' }}</span>
                   <button
-                    v-if="available(p) > 0 && hasMultipleActiveSkus(p)"
                     type="button"
-                    class="product-spec-trigger"
+                    class="product-spec-trigger home-product-open"
+                    :aria-label="'快速查看 ' + p.title"
                     @click.stop="showDetail(p)"
                   >
-                    {{ activeSkuCount(p) }}规格 ▾
+                    {{
+                      available(p) > 0 && hasMultipleActiveSkus(p)
+                        ? activeSkuCount(p) + '规格 ▾'
+                        : '速览'
+                    }}
                   </button>
                 </div>
               </template>
@@ -1459,7 +1486,7 @@ export default {
             :key="p.productId"
             type="button"
             class="discovery-product"
-            @click="go('/product/' + pathId(p.productId))"
+            @click="openDetailInNewTab(p)"
           >
             <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
             <div class="home-product-info">

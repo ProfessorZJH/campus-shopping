@@ -947,7 +947,7 @@ def case_remediation():
             card = page.locator('.home-product').first
             expect(card).to_contain_text('¥8.00 起')
             expect(card).to_contain_text('规格B')
-            card.click()
+            card.locator('.home-product-open').click()
             expect(page.locator('.sku-picker button').first).to_have_attribute('aria-pressed', 'true')
             for _ in range(4):
                 page.get_by_role('button', name='增加数量', exact=True).click()

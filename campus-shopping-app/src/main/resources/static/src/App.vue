@@ -57,7 +57,7 @@ export default {
         return 'KnowledgeDebug';
       if (backofficeRoutes.includes(r) && r.startsWith('/merchant')) return 'MerchantOps';
       if (backofficeRoutes.includes(r) && r.startsWith('/admin')) return 'Platform';
-      if (r.startsWith('/product/')) return 'ProductDetail';
+      if (r.startsWith('/product/') || r.startsWith('/detail/')) return 'ProductDetail';
       if (r.startsWith('/shops/')) return 'Shop';
       if (r === '/cart') return 'Cart';
       if (r === '/orders' || r.startsWith('/orders/')) return 'Orders';

@@ -291,10 +291,10 @@ def case_product_detail():
             page.evaluate("location.hash='#/'")
             expect(page.locator('.home-product').first).to_be_visible(timeout=12000)
             page.locator('.home-product').first.click()
-            page.get_by_role('button', name='查看商品详情').click()
-            expect(page.locator('.detail-info h1')).to_have_text('详情一致性商品')
+            expect(page.locator('.detail-info h1')).to_have_text('详情一致性商品', timeout=12000)
+            assert '#/detail/p0' in page.url, page.url
             home_requests = list(backend.detail_requests)
-            checks.append('首页入口进入同一商品详情身份')
+            checks.append('首页入口直达 /detail/:id 同一商品详情身份')
 
             page.evaluate("location.hash='#/shops/m1'")
             expect(page.locator('.shop-product-card').first).to_be_visible(timeout=12000)
@@ -697,7 +697,7 @@ def case_three_pages():
           expect(page.locator('.home-product')).to_have_count(1)
           check(True,'分类筛选')
           page.locator('.category-item').filter(has_text='水果').click()
-          page.locator('.home-product').first.click()
+          page.locator('.home-product-open').first.click()
           expect(page.locator('.product-sheet')).to_be_visible()
           expect(page.get_by_role('button',name='加入购物车')).to_be_disabled()
           check(True,'商品规格弹层以及预览写操作禁用')

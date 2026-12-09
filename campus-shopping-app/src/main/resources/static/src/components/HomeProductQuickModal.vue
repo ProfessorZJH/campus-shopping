@@ -202,7 +202,7 @@ function closeModal() {
 function openProductDetail() {
   const targetId = props.product.productId;
   emit('close');
-  go('/product/' + pathId(targetId));
+  go('/detail/' + pathId(targetId));
 }
 
 function selectSku(skuId: string) {
