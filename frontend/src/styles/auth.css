@@ -274,3 +274,188 @@
     border-radius: 16px;
   }
 }
+
+
+/* ==========================================================================
+   淘宝 2025 PC 双栏极简登录卡片精修（1:1 对齐 login.taobao.com 视觉比例）
+   ========================================================================== */
+
+.auth-modal-overlay form.login-dialog.is-taobao-split {
+  width: min(740px, calc(100vw - 32px));
+  max-width: 740px;
+  padding: 26px 40px 36px;
+  border: 0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(17, 25, 45, 0.16);
+}
+
+.auth-brand-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.auth-brand-copy small {
+  font-size: 11px;
+  color: #8c93a0;
+  font-weight: 500;
+}
+
+.auth-taobao-body {
+  display: grid;
+  grid-template-columns: 240px 1px minmax(0, 1fr);
+  gap: 34px;
+  align-items: center;
+  padding-top: 8px;
+}
+
+.auth-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.auth-qr-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #11192d;
+}
+
+.auth-qr-frame {
+  padding: 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #f0f1f4;
+  box-shadow: 0 4px 16px rgba(17, 25, 45, 0.04);
+}
+
+.auth-qr-frame svg {
+  width: 158px !important;
+  height: 158px !important;
+  display: block;
+}
+
+.auth-qr-caption {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #6b7280;
+}
+
+.auth-qr-caption b {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.auth-qr-footnote {
+  font-size: 11.5px;
+  color: #9ba3b0;
+}
+
+.auth-split-divider {
+  width: 1px;
+  height: 248px;
+  background: #f0f1f4;
+}
+
+.auth-form-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.auth-mode-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.auth-modal-overlay form.login-dialog.is-taobao-split .auth-mode-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-brand);
+}
+
+.auth-mode-sep {
+  width: 1px;
+  height: 14px;
+  background: #e2e5ea;
+}
+
+.auth-mode-sub {
+  font-size: 14px;
+  font-weight: 500;
+  color: #8c93a0;
+}
+
+.auth-input-wrap.is-taobao-flat {
+  height: 46px;
+  border-radius: 10px;
+  background: #f3f5f8;
+  border: 1.5px solid transparent;
+}
+
+.auth-input-wrap.is-taobao-flat:hover {
+  background: #edf0f4;
+}
+
+.auth-input-wrap.is-taobao-flat:focus-within {
+  background: #ffffff;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.auth-modal-overlay form.login-dialog.is-taobao-split .auth-input-wrap.is-taobao-flat input {
+  padding: 0 16px;
+  font-size: 14.5px;
+}
+
+.auth-modal-overlay form.login-dialog.is-taobao-split .auth-input-wrap.is-taobao-flat input#login-password {
+  padding-right: 44px;
+}
+
+.auth-modal-overlay form.login-dialog.is-taobao-split .login-submit.is-taobao-cta {
+  margin-top: 20px;
+  height: 46px;
+  border-radius: 10px;
+  background: var(--color-brand);
+  color: #ffffff;
+  font-size: 15.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(255, 80, 0, 0.24);
+  border: none;
+}
+
+.auth-modal-overlay form.login-dialog.is-taobao-split .login-submit.is-taobao-cta:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+}
+
+.auth-legal-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #9ba3b0;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .auth-modal-overlay form.login-dialog.is-taobao-split {
+    width: min(400px, calc(100vw - 24px));
+    padding: 24px 22px 24px;
+  }
+
+  .auth-taobao-body {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .auth-qr-col,
+  .auth-split-divider {
+    display: none;
+  }
+}

@@ -1,13 +1,16 @@
 <script>
 import { api, resetCsrf } from '../services/api.js';
 import { notify, replaceSession } from '../services/store.js';
-import { ref } from 'vue';
+import { mergeGuestBagIntoServerCart } from '../services/guest-bag';
+import QrCodeSvg from './QrCodeSvg.vue';
+import { computed, ref } from 'vue';
 
 /** 登录/注册只使用已有认证接口，不能由前端声明角色。
  * 注意键盘无障碍契约：form.login-dialog 内第一个可聚焦控件为关闭按钮，Tab 下一个为 #login-name。
  */
 export default {
   name: 'AuthDialog',
+  components: { QrCodeSvg },
   emits: ['close', 'success'],
   setup(props, { emit }) {
     const mode = ref('login');
@@ -71,9 +74,20 @@ export default {
           resetCsrf();
           replaceSession(user);
           password.value = '';
+          const merged = await mergeGuestBagIntoServerCart();
           emit('success', user);
           emit('close');
-          notify('登录成功');
+          if (merged.attempted > 0 && !merged.aborted) {
+            if (merged.failedItems.length) {
+              notify(
+                `登录成功，已同步 ${merged.mergedQty} 件暂存商品（${merged.failedItems.length} 件库存不足/已下架未同步）`,
+              );
+            } else {
+              notify(`登录成功，已自动同步 ${merged.mergedQty} 件购物车商品`);
+            }
+          } else {
+            notify('登录成功');
+          }
         }
       } catch (err) {
         error.value = err.message;
@@ -81,7 +95,26 @@ export default {
         busy.value = false;
       }
     }
-    return { mode, username, password, displayName, showPwd, busy, error, switchMode, submit };
+    const qrUrl = computed(() => {
+      try {
+        if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+          return window.location.origin + '/#/';
+        }
+      } catch {}
+      return 'https://campus-shopping.local/';
+    });
+    return {
+      mode,
+      username,
+      password,
+      displayName,
+      showPwd,
+      busy,
+      error,
+      qrUrl,
+      switchMode,
+      submit,
+    };
   },
 };
 </script>
@@ -92,11 +125,14 @@ export default {
     class="ui-overlay auth-modal-overlay"
     @click.self="$emit('close')"
   >
-    <form class="login-dialog" @submit.prevent="submit" aria-label="账号登录">
+    <form class="login-dialog is-taobao-split" @submit.prevent="submit" aria-label="账号登录">
       <div class="login-dialog-heading">
         <div class="auth-brand-mark">
-          <BrandLogo :size="32" />
-          <span class="auth-brand-wordmark">青柠校园</span>
+          <BrandLogo :size="30" />
+          <div class="auth-brand-copy">
+            <span class="auth-brand-wordmark">青柠校园</span>
+            <small>LIME CAMPUS · 校园即时自提</small>
+          </div>
         </div>
         <button
           type="button"
@@ -108,87 +144,104 @@ export default {
         </button>
       </div>
 
-      <h2>{{ mode === 'login' ? '登录' : '注册' }}</h2>
-
-      <div class="auth-fields">
-        <div class="auth-field">
-          <label class="sr-only" for="login-name">账号</label>
-          <div class="auth-input-wrap">
-            <span class="auth-input-icon" aria-hidden="true">
-              <Icon name="user" :size="16" />
-            </span>
-            <input
-              id="login-name"
-              v-model="username"
-              autocomplete="username"
-              :minlength="mode === 'register' ? 4 : undefined"
-              required
-              maxlength="32"
-              :placeholder="mode === 'login' ? '账号' : '账号（字母开头，4-32位）'"
-            />
+      <div class="auth-taobao-body">
+        <div class="auth-qr-col" aria-hidden="true">
+          <div class="auth-qr-title">手机逛青柠校园</div>
+          <div class="auth-qr-frame">
+            <QrCodeSvg :value="qrUrl" :size="158" />
           </div>
+          <p class="auth-qr-caption">
+            手机扫一扫打开 <b>青柠校园</b><br />下课顺路自提 · 随时亮码核销
+          </p>
+          <span class="auth-qr-footnote">校内 4 大自提门店实时锁库存</span>
         </div>
 
-        <div class="auth-field">
-          <label class="sr-only" for="login-password">密码</label>
-          <div class="auth-input-wrap">
-            <span class="auth-input-icon" aria-hidden="true">
-              <Icon name="lock" :size="16" />
-            </span>
-            <input
-              id="login-password"
-              v-model="password"
-              :type="showPwd ? 'text' : 'password'"
-              :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-              required
-              :minlength="mode === 'register' ? 8 : undefined"
-              :maxlength="mode === 'register' ? 64 : undefined"
-              :placeholder="mode === 'login' ? '密码' : '密码（8-64位）'"
-            />
+        <div class="auth-split-divider" aria-hidden="true"></div>
+
+        <div class="auth-form-col">
+          <div class="auth-mode-header">
+            <h2 class="is-active">{{ mode === 'login' ? '密码登录' : '免费注册' }}</h2>
+            <span class="auth-mode-sep" aria-hidden="true"></span>
+            <span class="auth-mode-sub">{{
+              mode === 'login' ? '校园账号快捷通行' : '创建新同学账号'
+            }}</span>
+          </div>
+
+          <div class="auth-fields">
+            <div class="auth-field">
+              <label class="sr-only" for="login-name">账号</label>
+              <div class="auth-input-wrap is-taobao-flat">
+                <input
+                  id="login-name"
+                  v-model="username"
+                  autocomplete="username"
+                  :minlength="mode === 'register' ? 4 : undefined"
+                  required
+                  maxlength="32"
+                  :placeholder="mode === 'login' ? '请输入校园账号' : '账号（字母开头，4-32位）'"
+                />
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label class="sr-only" for="login-password">密码</label>
+              <div class="auth-input-wrap is-taobao-flat">
+                <input
+                  id="login-password"
+                  v-model="password"
+                  :type="showPwd ? 'text' : 'password'"
+                  :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+                  required
+                  :minlength="mode === 'register' ? 8 : undefined"
+                  :maxlength="mode === 'register' ? 64 : undefined"
+                  :placeholder="mode === 'login' ? '请输入登录密码' : '请设置密码（8-64位）'"
+                />
+                <button
+                  type="button"
+                  class="auth-pwd-toggle"
+                  @click="showPwd = !showPwd"
+                  :aria-label="showPwd ? '隐藏密码' : '显示密码'"
+                >
+                  <Icon :name="showPwd ? 'eyeOff' : 'eye'" :size="17" />
+                </button>
+              </div>
+            </div>
+
+            <div v-if="mode === 'register'" class="auth-field">
+              <label class="sr-only" for="login-display">昵称</label>
+              <div class="auth-input-wrap is-taobao-flat">
+                <input
+                  id="login-display"
+                  v-model="displayName"
+                  maxlength="50"
+                  placeholder="显示昵称（选填）"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div v-if="error" class="login-error" role="alert">
+            <Icon name="alert" :size="15" />
+            <span>{{ error }}</span>
+          </div>
+
+          <button type="submit" class="primary-wide login-submit is-taobao-cta" :disabled="busy">
+            {{
+              busy ? (mode === 'login' ? '登录中…' : '注册中…') : mode === 'login' ? '登录' : '注册'
+            }}
+          </button>
+
+          <div class="auth-footer-switch">
             <button
               type="button"
-              class="auth-pwd-toggle"
-              @click="showPwd = !showPwd"
-              :aria-label="showPwd ? '隐藏密码' : '显示密码'"
+              class="login-switch"
+              @click="switchMode(mode === 'login' ? 'register' : 'login')"
             >
-              <Icon :name="showPwd ? 'eyeOff' : 'eye'" :size="17" />
+              {{ mode === 'login' ? '没有账号？注册' : '已有账号？登录' }}
             </button>
           </div>
+          <p class="auth-legal-note">登录即自动同步暂存购物车，订单价格与库存由服务端实时核验</p>
         </div>
-
-        <div v-if="mode === 'register'" class="auth-field">
-          <label class="sr-only" for="login-display">昵称</label>
-          <div class="auth-input-wrap">
-            <span class="auth-input-icon" aria-hidden="true">
-              <Icon name="smile" :size="16" />
-            </span>
-            <input
-              id="login-display"
-              v-model="displayName"
-              maxlength="50"
-              placeholder="昵称（选填）"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div v-if="error" class="login-error" role="alert">
-        <Icon name="alert" :size="15" />
-        <span>{{ error }}</span>
-      </div>
-
-      <button type="submit" class="primary-wide login-submit" :disabled="busy">
-        {{ busy ? (mode === 'login' ? '登录中…' : '注册中…') : mode === 'login' ? '登录' : '注册' }}
-      </button>
-
-      <div class="auth-footer-switch">
-        <button
-          type="button"
-          class="login-switch"
-          @click="switchMode(mode === 'login' ? 'register' : 'login')"
-        >
-          {{ mode === 'login' ? '没有账号？注册' : '已有账号？登录' }}
-        </button>
       </div>
     </form>
   </div>

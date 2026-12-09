@@ -1385,3 +1385,335 @@
     top: 82px;
   }
 }
+
+
+/* ==========================================================================
+   V3 AI 导购三栏 Agentic Commerce 工作台（对齐图 2 排版结构）
+   左栏：新建对话 + 快捷场景 + 历史会话
+   中栏：对话主舞台 + 嵌入式横向多列商品组合卡 + 预算/现货快捷胶囊
+   右栏：实时自提购物车（直连 /api/v1/cart，确认加购即时刷新）
+   ========================================================================== */
+
+.guide-shell.guide-workbench-3col,
+.guide-shell.guide-workbench-3col.has-proposal {
+  max-width: 1360px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .guide-shell.guide-workbench-3col,
+  .guide-shell.guide-workbench-3col.has-proposal {
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1220px) {
+  .guide-shell.guide-workbench-3col,
+  .guide-shell.guide-workbench-3col.has-proposal {
+    grid-template-columns: 236px minmax(0, 1fr) 312px;
+  }
+}
+
+/* 左栏：新建对话 + 快捷场景 + 历史会话 */
+.guide-left-rail {
+  min-width: 0;
+}
+
+.guide-left-card {
+  background: #ffffff;
+  border: 1px solid #e4ece8;
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+}
+
+@media (min-width: 960px) {
+  .guide-left-card {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+.guide-left-card .ai-history-head {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+}
+
+.guide-left-card .ai-history-head button {
+  width: 100%;
+  justify-content: center;
+  height: 38px;
+  border-radius: 10px;
+}
+
+.guide-left-card .ai-history-head .ai-new-chat {
+  background: linear-gradient(135deg, #16a366 0%, #0b7a4b 100%);
+  border-color: #0b7a4b;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(14, 138, 86, 0.24);
+}
+
+.guide-left-card .ai-history-head .ai-new-chat:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.guide-left-card .ai-history-list {
+  position: static;
+  width: 100%;
+  max-height: 220px;
+  overflow-y: auto;
+  box-shadow: none;
+  border: 1px solid #e7eeea;
+  border-radius: 10px;
+  padding: 6px;
+  margin: 0;
+}
+
+.guide-left-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #5c7067;
+  padding-top: 2px;
+}
+
+.guide-scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guide-scene-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #e6eeea;
+  background: #f8fbf9;
+  color: #1f2f28;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.guide-scene-item:hover:not(:disabled) {
+  border-color: #0e8a56;
+  background: #ecf9f2;
+  color: #085c38;
+}
+
+/* 中栏：对话舞台 + 嵌入横向商品组合卡 */
+.guide-center-stage {
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid #e4ece8;
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.03);
+}
+
+.guide-center-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef3f0;
+}
+
+.guide-inline-proposal-wrap .recommendation-panel {
+  border: 1px solid #cde7d9;
+  background: linear-gradient(180deg, #f6fcf9 0%, #ffffff 100%);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: none;
+}
+
+.guide-inline-proposal-wrap .rec-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+}
+
+.guide-inline-proposal-wrap .rec-item {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e5ede9;
+  position: relative;
+}
+
+.guide-inline-proposal-wrap .rec-item.is-checked {
+  border-color: #0e8a56;
+  box-shadow: 0 0 0 2px rgba(14, 138, 86, 0.12);
+}
+
+.guide-inline-proposal-wrap .rec-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+
+.guide-inline-proposal-wrap .rec-photo {
+  width: 100%;
+  height: 112px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f6f8f7;
+}
+
+.guide-inline-proposal-wrap .rec-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.guide-inline-proposal-wrap .rec-price span {
+  color: #ff4d15;
+  font-weight: 800;
+}
+
+.guide-constraint-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.guide-constraint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #d5e6dd;
+  background: #f5fbf8;
+  color: #175c3e;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.14s ease;
+}
+
+.guide-constraint-chip:hover:not(:disabled) {
+  border-color: #0e8a56;
+  background: #e8f8ef;
+}
+
+.guide-constraint-chip.is-camera {
+  border-color: #9be0be;
+  background: #ecf9f2;
+  color: #085c38;
+  font-weight: 700;
+}
+
+/* 右栏：常驻实时自提购物车（复用 HomePickupBag docked 模式） */
+.guide-right-rail {
+  min-width: 0;
+}
+
+.pickup-bag-docked-wrap {
+  width: 100%;
+}
+
+.pickup-bag-panel.pickup-bag-docked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 16px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e4ece8;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+}
+
+.guide-center-stage .chat-composer textarea {
+  min-height: 44px;
+  line-height: 1.45;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+@media (max-width: 959px) {
+  .guide-scene-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .guide-center-stage {
+    padding: 12px;
+  }
+}
+
+
+/* ---------- V4 AI 导购三栏工作台同步淘宝 2025 纯白通透 + 暖橙聚焦 ---------- */
+.guide-left-card,
+.guide-center-stage,
+.pickup-bag-panel.pickup-bag-docked {
+  border: 0;
+  background: #f6f7f9;
+  box-shadow: none;
+}
+
+.guide-center-stage {
+  background: #ffffff;
+  border: 1px solid #f0f1f4;
+}
+
+.guide-left-card .ai-history-head .ai-new-chat {
+  background: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  border-color: #ff5000;
+  box-shadow: 0 4px 12px rgba(255, 80, 0, 0.22);
+}
+
+.guide-scene-item {
+  border: 0;
+  background: #ffffff;
+}
+
+.guide-scene-item:hover:not(:disabled) {
+  background: #fff3eb;
+  color: #ff5000;
+}
+
+.guide-inline-proposal-wrap .recommendation-panel {
+  border: 1px solid #ffe0cc;
+  background: #fffaf7;
+}
+
+.guide-inline-proposal-wrap .rec-item.is-checked {
+  border-color: #ff5000;
+  box-shadow: 0 0 0 2px rgba(255, 80, 0, 0.12);
+}
+
+.guide-constraint-chip {
+  border: 0;
+  background: #f6f7f9;
+  color: #50607a;
+}
+
+.guide-constraint-chip:hover:not(:disabled),
+.guide-constraint-chip.is-camera {
+  background: #fff3eb;
+  color: #ff5000;
+}

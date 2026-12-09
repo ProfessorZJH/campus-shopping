@@ -4,6 +4,8 @@ import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import GuideRecommendations from '../components/GuideRecommendations.vue';
+import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
+import HomePickupBag from '../components/HomePickupBag.vue';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
@@ -11,7 +13,7 @@ import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { store, go, money, skuOf, preview, previewGuard, notify } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
   if (!event || event.key !== 'Enter') return 'noop';
@@ -23,14 +25,28 @@ export function resolveComposerKeyAction(event, { disabled = false, text = '' } 
 
 const prompts = [
   {
-    label: '无糖饮料+营业时间',
-    icon: 'clock',
-    query: '预算20元推荐无糖饮料，顺便问自提几点关门？',
+    label: '30元内夜宵',
+    icon: 'sparkles',
+    query: '预算30元以内，帮我配一套今晚熬夜复习的提神夜宵，要校内现货',
   },
-  { label: '30元内夜宵', icon: 'sparkles', query: '30元内配一套熬夜复习泡面零食加饮料' },
-  { label: '查我的订单进度', icon: 'order', query: '帮我看看我的订单备好货了吗？' },
-  { label: '宿舍常备抽纸牛奶', icon: 'cart', query: '推荐宿舍常备抽纸和牛奶' },
+  {
+    label: '课间低糖提神',
+    icon: 'clock',
+    query: '预算20元推荐无糖饮料或咖啡，顺便问自提几点关门？',
+  },
+  {
+    label: '宿舍常备补给',
+    icon: 'cart',
+    query: '推荐宿舍常备抽纸和纯牛奶，预算40元以内',
+  },
+  {
+    label: '查取餐进度',
+    icon: 'order',
+    query: '帮我看看我的订单备好货了吗？',
+  },
 ];
+
+const BUDGET_CHIPS = ['预算20元以内', '预算30元以内', '预算50元以内', '仅看校内实时现货'];
 
 const PROPOSAL_FAILURE_MESSAGES = {
   AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
@@ -69,8 +85,18 @@ export default {
     GuideHistory,
     GuidePreviewStrip,
     GuideRecommendations,
+    HomeImageSearchModal,
+    HomePickupBag,
   },
   setup() {
+    let openLogin = () => go('/account');
+    try {
+      openLogin = inject('openConsumerLogin', () => go('/account'));
+    } catch {
+      openLogin = () => go('/account');
+    }
+    const bagRefreshKey = ref(0);
+    const imageSearchOpen = ref(false);
     const conversationTransport = createAiStreamClient();
     const input = ref('');
     const thinking = ref(false);
@@ -614,6 +640,7 @@ export default {
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = updated;
           selectedIds.value = chosen;
+          bagRefreshKey.value += 1;
           notify('已加入，购物车已更新');
         }
       } catch (err) {
@@ -655,10 +682,27 @@ export default {
       }
     }
 
+    function appendConstraint(chip) {
+      const current = String(input.value || '').trim();
+      if (current.includes(chip)) return;
+      input.value = current ? `${current}，${chip}` : `${chip}，帮我推荐校内现货搭配`;
+    }
+
+    function openImageMatchProduct(product) {
+      imageSearchOpen.value = false;
+      if (product?.productId) {
+        go('/product/' + encodeURIComponent(product.productId));
+      }
+    }
+
     return {
       store,
       go,
       preview,
+      openLogin,
+      bagRefreshKey,
+      imageSearchOpen,
+      BUDGET_CHIPS,
       prompts,
       messages,
       input,
@@ -700,6 +744,8 @@ export default {
       loadHistory,
       openConversation,
       newConversation,
+      appendConstraint,
+      openImageMatchProduct,
     };
   },
 };
@@ -707,111 +753,105 @@ export default {
 
 <template>
   <ConsumerShell active="ai">
-    <div class="guide-shell" :class="{ 'has-proposal': showProposal }">
-      <section class="ai-wenwen-topbar">
-        <div class="wenwen-brand">
-          <span class="wenwen-avatar" aria-hidden="true">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M11 3L13.1 8.9L19 11L13.1 13.1L11 19L8.9 13.1L3 11L8.9 8.9L11 3Z"
-                fill="currentColor"
-                fill-opacity="0.18"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M18.5 15L19.4 17.6L22 18.5L19.4 19.4L18.5 22L17.6 19.4L15 18.5L17.6 17.6L18.5 15Z"
-                fill="currentColor"
-                stroke="currentColor"
-                stroke-width="1.4"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <div class="wenwen-brand-copy">
-            <div class="wenwen-title-row">
-              <h1><span>AI</span> 导购助手</h1>
-              <span class="wenwen-live-pill"
-                ><i class="wenwen-live-dot" aria-hidden="true"></i>现货实时核验</span
-              >
-            </div>
-            <p>说出预算、口味或场景，直接挑好校内现货并核验门店规则</p>
-          </div>
-        </div>
-        <GuideHistory
-          v-if="!preview"
-          :open="historyOpen"
-          :conversations="conversations"
-          :thinking="thinking"
-          :opening-conversation="openingConversation"
-          :confirming-proposal="proposalBusy"
-          :has-more="historyHasMore"
-          :loading="loadingHistory"
-          :format-time="formatHistoryTime"
-          @new="newConversation"
-          @toggle="
-            historyOpen = !historyOpen;
-            historyOpen && loadHistory();
-          "
-          @open="openConversation"
-          @more="loadHistory(false)"
-        />
-      </section>
-      <div class="ai-workspace" :class="{ 'has-proposal': showProposal }">
-        <div class="ai-workspace-main">
-          <GuideConversation
-            :messages="messages"
-            :thinking="thinking"
-            :reconnecting="reconnecting"
-            :cancel-requested="cancelRequested"
-            :stream-progress="streamProgress"
-            :stream-stage="streamStage"
-            :stage-label="stageLabel"
-            :streaming-text="streamingText"
-            :error="error"
-            @prompt="ask"
-          />
-          <div v-if="error && !thinking" class="guide-error-actions">
-            <button
-              ref="retryBtnRef"
-              type="button"
-              class="ghost-button guide-retry-btn"
-              @click="retryFailedTurn"
-            >
-              重试提问
-            </button>
-          </div>
-          <GuidePreviewStrip
-            :thinking="thinking"
-            :reconnecting="reconnecting"
-            :cancel-requested="cancelRequested"
-            :stage="streamStage"
-            :stage-label="stageLabel"
-            :progress="streamProgress"
-            :items="previewItems"
-            :citations="previewCitations"
-            @detail="openDetail"
-          />
-          <GuideComposer
-            v-model="input"
-            :prompts="prompts"
+    <div class="guide-shell guide-workbench-3col" :class="{ 'has-proposal': showProposal }">
+      <!-- 左栏：新建对话 + 快捷校园场景 + 历史对话（对齐图 2 左侧边栏） -->
+      <aside class="guide-left-rail" aria-label="AI 导购快捷场景与历史">
+        <div class="guide-left-card">
+          <GuideHistory
+            v-if="!preview"
+            :open="historyOpen"
+            :conversations="conversations"
             :thinking="thinking"
             :opening-conversation="openingConversation"
-            :proposal-busy="proposalBusy"
-            :cancel-requested="cancelRequested"
-            :can-cancel="!!store.conversationId"
-            @submit="ask"
-            @cancel="cancelTurn"
+            :confirming-proposal="proposalBusy"
+            :has-more="historyHasMore"
+            :loading="loadingHistory"
+            :format-time="formatHistoryTime"
+            @new="newConversation"
+            @toggle="
+              historyOpen = !historyOpen;
+              historyOpen && loadHistory();
+            "
+            @open="openConversation"
+            @more="loadHistory(false)"
           />
+          <div class="guide-left-section-title">
+            <Icon name="sparkles" :size="13" />
+            <span>快捷场景</span>
+          </div>
+          <div class="guide-scene-list quick-prompts">
+            <button
+              v-for="p in prompts"
+              :key="p.label"
+              type="button"
+              class="guide-scene-item"
+              :disabled="thinking || openingConversation || proposalBusy"
+              @click="ask(p.query)"
+            >
+              <Icon :name="p.icon" :size="15" />
+              <span>{{ p.label }}</span>
+            </button>
+          </div>
         </div>
-        <aside v-if="showProposal" class="ai-workspace-side">
+      </aside>
+
+      <!-- 中栏：AI 智能导购对话主舞台 + 嵌入横向推荐组合卡 + 约束快捷胶囊 -->
+      <section class="ai-workspace-main guide-center-stage" aria-label="AI 智能导购对话">
+        <header class="guide-center-head">
+          <div class="wenwen-brand">
+            <span class="wenwen-avatar" aria-hidden="true">
+              <Icon name="sparkles" :size="18" />
+            </span>
+            <div class="wenwen-brand-copy">
+              <div class="wenwen-title-row">
+                <h1><span>AI</span> 智能导购对话</h1>
+                <span class="wenwen-live-pill">
+                  <i class="wenwen-live-dot" aria-hidden="true"></i>
+                  {{ thinking ? stageLabel || '实时核验现货中' : '现货实时核验' }}
+                </span>
+              </div>
+              <p>Agentic Commerce AI · 说出预算、门店或场景，直接核验校内实时现货</p>
+            </div>
+          </div>
+        </header>
+
+        <GuideConversation
+          :messages="messages"
+          :thinking="thinking"
+          :reconnecting="reconnecting"
+          :cancel-requested="cancelRequested"
+          :stream-progress="streamProgress"
+          :stream-stage="streamStage"
+          :stage-label="stageLabel"
+          :streaming-text="streamingText"
+          :error="error"
+          @prompt="ask"
+        />
+
+        <div v-if="error && !thinking" class="guide-error-actions">
+          <button
+            ref="retryBtnRef"
+            type="button"
+            class="ghost-button guide-retry-btn"
+            @click="retryFailedTurn"
+          >
+            重试提问
+          </button>
+        </div>
+
+        <GuidePreviewStrip
+          :thinking="thinking"
+          :reconnecting="reconnecting"
+          :cancel-requested="cancelRequested"
+          :stage="streamStage"
+          :stage-label="stageLabel"
+          :progress="streamProgress"
+          :items="previewItems"
+          :citations="previewCitations"
+          @detail="openDetail"
+        />
+
+        <div v-if="showProposal" class="guide-inline-proposal-wrap">
           <GuideRecommendations
             :items="items"
             :selected-ids="selectedIds"
@@ -828,8 +868,59 @@ export default {
             @confirm="confirm"
             @cart="go('/cart')"
           />
-        </aside>
-      </div>
+        </div>
+
+        <div class="guide-constraint-bar" aria-label="导购快捷条件">
+          <button
+            v-for="chip in BUDGET_CHIPS"
+            :key="chip"
+            type="button"
+            class="guide-constraint-chip"
+            :disabled="thinking || openingConversation"
+            @click="appendConstraint(chip)"
+          >
+            {{ chip }}
+          </button>
+          <button
+            v-if="!preview"
+            type="button"
+            class="guide-constraint-chip is-camera"
+            :disabled="thinking"
+            @click="imageSearchOpen = true"
+          >
+            <Icon name="camera" :size="13" />
+            <span>拍照搜同款</span>
+          </button>
+        </div>
+
+        <GuideComposer
+          v-model="input"
+          :prompts="[]"
+          :thinking="thinking"
+          :opening-conversation="openingConversation"
+          :proposal-busy="proposalBusy"
+          :cancel-requested="cancelRequested"
+          :can-cancel="!!store.conversationId"
+          @submit="ask"
+          @cancel="cancelTurn"
+        />
+      </section>
+
+      <!-- 右栏：实时自提购物车（直连 /api/v1/cart，AI 确认加购后即时同步） -->
+      <aside class="guide-right-rail" aria-label="自提购物车">
+        <HomePickupBag
+          variant="docked"
+          :refresh-key="bagRefreshKey"
+          :preview="preview"
+          @open-login="openLogin"
+        />
+      </aside>
     </div>
+
+    <HomeImageSearchModal
+      v-if="imageSearchOpen"
+      @close="imageSearchOpen = false"
+      @select-product="openImageMatchProduct"
+    />
   </ConsumerShell>
 </template>

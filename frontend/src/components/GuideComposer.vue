@@ -100,7 +100,7 @@ function onKeydown(event: KeyboardEvent) {
         :disabled="inputDisabled"
         aria-label="输入问题"
         :maxlength="maxLength"
-        placeholder="例如：预算20元推荐无糖饮料，或查一下我的订单进度…（Enter 发送，Shift+Enter 换行）"
+        placeholder="输入需求或预算，如：25元搭夜宵、查取餐进度…（Enter 发送）"
         @input="onInput"
         @keydown="onKeydown"
       ></textarea>

@@ -945,7 +945,7 @@ def case_remediation():
             f.products[0]['skus'] = [dict(skuId='a', specKey='规格A', status='ACTIVE', priceCent=1500, available=5), dict(skuId='b', specKey='规格B', status='ACTIVE', priceCent=800, available=2)]
             page = browser_page(browser, '/', f)
             card = page.locator('.home-product').first
-            expect(card).to_contain_text('¥8 起')
+            expect(card).to_contain_text('¥8.00 起')
             expect(card).to_contain_text('规格B')
             card.click()
             expect(page.locator('.sku-picker button').first).to_have_attribute('aria-pressed', 'true')

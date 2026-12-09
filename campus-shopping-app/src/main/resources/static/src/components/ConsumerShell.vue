@@ -644,11 +644,12 @@ export default {
                   </button>
                   <button
                     type="button"
+                    class="nav-ai-featured"
                     :class="{ selected: active === 'ai' }"
                     :aria-current="consumerNavAriaCurrent(active, 'ai')"
                     @click="go('/ai')"
                   >
-                    <Icon name="sparkles" :size="18" /><span>AI 导购</span>
+                    <Icon name="sparkles" :size="17" /><span>AI 导购</span>
                   </button>
                   <button
                     type="button"

@@ -1,6 +1,12 @@
 <script>
-import OrderDetailCard, { formatOrderCountdown } from '../components/OrderDetailCard.vue';
+import OrderDetailCard, {
+  formatOrderCountdown,
+  resolveOrderSnapshotImage,
+  shortOrderId,
+} from '../components/OrderDetailCard.vue';
 import OrderTimelineDrawer from '../components/OrderTimelineDrawer.vue';
+import ProductImage from '../components/ProductImage.vue';
+import QrCodeSvg from '../components/QrCodeSvg.vue';
 import UiPagination from '../components/UiPagination.vue';
 import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
@@ -13,7 +19,7 @@ import {
   upsertPickupSnapshot,
 } from '../services/offline-pickup-cache';
 import { realtimeHub } from '../services/realtime-hub';
-import { store, go, preview, notify } from '../services/store.js';
+import { store, go, money, preview, notify } from '../services/store.js';
 import { executeOrderReorder } from '../services/reorder';
 import { DEMO_ORDERS } from '../services/pages-demo.js';
 import { pathId, safeDecodeId } from '../services/page-utils.js';
@@ -29,7 +35,15 @@ const ORDER_TABS = [
 
 export default {
   name: 'Orders',
-  components: { ConsumerShell, StatusPanel, UiPagination, OrderTimelineDrawer, OrderDetailCard },
+  components: {
+    ConsumerShell,
+    StatusPanel,
+    UiPagination,
+    OrderTimelineDrawer,
+    OrderDetailCard,
+    ProductImage,
+    QrCodeSvg,
+  },
   setup() {
     const scope = requestScope();
     const orders = ref([]),
@@ -44,7 +58,11 @@ export default {
       nowMs = ref(Date.now()),
       formResetSeq = ref(0),
       offlineSnapshots = ref([]),
-      offlineTokenFallback = ref(null);
+      offlineTokenFallback = ref(null),
+      searchQuery = ref(''),
+      qrModalOpen = ref(false),
+      heroToken = ref(null),
+      heroTokenBusy = ref(false);
     let tickTimer = null,
       loadEpoch = 0,
       mutationEpoch = 0;
@@ -53,9 +71,46 @@ export default {
       const base = store.route.split('?')[0];
       return base.startsWith('/orders/') ? safeDecodeId(base.slice('/orders/'.length)) : null;
     });
-    const filtered = computed(() =>
-      orders.value.filter((o) => tab.value === 'ALL' || o.status === tab.value),
+    const merchantName = (mid, record) =>
+      record?.merchantName || store.merchants.find((m) => m.merchantId === mid)?.name || '校内门店';
+    const filtered = computed(() => {
+      const q = String(searchQuery.value || '')
+        .trim()
+        .toLowerCase();
+      return orders.value.filter((o) => {
+        if (tab.value !== 'ALL' && o.status !== tab.value) return false;
+        if (!q) return true;
+        const storeTitle = merchantName(o.merchantId, o).toLowerCase();
+        const oid = String(o.orderId || '').toLowerCase();
+        const titles = (o.items || []).map((i) => String(i.title || '').toLowerCase()).join(' ');
+        return storeTitle.includes(q) || oid.includes(q) || titles.includes(q);
+      });
+    });
+    const pendingPickupCount = computed(
+      () => orders.value.filter((o) => o.status === 'PAID').length,
     );
+    const heroPickupOrder = computed(() => {
+      if (id.value || (tab.value !== 'ALL' && tab.value !== 'PAID')) return null;
+      return (
+        orders.value.find((o) => o.status === 'PAID' && o.pickup?.status === 'READY') ||
+        orders.value.find((o) => o.status === 'PAID') ||
+        null
+      );
+    });
+    const heroPickupCode = computed(() => {
+      const target = heroPickupOrder.value;
+      if (!target) return '';
+      if (heroToken.value?.orderId === target.orderId && heroToken.value?.pickupCode) {
+        return heroToken.value.pickupCode;
+      }
+      if (target.pickup?.pickupCode) return target.pickup.pickupCode;
+      const actor = store.user?.userId || '';
+      if (actor) {
+        const cached = getPickupSnapshot(actor, target.orderId);
+        if (cached?.pickupCode) return cached.pickupCode;
+      }
+      return '';
+    });
     const deadlineCountdown = computed(() =>
       detail.value?.status === 'PENDING_PAYMENT'
         ? formatOrderCountdown(detail.value.deadline, nowMs.value)
@@ -64,8 +119,6 @@ export default {
     const tokenCountdown = computed(() =>
       token.value?.expiresAt ? formatOrderCountdown(token.value.expiresAt, nowMs.value) : '',
     );
-    const merchantName = (mid, record) =>
-      record?.merchantName || store.merchants.find((m) => m.merchantId === mid)?.name || '校内门店';
 
     function clearIdentityState() {
       ++loadEpoch;
@@ -78,6 +131,9 @@ export default {
       error.value = '';
       offlineSnapshots.value = [];
       offlineTokenFallback.value = null;
+      heroToken.value = null;
+      qrModalOpen.value = false;
+      searchQuery.value = '';
     }
 
     async function load() {
@@ -281,12 +337,58 @@ export default {
       }
     }
 
+    async function openHeroQrModal() {
+      const target = heroPickupOrder.value;
+      if (!target) return;
+      if (!heroPickupCode.value && !preview && !heroTokenBusy.value) {
+        const current = scope.capture();
+        const actor = store.user?.userId || '';
+        heroTokenBusy.value = true;
+        try {
+          const res = await api('/orders/' + pathId(target.orderId) + '/pickup-token', {
+            method: 'POST',
+          });
+          if (current() && res?.pickupCode) {
+            heroToken.value = { orderId: target.orderId, ...res };
+            if (actor) {
+              upsertPickupSnapshot(actor, {
+                orderId: target.orderId,
+                pickupStoreName: target.pickupStoreName || merchantName(target.merchantId, target),
+                pickupLocation: target.pickupLocation || '',
+                pickupCode: res.pickupCode,
+                status: target.pickup?.status || 'READY',
+                expiresAt: res.expiresAt || target.pickup?.expiresAt || null,
+              });
+            }
+          }
+        } catch (e) {
+          if (current()) notify(e?.message || '暂未生成取件码，请进入订单详情查看');
+        } finally {
+          if (current()) heroTokenBusy.value = false;
+        }
+      }
+      if (heroPickupCode.value || preview) {
+        qrModalOpen.value = true;
+      } else {
+        go('/orders/' + pathId(target.orderId));
+      }
+    }
+
     return {
       ORDER_TABS,
       loading,
       pathId,
+      money,
+      shortOrderId,
+      resolveOrderSnapshotImage,
       detail,
       filtered,
+      searchQuery,
+      pendingPickupCount,
+      heroPickupOrder,
+      heroPickupCode,
+      heroTokenBusy,
+      qrModalOpen,
       token,
       error,
       busy,
@@ -307,6 +409,7 @@ export default {
       submitRefund,
       submitReview,
       reorderOrder,
+      openHeroQrModal,
       load,
     };
   },
@@ -329,9 +432,25 @@ export default {
         </button>
         <h1>{{ id ? '订单详情' : '我的订单' }}</h1>
       </div>
-      <button type="button" class="outline-button small" :disabled="busy || loading" @click="load">
-        <Icon name="refresh" :size="14" />刷新
-      </button>
+      <div class="orders-head-tools">
+        <div v-if="!id" class="orders-search-box">
+          <Icon name="search" :size="15" class="orders-search-icon" />
+          <input
+            v-model="searchQuery"
+            type="search"
+            placeholder="搜索商品、门店或订单号…"
+            aria-label="搜索订单"
+          />
+        </div>
+        <button
+          type="button"
+          class="outline-button small"
+          :disabled="busy || loading"
+          @click="load"
+        >
+          <Icon name="refresh" :size="14" />刷新
+        </button>
+      </div>
     </div>
     <StatusPanel v-if="loading" state="loading" message="正在加载订单…" />
     <template v-else-if="error">
@@ -345,7 +464,7 @@ export default {
       <OrderTimelineDrawer mode="offline-list" :offline-snapshots="offlineSnapshots" />
     </template>
     <template v-else-if="!id">
-      <div class="order-tabs tmall-order-tabs">
+      <div class="order-tabs tmall-order-tabs orders-pill-tabs">
         <button
           v-for="t in ORDER_TABS"
           :key="t[0]"
@@ -355,15 +474,96 @@ export default {
             tab = t[0];
           "
         >
-          {{ t[1] }}
+          <span>{{ t[1] }}</span>
+          <em v-if="t[0] === 'PAID' && pendingPickupCount > 0" class="order-tab-badge">{{
+            pendingPickupCount
+          }}</em>
         </button>
       </div>
+
+      <!-- 置顶「进行中自提」核销大卡片（对齐图 3 校园自提核心仪式感，仅基于真实 PAID 订单展示） -->
+      <section v-if="heroPickupOrder" class="orders-pickup-hero" aria-label="进行中自提">
+        <div class="orders-pickup-hero-bar">
+          <span class="orders-pickup-live-pill">
+            <i class="orders-pickup-live-dot" aria-hidden="true"></i>
+            进行中自提
+          </span>
+          <span class="orders-pickup-live-sub">
+            {{
+              heroPickupOrder.pickup?.status === 'READY'
+                ? '备货完成 · 可凭码到店取件'
+                : '已支付锁库 · 门店备货中'
+            }}
+          </span>
+        </div>
+        <div class="orders-pickup-hero-body">
+          <div class="orders-pickup-code-col">
+            <small>{{ heroPickupCode ? '取件码' : '自提单号' }}</small>
+            <strong class="orders-pickup-code-big">{{
+              heroPickupCode || '#' + shortOrderId(heroPickupOrder.orderId)
+            }}</strong>
+            <span>凭码到店核销取货</span>
+          </div>
+          <div class="orders-pickup-qr-col" v-if="heroPickupCode">
+            <QrCodeSvg :value="heroPickupCode" :size="86" />
+            <small>取件码：{{ heroPickupCode }}</small>
+          </div>
+          <div class="orders-pickup-meta-col">
+            <div class="orders-pickup-store-line">
+              <Icon name="pin" :size="14" />
+              <strong>{{ merchantName(heroPickupOrder.merchantId, heroPickupOrder) }}</strong>
+            </div>
+            <div class="orders-pickup-item-row">
+              <div class="orders-pickup-thumb">
+                <ProductImage
+                  :src="resolveOrderSnapshotImage(heroPickupOrder.items?.[0])"
+                  :alt="heroPickupOrder.items?.[0]?.title || '商品'"
+                />
+              </div>
+              <div class="orders-pickup-item-copy">
+                <strong>
+                  {{ heroPickupOrder.items?.[0]?.title || '校园自提订单' }}
+                  <template v-if="(heroPickupOrder.items?.length || 0) > 1">
+                    等{{ heroPickupOrder.items.length }}件
+                  </template>
+                </strong>
+                <b>{{ money(heroPickupOrder.totalCent) }}</b>
+              </div>
+            </div>
+          </div>
+          <div class="orders-pickup-actions-col">
+            <button
+              type="button"
+              class="orders-pickup-qr-btn"
+              :disabled="heroTokenBusy"
+              @click="openHeroQrModal"
+            >
+              <Icon name="sparkles" :size="14" />
+              {{ heroTokenBusy ? '获取中…' : heroPickupCode ? '放大取件码' : '查看取件码' }}
+            </button>
+            <button
+              type="button"
+              class="orders-pickup-detail-btn"
+              @click="go('/orders/' + pathId(heroPickupOrder.orderId))"
+            >
+              订单详情
+            </button>
+          </div>
+        </div>
+      </section>
+
       <StatusPanel
         v-if="!filtered.length"
         state="empty"
-        :message="tab === 'ALL' ? '暂无订单' : '暂无符合状态的订单'"
+        :message="
+          searchQuery.trim()
+            ? '未找到匹配的订单'
+            : tab === 'ALL'
+              ? '暂无订单'
+              : '暂无符合状态的订单'
+        "
       />
-      <div v-else class="orders-grid">
+      <div v-else class="orders-grid orders-horizontal-list">
         <OrderDetailCard
           v-for="o in filtered"
           :key="o.orderId"
@@ -385,6 +585,31 @@ export default {
         @next="page++"
         >共 {{ pageInfo.total }} 单</UiPagination
       >
+
+      <div
+        v-if="qrModalOpen && heroPickupOrder"
+        class="ui-overlay"
+        @click.self="qrModalOpen = false"
+      >
+        <div class="orders-qr-modal" role="dialog" aria-modal="true" aria-label="放大取件码">
+          <button
+            type="button"
+            class="sheet-close"
+            aria-label="关闭取件码"
+            @click="qrModalOpen = false"
+          >
+            <Icon name="x" :size="18" />
+          </button>
+          <h3>{{ merchantName(heroPickupOrder.merchantId, heroPickupOrder) }}</h3>
+          <p class="orders-qr-modal-sub">请向店员出示下方二维码或取件码完成核销</p>
+          <div class="orders-qr-modal-box">
+            <QrCodeSvg :value="heroPickupCode || heroPickupOrder.orderId" :size="196" />
+          </div>
+          <strong class="orders-qr-modal-code">{{
+            heroPickupCode || '#' + shortOrderId(heroPickupOrder.orderId)
+          }}</strong>
+        </div>
+      </div>
     </template>
     <OrderDetailCard
       v-else-if="detail"
