@@ -20,6 +20,7 @@ FIELDS = {
     'FavoriteStatusResponseDTO': ('productId favorited', ''),
     'GovernanceRiskAlertResponseDTO': ('code severity title count detail targetRoute', ''),
     'ImageResponseDTO': ('url imageId provider sortOrder', ''),
+    'ImageSearchResponseDTO': ('mode recognizedName recognizedCategory keywords summary warning products', ''),
     'InvitationResponseDTO': ('id merchantId targetUserId status expiresAt', ''),
     'KnowledgeBaseResponseDTO': ('id name visibility', 'merchantId'),
     'KnowledgeDocumentResponseDTO': ('id rootId baseId title version status indexStatus createdAt', 'error content'),
@@ -113,6 +114,7 @@ def merge_response_rules(schemas, root):
     schemas['RestockAlertResponseDTO']['properties']['urgency']['enum'] = ['CRITICAL', 'LOW', 'WATCH']
     schemas['PlatformGovernanceOverviewResponseDTO']['properties']['healthLevel']['enum'] = ['HEALTHY', 'ATTENTION', 'CRITICAL']
     schemas['GovernanceRiskAlertResponseDTO']['properties']['severity']['enum'] = ['HIGH', 'MEDIUM', 'LOW']
+    schemas['ImageSearchResponseDTO']['properties']['mode']['enum'] = ['VISION_LLM', 'LOCAL_FALLBACK']
 
 
 def success_data(row, schema):

@@ -327,6 +327,78 @@ public class AiEnginePort implements IAiEnginePort {
         return gateway.extract(new AiGatewayDTO.Extract(filename, type, Base64.getEncoder().encodeToString(bytes)));
     }
 
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchVO imageSearch(
+        String filename,
+        String contentType,
+        byte[] bytes,
+        String hint,
+        List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchOfferVO> offers,
+        int limit
+    ) {
+        require(bytes != null && bytes.length >= 1 && bytes.length <= 2_000_000 && limit >= 1 && limit <= 20, ResponseCode.ILLEGAL_PARAMETER);
+        List<AiGatewayDTO.ImageSearchOffer> dtoOffers =
+            offers == null
+                ? List.of()
+                : offers
+                      .stream()
+                      .limit(200)
+                      .map(o ->
+                          new AiGatewayDTO.ImageSearchOffer(
+                              o.productId(),
+                              o.title(),
+                              o.categoryCode() == null ? "" : o.categoryCode(),
+                              o.description() == null ? "" : o.description(),
+                              o.specs() == null ? List.of() : o.specs(),
+                              o.minPriceCent(),
+                              o.totalAvailable()
+                          )
+                      )
+                      .toList();
+        AiGatewayDTO.ImageSearchResponse response = gateway.imageSearch(
+            new AiGatewayDTO.ImageSearchRequest(
+                filename == null ? "" : filename,
+                contentType == null ? "" : contentType,
+                Base64.getEncoder().encodeToString(bytes),
+                hint == null ? "" : hint,
+                limit,
+                dtoOffers
+            )
+        );
+        require(response != null && ("VISION_LLM".equals(response.mode()) || "LOCAL_FALLBACK".equals(response.mode())), ResponseCode.AI_UNAVAILABLE);
+        List<String> keywords =
+            response.keywords() == null
+                ? List.of()
+                : response
+                      .keywords()
+                      .stream()
+                      .filter(k -> text(k, 32))
+                      .limit(8)
+                      .toList();
+        List<String> productIds =
+            response.productIds() == null
+                ? List.of()
+                : response
+                      .productIds()
+                      .stream()
+                      .filter(id -> text(id, 64))
+                      .limit(limit)
+                      .toList();
+        String recognizedName = text(response.recognizedName(), 60) ? response.recognizedName().strip() : "校园商品";
+        String recognizedCategory = optional(response.recognizedCategory(), 32) ? Objects.toString(response.recognizedCategory(), "").strip() : "";
+        String summary = optional(response.summary(), 200) ? Objects.toString(response.summary(), "").strip() : "";
+        String warning = optional(response.warning(), 200) ? Objects.toString(response.warning(), "").strip() : "";
+        return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchVO(
+            response.mode(),
+            recognizedName,
+            recognizedCategory,
+            keywords,
+            summary,
+            productIds,
+            warning
+        );
+    }
+
     private static boolean text(String value, int max) {
         return value != null && !value.isBlank() && value.codePointCount(0, value.length()) <= max;
     }

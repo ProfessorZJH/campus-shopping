@@ -201,6 +201,25 @@ export interface ImageResponseDTO {
   sortOrder: number;
 }
 
+export interface ImageSearchRequestDTO {
+  filename?: string | null;
+  contentType?: string | null;
+  base64: string;
+  hint?: string | null;
+  merchantId?: string | null;
+  limit?: number | null;
+}
+
+export interface ImageSearchResponseDTO {
+  mode: 'VISION_LLM' | 'LOCAL_FALLBACK';
+  recognizedName: string;
+  recognizedCategory: string;
+  keywords: string[];
+  summary: string;
+  warning: string;
+  products: ProductResponseDTO[];
+}
+
 export interface InvitationRequestDTO {
   username: string;
 }
@@ -923,6 +942,12 @@ export interface ApiEndpoints {
     POST: {
       request: KnowledgeDebugRequestDTO;
       response: KnowledgeDebugResponseDTO;
+    };
+  };
+  '/api/v1/ai/image-search': {
+    POST: {
+      request: ImageSearchRequestDTO;
+      response: ImageSearchResponseDTO;
     };
   };
   '/api/v1/ai/proposals/{proposalId}/confirm': {

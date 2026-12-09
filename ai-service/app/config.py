@@ -57,6 +57,20 @@ class Settings:
     reranker_url: str = ""
     reranker_key: str = ""
     reranker_model: str = ""
+    vision_url: str = ""
+    vision_key: str = ""
+    vision_model: str = ""
+
+    @property
+    def resolved_vision_config(self) -> tuple[str, str, str]:
+        if self.vision_url and self.vision_key and self.vision_model:
+            return (self.vision_url, self.vision_key, self.vision_model)
+        if self.embedding_url and self.embedding_key and "generativelanguage.googleapis.com" in self.embedding_url.lower():
+            return (self.embedding_url, self.embedding_key, "gemini-flash-lite-latest")
+        low_llm = self.llm_model.lower()
+        if self.llm_url and self.llm_key and any(tag in low_llm for tag in ("gemini", "gpt-4o", "gpt-4.1", "claude-3", "qwen-vl", "qwen2.5-vl", "vision", "-vl")):
+            return (self.llm_url, self.llm_key, self.llm_model)
+        return ("", "", "")
 
     @property
     def resolved_knowledge_collection(self) -> str:
@@ -92,7 +106,10 @@ class Settings:
             redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
             reranker_url=os.getenv("AI_RERANKER_URL", "").rstrip("/"),
             reranker_key=os.getenv("AI_RERANKER_KEY", ""),
-            reranker_model=os.getenv("AI_RERANKER_MODEL", ""))
+            reranker_model=os.getenv("AI_RERANKER_MODEL", ""),
+            vision_url=os.getenv("VISION_BASE_URL", "").rstrip("/"),
+            vision_key=os.getenv("VISION_API_KEY", ""),
+            vision_model=os.getenv("VISION_MODEL", ""))
     def validate(self):
         if not 1<=self.max_concurrent_requests<=32:raise ValueError("AI_MAX_CONCURRENT_REQUESTS 必须为1至32")
         if len(self.api_key)<24:
@@ -106,7 +123,7 @@ class Settings:
             raise ValueError("非法 Milvus 知识集合名")
         if self.knowledge_vector_backend not in ("auto", "milvus", "qdrant", "local"):
             raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus、qdrant 或 local")
-        for prefix in ("embedding", "llm", "reranker"):
+        for prefix in ("embedding", "llm", "reranker", "vision"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):
                 raise ValueError(prefix+" 的地址、密钥、模型名称必须同时配置")
@@ -125,7 +142,7 @@ class Settings:
         if self.resolved_knowledge_backend == "milvus" and self.resolved_knowledge_collection == self.product_collection:
             raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
         for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
-                                      (self.reranker_url, 'Reranker', False),
+                                      (self.reranker_url, 'Reranker', False), (self.vision_url, 'Vision', False),
                                       (self.qdrant_url, 'Qdrant', True), (self.milvus_uri, 'Milvus', True)):
             validate_service_url(url, label, self.trusted_http_hosts, root_only=root_only)
         if self.qdrant_url and not self.qdrant_key:

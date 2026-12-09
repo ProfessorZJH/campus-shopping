@@ -20983,6 +20983,184 @@
         }
       }
     },
+    "/api/v1/ai/image-search": {
+      "post": {
+        "tags": [
+          "13-AI智能导购"
+        ],
+        "x-apifox-folder": "13-AI智能导购",
+        "summary": "多模态以图搜商品",
+        "description": "上传商品图片（Base64），由服务端校验真实图片魔数并调用多模态视觉引擎识别，最终按 Java/MySQL 实时在售状态与库存返回匹配商品。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "ShoppingAiController_imageSearch",
+        "x-java-controller": "ShoppingAiController.java",
+        "x-java-method": "imageSearch",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ImageSearchResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageSearchRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/proposals/{proposalId}/confirm": {
       "post": {
         "tags": [
@@ -23359,6 +23537,123 @@
         ],
         "x-nullable-fields": [],
         "title": "商品图片明细响应"
+      },
+      "ImageSearchRequestDTO": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "原始上传文件名（含扩展名）"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "上传文件的 MIME 类型（如 image/png、text/markdown、application/pdf）"
+          },
+          "base64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2800000,
+            "pattern": "\\S",
+            "writeOnly": true,
+            "description": "文件内容的标准 Base64 编码字符串（标准 Base64，解码后 1–2,000,000 字节；服务端校验 JPG/PNG/WebP/GIF 魔数。）"
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "用户可选补充搜索要求（如口味、预算、规格偏好，最多 200 字）"
+          },
+          "merchantId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "所属商户 ID"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "最多返回的校内现货匹配商品数量（1 至 12，默认 8）"
+          }
+        },
+        "description": "多模态以图搜商品请求体（Base64）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ImageSearchRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "base64"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java",
+        "additionalProperties": true,
+        "title": "多模态以图搜商品请求体（Base64）"
+      },
+      "ImageSearchResponseDTO": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "VISION_LLM",
+              "LOCAL_FALLBACK"
+            ],
+            "description": "识图匹配模式（VISION_LLM 为多模态视觉模型识别，LOCAL_FALLBACK 为本地特征降级匹配）"
+          },
+          "recognizedName": {
+            "type": "string",
+            "description": "识别出的商品中文名称"
+          },
+          "recognizedCategory": {
+            "type": "string",
+            "description": "推断出的商品分类编码（不确定时为空字符串）"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "提取出的中文搜索关键词列表"
+          },
+          "summary": {
+            "type": "string",
+            "description": "对上传图片中商品类型与特征的简短客观中文描述"
+          },
+          "warning": {
+            "type": "string",
+            "description": "降级或补充提示信息（无异常时为空字符串）"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductResponseDTO"
+            },
+            "description": "经 Java/MySQL 实时复验在售状态与库存的匹配商品列表"
+          }
+        },
+        "description": "多模态以图搜商品响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ImageSearchResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "mode",
+          "recognizedName",
+          "recognizedCategory",
+          "keywords",
+          "summary",
+          "warning",
+          "products"
+        ],
+        "x-nullable-fields": [],
+        "title": "多模态以图搜商品响应"
       },
       "InvitationRequestDTO": {
         "type": "object",

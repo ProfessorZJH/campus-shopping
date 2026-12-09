@@ -40,6 +40,7 @@ from .observability import (
     trace_flags as obs_trace_flags,
     trace_id as obs_trace_id,
 )
+from .image_search import search_products_by_image
 from .product_index import ProductIndex
 from .provider_http import request_deadline_mono
 from .retrieval import KnowledgeStore
@@ -373,6 +374,25 @@ class ExtractRequest(StrictModel):
     filename: str = Field(min_length=1, max_length=120)
     contentType: str = Field(default="", max_length=100)
     base64: str = Field(max_length=2800000)
+
+
+class ImageSearchOffer(StrictModel):
+    productId: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    categoryCode: str = Field(default="", max_length=64)
+    description: str = Field(default="", max_length=1000)
+    specs: list[str] = Field(default_factory=list, max_length=20)
+    minPriceCent: int = Field(default=0, ge=0)
+    totalAvailable: int = Field(default=0, ge=0)
+
+
+class ImageSearchRequest(StrictModel):
+    filename: str = Field(default="", max_length=200)
+    contentType: str = Field(default="", max_length=64)
+    base64: str = Field(min_length=1, max_length=2800000)
+    hint: str = Field(default="", max_length=200)
+    limit: int = Field(default=8, ge=1, le=20)
+    offers: list[ImageSearchOffer] = Field(default_factory=list, max_length=200)
 
 
 def create_app(settings: Settings | None = None):
@@ -954,6 +974,31 @@ def create_app(settings: Settings | None = None):
             if not getattr(error, "_observed_recorded", False):
                 failure("product.delete", error)
             raise HTTPException(503, "商品向量清理不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/products/image-search", dependencies=[Depends(authorized)])
+    def image_search_products(request: ImageSearchRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "以图搜商品服务繁忙")
+        try:
+            return search_products_by_image(
+                settings=settings,
+                provider=store.provider,
+                product_index=products if products.enabled else None,
+                image_base64=request.base64,
+                content_type=request.contentType,
+                filename=request.filename,
+                hint=request.hint,
+                offers=[o.model_dump() for o in request.offers],
+                limit=request.limit,
+            )
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="图片检索参数无效")) from None
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("product.image_search", error)
+            raise HTTPException(503, "以图搜商品服务暂不可用") from None
         finally:
             gate.release()
 

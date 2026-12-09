@@ -84,4 +84,17 @@ public interface IShoppingAiCase {
     List<ProposalView> proposalViews(String actor, String conversation);
     ProposalVO confirm(String actor, String proposal, List<String> selectedSkus);
     void reject(String actor, String proposal);
+
+    /** 多模态以图搜商品：校验真实图片与用户身份，远端识别后由 MySQL 实时复验在售商品。 */
+    default cn.bugstack.ai.cases.shoppingai.model.ImageSearchResult imageSearch(
+        String actor,
+        String filename,
+        String contentType,
+        byte[] bytes,
+        String hint,
+        String merchantId,
+        int limit
+    ) {
+        throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE);
+    }
 }

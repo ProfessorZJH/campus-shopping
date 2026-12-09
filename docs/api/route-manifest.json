@@ -691,6 +691,23 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/ai/image-search",
+      "controller": "ShoppingAiController.java",
+      "handler": "imageSearch",
+      "responseType": "ImageSearchResponseDTO",
+      "inputs": [
+        {
+          "in": "body",
+          "name": "request",
+          "type": "ImageSearchRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": true
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/ai/proposals/{proposalId}/confirm",
       "controller": "ShoppingAiController.java",
       "handler": "confirm",

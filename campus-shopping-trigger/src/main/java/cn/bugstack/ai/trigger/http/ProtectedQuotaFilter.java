@@ -106,7 +106,10 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
 
     private static boolean isAiPath(String path) {
         return (
-            path.equalsIgnoreCase("/api/v1/ai/chat") || path.equalsIgnoreCase("/api/v1/ai/chat/stream") || path.equalsIgnoreCase("/api/v1/ai/debug/retrieval")
+            path.equalsIgnoreCase("/api/v1/ai/chat") ||
+            path.equalsIgnoreCase("/api/v1/ai/chat/stream") ||
+            path.equalsIgnoreCase("/api/v1/ai/debug/retrieval") ||
+            path.equalsIgnoreCase("/api/v1/ai/image-search")
         );
     }
 
