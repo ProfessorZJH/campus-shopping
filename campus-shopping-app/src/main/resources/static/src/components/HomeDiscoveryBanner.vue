@@ -90,6 +90,25 @@ export const STORE_PHOTOS = [
   './images/store-fruit-bar.jpg',
 ];
 
+export const CAMPUS_AI_QUICK_PROMPTS: Array<{ label: string; prompt: string }> = [
+  {
+    label: '25元夜宵组合',
+    prompt: '预算25元以内，帮我搭配一份夜宵，要泡面和无糖乌龙茶',
+  },
+  {
+    label: '35元考试文具',
+    prompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
+  },
+  {
+    label: '100元内降噪耳机',
+    prompt: '100元以内推荐一款自习室用的蓝牙耳机，要最划算有货的',
+  },
+  {
+    label: '自提与未取退款',
+    prompt: '到店自提怎么取货？如果临时去不了怎么退款？',
+  },
+];
+
 export const HERO_BANNERS: HeroBannerScene[] = [
   {
     tag: '校园鲜饮节',
@@ -226,6 +245,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { pathId } from '../services/page-utils.js';
 import { go } from '../services/store.js';
+import { designTheme } from '../services/design-theme.js';
 
 const props = withDefaults(
   defineProps<{
@@ -237,6 +257,7 @@ const props = withDefaults(
     merchant: string;
     discovery: DiscoveryHomePayload | null;
     showDiscoveryFloors: boolean;
+    renderDiscoveryFloorsInline?: boolean;
     preview: boolean;
     user: { userId?: string; username?: string; displayName?: string } | null;
     cartCount?: number;
@@ -244,6 +265,7 @@ const props = withDefaults(
   }>(),
   {
     cartCount: 0,
+    renderDiscoveryFloorsInline: false,
   },
 );
 
@@ -260,6 +282,8 @@ const emit = defineEmits<{
 
 const banners = HERO_BANNERS;
 const bannerIdx = ref(0);
+const aiDraft = ref('');
+const quickPrompts = CAMPUS_AI_QUICK_PROMPTS;
 let bannerTimer: ReturnType<typeof setInterval> | null = null;
 
 const daypart = computed(() => resolveCampusDaypart());
@@ -271,8 +295,20 @@ const userInitial = computed(() =>
 );
 
 const discoveryFloors = computed(() =>
-  props.showDiscoveryFloors ? normalizeDiscoveryFloors(props.discovery) : [],
+  props.renderDiscoveryFloorsInline && props.showDiscoveryFloors
+    ? normalizeDiscoveryFloors(props.discovery)
+    : [],
 );
+
+function launchAiGuide(promptText?: string) {
+  const clean = String(promptText ?? aiDraft.value ?? '').trim();
+  if (clean) {
+    designTheme.aiPromptDraft = clean;
+    designTheme.aiAutoSubmit = true;
+    aiDraft.value = '';
+  }
+  go('/ai');
+}
 
 function prevBanner() {
   bannerIdx.value = (bannerIdx.value + banners.length - 1) % banners.length;
@@ -299,175 +335,108 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- ==================== REPLICA 1：淘宝 2025 PC 版 ==================== -->
-  <section v-if="consumerMode === 'taobao'" class="tb-hero-card" aria-label="淘宝风格精选首屏">
-    <aside class="tb-cat-panel" aria-label="商品分类">
-      <div class="tb-cat-head">
-        <Icon name="grid" :size="14" />
-        <strong>分类</strong>
-        <span>校内现货</span>
-      </div>
-      <div class="tb-cat-list">
+  <!-- ==================== 默认校园即时零售首屏（扁平化压缩导航 + AI 场景导购直达 + 完整门店名，让商品目录直接进首屏） ==================== -->
+  <section
+    v-if="consumerMode === 'taobao'"
+    class="campus-command-bar"
+    aria-label="校园即时零售导览"
+  >
+    <div class="campus-top-row">
+      <div class="campus-cat-strip" aria-label="商品分类">
+        <button
+          type="button"
+          class="campus-cat-tab"
+          :class="{ active: !category }"
+          @click="emit('reset-channel')"
+        >
+          <span>全部现货</span>
+        </button>
         <button
           v-for="c in categories"
           :key="'tb-' + c.code"
           type="button"
-          class="tb-cat-row category-item"
+          class="campus-cat-tab category-item"
           :class="{ categoryActive: category === c.code }"
           @click="emit('select-category', c.code)"
         >
-          <span class="tb-cat-icon">
-            <img :src="resolveCategoryArt(c)" :alt="c.name" />
-          </span>
-          <span class="tb-cat-words">
-            <strong>{{ c.name }}</strong>
-            <i aria-hidden="true">/</i>
-            <small>{{ categorySubKeywords(c) }}</small>
-          </span>
+          <img class="campus-cat-thumb" :src="resolveCategoryArt(c)" :alt="c.name" />
+          <span>{{ c.name }}</span>
         </button>
-      </div>
-    </aside>
-
-    <div class="tb-hero-center">
-      <div class="home-scene-banner tb-carousel">
-        <img
-          class="hero-banner-photo"
-          :src="banners[bannerIdx].img"
-          :alt="banners[bannerIdx].title"
-          @click="emit('trigger-banner', banners[bannerIdx])"
-        />
-        <button
-          type="button"
-          class="banner-nav-arrow is-prev"
-          aria-label="上一张横幅"
-          @click="prevBanner"
-        >
-          ‹
-        </button>
-        <button
-          type="button"
-          class="banner-nav-arrow is-next"
-          aria-label="下一张横幅"
-          @click="nextBanner"
-        >
-          ›
-        </button>
-        <div class="scene-banner-copy">
-          <span class="carousel-scene-tag">
-            <span class="scene-live-dot" aria-hidden="true"></span>{{ banners[bannerIdx].tag }}
-          </span>
-          <h2>{{ banners[bannerIdx].title }}</h2>
-          <p>{{ banners[bannerIdx].sub }}</p>
-          <div class="carousel-actions">
-            <button
-              type="button"
-              class="carousel-cta-btn"
-              @click="emit('trigger-banner', banners[bannerIdx])"
-            >
-              {{ banners[bannerIdx].cta }} <Icon name="chevronRight" :size="13" />
-            </button>
-            <div class="carousel-dots" role="tablist" aria-label="场景切换">
-              <button
-                v-for="(b, bi) in banners"
-                :key="b.title"
-                type="button"
-                class="carousel-dot"
-                :class="{ active: bi === bannerIdx }"
-                :aria-label="'场景' + (bi + 1)"
-                @click="bannerIdx = bi"
-              ></button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="shops.length" class="tb-store-strip" aria-label="校内严选好店">
-        <div class="tb-store-strip-head">
-          <span class="tb-store-badge"><Icon name="store" :size="12" />校内严选好店</span>
-          <div class="tb-store-strip-actions">
-            <button
-              v-if="merchant"
-              type="button"
-              class="tb-store-reset"
-              @click="emit('clear-merchant')"
-            >
-              全部门店
-            </button>
-            <button
-              v-if="merchant"
-              type="button"
-              class="store-enter-inline"
-              @click="go('/shops/' + pathId(merchant))"
-            >
-              进店主页 <Icon name="chevronRight" :size="11" />
-            </button>
-          </div>
-        </div>
-        <div class="tb-store-cards">
-          <button
-            v-for="(m, idx) in shops"
-            :key="m.merchantId"
-            type="button"
-            class="tb-store-card merchant-card"
-            :class="{ active: merchant === m.merchantId }"
-            @click="emit('toggle-merchant', m.merchantId)"
-          >
-            <ProductImage class="tb-store-photo" :src="resolveStorePhoto(m, idx)" :alt="m.name" />
-            <div class="tb-store-meta">
-              <strong>{{ m.name }}</strong>
-              <small>{{ m.storeName || m.location || '到店自提' }}</small>
-            </div>
-          </button>
-        </div>
       </div>
     </div>
 
-    <div class="tb-member-panel">
-      <div class="tb-member-head">
-        <span class="tb-member-avatar">{{ userInitial }}</span>
-        <div class="tb-member-hello">
-          <strong>Hi! {{ userGreeting }}</strong>
-          <small>校内自提 · 免配送打包费</small>
-        </div>
+    <div class="campus-ai-strip hero-shopping" role="region" aria-label="青柠 AI 场景导购">
+      <div class="campus-ai-head">
+        <span class="campus-daypart-pill">
+          <Icon name="clock" :size="12" />{{ daypart.label }}
+        </span>
+        <strong class="hero-title"><span>AI</span> 导购</strong>
+        <span class="campus-ai-sub">按预算与实时库存直接配齐商品卡片，确认后一键加购</span>
       </div>
-
-      <button
-        v-if="!user && !preview"
-        type="button"
-        class="tb-member-login-cta"
-        @click="emit('open-login')"
-      >
-        立即登录享自提权益
-      </button>
-      <div v-else class="tb-member-stats">
-        <a href="#/orders" @click.prevent="go('/orders')"><b>待付款</b><span>查订单</span></a>
-        <a href="#/orders" @click.prevent="go('/orders')"><b>待自提</b><span>取件码</span></a>
-        <a href="#/cart" @click.prevent="go('/cart')">
-          <b>{{ cartCount || 0 }}</b
-          ><span>购物袋</span>
-        </a>
-        <a href="#/account" @click.prevent="go('/account')"><b>收藏夹</b><span>常买</span></a>
-      </div>
-
-      <div class="tb-wenwen-card hero-shopping" role="region" aria-label="淘宝问问 AI 智能导购">
-        <button type="button" class="tb-wenwen-open" @click="go('/ai')">
-          <span class="tb-wenwen-icon"><Icon name="sparkles" :size="16" /></span>
-          <span class="tb-wenwen-title-col">
-            <span class="hero-title"><span>AI</span> 导购</span>
-            <small>按预算口味配齐自提好物</small>
-          </span>
-          <Icon name="chevronRight" :size="13" class="tb-wenwen-arrow" />
+      <form class="campus-ai-form" @submit.prevent="launchAiGuide()">
+        <Icon name="sparkles" :size="15" class="campus-ai-input-icon" />
+        <input
+          v-model="aiDraft"
+          type="text"
+          placeholder="试试：25元搭夜宵 / 35元考试文具"
+          aria-label="向 AI 导购描述预算和需求"
+        />
+        <button type="submit" class="campus-ai-submit">问 AI 导购</button>
+      </form>
+      <div class="campus-ai-chips" aria-label="快捷场景提问">
+        <button
+          v-for="item in quickPrompts"
+          :key="item.label"
+          type="button"
+          class="campus-ai-chip"
+          @click="launchAiGuide(item.prompt)"
+        >
+          {{ item.label }}
         </button>
-        <div class="tb-wenwen-chips">
-          <button type="button" @click="go('/ai')">20元无糖冰饮</button>
-          <button type="button" @click="go('/ai')">30元深夜夜宵</button>
+      </div>
+    </div>
+
+    <div v-if="shops.length" class="campus-store-bar" aria-label="校内自提门店">
+      <div class="campus-store-bar-head">
+        <span class="campus-store-title"><Icon name="store" :size="13" />校内自提门店</span>
+        <div class="tb-store-strip-actions">
+          <button
+            v-if="merchant"
+            type="button"
+            class="tb-store-reset"
+            @click="emit('clear-merchant')"
+          >
+            查看全部门店
+          </button>
+          <button
+            v-if="merchant"
+            type="button"
+            class="store-enter-inline"
+            @click="go('/shops/' + pathId(merchant))"
+          >
+            进店主页 <Icon name="chevronRight" :size="11" />
+          </button>
         </div>
       </div>
-
-      <div class="tb-guarantee-bar" aria-label="校园自提保障">
-        <span><Icon name="clock" :size="12" />现货即取</span>
-        <span><Icon name="store" :size="12" />免运费</span>
-        <span><Icon name="shield" :size="12" />未取退</span>
+      <div class="campus-store-grid">
+        <button
+          v-for="(m, idx) in shops"
+          :key="m.merchantId"
+          type="button"
+          class="campus-store-item merchant-card"
+          :class="{ active: merchant === m.merchantId }"
+          @click="emit('toggle-merchant', m.merchantId)"
+        >
+          <ProductImage
+            class="campus-store-avatar"
+            :src="resolveStorePhoto(m, idx)"
+            :alt="m.name"
+          />
+          <div class="campus-store-copy">
+            <strong>{{ m.name }}</strong>
+            <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
+          </div>
+        </button>
       </div>
     </div>
   </section>
@@ -800,8 +769,12 @@ onUnmounted(() => {
     </div>
   </section>
 
-  <!-- 校园分时段导览条（无额外网络请求，筛选激活时自动收起） -->
-  <div v-if="showDiscoveryFloors" class="campus-daypart-strip" aria-label="校园时段导览">
+  <!-- 校园分时段导览条（仅非默认模式保留，默认校园模式已内置于首屏 AI 导购条中，避免双层堆叠） -->
+  <div
+    v-if="showDiscoveryFloors && consumerMode !== 'taobao'"
+    class="campus-daypart-strip"
+    aria-label="校园时段导览"
+  >
     <div class="campus-daypart-main">
       <span class="campus-daypart-badge">
         <Icon name="clock" :size="13" />{{ daypart.label }}

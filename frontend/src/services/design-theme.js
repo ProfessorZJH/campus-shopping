@@ -77,6 +77,8 @@ export const designTheme = reactive({
   admin: DEFAULTS.admin,
   showcase: false,
   searchDraft: '',
+  aiPromptDraft: '',
+  aiAutoSubmit: false,
 });
 
 function detectShowcaseMode(searchParams, hashParams) {

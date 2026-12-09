@@ -47,6 +47,31 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
     const barrelContent = readFileSync(join(srcRoot, barrel), 'utf8');
     assert.ok(barrelContent.includes('export '), `missing exports in ${barrel}`);
   }
+
+  // 品牌统一与顶部导航去重门禁：禁止 TAOBAO CAMPUS 残余与顶部工具条重复主导航入口。
+  const shellSrc = readFileSync(join(srcRoot, 'components', 'ConsumerShell.vue'), 'utf8');
+  assert.ok(shellSrc.includes('LIME CAMPUS'), 'ConsumerShell must use unified LIME CAMPUS brand');
+  assert.ok(!shellSrc.includes('TAOBAO CAMPUS'), 'ConsumerShell must not contain legacy TAOBAO CAMPUS');
+  const utilRightBlock = shellSrc.split('class="bt-utility-right"')[1]?.split('</header>')[0] || '';
+  assert.ok(
+    !utilRightBlock.includes('href="#/orders"') && !utilRightBlock.includes('href="#/ai"'),
+    'Top utility bar must not duplicate Orders / AI Guide main navigation links',
+  );
+
+  // 首屏即时零售门禁：压缩 AI 场景直达条与无省略门店条，商品目录优先进入首屏。
+  const bannerSrc = readFileSync(join(srcRoot, 'components', 'HomeDiscoveryBanner.vue'), 'utf8');
+  assert.ok(bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'));
+  const homeSrc = readFileSync(join(srcRoot, 'pages', 'Home.vue'), 'utf8');
+  assert.ok(homeSrc.includes('is-soldout-card') && homeSrc.includes('已售罄'));
+  const guideSrc = readFileSync(join(srcRoot, 'pages', 'Guide.vue'), 'utf8');
+  assert.ok(
+    guideSrc.includes('ask(incomingPrompt)') && !guideSrc.includes('send(incomingPrompt)'),
+    'Guide.vue must auto-submit homepage handoff prompt via ask(), never undefined send()',
+  );
+  assert.ok(
+    guideSrc.includes('if (!store.user)'),
+    'Guide.vue must retain pending homepage prompt draft across guest login remount',
+  );
 });
 
 test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic reset with clearPreview, and drops stale deltas', async () => {
