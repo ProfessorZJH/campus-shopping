@@ -774,14 +774,10 @@ export default {
           <Icon name="pin" :size="14" class="header-store-pin" />
           <div class="header-store-text">
             <strong>{{
-              activeMerchantObj
-                ? activeMerchantObj.name
-                : '全校 ' + (shops.length || 4) + ' 家自提门店'
+              activeMerchantObj ? activeMerchantObj.name : '全校 ' + (shops.length || 4) + ' 家门店'
             }}</strong>
-            <small>{{
-              activeMerchantObj?.location ||
-              activeMerchantObj?.storeName ||
-              '按门店查看校内实时现货'
+            <small v-if="activeMerchantObj?.location || activeMerchantObj?.storeName">{{
+              activeMerchantObj.location || activeMerchantObj.storeName
             }}</small>
           </div>
           <Icon
@@ -798,7 +794,7 @@ export default {
           aria-label="选择自提门店"
         >
           <div class="tb25-store-pop-head">
-            <strong>选择校内自提门店</strong>
+            <strong>选择门店</strong>
             <span>{{ shops.length || 4 }} 家营业中</span>
           </div>
           <button
@@ -811,7 +807,7 @@ export default {
             <span class="tb25-store-pop-icon"><Icon name="store" :size="16" /></span>
             <div class="tb25-store-pop-copy">
               <strong>全部校内门店</strong>
-              <small>汇总全校 {{ storeInStockCount('') }} 款实时现货</small>
+              <small>共 {{ storeInStockCount('') }} 款在售</small>
             </div>
             <Icon v-if="!merchant" name="check" :size="15" class="tb25-pop-check" />
           </button>
@@ -835,7 +831,7 @@ export default {
                 />
                 <div class="tb25-store-pop-copy">
                   <strong>{{ m.name }}</strong>
-                  <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
+                  <small>{{ m.location || m.storeName || '校内门店' }}</small>
                 </div>
                 <span class="tb25-store-pop-count">{{ storeInStockCount(m.merchantId) }}款</span>
                 <Icon
@@ -980,7 +976,7 @@ export default {
 
           <button type="button" class="tb25-suggest-ai-foot" @click="askAiFromSearch">
             <Icon name="sparkles" :size="14" />
-            <span>想按预算搭配？直接交给 <b>AI 导购</b> 实时挑校内现货 →</span>
+            <span>按预算找搭配？问 <b>AI 导购</b> →</span>
           </button>
         </div>
         <div class="popular-tags">

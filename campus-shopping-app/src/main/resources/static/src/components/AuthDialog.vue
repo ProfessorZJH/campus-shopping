@@ -150,10 +150,7 @@ export default {
           <div class="auth-qr-frame">
             <QrCodeSvg :value="qrUrl" :size="158" />
           </div>
-          <p class="auth-qr-caption">
-            手机扫一扫打开 <b>青柠校园</b><br />下课顺路自提 · 随时亮码核销
-          </p>
-          <span class="auth-qr-footnote">校内 4 大自提门店实时锁库存</span>
+          <p class="auth-qr-caption">手机扫一扫打开 <b>青柠校园</b></p>
         </div>
 
         <div class="auth-split-divider" aria-hidden="true"></div>
@@ -240,7 +237,7 @@ export default {
               {{ mode === 'login' ? '没有账号？注册' : '已有账号？登录' }}
             </button>
           </div>
-          <p class="auth-legal-note">登录即自动同步暂存购物车，订单价格与库存由服务端实时核验</p>
+          <p class="auth-legal-note">登录即代表同意青柠校园用户服务协议</p>
         </div>
       </div>
     </form>

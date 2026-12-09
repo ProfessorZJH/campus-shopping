@@ -420,12 +420,7 @@ export default {
                   </button>
                 </div>
               </div>
-              <span class="bt-util-slogan">校内现货 · 凭 6 位核销码到店自提 · 未取随时退</span>
             </template>
-            <span v-else-if="consumerMode === 'youpin'" class="bt-util-slogan">
-              青柠校园品质好物 · 下课顺路即取
-            </span>
-            <span v-else class="bt-util-slogan">校内自提 · 免配送费 · 未取自动退</span>
           </div>
 
           <div class="bt-utility-right">
@@ -490,9 +485,6 @@ export default {
               <span class="bt-util-sep" aria-hidden="true"></span>
             </template>
 
-            <span class="bt-util-pickup-note bt-util-desktop">
-              <Icon name="shield" :size="12" /><span>校内门店直取 · 下单锁库存</span>
-            </span>
             <a
               v-if="hasWorkbench && !store.preview"
               :href="'#' + workbenchPath"

@@ -478,7 +478,7 @@ onUnmounted(() => {
     <aside class="tb25-cat-rail" aria-label="校内快捷分类">
       <button type="button" class="tb25-cat-promo" @click="emit('reset-channel')">
         <Icon name="flame" :size="14" />
-        <span>校内现货直取 · 下单锁库存</span>
+        <span>全部分类</span>
       </button>
       <div class="tb25-cat-list">
         <button
@@ -529,7 +529,6 @@ onUnmounted(() => {
             <span class="tb25-ai-hero-daypart">{{ daypart.label }}</span>
           </div>
           <h2>说出预算，AI 帮你挑齐校内现货</h2>
-          <p>实时核验库存与价格 · 支持一键加购与到店凭码核销</p>
           <form class="tb25-ai-hero-form" @submit.prevent="launchAiGuide()">
             <input
               v-model="aiDraft"
@@ -543,8 +542,8 @@ onUnmounted(() => {
 
         <div class="tb25-value-card">
           <div class="tb25-value-head">
-            <strong>校内实惠 · 现货优选</strong>
-            <span class="tb25-value-pill">实时低价</span>
+            <strong>校内实惠</strong>
+            <span class="tb25-value-pill">低价精选</span>
           </div>
           <div class="tb25-value-grid">
             <button
@@ -591,7 +590,7 @@ onUnmounted(() => {
         <span class="tb25-user-avatar">{{ userInitial }}</span>
         <div class="tb25-user-copy">
           <strong>{{ greetingTitle }}</strong>
-          <small>{{ user ? userGreeting : '登录后同步购物车与取件码' }}</small>
+          <small>{{ user ? userGreeting : '登录享更多精彩' }}</small>
         </div>
       </div>
       <button
@@ -628,10 +627,10 @@ onUnmounted(() => {
 
       <div class="tb25-user-tip-box">
         <div class="tb25-user-tip-copy">
-          <strong>到店凭码极速自提</strong>
-          <small>免配送费 · 实时锁库存</small>
+          <strong>校园 AI 导购</strong>
+          <small>按预算一键搭配</small>
         </div>
-        <button type="button" class="tb25-user-tip-btn" @click="go('/ai')">试试AI</button>
+        <button type="button" class="tb25-user-tip-btn" @click="go('/ai')">去提问</button>
       </div>
     </aside>
   </section>
