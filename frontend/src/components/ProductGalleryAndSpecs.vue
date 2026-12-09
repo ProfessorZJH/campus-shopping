@@ -50,6 +50,16 @@ export function splitDetailPrice(cent: unknown): { int: string; dec: string } {
   return { int: formatted.slice(0, dot), dec: formatted.slice(dot) };
 }
 
+export function splitFixedDetailPrice(cent: unknown): { int: string; dec: string } {
+  const num = Number(cent);
+  if (Number.isFinite(num) && num >= 0) {
+    const fixed = (num / 100).toFixed(2);
+    const dot = fixed.indexOf('.');
+    return { int: fixed.slice(0, dot), dec: fixed.slice(dot) };
+  }
+  return splitDetailPrice(cent);
+}
+
 export function resolveDefaultDetailSku(product?: DetailProduct | null): DetailSku {
   const skus = Array.isArray(product?.skus) ? product.skus : [];
   const sellable = skus.find((s) => s.status === 'ACTIVE' && Number(s.available || 0) > 0);
@@ -204,7 +214,7 @@ const activeSku = computed<DetailSku>(() => {
   return matched || resolveDefaultDetailSku(props.product);
 });
 
-const priceParts = computed(() => splitDetailPrice(activeSku.value.priceCent));
+const priceParts = computed(() => splitFixedDetailPrice(activeSku.value.priceCent));
 
 const maxActiveSkuPriceCent = computed(() => {
   const activePrices = (props.product?.skus || [])
@@ -226,44 +236,37 @@ const totalAvailable = computed(() =>
 
 const stockStateText = computed(() => {
   const avail = Number(activeSku.value.available || 0);
-  if (activeSku.value.status !== 'ACTIVE') return '当前规格已下架';
-  if (avail <= 0) return '当前规格暂时缺货';
-  if (avail <= 10) return `库存紧张 · 当前规格仅剩 ${avail} 件`;
-  return `现货充足 · 当前规格剩余 ${avail} 件`;
+  if (activeSku.value.status !== 'ACTIVE') return '已下架';
+  if (avail <= 0) return '暂时缺货';
+  if (avail <= 10) return `仅剩 ${avail} 件`;
+  return `现货 ${avail} 件`;
 });
 
-const aiRecommendTags = computed(() => {
-  const tags: string[] = [];
+const shortPills = computed(() => {
   const cat = String(props.product?.categoryCode || '').toLowerCase();
-  const storeShort =
+  if (cat === 'fruit') return ['当日鲜切', '课间VC'];
+  if (cat === 'drink' || cat === 'beverage') return ['早八提神', '校内现取'];
+  if (cat === 'food') return ['宿舍夜宵', '现货速取'];
+  if (cat === 'stationery') return ['考试常备', '即买即取'];
+  if (cat === 'digital') return ['自习好物', '正品现货'];
+  return ['宿舍常备', '校内现货'];
+});
+
+const storeLabelShort = computed(
+  () =>
     props.product?.merchantStoreName ||
     props.merchant?.storeName ||
     props.product?.merchantName ||
     props.merchant?.name ||
-    '校内门店';
-  if (cat === 'drink' || cat === 'beverage') {
-    tags.push('早八提神优选', `${storeShort}现取`, '支持AI凑单搭配');
-  } else if (cat === 'fruit') {
-    tags.push('当日鲜果直供', `${storeShort}自提`, '课间VC补给');
-  } else if (cat === 'food') {
-    tags.push('宿舍夜宵常备', `${storeShort}现货`, '适合预算拼单');
-  } else if (cat === 'stationery') {
-    tags.push('考试备考必备', `${storeShort}现货`, '即买即取');
-  } else if (cat === 'digital') {
-    tags.push('自习数码好物', `${storeShort}直取`, '正品保障');
-  } else {
-    tags.push('校园高频日用', `${storeShort}现货`, '到店凭码即取');
-  }
-  if ((props.product?.skus || []).filter((s) => s.status === 'ACTIVE').length > 1) {
-    tags.push('多规格可选');
-  }
-  return tags.slice(0, 3);
-});
+    '校内门店',
+);
+
+const businessHoursShort = computed(() => props.merchant?.businessHours || '08:30-22:00');
 
 const photoBadgeText = computed(() => {
   if (totalAvailable.value <= 0) return '已售罄';
   if (totalAvailable.value <= 10) return `仅剩 ${totalAvailable.value} 件`;
-  return '校内现货 · 自提';
+  return '';
 });
 
 const canPurchase = computed(
@@ -341,6 +344,7 @@ function closeLightbox() {
           @touchend.passive="onTouchEnd"
         >
           <span
+            v-if="photoBadgeText"
             class="pdp-v2-photo-badge"
             :class="{
               'is-soldout': totalAvailable <= 0,
@@ -415,22 +419,20 @@ function closeLightbox() {
         </div>
       </div>
 
-      <!-- 中栏：核心选购区（标题 + AI标签 + 淘宝橙渐变价条 + 自提信息 + SKU + 3按钮 + 服务保障） -->
+      <!-- 中栏：极简高转化选购区（标题 + 3短标签 + 极简橙价条 + 2行自提/库存 + SKU + 3按钮 + 4短保障） -->
       <div class="detail-buy-col detail-buy-box pdp-v2-buy-col">
-        <div class="detail-info pdp-v2-title-box">
+        <div class="pdp-v2-title-box">
           <h1>{{ product.title }}</h1>
-          <p v-if="product.description" class="muted-short detail-desc-text">
-            {{ product.description }}
-          </p>
+          <div class="pdp-v2-short-tags" aria-label="商品卖点标签">
+            <span v-for="tag in shortPills" :key="tag" class="pdp-v2-short-pill">{{ tag }}</span>
+            <button type="button" class="pdp-v2-short-pill is-ai" @click="$emit('ask-ai')">
+              <Icon name="sparkles" :size="11" />
+              <span>AI推荐</span>
+            </button>
+          </div>
         </div>
 
-        <div class="pdp-v2-ai-tagbar" aria-label="AI 推荐标签">
-          <Icon name="sparkles" :size="14" class="pdp-v2-ai-tag-icon" />
-          <span class="pdp-v2-ai-tag-label">AI推荐标签：</span>
-          <span class="pdp-v2-ai-tag-values">{{ aiRecommendTags.join(' | ') }}</span>
-        </div>
-
-        <div class="pdp-v2-price-banner">
+        <div class="pdp-v2-price-banner is-compact">
           <div class="pdp-v2-price-top">
             <span class="pdp-v2-price-caption">校园自提价</span>
             <div class="detail-price rtl-price pdp-v2-price-num">
@@ -438,47 +440,27 @@ function closeLightbox() {
               ><i v-if="priceParts.dec" class="dec">{{ priceParts.dec }}</i>
             </div>
             <span v-if="hasHigherSkuOption" class="pdp-v2-price-range">
-              至 {{ money(maxActiveSkuPriceCent) }}
+              至 ¥{{ (maxActiveSkuPriceCent / 100).toFixed(2) }}
             </span>
-            <span class="pdp-v2-price-pill">校内自提特惠</span>
           </div>
-          <div class="pdp-v2-price-sub">
-            <span class="pdp-v2-sub-label">履约权益</span>
-            <span class="pdp-v2-sub-copy">
-              {{ categoryName ? categoryName + '现货直供 · ' : '' }}免配送费 · 凭 6 位取件码到店秒取
-            </span>
+          <div class="pdp-v2-price-badges">
+            <span class="pdp-v2-price-pill">学生特惠</span>
+            <span class="pdp-v2-price-pill">到店即取</span>
           </div>
         </div>
 
-        <div class="pdp-v2-pickup-rows">
+        <div class="pdp-v2-pickup-rows is-compact">
           <div class="pdp-v2-meta-row">
-            <span class="pdp-v2-meta-label">自提门店</span>
+            <span class="pdp-v2-meta-label">自提</span>
             <div class="pdp-v2-meta-val">
               <button type="button" class="pdp-v2-store-link" @click="$emit('visit-store')">
-                {{
-                  product.merchantStoreName ||
-                  merchant.storeName ||
-                  product.merchantName ||
-                  merchant.name ||
-                  '校内门店'
-                }}
+                {{ storeLabelShort }}
               </button>
-              <span v-if="product.merchantLocation || merchant.location" class="pdp-v2-meta-muted">
-                （{{ product.merchantLocation || merchant.location }}）
-              </span>
+              <span class="pdp-v2-meta-muted">（{{ businessHoursShort }}）</span>
             </div>
           </div>
           <div class="pdp-v2-meta-row">
-            <span class="pdp-v2-meta-label">自提时间</span>
-            <div class="pdp-v2-meta-val">
-              <span>下单后凭自提码到店即取</span>
-              <span class="pdp-v2-meta-muted">
-                · 营业时间：{{ merchant.businessHours || '08:00 - 22:00' }}
-              </span>
-            </div>
-          </div>
-          <div class="pdp-v2-meta-row">
-            <span class="pdp-v2-meta-label">库存状态</span>
+            <span class="pdp-v2-meta-label">库存</span>
             <div class="pdp-v2-meta-val">
               <span
                 class="pdp-v2-stock-text"
@@ -496,7 +478,7 @@ function closeLightbox() {
 
         <div class="pdp-v2-sku-panel">
           <div class="pdp-v2-sku-row">
-            <span class="pdp-v2-meta-label">选择规格</span>
+            <span class="pdp-v2-meta-label">规格</span>
             <div class="sku-picker pdp-v2-sku-picker">
               <button
                 v-for="s in product.skus"
@@ -511,7 +493,7 @@ function closeLightbox() {
                 <small v-if="s.status !== 'ACTIVE'" class="sku-state">已下架</small>
                 <small v-else-if="Number(s.available) <= 0" class="sku-state">无货</small>
                 <small v-else-if="(product.skus || []).length > 1" class="pdp-v2-sku-price">
-                  {{ money(s.priceCent) }}
+                  ¥{{ (Number(s.priceCent || 0) / 100).toFixed(2) }}
                 </small>
               </button>
             </div>
@@ -534,7 +516,6 @@ function closeLightbox() {
                   <Icon name="plus" :size="14" />
                 </button>
               </div>
-              <span class="stock-live-text">库存 {{ activeSku.available || 0 }} 件</span>
             </div>
           </div>
         </div>
@@ -566,7 +547,7 @@ function closeLightbox() {
           <span><Icon name="check" :size="13" />校内现货</span>
           <span><Icon name="check" :size="13" />凭码秒取</span>
           <span><Icon name="check" :size="13" />实时库存</span>
-          <span><Icon name="check" :size="13" />未取可退</span>
+          <span><Icon name="check" :size="13" />到店可取</span>
         </div>
       </div>
 

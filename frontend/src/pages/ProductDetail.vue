@@ -5,6 +5,7 @@ import ProductGalleryAndSpecs, {
   normalizeGalleryImages,
   resolveDefaultDetailSku,
   splitDetailPrice,
+  splitFixedDetailPrice,
 } from '../components/ProductGalleryAndSpecs.vue';
 import ProductAiDrawer from '../components/ProductAiDrawer.vue';
 import ProductImage from '../components/ProductImage.vue';
@@ -109,10 +110,12 @@ export default {
     });
 
     const similarProducts = computed(() => {
-      const seen = new Set([
-        product.value?.productId,
-        ...hotRankingTop3.value.map((x) => x.productId),
-      ]);
+      const seenIds = new Set([product.value?.productId]);
+      const seenTitles = new Set([product.value?.title]);
+      for (const h of hotRankingTop3.value) {
+        if (h?.productId) seenIds.add(h.productId);
+        if (h?.title) seenTitles.add(h.title);
+      }
       const out = [];
       for (const list of [
         sameCategoryPool.value || [],
@@ -122,14 +125,49 @@ export default {
         store.products || [],
       ]) {
         for (const item of list) {
-          if (!item?.productId || seen.has(item.productId)) continue;
-          seen.add(item.productId);
+          if (!item?.productId || seenIds.has(item.productId) || seenTitles.has(item.title)) {
+            continue;
+          }
+          seenIds.add(item.productId);
+          seenTitles.add(item.title);
           out.push(item);
           if (out.length >= 4) return out;
         }
       }
-      if (!out.length) return hotRankingTop3.value.slice(0, 3);
+      if (!out.length) return hotRankingTop3.value.slice(0, 4);
       return out;
+    });
+
+    const showcasePhotos = computed(() => {
+      const mainUrl = galleryImages.value[0]?.url || product.value?.imageUrl || '';
+      const secondUrl = galleryImages.value[1]?.url || mainUrl;
+      const isZoomFallback = !galleryImages.value[1]?.url;
+      const storeLabel =
+        product.value?.merchantStoreName ||
+        merchant.value?.storeName ||
+        product.value?.merchantName ||
+        merchant.value?.name ||
+        '校内门店';
+      return [
+        {
+          key: 'main',
+          url: mainUrl,
+          caption: '商品主图实拍',
+          zoomed: false,
+        },
+        {
+          key: 'detail',
+          url: secondUrl,
+          caption: '产品细节特写',
+          zoomed: isZoomFallback,
+        },
+        {
+          key: 'store',
+          url: merchantPhoto.value,
+          caption: `${storeLabel}自提实景`,
+          zoomed: false,
+        },
+      ];
     });
 
     const relatedProducts = computed(() => {
@@ -520,6 +558,7 @@ export default {
       preview,
       go,
       splitDetailPrice,
+      splitFixedDetailPrice,
       skuOf,
       priceSku,
       dateTime,
@@ -527,6 +566,7 @@ export default {
       merchantPhoto,
       categoryName,
       galleryImages,
+      showcasePhotos,
       add,
       load,
       pathId,
@@ -571,7 +611,7 @@ export default {
       @retry="load"
     />
 
-    <template v-else-if="product">
+    <div v-else-if="product" class="detail-info pdp-v2-shell">
       <nav class="mall-breadcrumb pdp-v2-breadcrumb" aria-label="面包屑导航">
         <button type="button" @click="go('/')">首页</button>
         <span class="crumb-sep">&gt;</span>
@@ -659,13 +699,11 @@ export default {
                   <b class="rtl-price"
                     ><em class="yen">¥</em
                     ><b class="int">{{
-                      splitDetailPrice((priceSku(item) || skuOf(item))?.priceCent).int
+                      splitFixedDetailPrice((priceSku(item) || skuOf(item))?.priceCent).int
                     }}</b
-                    ><i
-                      v-if="splitDetailPrice((priceSku(item) || skuOf(item))?.priceCent).dec"
-                      class="dec"
-                      >{{ splitDetailPrice((priceSku(item) || skuOf(item))?.priceCent).dec }}</i
-                    ></b
+                    ><i class="dec">{{
+                      splitFixedDetailPrice((priceSku(item) || skuOf(item))?.priceCent).dec
+                    }}</i></b
                   >
                 </div>
               </button>
@@ -756,104 +794,19 @@ export default {
             </button>
           </div>
 
-          <!-- Tab 1: 宝贝详情 -->
-          <div v-if="activeTab === 'detail'" class="pdp-v2-tab-panel">
-            <div v-if="aiAnalysis" class="pdp-v2-ai-assistant-card">
-              <div class="pdp-v2-ai-assistant-head">
-                <span class="pdp-v2-ai-bot-tag"
-                  ><Icon name="bot" :size="15" />青柠AI导购助手分析推荐</span
-                >
-                <button
-                  type="button"
-                  class="pdp-v2-ai-quick-cta"
-                  @click="openAiDrawer(aiAnalysis.pairPrompt)"
-                >
-                  <Icon name="sparkles" :size="13" />一键AI搭配
-                </button>
-              </div>
-              <div class="pdp-v2-ai-assistant-body">
-                <span class="pdp-v2-ai-avatar"><Icon name="sparkles" :size="18" /></span>
-                <p>
-                  <strong>「{{ aiAnalysis.sceneBadge }}」：</strong>{{ aiAnalysis.summary }}
-                </p>
-              </div>
+          <!-- Tab 1: 宝贝详情（极简 3 图实拍展示，去除冗余参数表/重复横幅/流程解释） -->
+          <div v-if="activeTab === 'detail'" class="pdp-v2-tab-panel pdp-v2-gallery-tab">
+            <div class="pdp-v2-triptych">
+              <figure v-for="card in showcasePhotos" :key="card.key" class="pdp-v2-triptych-card">
+                <div class="pdp-v2-triptych-frame" :class="{ 'is-zoom-detail': card.zoomed }">
+                  <ProductImage :src="card.url" :alt="card.caption" />
+                </div>
+                <figcaption>{{ card.caption }}</figcaption>
+              </figure>
             </div>
-
-            <div class="pdp-v2-param-grid">
-              <div>
-                <span>商品名称</span><strong>{{ product.title }}</strong>
-              </div>
-              <div>
-                <span>所属分类</span><strong>{{ categoryName }}</strong>
-              </div>
-              <div>
-                <span>当前规格</span><strong>{{ sku.specKey || '标准装' }}</strong>
-              </div>
-              <div>
-                <span>自提门店</span>
-                <strong>{{ product.merchantStoreName || merchant.name || '校内门店' }}</strong>
-              </div>
-              <div>
-                <span>取货地点</span>
-                <strong>{{ product.merchantLocation || merchant.location || '校内自提点' }}</strong>
-              </div>
-              <div>
-                <span>实时库存</span><strong>{{ sku.available || 0 }} 件</strong>
-              </div>
-            </div>
-
-            <div class="pdp-v2-editorial-banner">
-              <div class="pdp-v2-editorial-top">
-                <span class="pdp-v2-editorial-kicker">校园品质直供 · 现货即取</span>
-                <h3>{{ product.title }}</h3>
-                <p>
-                  {{ product.description || '校内门店现货实拍，线上下单即可凭自提码到店核销。' }}
-                </p>
-              </div>
-              <div class="pdp-v2-editorial-photos">
-                <figure v-for="(img, idx) in galleryImages.slice(0, 2)" :key="'ed-' + idx">
-                  <ProductImage :src="img.url" :alt="product.title" />
-                  <figcaption>{{ idx === 0 ? '商品主图实拍' : '更多细节展示' }}</figcaption>
-                </figure>
-                <figure>
-                  <ProductImage :src="merchantPhoto" :alt="merchant.name || '自提门店'" />
-                  <figcaption>
-                    {{ product.merchantStoreName || merchant.name || '校内门店' }}自提实景
-                  </figcaption>
-                </figure>
-              </div>
-            </div>
-
-            <div class="pdp-v2-pickup-flow">
-              <h4>取餐自提流程</h4>
-              <ol class="pdp-v2-flow-steps">
-                <li>
-                  <span class="pdp-v2-step-num">1</span>
-                  <div>
-                    <strong>线上支付</strong>
-                    <small>选好规格下单，即时锁定门店现货</small>
-                  </div>
-                </li>
-                <li>
-                  <span class="pdp-v2-step-num">2</span>
-                  <div>
-                    <strong>获取自提码</strong>
-                    <small>订单页自动生成 6 位数字码与二维码</small>
-                  </div>
-                </li>
-                <li>
-                  <span class="pdp-v2-step-num">3</span>
-                  <div>
-                    <strong>到店核销取货</strong>
-                    <small
-                      >{{
-                        product.merchantLocation || merchant.location || '前往所属门店'
-                      }}出示核销</small
-                    >
-                  </div>
-                </li>
-              </ol>
-            </div>
+            <p v-if="product.description" class="pdp-v2-detail-desc">
+              {{ product.description }}
+            </p>
           </div>
 
           <!-- Tab 2: AI智能导购测评 -->
@@ -995,13 +948,11 @@ export default {
                   <b class="rtl-price"
                     ><em class="yen">¥</em
                     ><b class="int">{{
-                      splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).int
+                      splitFixedDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).int
                     }}</b
-                    ><i
-                      v-if="splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec"
-                      class="dec"
-                      >{{ splitDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec }}</i
-                    ></b
+                    ><i class="dec">{{
+                      splitFixedDetailPrice((priceSku(rp) || skuOf(rp))?.priceCent).dec
+                    }}</i></b
                   >
                 </div>
               </button>
@@ -1010,7 +961,7 @@ export default {
           </div>
         </aside>
       </div>
-    </template>
+    </div>
 
     <ProductAiDrawer
       :open="aiDrawerOpen"

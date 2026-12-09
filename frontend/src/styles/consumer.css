@@ -13346,3 +13346,203 @@ html[data-consumer-theme='taobao'] body,
     padding: 14px;
   }
 }
+
+
+/* ==========================================================================
+   V5.1 详情页极简做减法 + 3 图实拍纵版展示 + 右下相似推荐防重叠加固
+   ========================================================================== */
+
+.pdp-v2-short-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pdp-v2-short-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #fff6ee;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.pdp-v2-short-pill.is-ai {
+  border: 0;
+  background: linear-gradient(95deg, #e0f2fe 0%, #ede9fe 100%);
+  color: #4f46e5;
+  cursor: pointer;
+}
+
+.pdp-v2-short-pill.is-ai:hover {
+  filter: brightness(0.97);
+}
+
+.pdp-v2-price-banner.is-compact {
+  padding: 15px 18px;
+  gap: 9px;
+}
+
+.pdp-v2-price-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdp-v2-pickup-rows.is-compact {
+  padding: 8px 0 10px;
+  gap: 6px;
+}
+
+/* 宝贝详情：极简 3 图实拍纵版展示 */
+.pdp-v2-gallery-tab {
+  gap: 16px;
+}
+
+.pdp-v2-triptych {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.pdp-v2-triptych-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pdp-v2-triptych-frame {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f6f7f9;
+  border: 1px solid #f0f2f5;
+}
+
+.pdp-v2-triptych-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pdp-v2-triptych-frame.is-zoom-detail img {
+  transform: scale(1.36);
+  transform-origin: center center;
+}
+
+.pdp-v2-triptych-card figcaption {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: #525b6d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdp-v2-detail-desc {
+  margin: 2px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #f2f3f6;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #6b7280;
+}
+
+/* 右下角「校园相似推荐」与右上「校园热销排行」防塌陷防重叠加固 */
+.pdp-v2-similar-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+
+.pdp-v2-similar-item {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 82px !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 11px !important;
+  padding: 7px 8px !important;
+  background: #f9fafb !important;
+  border: 1px solid #f0f2f5 !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+}
+
+.pdp-v2-similar-item:hover {
+  background: #fff7f0 !important;
+  border-color: #ffd8bd !important;
+}
+
+.pdp-v2-similar-copy {
+  min-width: 0 !important;
+  flex: 1 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  line-height: 1.3 !important;
+}
+
+.pdp-v2-similar-copy strong {
+  margin: 0 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+  color: #11192d !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+}
+
+.pdp-v2-similar-copy small {
+  margin: 0 !important;
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+  color: #86909c !important;
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.pdp-v2-similar-copy .rtl-price {
+  margin: 0 !important;
+  line-height: 1.2 !important;
+  font-size: 14px !important;
+  color: #ff5000 !important;
+  font-weight: 800 !important;
+}
+
+.pdp-v2-hot-item {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 64px !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 720px) {
+  .pdp-v2-triptych {
+    grid-template-columns: 1fr;
+  }
+
+  .pdp-v2-triptych-frame {
+    aspect-ratio: 4 / 3;
+  }
+}
