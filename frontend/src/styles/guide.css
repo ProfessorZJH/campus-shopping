@@ -1717,3 +1717,32 @@
   background: #fff3eb;
   color: #ff5000;
 }
+
+
+/* ---------- V4.1 AI 导购三栏工作台撑满宽屏高宽占比 ---------- */
+.guide-shell.guide-workbench-3col,
+.guide-shell.guide-workbench-3col.has-proposal {
+  max-width: none;
+  width: 100%;
+}
+
+@media (min-width: 1220px) {
+  .guide-shell.guide-workbench-3col,
+  .guide-shell.guide-workbench-3col.has-proposal {
+    grid-template-columns: 256px minmax(0, 1fr) 340px;
+    gap: 18px;
+  }
+
+  .guide-center-stage {
+    min-height: calc(100vh - 156px);
+    justify-content: space-between;
+  }
+}
+
+@media (min-width: 1520px) {
+  .guide-shell.guide-workbench-3col,
+  .guide-shell.guide-workbench-3col.has-proposal {
+    grid-template-columns: 276px minmax(0, 1fr) 368px;
+    gap: 20px;
+  }
+}

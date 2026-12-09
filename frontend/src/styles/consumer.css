@@ -10797,3 +10797,86 @@ html[data-consumer-theme='taobao'] body,
     height: 56px;
   }
 }
+
+
+/* ==========================================================================
+   V4.1 打破 1240px 窄版心限制：释放 1440px / 1920px 宽屏 90%+ 空间占比（对齐 taobao.com）
+   - 顶栏 / 工具条 / 主内容区流式扩展至 1680px（右侧为 50px 悬浮竖条留出 76px 安全区）
+   - 宽屏商品流升级为 6 列全幅大图卡片（>=1480px 6列，1280-1479px 5列）
+   - 首屏 Bento 比例与缩略图同步放大，画面饱满有呼吸感
+   ========================================================================== */
+
+.consumer-mode-taobao .consumer-width,
+.consumer-mode-taobao .consumer-header-inner,
+.consumer-mode-taobao .bt-utility-inner {
+  max-width: 1680px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (min-width: 1100px) {
+  .consumer-mode-taobao .consumer-width,
+  .consumer-mode-taobao .consumer-header-inner,
+  .consumer-mode-taobao .bt-utility-inner {
+    padding-left: 36px;
+    padding-right: 76px;
+  }
+
+  .consumer-mode-taobao .header-search-col.taobao-search-col {
+    flex: 1 1 auto;
+    max-width: 740px;
+  }
+
+  .tb25-bento-stage {
+    grid-template-columns: 244px minmax(0, 1fr) 264px;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .tb25-ai-hero {
+    min-height: 204px;
+    padding: 22px 24px;
+  }
+
+  .tb25-ai-hero h2 {
+    font-size: 22px;
+  }
+
+  .tb25-scene-thumb {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+@media (min-width: 1480px) {
+  .consumer-mode-taobao .consumer-width,
+  .consumer-mode-taobao .consumer-header-inner,
+  .consumer-mode-taobao .bt-utility-inner {
+    padding-left: 44px;
+    padding-right: 84px;
+  }
+
+  .tb25-bento-stage {
+    grid-template-columns: 264px minmax(0, 1fr) 288px;
+    gap: 18px;
+  }
+
+  .tb25-ai-hero {
+    min-height: 218px;
+    padding: 24px 26px;
+  }
+
+  .tb25-ai-hero h2 {
+    font-size: 24px;
+  }
+
+  .tb25-scene-thumb {
+    width: 108px;
+    height: 108px;
+  }
+
+  .home-instant-layout.is-full-feed .home-product-grid.grid-taobao {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
