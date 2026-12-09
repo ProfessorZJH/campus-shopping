@@ -612,6 +612,13 @@ function closeLightbox() {
                 :key="s.skuId"
                 type="button"
                 :class="{ active: activeSku.skuId === s.skuId }"
+                :aria-label="
+                  s.status !== 'ACTIVE'
+                    ? s.specKey + ' 已下架'
+                    : Number(s.available) <= 0
+                      ? s.specKey + ' 无货'
+                      : s.specKey
+                "
                 :aria-pressed="activeSku.skuId === s.skuId"
                 :disabled="busy || s.status !== 'ACTIVE' || Number(s.available) <= 0"
                 @click="onSelectSku(s.skuId)"

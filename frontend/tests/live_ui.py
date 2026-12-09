@@ -91,7 +91,7 @@ def verify_cart_sku(page, browser, base, admin, password, checks):
         expect(page.get_by_role('button', name='停用蓝色验收规格', exact=True)).to_be_visible()
         checks.append('真实商户页面独立停用/启用 SKU，最后一个有效 SKU 不可停用')
         page.goto(base + '/#/', wait_until='domcontentloaded')
-        page.get_by_role('button', name='库存验收专用笔', exact=True).click()
+        page.locator('.home-product').filter(has_text='库存验收专用笔').locator('.home-product-open').click()
         page.get_by_role('button', name='黑色验收规格', exact=True).click()
         page.get_by_role('button', name='增加数量', exact=True).click()
         with page.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as rejected_add:
@@ -161,9 +161,9 @@ def verify_frontend_remediation(page, browser, admin_context, base, prefix, merc
         call(page.request, 'POST', prefix + '/products/' + product['productId'] + '/publish', {'published': True})
         page.goto(base + '/#/', wait_until='domcontentloaded')
         card = page.locator('.home-product').filter(has_text=product['title'])
-        expect(card).to_contain_text('¥8 起')
+        expect(card).to_contain_text('¥8.00 起')
         expect(card).to_contain_text('联调规格B')
-        card.click()
+        card.locator('.home-product-open').click()
         page.get_by_role('button', name='联调规格A', exact=True).click()
         for _ in range(4):
             page.get_by_role('button', name='增加数量', exact=True).click()
