@@ -186,15 +186,15 @@ export default {
         .trim()
         .toLowerCase();
       if (!q) return [];
-      return store.products
-        .filter(
-          (p) =>
-            p.status === 'PUBLISHED' &&
-            (String(p.title || '') + ' ' + String(p.description || '') + ' ' + currentShopName(p))
-              .toLowerCase()
-              .includes(q),
-        )
-        .slice(0, 5);
+      const published = store.products.filter((p) => p.status === 'PUBLISHED');
+      const direct = published.filter((p) => {
+        const specs = (p.skus || []).map((s) => s.specKey || '').join(' ');
+        return (String(p.title || '') + ' ' + String(p.description || '') + ' ' + specs)
+          .toLowerCase()
+          .includes(q);
+      });
+      if (direct.length) return direct.slice(0, 5);
+      return published.filter((p) => currentShopName(p).toLowerCase().includes(q)).slice(0, 5);
     });
 
     function onDocClickPopovers(event) {
