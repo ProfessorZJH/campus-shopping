@@ -141,6 +141,47 @@ export function clampDetailQuantity(next: number, available: unknown): number {
   if (maxStock <= 0) return 1;
   return Math.max(1, Math.min(99, maxStock, raw));
 }
+
+export interface MagnifierState {
+  lensX: number;
+  lensY: number;
+  lensW: number;
+  lensH: number;
+  txPercent: number;
+  tyPercent: number;
+  scalePercent: number;
+}
+
+/**
+ * 电商主图局部放大镜坐标映射（淘宝 PC 同款原理）：
+ * 取景框尺寸 = 原图尺寸 / zoom，使右侧放大视口与取景框呈严格 1:1 对应，边缘零溢出。
+ */
+export function computeMagnifierState(
+  pointerX: number,
+  pointerY: number,
+  boxWidth: number,
+  boxHeight: number,
+  zoom = 2.4,
+): MagnifierState {
+  const safeW = Math.max(1, Number(boxWidth) || 1);
+  const safeH = Math.max(1, Number(boxHeight) || 1);
+  const safeZoom = Math.max(1.2, Math.min(5, Number(zoom) || 2.4));
+  const lensW = safeW / safeZoom;
+  const lensH = safeH / safeZoom;
+  const maxX = Math.max(0, safeW - lensW);
+  const maxY = Math.max(0, safeH - lensH);
+  const lensX = Math.max(0, Math.min(maxX, (Number(pointerX) || 0) - lensW / 2));
+  const lensY = Math.max(0, Math.min(maxY, (Number(pointerY) || 0) - lensH / 2));
+  return {
+    lensX,
+    lensY,
+    lensW,
+    lensH,
+    txPercent: lensX === 0 ? 0 : -(lensX / safeW) * 100,
+    tyPercent: lensY === 0 ? 0 : -(lensY / safeH) * 100,
+    scalePercent: safeZoom * 100,
+  };
+}
 </script>
 
 <script setup lang="ts">
@@ -185,6 +226,55 @@ const emit = defineEmits<{
 const imageIndex = ref(0);
 const touchStartX = ref<number | null>(null);
 const lightboxOpen = ref(false);
+const mainArtEl = ref<HTMLElement | null>(null);
+const zoomActive = ref(false);
+const zoomState = ref<MagnifierState>(computeMagnifierState(0, 0, 400, 400, 2.4));
+
+const ZOOM_FACTOR = 2.4;
+
+function canUseDesktopMagnifier(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.innerWidth < 1024) return false;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return false;
+  }
+  return Boolean(currentImage.value?.url);
+}
+
+function updateZoomFromPointer(event: MouseEvent) {
+  if (!canUseDesktopMagnifier()) {
+    zoomActive.value = false;
+    return;
+  }
+  const el = mainArtEl.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  zoomState.value = computeMagnifierState(
+    event.clientX - rect.left,
+    event.clientY - rect.top,
+    rect.width,
+    rect.height,
+    ZOOM_FACTOR,
+  );
+  zoomActive.value = true;
+}
+
+function closeZoom() {
+  zoomActive.value = false;
+}
+
+const lensStyle = computed(() => ({
+  width: `${zoomState.value.lensW.toFixed(1)}px`,
+  height: `${zoomState.value.lensH.toFixed(1)}px`,
+  transform: `translate3d(${zoomState.value.lensX.toFixed(1)}px, ${zoomState.value.lensY.toFixed(1)}px, 0)`,
+}));
+
+const zoomedImgStyle = computed(() => ({
+  width: `${zoomState.value.scalePercent}%`,
+  height: `${zoomState.value.scalePercent}%`,
+  transform: `translate3d(${zoomState.value.txPercent.toFixed(3)}%, ${zoomState.value.tyPercent.toFixed(3)}%, 0)`,
+}));
 
 watch(
   () => props.product?.productId,
@@ -330,7 +420,7 @@ function closeLightbox() {
 <template>
   <div class="detail-cabin-card pdp-v2-hero-card">
     <div class="detail-layout pdp-v2-tri-grid">
-      <!-- 左栏：主图画廊 + 悬停缩略图 + 收藏/分享 -->
+      <!-- 左栏：淘宝同款左侧竖排缩略图轨 + 主图画廊（悬停局部放大镜）+ 收藏/分享 -->
       <div
         class="detail-gallery-col pdp-v2-gallery"
         role="region"
@@ -338,62 +428,99 @@ function closeLightbox() {
         :aria-label="product.title + ' 商品图片'"
         @keydown="onGalleryKeydown"
       >
-        <div
-          class="detail-art pdp-v2-main-art"
-          @touchstart.passive="onTouchStart"
-          @touchend.passive="onTouchEnd"
-        >
-          <span
-            v-if="photoBadgeText"
-            class="pdp-v2-photo-badge"
-            :class="{
-              'is-soldout': totalAvailable <= 0,
-              'is-scarce': totalAvailable > 0 && totalAvailable <= 10,
-            }"
-          >
-            {{ photoBadgeText }}
-          </span>
-          <button
-            type="button"
-            class="detail-art-trigger"
-            aria-label="查看大图"
-            @click="lightboxOpen = true"
-          >
-            <ProductImage :src="currentImage.url" :alt="product.title" loading="eager" />
-          </button>
-          <button
-            v-if="detailImages.length > 1"
-            type="button"
-            class="detail-image-prev"
-            aria-label="上一张"
-            @click="prevImage"
-          >
-            ‹
-          </button>
-          <button
-            v-if="detailImages.length > 1"
-            type="button"
-            class="detail-image-next"
-            aria-label="下一张"
-            @click="nextImage"
-          >
-            ›
-          </button>
-        </div>
+        <div class="pdp-v2-gallery-stage" :class="{ 'has-thumb-rail': detailImages.length > 1 }">
+          <div v-if="detailImages.length > 1" class="detail-image-thumbs pdp-v2-thumbs-rail">
+            <button
+              v-for="(img, i) in detailImages"
+              :key="(img.imageId || img.url) + ':' + i"
+              type="button"
+              :class="{ active: i === imageIndex }"
+              :aria-label="'查看第 ' + (i + 1) + ' 张商品图'"
+              :aria-pressed="i === imageIndex"
+              @mouseenter="imageIndex = i"
+              @click="imageIndex = i"
+            >
+              <ProductImage :src="img.url" :alt="product.title" />
+            </button>
+          </div>
 
-        <div v-if="detailImages.length > 1" class="detail-image-thumbs pdp-v2-thumbs">
-          <button
-            v-for="(img, i) in detailImages"
-            :key="(img.imageId || img.url) + ':' + i"
-            type="button"
-            :class="{ active: i === imageIndex }"
-            :aria-label="'查看第 ' + (i + 1) + ' 张商品图'"
-            :aria-pressed="i === imageIndex"
-            @mouseenter="imageIndex = i"
-            @click="imageIndex = i"
-          >
-            <ProductImage :src="img.url" :alt="product.title" />
-          </button>
+          <div class="pdp-v2-main-wrap">
+            <div
+              ref="mainArtEl"
+              class="detail-art pdp-v2-main-art"
+              :class="{ 'is-zooming': zoomActive }"
+              @mouseenter="updateZoomFromPointer"
+              @mousemove="updateZoomFromPointer"
+              @mouseleave="closeZoom"
+              @touchstart.passive="onTouchStart"
+              @touchend.passive="onTouchEnd"
+            >
+              <span
+                v-if="photoBadgeText"
+                class="pdp-v2-photo-badge"
+                :class="{
+                  'is-soldout': totalAvailable <= 0,
+                  'is-scarce': totalAvailable > 0 && totalAvailable <= 10,
+                }"
+              >
+                {{ photoBadgeText }}
+              </span>
+              <button
+                type="button"
+                class="detail-art-trigger"
+                aria-label="查看大图"
+                @click="
+                  closeZoom();
+                  lightboxOpen = true;
+                "
+              >
+                <ProductImage :src="currentImage.url" :alt="product.title" loading="eager" />
+              </button>
+              <div
+                v-if="zoomActive"
+                class="pdp-v2-zoom-lens"
+                :style="lensStyle"
+                aria-hidden="true"
+              ></div>
+              <span v-if="!zoomActive" class="pdp-v2-zoom-hint" aria-hidden="true">
+                <Icon name="search" :size="11" />
+                <span>悬停局部放大</span>
+              </span>
+              <button
+                v-if="detailImages.length > 1"
+                type="button"
+                class="detail-image-prev"
+                aria-label="上一张"
+                @mouseenter.stop="closeZoom"
+                @click.stop="prevImage"
+              >
+                ‹
+              </button>
+              <button
+                v-if="detailImages.length > 1"
+                type="button"
+                class="detail-image-next"
+                aria-label="下一张"
+                @mouseenter.stop="closeZoom"
+                @click.stop="nextImage"
+              >
+                ›
+              </button>
+            </div>
+
+            <!-- 淘宝同款右侧悬浮高倍局部放大视口 -->
+            <div v-if="zoomActive" class="pdp-v2-zoom-pane" aria-hidden="true">
+              <div class="pdp-v2-zoom-pane-inner">
+                <ProductImage
+                  :src="currentImage.url"
+                  :alt="product.title + ' 局部放大'"
+                  class="pdp-v2-zoom-pane-img"
+                  :style="zoomedImgStyle"
+                />
+              </div>
+              <span class="pdp-v2-zoom-badge">2.4× 细节放大</span>
+            </div>
+          </div>
         </div>
 
         <div class="pdp-v2-social-bar">
