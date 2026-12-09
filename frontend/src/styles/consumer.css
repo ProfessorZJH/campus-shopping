@@ -11381,3 +11381,181 @@ html[data-consumer-theme='taobao'] body,
   background: #ff5000;
   color: #ffffff;
 }
+
+
+/* ==========================================================================
+   V4.3 淘宝 2025 旗舰精修：
+   - 首屏垂距收紧 ~90px，1920x1080 首屏完整露出第 1 排 6 张卡价格与 + 按钮 + 第 2 排自然探头
+   - 左侧分类栏干净粗体无副词干扰
+   - 4 张校园场景卡无缝融入 3D 质感图标（去掉方框白底）
+   - 顶栏选中胶囊（柔和浅橙）与 AI 导购轻描边白胶囊平衡克制
+   ========================================================================== */
+
+.consumer-mode-taobao .consumer-main {
+  padding-top: 10px;
+}
+
+.consumer-mode-taobao .consumer-header-inner {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.consumer-mode-taobao .desktop-consumer-nav button.selected:not(.nav-ai-featured) {
+  background: #fff3eb;
+  color: #ff5000;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-weight: 700;
+}
+
+.consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured {
+  background: #ffffff;
+  border: 1px solid #e6e8ec;
+  color: #11192d;
+  box-shadow: 0 1px 3px rgba(17, 25, 45, 0.04);
+}
+
+.consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured:hover,
+.consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured.selected {
+  background: #fff3eb;
+  border-color: #ffd5ba;
+  color: #ff5000;
+  box-shadow: none;
+}
+
+/* 左侧分类栏：清爽粗体单列，高留白呼吸感 */
+.tb25-cat-rail {
+  padding: 10px 12px;
+  gap: 6px;
+}
+
+.tb25-cat-row {
+  padding: 6px 10px;
+}
+
+.tb25-cat-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #11192d;
+}
+
+.tb25-cat-row:hover .tb25-cat-name,
+.tb25-cat-row.active .tb25-cat-name {
+  color: #ff5000;
+}
+
+/* 首屏 Bento 精紧高度：确保 1080p 首屏完整展示整排 6 张商品卡片的价格与 + 按钮 */
+.tb25-bento-stage {
+  margin-bottom: 14px !important;
+}
+
+.tb25-center-bento {
+  gap: 10px;
+}
+
+.tb25-ai-hero {
+  min-height: 162px !important;
+  padding: 16px 20px !important;
+  gap: 7px;
+}
+
+.tb25-ai-hero h2 {
+  font-size: 20px !important;
+}
+
+.tb25-value-card {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.tb25-scene-tile {
+  padding: 10px 10px 9px;
+  gap: 6px;
+}
+
+/* 3D 场景图标无缝融入 #F6F7F9 卡片（去掉生硬白框） */
+.tb25-scene-thumb {
+  width: 86px !important;
+  height: 86px !important;
+  background: transparent;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tb25-scene-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+  filter: drop-shadow(0 6px 10px rgba(17, 25, 45, 0.08));
+}
+
+.tb25-user-card {
+  padding: 14px 16px 12px;
+  gap: 10px;
+}
+
+.tb25-user-cta {
+  height: 38px;
+}
+
+.tb25-user-shortcuts button {
+  padding: 5px 2px;
+}
+
+/* 极简分类底线 Tab + 柔和浅橙排序胶囊 */
+.consumer-mode-taobao .home-decision-sticky {
+  padding: 2px 0 8px;
+  margin-bottom: 12px;
+}
+
+.consumer-mode-taobao .campus-cat-bar-wrap {
+  margin-bottom: 4px;
+}
+
+.consumer-mode-taobao .campus-cat-tab {
+  padding: 7px 4px;
+  font-size: 14px;
+}
+
+.consumer-mode-taobao .sort-tabs button.active {
+  background: #fff3eb;
+  color: #ff5000;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+/* 商品卡片精紧垂距，在保持 2 行定高基线对齐的同时让整排卡片更利落 */
+.home-product.card-taobao {
+  padding: 4px;
+}
+
+.home-product.card-taobao .home-product-info {
+  padding: 8px 4px 4px;
+  gap: 4px;
+}
+
+.home-product.card-taobao .home-product-title-line {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+}
+
+.home-product.card-taobao .home-product-open {
+  font-size: 13.5px;
+  line-height: 18px;
+}
+
+.home-product.card-taobao .product-price-row {
+  padding-top: 4px;
+  min-height: 32px;
+}
+
+.home-product.card-taobao .product-photo-badge.is-instock {
+  background: #ff5000;
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 2px 8px;
+}

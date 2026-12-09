@@ -107,7 +107,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '冰拿铁与低糖茶饮现货',
     categoryCode: 'drink',
     tone: 'amber',
-    img: './images/category-drinks.webp',
+    img: './images/scene-coffee-3d.svg',
     aiPrompt: '预算20元以内，帮我搭一份早课提神饮品，要校内有货的',
   },
   {
@@ -116,7 +116,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '熬夜充能 · 泡面速食自提',
     categoryCode: 'food',
     tone: 'lavender',
-    img: './images/category-snacks.webp',
+    img: './images/scene-snack-3d.svg',
     aiPrompt: '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶',
   },
   {
@@ -125,7 +125,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '考场必备 · 中性笔活页本',
     categoryCode: 'stationery',
     tone: 'sky',
-    img: './images/category-stationery.webp',
+    img: './images/scene-stationery-3d.svg',
     aiPrompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
   },
   {
@@ -134,7 +134,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '当日现切 · 课间鲜果杯',
     categoryCode: 'fruit',
     tone: 'peach',
-    img: './images/category-fruit.webp',
+    img: './images/scene-fruit-3d.svg',
     aiPrompt: '推荐一份校内当日现切鲜果杯，预算20元以内',
   },
 ];
@@ -490,7 +490,6 @@ onUnmounted(() => {
           @click="emit('select-category', c.code)"
         >
           <span class="tb25-cat-name">{{ c.name }}</span>
-          <small class="tb25-cat-sub">{{ categorySubKeywords(c) }}</small>
         </button>
       </div>
       <div v-if="shops.length" class="tb25-rail-stores" aria-label="校内自提门店">
