@@ -202,7 +202,7 @@ function proceedToCart() {
 
 onMounted(loadBag);
 
-watch([() => store.identityVersion, () => props.refreshKey], () => {
+watch([() => store.identityVersion, () => store.user?.userId, () => props.refreshKey], () => {
   loadBag();
 });
 </script>

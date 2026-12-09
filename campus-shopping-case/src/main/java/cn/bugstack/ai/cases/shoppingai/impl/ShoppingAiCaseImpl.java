@@ -364,8 +364,19 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         String safeHint = hint == null ? "" : hint.strip();
         String safeFilename = filename == null ? "" : filename.strip();
 
-        List<cn.bugstack.ai.cases.catalog.model.ProductReadModel> liveCatalog =
-            catalogQuery == null ? List.of() : catalogQuery.publicPage(normalizedMerchant, "", null, null, null, 1, 200, "STOCK_DESC").items();
+        List<cn.bugstack.ai.cases.catalog.model.ProductReadModel> liveCatalog = new java.util.ArrayList<>();
+        if (catalogQuery != null) {
+            var firstPage = catalogQuery.publicPage(normalizedMerchant, "", null, null, null, 1, 100, "STOCK_DESC");
+            if (firstPage != null && firstPage.items() != null) {
+                liveCatalog.addAll(firstPage.items());
+                if (firstPage.items().size() == 100 && firstPage.total() > 100) {
+                    var secondPage = catalogQuery.publicPage(normalizedMerchant, "", null, null, null, 2, 100, "STOCK_DESC");
+                    if (secondPage != null && secondPage.items() != null) {
+                        liveCatalog.addAll(secondPage.items());
+                    }
+                }
+            }
+        }
         List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchOfferVO> offers = liveCatalog
             .stream()
             .filter(p -> p != null && p.product() != null)

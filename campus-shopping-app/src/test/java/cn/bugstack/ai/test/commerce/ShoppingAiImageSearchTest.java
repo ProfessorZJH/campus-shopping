@@ -75,7 +75,7 @@ class ShoppingAiImageSearchTest {
         ProductReadModel tea = product("prod-tea", "m-1", "无糖原叶乌龙茶", "drink", "PUBLISHED", "sku-1", 600L, 18L);
         ProductReadModel draft = product("prod-draft", "m-1", "已下架饮品", "drink", "UNPUBLISHED", "sku-2", 500L, 5L);
 
-        when(catalogQuery.publicPage(null, "", null, null, null, 1, 200, "STOCK_DESC")).thenReturn(new ProductPage(List.of(tea), 1L));
+        when(catalogQuery.publicPage(null, "", null, null, null, 1, 100, "STOCK_DESC")).thenReturn(new ProductPage(List.of(tea), 1L));
         when(engine.imageSearch(eq("tea.png"), eq("image/png"), any(), eq("要无糖"), anyList(), eq(6))).thenReturn(
             new AiImageSearchVO("VISION_LLM", "无糖乌龙茶", "drink", List.of("乌龙茶", "无糖"), "瓶装无糖乌龙茶", List.of("prod-draft", "prod-tea"), "")
         );
