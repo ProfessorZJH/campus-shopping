@@ -25,4 +25,6 @@ public interface IShoppingAiApi {
     Response<ProposalResponseDTO> confirm(String proposalId, ConfirmProposalRequestDTO request, Principal principal);
     /** 拒绝提案，不修改购物车。 */
     Response<Void> reject(String proposalId, Principal principal);
+    /** 多模态以图搜商品：识别上传图片并在当前校内实时现货中检索匹配商品，不执行交易写入。 */
+    Response<ImageSearchResponseDTO> imageSearch(ImageSearchRequestDTO request, Principal principal);
 }

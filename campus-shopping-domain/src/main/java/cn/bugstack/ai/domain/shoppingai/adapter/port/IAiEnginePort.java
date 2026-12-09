@@ -78,4 +78,24 @@ public interface IAiEnginePort {
     }
 
     String extract(String filename, String contentType, byte[] bytes);
+
+    /** 多模态以图搜商品：远端仅做视觉识别与候选排序，最终在售状态与价格库存由 Java 领域实时复验。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchVO imageSearch(
+        String filename,
+        String contentType,
+        byte[] bytes,
+        String hint,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchOfferVO> offers,
+        int limit
+    ) {
+        return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchVO(
+            "LOCAL_FALLBACK",
+            "校园商品",
+            "",
+            java.util.List.of(),
+            "当前未启用远端多模态视觉服务，已降级为本地目录检索",
+            java.util.List.of(),
+            "多模态视觉引擎未接入"
+        );
+    }
 }

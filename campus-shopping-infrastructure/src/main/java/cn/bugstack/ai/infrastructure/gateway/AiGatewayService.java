@@ -183,6 +183,10 @@ public class AiGatewayService {
         return post("/v1/products/search", request, AiGatewayDTO.ProductSearchResult.class, CAPABILITY_PRODUCT_SEARCH);
     }
 
+    public AiGatewayDTO.ImageSearchResponse imageSearch(AiGatewayDTO.ImageSearchRequest request) {
+        return post("/v1/products/image-search", request, AiGatewayDTO.ImageSearchResponse.class, CAPABILITY_PRODUCT_SEARCH);
+    }
+
     public void indexProducts(AiGatewayDTO.ProductIndexRequest request) {
         AiGatewayDTO.ProductIndexResult result = post("/v1/products/index", request, AiGatewayDTO.ProductIndexResult.class, CAPABILITY_INDEX);
         if (

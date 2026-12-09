@@ -14,6 +14,7 @@ import {
 } from '../services/offline-pickup-cache';
 import { realtimeHub } from '../services/realtime-hub';
 import { store, go, preview, notify } from '../services/store.js';
+import { executeOrderReorder } from '../services/reorder';
 import { DEMO_ORDERS } from '../services/pages-demo.js';
 import { pathId, safeDecodeId } from '../services/page-utils.js';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
@@ -259,6 +260,27 @@ export default {
     const submitRefund = (reason) => action('/refunds', 'POST', { reason }, true);
     const submitReview = (payload) => action('/reviews', 'POST', payload, true);
 
+    async function reorderOrder(targetOrder) {
+      if (preview || busy.value || loading.value || !targetOrder?.items?.length) return;
+      const current = scope.capture();
+      const mutStamp = ++mutationEpoch;
+      busy.value = true;
+      try {
+        const outcome = await executeOrderReorder(targetOrder.items);
+        if (!current() || mutStamp !== mutationEpoch) return;
+        notify(outcome.summaryMessage);
+        if (outcome.added.length > 0) {
+          go('/cart');
+        }
+      } catch (e) {
+        if (current() && mutStamp === mutationEpoch) {
+          notify(e?.message || '复购失败，请稍后重试');
+        }
+      } finally {
+        if (mutStamp === mutationEpoch) busy.value = false;
+      }
+    }
+
     return {
       ORDER_TABS,
       loading,
@@ -284,6 +306,7 @@ export default {
       payOrder,
       submitRefund,
       submitReview,
+      reorderOrder,
       load,
     };
   },
@@ -347,7 +370,10 @@ export default {
           mode="summary"
           :order="o"
           :merchant-title="merchantName(o.merchantId, o)"
+          :busy="busy"
+          :preview="preview"
           @open="(oid) => go('/orders/' + pathId(oid))"
+          @reorder="reorderOrder"
         />
       </div>
       <UiPagination
@@ -379,6 +405,7 @@ export default {
       @appeal="action('/appeal')"
       @submit-refund="submitRefund"
       @submit-review="submitReview"
+      @reorder="reorderOrder"
     />
     <StatusPanel v-else state="empty" message="未找到订单" />
   </ConsumerShell>

@@ -15,6 +15,7 @@ export interface QuickModalProduct {
   merchantId?: string;
   merchantName?: string;
   merchantStoreName?: string;
+  categoryCode?: string;
   title: string;
   imageUrl?: string;
   skus?: QuickModalSku[];
@@ -65,19 +66,65 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: [];
+  added: [];
+  'switch-product': [product: QuickModalProduct];
 }>();
 
 const scope = requestScope();
+const altScope = requestScope();
 const chosenSku = ref(resolveDefaultSkuId(props.product));
 const count = ref(1);
 const saving = ref(false);
+const alternatives = ref<QuickModalProduct[]>([]);
+
+const isAllSoldOut = computed(() => {
+  const skus = Array.isArray(props.product?.skus) ? props.product.skus : [];
+  return !skus.some((s) => s.status === 'ACTIVE' && Number(s.available) > 0);
+});
+
+async function loadSoldOutAlternatives(target: QuickModalProduct | null | undefined) {
+  alternatives.value = [];
+  if (!target?.productId || !isAllSoldOut.value || !target.categoryCode) return;
+  if (props.preview) {
+    alternatives.value = (store.products as QuickModalProduct[])
+      .filter(
+        (p) =>
+          p.productId !== target.productId &&
+          p.categoryCode === target.categoryCode &&
+          (p.skus || []).some((s) => s.status === 'ACTIVE' && Number(s.available) > 0),
+      )
+      .slice(0, 3);
+    return;
+  }
+  const req = altScope.begin();
+  try {
+    const res = (await api(
+      '/products/page?category=' +
+        encodeURIComponent(target.categoryCode) +
+        '&sort=STOCK_DESC&page=1&size=6',
+      { signal: req.signal },
+    )) as { items?: QuickModalProduct[] } | null;
+    if (!req.current()) return;
+    alternatives.value = (res?.items || [])
+      .filter(
+        (p) =>
+          p.productId !== target.productId &&
+          (p.skus || []).some((s) => s.status === 'ACTIVE' && Number(s.available) > 0),
+      )
+      .slice(0, 3);
+  } catch {
+    // 替代推荐失败不影响主弹窗展示。
+  }
+}
 
 watch(
   () => props.product,
   (nextProduct) => {
     chosenSku.value = resolveDefaultSkuId(nextProduct);
     count.value = 1;
+    loadSoldOutAlternatives(nextProduct);
   },
+  { immediate: true },
 );
 
 const chosen = computed<QuickModalSku>(() => {
@@ -144,6 +191,7 @@ async function addCart() {
     await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: requested } });
     if (!valid()) return;
     store.cartCount = Number(store.cartCount || 0) + requested;
+    emit('added');
     notify('已加入购物车');
     emit('close');
   } catch (err: unknown) {
@@ -219,8 +267,39 @@ async function addCart() {
         :disabled="!canAdd || saving || preview"
         @click="addCart"
       >
-        {{ saving ? '加入中…' : '加入购物车' }}
+        {{ saving ? '加入中…' : isAllSoldOut ? '当前商品已售罄' : '加入购物车' }}
       </button>
+
+      <section
+        v-if="isAllSoldOut && alternatives.length"
+        class="sheet-soldout-alt"
+        aria-label="同类现货替代推荐"
+      >
+        <div class="sheet-soldout-alt-head">
+          <strong>当前已售罄 · 校内同类现货替代</strong>
+        </div>
+        <div class="sheet-soldout-alt-list">
+          <button
+            v-for="alt in alternatives"
+            :key="alt.productId"
+            type="button"
+            class="sheet-soldout-alt-item"
+            @click="emit('switch-product', alt)"
+          >
+            <ProductImage :src="alt.imageUrl" :alt="alt.title" />
+            <div class="sheet-soldout-alt-copy">
+              <strong>{{ alt.title }}</strong>
+              <small>{{ alt.merchantStoreName || alt.merchantName || '校内现货' }}</small>
+            </div>
+            <b>{{
+              money(
+                (alt.skus || []).find((s) => s.status === 'ACTIVE' && Number(s.available) > 0)
+                  ?.priceCent || 0,
+              )
+            }}</b>
+          </button>
+        </div>
+      </section>
     </div>
   </div>
 </template>

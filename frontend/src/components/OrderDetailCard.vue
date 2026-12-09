@@ -254,6 +254,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   open: [orderId: string];
+  reorder: [order: OrderCardView];
   'request-token': [];
   pay: [channel: string];
   cancel: [];
@@ -400,9 +401,23 @@ function onEscapeReview() {
 
     <div class="order-card-foot">
       <span class="order-short-no">#{{ shortOrderId(order.orderId) }}</span>
-      <span class="order-cta-pill" :class="{ urgent: isOrderCtaUrgent(order) }">
-        {{ resolveOrderCardActionText(order) }}
-      </span>
+      <div class="order-card-foot-actions">
+        <span
+          v-if="!preview && order.items?.length && order.status !== 'PENDING_PAYMENT'"
+          role="button"
+          tabindex="0"
+          class="order-reorder-pill"
+          :aria-disabled="busy"
+          @click.stop="if (!busy) emit('reorder', order);"
+          @keydown.enter.stop.prevent="if (!busy) emit('reorder', order);"
+          @keydown.space.stop.prevent="if (!busy) emit('reorder', order);"
+        >
+          再来一单
+        </span>
+        <span class="order-cta-pill" :class="{ urgent: isOrderCtaUrgent(order) }">
+          {{ resolveOrderCardActionText(order) }}
+        </span>
+      </div>
     </div>
   </button>
 
@@ -489,7 +504,22 @@ function onEscapeReview() {
         </div>
       </section>
 
-      <section v-if="visibility.showPostPayActions" class="order-actions">
+      <section
+        v-if="
+          visibility.showPostPayActions ||
+          (detail.items?.length && detail.status !== 'PENDING_PAYMENT')
+        "
+        class="order-actions"
+      >
+        <button
+          v-if="detail.items?.length && detail.status !== 'PENDING_PAYMENT'"
+          type="button"
+          class="outline-button order-reorder-btn"
+          :disabled="visibility.controlsDisabled"
+          @click="emit('reorder', detail)"
+        >
+          <Icon name="refresh" :size="14" />再来一单
+        </button>
         <button
           v-if="visibility.canRequestRefund"
           type="button"

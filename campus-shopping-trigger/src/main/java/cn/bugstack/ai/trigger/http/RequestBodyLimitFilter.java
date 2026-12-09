@@ -28,8 +28,10 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
     /** 普通 JSON 接口请求体上限（256 KiB），缩小大报文与慢速分块内存放大面。 */
     public static final long MAX_JSON_BODY_BYTES = 262_144L;
 
-    /** 仅允许合法单段路径的文档/图片上传路由使用 3 MB 上限，使用 \\A...\\z 拒绝路径穿越与尾部换行伪造路由。 */
-    private static final Pattern UPLOAD_ROUTE_PATTERN = Pattern.compile("\\A/api/v1/(?:knowledge/bases/[^/]+/documents|merchants/[^/]+/(?:store/)?images)\\z");
+    /** 仅允许合法单段路径的文档/图片上传与多模态识图路由使用 3 MB 上限，使用 \\A...\\z 拒绝路径穿越与尾部换行伪造路由。 */
+    private static final Pattern UPLOAD_ROUTE_PATTERN = Pattern.compile(
+        "\\A/api/v1/(?:knowledge/bases/[^/]+/documents|merchants/[^/]+/(?:store/)?images|ai/image-search)\\z"
+    );
     private static final Pattern DIGITS_ONLY = Pattern.compile("\\A[0-9]+\\z");
 
     private final ObjectMapper mapper;

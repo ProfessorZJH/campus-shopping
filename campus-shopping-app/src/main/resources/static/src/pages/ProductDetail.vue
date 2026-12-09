@@ -47,7 +47,8 @@ export default {
       reviewsSectionEl = ref(null),
       recoSectionEl = ref(null),
       reviewSummary = ref(null),
-      recommendations = ref({ boughtTogether: [], sameStoreHot: [] });
+      recommendations = ref({ boughtTogether: [], sameStoreHot: [] }),
+      soldOutAlternatives = ref([]);
     let favMutationEpoch = 0;
 
     const id = computed(() => safeDecodeId(store.route.split('?')[0].split('/')[2] || ''));
@@ -91,6 +92,14 @@ export default {
       return combined;
     });
 
+    const isSoldOut = computed(() => {
+      const skus = product.value?.skus || [];
+      return (
+        Boolean(product.value) &&
+        !skus.some((s) => s.status === 'ACTIVE' && Number(s.available) > 0)
+      );
+    });
+
     /** 下架/不存在/网络失败是不同事实，不能都显示成同一条加载错误。 */
     const errorText = computed(() => {
       if (errorCode.value === 'C0001') return '该商品已下架或暂不可售';
@@ -117,6 +126,7 @@ export default {
       shop.value = null;
       reviewSummary.value = null;
       recommendations.value = { boughtTogether: [], sameStoreHot: [] };
+      soldOutAlternatives.value = [];
       favorited.value = false;
       activeSection.value = 'detail';
       error.value = '';
@@ -130,6 +140,19 @@ export default {
               boughtTogether: store.products.filter((p) => p.productId !== target).slice(0, 4),
               sameStoreHot: [],
             };
+            const soldOut = !(product.value.skus || []).some(
+              (s) => s.status === 'ACTIVE' && Number(s.available) > 0,
+            );
+            if (soldOut && product.value.categoryCode) {
+              soldOutAlternatives.value = store.products
+                .filter(
+                  (item) =>
+                    item.productId !== target &&
+                    item.categoryCode === product.value.categoryCode &&
+                    (item.skus || []).some((s) => s.status === 'ACTIVE' && Number(s.available) > 0),
+                )
+                .slice(0, 4);
+            }
           }
         } else {
           if (!target) throw Error('无效商品地址');
@@ -185,6 +208,30 @@ export default {
                 favorited.value = ids.includes(target);
               }
             });
+            const soldOutNow = !(p?.skus || []).some(
+              (s) => s.status === 'ACTIVE' && Number(s.available) > 0,
+            );
+            if (soldOutNow && p?.categoryCode) {
+              api(
+                '/products/page?category=' +
+                  encodeURIComponent(p.categoryCode) +
+                  '&sort=STOCK_DESC&page=1&size=8',
+                { signal: request.signal },
+              )
+                .then((res) => {
+                  if (!request.current()) return;
+                  soldOutAlternatives.value = (res?.items || [])
+                    .filter(
+                      (item) =>
+                        item.productId !== target &&
+                        (item.skus || []).some(
+                          (s) => s.status === 'ACTIVE' && Number(s.available) > 0,
+                        ),
+                    )
+                    .slice(0, 4);
+                })
+                .catch(() => {});
+            }
           }
         }
       } catch (e) {
@@ -296,6 +343,8 @@ export default {
       jumpSection,
       reviewSummary,
       relatedProducts,
+      isSoldOut,
+      soldOutAlternatives,
       splitTags,
     };
   },
@@ -382,6 +431,45 @@ export default {
         @toggle-favorite="toggleFavorite"
         @submit-cart="add"
       />
+
+      <section
+        v-if="isSoldOut && soldOutAlternatives.length"
+        class="detail-card pdp-soldout-alt-card"
+        aria-label="售罄同类现货替代推荐"
+      >
+        <div class="detail-section-head">
+          <h2>当前商品暂时售罄 · 为你推荐校内同类现货</h2>
+          <span class="pdp-alt-badge">实时在售有货</span>
+        </div>
+        <div class="detail-reco-grid">
+          <button
+            v-for="alt in soldOutAlternatives"
+            :key="alt.productId"
+            type="button"
+            class="detail-reco-item"
+            @click="go('/product/' + pathId(alt.productId))"
+          >
+            <div class="detail-reco-photo">
+              <ProductImage :src="alt.imageUrl" :alt="alt.title" />
+            </div>
+            <strong>{{ alt.title }}</strong>
+            <small class="pdp-alt-store">{{
+              alt.merchantStoreName || alt.merchantName || '校内门店'
+            }}</small>
+            <b class="rtl-price"
+              ><em class="yen">¥</em
+              ><b class="int">{{
+                splitDetailPrice((priceSku(alt) || skuOf(alt))?.priceCent).int
+              }}</b
+              ><i
+                v-if="splitDetailPrice((priceSku(alt) || skuOf(alt))?.priceCent).dec"
+                class="dec"
+                >{{ splitDetailPrice((priceSku(alt) || skuOf(alt))?.priceCent).dec }}</i
+              ></b
+            >
+          </button>
+        </div>
+      </section>
 
       <div class="pdp-section-tabs" role="tablist" aria-label="详情内容导航">
         <button

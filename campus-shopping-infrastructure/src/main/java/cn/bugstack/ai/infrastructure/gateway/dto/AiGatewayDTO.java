@@ -184,4 +184,26 @@ public final class AiGatewayDTO {
     public record ProductDeleteResult(Integer deleted, String mode) {}
 
     public record KnowledgeIndexResult(Integer chunks, String mode) {}
+
+    public record ImageSearchOffer(
+        String productId,
+        String title,
+        String categoryCode,
+        String description,
+        List<String> specs,
+        long minPriceCent,
+        long totalAvailable
+    ) {}
+
+    public record ImageSearchRequest(String filename, String contentType, String base64, String hint, int limit, List<ImageSearchOffer> offers) {}
+
+    public record ImageSearchResponse(
+        String mode,
+        String recognizedName,
+        String recognizedCategory,
+        List<String> keywords,
+        String summary,
+        List<String> productIds,
+        String warning
+    ) {}
 }

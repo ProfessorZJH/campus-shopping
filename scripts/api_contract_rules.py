@@ -110,6 +110,14 @@ REQUEST_RULES = {
         description='API 最长 2000；当前导购 UI 主动限制为 500。')}, 'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
     'KnowledgeDebugRequestDTO': rule('question', {'question': text(1000), 'answerPreview': {'type': ['boolean', 'null']}},
         'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
+    'ImageSearchRequestDTO': rule('base64', {
+        'filename': optional_text(200),
+        'contentType': optional_text(64),
+        'base64': text(2_800_000, writeOnly=True, description='标准 Base64，解码后 1–2,000,000 字节；服务端校验 JPG/PNG/WebP/GIF 魔数。'),
+        'hint': optional_text(200),
+        'merchantId': optional_text(64),
+        'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 12}},
+        'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
 }
 
 

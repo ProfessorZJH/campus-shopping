@@ -53,6 +53,9 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     private final ShoppingAiTurnCoordinator turnCoordinator;
     private final AtomicBoolean recallLifecycleRunning = new AtomicBoolean(false);
 
+    @Autowired(required = false)
+    private cn.bugstack.ai.cases.catalog.ICatalogQueryCase catalogQuery;
+
     @Value("${campus.proposal.minutes:10}")
     private long proposalMinutes = 10;
 
@@ -329,5 +332,160 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         String cleanProposal = ShoppingAiTurnCoordinator.cleanId(proposal, "提案编号");
         accounts.requireActive(cleanActor);
         proposals.reject(cleanActor, cleanProposal);
+    }
+
+    @Override
+    public cn.bugstack.ai.cases.shoppingai.model.ImageSearchResult imageSearch(
+        String actor,
+        String filename,
+        String contentType,
+        byte[] bytes,
+        String hint,
+        String merchantId,
+        int limit
+    ) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        if (bytes == null || bytes.length < 1 || bytes.length > 2_000_000) {
+            throw new cn.bugstack.ai.types.exception.AppException(
+                cn.bugstack.ai.types.enums.ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                "图片大小须为 1 字节至 2MB"
+            );
+        }
+        String detectedMime = detectImageMime(bytes);
+        if (detectedMime == null) {
+            throw new cn.bugstack.ai.types.exception.AppException(
+                cn.bugstack.ai.types.enums.ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                "仅支持有效的 JPG、PNG、WebP 或 GIF 图片"
+            );
+        }
+        int safeLimit = Math.max(1, Math.min(12, limit));
+        String normalizedMerchant = merchantId == null || merchantId.isBlank() ? null : merchantId.strip();
+        String safeHint = hint == null ? "" : hint.strip();
+        String safeFilename = filename == null ? "" : filename.strip();
+
+        List<cn.bugstack.ai.cases.catalog.model.ProductReadModel> liveCatalog = new java.util.ArrayList<>();
+        if (catalogQuery != null) {
+            var firstPage = catalogQuery.publicPage(normalizedMerchant, "", null, null, null, 1, 100, "STOCK_DESC");
+            if (firstPage != null && firstPage.items() != null) {
+                liveCatalog.addAll(firstPage.items());
+                if (firstPage.items().size() == 100 && firstPage.total() > 100) {
+                    var secondPage = catalogQuery.publicPage(normalizedMerchant, "", null, null, null, 2, 100, "STOCK_DESC");
+                    if (secondPage != null && secondPage.items() != null) {
+                        liveCatalog.addAll(secondPage.items());
+                    }
+                }
+            }
+        }
+        List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchOfferVO> offers = liveCatalog
+            .stream()
+            .filter(p -> p != null && p.product() != null)
+            .map(p -> {
+                var prod = p.product();
+                var activeSkus =
+                    prod.skus() == null
+                        ? List.<cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity>of()
+                        : prod
+                              .skus()
+                              .stream()
+                              .filter(s -> s != null && "ACTIVE".equals(s.status()))
+                              .toList();
+                long minPrice = activeSkus.stream().mapToLong(cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity::priceCent).min().orElse(0L);
+                long totalAvail = activeSkus
+                    .stream()
+                    .mapToLong(s -> p.availableBySku() == null ? 0L : Math.max(0L, p.availableBySku().getOrDefault(s.id(), 0L)))
+                    .sum();
+                List<String> specs = activeSkus.stream().map(cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity::specKey).limit(8).toList();
+                return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchOfferVO(
+                    prod.id(),
+                    prod.title(),
+                    prod.categoryCode(),
+                    prod.description(),
+                    specs,
+                    minPrice,
+                    totalAvail
+                );
+            })
+            .toList();
+
+        // 长耗时的视觉模型调用在无数据库事务上下文执行，严禁占用事务连接或行锁。
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiImageSearchVO aiResult = engine.imageSearch(
+            safeFilename,
+            detectedMime,
+            bytes,
+            safeHint,
+            offers,
+            safeLimit
+        );
+
+        List<cn.bugstack.ai.cases.catalog.model.ProductReadModel> hydrated = List.of();
+        if (catalogQuery != null) {
+            List<String> rankedIds = aiResult.productIds() == null ? List.of() : aiResult.productIds();
+            if (!rankedIds.isEmpty()) {
+                var fetched = catalogQuery.publicByIds(rankedIds);
+                java.util.Map<String, cn.bugstack.ai.cases.catalog.model.ProductReadModel> byId = new java.util.LinkedHashMap<>();
+                for (var item : fetched) {
+                    if (item == null || item.product() == null) continue;
+                    if (!"PUBLISHED".equals(item.product().status())) continue;
+                    if (normalizedMerchant != null && !normalizedMerchant.equals(item.product().merchantId())) continue;
+                    byId.putIfAbsent(item.product().id(), item);
+                }
+                List<cn.bugstack.ai.cases.catalog.model.ProductReadModel> ordered = new java.util.ArrayList<>();
+                for (String id : rankedIds) {
+                    var found = byId.get(id);
+                    if (found != null) ordered.add(found);
+                    if (ordered.size() >= safeLimit) break;
+                }
+                hydrated = List.copyOf(ordered);
+            }
+            if (hydrated.isEmpty() && aiResult.recognizedCategory() != null && !aiResult.recognizedCategory().isBlank()) {
+                hydrated = catalogQuery.publicPage(normalizedMerchant, "", aiResult.recognizedCategory(), null, null, 1, safeLimit, "STOCK_DESC").items();
+            }
+        }
+        return new cn.bugstack.ai.cases.shoppingai.model.ImageSearchResult(
+            aiResult.mode(),
+            aiResult.recognizedName(),
+            aiResult.recognizedCategory(),
+            aiResult.keywords(),
+            aiResult.summary(),
+            aiResult.warning(),
+            hydrated
+        );
+    }
+
+    private static String detectImageMime(byte[] data) {
+        if (data.length >= 3 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8 && (data[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (
+            data.length >= 8 &&
+            (data[0] & 0xFF) == 0x89 &&
+            data[1] == 'P' &&
+            data[2] == 'N' &&
+            data[3] == 'G' &&
+            data[4] == 0x0D &&
+            data[5] == 0x0A &&
+            data[6] == 0x1A &&
+            data[7] == 0x0A
+        ) {
+            return "image/png";
+        }
+        if (
+            data.length >= 12 &&
+            data[0] == 'R' &&
+            data[1] == 'I' &&
+            data[2] == 'F' &&
+            data[3] == 'F' &&
+            data[8] == 'W' &&
+            data[9] == 'E' &&
+            data[10] == 'B' &&
+            data[11] == 'P'
+        ) {
+            return "image/webp";
+        }
+        if (data.length >= 6 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8' && (data[4] == '7' || data[4] == '9') && data[5] == 'a') {
+            return "image/gif";
+        }
+        return null;
     }
 }

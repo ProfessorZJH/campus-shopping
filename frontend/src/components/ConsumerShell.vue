@@ -528,6 +528,7 @@ export default {
                 }}</small>
               </div>
             </button>
+            <slot name="header-store" />
           </div>
 
           <!-- 小米有品：居中极简水平频道主导航，右侧底线细搜索框 -->

@@ -4,6 +4,8 @@ import HomeDiscoveryBanner, {
   normalizeDiscoveryFloors,
   resolveStorePhoto,
 } from '../components/HomeDiscoveryBanner.vue';
+import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
+import HomePickupBag from '../components/HomePickupBag.vue';
 import HomeProductQuickModal, { splitPriceParts } from '../components/HomeProductQuickModal.vue';
 import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
@@ -58,6 +60,8 @@ export default {
     UiPagination,
     StatusPanel,
     HomeDiscoveryBanner,
+    HomeImageSearchModal,
+    HomePickupBag,
     HomeProductQuickModal,
   },
   setup() {
@@ -80,8 +84,14 @@ export default {
     const selected = ref(null);
     const quickAddingId = ref('');
     const quickAddedMap = ref({});
+    const bagRefreshKey = ref(0);
+    const imageSearchOpen = ref(false);
+    const storeMenuOpen = ref(false);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
+    const activeMerchantObj = computed(
+      () => store.merchants.find((m) => m.merchantId === merchant.value) || null,
+    );
 
     const searchPlaceholder = computed(() => {
       if (consumerMode.value === 'jd') return '搜京东校园自营：乌龙茶、护眼灯、中性笔…';
@@ -323,12 +333,21 @@ export default {
 
     function toggleMerchant(id) {
       merchant.value = merchant.value === id ? '' : id;
+      storeMenuOpen.value = false;
+      page.value = 1;
+      loadSearch();
+    }
+
+    function selectHeaderStore(id) {
+      merchant.value = id || '';
+      storeMenuOpen.value = false;
       page.value = 1;
       loadSearch();
     }
 
     function clearMerchant() {
       merchant.value = '';
+      storeMenuOpen.value = false;
       page.value = 1;
       loadSearch();
     }
@@ -474,6 +493,7 @@ export default {
         await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: 1 } });
         if (!valid()) return;
         store.cartCount = Number(store.cartCount || 0) + 1;
+        bagRefreshKey.value += 1;
         quickAddedMap.value = {
           ...quickAddedMap.value,
           [p.productId]: Number(quickAddedMap.value[p.productId] || 0) + 1,
@@ -523,6 +543,10 @@ export default {
       selected,
       quickAddingId,
       quickAddedMap,
+      bagRefreshKey,
+      imageSearchOpen,
+      storeMenuOpen,
+      activeMerchantObj,
       cardSku,
       cardPriceCent,
       hasMultipleActiveSkus,
@@ -531,6 +555,7 @@ export default {
       retryLoad,
       setCategory,
       toggleMerchant,
+      selectHeaderStore,
       clearMerchant,
       resetChannel,
       triggerBanner,
@@ -548,17 +573,78 @@ export default {
 
 <template>
   <ConsumerShell active="home">
+    <template v-if="consumerMode === 'taobao'" #header-store>
+      <div class="header-store-switcher">
+        <button
+          type="button"
+          class="header-store-trigger"
+          :aria-expanded="storeMenuOpen"
+          aria-label="切换校园自提门店"
+          @click="storeMenuOpen = !storeMenuOpen"
+        >
+          <Icon name="pin" :size="14" class="header-store-pin" />
+          <div class="header-store-text">
+            <strong>{{
+              activeMerchantObj
+                ? activeMerchantObj.name
+                : '全校 ' + (shops.length || 4) + ' 家自提门店'
+            }}</strong>
+            <small>{{
+              activeMerchantObj?.location ||
+              activeMerchantObj?.storeName ||
+              '按门店查看校内实时现货'
+            }}</small>
+          </div>
+          <Icon name="chevronDown" :size="13" />
+        </button>
+        <div v-if="storeMenuOpen" class="header-store-menu" role="menu" aria-label="选择自提门店">
+          <button
+            type="button"
+            role="menuitem"
+            :class="{ active: !merchant }"
+            @click="selectHeaderStore('')"
+          >
+            <strong>全部校内门店</strong>
+            <small>汇总展示全校所有在售现货</small>
+          </button>
+          <button
+            v-for="m in shops"
+            :key="'hs-' + m.merchantId"
+            type="button"
+            role="menuitem"
+            :class="{ active: merchant === m.merchantId }"
+            @click="selectHeaderStore(m.merchantId)"
+          >
+            <strong>{{ m.name }}</strong>
+            <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
+          </button>
+        </div>
+      </div>
+    </template>
+
     <template #header-search>
       <div class="header-search-bundle">
-        <div class="big-search">
-          <Icon name="search" :size="17" class="big-search-icon" />
-          <input
-            v-model="search"
-            :placeholder="searchPlaceholder"
-            aria-label="搜索校园商品"
-            @keydown.enter="submitSearch"
-          />
-          <button type="button" @click="submitSearch">搜索</button>
+        <div class="header-search-row">
+          <div class="big-search">
+            <Icon name="search" :size="17" class="big-search-icon" />
+            <input
+              v-model="search"
+              :placeholder="searchPlaceholder"
+              aria-label="搜索校园商品"
+              @keydown.enter="submitSearch"
+            />
+            <button type="button" @click="submitSearch">搜索</button>
+          </div>
+          <button
+            type="button"
+            class="big-search-camera-btn"
+            aria-label="以图搜商品"
+            title="上传图片搜校内同款"
+            @click="imageSearchOpen = true"
+          >
+            <Icon name="camera" :size="16" />
+            <span class="camera-btn-label">识图</span>
+          </button>
         </div>
         <div class="popular-tags">
           <button
@@ -596,6 +682,7 @@ export default {
       :consumer-mode="consumerMode"
       :categories="categories"
       :shops="shops"
+      :products="store.products"
       :seckill-products="seckillProducts"
       :category="category"
       :merchant="merchant"
@@ -615,204 +702,265 @@ export default {
       @open-login="openLogin"
     />
 
-    <section class="reco-section">
-      <div v-if="consumerMode === 'jd'" class="jd-floor-heading">
-        <span class="jd-floor-deco" aria-hidden="true"></span>
-        <h2>全部商品</h2>
-        <span class="jd-floor-deco" aria-hidden="true"></span>
-      </div>
-      <div v-else-if="consumerMode === 'youpin'" class="yp-floor-heading">
-        <h2>全部商品</h2>
-        <span>严选校园品质好物 · 到店凭码即取</span>
-      </div>
-
-      <div class="feed-sticky-bar">
-        <div class="feed-bar-left">
-          <div v-if="consumerMode === 'taobao'" class="tb-feed-title">
-            <h2>商品目录</h2>
-          </div>
-          <div class="sort-tabs">
+    <div :class="consumerMode === 'taobao' ? 'home-instant-layout' : 'home-classic-layout'">
+      <section class="reco-section">
+        <div v-if="consumerMode === 'taobao'" class="campus-cat-bar-wrap" aria-label="商品分类">
+          <div class="campus-cat-strip">
             <button
               type="button"
-              :class="{ active: sort === 'popular' }"
-              @click="
-                sort = 'popular';
-                page = 1;
-                loadSearch();
-              "
+              class="campus-cat-tab"
+              :class="{ active: !category }"
+              @click="resetChannel"
             >
-              最新
+              <span>全部商品</span>
             </button>
             <button
+              v-for="c in categories"
+              :key="'cat-tab-' + c.code"
               type="button"
-              :class="{ active: sort === 'sales' }"
-              @click="
-                sort = 'sales';
-                page = 1;
-                loadSearch();
-              "
+              class="campus-cat-tab category-item"
+              :class="{ categoryActive: category === c.code }"
+              @click="setCategory(c.code)"
             >
-              热销
-            </button>
-            <button
-              type="button"
-              :class="{ active: sort === 'price' }"
-              @click="
-                sort = 'price';
-                page = 1;
-                loadSearch();
-              "
-            >
-              价格
-            </button>
-            <button
-              type="button"
-              :class="{ active: sort === 'priceDesc' }"
-              @click="
-                sort = 'priceDesc';
-                page = 1;
-                loadSearch();
-              "
-            >
-              价格降序
-            </button>
-            <button
-              type="button"
-              :class="{ active: sort === 'stock' }"
-              @click="
-                sort = 'stock';
-                page = 1;
-                loadSearch();
-              "
-            >
-              库存
+              <span>{{ c.name }}</span>
             </button>
           </div>
         </div>
-        <div class="price-filter" aria-label="价格筛选">
-          <span class="price-filter-label">价格</span>
-          <input
-            v-model="priceMin"
-            inputmode="decimal"
-            placeholder="¥最低"
-            aria-label="最低价（元）"
-            @keydown.enter="applyPrice"
-          />
-          <span>—</span>
-          <input
-            v-model="priceMax"
-            inputmode="decimal"
-            placeholder="¥最高"
-            aria-label="最高价（元）"
-            @keydown.enter="applyPrice"
-          />
-          <button type="button" class="outline-button" @click="applyPrice">应用</button>
-          <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">
-            清除价格
-          </button>
-          <button type="button" class="price-filter-reset" @click="resetFilters">重置筛选</button>
+        <div v-else-if="consumerMode === 'jd'" class="jd-floor-heading">
+          <span class="jd-floor-deco" aria-hidden="true"></span>
+          <h2>全部商品</h2>
+          <span class="jd-floor-deco" aria-hidden="true"></span>
         </div>
-      </div>
+        <div v-else-if="consumerMode === 'youpin'" class="yp-floor-heading">
+          <h2>全部商品</h2>
+          <span>严选校园品质好物 · 到店凭码即取</span>
+        </div>
 
-      <div v-if="priceError" class="inline-error price-filter-error" role="alert">
-        <Icon name="alert" :size="16" />{{ priceError }}
-      </div>
-      <StatusPanel v-if="store.loading" state="loading" message="正在加载商品…" />
-      <div v-if="store.error" class="inline-error">
-        <Icon name="alert" :size="18" />{{ store.error }}
-        <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">
-          重试
-        </button>
-      </div>
-      <StatusPanel
-        v-if="!store.loading && !shown.length && !store.error"
-        state="empty"
-        message="暂无符合条件的商品"
-        action-label="查看全部"
-        @retry="resetFilters"
-      />
-
-      <div :class="['home-product-grid', 'grid-' + consumerMode]">
-        <article
-          v-for="p in shown"
-          :key="p.productId"
-          :class="[
-            'home-product',
-            'card-' + consumerMode,
-            { 'is-soldout-card': available(p) <= 0 },
-          ]"
-          @click="showDetail(p)"
-        >
-          <div class="home-product-photo">
-            <ProductImage :src="p.imageUrl" :alt="p.title" />
-            <span
-              v-if="consumerMode !== 'youpin' && (p.tag || available(p) <= 10)"
-              class="product-photo-badge"
-              :class="{
-                'is-soldout': available(p) <= 0,
-                'is-scarce': !p.tag && available(p) > 0 && available(p) <= 10,
-              }"
-            >
-              {{ available(p) <= 0 ? '已售罄' : p.tag ? p.tag : '仅剩 ' + available(p) + ' 件' }}
-            </span>
-            <span
-              v-else-if="consumerMode === 'youpin' && available(p) <= 0"
-              class="product-photo-badge is-soldout"
-            >
-              已售罄
-            </span>
-          </div>
-
-          <div class="home-product-info">
-            <div class="home-product-title-line">
-              <span
-                v-if="consumerMode === 'taobao'"
-                class="rtl-inline-tag is-taobao"
-                aria-hidden="true"
-                >现货</span
+        <div class="feed-sticky-bar">
+          <div class="feed-bar-left">
+            <div v-if="consumerMode === 'taobao'" class="tb-feed-title">
+              <h2>{{ activeMerchantObj ? activeMerchantObj.name : '校内现货' }}</h2>
+            </div>
+            <div class="sort-tabs">
+              <button
+                type="button"
+                :class="{ active: sort === 'popular' }"
+                @click="
+                  sort = 'popular';
+                  page = 1;
+                  loadSearch();
+                "
               >
-              <span
-                v-else-if="consumerMode === 'jd'"
-                class="rtl-inline-tag is-jd"
-                aria-hidden="true"
-                >自营</span
+                最新
+              </button>
+              <button
+                type="button"
+                :class="{ active: sort === 'sales' }"
+                @click="
+                  sort = 'sales';
+                  page = 1;
+                  loadSearch();
+                "
               >
-              <button type="button" class="home-product-open" @click.stop="showDetail(p)">
-                {{ p.title }}
+                热销
+              </button>
+              <button
+                type="button"
+                :class="{ active: sort === 'price' }"
+                @click="
+                  sort = 'price';
+                  page = 1;
+                  loadSearch();
+                "
+              >
+                价格
+              </button>
+              <button
+                type="button"
+                :class="{ active: sort === 'priceDesc' }"
+                @click="
+                  sort = 'priceDesc';
+                  page = 1;
+                  loadSearch();
+                "
+              >
+                价格降序
+              </button>
+              <button
+                type="button"
+                :class="{ active: sort === 'stock' }"
+                @click="
+                  sort = 'stock';
+                  page = 1;
+                  loadSearch();
+                "
+              >
+                库存
               </button>
             </div>
+          </div>
+          <div class="price-filter" aria-label="价格筛选">
+            <span class="price-filter-label">价格</span>
+            <input
+              v-model="priceMin"
+              inputmode="decimal"
+              placeholder="¥最低"
+              aria-label="最低价（元）"
+              @keydown.enter="applyPrice"
+            />
+            <span>—</span>
+            <input
+              v-model="priceMax"
+              inputmode="decimal"
+              placeholder="¥最高"
+              aria-label="最高价（元）"
+              @keydown.enter="applyPrice"
+            />
+            <button type="button" class="outline-button" @click="applyPrice">应用</button>
+            <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">
+              清除价格
+            </button>
+            <button type="button" class="price-filter-reset" @click="resetFilters">重置筛选</button>
+          </div>
+        </div>
 
-            <div v-if="consumerMode === 'youpin'" class="yp-card-subtitle">
-              <span>{{
-                p.description || p.merchantStoreName || p.merchantName || shopName(p.merchantId)
-              }}</span>
-              <span class="product-meta-dot">·</span>
-              <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
-            </div>
-            <div v-else-if="consumerMode === 'xiaohongshu'" class="xhs-card-spec-row">
-              <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
-              <span v-if="available(p) > 0 && available(p) <= 10" class="xhs-scarce-text"
-                >剩 {{ available(p) }}</span
+        <div v-if="priceError" class="inline-error price-filter-error" role="alert">
+          <Icon name="alert" :size="16" />{{ priceError }}
+        </div>
+        <StatusPanel v-if="store.loading" state="loading" message="正在加载商品…" />
+        <div v-if="store.error" class="inline-error">
+          <Icon name="alert" :size="18" />{{ store.error }}
+          <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">
+            重试
+          </button>
+        </div>
+        <StatusPanel
+          v-if="!store.loading && !shown.length && !store.error"
+          state="empty"
+          message="暂无符合条件的商品"
+          action-label="查看全部"
+          @retry="resetFilters"
+        />
+
+        <div :class="['home-product-grid', 'grid-' + consumerMode]">
+          <article
+            v-for="p in shown"
+            :key="p.productId"
+            :class="[
+              'home-product',
+              'card-' + consumerMode,
+              { 'is-soldout-card': available(p) <= 0 },
+            ]"
+            @click="showDetail(p)"
+          >
+            <div class="home-product-photo">
+              <ProductImage :src="p.imageUrl" :alt="p.title" />
+              <span
+                v-if="consumerMode !== 'youpin' && (p.tag || available(p) <= 10)"
+                class="product-photo-badge"
+                :class="{
+                  'is-soldout': available(p) <= 0,
+                  'is-scarce': !p.tag && available(p) > 0 && available(p) <= 10,
+                }"
               >
-            </div>
-            <div v-else class="product-store-meta">
-              <span class="product-store-name">{{
-                p.merchantStoreName || p.merchantName || shopName(p.merchantId)
-              }}</span>
-              <span class="product-meta-dot">·</span>
-              <span class="product-spec-copy">{{ cardSku(p)?.specKey || '标准装' }}</span>
+                {{ available(p) <= 0 ? '已售罄' : p.tag ? p.tag : '仅剩 ' + available(p) + ' 件' }}
+              </span>
+              <span
+                v-else-if="consumerMode === 'youpin' && available(p) <= 0"
+                class="product-photo-badge is-soldout"
+              >
+                已售罄
+              </span>
             </div>
 
-            <div v-if="consumerMode === 'xiaohongshu'" class="xhs-note-footer">
-              <div class="xhs-note-author">
-                <ProductImage
-                  class="xhs-author-avatar"
-                  :src="storePhotoByMerchantId(p.merchantId)"
-                  alt=""
-                />
-                <span>{{ p.merchantStoreName || p.merchantName || shopName(p.merchantId) }}</span>
+            <div class="home-product-info">
+              <div class="home-product-title-line">
+                <span
+                  v-if="consumerMode === 'taobao'"
+                  class="rtl-inline-tag is-taobao"
+                  aria-hidden="true"
+                  >现货</span
+                >
+                <span
+                  v-else-if="consumerMode === 'jd'"
+                  class="rtl-inline-tag is-jd"
+                  aria-hidden="true"
+                  >自营</span
+                >
+                <button type="button" class="home-product-open" @click.stop="showDetail(p)">
+                  {{ p.title }}
+                </button>
               </div>
-              <div class="xhs-note-price-act">
+
+              <div v-if="consumerMode === 'youpin'" class="yp-card-subtitle">
+                <span>{{
+                  p.description || p.merchantStoreName || p.merchantName || shopName(p.merchantId)
+                }}</span>
+                <span class="product-meta-dot">·</span>
+                <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
+              </div>
+              <div v-else-if="consumerMode === 'xiaohongshu'" class="xhs-card-spec-row">
+                <span>{{ cardSku(p)?.specKey || '标准装' }}</span>
+                <span v-if="available(p) > 0 && available(p) <= 10" class="xhs-scarce-text"
+                  >剩 {{ available(p) }}</span
+                >
+              </div>
+              <div v-else class="product-store-meta">
+                <span class="product-store-name">{{
+                  p.merchantStoreName || p.merchantName || shopName(p.merchantId)
+                }}</span>
+                <span class="product-meta-dot">·</span>
+                <span class="product-spec-copy">{{ cardSku(p)?.specKey || '标准装' }}</span>
+              </div>
+
+              <div v-if="consumerMode === 'xiaohongshu'" class="xhs-note-footer">
+                <div class="xhs-note-author">
+                  <ProductImage
+                    class="xhs-author-avatar"
+                    :src="storePhotoByMerchantId(p.merchantId)"
+                    alt=""
+                  />
+                  <span>{{ p.merchantStoreName || p.merchantName || shopName(p.merchantId) }}</span>
+                </div>
+                <div class="xhs-note-price-act">
+                  <span class="price-main rtl-price">
+                    <em class="yen">¥</em
+                    ><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
+                    ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
+                      splitPrice(cardSku(p)?.priceCent).dec
+                    }}</i
+                    ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
+                  </span>
+                  <button
+                    type="button"
+                    class="rtl-plus-btn"
+                    :class="{
+                      'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
+                      'is-soldout-btn': available(p) <= 0,
+                    }"
+                    :disabled="quickAddingId === p.productId || available(p) <= 0"
+                    :aria-label="
+                      available(p) <= 0
+                        ? '已售罄 ' + p.title
+                        : hasMultipleActiveSkus(p)
+                          ? '选规格 ' + p.title
+                          : '加购 ' + p.title
+                    "
+                    @click.stop="quickAdd(p)"
+                  >
+                    <template v-if="available(p) <= 0">已售罄</template>
+                    <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
+                    <template v-else>
+                      <Icon name="plus" :size="14" />
+                      <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
+                        quickAddedMap[p.productId]
+                      }}</em>
+                    </template>
+                  </button>
+                </div>
+              </div>
+
+              <div v-else class="product-price-row">
                 <span class="price-main rtl-price">
                   <em class="yen">¥</em
                   ><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
@@ -841,7 +989,7 @@ export default {
                   <template v-if="available(p) <= 0">已售罄</template>
                   <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
                   <template v-else>
-                    <Icon name="plus" :size="14" />
+                    <Icon name="plus" :size="15" />
                     <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
                       quickAddedMap[p.productId]
                     }}</em>
@@ -849,63 +997,37 @@ export default {
                 </button>
               </div>
             </div>
+          </article>
+        </div>
 
-            <div v-else class="product-price-row">
-              <span class="price-main rtl-price">
-                <em class="yen">¥</em><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
-                ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
-                  splitPrice(cardSku(p)?.priceCent).dec
-                }}</i
-                ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
-              </span>
-              <button
-                type="button"
-                class="rtl-plus-btn"
-                :class="{
-                  'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
-                  'is-soldout-btn': available(p) <= 0,
-                }"
-                :disabled="quickAddingId === p.productId || available(p) <= 0"
-                :aria-label="
-                  available(p) <= 0
-                    ? '已售罄 ' + p.title
-                    : hasMultipleActiveSkus(p)
-                      ? '选规格 ' + p.title
-                      : '加购 ' + p.title
-                "
-                @click.stop="quickAdd(p)"
-              >
-                <template v-if="available(p) <= 0">已售罄</template>
-                <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
-                <template v-else>
-                  <Icon name="plus" :size="15" />
-                  <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
-                    quickAddedMap[p.productId]
-                  }}</em>
-                </template>
-              </button>
-            </div>
-          </div>
-        </article>
-      </div>
+        <UiPagination
+          v-if="!preview && pageInfo.total > 0"
+          :page="page"
+          :has-next="pageInfo.hasNext"
+          :busy="store.loading"
+          @previous="
+            page--;
+            loadSearch();
+          "
+          @next="
+            page++;
+            loadSearch();
+          "
+        >
+          共 {{ pageInfo.total }} 件
+        </UiPagination>
+      </section>
 
-      <UiPagination
-        v-if="!preview && pageInfo.total > 0"
-        :page="page"
-        :has-next="pageInfo.hasNext"
-        :busy="store.loading"
-        @previous="
-          page--;
-          loadSearch();
-        "
-        @next="
-          page++;
-          loadSearch();
-        "
-      >
-        共 {{ pageInfo.total }} 件
-      </UiPagination>
-    </section>
+      <HomePickupBag
+        v-if="consumerMode === 'taobao'"
+        :active-merchant-id="merchant"
+        :active-store-name="activeMerchantObj?.name || ''"
+        :active-store-location="activeMerchantObj?.location || activeMerchantObj?.storeName || ''"
+        :refresh-key="bagRefreshKey"
+        :preview="preview"
+        @open-login="openLogin"
+      />
+    </div>
 
     <!-- 个性化推荐与热销榜置于主货架下方，确保首屏优先呈现可筛选、可一键加购的现货目录 -->
     <template v-if="discoveryFloors.length">
@@ -934,7 +1056,11 @@ export default {
       </section>
     </template>
 
-    <div v-if="store.cartCount > 0 && !selected && !preview" class="floating-cart-pill">
+    <div
+      v-if="store.cartCount > 0 && !selected && !preview"
+      class="floating-cart-pill"
+      :class="{ 'hide-on-desktop-bag': consumerMode === 'taobao' }"
+    >
       <span>已选 {{ store.cartCount }} 件商品</span>
       <button type="button" aria-label="去结算" @click="go('/cart')">
         去结算 <Icon name="chevronRight" :size="14" />
@@ -947,6 +1073,27 @@ export default {
       :shop-title="currentShopName(selected)"
       :preview="preview"
       @close="selected = null"
+      @added="bagRefreshKey += 1"
+      @switch-product="(alt) => (selected = alt)"
+    />
+
+    <HomeImageSearchModal
+      v-if="imageSearchOpen"
+      :merchant-id="merchant"
+      :preview="preview"
+      @close="imageSearchOpen = false"
+      @apply-keyword="applyKeyword"
+      @open-detail="
+        (prod) => {
+          imageSearchOpen = false;
+          showDetail(prod);
+        }
+      "
+      @open-login="
+        imageSearchOpen = false;
+        openLogin();
+      "
+      @cart-added="bagRefreshKey += 1"
     />
   </ConsumerShell>
 </template>

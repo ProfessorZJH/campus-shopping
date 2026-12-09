@@ -12,6 +12,8 @@ import cn.bugstack.ai.api.dto.CitationResponseDTO;
 import cn.bugstack.ai.api.dto.ConfirmProposalRequestDTO;
 import cn.bugstack.ai.api.dto.ConversationResponseDTO;
 import cn.bugstack.ai.api.dto.ConversationTurnStatusResponseDTO;
+import cn.bugstack.ai.api.dto.ImageSearchRequestDTO;
+import cn.bugstack.ai.api.dto.ImageSearchResponseDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugHitResponseDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugRequestDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugResponseDTO;
@@ -245,6 +247,50 @@ public class ShoppingAiController implements IShoppingAiApi {
             String cleanProposalId = requiredId(proposalId, "提案编号");
             shopping.reject(currentActor, cleanProposalId);
             return null;
+        });
+    }
+
+    /** 多模态以图搜商品：校验真实图片编码并在当前校内实时现货中检索匹配商品，不执行写操作。 */
+    @Override
+    @PostMapping("/ai/image-search")
+    public Response<ImageSearchResponseDTO> imageSearch(@RequestBody ImageSearchRequestDTO request, Principal principal) {
+        return execute(() -> {
+            String currentActor = cleanActor(principal);
+            required(request);
+            String encoded = request.getBase64();
+            if (encoded == null || encoded.isBlank() || encoded.length() > 2_800_000) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片内容不能为空且不超过 2MB");
+            }
+            byte[] bytes;
+            try {
+                bytes = java.util.Base64.getDecoder().decode(encoded.strip());
+            } catch (IllegalArgumentException badBase64) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片编码格式无效");
+            }
+            String filename = request.getFilename() == null ? "" : request.getFilename().strip();
+            if (filename.length() > 200 || hasAnyControlChar(filename)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片文件名无效");
+            }
+            String contentType = request.getContentType() == null ? "" : request.getContentType().strip();
+            if (contentType.length() > 64 || hasAnyControlChar(contentType)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片类型无效");
+            }
+            String hint = request.getHint() == null ? "" : request.getHint().strip();
+            if (hint.length() > 200 || hasDisallowedControlChar(hint)) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "补充说明无效且不能超过200字");
+            }
+            String merchantId = optionalId(request.getMerchantId(), "商户编号");
+            int limit = request.getLimit() == null ? 8 : Math.max(1, Math.min(12, request.getLimit()));
+            var result = shopping.imageSearch(currentActor, filename, contentType, bytes, hint, merchantId, limit);
+            return ImageSearchResponseDTO.builder()
+                .mode(result.mode())
+                .recognizedName(result.recognizedName())
+                .recognizedCategory(result.recognizedCategory())
+                .keywords(result.keywords() == null ? List.of() : result.keywords())
+                .summary(result.summary() == null ? "" : result.summary())
+                .warning(result.warning() == null ? "" : result.warning())
+                .products(result.products() == null ? List.of() : result.products().stream().map(ApiViews::product).toList())
+                .build();
         });
     }
 

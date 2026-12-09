@@ -214,8 +214,9 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
     'POST /api/v1/knowledge/documents/{documentId}/publish': ('发布知识文档使其参与导购检索', '仅索引就绪的文档允许发布，发布后自动归档同 rootId 旧生效版本。'),
     'POST /api/v1/knowledge/documents/{documentId}/withdraw': ('撤回已发布知识文档', '将文档从在线导购召回白名单中撤回并删除检索索引。'),
 
-    # 13-AI智能导购 (9)
+    # 13-AI智能导购 (10)
     'POST /api/v1/ai/chat': ('发送 AI 智能导购消息（完整 JSON）', '非流式导购入口；Java 先实时召回与复权，长调用不持数据库事务，提交后返回回答、知识引用与可确认加购提案（流式 SSE 另见 POST /api/v1/ai/chat/stream）。'),
+    'POST /api/v1/ai/image-search': ('多模态以图搜商品', '上传商品图片（Base64），由服务端校验真实图片魔数并调用多模态视觉引擎识别，最终按 Java/MySQL 实时在售状态与库存返回匹配商品。'),
     'GET /api/v1/ai/conversations': ('查询我的导购会话列表', '按最近活跃时间分页返回当前用户的历史导购会话。'),
     'GET /api/v1/ai/conversations/{conversationId}/messages': ('获取会话历史消息与知识引用', '返回指定会话内全部问答消息及已复权核验的知识引用片段。'),
     'GET /api/v1/ai/conversations/{conversationId}/proposals': ('获取会话关联的加购提案列表', '返回指定导购会话下生成的商品推荐提案及其状态与有效期。'),
@@ -303,6 +304,8 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'FileUploadRequestDTO': '图片文件上传请求体（Base64）',
     'GovernanceRiskAlertResponseDTO': '平台治理单条风险告警响应',
     'ImageResponseDTO': '商品图片明细响应',
+    'ImageSearchRequestDTO': '多模态以图搜商品请求体（Base64）',
+    'ImageSearchResponseDTO': '多模态以图搜商品响应',
     'InvitationRequestDTO': '发起商户成员邀请请求体',
     'InvitationResponseDTO': '商户成员邀请详情响应',
     'KnowledgeBaseRequestDTO': '创建知识库请求体',
@@ -628,6 +631,15 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'GovernanceRiskAlertResponseDTO.title': '平台风险告警中文标题',
     'GovernanceRiskAlertResponseDTO.count': '该风险告警对应的异常或积压实体计数',
     'GovernanceRiskAlertResponseDTO.detail': '面向平台管理员的安全中文风险摘要（绝不包含个人隐私、凭据或异常堆栈）',
+    'ImageSearchRequestDTO.hint': '用户可选补充搜索要求（如口味、预算、规格偏好，最多 200 字）',
+    'ImageSearchRequestDTO.limit': '最多返回的校内现货匹配商品数量（1 至 12，默认 8）',
+    'ImageSearchResponseDTO.mode': '识图匹配模式（VISION_LLM 为多模态视觉模型识别，LOCAL_FALLBACK 为本地特征降级匹配）',
+    'ImageSearchResponseDTO.recognizedName': '识别出的商品中文名称',
+    'ImageSearchResponseDTO.recognizedCategory': '推断出的商品分类编码（不确定时为空字符串）',
+    'ImageSearchResponseDTO.keywords': '提取出的中文搜索关键词列表',
+    'ImageSearchResponseDTO.summary': '对上传图片中商品类型与特征的简短客观中文描述',
+    'ImageSearchResponseDTO.warning': '降级或补充提示信息（无异常时为空字符串）',
+    'ImageSearchResponseDTO.products': '经 Java/MySQL 实时复验在售状态与库存的匹配商品列表',
 }
 
 
