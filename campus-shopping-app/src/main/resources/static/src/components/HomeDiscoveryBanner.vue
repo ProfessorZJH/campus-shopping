@@ -147,8 +147,14 @@ export function resolveSceneMinPriceCent(
   let min = 0;
   for (const p of products) {
     if (p?.categoryCode !== categoryCode) continue;
-    const price = discoveryMinPriceCent(p);
-    if (price > 0 && (min === 0 || price < min)) min = price;
+    const skus = Array.isArray(p?.skus) ? p.skus : [];
+    for (const s of skus) {
+      if (s?.status !== 'ACTIVE' || Number(s?.available) <= 0) continue;
+      const price = Number(s?.priceCent);
+      if (Number.isFinite(price) && price > 0 && (min === 0 || price < min)) {
+        min = price;
+      }
+    }
   }
   return min;
 }

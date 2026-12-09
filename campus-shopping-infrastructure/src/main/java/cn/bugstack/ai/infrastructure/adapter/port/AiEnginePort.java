@@ -348,7 +348,7 @@ public class AiEnginePort implements IAiEnginePort {
                               o.productId(),
                               o.title(),
                               o.categoryCode() == null ? "" : o.categoryCode(),
-                              o.description() == null ? "" : o.description(),
+                              o.description() == null ? "" : o.description().substring(0, Math.min(o.description().length(), 1000)),
                               o.specs() == null ? List.of() : o.specs(),
                               o.minPriceCent(),
                               o.totalAvailable()

@@ -380,7 +380,7 @@ class ImageSearchOffer(StrictModel):
     productId: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=200)
     categoryCode: str = Field(default="", max_length=64)
-    description: str = Field(default="", max_length=1000)
+    description: str = Field(default="", max_length=5000)
     specs: list[str] = Field(default_factory=list, max_length=20)
     minPriceCent: int = Field(default=0, ge=0)
     totalAvailable: int = Field(default=0, ge=0)

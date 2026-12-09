@@ -68,14 +68,22 @@ export async function executeOrderReorder(
   deps?: {
     request?: typeof api;
     onCartCount?: (count: number) => void;
+    getIdentity?: () => string | number;
   },
 ): Promise<ReorderOutcome> {
   const req = deps?.request || api;
+  const getIdentity =
+    deps?.getIdentity ||
+    (() => `${store.identityVersion}:${(store.user as { userId?: string } | null)?.userId || ''}`);
+  const startIdentity = getIdentity();
+  const stillSameIdentity = () => getIdentity() === startIdentity;
   const list = Array.isArray(items) ? items : [];
   const added: ReorderSuccessItem[] = [];
   const failed: ReorderFailedItem[] = [];
 
   for (const raw of list) {
+    // 批量复购过程中若用户退出或切换账号，必须立即停止，禁止将剩余商品写入新账号购物车。
+    if (!stillSameIdentity()) break;
     const skuId = String(raw?.skuId || '').trim();
     const title = String(raw?.title || '商品').trim();
     const specKey = String(raw?.specKey || '标准装').trim();
@@ -90,6 +98,7 @@ export async function executeOrderReorder(
         method: 'POST',
         body: { skuId, quantity: qty },
       });
+      if (!stillSameIdentity()) break;
       added.push({
         skuId,
         title,
@@ -100,6 +109,7 @@ export async function executeOrderReorder(
         currentPriceCent: oldPrice,
       });
     } catch (err: unknown) {
+      if (!stillSameIdentity()) break;
       const e = err as { message?: string };
       failed.push({
         skuId,
@@ -110,13 +120,21 @@ export async function executeOrderReorder(
     }
   }
 
-  if (added.length > 0) {
+  if (added.length > 0 && stillSameIdentity()) {
     try {
       const latestCart = (await req('/cart')) as Array<{
         skuId?: string;
         quantity?: number;
         priceCent?: number;
       }> | null;
+      if (!stillSameIdentity()) {
+        return {
+          added: [],
+          failed: [],
+          totalAddedQty: 0,
+          summaryMessage: '',
+        };
+      }
       if (Array.isArray(latestCart)) {
         const nextCount = latestCart.reduce(
           (sum, row) => sum + Math.max(0, Number(row?.quantity || 0)),

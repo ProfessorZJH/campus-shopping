@@ -48,10 +48,14 @@ test('HomePickupBag groups real cart items by store, detects invalid stock, and 
   assert.equal(resolveActiveBagStoreId(groups, 'm-2', 'm-1'), 'm-1');
 });
 
-test('Campus scene cards compute real lowest active price from live products without fake discounts', () => {
+test('Campus scene cards compute real lowest active in-stock price and exclude sold-out products', () => {
   assert.equal(CAMPUS_SCENE_CARDS.length, 4);
   const price = resolveSceneMinPriceCent(
     [
+      {
+        categoryCode: 'drink',
+        skus: [{ status: 'ACTIVE', available: 0, priceCent: 100 }],
+      },
       {
         categoryCode: 'drink',
         skus: [
@@ -70,14 +74,14 @@ test('Campus scene cards compute real lowest active price from live products wit
   assert.equal(resolveSceneMinPriceCent([], 'drink'), 0);
 });
 
-test('validateImageSearchFile enforces allowed image MIME types and 2MB size limit', () => {
+test('validateImageSearchFile enforces allowed image MIME types and exact 2,000,000 byte backend limit', () => {
   assert.equal(validateImageSearchFile({ type: 'image/jpeg', size: 1024 }).valid, true);
-  assert.equal(validateImageSearchFile({ type: 'image/webp', size: 512 }).valid, true);
+  assert.equal(validateImageSearchFile({ type: 'image/webp', size: 2_000_000 }).valid, true);
+  assert.equal(validateImageSearchFile({ type: 'image/png', size: 2_000_001 }).valid, false);
   assert.equal(validateImageSearchFile({ type: 'application/pdf', size: 512 }).valid, false);
-  assert.equal(validateImageSearchFile({ type: 'image/png', size: 3 * 1024 * 1024 }).valid, false);
 });
 
-test('executeOrderReorder verifies each SKU via real POST /cart, reports partial stock failures, and detects price changes', async () => {
+test('executeOrderReorder verifies each SKU via real POST /cart, reports partial stock failures, detects price changes, and aborts on identity switch', async () => {
   const calls = [];
   let updatedCount = -1;
   const outcome = await executeOrderReorder(
@@ -110,8 +114,24 @@ test('executeOrderReorder verifies each SKU via real POST /cart, reports partial
   assert.equal(updatedCount, 2);
   assert.match(outcome.summaryMessage, /已加购 2 件现货/);
   assert.match(outcome.summaryMessage, /鲜果杯（库存不足）/);
-  assert.match(
-    buildReorderSummary([outcome.added[0]], []),
-    /售价已更新/,
+  assert.match(buildReorderSummary([outcome.added[0]], []), /售价已更新/);
+
+  let identity = '1:u-a';
+  const switchedCalls = [];
+  await executeOrderReorder(
+    [
+      { skuId: 'sku-1', title: '乌龙茶', specKey: '500ml', unitPriceCent: 600, quantity: 1 },
+      { skuId: 'sku-2', title: '拉面', specKey: '豚骨', unitPriceCent: 750, quantity: 1 },
+    ],
+    {
+      getIdentity: () => identity,
+      request: async (path, options) => {
+        switchedCalls.push({ path, method: options?.method || 'GET', skuId: options?.body?.skuId });
+        identity = '2:u-b';
+        return null;
+      },
+    },
   );
+  assert.equal(switchedCalls.length, 1);
+  assert.equal(switchedCalls[0].skuId, 'sku-1');
 });

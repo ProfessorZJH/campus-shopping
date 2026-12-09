@@ -28,7 +28,7 @@ export interface ImageSearchApiResponse {
 }
 
 export const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-export const MAX_IMAGE_SEARCH_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_SEARCH_BYTES = 2_000_000;
 
 export function validateImageSearchFile(
   file: { type?: string; size?: number } | null | undefined,
@@ -102,6 +102,9 @@ function readImageFile(file: File | null | undefined) {
     error.value = check.error;
     return;
   }
+  // 替换待识图文件时立即中止在途识别请求，避免旧图片结果晚到覆盖新图片视图。
+  scope.begin();
+  searching.value = false;
   error.value = '';
   result.value = null;
   filename.value = file.name || 'upload.png';
