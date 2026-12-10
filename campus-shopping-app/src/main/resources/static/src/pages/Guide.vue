@@ -937,45 +937,35 @@ export default {
       }
     }
 
+    const hasActiveConstraints = computed(
+      () => (activeBudgetCent.value && activeBudgetCent.value > 0) || sameStoreOnly.value,
+    );
+    const hasConversationContext = computed(() => messages.value.some((m) => m.role === 'user'));
+
     function toggleBudgetConstraint(cent) {
       if (thinking.value || openingConversation.value || proposalBusy.value) return;
-      const turningOn = activeBudgetCent.value !== cent;
-      activeBudgetCent.value = turningOn ? cent : null;
-      const yuan = Math.round(cent / 100);
-      if (!turningOn) {
-        notify(`已取消 ${yuan}元内 预算条件`);
-        return;
-      }
-      if (String(input.value || '').trim()) {
-        notify(`已挂载条件「${yuan}元内」，发送时将自动带入`);
-        return;
-      }
-      const queryText = buildConstraintActionQuery({
-        trigger: 'budget',
-        budgetCent: cent,
-        sameStoreOnly: sameStoreOnly.value,
-        hasContext: messages.value.some((m) => m.role === 'user'),
-      });
-      if (queryText) ask(queryText);
+      activeBudgetCent.value = activeBudgetCent.value === cent ? null : cent;
     }
 
     function toggleSameStoreConstraint() {
       if (thinking.value || openingConversation.value || proposalBusy.value) return;
-      const turningOn = !sameStoreOnly.value;
-      sameStoreOnly.value = turningOn;
-      if (!turningOn) {
-        notify('已取消同店自提条件');
+      sameStoreOnly.value = !sameStoreOnly.value;
+    }
+
+    function applyActiveConstraintsNow() {
+      if (thinking.value || openingConversation.value || proposalBusy.value) return;
+      const typed = String(input.value || '').trim();
+      if (typed) {
+        ask(typed);
         return;
       }
-      if (String(input.value || '').trim()) {
-        notify('已挂载条件「同店自提」，发送时将自动带入');
-        return;
-      }
+      if (!hasActiveConstraints.value) return;
+      const trigger = activeBudgetCent.value ? 'budget' : 'sameStore';
       const queryText = buildConstraintActionQuery({
-        trigger: 'sameStore',
+        trigger,
         budgetCent: activeBudgetCent.value,
-        sameStoreOnly: true,
-        hasContext: messages.value.some((m) => m.role === 'user'),
+        sameStoreOnly: sameStoreOnly.value,
+        hasContext: hasConversationContext.value,
       });
       if (queryText) ask(queryText);
     }
@@ -1094,6 +1084,9 @@ export default {
       newConversation,
       toggleBudgetConstraint,
       toggleSameStoreConstraint,
+      hasActiveConstraints,
+      hasConversationContext,
+      applyActiveConstraintsNow,
       openImageSearchTrigger,
       openBagLogin,
       onImageSearchKeyword,
@@ -1227,7 +1220,8 @@ export default {
         />
 
         <div class="guide-composer-dock">
-          <div class="guide-constraint-bar" aria-label="导购快捷条件">
+          <div class="guide-constraint-bar" aria-label="发问筛选条件">
+            <span class="guide-constraint-label">筛选条件</span>
             <button
               v-for="opt in STRUCTURED_BUDGET_OPTIONS"
               :key="opt.cent"
@@ -1239,6 +1233,9 @@ export default {
               @click="toggleBudgetConstraint(opt.cent)"
             >
               <span>{{ opt.label }}</span>
+              <span v-if="activeBudgetCent === opt.cent" class="chip-clear-x" aria-hidden="true"
+                >×</span
+              >
             </button>
             <button
               type="button"
@@ -1250,6 +1247,16 @@ export default {
             >
               <Icon name="store" :size="12" />
               <span>同店自提</span>
+              <span v-if="sameStoreOnly" class="chip-clear-x" aria-hidden="true">×</span>
+            </button>
+            <button
+              v-if="hasActiveConstraints"
+              type="button"
+              class="guide-constraint-apply-btn"
+              :disabled="thinking || openingConversation || proposalBusy"
+              @click="applyActiveConstraintsNow"
+            >
+              {{ hasConversationContext ? '按所选条件重算 →' : '按条件立即推荐 →' }}
             </button>
             <button
               v-if="!preview"

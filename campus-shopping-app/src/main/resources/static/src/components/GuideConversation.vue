@@ -488,6 +488,9 @@ watch(
             :budget-max-cent="budgetMaxCent"
             :expires-at="proposalExpiresAt"
             :default-view="messageProposalDefaultView(message)"
+            :same-store-unavailable="
+              String(message.warning || '').includes('暂无单家自提点同时售卖')
+            "
             @toggle="$emit('toggle', $event)"
             @detail="$emit('detail', $event)"
             @swap-item="$emit('swap-item', $event)"

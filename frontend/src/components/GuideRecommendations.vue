@@ -47,6 +47,7 @@ const props = withDefaults(
     budgetMaxCent?: number | null;
     expiresAt?: string | null;
     defaultView?: 'cards' | 'compare';
+    sameStoreUnavailable?: boolean;
   }>(),
   {
     rejecting: false,
@@ -55,6 +56,7 @@ const props = withDefaults(
     budgetMaxCent: null,
     expiresAt: null,
     defaultView: 'cards',
+    sameStoreUnavailable: false,
   },
 );
 
@@ -148,6 +150,18 @@ function stockBadgeText(item: Recommendation): string {
             <Icon name="shield" :size="12" />
             {{ previewStage ? '实时核验中' : '实时价库复验' }}
           </span>
+          <span
+            v-if="
+              !previewStage &&
+              items.length >= 2 &&
+              !storeSummary.multiStore &&
+              storeSummary.dominantStoreName
+            "
+            class="rec-same-store-ok"
+          >
+            <Icon name="check" :size="11" />
+            同店一次取 · {{ storeSummary.dominantStoreName }}
+          </span>
         </div>
         <small class="rec-header-caption">
           <template v-if="previewStage">价格与库存已初步核验，回答生成后即可勾选加购</template>
@@ -218,8 +232,11 @@ function stockBadgeText(item: Recommendation): string {
           }}<template v-if="storeSummary.storeNames.length > 2">等</template>）
         </span>
       </div>
+      <span v-if="sameStoreUnavailable" class="rec-store-note">
+        暂无单店同时售卖全部品类，需分别自提
+      </span>
       <button
-        v-if="!preview && proposalStatus === 'PENDING'"
+        v-else-if="!preview && proposalStatus === 'PENDING'"
         type="button"
         class="rec-store-action"
         :disabled="thinking || confirming || rejecting"

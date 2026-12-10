@@ -420,13 +420,13 @@ export function buildConstraintActionQuery(options: {
 
   if (options.trigger === 'budget' && yuan) {
     return sameStore
-      ? `预算${yuan}元以内，帮我推荐同一家校内自提点可一次取完的现货搭配`
-      : `预算${yuan}元以内，帮我推荐高性价比的校内现货饮品或零食搭配`;
+      ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
+      : `预算${yuan}元以内，帮我推荐高性价比的校内现货饮品或零食`;
   }
   if (options.trigger === 'sameStore' && sameStore) {
     return yuan
-      ? `预算${yuan}元以内，帮我推荐同一家校内自提点可一次取完的热门现货搭配`
-      : '帮我推荐同一家校内自提点可一次取完的热门校内现货搭配';
+      ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
+      : '帮我推荐零食或饮品，要同店自提';
   }
   return '';
 }

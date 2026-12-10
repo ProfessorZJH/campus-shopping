@@ -103,12 +103,20 @@ UNCERTAIN_QTY = (
 _BUDGET_CHANGE_VERBS = r'(?:提高到|提到|调到|调至|调高到|调低到|降到|降至|降为|升到|升至|改到|改成|改为|放宽到|加到|缩到|减到)'
 _BUDGET_CLEAR_RE = re.compile(r'不限预算|预算不限|取消预算|不设预算|无预算限制|没有预算限制|不卡预算')
 _QUANTITY_CLEAR_RE = re.compile(r'不限数量|数量不限|取消数量|不限定数量')
+_SAME_STORE_RE = re.compile(
+    r'同店(?:自提|凑单|取货|购买|现货)?|同一家(?:校内)?(?:自提点|门店|店铺|店)?|同一(?:门店|自提点|店铺)|同一个店|单店(?:自提|凑单)?|一次取完|一起取|不用跑两家'
+)
+_SAME_STORE_CLEAR_RE = re.compile(r'不限门店|可以跨店|不用同店|跨店也行|不限同一家|取消同店')
+_SAME_STORE_STRIP_RE = re.compile(
+    r'[（(]?\s*(?:优先|只要|换成|改为|请)?(?:同一家(?:校内)?(?:自提点|门店|店铺|店)?的?现货|同店自提|同一门店|同一自提点|一次取完|方便一次取完)\s*[）)]?'
+)
 _QTY_OVERRIDE_OLD_RE = re.compile(
     r'(?:从|(?:不要|不是)\s*)(?:\d+(?:\.\d+)?|[' + DIGITS + r']+)\s*' + QUANTITY_UNIT
     + r'(?:了)?\s*(?:[，,]\s*)?(?=(?:改成|改为|改到|换成|换为|调到|调至|加到|减到|降到|提到|要|买|来)\s*(?:\d+|[' + DIGITS + r']+))'
 )
 FOLLOWUP = re.compile(
     r'这个|那个|它|换一个|换一款|换个|换一种|便宜点|便宜一些|更便宜|贵一点|还有别的|类似的|'
+    r'结合上一轮|上一轮|按所选条件|换成同店|换同一家|换成同一家|'
     r'这些|这几家|那几家|这家|那家|上面那个|刚才那个|上一个|前面那个|再配个|再加个|再加上|'
     r'按(?:这个|这|该|原)?新?预算|新预算|预算不变|原预算|提高到|调到|降到|'
     r'把?(?:预算|上限|数量|规格|口味|颜色)[^，。！？,!?]{0,12}(?:改成|改为|改到|换成|换为|调到|调至|调高到|调低到|提高到|提到|放宽到|降到|降至|降为|升到|升至|加到|缩到|减到)|'
@@ -750,6 +758,7 @@ class ConversationSlotState:
     clean_retrieval_query: str
     demand_clause: str
     combo_clauses: tuple[str, ...]
+    same_store_only: bool = False
 
 
 def track_slots(
@@ -772,6 +781,8 @@ def track_slots(
     quantity = quantity_intent(clean_q)
     budget_cleared = bool(_BUDGET_CLEAR_RE.search(clean_q)) and budget[1] == 'UNSPECIFIED'
     quantity_cleared = bool(_QUANTITY_CLEAR_RE.search(clean_q)) and quantity[1] == 'UNSPECIFIED'
+    same_store_cleared = bool(_SAME_STORE_CLEAR_RE.search(clean_q))
+    same_store_only = bool(_SAME_STORE_RE.search(clean_q)) and not same_store_cleared
     keep_budget_ref = (
         budget[1] == 'AMBIGUOUS'
         and bool(BUDGET_KEEP.search(clean_q))
@@ -802,6 +813,11 @@ def track_slots(
                     quantity_cleared = True
                 else:
                     quantity = prev_qty
+            if not same_store_cleared and not same_store_only:
+                if _SAME_STORE_CLEAR_RE.search(previous):
+                    same_store_cleared = True
+                elif _SAME_STORE_RE.search(previous):
+                    same_store_only = True
             if prev_is_switch or not FOLLOWUP.search(previous):
                 break
 
@@ -819,9 +835,23 @@ def track_slots(
     else:
         clean_query = clean_q[:_MAX_RETRIEVAL_QUERY_CHARS]
 
+    if same_store_only:
+        stripped_query = _SAME_STORE_STRIP_RE.sub(' ', clean_query)
+        stripped_query = _INLINE_WS_RE.sub(' ', stripped_query).strip(' ，,。；;')
+        if stripped_query:
+            clean_query = stripped_query
+
     is_comparison = bool(COMPARISON_RE.search(clean_q))
     is_price_sort_asc = bool(PRICE_SORT_ASC_RE.search(clean_q))
     combo_clauses = extract_combo_clauses(clean_q, is_comparison=is_comparison)
+    if not combo_clauses and is_followup and user_history and not is_comparison:
+        for prev in reversed(user_history[-4:]):
+            inherited_combo = extract_combo_clauses(prev, is_comparison=False)
+            if inherited_combo:
+                combo_clauses = inherited_combo
+                break
+            if TOPIC_SWITCH.search(prev):
+                break
     is_combo = bool(combo_clauses) and quantity[0] in (None, 1)
 
     effective_qty, effective_qty_state = quantity
@@ -852,6 +882,7 @@ def track_slots(
         clean_retrieval_query=clean_query,
         demand_clause=demand,
         combo_clauses=combo_clauses,
+        same_store_only=same_store_only,
     )
 
 
@@ -906,5 +937,6 @@ def parse_purchase_constraints(
         unresolved_reference=slot.unresolved_reference,
         clean_retrieval_query=slot.clean_retrieval_query,
         demand_clause=slot.demand_clause,
+        same_store_only=slot.same_store_only,
     )
     return model, specs, precomputed_vals

@@ -632,12 +632,14 @@ def answer(
     if _trace is not None:
         _trace.update(eligible=[o['skuId'] for o in eligible], candidates=[o['skuId'] for o in candidates])
 
+    locked_merchant = solve_result.same_store_merchant_id if (model.same_store_only and solve_result.same_store_satisfied) else None
     local_recommendations = reconcile_recommendations(
         solve_result.recommendations,
         candidates,
         model=model,
         accepts_fn=specs.accepts,
         sanitize_reason_fn=lambda raw, o: _sanitize_reason(raw, o, allow_model=True, max_len=120),
+        locked_merchant_id=locked_merchant,
     )
     recommendations = list(local_recommendations)
 
@@ -664,6 +666,8 @@ def answer(
                 'candidates': candidates,
                 'solvedRecommendations': local_recommendations,
                 'purchaseConstraints': model.to_dict(),
+                'sameStoreOnly': model.same_store_only,
+                'sameStoreSatisfied': solve_result.same_store_satisfied,
                 'budgetCent': limit,
                 'requestedQuantity': model.quantity,
             }
@@ -697,11 +701,12 @@ def answer(
             filtered = reconcile_recommendations(
                 proposed, candidates, model=model, accepts_fn=specs.accepts,
                 sanitize_reason_fn=lambda raw, o: _sanitize_reason(raw, o, allow_model=not specs.active, max_len=90),
+                locked_merchant_id=locked_merchant,
             )
             if not filtered and local_recommendations:
                 raise ValueError('模型未提供有效推荐，实际采用本地候选')
             solver_overrode_llm = False
-            if solve_result.solved_mode in ('BUNDLE_BNB', 'SINGLE_OPTIMAL') and local_recommendations:
+            if (solve_result.solved_mode in ('BUNDLE_BNB', 'SINGLE_OPTIMAL') or locked_merchant is not None) and local_recommendations:
                 # 确定性求解器已锁定最优组合或跨店最低价单品：若模型选品与求解结果不一致，则丢弃错配文案并改由确定性模板解释。
                 llm_selection = [(r['skuId'], r['quantity']) for r in filtered]
                 locked_selection = [(r['skuId'], r['quantity']) for r in local_recommendations]
@@ -752,7 +757,11 @@ def answer(
     recommendations = reconcile_recommendations(
         recommendations, candidates, model=model, accepts_fn=specs.accepts,
         sanitize_reason_fn=lambda raw, o: _sanitize_reason(raw, o, allow_model=True, max_len=120),
+        locked_merchant_id=locked_merchant,
     )
+    if model.same_store_only and not solve_result.same_store_satisfied and recommendations:
+        same_store_note = '当前校内暂无单家自提点同时售卖全部所需品类，已为你保留最优可行组合。'
+        warning = (same_store_note + ' ' + warning).strip() if warning else same_store_note
     evidence = _reconcile_citations(evidence, allowed_ids=allowed_set, egress_ids=egress)
 
     if not text:

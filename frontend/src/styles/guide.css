@@ -2190,6 +2190,17 @@
   background: #fef3c7;
 }
 
+.rec-store-note {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.1);
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .rec-meta-row {
   display: flex;
   align-items: center;
@@ -2812,4 +2823,60 @@
 .genui-clarify-submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* 发问前置多选筛选条件 + 显性「按所选条件重算」按钮 + 同店一次取核验徽章 */
+.guide-constraint-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #8c96a6;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.guide-constraint-chip .chip-clear-x {
+  font-size: 13px;
+  line-height: 1;
+  margin-left: 2px;
+  opacity: 0.85;
+}
+
+.guide-constraint-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(255, 80, 0, 0.24);
+  animation: genuiFadeRise 0.16s ease-out;
+}
+
+.guide-constraint-apply-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.guide-constraint-apply-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rec-same-store-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }

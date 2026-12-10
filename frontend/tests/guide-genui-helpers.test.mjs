@@ -215,6 +215,15 @@ test('buildConstraintActionQuery builds instant contextual or fresh shopping que
       sameStoreOnly: false,
       hasContext: false,
     }),
-    '预算30元以内，帮我推荐高性价比的校内现货饮品或零食搭配',
+    '预算30元以内，帮我推荐高性价比的校内现货饮品或零食',
+  );
+  assert.equal(
+    buildConstraintActionQuery({
+      trigger: 'budget',
+      budgetCent: 3000,
+      sameStoreOnly: true,
+      hasContext: false,
+    }),
+    '预算30元以内，帮我推荐泡面和无糖乌龙茶，要同店自提',
   );
 });
