@@ -22,7 +22,7 @@ def case_guide_conversation():
 
     from playwright.sync_api import sync_playwright, expect
 
-    from browser_transport import add_campus_styles, track_bindings, close_page, close_browser
+    from browser_transport import add_campus_bundle, add_campus_styles, track_bindings, close_page, close_browser
     from ui_harness import BackendContractDouble, DEADLINE, NOW
     from ui_harness import UI, fixture_call
 
@@ -134,7 +134,7 @@ def case_guide_conversation():
         page.expose_binding('__contractApi', fixture_call(fixture))
         track_bindings(page)
         page.evaluate(FETCH_DOUBLE, hold_chat)
-        page.add_script_tag(path=str(UI / 'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         return page
 

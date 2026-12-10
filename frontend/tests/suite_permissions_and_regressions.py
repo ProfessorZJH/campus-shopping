@@ -400,7 +400,7 @@ def case_rbac_regression():
 
 
 def case_fix_regression():
-    from browser_transport import add_campus_styles, track_bindings, close_page, close_browser
+    from browser_transport import add_campus_bundle, add_campus_styles, track_bindings, close_page, close_browser
     #!/usr/bin/env python3
     import shutil
     """2026-10-28 修复回归：真实 Chromium + Vue 交付 JS + 明确的 API 契约替身。
@@ -486,7 +486,7 @@ def case_fix_regression():
         }''',{'race':race})
         if before_mount:
             page.evaluate(before_mount)
-        page.add_script_tag(path=str(UI/'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         return page
 
