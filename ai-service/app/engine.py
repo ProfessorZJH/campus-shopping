@@ -739,7 +739,9 @@ def answer(
     forbidden_spec_terms = tuple(
         sorted({t.strip() for t in (specs.forbidden | specs.corpus_free_of) if isinstance(t, str) and t.strip()})
     )
-    if store.settings.llm_key and answer_preview:
+    # 当明确是纯商品购物且经实时核验无任何可售候选时，直接确定性拒答（省去 3s 无效 LLM 调用并杜绝空候选幻觉）。
+    zero_product_match = bool(offers and not knowledge_only and not candidates and not has_service_inquiry(question))
+    if store.settings.llm_key and answer_preview and not zero_product_match:
         try:
             model_payload = {
                 'question': question,

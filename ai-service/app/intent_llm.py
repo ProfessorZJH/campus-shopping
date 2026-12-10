@@ -25,7 +25,7 @@ INTENT_PARSE_SYSTEM = (
     'quantity(1至99整数或null)、'
     'requiredGroups(若用户想一次配齐多类商品或搭配套餐则返回2至4个简短商品品类/需求词数组，否则空数组)、'
     'sameStoreOnly(布尔值，仅当用户要求同店自提/同一家店取货时为true)、'
-    'searchQuery(面向校园商超商品标题的简短中文检索关键词串，用于解决口语黑话或场景痛点召回)。'
+    'searchQuery(面向校园商超商品标题的简短中文检索关键词串，用于解决口语黑话或场景痛点召回；若为明显超目录商品或无法确定则返回空串)。'
 )
 
 _COLLOQUIAL_COMBO_RE = re.compile(
@@ -35,6 +35,9 @@ _COLLOQUIAL_COMBO_RE = re.compile(
 _SAME_STORE_CUE_RE = re.compile(r'同店|同一家|同一门店|同一自提点|同一个店|单店|一次取完|一起取|不用跑两家')
 _CLEAN_GROUP_RE = re.compile(r'^[\u3400-\u9fffA-Za-z0-9·\-+/\s]{2,24}$')
 _DIGITS_RE = re.compile(r'\d+')
+_SCENARIO_NEED_RE = re.compile(
+    r'通宵|熬夜|复习|刷题|赶论文|早八|宿舍|寝室|送礼|聚会|露营|运动|健身|解馋|提神|抗饿|防困|补能量|撑不住|眼皮|场景|用途|适合|准备'
+)
 _WEAK_BM25_THRESHOLD = 0.8
 
 
@@ -60,8 +63,13 @@ def should_invoke_intent_llm(
     ):
         return 'missed_combo_groups'
 
-    # 触发器 2：非比价的较长场景化/口语化需求，且在当前在售商品池中的词面 BM25 命中极弱。
-    if model.purchase_mode != 'BUNDLE' and not model.is_comparison and len(question.strip()) >= 6:
+    # 触发器 2：含明确校园场景/痛点表达且在当前在售商品池中词面 BM25 命中极弱（避免误伤超目录/缺货精确商品名查询）。
+    if (
+        model.purchase_mode != 'BUNDLE'
+        and not model.is_comparison
+        and len(question.strip()) >= 6
+        and _SCENARIO_NEED_RE.search(question)
+    ):
         probe = (model.demand_clause or model.clean_retrieval_query or question).strip()
         if probe and offer_texts:
             hits = bm25(probe, offer_texts)
@@ -215,22 +223,12 @@ def assist_intent_constraints(
     complete_fn = getattr(provider, 'complete', None)
     if not callable(complete_fn):
         return model, '', None
-    # 收集少量脱敏目录类目示例（仅去重商品标题前 12 个），帮助模型映射到真实校园货架词。
-    catalog_hints: list[str] = []
-    seen_titles: set[str] = set()
-    for o in offers:
-        title = str(o.get('title') or '').strip()
-        if title and title not in seen_titles:
-            seen_titles.add(title)
-            catalog_hints.append(title[:28])
-            if len(catalog_hints) >= 12:
-                break
+    # 严禁向意图解析器透传随机目录商品名，避免模型对超目录/缺货查询强行凑单产生幻觉匹配。
     payload = {
         'intentParsing': True,
         'trigger': trigger,
         'question': question,
         'history': [h for h in (history or [])[-4:] if isinstance(h, dict)],
-        'catalogSampleTitles': catalog_hints,
         'ruleDraft': model.to_dict(),
     }
     try:
