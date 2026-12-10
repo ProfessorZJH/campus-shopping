@@ -242,7 +242,6 @@ jobs:
           export EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input.json"
           export EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results.json"
           export EVALUATION_SAFETY_OUTPUT="${{ github.workspace }}/var/evaluation/safety"
-          export AGENT_RUNTIME_PROCESS_TEST=true
           MVN_RETRY_ARGS=(
             -Daether.transport.http.retryHandler.count=5
             -Daether.transport.http.retryHandler.interval=5000

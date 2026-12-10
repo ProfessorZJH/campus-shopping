@@ -3,12 +3,6 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
-import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeCommandVO;
-import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeResultVO;
-import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeStageVO;
-import cn.bugstack.ai.domain.shoppingai.model.agent.AgentRuntimeStatusVO;
-import cn.bugstack.ai.domain.shoppingai.model.agent.AgentScopeVO;
-import cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
 import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
@@ -116,7 +110,7 @@ class ChaosFaultInjectionIntegrationTest {
 
     /**
      * 场景 1：下游 AI 502/503 故障风暴 -> 熔断器打开快速失败 -> 注入时钟推进半开单探测并发门控 -> 服务恢复闭合，
-     * 并同时验证 AiGatewayService 与 AgentRuntimeGateway 绝不向外泄露服务密钥或下游错误响应正文。
+     * 并同时验证 AiGatewayService 绝不向外泄露服务密钥或下游错误响应正文。
      */
     @Test
     void aiStormTripsCircuitBreakerFastFailsProbesHalfOpenRecoveryAndPreventsSecretLeakage() throws Exception {
@@ -124,8 +118,6 @@ class ChaosFaultInjectionIntegrationTest {
         AtomicInteger queryStubHits = new AtomicInteger(0);
         AtomicReference<CountDownLatch> halfOpenEntered = new AtomicReference<>();
         AtomicReference<CountDownLatch> halfOpenRelease = new AtomicReference<>();
-        AtomicInteger runtimeHits = new AtomicInteger(0);
-        AtomicBoolean runtimeRecoverOnRetry = new AtomicBoolean(true);
         AtomicReference<String> stubFailure = new AtomicReference<>();
 
         HttpServer server = startLoopbackServer("w3-chaos-cb-http");
@@ -159,27 +151,6 @@ class ChaosFaultInjectionIntegrationTest {
                 exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
                 exchange.sendResponseHeaders(effectiveStatus, bytes.length);
                 exchange.getResponseBody().write(bytes);
-            }
-        });
-        server.createContext("/internal/v1/agent/runtime/turn", exchange -> {
-            try (exchange) {
-                exchange.getRequestBody().readAllBytes();
-                int attempt = runtimeHits.incrementAndGet();
-                if (runtimeRecoverOnRetry.get() && attempt == 2) {
-                    byte[] ok = (
-                        "{\"protocolVersion\":\"1.0\",\"runId\":\"run-w3\",\"requestId\":\"req-w3\"," +
-                        "\"status\":\"FINAL\",\"continuationId\":\"cont-w3\",\"answer\":\"瞬态恢复成功\"," +
-                        "\"evidenceStatus\":\"VERIFIED\",\"usage\":{\"total_tokens\":12},\"durationMs\":19}"
-                    ).getBytes(StandardCharsets.UTF_8);
-                    exchange.getResponseHeaders().set("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(200, ok.length);
-                    exchange.getResponseBody().write(ok);
-                    return;
-                }
-                byte[] err = ("{\"error\":\"bad gateway trace=" + SYNTHETIC_DOWNSTREAM_SECRET_MARKER + "\"}").getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(503, err.length);
-                exchange.getResponseBody().write(err);
             }
         });
 
@@ -261,28 +232,6 @@ class ChaosFaultInjectionIntegrationTest {
         assertEquals(0, queryBreaker.snapshot().recentFailures());
         assertEquals("乌龙茶库存充足，可到店自提", gateway.query(queryReq).answer());
         assertEquals(7, queryStubHits.get());
-
-        // 5. 验证 AgentRuntimeGateway 对瞬态 503 的单次有界重试恢复，以及持续 503 时的零敏感信息泄露。
-        AgentRuntimeGateway runtimeGateway = new AgentRuntimeGateway(
-            MAPPER,
-            "http://127.0.0.1:" + server.getAddress().getPort(),
-            SYNTHETIC_SERVICE_KEY,
-            true,
-            5,
-            providerOfBean("aiPermitRepo", IAiResourceRepository.class, permitRepo)
-        );
-        AgentRuntimeCommandVO runtimeCmd = sampleRuntimeCommand("run-w3", "req-w3");
-        AgentRuntimeResultVO recoveredRuntime = runtimeGateway.run(runtimeCmd);
-        assertEquals(AgentRuntimeStatusVO.FINAL, recoveredRuntime.status());
-        assertEquals("瞬态恢复成功", recoveredRuntime.answer());
-        assertEquals(2, runtimeHits.get(), "首次 503 后应执行一次有界重试并恢复");
-
-        runtimeHits.set(0);
-        runtimeRecoverOnRetry.set(false);
-        AppException runtimeFailed = assertThrows(AppException.class, () -> runtimeGateway.run(runtimeCmd));
-        assertNoSecretOrBodyLeakage(runtimeFailed);
-        assertEquals(2, runtimeHits.get(), "持续 503 最多只允许重试 1 次（共 2 次请求），防止重试风暴");
-        assertEquals(0, permitRepo.inFlight(), "AgentRuntimeGateway 异常退出后必须释放准入许可");
     }
 
     /**
@@ -757,29 +706,6 @@ class ChaosFaultInjectionIntegrationTest {
         DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
         factory.registerSingleton(name, instance);
         return factory.getBeanProvider(type);
-    }
-
-    private static AgentRuntimeCommandVO sampleRuntimeCommand(String runId, String requestId) {
-        return new AgentRuntimeCommandVO(
-            runId,
-            requestId,
-            "cap-token-wave3",
-            AgentRuntimeStageVO.START,
-            "推荐无糖乌龙茶",
-            new AgentScopeVO(
-                "user-w3",
-                AgentScopeVO.CONSUMER,
-                null,
-                Set.of(),
-                Set.of(AgentScopeVO.PRODUCT_SEARCH_PERMISSION),
-                "conv-w3",
-                "turn-w3",
-                BASE_TIME.plusSeconds(600)
-            ),
-            Set.of("search_products"),
-            null,
-            List.of()
-        );
     }
 
     private static void assertNoSecretOrBodyLeakage(AppException ex) {

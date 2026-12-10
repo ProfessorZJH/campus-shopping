@@ -132,10 +132,7 @@ public class ProductionSecurityGuard {
         String aiUrl = firstDefined(environment, "campus.ai.url", "AI_SERVICE_URL").trim();
         String aiKey = firstDefined(environment, "campus.ai.service-key", "AI_SERVICE_KEY");
         boolean requireTlsAi = boolProperty(environment, "campus.security.require-tls-ai", "CAMPUS_SECURITY_REQUIRE_TLS_AI", false);
-        boolean aiFeaturesEnabled =
-            boolProperty(environment, "campus.ai.agent-runtime.enabled", "AI_AGENT_RUNTIME_ENABLED", false) ||
-            boolProperty(environment, "campus.ai.agent-consumer-readonly.enabled", "AI_AGENT_CONSUMER_READONLY_ENABLED", false) ||
-            boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
+        boolean aiFeaturesEnabled = boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
 
         if (requireTlsAi && aiUrl.isEmpty()) {
             throw new IllegalStateException("启用严格 AI TLS 校验时必须配置合法的 AI_SERVICE_URL");

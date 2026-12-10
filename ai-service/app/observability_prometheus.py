@@ -34,9 +34,6 @@ _CORE_OPERATIONS = frozenset(
         "product.index",
         "product.search",
         "product.delete",
-        "agent.llm",
-        "agent.llm.stream",
-        "agent.runtime",
         "execution_gate.redis",
         "execution_gate.redis_release",
         "stage.retrievalMs",
@@ -61,7 +58,6 @@ _KNOWN_STATIC_ROUTES = frozenset(
         "/v1/products/delete",
         "/v1/diagnostics",
         "/v1/extract",
-        "/internal/v1/agent/runtime/turn",
     }
 )
 

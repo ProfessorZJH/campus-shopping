@@ -95,7 +95,7 @@ flowchart TB
 
 ### 2.7 Track 3G：Python 供应商、Milvus 与受控 Agent 运行时韧性
 
-- **架构演进**：覆盖 [provider.py](../../ai-service/app/provider.py)、[milvus_rest.py](../../ai-service/app/milvus_rest.py)、[agent_runtime.py](../../ai-service/app/agent_runtime.py)、[agent_provider.py](../../ai-service/app/agent_provider.py)、[redis_cache.py](../../ai-service/app/redis_cache.py) 及 Java 侧 [AgentRuntimeGateway.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AgentRuntimeGateway.java)。
+- **架构演进**：覆盖 [provider.py](../../ai-service/app/provider.py)、[milvus_rest.py](../../ai-service/app/milvus_rest.py)、`agent_runtime.py`、`agent_provider.py`、[redis_cache.py](../../ai-service/app/redis_cache.py) 及 Java 侧 `AgentRuntimeGateway.java`。
 - **关键不变量**：Java→Python Agent 内部轮次强制校验 `X-Agent-Capability-Digest` 与 `HMAC-SHA256` 签名；瞬态 `502/503/504` 或连接前传输异常最多执行单次短退避有界重试，非 2xx 下游响应体直接丢弃不解析、不透传；Milvus 商品向量与 `redis_cache.py` 缓存异常保持受控降级，知识索引完成严格匹配 `index_attempt` 且失败不更新成功时间。
 
 ### 2.8 Track 3H：消费首页与平台治理前端 Vue 3 组件化演进
