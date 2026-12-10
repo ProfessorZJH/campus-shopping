@@ -259,8 +259,6 @@ jobs:
         run: python scripts/generate-sbom.py
       - name: Local AI HTTP capacity and restart
         run: python scripts/verify-ai-load-isolated.py
-      - name: Isolated Qdrant recovery
-        run: python scripts/verify-qdrant-isolated.py
       - name: Python AI and evaluation tests
         run: |
           mkdir -p docs/testing/evidence

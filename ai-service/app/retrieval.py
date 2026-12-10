@@ -314,7 +314,6 @@ class KnowledgeStore:
 
     def __init__(self, settings: Settings, *, milvus_client: Any = None):
         self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
-        self._qdrant_lock=threading.Lock();self._qdrant_client: httpx.Client | None=None
         self._milvus_lock=threading.Lock();self._milvus_client=milvus_client;self._milvus_verified_dims: dict[tuple[int, str], int]={}
         self._chunk_cache_lock=threading.Lock()
         self._retrieval_cache=RetrievalCache()
@@ -517,11 +516,6 @@ class KnowledgeStore:
         with self._chunk_cache_lock:
             self._chunk_cache.clear()
             self._subject_cache.clear()
-        with self._qdrant_lock:
-            if self._qdrant_client is not None and not self._qdrant_client.is_closed:
-                try:self._qdrant_client.close()
-                except Exception:pass
-            self._qdrant_client=None
         with self._milvus_lock:
             if self._milvus_client is not None:
                 close_fn = getattr(self._milvus_client, 'close', None)
@@ -655,33 +649,6 @@ class KnowledgeStore:
                     best_by_idx[idx] = score
         return sorted(best_by_idx.items(), key=lambda x: -x[1])[:30]
 
-    @observed('qdrant')
-    def _qdrant(self,method: str,path: str,body: dict|None=None):
-        s=self.settings
-        headers={'api-key':s.qdrant_key} if s.qdrant_key else {}
-        if getattr(httpx.Client,'__module__','').startswith('httpx'):
-            with self._qdrant_lock:
-                if self._qdrant_client is None or self._qdrant_client.is_closed:
-                    self._qdrant_client=httpx.Client(timeout=30.0,follow_redirects=False,trust_env=False,limits=httpx.Limits(max_connections=16,max_keepalive_connections=8))
-                client=self._qdrant_client
-            return bounded_json(client,method,s.qdrant_url+path,limit=4_194_304,headers=headers,json=body).get('result')
-        with httpx.Client(timeout=30.0,follow_redirects=False,trust_env=False) as client:
-            return bounded_json(client,method,s.qdrant_url+path,limit=4_194_304,headers=headers,json=body).get('result')
-    def _ensure_collection(self,size: int):
-        s=self.settings
-        try:
-            result=self._qdrant('GET','/collections/'+s.collection)
-            actual=result['config']['params']['vectors']['size']
-            if actual!=size:raise ValueError('集合维度不同，需要新集合或重建索引')
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code!=404:raise
-            self._qdrant('PUT','/collections/'+s.collection,{'vectors':{'size':size,'distance':'Cosine'}})
-            self._qdrant('PUT','/collections/'+s.collection+'/index',{'field_name':'document_id','field_schema':'keyword'})
-    def _delete_qdrant_doc(self,doc_id: str):
-        try:
-            self._qdrant('POST','/collections/'+self.settings.collection+'/points/delete?wait=true',{'filter':{'must':[{'key':'document_id','match':{'value':doc_id}}]}})
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code!=404:raise
     @observed('knowledge.index')
     def index(self,doc_id: str,title: str,text: str,version: int=1,external_allowed: bool=False) -> int:
         if version < 1: raise ValueError('文档版本无效')
@@ -701,12 +668,6 @@ class KnowledgeStore:
             self._upsert_milvus_doc(doc_id,version,model,rows,vectors)
         elif backend=='milvus' and not external_allowed and prior_model and prior_model!='local-char-ngram-v1':
             self._delete_milvus_doc(doc_id)
-        elif backend=='qdrant' and external_allowed:
-            self._ensure_collection(len(vectors[0]))
-            points=[{'id':row[0],'vector':vectors[i],'payload':{'document_id':doc_id,'ordinal':i,'model':model}} for i,row in enumerate(rows)]
-            self._qdrant('PUT','/collections/'+self.settings.collection+'/points?wait=true',{'points':points})
-        elif backend=='qdrant' and not external_allowed and prior_model and prior_model!='local-char-ngram-v1':
-            self._delete_qdrant_doc(doc_id)
         deleted_during_index=False
         with self.lock:
             if self._deleting.get(doc_id,0)>0 or self._delete_epoch.get(doc_id,0)!=epoch:
@@ -725,9 +686,6 @@ class KnowledgeStore:
             if external_allowed and backend=='milvus':
                 try:self._delete_milvus_doc(doc_id)
                 except Exception as error:failure('knowledge.delete_race_cleanup',error)
-            elif external_allowed and backend=='qdrant':
-                try:self._delete_qdrant_doc(doc_id)
-                except Exception as error:failure('knowledge.delete_race_cleanup',error)
             raise ValueError('文档在索引期间已被删除')
         return len(rows)
     def delete(self,doc_id: str):
@@ -738,7 +696,6 @@ class KnowledgeStore:
         try:
             backend=self.vector_backend
             if backend=='milvus':self._delete_milvus_doc(doc_id)
-            elif backend=='qdrant':self._delete_qdrant_doc(doc_id)
             with self.lock:
                 self.db.execute('BEGIN IMMEDIATE')
                 try:
@@ -777,7 +734,7 @@ class KnowledgeStore:
             if cached is not None:
                 return cached
         backend = self.vector_backend
-        use_remote_vector = backend in ('milvus', 'qdrant')
+        use_remote_vector = backend == 'milvus'
         select_cols = (
             "c.id,c.doc_id,c.title,c.body,c.ordinal,CASE WHEN c.model='local-char-ngram-v1' THEN c.embedding ELSE NULL END AS embedding,c.model,d.version AS document_version"
             if use_remote_vector
@@ -834,10 +791,6 @@ class KnowledgeStore:
             vector=self.provider.embed([query],input_type="query")[0]
             if backend=='milvus':
                 dense.extend(self._search_milvus(vector,remote_ids,self.provider.model_tag,by_id,rows))
-                dense=sorted(dense,key=lambda x:-x[1])[:30]
-            elif backend=='qdrant':
-                result=self._qdrant('POST','/collections/'+self.settings.collection+'/points/query',{'query':vector,'filter':{'must':[{'key':'document_id','match':{'any':remote_ids}},{'key':'model','match':{'value':self.provider.model_tag}}]},'limit':30,'with_payload':False})
-                dense.extend((by_id[str(p['id'])],p['score']) for p in result['points'] if str(p['id']) in by_id and p['score']>0.05)
                 dense=sorted(dense,key=lambda x:-x[1])[:30]
             else:
                 remote_id_set=set(remote_ids)

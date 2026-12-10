@@ -414,7 +414,7 @@ def run_exp2_milvus_parity(tmp_root: Path) -> dict[str, Any]:
         embedding_key="bench-embed-key",
         embedding_model="bench-embed-v1",
         product_collection="campus_products_v1",
-        collection="campus_knowledge_v1",
+        knowledge_collection="campus_knowledge_v1",
         knowledge_vector_backend="milvus",
     )
     milvus_settings.validate()

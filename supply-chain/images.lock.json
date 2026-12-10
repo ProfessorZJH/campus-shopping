@@ -32,11 +32,6 @@
       "digest": "sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952",
       "registryUrl": "https://registry-1.docker.io/v2/library/redis/manifests/7.4.2-alpine",
       "verifiedBytes": 10245
-    },
-    "qdrant/qdrant:v1.13.4": {
-      "digest": "sha256:318c11b72aaab96b36e9662ad244de3cabd0653a1b942d4e8191f18296c81af0",
-      "registryUrl": "https://registry-1.docker.io/v2/qdrant/qdrant/manifests/v1.13.4",
-      "verifiedBytes": 1609
     }
   }
 }

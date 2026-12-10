@@ -54,7 +54,7 @@ services:
       REDIS_NAMESPACE: cs:compose
       AI_DB_PATH: /app/var/knowledge.sqlite3
       AI_MAX_CONCURRENT_REQUESTS: ${AI_MAX_CONCURRENT_REQUESTS:-4}
-      AI_TRUSTED_HTTP_HOSTS: ${AI_TRUSTED_HTTP_HOSTS:-milvus,qdrant}
+      AI_TRUSTED_HTTP_HOSTS: ${AI_TRUSTED_HTTP_HOSTS:-milvus}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
@@ -62,13 +62,12 @@ services:
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
-      QDRANT_URL: ${QDRANT_URL:-}
-      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
-      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-campus_knowledge_v1}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-0}
       MILVUS_URI: ${MILVUS_URI:-}
       MILVUS_TOKEN: ${MILVUS_TOKEN:-}
       MILVUS_TRANSPORT: ${MILVUS_TRANSPORT:-auto}
       MILVUS_PRODUCT_COLLECTION: ${MILVUS_PRODUCT_COLLECTION:-campus_products_v1}
+      MILVUS_KNOWLEDGE_COLLECTION: ${MILVUS_KNOWLEDGE_COLLECTION:-campus_knowledge_v1}
     volumes:
       - ai-data:/app/var
     healthcheck:
@@ -121,18 +120,8 @@ services:
       retries: 18
     # AI 故障不阻止普通购物启动。生产发布需 HTTPS、Secure Cookie、备份和真实验收。
 
-  qdrant:
-    profiles: [vector]
-    image: qdrant/qdrant:v1.13.4@sha256:318c11b72aaab96b36e9662ad244de3cabd0653a1b942d4e8191f18296c81af0
-    restart: unless-stopped
-    environment:
-      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?启用向量配置前设置访问密钥}
-    volumes:
-      - qdrant-data:/qdrant/storage
-
 volumes:
   redis-security-data:
   mysql-data:
   ai-data:
   uploads:
-  qdrant-data:

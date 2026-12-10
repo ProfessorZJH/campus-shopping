@@ -26,7 +26,6 @@ _CORE_OPERATIONS = frozenset(
         "llm",
         "embedding",
         "reranker",
-        "qdrant",
         "milvus.knowledge",
         "query",
         "recall",
