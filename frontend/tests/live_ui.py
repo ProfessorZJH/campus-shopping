@@ -395,6 +395,12 @@ def main():
             'apiMockUsed': False
         }, ensure_ascii=False, indent=2), encoding='utf-8')
     if failure:
+        last_check = checks[-1] if checks else 'none'
+        summary = failure.replace('\n', ' | ')[:1400]
+        print(
+            f'::error title=Live UI::checks={len(checks)} last={last_check} browserErrors={errors[:3]} error={summary}',
+            file=sys.stderr,
+        )
         raise SystemExit(failure)
     print('真实服务浏览器检查通过：', len(checks))
     if os.environ.get('SKIP_FINAL_MATRIX') == '1':
