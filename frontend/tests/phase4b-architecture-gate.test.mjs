@@ -14,6 +14,7 @@ const STATIC_SRC_ROOT = fileURLToPath(
 
 const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
   await import('../src/services/ai-stream-client.ts');
+const { createTypedApiClient, resolveTypedApiPath } = await import('../src/api/typed-client.ts');
 
 function walkFiles(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -183,4 +184,40 @@ test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic res
 
   assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).schemaVersion, 2);
   assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).clearPreview, true);
+});
+
+test('Phase C3 permanent gate: lazy route code-splitting caps entry bundle and typedApi enforces OpenAPI paths', async () => {
+  const entryBundle = fileURLToPath(new URL('../ui.bundle.js', import.meta.url));
+  const entryBytes = statSync(entryBundle).size;
+  assert.ok(
+    entryBytes < 420 * 1024,
+    `C3-A 拆包门禁: 首屏 ui.bundle.js 不得重新膨胀回 750KB 单体，当前=${entryBytes} bytes`,
+  );
+  const chunksDir = fileURLToPath(
+    new URL('../../campus-shopping-app/src/main/resources/static/chunks', import.meta.url),
+  );
+  const chunkFiles = readdirSync(chunksDir);
+  assert.ok(chunkFiles.includes('Platform.js'), '后台 Platform 页必须拆分独立懒加载 chunk');
+  assert.ok(chunkFiles.includes('MerchantOps.js'), '后台 MerchantOps 页必须拆分独立懒加载 chunk');
+  assert.ok(chunkFiles.includes('Guide.js'), 'AI 导购页必须拆分独立懒加载 chunk');
+
+  // C3-C: OpenAPI 强类型客户端路径参数编码、必填参数拒绝与传输透传验证。
+  assert.equal(
+    resolveTypedApiPath('/api/v1/products/{productId}/favorite', { productId: 'p/1 2' }),
+    '/products/p%2F1%202/favorite',
+  );
+  assert.throws(
+    () => resolveTypedApiPath('/api/v1/products/{productId}/favorite', { productId: '' }),
+    /缺少必填路径参数/,
+  );
+  const captured = [];
+  const client = createTypedApiClient(async (path, opts) => {
+    captured.push({ path, opts });
+    return { favorited: true };
+  });
+  const res = await client.post('/api/v1/products/{productId}/favorite', {
+    params: { productId: 'prod-1' },
+  });
+  assert.deepEqual(res, { favorited: true });
+  assert.deepEqual(captured, [{ path: '/products/prod-1/favorite', opts: { method: 'POST' } }]);
 });

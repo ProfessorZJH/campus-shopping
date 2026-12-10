@@ -33,17 +33,19 @@ await build({
   configFile: false,
   root,
   plugins: [vue()],
-  // 库模式不会自动替换 Vue 运行时的环境判断；显式固定为生产构建。
+  // 原生 ES Module 按路由拆包：首屏消费端只拉取 ui.bundle.js，后台/导购/详情按需加载独立 chunk。
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     outDir: out,
     emptyOutDir: true,
     minify: 'esbuild',
-    lib: {
-      entry: resolve(root, 'src/main.js'),
-      name: 'CampusUI',
-      formats: ['iife'],
-      fileName: () => 'ui.bundle.js',
+    rollupOptions: {
+      input: resolve(root, 'src/main.js'),
+      output: {
+        format: 'es',
+        entryFileNames: 'ui.bundle.js',
+        chunkFileNames: 'chunks/[name].js',
+      },
     },
   },
 });

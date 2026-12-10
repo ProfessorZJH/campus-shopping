@@ -28,6 +28,11 @@ public class WebAssetsConfig implements WebMvcConfigurer {
             .setCacheControl(CacheControl.noCache().mustRevalidate())
             .setUseLastModified(true);
         registry
+            .addResourceHandler("/chunks/**")
+            .addResourceLocations("classpath:/static/chunks/")
+            .setCacheControl(CacheControl.noCache().mustRevalidate())
+            .setUseLastModified(true);
+        registry
             .addResourceHandler("/src/styles/**", "/vendor/**")
             .addResourceLocations("classpath:/static/src/styles/", "classpath:/static/vendor/")
             .setCacheControl(CacheControl.noCache().mustRevalidate())

@@ -1813,26 +1813,6 @@ html[data-admin-theme='meituan'] .sidebar-back:hover {
   white-space: nowrap;
 }
 
-/* Period pills & Enterprise KPI metric cards */
-.kpi-section-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.kpi-section-bar small {
-  font-size: 12px;
-  color: #86909c;
-}
-
-.kpi-section-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1d2129;
-}
-
 .filter-pills,
 .stats-period-pills {
   display: inline-flex;

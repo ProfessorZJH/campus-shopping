@@ -109,6 +109,7 @@ public class SessionSecurityConfig {
                         "/",
                         "/index.html",
                         "/ui.bundle.js",
+                        "/chunks/**",
                         "/src/styles/**",
                         "/vendor/**",
                         "/images/**",

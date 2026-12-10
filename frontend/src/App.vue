@@ -1,22 +1,23 @@
 <script>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
+import { ref, onMounted, onUnmounted, watch, computed, defineAsyncComponent } from 'vue';
 import { api } from './services/api.js';
 import Home from './pages/Home.vue';
-import Guide from './pages/Guide.vue';
-import Merchant from './pages/Merchant.vue';
-import ProductDetail from './pages/ProductDetail.vue';
-import Shop from './pages/Shop.vue';
-import Cart from './pages/Cart.vue';
-import Orders from './pages/Orders.vue';
-import Account from './pages/Account.vue';
-import MerchantOps from './pages/MerchantOps.vue';
-import Knowledge from './pages/Knowledge.vue';
-import KnowledgeDebug from './pages/KnowledgeDebug.vue';
-import Platform from './pages/Platform.vue';
-import RoleManager from './pages/RoleManager.vue';
 import AuthDialog from './components/AuthDialog.vue';
 import NotFound from './components/NotFound.vue';
 import QuickCommandBar from './components/QuickCommandBar.vue';
+
+const Guide = defineAsyncComponent(() => import('./pages/Guide.vue'));
+const ProductDetail = defineAsyncComponent(() => import('./pages/ProductDetail.vue'));
+const Shop = defineAsyncComponent(() => import('./pages/Shop.vue'));
+const Cart = defineAsyncComponent(() => import('./pages/Cart.vue'));
+const Orders = defineAsyncComponent(() => import('./pages/Orders.vue'));
+const Account = defineAsyncComponent(() => import('./pages/Account.vue'));
+const Merchant = defineAsyncComponent(() => import('./pages/Merchant.vue'));
+const MerchantOps = defineAsyncComponent(() => import('./pages/MerchantOps.vue'));
+const Knowledge = defineAsyncComponent(() => import('./pages/Knowledge.vue'));
+const KnowledgeDebug = defineAsyncComponent(() => import('./pages/KnowledgeDebug.vue'));
+const Platform = defineAsyncComponent(() => import('./pages/Platform.vue'));
+const RoleManager = defineAsyncComponent(() => import('./pages/RoleManager.vue'));
 import { backofficeRoutes } from './services/backoffice-metadata.js';
 import {
   AUTH_PROMPTS,

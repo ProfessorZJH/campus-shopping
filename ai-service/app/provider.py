@@ -96,7 +96,9 @@ class _ProviderCore:
 
     @property
     def model_tag(self) -> str:
-        return self.settings.embedding_model or "local-char-ngram-v1"
+        base = self.settings.embedding_model or "local-char-ngram-v1"
+        dims = int(getattr(self.settings, "embedding_dimensions", 0) or 0)
+        return f"{base}@{dims}d" if (self.settings.embedding_model and dims > 0) else base
 
     @property
     def redis_connected(self) -> bool:
@@ -128,7 +130,7 @@ class _ProviderCore:
     def _embed_cache_key(self, text: str, input_type: str) -> str:
         text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
         composite = hashlib.sha256(
-            f"{self.settings.embedding_model}\0{input_type}\0{text_hash}".encode("utf-8")
+            f"{self.model_tag}\0{input_type}\0{text_hash}".encode("utf-8")
         ).hexdigest()
         ns = (self.settings.redis_namespace or "cs:dev").strip() or "cs:dev"
         return f"{ns}:ai:emb:v1:{composite}"
@@ -248,6 +250,9 @@ class _ProviderCore:
                     slice_items = unique_order[start : start + 32]
                     batch = [item[0] for item in slice_items]
                     payload: dict[str, Any] = {"model": s.embedding_model, "input": batch}
+                    dims = int(getattr(s, "embedding_dimensions", 0) or 0)
+                    if dims > 0:
+                        payload["dimensions"] = dims
                     if s.embedding_model.startswith("nvidia/"):
                         payload.update(input_type=input_type, truncate="END")
                     # 审计仅含供应商、用途、数量和字节，不含待嵌入文本。

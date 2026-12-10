@@ -25,28 +25,36 @@ def snapshots(output, check=False):
     if forbidden_sources:
         raise SystemExit('Forbidden raw frontend source in UI build output: ' + ', '.join(sorted(forbidden_sources)[:5]))
     mappings = [(output/'ui.bundle.js', UI/'ui.bundle.js'), (output/'ui-build.json', UI/'ui-build.json')]
+    if (output/'chunks').is_dir():
+        for chunk in (output/'chunks').rglob('*'):
+            if chunk.is_file():
+                mappings.append((chunk, UI/chunk.relative_to(output)))
     for source in output.rglob('*'):
         if source.is_file():
             mappings.append((source, STATIC/source.relative_to(output)))
     for source, target in mappings:
+        exact_case = target.parent.is_dir() and target.name in {p.name for p in target.parent.iterdir()}
         if check:
-            if not target.is_file() or source.read_bytes() != target.read_bytes():
+            if not exact_case or not target.is_file() or source.read_bytes() != target.read_bytes():
                 raise SystemExit('UI artifact drift: '+str(target.relative_to(ROOT)))
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() and not exact_case:
+                target.unlink()
             shutil.copy2(source, target)
     expected = {source.relative_to(output) for source in output.rglob('*') if source.is_file()}
-    for name in ('src', 'vendor', 'images'):
-        root_dir = STATIC/name
-        if not root_dir.exists():continue
-        for target in root_dir.rglob('*'):
-            if target.is_file() and target.relative_to(STATIC) not in expected:
-                if check:raise SystemExit('Unexpected generated UI file: '+str(target.relative_to(ROOT)))
-                target.unlink()
-        if not check:
-            for folder in sorted((p for p in root_dir.rglob('*') if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
-                try:folder.rmdir()
-                except OSError:pass
+    for name in ('src', 'chunks', 'vendor', 'images'):
+        for base in ((STATIC, UI) if name == 'chunks' else (STATIC,)):
+            root_dir = base/name
+            if not root_dir.exists():continue
+            for target in root_dir.rglob('*'):
+                if target.is_file() and target.relative_to(base) not in expected:
+                    if check:raise SystemExit('Unexpected generated UI file: '+str(target.relative_to(ROOT)))
+                    target.unlink()
+            if not check:
+                for folder in sorted((p for p in root_dir.rglob('*') if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+                    try:folder.rmdir()
+                    except OSError:pass
 
 
 def main():

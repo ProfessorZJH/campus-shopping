@@ -39,6 +39,7 @@ class Settings:
     embedding_url: str = ""
     embedding_key: str = ""
     embedding_model: str = ""
+    embedding_dimensions: int = 0
     llm_url: str = ""
     llm_key: str = ""
     llm_model: str = ""
@@ -91,7 +92,7 @@ class Settings:
         return cls(api_key=os.getenv("AI_SERVICE_KEY", ""),db_path=os.getenv("AI_DB_PATH", "./var/knowledge.sqlite3"),
             qdrant_url=os.getenv("QDRANT_URL", "").rstrip("/"),qdrant_key=os.getenv("QDRANT_API_KEY", ""),
             collection=os.getenv("QDRANT_COLLECTION", "campus_knowledge_v1"),
-            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),
+            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),
             llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),llm_key=os.getenv("LLM_API_KEY", ""),llm_model=os.getenv("LLM_MODEL", ""),
             milvus_uri=os.getenv("MILVUS_URI", "").rstrip("/"),milvus_token=os.getenv("MILVUS_TOKEN", ""),
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
@@ -123,6 +124,8 @@ class Settings:
             raise ValueError("非法 Milvus 知识集合名")
         if self.knowledge_vector_backend not in ("auto", "milvus", "qdrant", "local"):
             raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus、qdrant 或 local")
+        if self.embedding_dimensions != 0 and not (64 <= self.embedding_dimensions <= 4096):
+            raise ValueError("EMBEDDING_DIMENSIONS 必须为 0（使用模型默认维度）或 64 至 4096")
         for prefix in ("embedding", "llm", "reranker", "vision"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):

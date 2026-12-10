@@ -314,3 +314,49 @@ def test_b2_plain_text_stream_omits_response_format_and_keeps_legacy_monkeypatch
         assert ''.join(deltas) == res['answer']
     finally:
         store.close()
+
+
+def test_b3_configurable_embedding_dimensions_isolates_cache_and_forwards_payload(tmp_path, monkeypatch):
+    import pytest
+    from app.provider import Provider
+
+    # 1) 非法维度被配置校验拒绝
+    bad = Settings(
+        api_key='unit-test-service-key-0000000000',
+        db_path=str(tmp_path / 'bad.sqlite3'),
+        embedding_dimensions=32,
+    )
+    with pytest.raises(ValueError, match='EMBEDDING_DIMENSIONS'):
+        bad.validate()
+
+    # 2) 不同维度产生隔离的 model_tag 与 Redis 缓存键，并在 /embeddings 请求体中透传 dimensions
+    s512 = Settings(
+        api_key='unit-test-service-key-0000000000',
+        db_path=str(tmp_path / 'k512.sqlite3'),
+        embedding_url='https://embed.invalid/v1',
+        embedding_key='stub-embed-key',
+        embedding_model='text-embedding-v3',
+        embedding_dimensions=512,
+    )
+    s1024 = replace(s512, embedding_dimensions=1024)
+    s512.validate()
+    s1024.validate()
+    p512 = Provider(s512)
+    p1024 = Provider(s1024)
+    try:
+        assert p512.model_tag == 'text-embedding-v3@512d'
+        assert p1024.model_tag == 'text-embedding-v3@1024d'
+        assert p512._core._embed_cache_key('无糖乌龙茶', 'query') != p1024._core._embed_cache_key('无糖乌龙茶', 'query')
+        seen_payloads: list[dict] = []
+
+        def fake_post(client, payload, *, allow_retry, deadline):
+            seen_payloads.append(dict(payload))
+            return [{'index': 0, 'embedding': [0.25] * 4}]
+
+        monkeypatch.setattr(p512._core, '_post_embed', fake_post)
+        vecs = p512.embed(['无糖乌龙茶'], input_type='query')
+        assert vecs == [[0.25, 0.25, 0.25, 0.25]]
+        assert seen_payloads == [{'model': 'text-embedding-v3', 'input': ['无糖乌龙茶'], 'dimensions': 512}]
+    finally:
+        p512.close()
+        p1024.close()

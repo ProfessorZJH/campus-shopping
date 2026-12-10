@@ -721,12 +721,6 @@
   box-shadow: none;
 }
 
-.youpin-header-inner {
-  min-height: 68px;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
 .youpin-search-col {
   flex: 0 1 380px;
   max-width: 380px;
@@ -1085,13 +1079,6 @@
   margin-bottom: 8px;
 }
 
-.scene-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-brand);
-}
-
 .scene-banner-copy h2 {
   font-size: 24px;
   font-weight: 800;
@@ -1151,396 +1138,6 @@
   background: var(--color-brand);
 }
 
-.banner-nav-arrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 3;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.86);
-  color: #1f1f1f;
-  font-size: 18px;
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  transition: opacity 0.18s ease;
-}
-
-.home-scene-banner:hover .banner-nav-arrow {
-  opacity: 1;
-}
-
-.banner-nav-arrow.is-prev {
-  left: 10px;
-}
-
-.banner-nav-arrow.is-next {
-  right: 10px;
-}
-
-/* ---------- REPLICA 1：淘宝 2025 PC 一体白卡三栏首屏 ---------- */
-.tb-hero-card {
-  background: #ffffff;
-  border: 1px solid rgba(31, 31, 31, 0.06);
-  border-radius: 18px;
-  padding: 14px;
-  margin-bottom: 16px;
-  box-shadow: 0 2px 14px rgba(29, 33, 41, 0.04);
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-}
-
-.tb-cat-panel {
-  background: #f7f8fa;
-  border-radius: 14px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.tb-cat-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px 4px;
-  color: #1f1f1f;
-}
-
-.tb-cat-head svg {
-  color: #ff5000;
-}
-
-.tb-cat-head strong {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.tb-cat-head span {
-  margin-left: auto;
-  font-size: 11px;
-  color: #86909c;
-}
-
-.tb-cat-list {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tb-cat-list::-webkit-scrollbar {
-  display: none;
-}
-
-.tb-cat-row {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 11px 0 6px;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #1f1f1f;
-  font-size: 13px;
-  text-align: left;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.tb-cat-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: #ffffff;
-  flex-shrink: 0;
-}
-
-.tb-cat-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.tb-cat-words {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.tb-cat-words strong {
-  font-weight: 650;
-}
-
-.tb-cat-words i,
-.tb-cat-words small {
-  display: none;
-  font-style: normal;
-  font-size: 11.5px;
-  color: #86909c;
-}
-
-.tb-cat-row:hover,
-.tb-cat-row.categoryActive {
-  background: #fff2e8;
-  color: #ff5000;
-}
-
-.tb-cat-row:hover .tb-cat-words small,
-.tb-cat-row.categoryActive .tb-cat-words small {
-  color: #ff5000;
-}
-
-.tb-hero-center {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tb-store-strip {
-  background: #f7f8fa;
-  border-radius: 12px;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-}
-
-.tb-store-strip-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.tb-store-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #1f1f1f;
-}
-
-.tb-store-badge svg {
-  color: #ff5000;
-}
-
-.tb-store-strip-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tb-store-reset {
-  font-size: 11.5px;
-  color: #50607a;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #ffffff;
-}
-
-.tb-store-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 8px;
-}
-
-.tb-store-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid rgba(31, 31, 31, 0.05);
-  text-align: left;
-  min-width: 0;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.tb-store-card:hover,
-.tb-store-card.active {
-  border-color: #ff5000;
-  background: #fff7f2;
-}
-
-.tb-store-photo {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.tb-store-meta {
-  min-width: 0;
-  flex: 1;
-}
-
-.tb-store-meta strong {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 650;
-  color: #1f1f1f;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-store-meta small {
-  display: block;
-  font-size: 11px;
-  color: #86909c;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-member-panel {
-  background: #f7f8fa;
-  border-radius: 14px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tb-member-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tb-member-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #ff7a00 0%, #ff5000 100%);
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.tb-member-hello {
-  min-width: 0;
-}
-
-.tb-member-hello strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: #1f1f1f;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-member-hello small {
-  font-size: 11.5px;
-  color: #86909c;
-}
-
-.tb-member-login-cta {
-  width: 100%;
-  height: 34px;
-  border-radius: 999px;
-  background-image: var(--gradient-brand);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.tb-member-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  background: #ffffff;
-  border-radius: 10px;
-  padding: 8px 4px;
-}
-
-.tb-member-stats a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-}
-
-.tb-member-stats b {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #1f1f1f;
-}
-
-.tb-member-stats span {
-  font-size: 11px;
-  color: #86909c;
-}
-
-.tb-member-stats a:hover b,
-.tb-member-stats a:hover span {
-  color: #ff5000;
-}
-
-.tb-wenwen-card {
-  background: linear-gradient(145deg, #fff5ec 0%, #ffffff 72%);
-  border: 1px solid #ffd8bf;
-  border-radius: 12px;
-  padding: 10px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.tb-wenwen-open {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  text-align: left;
-  padding: 0;
-}
-
-.tb-wenwen-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: #ff5000;
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.tb-wenwen-title-col {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 .hero-title {
   font-size: 15px;
   font-weight: 800;
@@ -1550,62 +1147,6 @@
 
 .hero-title span {
   color: var(--color-brand);
-}
-
-.tb-wenwen-title-col small {
-  font-size: 11px;
-  color: #666666;
-  margin-top: 2px;
-}
-
-.tb-wenwen-arrow {
-  color: #ff5000;
-}
-
-.tb-wenwen-chips {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.tb-wenwen-chips button {
-  flex: 1;
-  height: 25px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid #ffe2cf;
-  color: #cc3d00;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.tb-wenwen-chips button:hover {
-  background: #ff5000;
-  border-color: #ff5000;
-  color: #ffffff;
-}
-
-.tb-guarantee-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  color: #666666;
-  padding-top: 2px;
-}
-
-.tb-guarantee-bar span {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-
-.tb-guarantee-bar svg {
-  color: #ff5000;
 }
 
 /* ---------- REPLICA 2：京东 PC 三块独立分栏 + 红底秒杀横条 ---------- */
@@ -2455,15 +1996,6 @@
   color: #1f1f1f;
 }
 
-.tb-feed-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #ff7700 0%, #ff4900 100%);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
 .sort-tabs {
   display: inline-flex;
   align-items: center;
@@ -3251,27 +2783,6 @@
   font-weight: 550;
 }
 
-.pdp-store-minibar {
-  background: #ffffff;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-card, 12px);
-  padding: 12px 18px;
-  margin-bottom: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  box-shadow: var(--shadow-card);
-}
-
-.pdp-store-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
 .merchant-logo {
   width: 46px;
   height: 46px;
@@ -3290,81 +2801,6 @@
   height: 100%;
   object-fit: cover;
   display: block;
-}
-
-.pdp-store-copy {
-  min-width: 0;
-}
-
-.pdp-store-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pdp-store-title-row strong {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink-primary);
-}
-
-.pdp-store-cert {
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: var(--color-brand-soft);
-  border: 1px solid var(--color-brand-border);
-  color: var(--color-brand);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.pdp-store-facts {
-  margin-top: 4px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ink-secondary);
-}
-
-.pdp-store-facts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pdp-store-facts svg {
-  color: var(--color-brand);
-}
-
-.pdp-fact-sep {
-  color: var(--border-control);
-}
-
-.pdp-enter-store-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-btn, 999px);
-  border: 1px solid var(--color-brand-border);
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
-  font-size: 12.5px;
-  font-weight: 650;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.pdp-enter-store-btn:hover {
-  background: var(--color-brand);
-  border-color: var(--color-brand);
-  color: #ffffff;
 }
 
 .detail-cabin-card {
@@ -3489,235 +2925,6 @@
   margin-bottom: 6px;
 }
 
-.detail-desc-text {
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  line-height: 1.55;
-}
-
-.tmall-price-banner {
-  background: var(--color-brand-soft);
-  border: 1px solid var(--color-brand-border);
-  border-radius: var(--radius-card, 12px);
-  padding: 15px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.tmall-price-main-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.tmall-price-banner .detail-price .yen {
-  font-size: 16px;
-}
-
-.tmall-price-banner .detail-price .int {
-  font-size: 30px;
-}
-
-.tmall-price-banner .detail-price .dec {
-  font-size: 16px;
-}
-
-.detail-assurance-strip {
-  padding-top: 10px;
-  border-top: 1px dashed var(--color-brand-border);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--ink-secondary);
-}
-
-.detail-assurance-strip span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.detail-assurance-strip svg {
-  color: var(--color-brand);
-}
-
-.fav-toggle-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-btn, 999px);
-  border: 1px solid var(--border-default);
-  background: #ffffff;
-  color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 550;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.fav-toggle-btn.active {
-  border-color: var(--color-danger-border);
-  background: var(--color-danger-bg);
-  color: var(--color-price);
-  font-weight: 650;
-}
-
-.tmall-meta-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 13px 0;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.tmall-meta-row {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  font-size: 13px;
-}
-
-.meta-label {
-  width: 62px;
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-.meta-val {
-  color: var(--ink-primary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.meta-eta {
-  font-style: normal;
-  color: var(--color-brand);
-  background: var(--color-brand-soft);
-  border: 1px solid var(--color-brand-border);
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.tmall-sku-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.tmall-sku-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-
-.tmall-sku-row.qty-row {
-  align-items: center;
-}
-
-.tmall-sku-row .sku-picker,
-.tmall-sku-row .quantity-picker {
-  margin-bottom: 0;
-}
-
-.detail-fixed.tmall-action-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-top: 4px;
-}
-
-.tmall-action-bar .teal-button {
-  flex: 1;
-  min-width: 0;
-  min-height: 46px;
-  border-radius: var(--radius-btn, 999px);
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.buy-now-button {
-  flex: 1;
-  min-width: 0;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: var(--radius-btn, 999px);
-  background-color: var(--color-brand);
-  background-image: var(--gradient-buy, var(--gradient-brand));
-  border: 0;
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 650;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  box-shadow: 0 4px 12px rgba(29, 33, 41, 0.12);
-  transition:
-    filter 0.18s ease,
-    transform 0.18s var(--ease-out-expo);
-}
-
-.buy-now-button:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
-}
-
-.buy-now-button:disabled {
-  opacity: 0.45;
-  transform: none;
-  box-shadow: none;
-}
-
-.pdp-section-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
-  margin-bottom: 14px;
-  background: #ffffff;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-card, 12px);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.pdp-section-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.pdp-section-tabs button {
-  height: 36px;
-  padding: 0 18px;
-  border-radius: 8px;
-  color: var(--ink-secondary);
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.pdp-section-tabs button.active {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
-  font-weight: 700;
-}
-
-.detail-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .detail-card {
   background: #ffffff;
   border: 1px solid var(--border-default);
@@ -3736,38 +2943,6 @@
 .detail-card textarea {
   width: 100%;
   margin: 8px 0 12px;
-}
-
-.pdp-spec-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px 18px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  margin-bottom: 12px;
-  font-size: 12.5px;
-}
-
-.pdp-spec-grid > div {
-  display: flex;
-  gap: 10px;
-}
-
-.pdp-spec-grid span {
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-.pdp-spec-grid strong {
-  color: var(--ink-primary);
-  font-weight: 550;
-}
-
-.pdp-rich-desc {
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  line-height: 1.65;
 }
 
 .detail-section-head {
@@ -6368,69 +5543,6 @@
 
 /* >= 1100px：展开淘宝 2025 三栏 356px 一体白卡首屏 & 京东三块独立 344px 首屏 */
 @media (min-width: 1100px) {
-  /* 淘宝 2025 PC：216px 分类 + 1fr 双层舞台(228px 大图 + 94px 4店实拍) + 252px 会员问问 */
-  .tb-hero-card {
-    grid-template-columns: 216px minmax(0, 1fr) 252px;
-    gap: 14px;
-    height: 356px;
-  }
-
-  .tb-cat-panel {
-    height: 100%;
-    overflow: hidden;
-  }
-
-  .tb-cat-list {
-    flex-direction: column;
-    justify-content: space-between;
-    flex: 1;
-    gap: 3px;
-    overflow-x: visible;
-    overflow-y: auto;
-  }
-
-  .tb-cat-row {
-    width: 100%;
-    flex: 1 1 auto;
-    min-height: 34px;
-    max-height: 42px;
-    background: transparent;
-  }
-
-  .tb-cat-words i,
-  .tb-cat-words small {
-    display: inline;
-  }
-
-  .tb-cat-words small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .tb-hero-center {
-    display: grid;
-    grid-template-rows: 224px 94px;
-    gap: 10px;
-    height: 100%;
-  }
-
-  .tb-carousel {
-    height: 100%;
-    min-height: 0;
-  }
-
-  .tb-store-strip {
-    height: 94px;
-    justify-content: space-between;
-  }
-
-  .tb-store-cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .tb-member-panel {
-    height: 100%;
-  }
 
   /* 京东 PC：190px 独立白底多词分类 + 1fr 4px 轮播 + 210px 独立白底快报与服务格 */
   .jd-hero-stage {
@@ -6853,12 +5965,6 @@
   overflow: hidden;
 }
 
-.campus-top-row {
-  padding: 0 14px;
-  border-bottom: 1px solid #eef0f4;
-  background: #ffffff;
-}
-
 .campus-cat-strip {
   display: flex;
   align-items: center;
@@ -6904,216 +6010,6 @@
   bottom: 0;
   height: 2px;
   background: #ff5000;
-}
-
-.campus-cat-thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.campus-ai-strip {
-  padding: 10px 14px;
-  background: linear-gradient(90deg, #fff8f3 0%, #ffffff 55%);
-  border-bottom: 1px solid #eef0f4;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-}
-
-.campus-ai-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.campus-daypart-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: #ffefe5;
-  color: #d94300;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.campus-ai-sub {
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.campus-ai-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: #ffffff;
-  border: 1px solid #ffd4b8;
-  border-radius: 6px;
-  padding: 3px 4px 3px 10px;
-  transition: border-color 0.15s ease;
-}
-
-.campus-ai-form:focus-within {
-  border-color: #ff5000;
-}
-
-.campus-ai-input-icon {
-  color: #ff5000;
-  flex-shrink: 0;
-}
-
-.campus-ai-form input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding-right: 6px;
-  border: 0;
-  background: transparent;
-  color: #1f2329;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  outline: none;
-}
-
-.campus-ai-submit {
-  flex-shrink: 0;
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 5px;
-  background: #ff5000;
-  color: #ffffff;
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  transition: background-color 0.15s ease;
-}
-
-.campus-ai-submit:hover {
-  background: #e64600;
-}
-
-.campus-ai-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.campus-ai-chip {
-  height: 25px;
-  padding: 0 9px;
-  border-radius: 4px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  color: #374151;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.campus-ai-chip:hover {
-  border-color: #ff5000;
-  color: #ff5000;
-  background: #fff5ee;
-}
-
-.campus-store-bar {
-  padding: 9px 14px 10px;
-  background: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.campus-store-bar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.campus-store-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #1f2329;
-}
-
-.campus-store-title svg {
-  color: #ff5000;
-}
-
-.campus-store-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.campus-store-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 6px;
-  background: #ffffff;
-  border: 1px solid #eceef2;
-  text-align: left;
-  min-width: 0;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.campus-store-item:hover,
-.campus-store-item.active {
-  border-color: #ff5000;
-  background: #fff9f5;
-}
-
-.campus-store-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 6px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.campus-store-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-/* 门店名称与取货位置禁止粗暴单行省略，确保学生完整看清门店归属 */
-.campus-store-copy strong {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #1f2329;
-  line-height: 1.3;
-  white-space: normal;
-  word-break: break-word;
-}
-
-.campus-store-copy small {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: #6b7280;
-  line-height: 1.3;
-  white-space: normal;
-  word-break: break-word;
 }
 
 /* 商品卡片扁平化与售罄异常态 */
@@ -7169,22 +6065,6 @@
   border-top: 1px solid #e8ebf0;
 }
 
-@media (min-width: 960px) {
-  .campus-ai-strip {
-    grid-template-columns: auto minmax(280px, 1fr);
-    align-items: center;
-    gap: 8px 14px;
-  }
-
-  .campus-ai-chips {
-    grid-column: 1 / -1;
-  }
-
-  .campus-store-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 768px) {
   .consumer-header-inner {
     padding: 6px 12px;
@@ -7195,69 +6075,10 @@
     margin-bottom: 10px;
   }
 
-  .campus-top-row,
-  .campus-ai-strip,
-  .campus-store-bar {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-
   .campus-cat-tab {
     height: 36px;
     padding: 0 9px;
     font-size: 13px;
-  }
-
-  .campus-ai-strip {
-    padding-top: 7px;
-    padding-bottom: 7px;
-    gap: 6px;
-  }
-
-  .campus-ai-sub {
-    display: none;
-  }
-
-  .campus-ai-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-right: 8px;
-  }
-
-  .campus-ai-chips::-webkit-scrollbar {
-    display: none;
-  }
-
-  .campus-store-bar {
-    padding-top: 6px;
-    padding-bottom: 7px;
-    gap: 6px;
-  }
-
-  .campus-store-grid {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 8px;
-    padding-right: 8px;
-  }
-
-  .campus-store-grid::-webkit-scrollbar {
-    display: none;
-  }
-
-  .campus-store-item {
-    flex: 0 0 auto;
-    width: 178px;
-    padding: 6px 8px;
-    gap: 7px;
-  }
-
-  .campus-store-avatar {
-    width: 30px;
-    height: 30px;
   }
 
   .home-product.card-taobao .home-product-photo {
@@ -7269,7 +6090,6 @@
     gap: 4px;
   }
 }
-
 
 /* ==================== 校园即时零售 2.0：门店切换 + 4大场景卡 + 右侧自提购物袋 + 以图搜商品 + 一键复购 & 售罄替代 ==================== */
 
@@ -7440,213 +6260,6 @@
   .camera-btn-label {
     display: none;
   }
-}
-
-/* 校园场景搭配卡片舞台 */
-.campus-scene-stage {
-  border-radius: 14px;
-  border: 1px solid #eef0f4;
-  background: #ffffff;
-  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.03);
-  margin-bottom: 16px;
-}
-
-.campus-scene-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 11px 16px 8px;
-}
-
-.campus-scene-top-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.campus-scene-heading {
-  font-size: 15.5px;
-  font-weight: 800;
-  color: #1f2329;
-  letter-spacing: -0.01em;
-}
-
-.campus-ai-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ff6a00 0%, #ff3d00 100%);
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.campus-scene-top-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  justify-content: flex-end;
-  min-width: 240px;
-}
-
-.campus-ai-form.is-inline-head {
-  flex: 1;
-  max-width: 360px;
-  padding: 2px 3px 2px 9px;
-  border-radius: 999px;
-  border: 1px solid #ffd5ba;
-  background: #fffaf7;
-}
-
-.campus-ai-form.is-inline-head input {
-  height: 28px;
-  font-size: 12.5px;
-}
-
-.campus-ai-form.is-inline-head .campus-ai-submit {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 12px;
-}
-
-.campus-scene-ai-cta {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: #fff5ee;
-  border: 1px solid #ffd4b8;
-  color: #d94300;
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.campus-scene-ai-cta:hover {
-  background: #ffece0;
-  border-color: #ff5000;
-}
-
-.campus-scene-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  padding: 4px 16px 12px;
-}
-
-.campus-scene-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 12px 11px 14px;
-  border-radius: 12px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  overflow: hidden;
-  transition:
-    transform 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.campus-scene-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
-}
-
-.campus-scene-card.active {
-  border-color: #ff5000;
-  box-shadow: 0 0 0 2px rgba(255, 80, 0, 0.14);
-}
-
-.campus-scene-card.tone-amber {
-  background: linear-gradient(135deg, #fff6eb 0%, #ffe8cf 100%);
-}
-
-.campus-scene-card.tone-lavender {
-  background: linear-gradient(135deg, #f6efff 0%, #eae0ff 100%);
-}
-
-.campus-scene-card.tone-sky {
-  background: linear-gradient(135deg, #eef7ff 0%, #daeefe 100%);
-}
-
-.campus-scene-card.tone-peach {
-  background: linear-gradient(135deg, #fff2ed 0%, #ffe1d5 100%);
-}
-
-.campus-scene-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 0;
-  z-index: 1;
-}
-
-.campus-scene-copy h3 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 800;
-  color: #1f2329;
-  line-height: 1.25;
-}
-
-.campus-scene-price {
-  font-size: 13px;
-  font-weight: 800;
-  color: #e64500;
-  line-height: 1.2;
-}
-
-.campus-scene-copy small {
-  font-size: 11.5px;
-  color: #5b6472;
-  line-height: 1.3;
-}
-
-.campus-scene-ai-mini {
-  margin-top: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(255, 80, 0, 0.22);
-  color: #d94300;
-  font-size: 11px;
-  font-weight: 700;
-  transition: background-color 0.15s ease;
-}
-
-.campus-scene-ai-mini:hover {
-  background: #ffffff;
-  border-color: #ff5000;
-}
-
-.campus-scene-art {
-  width: 68px;
-  height: 68px;
-  border-radius: 10px;
-  object-fit: cover;
-  flex-shrink: 0;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
 }
 
 /* 桌面端两栏即时零售工作区（左货架 + 右常驻真实自提购物袋） */
@@ -8489,76 +7102,6 @@
 
 /* 移动端响应式：确保 390x844 首屏保持整行商品价格与加购按钮完整可见 */
 @media (max-width: 768px) {
-  .campus-scene-stage {
-    border-radius: 10px;
-    margin-bottom: 10px;
-  }
-
-  .campus-scene-top {
-    padding: 8px 10px 6px;
-    gap: 6px;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .campus-scene-top-left {
-    width: 100%;
-    min-width: 0;
-    gap: 6px;
-  }
-
-  .campus-scene-heading {
-    font-size: 13.5px;
-  }
-
-  .campus-daypart-pill {
-    display: none;
-  }
-
-  .campus-scene-top-right {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .campus-ai-form.is-inline-head {
-    max-width: none;
-    width: 100%;
-  }
-
-  .campus-scene-grid {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 8px;
-    padding: 2px 10px 8px;
-  }
-
-  .campus-scene-grid::-webkit-scrollbar {
-    display: none;
-  }
-
-  .campus-scene-card {
-    flex: 0 0 auto;
-    width: 176px;
-    padding: 8px 9px;
-    border-radius: 10px;
-  }
-
-  .campus-scene-copy h3 {
-    font-size: 13px;
-  }
-
-  .campus-scene-copy small,
-  .campus-scene-ai-mini {
-    display: none;
-  }
-
-  .campus-scene-art {
-    width: 44px;
-    height: 44px;
-    border-radius: 8px;
-  }
 
   .image-match-grid {
     grid-template-columns: 1fr;
@@ -8568,7 +7111,6 @@
     flex-direction: column;
   }
 }
-
 
 /* ==========================================================================
    V3 商用级青柠校园即时零售精修：
@@ -8661,103 +7203,9 @@
   box-shadow: 0 4px 14px rgba(14, 138, 86, 0.28);
 }
 
-.campus-ai-badge {
-  background: linear-gradient(135deg, #16a366 0%, #0b7a4b 100%);
-}
-
-.campus-ai-form.is-inline-head {
-  border-color: #bfe4d0;
-  background: #f6fcf9;
-}
-
-.campus-ai-form.is-inline-head .campus-ai-submit {
-  background: linear-gradient(135deg, #16a366 0%, #0b7a4b 100%);
-}
-
-/* 校园场景搭配卡：纯白极简商用卡片 + 青柠绿实态胶囊（紧凑垂距，确保首屏第1排卡片完整清出底栏） */
-.campus-scene-stage {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  margin-bottom: 8px;
-}
-
-.campus-scene-top {
-  padding: 0 2px 6px;
-}
-
-.campus-scene-grid {
-  padding: 0 0 8px;
-  gap: 10px;
-}
-
-.campus-scene-card,
-.campus-scene-card.tone-amber,
-.campus-scene-card.tone-lavender,
-.campus-scene-card.tone-sky,
-.campus-scene-card.tone-peach {
-  background: #ffffff;
-  border: 1px solid #e5ede9;
-  padding: 9px 11px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
-}
-
-.campus-scene-art {
-  width: 56px;
-  height: 56px;
-}
-
-.campus-store-bar {
-  margin-top: 2px;
-  padding: 6px 10px 8px;
-}
-
 .big-search input {
   text-overflow: ellipsis;
   padding-right: 8px;
-}
-
-.campus-scene-card:hover {
-  border-color: #9be0be;
-  box-shadow: 0 8px 20px rgba(14, 138, 86, 0.08);
-}
-
-.campus-scene-card.active {
-  border-color: #0e8a56;
-  background: #f5fcf8;
-  box-shadow: 0 0 0 2px rgba(14, 138, 86, 0.14);
-}
-
-.campus-scene-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.campus-scene-count {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #0e8a56;
-  color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.campus-scene-price {
-  color: #ff4d15;
-  font-variant-numeric: tabular-nums;
-}
-
-.campus-scene-ai-mini {
-  border-color: rgba(14, 138, 86, 0.24);
-  color: #0b7247;
-}
-
-.campus-scene-ai-mini:hover {
-  border-color: #0e8a56;
-  background: #ffffff;
 }
 
 /* 2. 释放右侧 25% 首屏空间 -> 桌面端全宽 5 列商品流（底部留白防止悬浮购物车遮挡第5列） */
@@ -8983,44 +7431,6 @@
   font-size: 10.5px;
   color: #7c8c85;
   font-variant-numeric: tabular-nums;
-}
-
-/* 独立规格行 + 轻量多规格触发器 */
-.product-spec-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  height: 20px;
-  min-height: 20px;
-}
-
-.product-spec-row .product-spec-copy {
-  font-size: 11.5px;
-  color: #6b7c74;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.product-spec-trigger {
-  flex-shrink: 0;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid #d5e2db;
-  background: #f8fbf9;
-  color: #3f584d;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  transition: all 0.14s ease;
-}
-
-.product-spec-trigger:hover {
-  border-color: #0e8a56;
-  color: #0b7247;
-  background: #ecf9f2;
 }
 
 /* 底部价格 + 一键加购 / 原地步进器行 */
@@ -9362,7 +7772,6 @@
     display: none;
   }
 }
-
 
 /* ==========================================================================
    V3 我的订单页商用升级（对齐图 3：订单搜索 + 胶囊状态栏 + 置顶取件码二维码大卡 + 横向订单条）
@@ -9730,20 +8139,6 @@
   display: block;
 }
 
-/* 移动端门店条与分类条右边缘防硬裁 + 优雅渐隐 */
-.campus-store-copy {
-  min-width: 0;
-  overflow: hidden;
-}
-
-.campus-store-copy strong,
-.campus-store-copy small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @media (max-width: 768px) {
   .campus-cat-strip,
   .campus-store-grid {
@@ -9781,73 +8176,6 @@
     flex: 1;
   }
 }
-
-
-/* 紧凑单行校内门店切换条：保留 .merchant-card 契约，释放 ~65px 首屏高度，确保第 1 排第 5 卡 + 按钮彻底清出底部悬浮胶囊 */
-.campus-scene-stage .campus-store-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid #e5ede9;
-}
-
-.campus-scene-stage .campus-store-bar-head {
-  flex-shrink: 0;
-  margin: 0;
-}
-
-.campus-scene-stage .campus-store-grid {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start !important;
-  flex-wrap: nowrap;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.campus-scene-stage .campus-store-grid::-webkit-scrollbar {
-  display: none;
-}
-
-.campus-scene-stage .campus-store-item.merchant-card {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 5px;
-  border-radius: 999px;
-  border: 1px solid #e2ebe6;
-  background: #f8fbf9;
-}
-
-.campus-scene-stage .campus-store-item.merchant-card:hover,
-.campus-scene-stage .campus-store-item.merchant-card.active {
-  border-color: #0e8a56;
-  background: #ecf9f2;
-}
-
-.campus-scene-stage .campus-store-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-}
-
-.campus-scene-stage .campus-store-copy strong {
-  font-size: 12px;
-  font-weight: 600;
-  color: #1f2f28;
-}
-
-.campus-scene-stage .campus-store-copy small {
-  display: none;
-}
-
 
 /* ==========================================================================
    V4 淘宝 2025 PC 1:1 视觉通透精修：
@@ -10006,14 +8334,6 @@ html[data-consumer-theme='taobao'] body,
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-.tb25-cat-sub {
-  font-size: 11px;
-  color: #8c93a0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .tb25-rail-stores {
@@ -10526,12 +8846,6 @@ html[data-consumer-theme='taobao'] body,
   color: #50607a;
 }
 
-.consumer-mode-taobao .product-spec-trigger:hover {
-  border-color: #ff5000;
-  color: #ff5000;
-  background: #fff3eb;
-}
-
 .home-product.card-taobao .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn) {
   background: linear-gradient(135deg, #ff7018 0%, #ff5000 100%);
   box-shadow: 0 3px 10px rgba(255, 80, 0, 0.28);
@@ -10798,7 +9112,6 @@ html[data-consumer-theme='taobao'] body,
   }
 }
 
-
 /* ==========================================================================
    V4.1 打破 1240px 窄版心限制：释放 1440px / 1920px 宽屏 90%+ 空间占比（对齐 taobao.com）
    - 顶栏 / 工具条 / 主内容区流式扩展至 1680px（右侧为 50px 悬浮竖条留出 76px 安全区）
@@ -10820,11 +9133,6 @@ html[data-consumer-theme='taobao'] body,
   .consumer-mode-taobao .bt-utility-inner {
     padding-left: 36px;
     padding-right: 76px;
-  }
-
-  .consumer-mode-taobao .header-search-col.taobao-search-col {
-    flex: 1 1 auto;
-    max-width: 740px;
   }
 
   .tb25-bento-stage {
@@ -10880,7 +9188,6 @@ html[data-consumer-theme='taobao'] body,
     gap: 16px;
   }
 }
-
 
 /* ==========================================================================
    V4.2 淘宝 2025 精致下拉浮层体系：
@@ -11382,7 +9689,6 @@ html[data-consumer-theme='taobao'] body,
   color: #ffffff;
 }
 
-
 /* ==========================================================================
    V4.3 淘宝 2025 旗舰精修：
    - 首屏垂距收紧 ~90px，1920x1080 首屏完整露出第 1 排 6 张卡价格与 + 按钮 + 第 2 排自然探头
@@ -11560,7 +9866,6 @@ html[data-consumer-theme='taobao'] body,
   padding: 2px 8px;
 }
 
-
 /* ==========================================================================
    V5.0 淘宝 2025 PC 独立商品详情页 (/detail/:id) + AI 搭配抽屉
    - 首页卡片标题链接保持 2 行定高基线对齐
@@ -11700,36 +10005,6 @@ html[data-consumer-theme='taobao'] body,
   color: #ffffff;
 }
 
-.pdp-v2-thumbs {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.pdp-v2-thumbs button {
-  padding: 0;
-  aspect-ratio: 1 / 1;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 2px solid transparent;
-  background: #f6f7f9;
-  cursor: pointer;
-  transition: border-color 0.16s ease, transform 0.16s ease;
-}
-
-.pdp-v2-thumbs button:hover,
-.pdp-v2-thumbs button.active {
-  border-color: #ff5000;
-  transform: translateY(-1px);
-}
-
-.pdp-v2-thumbs button img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
 .pdp-v2-social-bar {
   display: flex;
   align-items: center;
@@ -11783,42 +10058,6 @@ html[data-consumer-theme='taobao'] body,
   line-height: 1.32;
   color: #11192d;
   letter-spacing: -0.01em;
-}
-
-.pdp-v2-title-box .detail-desc-text {
-  margin: 5px 0 0;
-  font-size: 13.5px;
-  color: #6b7280;
-  line-height: 1.5;
-}
-
-/* 浅橙 AI 推荐标签条 */
-.pdp-v2-ai-tagbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #fff9f0;
-  border: 1px solid #ffe4c4;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #9a4a12;
-}
-
-.pdp-v2-ai-tag-icon {
-  color: #ff7a00;
-  flex-shrink: 0;
-}
-
-.pdp-v2-ai-tag-label {
-  font-weight: 700;
-  color: #b45309;
-}
-
-.pdp-v2-ai-tag-values {
-  color: #7c4a1d;
 }
 
 /* 淘宝橙渐变价格条 */
@@ -11886,22 +10125,6 @@ html[data-consumer-theme='taobao'] body,
   color: #ffffff;
   font-size: 11.5px;
   font-weight: 700;
-}
-
-.pdp-v2-price-sub {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.92);
-}
-
-.pdp-v2-sub-label {
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.18);
-  font-weight: 600;
-  flex-shrink: 0;
 }
 
 /* 自提信息行 */
@@ -12450,229 +10673,6 @@ html[data-consumer-theme='taobao'] body,
   display: flex;
   flex-direction: column;
   gap: 18px;
-}
-
-/* 宝贝详情内置青柠 AI 分析卡 */
-.pdp-v2-ai-assistant-card {
-  background: linear-gradient(135deg, #f6f8ff 0%, #f5fbfa 100%);
-  border: 1px solid #dce6ff;
-  border-radius: 12px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.pdp-v2-ai-assistant-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.pdp-v2-ai-bot-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 800;
-  color: #3730a3;
-}
-
-.pdp-v2-ai-quick-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 0;
-  background: linear-gradient(95deg, #16b8a6 0%, #6366f1 100%);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.pdp-v2-ai-assistant-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.pdp-v2-ai-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #38bdf8, #818cf8);
-  color: #ffffff;
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.pdp-v2-ai-assistant-body p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: #334155;
-}
-
-/* 参数表 */
-.pdp-v2-param-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 16px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #f8f9fb;
-  font-size: 12.5px;
-}
-
-.pdp-v2-param-grid > div {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-
-.pdp-v2-param-grid span {
-  color: #86909c;
-  flex-shrink: 0;
-}
-
-.pdp-v2-param-grid strong {
-  color: #11192d;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 图文展示区 */
-.pdp-v2-editorial-banner {
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid #f0e6db;
-  background: #fffdf9;
-}
-
-.pdp-v2-editorial-top {
-  padding: 20px 22px;
-  background: linear-gradient(110deg, #7c4d2b 0%, #9b653c 60%, #b78152 100%);
-  color: #ffffff;
-}
-
-.pdp-v2-editorial-kicker {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  margin-bottom: 8px;
-}
-
-.pdp-v2-editorial-top h3 {
-  margin: 0 0 6px;
-  font-size: 20px;
-  font-weight: 800;
-}
-
-.pdp-v2-editorial-top p {
-  margin: 0;
-  font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.9);
-  line-height: 1.55;
-}
-
-.pdp-v2-editorial-photos {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 14px;
-  padding: 16px;
-}
-
-.pdp-v2-editorial-photos figure {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.pdp-v2-editorial-photos img {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 10px;
-  background: #f6f7f9;
-}
-
-.pdp-v2-editorial-photos figcaption {
-  text-align: center;
-  font-size: 12.5px;
-  color: #525b6d;
-  font-weight: 500;
-}
-
-/* 取餐流程 */
-.pdp-v2-pickup-flow {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: #f8f9fb;
-}
-
-.pdp-v2-pickup-flow h4 {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: 800;
-  color: #11192d;
-}
-
-.pdp-v2-flow-steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.pdp-v2-flow-steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  background: #ffffff;
-  border: 1px solid #eceef2;
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.pdp-v2-step-num {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #ff5000;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.pdp-v2-flow-steps strong {
-  display: block;
-  font-size: 13px;
-  color: #11192d;
-}
-
-.pdp-v2-flow-steps small {
-  display: block;
-  font-size: 12px;
-  color: #6b7280;
-  margin-top: 2px;
-  line-height: 1.4;
 }
 
 /* AI 测评 Tab */
@@ -13347,7 +11347,6 @@ html[data-consumer-theme='taobao'] body,
   }
 }
 
-
 /* ==========================================================================
    V5.1 详情页极简做减法 + 3 图实拍纵版展示 + 右下相似推荐防重叠加固
    ========================================================================== */
@@ -13547,7 +11546,6 @@ html[data-consumer-theme='taobao'] body,
   }
 }
 
-
 /* ==========================================================================
    V5.2 淘宝 2025 PC 左侧竖排缩略图轨 + 主图悬停局部放大镜（Hover Loupe）
    ========================================================================== */
@@ -13713,7 +11711,6 @@ html[data-consumer-theme='taobao'] body,
     height: 56px;
   }
 }
-
 
 /* ==========================================================================
    V5.3 首页商品卡极简收紧（删除规格/速览行后收紧门店行到价格栏垂距）
