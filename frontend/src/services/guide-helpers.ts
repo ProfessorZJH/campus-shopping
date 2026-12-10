@@ -390,6 +390,47 @@ export function applyStructuredConstraints(
   return joined.length <= 500 ? joined : base;
 }
 
+/**
+ * 为底部结构化条件胶囊（20元内/30元内/50元内/同店自提）生成即时触发的真实导购提问：
+ * - 当输入框为空且刚有上下文对话时，立刻按新条件重筛/重配上一轮需求；
+ * - 当输入框为空且处于新对话时，立刻按该条件生成校内现货推荐。
+ */
+export function buildConstraintActionQuery(options: {
+  trigger: 'budget' | 'sameStore';
+  budgetCent?: number | null;
+  sameStoreOnly?: boolean;
+  hasContext?: boolean;
+}): string {
+  const yuan =
+    options.budgetCent && options.budgetCent > 0 ? Math.round(options.budgetCent / 100) : null;
+  const sameStore = Boolean(options.sameStoreOnly);
+
+  if (options.hasContext) {
+    if (options.trigger === 'budget' && yuan) {
+      return sameStore
+        ? `结合上一轮需求，把预算控制在${yuan}元以内，并优先同一家校内自提点的现货重新推荐`
+        : `结合上一轮需求，把预算控制在${yuan}元以内，重新推荐校内现货搭配`;
+    }
+    if (options.trigger === 'sameStore' && sameStore) {
+      return yuan
+        ? `结合上一轮需求，换成同一家校内自提点的现货，预算控制在${yuan}元以内重新推荐`
+        : '结合上一轮需求，请换成同一家校内自提点的现货重新推荐，方便一次取完';
+    }
+  }
+
+  if (options.trigger === 'budget' && yuan) {
+    return sameStore
+      ? `预算${yuan}元以内，帮我推荐同一家校内自提点可一次取完的现货搭配`
+      : `预算${yuan}元以内，帮我推荐高性价比的校内现货饮品或零食搭配`;
+  }
+  if (options.trigger === 'sameStore' && sameStore) {
+    return yuan
+      ? `预算${yuan}元以内，帮我推荐同一家校内自提点可一次取完的热门现货搭配`
+      : '帮我推荐同一家校内自提点可一次取完的热门校内现货搭配';
+  }
+  return '';
+}
+
 /* ==========================================================================
    Generative UI (GenUI) 动态组件协议与意图编排器
    按每轮对话意图 + 实时核验数据，动态决定在对话流内部挂载哪些交互组件：

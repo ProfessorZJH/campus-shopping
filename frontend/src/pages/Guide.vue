@@ -12,6 +12,7 @@ import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import {
   applyStructuredConstraints,
+  buildConstraintActionQuery,
   detectPreferredProposalView,
   extractBudgetCentFromText,
   isOrderInquiryAnswer,
@@ -564,13 +565,13 @@ export default {
     async function ask(question = input.value) {
       const rawText = String(question || '').trim();
       if (!rawText || thinking.value || openingConversation.value || proposalBusy.value) return;
-      const isFromComposer = question === undefined || question === input.value;
-      const text = isFromComposer
-        ? applyStructuredConstraints(rawText, {
+      const isOrderQuery = isOrderInquiryAnswer(rawText, '');
+      const text = isOrderQuery
+        ? rawText
+        : applyStructuredConstraints(rawText, {
             budgetCent: activeBudgetCent.value,
             sameStoreOnly: sameStoreOnly.value,
-          })
-        : rawText;
+          });
       if (text.length > 500) {
         notify('问题不能超过500字');
         return;
@@ -937,11 +938,46 @@ export default {
     }
 
     function toggleBudgetConstraint(cent) {
-      activeBudgetCent.value = activeBudgetCent.value === cent ? null : cent;
+      if (thinking.value || openingConversation.value || proposalBusy.value) return;
+      const turningOn = activeBudgetCent.value !== cent;
+      activeBudgetCent.value = turningOn ? cent : null;
+      const yuan = Math.round(cent / 100);
+      if (!turningOn) {
+        notify(`已取消 ${yuan}元内 预算条件`);
+        return;
+      }
+      if (String(input.value || '').trim()) {
+        notify(`已挂载条件「${yuan}元内」，发送时将自动带入`);
+        return;
+      }
+      const queryText = buildConstraintActionQuery({
+        trigger: 'budget',
+        budgetCent: cent,
+        sameStoreOnly: sameStoreOnly.value,
+        hasContext: messages.value.some((m) => m.role === 'user'),
+      });
+      if (queryText) ask(queryText);
     }
 
     function toggleSameStoreConstraint() {
-      sameStoreOnly.value = !sameStoreOnly.value;
+      if (thinking.value || openingConversation.value || proposalBusy.value) return;
+      const turningOn = !sameStoreOnly.value;
+      sameStoreOnly.value = turningOn;
+      if (!turningOn) {
+        notify('已取消同店自提条件');
+        return;
+      }
+      if (String(input.value || '').trim()) {
+        notify('已挂载条件「同店自提」，发送时将自动带入');
+        return;
+      }
+      const queryText = buildConstraintActionQuery({
+        trigger: 'sameStore',
+        budgetCent: activeBudgetCent.value,
+        sameStoreOnly: true,
+        hasContext: messages.value.some((m) => m.role === 'user'),
+      });
+      if (queryText) ask(queryText);
     }
 
     function openImageSearchTrigger() {

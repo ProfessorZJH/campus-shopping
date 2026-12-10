@@ -7,6 +7,7 @@ registerSfcTestHooks();
 const {
   applyStructuredConstraints,
   buildClarifiedPrompt,
+  buildConstraintActionQuery,
   buildFollowUpChips,
   computeBudgetProgress,
   detectPreferredProposalView,
@@ -187,4 +188,33 @@ test('createStreamPacer smoothly paces frames when rAF exists and flushes synchr
   pacer.finish('你好，这是流式输出完成');
   assert.equal(completed, '你好，这是流式输出完成');
   assert.ok(updates.length >= 2);
+});
+
+test('buildConstraintActionQuery builds instant contextual or fresh shopping queries for constraint chips', () => {
+  assert.equal(
+    buildConstraintActionQuery({
+      trigger: 'sameStore',
+      sameStoreOnly: true,
+      hasContext: true,
+    }),
+    '结合上一轮需求，请换成同一家校内自提点的现货重新推荐，方便一次取完',
+  );
+  assert.equal(
+    buildConstraintActionQuery({
+      trigger: 'budget',
+      budgetCent: 2000,
+      sameStoreOnly: true,
+      hasContext: true,
+    }),
+    '结合上一轮需求，把预算控制在20元以内，并优先同一家校内自提点的现货重新推荐',
+  );
+  assert.equal(
+    buildConstraintActionQuery({
+      trigger: 'budget',
+      budgetCent: 3000,
+      sameStoreOnly: false,
+      hasContext: false,
+    }),
+    '预算30元以内，帮我推荐高性价比的校内现货饮品或零食搭配',
+  );
 });
