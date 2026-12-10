@@ -8,6 +8,9 @@ import { registerSfcTestHooks } from './sfc-loader.mjs';
 registerSfcTestHooks();
 
 const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
+const STATIC_SRC_ROOT = fileURLToPath(
+  new URL('../../campus-shopping-app/src/main/resources/static/src', import.meta.url),
+);
 
 const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
   await import('../src/services/ai-stream-client.ts');
@@ -71,6 +74,15 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
   assert.ok(
     guideSrc.includes('if (!store.user)'),
     'Guide.vue must retain pending homepage prompt draft across guest login remount',
+  );
+  // 交付态静态目录安全门禁：static/src 仅允许保留压缩样式模块，严禁残留 .vue/.ts/.js 原始源码。
+  const leakedStaticSources = walkFiles(STATIC_SRC_ROOT).filter((f) =>
+    /\.(?:vue|ts|js|mjs|cjs)$/i.test(f),
+  );
+  assert.deepEqual(
+    leakedStaticSources,
+    [],
+    'A3 安全门禁: campus-shopping-app/src/main/resources/static/src 不得包含原始 .vue/.ts/.js 前端源码',
   );
 });
 

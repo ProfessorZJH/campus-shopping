@@ -684,6 +684,7 @@ def build_chat_request_payload(
     clean_payload: dict[str, Any],
     *,
     stream: bool,
+    json_mode: bool = True,
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
 ) -> dict[str, Any]:
     """构造并校验 OpenAI 兼容聊天补全请求体。"""
@@ -696,8 +697,8 @@ def build_chat_request_payload(
             {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
         ],
     }
-    # 星火兼容接口无须强制 response_format/temperature；其余供应商保留 JSON mode。
-    if not model.startswith("spark-"):
+    # 纯文本解说流（json_mode=False）与星火兼容接口不强制 response_format；结构化解析保留 JSON mode。
+    if json_mode and not model.startswith("spark-"):
         data["response_format"] = {"type": "json_object"}
     assert_payload_size(data, max_bytes, "模型请求")
     return data

@@ -104,7 +104,17 @@ public class SessionSecurityConfig {
                 a
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
-                    .requestMatchers(HttpMethod.GET, "/", "/index.html", "/ui.bundle.js", "/src/**", "/vendor/**", "/images/**", "/media/**", "/favicon.ico")
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/",
+                        "/index.html",
+                        "/ui.bundle.js",
+                        "/src/styles/**",
+                        "/vendor/**",
+                        "/images/**",
+                        "/media/**",
+                        "/favicon.ico"
+                    )
                     .permitAll()
                     .requestMatchers(
                         HttpMethod.GET,

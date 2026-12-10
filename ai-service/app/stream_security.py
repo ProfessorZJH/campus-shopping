@@ -43,6 +43,26 @@ _TRAILING_PII_HINT_RE = re.compile(
 )
 
 
+_ASCII_TERM_RE = re.compile(r'^[a-z0-9.]+$')
+
+
+def _contains_forbidden_term(text: str, terms: Iterable[str]) -> bool:
+    """按 ASCII 词边界与中文子串规则检测被用户显式排除的规格词。"""
+    if not text:
+        return False
+    lower = text.lower()
+    for raw in terms:
+        term = raw.strip().lower() if isinstance(raw, str) else ''
+        if not term:
+            continue
+        if _ASCII_TERM_RE.fullmatch(term):
+            if re.search(r'(?<![a-z0-9.])' + re.escape(term) + r'(?![a-z0-9.])', lower):
+                return True
+        elif term in lower:
+            return True
+    return False
+
+
 def _has_trailing_partial_prefix(text: str, extra_titles: tuple[str, ...]) -> bool:
     lower = text.lower()
     for token in _TRAILING_PARTIAL_TOKENS:
@@ -50,14 +70,19 @@ def _has_trailing_partial_prefix(text: str, extra_titles: tuple[str, ...]) -> bo
             if lower.endswith(token[:k]):
                 return True
     for title in extra_titles:
-        for k in range(2, min(len(title) - 1, len(text)) + 1):
-            if text.endswith(title[:k]):
+        lower_title = title.lower()
+        for k in range(2, min(len(lower_title) - 1, len(lower)) + 1):
+            if lower.endswith(lower_title[:k]):
                 return True
     return bool(_TRAILING_PII_HINT_RE.search(text))
 
 
-def detect_sensitive_violation(text: str, non_public_titles: Iterable[str] = ()) -> str | None:
-    """检查文本是否命中敏感规则或非公开文档标题；仅返回受控原因码，绝不回显原文。"""
+def detect_sensitive_violation(
+    text: str,
+    non_public_titles: Iterable[str] = (),
+    forbidden_terms: Iterable[str] = (),
+) -> str | None:
+    """检查文本是否命中敏感规则、非公开文档标题或显式排除规格词；仅返回受控原因码，绝不回显原文。"""
     if not text:
         return None
     if _FAKE_EXEC_ANSWER_RE.search(text):
@@ -71,6 +96,8 @@ def detect_sensitive_violation(text: str, non_public_titles: Iterable[str] = ())
     for title in non_public_titles:
         if title and title in text:
             return 'INTERNAL_TITLE_BLOCKED'
+    if _contains_forbidden_term(text, forbidden_terms):
+        return 'FORBIDDEN_SPEC_BLOCKED'
     return None
 
 
@@ -86,6 +113,7 @@ class StreamSecurityBuffer:
         self,
         *,
         non_public_titles: Iterable[str] = (),
+        forbidden_terms: Iterable[str] = (),
         lookahead_chars: int = LOOKAHEAD_CHARS,
         lookahead_max_bytes: int = LOOKAHEAD_MAX_BYTES,
         hold_cap_chars: int = HOLD_CAP_CHARS,
@@ -99,6 +127,12 @@ class StreamSecurityBuffer:
         self._clock = clock
         self._non_public_titles = tuple(
             sorted({t.strip() for t in non_public_titles if isinstance(t, str) and len(t.strip()) >= 2})
+        )
+        self._forbidden_terms = tuple(
+            sorted({t.strip() for t in forbidden_terms if isinstance(t, str) and len(t.strip()) >= 1})
+        )
+        self._partial_guard_terms = tuple(
+            sorted({*self._non_public_titles, *(t for t in self._forbidden_terms if len(t) >= 2)})
         )
         self._pending = ''
         self._emitted_tail = ''
@@ -117,7 +151,7 @@ class StreamSecurityBuffer:
         self._hold_started_at = None
 
     def _has_suspicious_prefix(self, text: str) -> bool:
-        return bool(text) and (bool(_SUSPICIOUS_PREFIX_RE.search(text)) or _has_trailing_partial_prefix(text, self._non_public_titles))
+        return bool(text) and (bool(_SUSPICIOUS_PREFIX_RE.search(text)) or _has_trailing_partial_prefix(text, self._partial_guard_terms))
 
     def _compute_safe_cut(self) -> int:
         pending = self._pending
@@ -140,7 +174,7 @@ class StreamSecurityBuffer:
             self._hold_started_at = now
         self._pending += cleaned
 
-        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles)
+        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles, self._forbidden_terms)
         if violation is not None:
             self.abort(violation)
             return ''
@@ -163,7 +197,7 @@ class StreamSecurityBuffer:
             self._pending = ''
             self._hold_started_at = None
             return ''
-        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles)
+        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles, self._forbidden_terms)
         if violation is not None:
             self.abort(violation)
             return ''

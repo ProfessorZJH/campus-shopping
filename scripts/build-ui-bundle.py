@@ -16,6 +16,14 @@ def build(output):
 
 
 def snapshots(output, check=False):
+    # 禁止把原始 .vue/.ts/.js 前端源码拷贝进交付静态产物或公开目录（仅允许打包根脚本 ui.bundle.js 与样式模块）。
+    forbidden_sources = [
+        p.relative_to(output).as_posix()
+        for p in (output / 'src').rglob('*')
+        if p.is_file() and p.suffix.lower() in {'.vue', '.ts', '.js', '.mjs', '.cjs'}
+    ] if (output / 'src').exists() else []
+    if forbidden_sources:
+        raise SystemExit('Forbidden raw frontend source in UI build output: ' + ', '.join(sorted(forbidden_sources)[:5]))
     mappings = [(output/'ui.bundle.js', UI/'ui.bundle.js'), (output/'ui-build.json', UI/'ui-build.json')]
     for source in output.rglob('*'):
         if source.is_file():
@@ -29,10 +37,16 @@ def snapshots(output, check=False):
             shutil.copy2(source, target)
     expected = {source.relative_to(output) for source in output.rglob('*') if source.is_file()}
     for name in ('src', 'vendor', 'images'):
-        for target in (STATIC/name).rglob('*'):
+        root_dir = STATIC/name
+        if not root_dir.exists():continue
+        for target in root_dir.rglob('*'):
             if target.is_file() and target.relative_to(STATIC) not in expected:
                 if check:raise SystemExit('Unexpected generated UI file: '+str(target.relative_to(ROOT)))
                 target.unlink()
+        if not check:
+            for folder in sorted((p for p in root_dir.rglob('*') if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+                try:folder.rmdir()
+                except OSError:pass
 
 
 def main():

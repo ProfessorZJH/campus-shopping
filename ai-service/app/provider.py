@@ -347,8 +347,8 @@ class _ProviderCore:
             if not recorded_outcome:
                 self._llm_breaker.release_probe(is_probe=llm_is_probe, generation=llm_gen)
 
-    def stream_complete(self, system: str, payload: dict[str, Any]):
-        """读取 OpenAI 兼容供应商的真实 SSE 分块；调用方负责消费到结束或主动关闭。"""
+    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
+        """读取 OpenAI 兼容供应商的真实 SSE 分块；json_mode=False 时直出纯文本免去 JSON 增量解析开销。"""
         started = time.perf_counter()
         operation = "llm"
         succeeded = False
@@ -369,7 +369,7 @@ class _ProviderCore:
             if not s.llm_key:
                 raise RuntimeError("未配置真实模型")
             clean_payload = minimized(payload)
-            data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=True)
+            data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=True, json_mode=json_mode)
             headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity"})
             url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
             audit(s.llm_url, "completion.stream", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
@@ -469,8 +469,10 @@ class ChatProvider:
     def complete(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self._core.complete(system, payload)
 
-    def stream_complete(self, system: str, payload: dict[str, Any]):
-        return self._core.stream_complete(system, payload)
+    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
+        if json_mode:
+            return self._core.stream_complete(system, payload)
+        return self._core.stream_complete(system, payload, json_mode=False)
 
     def reset_circuit_breakers(self) -> None:
         self._core.reset_circuit_breakers()
@@ -511,8 +513,10 @@ class Provider:
     def complete(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.chat.complete(system, payload)
 
-    def stream_complete(self, system: str, payload: dict[str, Any]):
-        return self.chat.stream_complete(system, payload)
+    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
+        if json_mode:
+            return self.chat.stream_complete(system, payload)
+        return self.chat.stream_complete(system, payload, json_mode=False)
 
     def reset_circuit_breakers(self) -> None:
         self._core.reset_circuit_breakers()

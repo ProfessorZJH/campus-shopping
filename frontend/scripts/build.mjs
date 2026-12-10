@@ -47,8 +47,9 @@ await build({
     },
   },
 });
-// 快照兼容离线浏览器验收；Spring 构建直接读取 out，源码仅在 frontend/src 编辑。
-await cp(resolve(root, 'src'), resolve(out, 'src'), { recursive: true });
+// 仅拷贝并压缩样式模块，严禁把原始 .vue/.ts/.js 源码拷贝进构建产物或公网静态目录。
+await mkdir(resolve(out, 'src/styles'), { recursive: true });
+await cp(resolve(root, 'src/styles'), resolve(out, 'src/styles'), { recursive: true });
 // 压缩交付态每个样式模块（保留 app.css 模块清单以兼容单运行时契约检查，并配合 preload 并行拉取消除串行瀑布）。
 const stylesRoot = resolve(out, 'src/styles');
 for (const entry of await readdir(stylesRoot)) {

@@ -47,7 +47,7 @@ public class AccountStatusFilter extends OncePerRequestFilter {
             "GET".equals(method) &&
             ("/ui.bundle.js".equals(path) ||
                 "/favicon.ico".equals(path) ||
-                path.startsWith("/src/") ||
+                path.startsWith("/src/styles/") ||
                 path.startsWith("/vendor/") ||
                 path.startsWith("/images/") ||
                 path.startsWith("/media/"))
