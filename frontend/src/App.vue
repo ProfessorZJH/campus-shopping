@@ -98,7 +98,8 @@ export default {
         (backoffice.value &&
           (restoredIdentity !== identity ||
             (store.route.startsWith('/admin') && !store.workspace) ||
-            (store.route.startsWith('/merchant') && !store.merchants.length)));
+            (store.route.startsWith('/merchant') &&
+              (!store.merchants.length || !store.merchantId))));
       if (needsBlockingGate) ready.value = false;
       contextError.value = '';
       authRequired.value = false;

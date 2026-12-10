@@ -55,7 +55,10 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
   // 品牌统一与顶部导航去重门禁：禁止 TAOBAO CAMPUS 残余与顶部工具条重复主导航入口。
   const shellSrc = readFileSync(join(srcRoot, 'components', 'ConsumerShell.vue'), 'utf8');
   assert.ok(shellSrc.includes('LIME CAMPUS'), 'ConsumerShell must use unified LIME CAMPUS brand');
-  assert.ok(!shellSrc.includes('TAOBAO CAMPUS'), 'ConsumerShell must not contain legacy TAOBAO CAMPUS');
+  assert.ok(
+    !shellSrc.includes('TAOBAO CAMPUS'),
+    'ConsumerShell must not contain legacy TAOBAO CAMPUS',
+  );
   const utilRightBlock = shellSrc.split('class="bt-utility-right"')[1]?.split('</header>')[0] || '';
   assert.ok(
     !utilRightBlock.includes('href="#/orders"') && !utilRightBlock.includes('href="#/ai"'),
@@ -64,7 +67,9 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
 
   // 首屏即时零售门禁：压缩 AI 场景直达条与无省略门店条，商品目录优先进入首屏。
   const bannerSrc = readFileSync(join(srcRoot, 'components', 'HomeDiscoveryBanner.vue'), 'utf8');
-  assert.ok(bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'));
+  assert.ok(
+    bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'),
+  );
   const homeSrc = readFileSync(join(srcRoot, 'pages', 'Home.vue'), 'utf8');
   assert.ok(homeSrc.includes('is-soldout-card') && homeSrc.includes('已售罄'));
   const guideSrc = readFileSync(join(srcRoot, 'pages', 'Guide.vue'), 'utf8');
@@ -220,4 +225,16 @@ test('Phase C3 permanent gate: lazy route code-splitting caps entry bundle and t
   });
   assert.deepEqual(res, { favorited: true });
   assert.deepEqual(captured, [{ path: '/products/prod-1/favorite', opts: { method: 'POST' } }]);
+
+  // 路由懒加载竞态回归：首页 loadPublic() 会向 store.merchants 写入公开商户，进入 /merchant/** 时
+  // 若 store.merchantId 仍为空，App.vue 必须在阻塞门禁内等待 /workspace，避免异步页面提前挂载并抢占 merchantEpoch。
+  const appVueSource = readFileSync(
+    fileURLToPath(new URL('../src/App.vue', import.meta.url)),
+    'utf-8',
+  );
+  assert.match(
+    appVueSource,
+    /needsBlockingGate\s*=[\s\S]*store\.route\.startsWith\('\/merchant'\)\s*&&\s*\(!store\.merchants\.length\s*\|\|\s*!store\.merchantId\)/,
+    'App.vue 进入 /merchant/** 且 merchantId 为空时必须阻塞挂载，防止与异步 Merchant chunk 竞态丢弃 /workspace',
+  );
 });
