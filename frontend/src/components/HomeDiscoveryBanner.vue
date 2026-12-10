@@ -328,6 +328,7 @@ import ProductImage from './ProductImage.vue';
 import { pathId } from '../services/page-utils.js';
 import { go } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 
 const props = withDefaults(
   defineProps<{
@@ -352,6 +353,19 @@ const props = withDefaults(
     renderDiscoveryFloorsInline: false,
   },
 );
+
+function navigateProtected(path: string, reason: string) {
+  if (props.preview || props.user) {
+    go(path);
+    return;
+  }
+  openAuthModal({
+    reason,
+    onSuccess: () => {
+      go(path);
+    },
+  });
+}
 
 const emit = defineEmits<{
   'select-category': [code: string];
@@ -607,15 +621,15 @@ onUnmounted(() => {
       </button>
 
       <div class="tb25-user-shortcuts">
-        <button type="button" @click="go('/orders')">
+        <button type="button" @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)">
           <Icon name="order" :size="18" />
           <span>订单</span>
         </button>
-        <button type="button" @click="go('/cart')">
+        <button type="button" @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)">
           <Icon name="cart" :size="18" />
           <span>购物车</span>
         </button>
-        <button type="button" @click="go('/account')">
+        <button type="button" @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)">
           <Icon name="heart" :size="18" />
           <span>收藏</span>
         </button>

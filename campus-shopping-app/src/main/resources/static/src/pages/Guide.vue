@@ -19,6 +19,7 @@ import {
   summarizeProposalStores,
 } from '../services/guide-helpers';
 import { createStreamPacer } from '../services/stream-pacer';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { store, go, skuOf, shopName, preview, previewGuard, notify } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
 import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue';
@@ -100,12 +101,7 @@ export default {
     HomePickupBag,
   },
   setup() {
-    let openLogin = () => go('/account');
-    try {
-      openLogin = inject('openConsumerLogin', () => go('/account'));
-    } catch {
-      openLogin = () => go('/account');
-    }
+    const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
     const imageSearchOpen = ref(false);
     const conversationTransport = createAiStreamClient();
@@ -363,6 +359,10 @@ export default {
       }
       // 接收首页 AI 场景条或快捷提问传入的预算/场景草稿，登录后自动直达流式导购。
       consumeIncomingPrompt();
+      if (!preview && store.user && designTheme.openImageSearchAfterLogin) {
+        designTheme.openImageSearchAfterLogin = false;
+        imageSearchOpen.value = true;
+      }
     });
 
     onUnmounted(() => {
@@ -575,6 +575,18 @@ export default {
         notify('问题不能超过500字');
         return;
       }
+      if (!preview && !store.user) {
+        input.value = rawText;
+        designTheme.aiPromptDraft = text;
+        designTheme.aiAutoSubmit = true;
+        openLogin({
+          reason: AUTH_PROMPTS.aiChat,
+          onCancel: () => {
+            designTheme.aiAutoSubmit = false;
+          },
+        });
+        return;
+      }
       stopActiveStream();
       const stamp = ++conversationEpoch;
       const identity = store.identityVersion;
@@ -713,6 +725,16 @@ export default {
           messages.value.pop();
           input.value = rawText;
           restoreRetryFocus = true;
+          if (err.status === 401) {
+            designTheme.aiPromptDraft = text;
+            designTheme.aiAutoSubmit = true;
+            openLogin({
+              reason: AUTH_PROMPTS.aiChat,
+              onCancel: () => {
+                designTheme.aiAutoSubmit = false;
+              },
+            });
+          }
         }
       } finally {
         if (activeStreamController === controller) activeStreamController = null;
@@ -922,6 +944,28 @@ export default {
       sameStoreOnly.value = !sameStoreOnly.value;
     }
 
+    function openImageSearchTrigger() {
+      if (!preview && !store.user) {
+        openLogin({
+          reason: AUTH_PROMPTS.aiImageSearch,
+          onSuccess: () => {
+            designTheme.openImageSearchAfterLogin = true;
+          },
+        });
+        return;
+      }
+      imageSearchOpen.value = true;
+    }
+
+    function openBagLogin() {
+      openLogin({
+        reason: AUTH_PROMPTS.checkoutSync,
+        onSuccess: () => {
+          go('/cart');
+        },
+      });
+    }
+
     function onImageSearchKeyword(keyword) {
       imageSearchOpen.value = false;
       const clean = String(keyword || '').trim();
@@ -929,7 +973,14 @@ export default {
       const queryText = `帮我找校内现货「${clean}」并推荐高性价比搭配`;
       if (!preview && !store.user) {
         input.value = queryText;
-        openLogin();
+        designTheme.aiPromptDraft = queryText;
+        designTheme.aiAutoSubmit = true;
+        openLogin({
+          reason: AUTH_PROMPTS.aiChat,
+          onCancel: () => {
+            designTheme.aiAutoSubmit = false;
+          },
+        });
         return;
       }
       ask(queryText);
@@ -1007,6 +1058,8 @@ export default {
       newConversation,
       toggleBudgetConstraint,
       toggleSameStoreConstraint,
+      openImageSearchTrigger,
+      openBagLogin,
       onImageSearchKeyword,
       openImageMatchProduct,
       onImageSearchCartAdded,
@@ -1167,7 +1220,7 @@ export default {
               type="button"
               class="guide-constraint-chip is-camera"
               :disabled="thinking"
-              @click="imageSearchOpen = true"
+              @click="openImageSearchTrigger"
             >
               <Icon name="camera" :size="13" />
               <span>拍照搭单</span>
@@ -1194,7 +1247,7 @@ export default {
           variant="docked"
           :refresh-key="bagRefreshKey"
           :preview="preview"
-          @open-login="openLogin"
+          @open-login="openBagLogin"
         />
       </aside>
     </div>
@@ -1205,7 +1258,7 @@ export default {
       @close="imageSearchOpen = false"
       @apply-keyword="onImageSearchKeyword"
       @open-detail="openImageMatchProduct"
-      @open-login="openLogin"
+      @open-login="openImageSearchTrigger"
       @cart-added="onImageSearchCartAdded"
     />
   </ConsumerShell>

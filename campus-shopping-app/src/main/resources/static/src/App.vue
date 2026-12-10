@@ -19,6 +19,12 @@ import NotFound from './components/NotFound.vue';
 import QuickCommandBar from './components/QuickCommandBar.vue';
 import { backofficeRoutes } from './services/backoffice-metadata.js';
 import {
+  AUTH_PROMPTS,
+  authModalState,
+  closeAuthModal,
+  openAuthModal,
+} from './services/auth-prompt';
+import {
   store,
   setRoute,
   loadPublic,
@@ -146,7 +152,20 @@ export default {
       window.removeEventListener('hashchange', setRoute);
     });
     watch([() => store.route, () => store.identityVersion], refresh);
-    return { store, current, ready, contextError, authRequired, loginOpen, refresh };
+    function openBackofficeLogin() {
+      openAuthModal({ reason: AUTH_PROMPTS.backoffice });
+    }
+    return {
+      store,
+      current,
+      ready,
+      contextError,
+      authRequired,
+      authModalState,
+      openBackofficeLogin,
+      closeAuthModal,
+      refresh,
+    };
   },
 };
 </script>
@@ -168,7 +187,7 @@ export default {
     <div v-else-if="authRequired" class="mobile-empty">
       <h1>请先登录</h1>
       <p>登录后继续访问当前后台页面</p>
-      <button class="teal-button" @click="loginOpen = true">登录</button>
+      <button class="teal-button" @click="openBackofficeLogin">登录</button>
     </div>
     <div v-else-if="contextError" class="inline-error">
       {{ contextError }} <button @click="refresh">重试</button>
@@ -178,7 +197,11 @@ export default {
       :is="current"
       :key="store.route + ':' + store.identityVersion + ':' + store.merchantId"
     />
-    <AuthDialog v-if="loginOpen" @close="loginOpen = false" />
+    <AuthDialog
+      v-if="authModalState.open"
+      :prompt-text="authModalState.promptText"
+      @close="closeAuthModal(false)"
+    />
     <QuickCommandBar />
     <div v-if="store.toast" class="toast" role="status">{{ store.toast }}</div>
   </div>

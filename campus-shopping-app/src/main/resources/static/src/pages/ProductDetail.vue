@@ -22,6 +22,7 @@ import {
 } from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
 import { upsertGuestBagItem, countGuestBagQty } from '../services/guest-bag';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 
 const STORE_PHOTOS = [
@@ -43,6 +44,7 @@ export default {
     StatusPanel,
   },
   setup() {
+    const openLogin = (options) => openAuthModal(options);
     const scope = requestScope();
     const product = ref(null),
       shop = ref(null),
@@ -482,8 +484,16 @@ export default {
           requested,
         );
         store.cartCount = countGuestBagQty(res.items);
-        notify(goCart ? '已加入购物车，请登录后结算生成自提码' : '已加入购物车（结算时登录同步）');
-        if (goCart) go('/cart');
+        if (goCart) {
+          openLogin({
+            reason: AUTH_PROMPTS.buyNow,
+            onSuccess: () => {
+              go('/cart');
+            },
+          });
+        } else {
+          notify('已加入购物车（结算时登录同步）');
+        }
         return;
       }
       const current = scope.capture(),
@@ -517,7 +527,16 @@ export default {
     async function toggleFavorite() {
       if (preview || favBusy.value || !product.value?.productId) return;
       if (!store.user) {
-        notify('请先登录后再收藏商品');
+        const pid = product.value.productId;
+        openLogin({
+          reason: AUTH_PROMPTS.favorite,
+          onSuccess: async () => {
+            const res = await api('/products/' + pathId(pid) + '/favorite', { method: 'POST' });
+            updateFavoriteId(pid, res?.favorited ?? true);
+            notify('登录成功，已自动收藏该商品');
+            return true;
+          },
+        });
         return;
       }
       const current = scope.capture();

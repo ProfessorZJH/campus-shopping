@@ -79,6 +79,7 @@ export const designTheme = reactive({
   searchDraft: '',
   aiPromptDraft: '',
   aiAutoSubmit: false,
+  openImageSearchAfterLogin: false,
 });
 
 function detectShowcaseMode(searchParams, hashParams) {

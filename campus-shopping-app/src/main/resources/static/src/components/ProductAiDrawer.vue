@@ -3,6 +3,7 @@ import { computed, inject, onUnmounted, ref, watch } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { api } from '../services/api.js';
+import { AUTH_PROMPTS, type AuthPromptOptions } from '../services/auth-prompt';
 import { go, money, notify, preview, store } from '../services/store.js';
 import { pathId } from '../services/page-utils.js';
 import { designTheme } from '../services/design-theme.js';
@@ -41,9 +42,12 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-let openConsumerLogin: (() => void) | null = null;
+let openConsumerLogin: ((options?: string | AuthPromptOptions) => void) | null = null;
 try {
-  openConsumerLogin = inject<(() => void) | null>('openConsumerLogin', null);
+  openConsumerLogin = inject<((options?: string | AuthPromptOptions) => void) | null>(
+    'openConsumerLogin',
+    null,
+  );
 } catch {
   openConsumerLogin = null;
 }
@@ -158,8 +162,18 @@ async function askAi(customText?: string) {
 
   if (!store.user) {
     draft.value = q;
-    notify('请先登录后开启 AI 实时搭配');
-    if (typeof openConsumerLogin === 'function') openConsumerLogin();
+    if (typeof openConsumerLogin === 'function') {
+      openConsumerLogin({
+        reason: AUTH_PROMPTS.productAiDrawer,
+        onSuccess: () => {
+          designTheme.aiPromptDraft = q;
+          designTheme.aiAutoSubmit = true;
+          go('/ai');
+        },
+      });
+    } else {
+      notify('请先登录后开启 AI 实时搭配');
+    }
     return;
   }
 
@@ -294,7 +308,9 @@ function openFullWorkbench() {
 }
 
 function openLoginModal() {
-  if (typeof openConsumerLogin === 'function') openConsumerLogin();
+  if (typeof openConsumerLogin === 'function') {
+    openConsumerLogin({ reason: AUTH_PROMPTS.productAiDrawer });
+  }
 }
 </script>
 

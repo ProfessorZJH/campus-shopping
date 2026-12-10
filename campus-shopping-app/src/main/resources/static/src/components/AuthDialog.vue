@@ -2,6 +2,7 @@
 import { api, resetCsrf } from '../services/api.js';
 import { notify, replaceSession } from '../services/store.js';
 import { mergeGuestBagIntoServerCart } from '../services/guest-bag';
+import { clearPendingAuthAction, runPendingAuthAction } from '../services/auth-prompt';
 import QrCodeSvg from './QrCodeSvg.vue';
 import { computed, ref } from 'vue';
 
@@ -11,6 +12,9 @@ import { computed, ref } from 'vue';
 export default {
   name: 'AuthDialog',
   components: { QrCodeSvg },
+  props: {
+    promptText: { type: String, default: '' },
+  },
   emits: ['close', 'success'],
   setup(props, { emit }) {
     const mode = ref('login');
@@ -21,6 +25,11 @@ export default {
     const busy = ref(false);
     const error = ref('');
     let lastSubmitMs = 0;
+
+    function closeDialog() {
+      clearPendingAuthAction(true);
+      emit('close');
+    }
 
     function switchMode(next) {
       if (busy.value || mode.value === next) return;
@@ -75,18 +84,21 @@ export default {
           replaceSession(user);
           password.value = '';
           const merged = await mergeGuestBagIntoServerCart();
+          const actionHandledNotify = await runPendingAuthAction(user);
           emit('success', user);
           emit('close');
-          if (merged.attempted > 0 && !merged.aborted) {
-            if (merged.failedItems.length) {
-              notify(
-                `登录成功，已同步 ${merged.mergedQty} 件暂存商品（${merged.failedItems.length} 件库存不足/已下架未同步）`,
-              );
+          if (!actionHandledNotify) {
+            if (merged.attempted > 0 && !merged.aborted) {
+              if (merged.failedItems.length) {
+                notify(
+                  `登录成功，已同步 ${merged.mergedQty} 件暂存商品（${merged.failedItems.length} 件库存不足/已下架未同步）`,
+                );
+              } else {
+                notify(`登录成功，已自动同步 ${merged.mergedQty} 件购物车商品`);
+              }
             } else {
-              notify(`登录成功，已自动同步 ${merged.mergedQty} 件购物车商品`);
+              notify('登录成功');
             }
-          } else {
-            notify('登录成功');
           }
         }
       } catch (err) {
@@ -112,6 +124,7 @@ export default {
       busy,
       error,
       qrUrl,
+      closeDialog,
       switchMode,
       submit,
     };
@@ -120,11 +133,7 @@ export default {
 </script>
 
 <template>
-  <div
-    v-modal="() => $emit('close')"
-    class="ui-overlay auth-modal-overlay"
-    @click.self="$emit('close')"
-  >
+  <div v-modal="closeDialog" class="ui-overlay auth-modal-overlay" @click.self="closeDialog">
     <form class="login-dialog is-taobao-split" @submit.prevent="submit" aria-label="账号登录">
       <div class="login-dialog-heading">
         <div class="auth-brand-mark">
@@ -134,14 +143,14 @@ export default {
             <small>LIME CAMPUS · 校园即时自提</small>
           </div>
         </div>
-        <button
-          type="button"
-          class="auth-close-btn"
-          @click="$emit('close')"
-          aria-label="关闭登录窗"
-        >
+        <button type="button" class="auth-close-btn" @click="closeDialog" aria-label="关闭登录窗">
           <Icon name="x" :size="17" />
         </button>
+      </div>
+
+      <div v-if="promptText" class="auth-context-banner" role="status" aria-live="polite">
+        <Icon name="shield" :size="15" />
+        <span>{{ promptText }}</span>
       </div>
 
       <div class="auth-taobao-body">

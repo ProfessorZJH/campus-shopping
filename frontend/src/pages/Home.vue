@@ -21,6 +21,7 @@ import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
 import { countGuestBagQty, upsertGuestBagItem } from '../services/guest-bag';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import {
   store,
   go,
@@ -80,7 +81,7 @@ export default {
     const scope = requestScope();
     const initialScope = requestScope();
     const discoveryScope = requestScope();
-    const openLogin = inject('openConsumerLogin', () => go('/account'));
+    const openLogin = (options) => openAuthModal(options);
     const discovery = ref(null);
     const searchHistory = ref(readSearchHistory());
     const search = ref('');
@@ -283,6 +284,10 @@ export default {
       if (designTheme.searchDraft) {
         search.value = designTheme.searchDraft;
         designTheme.searchDraft = '';
+      }
+      if (!preview && store.user && designTheme.openImageSearchAfterLogin) {
+        designTheme.openImageSearchAfterLogin = false;
+        imageSearchOpen.value = true;
       }
       if (!preview && (search.value.trim() || category.value)) {
         // 携带初始搜索词或类目时直接并行拉取基础元数据与筛选商品，跳过无意义的未筛选商品页请求。
@@ -674,10 +679,43 @@ export default {
           bagRefreshKey.value += 1;
         }
       } catch (err) {
-        if (valid()) notify(err.status === 401 ? '请先登录后再加购' : err.message);
+        if (valid()) {
+          if (err.status === 401) {
+            openLogin({ reason: AUTH_PROMPTS.addToCart });
+          } else {
+            notify(err.message);
+          }
+        }
       } finally {
         if (valid()) quickAddingId.value = '';
       }
+    }
+
+    function openBagLogin() {
+      openLogin({
+        reason: AUTH_PROMPTS.checkoutSync,
+        onSuccess: () => {
+          go('/cart');
+        },
+      });
+    }
+
+    function openImageSearchLogin() {
+      imageSearchOpen.value = false;
+      openLogin({
+        reason: AUTH_PROMPTS.aiImageSearch,
+        onSuccess: () => {
+          designTheme.openImageSearchAfterLogin = true;
+        },
+      });
+    }
+
+    function goCheckoutFromFloating() {
+      if (preview || store.user) {
+        go('/cart');
+        return;
+      }
+      openBagLogin();
     }
 
     async function quickAdd(p) {
@@ -690,6 +728,9 @@ export default {
       pathId,
       money,
       openLogin,
+      openBagLogin,
+      openImageSearchLogin,
+      goCheckoutFromFloating,
       splitPrice: splitPriceParts,
       cardPriceParts: formatCardPriceParts,
       discoveryMinPriceCent,
@@ -1441,7 +1482,7 @@ export default {
         :active-store-location="activeMerchantObj?.location || activeMerchantObj?.storeName || ''"
         :refresh-key="bagRefreshKey"
         :preview="preview"
-        @open-login="openLogin"
+        @open-login="openBagLogin"
         @bag-change="onBagChange"
       />
     </div>
@@ -1479,7 +1520,7 @@ export default {
       :class="{ 'hide-on-desktop-bag': consumerMode === 'taobao' }"
     >
       <span>已选 {{ store.cartCount }} 件商品</span>
-      <button type="button" aria-label="去结算" @click="go('/cart')">
+      <button type="button" aria-label="去结算" @click="goCheckoutFromFloating">
         去结算 <Icon name="chevronRight" :size="14" />
       </button>
     </div>
@@ -1496,10 +1537,7 @@ export default {
           openDetailInNewTab(prod);
         }
       "
-      @open-login="
-        imageSearchOpen = false;
-        openLogin();
-      "
+      @open-login="openImageSearchLogin"
       @cart-added="bagRefreshKey += 1"
     />
   </ConsumerShell>

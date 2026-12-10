@@ -87,6 +87,7 @@ import { requestScope } from '../services/request-scope.js';
 import { DEMO_CART } from '../services/pages-demo.js';
 import { go, money, notify, store } from '../services/store.js';
 import { countGuestBagQty, readGuestBag, setGuestBagItemQuantity } from '../services/guest-bag';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 
 const props = withDefaults(
   defineProps<{
@@ -106,6 +107,19 @@ const props = withDefaults(
     preview: false,
   },
 );
+
+function openOrdersProtected() {
+  if (props.preview || store.user) {
+    go('/orders');
+    return;
+  }
+  openAuthModal({
+    reason: AUTH_PROMPTS.navOrders,
+    onSuccess: () => {
+      go('/orders');
+    },
+  });
+}
 
 const emit = defineEmits<{
   'open-login': [];
@@ -507,7 +521,7 @@ watch(
         </span>
         <span>自提袋</span>
       </button>
-      <button type="button" class="tb25-edge-btn" @click="go('/orders')">
+      <button type="button" class="tb25-edge-btn" @click="openOrdersProtected">
         <Icon name="order" :size="18" />
         <span>订单</span>
       </button>

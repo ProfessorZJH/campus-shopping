@@ -2,7 +2,7 @@
 import { go, store, preview, notify, replaceSession } from '../services/store.js';
 import { api } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
-import AuthDialog from './AuthDialog.vue';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, provide, watch, onMounted, onUnmounted } from 'vue';
 
 const CAMPUS_ZONES = ['全校门店', '学一食堂', '图书馆南门', '北苑宿舍区', '南区活动中心'];
@@ -17,18 +17,31 @@ export function consumerNavAriaCurrent(active, targetKey) {
 
 export default {
   name: 'ConsumerShell',
-  components: { AuthDialog },
   props: { active: { type: String, default: 'home' } },
   setup() {
-    const loginOpen = ref(false);
     const menuOpen = ref(false);
     const zoneIndex = ref(0);
     const menuWrap = ref(null);
     const isDesktopXhs = ref(typeof window !== 'undefined' ? window.innerWidth >= 960 : true);
 
-    provide('openConsumerLogin', () => {
-      loginOpen.value = true;
-    });
+    function openConsumerLogin(options) {
+      openAuthModal(options);
+    }
+
+    function navigateProtected(path, reason) {
+      if (preview || store.user) {
+        go(path);
+        return;
+      }
+      openConsumerLogin({
+        reason,
+        onSuccess: () => {
+          go(path);
+        },
+      });
+    }
+
+    provide('openConsumerLogin', openConsumerLogin);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
 
@@ -154,7 +167,9 @@ export default {
       preview,
       designTheme,
       consumerMode,
-      loginOpen,
+      AUTH_PROMPTS,
+      openConsumerLogin,
+      navigateProtected,
       menuOpen,
       menuWrap,
       currentZone,
@@ -193,7 +208,7 @@ export default {
               v-else-if="!store.user"
               type="button"
               class="header-login xhs-login-pill"
-              @click="loginOpen = true"
+              @click="openConsumerLogin()"
             >
               登录
             </button>
@@ -274,7 +289,7 @@ export default {
               :class="{ selected: active === 'cart' }"
               :aria-current="consumerNavAriaCurrent(active, 'cart')"
               aria-label="购物车"
-              @click="go('/cart')"
+              @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
             >
               <Icon name="cart" :size="19" /><span>购物车</span>
               <span v-if="store.cartCount > 0" class="nav-cart-badge">{{ store.cartCount }}</span>
@@ -284,7 +299,7 @@ export default {
               :class="{ selected: active === 'orders' }"
               :aria-current="consumerNavAriaCurrent(active, 'orders')"
               aria-label="订单"
-              @click="go('/orders')"
+              @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
             >
               <Icon name="order" :size="19" /><span>订单</span>
             </button>
@@ -293,7 +308,7 @@ export default {
               :class="{ selected: active === 'account' }"
               :aria-current="consumerNavAriaCurrent(active, 'account')"
               aria-label="我的"
-              @click="go('/account')"
+              @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
             >
               <Icon name="user" :size="19" /><span>我的</span>
             </button>
@@ -369,7 +384,7 @@ export default {
                 v-else-if="!store.user"
                 type="button"
                 class="header-login bt-taobao-login"
-                @click="loginOpen = true"
+                @click="openConsumerLogin()"
               >
                 登录
               </button>
@@ -431,7 +446,7 @@ export default {
                 v-else-if="!store.user"
                 type="button"
                 :class="['header-login', 'bt-' + consumerMode + '-login']"
-                @click="loginOpen = true"
+                @click="openConsumerLogin()"
               >
                 登录
               </button>
@@ -549,7 +564,7 @@ export default {
                   :class="{ selected: active === 'cart' }"
                   :aria-current="consumerNavAriaCurrent(active, 'cart')"
                   aria-label="购物车"
-                  @click="go('/cart')"
+                  @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
                 >
                   <Icon name="cart" :size="18" /><span>购物车</span>
                   <span v-if="store.cartCount > 0" class="nav-cart-badge">{{
@@ -561,7 +576,7 @@ export default {
                   :class="{ selected: active === 'orders' }"
                   :aria-current="consumerNavAriaCurrent(active, 'orders')"
                   aria-label="订单"
-                  @click="go('/orders')"
+                  @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
                 >
                   <Icon name="order" :size="18" /><span>订单</span>
                 </button>
@@ -570,7 +585,7 @@ export default {
                   :class="{ selected: active === 'account' }"
                   :aria-current="consumerNavAriaCurrent(active, 'account')"
                   aria-label="我的"
-                  @click="go('/account')"
+                  @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
                 >
                   <Icon name="user" :size="18" /><span>我的</span>
                 </button>
@@ -616,7 +631,7 @@ export default {
                 href="#/cart"
                 class="jd-cart-box"
                 :aria-current="consumerNavAriaCurrent(active, 'cart')"
-                @click.prevent="go('/cart')"
+                @click.prevent="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
               >
                 <Icon name="cart" :size="16" />
                 <span>我的购物车</span>
@@ -648,7 +663,7 @@ export default {
                     :class="{ selected: active === 'cart' }"
                     :aria-current="consumerNavAriaCurrent(active, 'cart')"
                     aria-label="购物车"
-                    @click="go('/cart')"
+                    @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
                   >
                     <Icon name="cart" :size="18" /><span>购物车</span>
                     <span v-if="store.cartCount > 0" class="nav-cart-badge">{{
@@ -660,7 +675,7 @@ export default {
                     :class="{ selected: active === 'orders' }"
                     :aria-current="consumerNavAriaCurrent(active, 'orders')"
                     aria-label="订单"
-                    @click="go('/orders')"
+                    @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
                   >
                     <Icon name="order" :size="18" /><span>订单</span>
                   </button>
@@ -669,7 +684,7 @@ export default {
                     :class="{ selected: active === 'account' }"
                     :aria-current="consumerNavAriaCurrent(active, 'account')"
                     aria-label="我的"
-                    @click="go('/account')"
+                    @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
                   >
                     <Icon name="user" :size="18" /><span>我的</span>
                   </button>
@@ -684,7 +699,5 @@ export default {
         <main class="consumer-main"><slot /></main>
       </div>
     </template>
-
-    <AuthDialog v-if="loginOpen" @close="loginOpen = false" />
   </div>
 </template>
