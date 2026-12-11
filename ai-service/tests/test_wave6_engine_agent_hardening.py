@@ -1,4 +1,4 @@
-"""Wave 6 Track 6E 专项韧性回归测试：覆盖 engine.py 与 agent_runtime.py 的输入/幻觉/流式/截止与脱敏边界。"""
+"""Wave 6 Track 6E 专项韧性回归测试：覆盖 engine.py 的输入/幻觉/流式/截止与脱敏边界。"""
 from __future__ import annotations
 
 import asyncio
@@ -13,18 +13,6 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
-from app.agent_contract import (
-    AgentContractError,
-    AgentScope,
-    PRODUCT_SEARCH_PERMISSION,
-    ToolRegistry,
-    ToolSpec,
-    default_registry,
-)
-from app.agent_runtime import (
-    AgentModelError,
-    AgentRuntime,
-)
 from app.config import Settings
 from app.engine import (
     MAX_HISTORY_TURN_CHARS,
@@ -42,7 +30,6 @@ from app.engine import (
 )
 from app.main import create_app
 from app.retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore
-from pydantic import BaseModel, ConfigDict
 
 
 SERVICE_KEY = "wave6-hardening-service-key-not-production"
@@ -56,51 +43,6 @@ def _make_settings(tmp_path, *, name: str = "w6.db", llm_key: str = "") -> Setti
         llm_key=llm_key,
         llm_model="test-model" if llm_key else "",
     )
-
-
-def _agent_scope(*, expires: float | None = None) -> AgentScope:
-    return AgentScope(
-        user_id="buyer-w6",
-        identity_kind="consumer",
-        authorized_merchant_ids=frozenset({"m-1"}),
-        permissions=frozenset({PRODUCT_SEARCH_PERMISSION}),
-        turn_token="turn-w6-token",
-        turn_expires_at=expires if expires is not None else time.time() + 120.0,
-        lease_checker=lambda tok, exp: tok == "turn-w6-token" and exp > time.time(),
-    )
-
-
-def _searcher(query: str, limit: int, merchant_id: str | None, current_scope: AgentScope):
-    return [
-        {
-            "productId": "prod-1",
-            "merchantId": merchant_id or "m-1",
-            "title": f"校园商品-{query[:20]}",
-            "source": "CATALOG_READ_MODEL",
-            "verified": True,
-        }
-    ][:limit]
-
-
-def _tool_turn(call_id: str = "call-1", query: str = "茶") -> dict[str, Any]:
-    return {
-        "message": {
-            "role": "assistant",
-            "tool_calls": [
-                {
-                    "id": call_id,
-                    "type": "function",
-                    "function": {
-                        "name": "search_products",
-                        "arguments": json.dumps({"query": query, "limit": 5}, ensure_ascii=False),
-                    },
-                }
-            ],
-        },
-        "finish_reason": "tool_calls",
-        "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
-    }
-
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -607,166 +549,7 @@ def test_engine_streaming_blocks_secrets_pins_tracebacks_and_handles_timeout_and
 
 
 # ---------------------------------------------------------------------------
-# 4. agent_runtime.py: Tool/step/byte caps, tight deadline, early close & BaseException
-# ---------------------------------------------------------------------------
-
-
-def test_agent_runtime_caps_max_tool_calls_max_steps_and_oversized_args_and_tool_output():
-    # 1) max_tool_calls 严格阻断无限工具调用循环。
-    class LoopModel:
-        def __init__(self):
-            self.steps = 0
-
-        def complete(self, *, messages, tools, metadata):
-            self.steps += 1
-            return _tool_turn(f"loop-{self.steps}", query=f"茶-{self.steps}")
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    loop_model = LoopModel()
-    rt_calls = AgentRuntime(loop_model, default_registry(_searcher), max_tool_calls=2, evidence_status="STUB")
-    res_calls = rt_calls.run("循环测试", _agent_scope())
-    assert res_calls.status == "FAILED"
-    assert res_calls.error_code == "TOOL_CALL_LIMIT"
-    assert len(res_calls.tool_calls) == 2
-    assert loop_model.steps == 3
-
-    # 2) max_steps 独立于 max_tool_calls 生效。
-    loop_model_2 = LoopModel()
-    rt_steps = AgentRuntime(loop_model_2, default_registry(_searcher), max_tool_calls=5, max_steps=1, evidence_status="STUB")
-    res_steps = rt_steps.run("步数限制测试", _agent_scope())
-    assert res_steps.status == "FAILED"
-    assert res_steps.error_code == "MAX_STEPS_EXCEEDED"
-    assert loop_model_2.steps == 1
-    assert len(res_steps.tool_calls) == 1
-    assert rt_steps.diagnostics()["maxSteps"] == 1
-
-    # 3) 非流式 dict 工具参数字节上限校验（堵住 dict 绕过 str 字节校验）。
-    class GiantDictArgsModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "id": "call-huge-dict",
-                            "type": "function",
-                            "function": {"name": "search_products", "arguments": {"query": "茶" * 400}},
-                        }
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    rt_args = AgentRuntime(
-        GiantDictArgsModel(),
-        default_registry(_searcher),
-        max_tool_arguments_bytes=128,
-        evidence_status="STUB",
-    )
-    res_args = rt_args.run("超大参数", _agent_scope())
-    assert res_args.status == "FAILED"
-    assert res_args.error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
-    assert res_args.tool_calls == []
-
-    # 4) 工具返回值超出 max_tool_result_bytes -> 拒绝并记录 REJECTED/TOOL_RESULT_TOO_LARGE（run 与 run_stream 均拦截）。
-    class BigInput(BaseModel):
-        model_config = ConfigDict(extra="forbid", strict=True)
-        query: str
-
-    class BigOutput(BaseModel):
-        model_config = ConfigDict(extra="forbid", strict=True)
-        blob: str
-
-    big_registry = ToolRegistry(
-        (
-            ToolSpec(
-                name="search_products",
-                version="1.0",
-                description="test",
-                input_model=BigInput,
-                output_model=BigOutput,
-                handler=lambda args, sc: {"blob": "X" * 1024},
-            ),
-        )
-    )
-
-    class OneToolModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {"id": "call-big-out", "type": "function", "function": {"name": "search_products", "arguments": '{"query":"x"}'}}
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            yield {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {"index": 0, "id": "call-big-out", "function": {"name": "search_products", "arguments": '{"query":"x"}'}}
-                            ]
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ]
-            }
-
-    rt_out = AgentRuntime(OneToolModel(), big_registry, max_tool_result_bytes=256, evidence_status="STUB")
-    res_big_run = rt_out.run("超大工具输出", _agent_scope())
-    assert res_big_run.status == "FAILED"
-    assert res_big_run.error_code == "TOOL_RESULT_TOO_LARGE"
-    assert res_big_run.tool_calls[0].status == "REJECTED"
-    assert res_big_run.tool_calls[0].error_code == "TOOL_RESULT_TOO_LARGE"
-
-
-def test_agent_runtime_tight_deadline_and_redaction(caplog):
-    # 1) 紧截止时间强制中止，且 diagnostics / 日志 / AgentModelError 绝不泄露凭据或取件码。
-    unblock = threading.Event()
-
-    class SlowModel:
-        def complete(self, *, messages, tools, metadata):
-            unblock.wait(timeout=3.0)
-            return {"message": {"role": "assistant", "content": "too late"}, "finish_reason": "stop"}
-
-        def stream(self, *, messages, tools, metadata):
-            unblock.wait(timeout=3.0)
-            yield {"choices": [{"delta": {"content": "late"}, "finish_reason": "stop"}]}
-
-    secret_model_name = "gpt-4 Bearer my-bearer-999 sk-secret123456 X-Service-Key=svc-777 pickupPin=849201"
-    rt = AgentRuntime(SlowModel(), default_registry(_searcher), model_name=secret_model_name, max_run_seconds=0.1, evidence_status="STUB")
-    try:
-        with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-            started = time.perf_counter()
-            res = rt.run("紧超时", _agent_scope(), deadline_seconds=0.08)
-            elapsed = time.perf_counter() - started
-        assert res.status == "FAILED" and res.error_code == "RUN_DEADLINE_EXCEEDED"
-        assert elapsed < 1.0
-        diag = rt.diagnostics()
-        assert diag["activeRuns"] == 0
-        for secret in ("my-bearer-999", "sk-secret123456", "svc-777", "849201"):
-            assert secret not in diag["model"]
-            assert secret not in caplog.text
-    finally:
-        unblock.set()
-
-    # AgentModelError 传入非法含密字符串时自动归一化为稳定错误码。
-    sanitized_err = AgentModelError("Bearer secret-abc sk-999999 pickupPin=123456")
-    assert sanitized_err.code == "MODEL_ERROR"
-    assert "secret-abc" not in str(sanitized_err)
-
-
-# ---------------------------------------------------------------------------
-# 6. Adversarial review regressions: quoted secrets, tampered preview/price/qty,
+# 4. Adversarial review regressions: quoted secrets, tampered preview/price/qty
 #    blocked-next() close, idempotent 503/cached retry, deep-nest & UTF-8 byte caps
 # ---------------------------------------------------------------------------
 
@@ -896,120 +679,5 @@ def test_engine_adversarial_sanitization_reconciliation_and_streaming_secret_lea
         assert "\x00" not in resp_nul.text
     finally:
         app.state.store.close()
-
-
-def test_agent_runtime_deep_nest_multibyte_and_conversation_caps():
-    # 2) 多字节 UTF-8 字符串（字符数 < 字节上限，但 UTF-8 字节数 > 上限）与深层嵌套 dict / NaN 均被拦截。
-    # 20 个 4 字节 emoji 仅 20 字符，但 UTF-8 为 80 字节（> 64 字节上限）。
-    emoji_20 = "😀" * 20
-    assert len(emoji_20) < 64 and len(emoji_20.encode("utf-8")) > 64
-
-    class MultiByteArgsModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {"id": "c-mb", "type": "function", "function": {"name": "search_products", "arguments": {"query": emoji_20}}}
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            yield {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {"index": 0, "id": "c-mb", "function": {"name": "search_products", "arguments": json.dumps({"query": emoji_20}, ensure_ascii=False)}}
-                            ]
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ]
-            }
-
-    rt_mb = AgentRuntime(MultiByteArgsModel(), default_registry(_searcher), max_tool_arguments_bytes=64, evidence_status="STUB")
-    res_mb_run = rt_mb.run("多字节参数", _agent_scope())
-    assert res_mb_run.status == "FAILED" and res_mb_run.error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
-
-    # 深层嵌套 dict (> MAX_JSON_DEPTH) 与 NaN 常量无法绕过参数校验。
-    deep: dict[str, Any] = {"leaf": "x"}
-    for _ in range(80):
-        deep = {"n": deep}
-
-    class DeepNestedModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [{"id": "c-deep", "type": "function", "function": {"name": "search_products", "arguments": deep}}],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            yield {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {"index": 0, "id": "c-nan", "function": {"name": "search_products", "arguments": '{"query":"tea","x":NaN}'}}
-                            ]
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ]
-            }
-
-    rt_deep = AgentRuntime(DeepNestedModel(), default_registry(_searcher), evidence_status="STUB")
-    assert rt_deep.run("深层嵌套", _agent_scope()).error_code == "INVALID_MODEL_TOOL_ARGUMENTS"
-
-    # 3) assistant tool_calls 累计字节数受 MAX_TOTAL_MESSAGES_BYTES 约束（防止通过多次大参数调用绕过会话字节上限）。
-    class BigArgInput(BaseModel):
-        model_config = ConfigDict(extra="forbid", strict=True)
-        blob: str
-
-    class SmallOutput(BaseModel):
-        model_config = ConfigDict(extra="forbid", strict=True)
-        ok: bool
-
-    big_arg_registry = ToolRegistry(
-        (
-            ToolSpec(
-                name="search_products",
-                version="1.0",
-                description="test",
-                input_model=BigArgInput,
-                output_model=SmallOutput,
-                handler=lambda args, sc: {"ok": True},
-            ),
-        )
-    )
-
-    class AssistantFloodModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "id": f"c-flood-{i}",
-                            "type": "function",
-                            "function": {"name": "search_products", "arguments": {"blob": "茶" * 18_000}},
-                        }
-                        for i in range(6)
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    rt_conv = AgentRuntime(AssistantFloodModel(), big_arg_registry, max_tool_calls=8, evidence_status="STUB")
-    res_conv = rt_conv.run("会话容量上限", _agent_scope())
-    assert res_conv.status == "FAILED" and res_conv.error_code == "CONVERSATION_TOO_LARGE"
 
 

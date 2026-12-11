@@ -167,8 +167,15 @@ def vision_analyze_image(
 
     timeout_sec = min(12.0, max(5.0, float(settings.llm_timeout_seconds)))
     deadline = tighten_deadline(clock() + timeout_sec, clock=clock)
+    client_kwargs: dict[str, Any] = {
+        "timeout": remaining_timeout(deadline, clock=clock, connect_cap=6.0),
+        "follow_redirects": False,
+        "trust_env": False,
+    }
+    if settings.embedding_proxy and vision_url == settings.embedding_url:
+        client_kwargs["proxy"] = settings.embedding_proxy
     try:
-        with httpx.Client(timeout=remaining_timeout(deadline, clock=clock, connect_cap=6.0), follow_redirects=False) as client:
+        with httpx.Client(**client_kwargs) as client:
             result = read_bounded_json(
                 client,
                 "POST",

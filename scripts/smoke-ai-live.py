@@ -421,7 +421,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='campus-ai-live-') as directory:
         tmp = Path(directory)
         isolated = replace(settings, api_key=secrets.token_urlsafe(32), db_path=str(tmp / 'direct.sqlite3'),
-                           milvus_uri='', milvus_token='', qdrant_url='', qdrant_key='')
+                           milvus_uri='', milvus_token='')
         isolated.validate()
         provider = Provider(isolated)
         for input_type in (() if args.only_products or args.http_check else ('passage', 'query')):

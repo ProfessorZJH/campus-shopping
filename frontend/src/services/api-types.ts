@@ -50,7 +50,9 @@ export interface ProposalItem {
   priceCent: number;
   quoteVersion: number;
   quantity: number;
+  available?: number | null;
   detailAvailable?: boolean;
+  detailUnavailableReason?: string | null;
   reason?: string;
 }
 
@@ -70,6 +72,7 @@ export interface ChatResponse {
   citations: Citation[];
   proposal: Proposal | null;
   latencyMs: number;
+  budgetMaxCent?: number | null;
 }
 
 export interface ProposalPreviewEvent {

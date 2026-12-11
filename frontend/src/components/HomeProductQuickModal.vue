@@ -28,6 +28,55 @@ export function splitPriceParts(cent: unknown): { int: string; dec: string } {
   return { int: formatted.slice(0, dot), dec: formatted.slice(dot) };
 }
 
+/** 商用商品卡片价格统一两位小数格式（小号 ¥ + 粗体整数 + 小号 .00/.80）。 */
+export function formatCardPriceParts(cent: unknown): { int: string; dec: string } {
+  const num = Number(cent);
+  const safe = Number.isFinite(num) && num >= 0 ? num : 0;
+  const fixed = (safe / 100).toFixed(2);
+  const dot = fixed.indexOf('.');
+  return { int: fixed.slice(0, dot), dec: fixed.slice(dot) };
+}
+
+/** 将校园自提门店全称精简为不截断的短地标标签（保留真实楼栋/食堂名）。 */
+export function formatShortStoreLabel(rawName: unknown): string {
+  const text = String(rawName || '').trim();
+  if (!text) return '校内自提点';
+  const shortened = text
+    .replace(/生活自提站$/, '')
+    .replace(/连廊自提窗$/, '')
+    .replace(/东侧自提店$/, '东侧')
+    .replace(/活动中心鲜果站$/, '鲜果站')
+    .replace(/自提站$/, '')
+    .replace(/自提店$/, '')
+    .replace(/自提窗$/, '')
+    .trim();
+  return shortened || text;
+}
+
+/** 基于真实在售同分类商品计算价格锚点（仅当确实为本类最低有效价时返回标签，不虚构对比价）。 */
+export function resolveCategoryPriceAdvantage(
+  product: { productId?: string; categoryCode?: string; skus?: QuickModalSku[] } | null | undefined,
+  catalog:
+    Array<{ productId?: string; categoryCode?: string; skus?: QuickModalSku[] }> | null | undefined,
+): string {
+  if (!product?.categoryCode || !Array.isArray(catalog)) return '';
+  const activeMin = (p: { skus?: QuickModalSku[] }) => {
+    const prices = (p.skus || [])
+      .filter((s) => s.status === 'ACTIVE' && Number(s.available) > 0 && Number(s.priceCent) > 0)
+      .map((s) => Number(s.priceCent));
+    return prices.length ? Math.min(...prices) : 0;
+  };
+  const selfMin = activeMin(product);
+  if (selfMin <= 0) return '';
+  const peers = catalog.filter((p) => p?.categoryCode === product.categoryCode && activeMin(p) > 0);
+  if (peers.length < 2) return '';
+  const categoryLowest = Math.min(...peers.map(activeMin));
+  if (selfMin === categoryLowest) {
+    return '本类最低';
+  }
+  return '';
+}
+
 export function resolveDefaultSkuId(product?: { skus?: QuickModalSku[] } | null): string {
   const skus = Array.isArray(product?.skus) ? product.skus : [];
   return skus.find((s) => s.status === 'ACTIVE' && Number(s.available) > 0)?.skuId || '';
@@ -49,6 +98,7 @@ import { modal } from '../services/modal.js';
 import { pathId, positiveInt } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
 import { go, notify, previewGuard, skuOf, store } from '../services/store.js';
+import { countGuestBagQty, upsertGuestBagItem } from '../services/guest-bag';
 
 const vModal: Directive<HTMLElement, () => void> = modal;
 
@@ -152,7 +202,7 @@ function closeModal() {
 function openProductDetail() {
   const targetId = props.product.productId;
   emit('close');
-  go('/product/' + pathId(targetId));
+  go('/detail/' + pathId(targetId));
 }
 
 function selectSku(skuId: string) {
@@ -174,10 +224,31 @@ async function addCart() {
     notify('请选择有效规格及库存范围内的数量');
     return;
   }
-  const valid = scope.capture();
   const productId = props.product.productId;
   const skuId = chosen.value.skuId;
   const requested = Number(count.value);
+  if (!store.user) {
+    const res = upsertGuestBagItem(
+      {
+        skuId,
+        productId,
+        title: props.product.title,
+        specKey: chosen.value.specKey || '标准装',
+        imageUrl: props.product.imageUrl || '',
+        merchantId: props.product.merchantId || 'unknown',
+        merchantName: displayShopName.value,
+        priceCent: Number(chosen.value.priceCent || 0),
+        available: Number(chosen.value.available || 0),
+      },
+      requested,
+    );
+    store.cartCount = countGuestBagQty(res.items);
+    emit('added');
+    notify(res.capped ? '已暂存至购物车（已达库存上限）' : '已加入购物车（结算时登录同步）');
+    emit('close');
+    return;
+  }
+  const valid = scope.capture();
   saving.value = true;
   try {
     const current = (await api('/products/' + pathId(productId))) as {

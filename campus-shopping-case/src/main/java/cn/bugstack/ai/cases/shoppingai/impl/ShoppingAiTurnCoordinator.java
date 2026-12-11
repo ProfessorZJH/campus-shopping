@@ -548,7 +548,8 @@ final class ShoppingAiTurnCoordinator {
                     qty,
                     quote.imageUrl(),
                     quote.productId(),
-                    reason
+                    reason,
+                    avail
                 )
             );
         }
@@ -587,7 +588,8 @@ final class ShoppingAiTurnCoordinator {
                     item.quantity(),
                     live.imageUrl(),
                     live.productId(),
-                    sanitizeOptionalReason(item.reason())
+                    sanitizeOptionalReason(item.reason()),
+                    avail
                 )
             );
         }

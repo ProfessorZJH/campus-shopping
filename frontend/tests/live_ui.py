@@ -91,33 +91,38 @@ def verify_cart_sku(page, browser, base, admin, password, checks):
         expect(page.get_by_role('button', name='停用蓝色验收规格', exact=True)).to_be_visible()
         checks.append('真实商户页面独立停用/启用 SKU，最后一个有效 SKU 不可停用')
         page.goto(base + '/#/', wait_until='domcontentloaded')
-        page.get_by_role('button', name='库存验收专用笔', exact=True).click()
-        page.get_by_role('button', name='黑色验收规格', exact=True).click()
-        page.get_by_role('button', name='增加数量', exact=True).click()
-        with page.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as rejected_add:
-            page.get_by_role('button', name='加入购物车', exact=True).click()
-        assert rejected_add.value.json()['code'] == 'I0001'
-        expect(page.get_by_role('button', name='加入购物车', exact=True)).to_be_enabled()
-        expect(page.get_by_role('dialog', name='库存验收专用笔')).to_be_visible()
-        assert next(row for row in call(page.request, 'GET', '/cart') if row['skuId'] == black)['quantity'] == 2
-        checks.append('首页按累计数量拒绝加购，库存 3 已有 2 再加 2 保持原数量')
-        # 同一会话的两个真实标签页分别走首页与详情页；加购均提交增量，无 GET+PUT 累计。
-        call(page.request, 'PUT', '/cart', {'skuId': black, 'quantity': 1})
-        page.get_by_role('button', name='减少数量', exact=True).click()
-        second = page.context.new_page()
+        with page.context.expect_page(timeout=15000) as detail_info:
+            page.locator('.home-product').filter(has_text='库存验收专用笔').click()
+        first_detail = detail_info.value
         try:
-            second.goto(base + '/#/product/' + product['productId'], wait_until='domcontentloaded')
-            second.get_by_role('button', name='黑色验收规格', exact=True).click()
-            with page.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as first_add:
-                page.get_by_role('button', name='加入购物车', exact=True).click()
-            assert first_add.value.json()['code'] == '0000'
-            with second.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as second_add:
-                second.get_by_role('button', name='加入购物车', exact=True).click()
-            assert second_add.value.json()['code'] == '0000'
-            assert next(row for row in call(page.request, 'GET', '/cart') if row['skuId'] == black)['quantity'] == 3
-            checks.append('同会话首页和详情两个标签页提交 POST 增量，已有 1 各加 1 最终为 3')
+            first_detail.get_by_role('button', name='黑色验收规格', exact=True).click()
+            first_detail.get_by_role('button', name='增加', exact=True).click()
+            with first_detail.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as rejected_add:
+                first_detail.get_by_role('button', name='加入购物车', exact=True).click()
+            assert rejected_add.value.json()['code'] == 'I0001'
+            expect(first_detail.get_by_role('button', name='加入购物车', exact=True)).to_be_enabled()
+            expect(first_detail.locator('.detail-info h1')).to_have_text('库存验收专用笔')
+            assert next(row for row in call(page.request, 'GET', '/cart') if row['skuId'] == black)['quantity'] == 2
+            checks.append('详情页按累计数量拒绝加购，库存 3 已有 2 再加 2 保持原数量')
+            # 同一会话的两个真实标签页分别走 /detail/:id 与 /product/:id；加购均提交增量，无 GET+PUT 累计。
+            call(page.request, 'PUT', '/cart', {'skuId': black, 'quantity': 1})
+            first_detail.get_by_role('button', name='减少', exact=True).click()
+            second = page.context.new_page()
+            try:
+                second.goto(base + '/#/product/' + product['productId'], wait_until='domcontentloaded')
+                second.get_by_role('button', name='黑色验收规格', exact=True).click()
+                with first_detail.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as first_add:
+                    first_detail.get_by_role('button', name='加入购物车', exact=True).click()
+                assert first_add.value.json()['code'] == '0000'
+                with second.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as second_add:
+                    second.get_by_role('button', name='加入购物车', exact=True).click()
+                assert second_add.value.json()['code'] == '0000'
+                assert next(row for row in call(page.request, 'GET', '/cart') if row['skuId'] == black)['quantity'] == 3
+                checks.append('同会话两个详情标签页提交 POST 增量，已有 1 各加 1 最终为 3')
+            finally:
+                second.close()
         finally:
-            second.close()
+            first_detail.close()
         call(admin_context.request, 'POST', '/admin/products/' + product['productId'] + '/unpublish', {})
         page.goto(base + '/#/cart', wait_until='domcontentloaded')
         expect(page.get_by_role('button', name='增加库存验收专用笔', exact=True)).to_be_disabled()
@@ -161,18 +166,22 @@ def verify_frontend_remediation(page, browser, admin_context, base, prefix, merc
         call(page.request, 'POST', prefix + '/products/' + product['productId'] + '/publish', {'published': True})
         page.goto(base + '/#/', wait_until='domcontentloaded')
         card = page.locator('.home-product').filter(has_text=product['title'])
-        expect(card).to_contain_text('¥8 起')
-        expect(card).to_contain_text('联调规格B')
-        card.click()
-        page.get_by_role('button', name='联调规格A', exact=True).click()
-        for _ in range(4):
-            page.get_by_role('button', name='增加数量', exact=True).click()
-        expect(page.locator('.quantity-picker b')).to_have_text('5')
-        page.get_by_role('button', name='联调规格B', exact=True).click()
-        expect(page.locator('.quantity-picker b')).to_have_text('1')
-        with page.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as added:
-            page.get_by_role('button', name='加入购物车', exact=True).click()
-        assert added.value.json()['code'] == '0000'
+        expect(card).to_contain_text('¥8.00 起')
+        with page.context.expect_page(timeout=15000) as multi_info:
+            card.click()
+        multi_tab = multi_info.value
+        try:
+            multi_tab.get_by_role('button', name='联调规格A', exact=True).click()
+            for _ in range(4):
+                multi_tab.get_by_role('button', name='增加', exact=True).click()
+            expect(multi_tab.locator('.quantity-picker b')).to_have_text('5')
+            multi_tab.get_by_role('button', name='联调规格B', exact=True).click()
+            expect(multi_tab.locator('.quantity-picker b')).to_have_text('1')
+            with multi_tab.expect_response(lambda r: r.url.endswith('/api/v1/cart') and r.request.method == 'POST') as added:
+                multi_tab.get_by_role('button', name='加入购物车', exact=True).click()
+            assert added.value.json()['code'] == '0000'
+        finally:
+            multi_tab.close()
         cart = call(page.request, 'GET', '/cart')
         assert any(row['skuId'] == next(s['skuId'] for s in product['skus'] if s['specKey'] == '联调规格B') and row['quantity'] == 1 for row in cart)
         checks.append('真实多规格最低价与标签一致，数量5切低库存归1并按选定SKU加购')
@@ -386,6 +395,12 @@ def main():
             'apiMockUsed': False
         }, ensure_ascii=False, indent=2), encoding='utf-8')
     if failure:
+        last_check = checks[-1] if checks else 'none'
+        summary = failure.replace('\n', ' | ')[:1400]
+        print(
+            f'::error title=Live UI::checks={len(checks)} last={last_check} browserErrors={errors[:3]} error={summary}',
+            file=sys.stderr,
+        )
         raise SystemExit(failure)
     print('真实服务浏览器检查通过：', len(checks))
     if os.environ.get('SKIP_FINAL_MATRIX') == '1':

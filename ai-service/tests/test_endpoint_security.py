@@ -33,7 +33,7 @@ def test_settings_validate_all_endpoints_before_creating_store(tmp_path):
         with pytest.raises(ValueError):
             replace(settings, **{prefix + '_url': 'http://public.example.com/v1', prefix + '_key': 'fake', prefix + '_model': 'stub'}).validate()
     with pytest.raises(ValueError):
-        replace(settings, qdrant_url='http://public.example.com', qdrant_key='fake').validate()
+        replace(settings, milvus_uri='http://public.example.com', milvus_token='fake', embedding_url='https://embed.test/v1', embedding_key='fake', embedding_model='stub').validate()
     assert not (tmp_path / 'new').exists()
     with pytest.raises(ValueError, match='凭据'):
-        replace(settings, qdrant_url='http://qdrant:6333').validate()
+        replace(settings, milvus_uri='http://milvus:19530').validate()

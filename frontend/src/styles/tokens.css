@@ -14,35 +14,35 @@
     'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo,
     monospace;
 
-  /* 默认画布色阶（淘宝 2025 PC 白昼基底） */
-  --bg-canvas: #f4f5f7;
-  --bg-canvas-end: #f0f2f5;
+  /* 默认画布色阶（淘宝 2025 PC 纯白通透基底 + 浅灰无边框区块） */
+  --bg-canvas: #ffffff;
+  --bg-canvas-end: #ffffff;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
+  --bg-subtle: #f6f7f9;
+  --bg-hover: #f0f2f5;
   --bg-sidebar: #ffffff;
 
   /* 清晰层级正文与描边色阶 */
-  --ink-primary: #1f1f1f;
+  --ink-primary: #11192d;
   --ink-secondary: #50607a;
-  --ink-muted: #86909c;
+  --ink-muted: #8c93a0;
 
-  --border-subtle: rgba(31, 31, 31, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
+  --border-subtle: rgba(17, 25, 45, 0.05);
+  --border-default: #ebedf0;
+  --border-control: #d9dde3;
 
-  /* 默认消费端主品牌（淘宝 2025 PC） */
+  /* 默认消费端主品牌（淘宝 2025 PC 质感橙 #FF5000 + 纯白大留白） */
   --color-brand: #ff5000;
-  --color-brand-hover: #e64500;
-  --color-brand-strong: #cc3d00;
-  --color-brand-soft: #fff2e8;
-  --color-brand-border: #ffd8bf;
+  --color-brand-hover: #e84600;
+  --color-brand-strong: #d13d00;
+  --color-brand-soft: #fff3eb;
+  --color-brand-border: #ffd9c2;
   --color-focus: #ff5000;
 
-  --gradient-brand: linear-gradient(135deg, #ff6a00 0%, #ff4500 100%);
-  --gradient-buy: linear-gradient(135deg, #ff9900 0%, #ff6a00 100%);
-  --gradient-copilot: linear-gradient(145deg, #fff7f0 0%, #ffffff 56%, #f7f8fa 100%);
+  --gradient-brand: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  --gradient-buy: linear-gradient(90deg, #ff9000 0%, #ff5000 100%);
+  --gradient-copilot: linear-gradient(145deg, #fff7f2 0%, #ffffff 60%, #f6f7f9 100%);
 
   /* 零售价格色、卡片/按钮形态与搜索框特征色 */
   --color-price: #ff5000;
@@ -52,8 +52,8 @@
   --admin-radius: 8px;
 
   /* 品牌图形标志动态色槽 */
-  --logo-from: #ff6e00;
-  --logo-to: #ff4000;
+  --logo-from: #ff7a00;
+  --logo-to: #ff4500;
   --logo-accent: #ffe066;
 
   /* 数据可视化标准色板 */

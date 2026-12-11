@@ -33,23 +33,23 @@ def validate_service_url(url: str, label: str, trusted_http_hosts: tuple[str, ..
 class Settings:
     api_key: str
     db_path: str
-    qdrant_url: str = ""
-    qdrant_key: str = ""
-    collection: str = "campus_knowledge_v1"
+    knowledge_collection: str = "campus_knowledge_v1"
     embedding_url: str = ""
     embedding_key: str = ""
     embedding_model: str = ""
+    embedding_fallback_model: str = ""
+    embedding_dimensions: int = 0
+    embedding_proxy: str = ""
     llm_url: str = ""
     llm_key: str = ""
     llm_model: str = ""
     milvus_uri: str = ""
     milvus_token: str = ""
     product_collection: str = "campus_products_v1"
-    knowledge_collection: str = ""
     knowledge_vector_backend: str = "auto"
     max_concurrent_requests: int = 4
     llm_timeout_seconds: int = 60
-    trusted_http_hosts: tuple[str, ...] = ('milvus', 'qdrant')
+    trusted_http_hosts: tuple[str, ...] = ('milvus',)
     milvus_transport: str = "auto"
     redis_url: str = ""
     redis_password: str = ""
@@ -74,14 +74,12 @@ class Settings:
 
     @property
     def resolved_knowledge_collection(self) -> str:
-        return self.knowledge_collection or self.collection
+        return self.knowledge_collection or "campus_knowledge_v1"
 
     @property
     def resolved_knowledge_backend(self) -> str:
         if self.knowledge_vector_backend != "auto":
             return self.knowledge_vector_backend
-        if self.qdrant_url:
-            return "qdrant"
         if self.milvus_uri and self.embedding_key:
             return "milvus"
         return "local"
@@ -89,18 +87,16 @@ class Settings:
     @classmethod
     def from_env(cls):
         return cls(api_key=os.getenv("AI_SERVICE_KEY", ""),db_path=os.getenv("AI_DB_PATH", "./var/knowledge.sqlite3"),
-            qdrant_url=os.getenv("QDRANT_URL", "").rstrip("/"),qdrant_key=os.getenv("QDRANT_API_KEY", ""),
-            collection=os.getenv("QDRANT_COLLECTION", "campus_knowledge_v1"),
-            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),
+            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
             llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),llm_key=os.getenv("LLM_API_KEY", ""),llm_model=os.getenv("LLM_MODEL", ""),
             milvus_uri=os.getenv("MILVUS_URI", "").rstrip("/"),milvus_token=os.getenv("MILVUS_TOKEN", ""),
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
             product_collection=os.getenv("MILVUS_PRODUCT_COLLECTION", "campus_products_v1"),
-            knowledge_collection=os.getenv("MILVUS_KNOWLEDGE_COLLECTION", "").strip(),
+            knowledge_collection=(os.getenv("MILVUS_KNOWLEDGE_COLLECTION", "").strip() or "campus_knowledge_v1"),
             knowledge_vector_backend=(os.getenv("KNOWLEDGE_VECTOR_BACKEND", "auto").strip().lower() or "auto"),
             max_concurrent_requests=int(os.getenv("AI_MAX_CONCURRENT_REQUESTS", "4")),
             llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
-            trusted_http_hosts=tuple(x.strip().lower() for x in os.getenv('AI_TRUSTED_HTTP_HOSTS', 'milvus,qdrant').split(',') if x.strip()),
+            trusted_http_hosts=tuple(x.strip().lower() for x in os.getenv('AI_TRUSTED_HTTP_HOSTS', 'milvus').split(',') if x.strip()),
             redis_url=(os.getenv("AI_REDIS_URL") or os.getenv("REDIS_CACHE_ADDRESS") or "").strip(),
             redis_password=(os.getenv("AI_REDIS_PASSWORD") or os.getenv("REDIS_CACHE_PASSWORD") or "").strip(),
             redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
@@ -117,12 +113,25 @@ class Settings:
         if not 5<=self.llm_timeout_seconds<=60:
             raise ValueError("LLM_TIMEOUT_SECONDS 必须为5至60秒，保留 Java 网关的检索超时余量")
         import re
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",self.collection):
-            raise ValueError("非法向量集合名")
-        if self.knowledge_collection and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.knowledge_collection):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.resolved_knowledge_collection):
             raise ValueError("非法 Milvus 知识集合名")
-        if self.knowledge_vector_backend not in ("auto", "milvus", "qdrant", "local"):
-            raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus、qdrant 或 local")
+        if self.knowledge_vector_backend not in ("auto", "milvus", "local"):
+            raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus 或 local")
+        if self.embedding_dimensions != 0 and not (64 <= self.embedding_dimensions <= 4096):
+            raise ValueError("EMBEDDING_DIMENSIONS 必须为 0（使用模型默认维度）或 64 至 4096")
+        if self.embedding_fallback_model:
+            if not self.embedding_model:
+                raise ValueError("配置 EMBEDDING_FALLBACK_MODEL 前必须先配置主 EMBEDDING_MODEL")
+            if len(self.embedding_fallback_model) > 128 or any(ord(ch) < 32 for ch in self.embedding_fallback_model):
+                raise ValueError("EMBEDDING_FALLBACK_MODEL 格式非法")
+        if self.embedding_proxy:
+            parsed_proxy = urlsplit(self.embedding_proxy)
+            if parsed_proxy.scheme not in ("http", "https") or not parsed_proxy.hostname:
+                raise ValueError("EMBEDDING_PROXY 必须为合法 http/https 代理地址")
+            if parsed_proxy.username or parsed_proxy.password:
+                raise ValueError("EMBEDDING_PROXY 不允许内嵌凭据")
+            if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
+                raise ValueError("明文 HTTP EMBEDDING_PROXY 仅允许本机回环地址")
         for prefix in ("embedding", "llm", "reranker", "vision"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):
@@ -137,14 +146,10 @@ class Settings:
             raise ValueError("Milvus 语义索引必须配置完整 Embedding 模型")
         if self.knowledge_vector_backend == "milvus" and not self.milvus_uri:
             raise ValueError("KNOWLEDGE_VECTOR_BACKEND=milvus 必须配置 MILVUS_URI 与 MILVUS_TOKEN")
-        if self.knowledge_vector_backend == "qdrant" and not self.qdrant_url:
-            raise ValueError("KNOWLEDGE_VECTOR_BACKEND=qdrant 必须配置 QDRANT_URL 与 QDRANT_API_KEY")
         if self.resolved_knowledge_backend == "milvus" and self.resolved_knowledge_collection == self.product_collection:
             raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
         for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
                                       (self.reranker_url, 'Reranker', False), (self.vision_url, 'Vision', False),
-                                      (self.qdrant_url, 'Qdrant', True), (self.milvus_uri, 'Milvus', True)):
+                                      (self.milvus_uri, 'Milvus', True)):
             validate_service_url(url, label, self.trusted_http_hosts, root_only=root_only)
-        if self.qdrant_url and not self.qdrant_key:
-            raise ValueError('Qdrant 必须配置访问凭据')
         Path(self.db_path).parent.mkdir(parents=True,exist_ok=True)

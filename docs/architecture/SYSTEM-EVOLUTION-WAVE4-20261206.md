@@ -105,7 +105,7 @@ flowchart TB
 
 ### 2.5 Track 4E：Agent v1.1 运行时与只读工具调用端到端加固
 
-- **架构演进**：围绕 [AgentRuntimeCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/agent/impl/AgentRuntimeCaseImpl.java)、[AgentToolInvocationCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/agent/impl/AgentToolInvocationCaseImpl.java)、[AgentConsumerReadToolCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/agent/impl/AgentConsumerReadToolCaseImpl.java) 与 [AgentRuntimeGateway.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AgentRuntimeGateway.java) 强化受控 Agent 只读沙箱边界。
+- **架构演进**：围绕 `AgentRuntimeCaseImpl.java`、`AgentToolInvocationCaseImpl.java`、`AgentConsumerReadToolCaseImpl.java` 与 `AgentRuntimeGateway.java` 强化受控 Agent 只读沙箱边界。
 - **关键不变量**：
   1. **严格只读白名单与零核销秘密泄露**：未注册或写操作工具一律失败关闭；`check_pickup_readiness` 等买家工具先校验活跃账号与 `order.buyerId == actor`，绝不返回 6 位动态自提码、原始核销 Token 或二维码密钥，且已取消/已过期/已退款终态订单绝不误报 `READY`。
   2. **运行归属、载荷限额与非事务边界**：强制校验 `run` 归属者、轮次截止时间与参数/输出字节上限；远程 `AgentRuntimeGateway` 调用全程不持有数据库事务，具备常量时间 HMAC 验签、CRLF 注入拦截及瞬态 `502/503/504` 单次预算内重试。

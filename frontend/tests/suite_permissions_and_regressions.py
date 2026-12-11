@@ -400,7 +400,7 @@ def case_rbac_regression():
 
 
 def case_fix_regression():
-    from browser_transport import add_campus_styles, track_bindings, close_page, close_browser
+    from browser_transport import add_campus_bundle, add_campus_styles, track_bindings, close_page, close_browser
     #!/usr/bin/env python3
     import shutil
     """2026-10-28 修复回归：真实 Chromium + Vue 交付 JS + 明确的 API 契约替身。
@@ -486,7 +486,7 @@ def case_fix_regression():
         }''',{'race':race})
         if before_mount:
             page.evaluate(before_mount)
-        page.add_script_tag(path=str(UI/'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         return page
 
@@ -758,12 +758,12 @@ def case_r1_correctness():
             checks.append('malformed route escapes do not crash Vue')
 
             f=Backend();page=browser_page(browser,'/',f)
-            page.locator('.home-product-open').first.focus();page.keyboard.press('Enter')
+            page.locator('.big-search-camera-btn').first.focus();page.keyboard.press('Enter')
             expect(page.get_by_role('dialog')).to_be_visible()
             page.keyboard.press('Shift+Tab');assert page.evaluate("!!document.activeElement.closest('[role=dialog]')")
             page.keyboard.press('Escape');expect(page.get_by_role('dialog')).to_have_count(0)
-            assert page.evaluate("document.activeElement.classList.contains('home-product-open')")
-            checks.append('product modal keyboard entry, trap, escape and focus restoration')
+            assert page.evaluate("document.activeElement.classList.contains('big-search-camera-btn')")
+            checks.append('home modal keyboard entry, trap, escape and focus restoration')
             for width in [320,360,390,768]:
                 page.set_viewport_size({'width':width,'height':900});page.wait_for_timeout(50)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),width
@@ -945,12 +945,11 @@ def case_remediation():
             f.products[0]['skus'] = [dict(skuId='a', specKey='规格A', status='ACTIVE', priceCent=1500, available=5), dict(skuId='b', specKey='规格B', status='ACTIVE', priceCent=800, available=2)]
             page = browser_page(browser, '/', f)
             card = page.locator('.home-product').first
-            expect(card).to_contain_text('¥8 起')
-            expect(card).to_contain_text('规格B')
+            expect(card).to_contain_text('¥8.00 起')
             card.click()
             expect(page.locator('.sku-picker button').first).to_have_attribute('aria-pressed', 'true')
             for _ in range(4):
-                page.get_by_role('button', name='增加数量', exact=True).click()
+                page.get_by_role('button', name='增加', exact=True).click()
             expect(page.locator('.quantity-picker b')).to_have_text('5')
             page.get_by_role('button', name='规格B', exact=True).click()
             expect(page.locator('.quantity-picker b')).to_have_text('1')

@@ -5,33 +5,33 @@
    - 内嵌顶栏/侧栏触发器与纯白下拉浮层 (.variant-switcher-inline / .variant-switcher-panel)
    ========================================================================== */
 
-/* ---------- 1. 淘宝 2025 PC 版 (Default) ---------- */
+/* ---------- 1. 淘宝 2025 PC 纯白高通透默认主题 (Default) ---------- */
 html[data-consumer-theme='taobao'] {
-  --bg-canvas: #f4f5f7;
-  --bg-canvas-end: #f0f2f5;
+  --bg-canvas: #ffffff;
+  --bg-canvas-end: #ffffff;
   --bg-surface: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
-  --ink-primary: #1f1f1f;
+  --bg-subtle: #f6f7f9;
+  --bg-hover: #f0f2f5;
+  --ink-primary: #11192d;
   --ink-secondary: #50607a;
-  --ink-muted: #86909c;
-  --border-subtle: rgba(31, 31, 31, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
+  --ink-muted: #8c93a0;
+  --border-subtle: rgba(17, 25, 45, 0.05);
+  --border-default: #ebedf0;
+  --border-control: #d9dde3;
   --color-brand: #ff5000;
-  --color-brand-hover: #e64500;
-  --color-brand-strong: #cc3d00;
-  --color-brand-soft: #fff2e8;
-  --color-brand-border: #ffd8bf;
+  --color-brand-hover: #e84600;
+  --color-brand-strong: #d13d00;
+  --color-brand-soft: #fff3eb;
+  --color-brand-border: #ffd9c2;
   --color-focus: #ff5000;
-  --gradient-brand: linear-gradient(135deg, #ff6a00 0%, #ff4500 100%);
-  --gradient-buy: linear-gradient(135deg, #ff9900 0%, #ff6a00 100%);
+  --gradient-brand: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
+  --gradient-buy: linear-gradient(90deg, #ff9000 0%, #ff5000 100%);
   --color-price: #ff5000;
   --radius-card: 12px;
   --radius-btn: 999px;
   --search-border: #ff5000;
-  --logo-from: #ff6e00;
-  --logo-to: #ff4000;
+  --logo-from: #ff7a00;
+  --logo-to: #ff4500;
   --logo-accent: #ffe066;
 }
 

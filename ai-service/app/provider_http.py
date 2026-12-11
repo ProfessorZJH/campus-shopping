@@ -562,7 +562,7 @@ def remaining_timeout(
     deadline: float,
     *,
     clock: Callable[[], float] | None = None,
-    connect_cap: float = 30.0,
+    connect_cap: float = 8.0,
 ) -> httpx.Timeout:
     """按剩余截止时间构造单次请求的连接与读取超时。"""
     eff_clock = clock or time.monotonic
@@ -684,20 +684,23 @@ def build_chat_request_payload(
     clean_payload: dict[str, Any],
     *,
     stream: bool,
+    json_mode: bool = True,
+    max_completion_tokens: int | None = None,
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
 ) -> dict[str, Any]:
     """构造并校验 OpenAI 兼容聊天补全请求体。"""
+    eff_tokens = 2048 if max_completion_tokens is None else max(64, min(2048, int(max_completion_tokens)))
     data: dict[str, Any] = {
         "model": model,
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": eff_tokens,
         "stream": stream,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
         ],
     }
-    # 星火兼容接口无须强制 response_format/temperature；其余供应商保留 JSON mode。
-    if not model.startswith("spark-"):
+    # 纯文本解说流（json_mode=False）与星火兼容接口不强制 response_format；结构化解析保留 JSON mode。
+    if json_mode and not model.startswith("spark-"):
         data["response_format"] = {"type": "json_object"}
     assert_payload_size(data, max_bytes, "模型请求")
     return data
@@ -786,7 +789,7 @@ def open_stream_with_retry(
             with open_client(remaining) as client:
                 req_kwargs: dict[str, Any] = {"headers": headers, "json": json_body}
                 if use_real_timeout is not None and use_real_timeout(client):
-                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=eff_clock, connect_cap=30.0)
+                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=eff_clock, connect_cap=8.0)
                 with client.stream(method, url, **req_kwargs) as response:
                     response.raise_for_status()
                     validate_stream_response_headers(response, max_response_bytes=max_response_bytes)
@@ -818,9 +821,10 @@ def open_stream_with_retry(
 class EndpointHttpPool:
     """管理嵌入与聊天端点的 httpx 连接池，并在单测替换 httpx.Client 时自动退回临时客户端。"""
 
-    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0):
+    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0, embed_proxy: str = ""):
         self._llm_timeout_seconds = float(llm_timeout_seconds)
         self._embed_timeout_seconds = float(embed_timeout_seconds)
+        self._embed_proxy = (embed_proxy or "").strip()
         self._lock = threading.Lock()
         self.embed_client: httpx.Client | None = None
         self.llm_client: httpx.Client | None = None
@@ -840,20 +844,23 @@ class EndpointHttpPool:
             with self._lock:
                 if kind == "embed":
                     if self.embed_client is None or self.embed_client.is_closed:
-                        self.embed_client = cls(
-                            timeout=self._embed_timeout_seconds,
-                            follow_redirects=False,
-                            trust_env=False,
-                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
-                        )
+                        embed_kwargs: dict[str, Any] = {
+                            "timeout": self._embed_timeout_seconds,
+                            "follow_redirects": False,
+                            "trust_env": False,
+                            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
+                        }
+                        if self._embed_proxy:
+                            embed_kwargs["proxy"] = self._embed_proxy
+                        self.embed_client = cls(**embed_kwargs)
                     client = self.embed_client
                 else:
                     if self.llm_client is None or self.llm_client.is_closed:
                         self.llm_client = cls(
-                            timeout=httpx.Timeout(30.0, read=eff_llm_timeout),
+                            timeout=httpx.Timeout(8.0, read=eff_llm_timeout),
                             follow_redirects=False,
                             trust_env=False,
-                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         )
                     client = self.llm_client
             yield client

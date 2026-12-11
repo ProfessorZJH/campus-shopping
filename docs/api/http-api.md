@@ -186,7 +186,7 @@
 
 ### `ChatResponseDTO`
 
-`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`
+`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`、`budgetMaxCent`
 
 ### `CheckoutItemDTO`
 
@@ -378,7 +378,7 @@
 
 ### `ProposalItemResponseDTO`
 
-`skuId`、`productId`、`merchantId`、`title`、`specKey`、`imageUrl`、`priceCent`、`quoteVersion`、`quantity`、`detailAvailable`、`detailUnavailableReason`、`reason`
+`skuId`、`productId`、`merchantId`、`title`、`specKey`、`imageUrl`、`priceCent`、`quoteVersion`、`quantity`、`detailAvailable`、`detailUnavailableReason`、`reason`、`available`
 
 ### `ProposalResponseDTO`
 

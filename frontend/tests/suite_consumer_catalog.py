@@ -291,10 +291,10 @@ def case_product_detail():
             page.evaluate("location.hash='#/'")
             expect(page.locator('.home-product').first).to_be_visible(timeout=12000)
             page.locator('.home-product').first.click()
-            page.get_by_role('button', name='查看商品详情').click()
-            expect(page.locator('.detail-info h1')).to_have_text('详情一致性商品')
+            expect(page.locator('.detail-info h1')).to_have_text('详情一致性商品', timeout=12000)
+            assert '#/detail/p0' in page.url, page.url
             home_requests = list(backend.detail_requests)
-            checks.append('首页入口进入同一商品详情身份')
+            checks.append('首页入口直达 /detail/:id 同一商品详情身份')
 
             page.evaluate("location.hash='#/shops/m1'")
             expect(page.locator('.shop-product-card').first).to_be_visible(timeout=12000)
@@ -605,7 +605,7 @@ def case_three_pages():
     from types import SimpleNamespace
     from playwright.sync_api import sync_playwright,expect
     from ui_harness import BackendContractDouble
-    from browser_transport import add_campus_styles, close_browser, close_page, evidence_dir, track_bindings
+    from browser_transport import add_campus_bundle, add_campus_styles, close_browser, close_page, evidence_dir, track_bindings
     ROOT=Path(__file__).resolve().parents[2]
     UI=ROOT/'frontend'
     EVIDENCE=evidence_dir('ui-three-pages')
@@ -668,7 +668,7 @@ def case_three_pages():
                 return new Response(reply.body,{status:reply.status,headers:{'Content-Type':'application/json'}});
               };
             }''')
-        page.add_script_tag(path=str(UI/'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         images(page)
         return page
@@ -698,10 +698,10 @@ def case_three_pages():
           check(True,'分类筛选')
           page.locator('.category-item').filter(has_text='水果').click()
           page.locator('.home-product').first.click()
-          expect(page.locator('.product-sheet')).to_be_visible()
+          expect(page.locator('.detail-info h1')).to_be_visible()
           expect(page.get_by_role('button',name='加入购物车')).to_be_disabled()
-          check(True,'商品规格弹层以及预览写操作禁用')
-          page.get_by_role('button',name='关闭').click();close_page(page)
+          check(True,'商品详情页直达以及预览写操作禁用')
+          close_page(page)
           # 2. AI 对话视觉与选择提案
           page=render(browser,'/ai',True)
           expect(page.locator('.rec-item')).to_have_count(3)
@@ -810,7 +810,7 @@ def case_copy_polish():
     import shutil
     from pathlib import Path
     from playwright.sync_api import sync_playwright, expect
-    from browser_transport import add_campus_styles, evidence_dir
+    from browser_transport import add_campus_bundle, add_campus_styles, evidence_dir
     from ui_harness import RoleBackend
     from ui_harness import browser_page
     from ui_harness import UI
@@ -862,7 +862,7 @@ def case_copy_polish():
             page.set_content('<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"></head><body><div id="app"></div></body></html>')
             add_campus_styles(page, UI)
             page.evaluate("window.__CAMPUS_TEST_DEMO__=true;window.__CAMPUS_TEST_ROUTE__='/merchant/roles';")
-            page.add_script_tag(path=str(UI/'ui.bundle.js'))
+            add_campus_bundle(page, UI)
             expect(page.locator('.rbac-role')).to_have_count(3,timeout=15000)
             expect(page.locator('.rbac-permission')).to_have_count(15)
             expect(page.get_by_role('button',name='新增自定义角色')).to_be_disabled()

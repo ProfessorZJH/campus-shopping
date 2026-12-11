@@ -504,7 +504,7 @@ def create_app(settings: Settings | None = None):
                 "status": "UP",
                 "llmConfigured": bool(settings.llm_key),
                 "retrievalMode": store.provider.vector_mode,
-                "vectorStore": "QDRANT" if settings.qdrant_url else "LOCAL_SQLITE",
+                "vectorStore": "MILVUS" if store.vector_backend == "milvus" else "LOCAL_SQLITE",
                 "productIndex": "MILVUS" if products.enabled else "DISABLED",
                 "redisConnected": store.provider.redis_connected,
                 "embeddingCacheHits": embedding_cache_hits(),
@@ -531,7 +531,6 @@ def create_app(settings: Settings | None = None):
             ("embedding", bool(settings.embedding_key)),
             ("product.search", products.enabled),
             ("milvus.knowledge", store.vector_backend == "milvus"),
-            ("qdrant", store.vector_backend == "qdrant"),
             ("knowledge.index", True),
         ]:
             success = values.get(name + ".last_success_at", 0)

@@ -15,7 +15,6 @@ def generate(destination: Path):
         'MYSQL_ROOT_PASSWORD': secrets.token_urlsafe(32),
         'AI_SERVICE_KEY': secrets.token_urlsafe(48),
         'ADMIN_PASSWORD': secrets.token_urlsafe(24),
-        'QDRANT_API_KEY': secrets.token_urlsafe(32),
     }
     text = (ROOT / '.env.example').read_text(encoding='utf-8')
     for key, value in values.items():

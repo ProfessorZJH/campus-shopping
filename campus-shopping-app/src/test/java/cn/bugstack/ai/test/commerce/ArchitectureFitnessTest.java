@@ -105,10 +105,7 @@ class ArchitectureFitnessTest {
     private static final String GATEWAY_PACKAGE_PREFIX = "cn.bugstack.ai.infrastructure.gateway.";
     private static final Pattern V_HTML_DIRECTIVE_PATTERN = Pattern.compile("(?<![A-Za-z0-9_-])v-html(?![A-Za-z0-9_-])", Pattern.CASE_INSENSITIVE);
     private static final Set<String> FRONTEND_TEMPLATE_SOURCE_EXTENSIONS = Set.of(".vue", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".html", ".htm");
-    private static final Set<String> LONG_RUNNING_AI_PORT_TYPES = Set.of(
-        "cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort",
-        "cn.bugstack.ai.domain.shoppingai.adapter.port.IAgentRuntimePort"
-    );
+    private static final Set<String> LONG_RUNNING_AI_PORT_TYPES = Set.of("cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort");
     private static final Set<String> ALLOWED_CACHE_REDIS_CLASSES = Set.of(
         "cn.bugstack.ai.infrastructure.redis.DisplayCache",
         "cn.bugstack.ai.infrastructure.redis.RedisHotRankingSupport",
@@ -359,12 +356,10 @@ class ArchitectureFitnessTest {
     void longRunningAiEntrypointsNeverHoldDatabaseTransactions() throws Exception {
         Class<?> shoppingAiCase = Class.forName("cn.bugstack.ai.cases.shoppingai.impl.ShoppingAiCaseImpl");
         Class<?> knowledgeCase = Class.forName("cn.bugstack.ai.cases.shoppingai.impl.KnowledgeCaseImpl");
-        Class<?> agentRuntimeCase = Class.forName("cn.bugstack.ai.cases.agent.impl.AgentRuntimeCaseImpl");
 
         List<String> violations = new ArrayList<>();
         verifyClassLevelNotTransactionOpening(shoppingAiCase, violations);
         verifyClassLevelNotTransactionOpening(knowledgeCase, violations);
-        verifyClassLevelNotTransactionOpening(agentRuntimeCase, violations);
 
         Set<String> shoppingAiLongEntrypoints = Set.of("debugRetrieval", "chat", "chatStream");
         List<Method> checkedShoppingAiMethods = Arrays.stream(shoppingAiCase.getDeclaredMethods())
@@ -386,17 +381,7 @@ class ArchitectureFitnessTest {
             verifyMethodNeverOpensTransaction(knowledgeCase, method, violations);
         }
 
-        Set<String> agentRuntimeEntrypoints = Set.of("run");
-        List<Method> checkedAgentRuntimeMethods = Arrays.stream(agentRuntimeCase.getDeclaredMethods())
-            .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic() && agentRuntimeEntrypoints.contains(m.getName()))
-            .toList();
-        Set<String> observedAgentRuntimeNames = checkedAgentRuntimeMethods.stream().map(Method::getName).collect(Collectors.toSet());
-        assertEquals(agentRuntimeEntrypoints, observedAgentRuntimeNames, "AgentRuntimeCaseImpl 应覆盖受控 Agent 长调用入口 run");
-        for (Method method : checkedAgentRuntimeMethods) {
-            verifyMethodNeverOpensTransaction(agentRuntimeCase, method, violations);
-        }
-
-        // AST 级穷举校验：所有持有 IAiEnginePort / IAgentRuntimePort / 外部网关端口的 Case 实现类中，直接或间接调用长耗时端口的方法均不得开启事务
+        // AST 级穷举校验：所有持有 IAiEnginePort / 外部网关端口的 Case 实现类中，直接或间接调用长耗时端口的方法均不得开启事务
         List<Class<?>> aiEngineCaseClasses = productionClasses
             .stream()
             .filter(c -> c.getName().startsWith("cn.bugstack.ai.cases."))
@@ -404,12 +389,12 @@ class ArchitectureFitnessTest {
             .filter(c -> !findAiEngineFields(c).isEmpty())
             .toList();
         assertTrue(
-            aiEngineCaseClasses.containsAll(List.of(shoppingAiCase, knowledgeCase, agentRuntimeCase)),
-            "AI/Agent 远程端口 Case 扫描未覆盖 ShoppingAiCaseImpl / KnowledgeCaseImpl / AgentRuntimeCaseImpl: " + aiEngineCaseClasses
+            aiEngineCaseClasses.containsAll(List.of(shoppingAiCase, knowledgeCase)),
+            "AI 远程端口 Case 扫描未覆盖 ShoppingAiCaseImpl / KnowledgeCaseImpl: " + aiEngineCaseClasses
         );
         for (Class<?> caseClass : aiEngineCaseClasses) {
             verifyClassLevelNotTransactionOpening(caseClass, violations);
-            boolean requireDirectCalls = caseClass.equals(shoppingAiCase) || caseClass.equals(knowledgeCase) || caseClass.equals(agentRuntimeCase);
+            boolean requireDirectCalls = caseClass.equals(shoppingAiCase) || caseClass.equals(knowledgeCase);
             verifyEngineCallersNeverTransactional(caseClass, requireDirectCalls, violations);
         }
 
@@ -631,10 +616,8 @@ class ArchitectureFitnessTest {
         assertTrue(gatewayClasses.size() >= 6, "infrastructure.gateway 包扫描到的生产类数量异常偏低: " + gatewayClasses.size());
         Set<String> gatewayNames = gatewayClasses.stream().map(Class::getName).collect(Collectors.toSet());
         assertTrue(
-            gatewayNames.containsAll(
-                Set.of("cn.bugstack.ai.infrastructure.gateway.AiGatewayService", "cn.bugstack.ai.infrastructure.gateway.AgentRuntimeGateway")
-            ),
-            "infrastructure.gateway 扫描未覆盖核心 AI/Agent 网关类: " + gatewayNames
+            gatewayNames.contains("cn.bugstack.ai.infrastructure.gateway.AiGatewayService"),
+            "infrastructure.gateway 扫描未覆盖核心 AI 网关类: " + gatewayNames
         );
 
         List<String> violations = new ArrayList<>();
@@ -940,18 +923,17 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void agentRuntimeStaysStatelessBoundedUnder250LinesWithoutRuntimeBridge() throws IOException {
-        Path removedBridge = repoRoot.resolve("ai-service/app/runtime_bridge.py");
-        assertFalse(Files.exists(removedBridge), "ADR-05: runtime_bridge.py 必须保持物理删除，禁止回退自研续传状态机");
-
-        Path runtimePath = repoRoot.resolve("ai-service/app/agent_runtime.py");
-        assertTrue(Files.isRegularFile(runtimePath), "缺少 ai-service/app/agent_runtime.py");
-        List<String> runtimeLines = Files.readAllLines(runtimePath, StandardCharsets.UTF_8);
-        assertTrue(runtimeLines.size() <= 250, "ADR-05: agent_runtime.py 必须保持精简无状态实现（<=250行），当前行数=" + runtimeLines.size());
-        String runtimeSrc = String.join("\n", runtimeLines);
-        assertTrue(runtimeSrc.contains("BoundedReadOnlyToolLoop"), "ADR-05: agent_runtime.py 应暴露 BoundedReadOnlyToolLoop");
-        assertFalse(runtimeSrc.contains("ToolCallAccumulator"), "ADR-05: agent_runtime.py 不得回退引入复杂流式工具拼装状态机");
-
+    void unusedAgentRuntimeSubsystemStaysPhysicallyRemoved() throws IOException {
+        List<String> removedArtifacts = List.of(
+            "ai-service/app/runtime_bridge.py",
+            "ai-service/app/agent_runtime.py",
+            "ai-service/app/agent_provider.py",
+            "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AgentRuntimeGateway.java",
+            "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/agent/impl/AgentRuntimeCaseImpl.java"
+        );
+        for (String rel : removedArtifacts) {
+            assertFalse(Files.exists(repoRoot.resolve(rel)), "未接入产品的 Agent v1.1 平行子系统应保持物理删除: " + rel);
+        }
         String mainSrc = Files.readString(repoRoot.resolve(AI_SERVICE_MAIN_PATH), StandardCharsets.UTF_8);
         assertFalse(mainSrc.contains("/internal/v1/agent/runtime/turn"), "ADR-05: main.py 不得回退暴露 /internal/v1/agent/runtime/turn 桥接路由");
     }

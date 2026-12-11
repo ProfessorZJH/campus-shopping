@@ -6,6 +6,7 @@ import json
 import math
 import re
 import threading
+import time
 from typing import Any
 import unicodedata
 
@@ -106,6 +107,10 @@ class ProductIndex:
         self._meta_lock = threading.Lock()
         # 仅缓存已确认存在且维度已核验的 (client_id, collection)，异常或切换 client 自动失效。
         self._verified_collections: dict[tuple[int, str], int | None] = {}
+        # 有界只读语义召回缓存（TTL 120s，任何 upsert/delete/error 自动全量失效，不替代 Java/MySQL 实时核验）。
+        self._search_cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
+        self._search_cache_ttl = 120.0
+        self._search_cache_max = 256
 
     @property
     def enabled(self) -> bool:
@@ -277,6 +282,8 @@ class ProductIndex:
                 ]
                 client.upsert(collection_name=collection, data=data)
                 indexed_total += len(changed)
+            if indexed_total > 0:
+                self._clear_search_cache()
             return {"indexed": indexed_total, "unchanged": unchanged_total, "mode": "MILVUS"}
         except _ProductValidationError:
             self._invalidate_collection_cache(client, collection)
@@ -298,15 +305,30 @@ class ProductIndex:
             return {"productIds": [], "mode": "EMPTY_INDEX"}
         return self._search_observed(norm_query, limit)
 
+    def _clear_search_cache(self) -> None:
+        with self._meta_lock:
+            self._search_cache.clear()
+
     @observed("product.search")
     def _search_observed(self, query: str, limit: int) -> dict[str, Any]:
         client = None
         collection = self.settings.product_collection
+        model_tag = _normalize_text(getattr(self.provider, "model_tag", ""), max_len=128) or "unknown-model"
+        cache_key = (collection, model_tag, int(limit), query)
+        now = time.monotonic()
+        with self._meta_lock:
+            cached = self._search_cache.get(cache_key)
+            if cached is not None and now - cached[0] < self._search_cache_ttl:
+                payload = cached[1]
+                return {
+                    "productIds": list(payload["productIds"]),
+                    "productRanks": dict(payload["productRanks"]),
+                    "mode": payload["mode"],
+                }
         try:
             client = self._connect()
             if not self._has_collection_cached(client, collection):
                 return {"productIds": [], "mode": "EMPTY_INDEX"}
-            model_tag = _normalize_text(getattr(self.provider, "model_tag", ""), max_len=128) or "unknown-model"
             vectors = _validate_vectors(self.provider.embed([query], input_type="query"), 1)
             hits = client.search(
                 collection_name=collection,
@@ -327,19 +349,35 @@ class ProductIndex:
                 ids.append(raw_id)
                 if len(ids) >= limit:
                     break
-            return {
+            result = {
                 "productIds": ids,
                 "productRanks": {value: index + 1 for index, value in enumerate(ids)},
                 "mode": "MILVUS",
             }
+            if ids:
+                with self._meta_lock:
+                    if len(self._search_cache) >= self._search_cache_max:
+                        self._search_cache.clear()
+                    self._search_cache[cache_key] = (
+                        now,
+                        {
+                            "productIds": list(ids),
+                            "productRanks": dict(result["productRanks"]),
+                            "mode": "MILVUS",
+                        },
+                    )
+            return result
         except _ProductValidationError:
             self._invalidate_collection_cache(client, collection)
+            self._clear_search_cache()
             raise
         except ProductIndexError:
             self._invalidate_collection_cache(client, collection)
+            self._clear_search_cache()
             raise
         except Exception as error:
             self._invalidate_collection_cache(client, collection)
+            self._clear_search_cache()
             raise ProductIndexError(f"商品向量索引调用失败: search ({type(error).__name__})") from None
 
     def delete(self, product_ids: list[str]) -> dict[str, Any]:
@@ -366,6 +404,8 @@ class ProductIndex:
             for start in range(0, len(unique_ids), self._delete_batch_size):
                 chunk = unique_ids[start:start + self._delete_batch_size]
                 client.delete(collection_name=collection, ids=chunk)
+            if unique_ids:
+                self._clear_search_cache()
             return {"deleted": len(unique_ids), "mode": "MILVUS"}
         except _ProductValidationError:
             self._invalidate_collection_cache(client, collection)

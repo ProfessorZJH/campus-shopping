@@ -98,6 +98,7 @@ export interface ChatResponseDTO {
   citations: CitationResponseDTO[];
   proposal: ProposalResponseDTO | null;
   latencyMs: number;
+  budgetMaxCent: number | null;
 }
 
 export interface CheckoutItemDTO {
@@ -541,6 +542,7 @@ export interface ProposalItemResponseDTO {
   detailAvailable: boolean;
   detailUnavailableReason: string | null;
   reason: string;
+  available: number | null;
 }
 
 export interface ProposalResponseDTO {

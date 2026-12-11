@@ -23028,6 +23028,18 @@
             "type": "integer",
             "format": "int64",
             "description": "AI 服务本次处理耗时（毫秒）"
+          },
+          "budgetMaxCent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本次提问解析出的结构化预算上限（分，无预算约束时为 null）"
           }
         },
         "description": "AI 智能导购问答结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ChatResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -23039,11 +23051,13 @@
           "warning",
           "citations",
           "proposal",
-          "latencyMs"
+          "latencyMs",
+          "budgetMaxCent"
         ],
         "x-nullable-fields": [
           "warning",
-          "proposal"
+          "proposal",
+          "budgetMaxCent"
         ],
         "title": "AI 智能导购问答结果响应"
       },
@@ -25476,6 +25490,18 @@
           "reason": {
             "type": "string",
             "description": "业务原因说明（退款原因 / 审核驳回原因 / 停用原因 / 推荐理由）"
+          },
+          "available": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前可售库存数量（onHand - reserved）"
           }
         },
         "description": "AI 加购提案单条推荐 SKU 项。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProposalItemResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -25491,11 +25517,13 @@
           "quantity",
           "detailAvailable",
           "detailUnavailableReason",
-          "reason"
+          "reason",
+          "available"
         ],
         "x-nullable-fields": [
           "productId",
-          "detailUnavailableReason"
+          "detailUnavailableReason",
+          "available"
         ],
         "title": "AI 加购提案单条推荐 SKU 项"
       },

@@ -133,7 +133,7 @@ def _milvus_settings(tmp_path, **overrides: Any) -> Settings:
         embedding_key="embed-test-key",
         embedding_model="test-embed-v1",
         product_collection="campus_products_v1",
-        collection="campus_knowledge_v1",
+        knowledge_collection="campus_knowledge_v1",
     )
     base.update(overrides)
     s = Settings(**base)
@@ -147,18 +147,16 @@ def test_settings_backend_resolution_and_collection_isolation(tmp_path):
     assert s_auto.resolved_knowledge_backend == "milvus"
     assert s_auto.resolved_knowledge_collection == "campus_knowledge_v1"
 
-    # 2) 配置 Qdrant 时，auto 保持 Qdrant 兼容；显式 KNOWLEDGE_VECTOR_BACKEND=milvus 支持双跑切换至 Milvus。
-    s_qdrant = _milvus_settings(tmp_path, qdrant_url="https://qdrant.example.test", qdrant_key="q-key")
-    assert s_qdrant.resolved_knowledge_backend == "qdrant"
-    s_cutover = _milvus_settings(
+    # 2) 支持显式切换本地后端或自定义 Milvus 知识集合名（Qdrant 冗余支路已统一收敛至 Milvus）。
+    s_local = _milvus_settings(tmp_path, knowledge_vector_backend="local")
+    assert s_local.resolved_knowledge_backend == "local"
+    s_custom = _milvus_settings(
         tmp_path,
-        qdrant_url="https://qdrant.example.test",
-        qdrant_key="q-key",
         knowledge_vector_backend="milvus",
         knowledge_collection="campus_knowledge_v2",
     )
-    assert s_cutover.resolved_knowledge_backend == "milvus"
-    assert s_cutover.resolved_knowledge_collection == "campus_knowledge_v2"
+    assert s_custom.resolved_knowledge_backend == "milvus"
+    assert s_custom.resolved_knowledge_collection == "campus_knowledge_v2"
 
     # 3) 知识集合与商品集合严禁共用同一 Collection。
     with pytest.raises(ValueError, match="独立的 Milvus Collection"):

@@ -49,6 +49,7 @@ class PurchaseConstraintModel:
     unresolved_reference: bool = False
     clean_retrieval_query: str = ''
     demand_clause: str = ''
+    same_store_only: bool = False
 
     @property
     def spec_active(self) -> bool:
@@ -75,6 +76,7 @@ class PurchaseConstraintModel:
             'requiredSpecs': sorted(self.required_specs),
             'forbiddenSpecs': sorted(self.forbidden_specs),
             'priceSortAsc': self.price_sort_asc,
+            'sameStoreOnly': self.same_store_only,
         }
 
 
@@ -89,6 +91,8 @@ class SolveResult:
     nodes_explored: int = 0
     pruned_branches: int = 0
     solve_ms: float = 0.0
+    same_store_satisfied: bool = True
+    same_store_merchant_id: str | None = None
 
 
 def offer_category_key(offer: dict[str, Any]) -> str:
@@ -174,10 +178,94 @@ def solve_bundle_branch_and_bound(
     *,
     max_nodes: int = 4096,
 ) -> SolveResult:
-    """确定性 Branch-and-Bound 多组覆盖求解器：保证总价<=预算、库存充足、SKU/产品组互不重复且总相关度最优。"""
+    """确定性 Branch-and-Bound 多组覆盖求解器：保证总价<=预算、库存充足、SKU/产品组互不重复且总相关度最优。
+    当 model.same_store_only=True 时，按 merchantId 分组独立求解每家门店最优单店解；
+    若有可行单店解则 100% 锁定同一门店，若全校单店均无完整解则诚实回退并标记 same_store_satisfied=False。
+    """
     t0 = time.perf_counter()
     if not eligible or len(model.required_groups) < 2:
         return SolveResult([], [], 'EMPTY', solve_ms=(time.perf_counter() - t0) * 1000.0)
+
+    if model.same_store_only:
+        merchant_buckets: dict[str, list[int]] = {}
+        for idx, offer in enumerate(eligible):
+            mid = str(offer.get('merchantId') or '').strip()
+            if not mid:
+                continue
+            merchant_buckets.setdefault(mid, []).append(idx)
+
+        relaxed_model = PurchaseConstraintModel(
+            purchase_mode=model.purchase_mode,
+            budget_cent=model.budget_cent,
+            budget_state=model.budget_state,
+            quantity=model.quantity,
+            quantity_state=model.quantity_state,
+            required_groups=model.required_groups,
+            required_specs=model.required_specs,
+            forbidden_specs=model.forbidden_specs,
+            corpus_free_of=model.corpus_free_of,
+            spec_ambiguous=model.spec_ambiguous,
+            spec_axes=model.spec_axes,
+            price_sort_asc=model.price_sort_asc,
+            is_comparison=model.is_comparison,
+            is_followup=model.is_followup,
+            is_topic_switch=model.is_topic_switch,
+            unresolved_reference=model.unresolved_reference,
+            clean_retrieval_query=model.clean_retrieval_query,
+            demand_clause=model.demand_clause,
+            same_store_only=False,
+        )
+
+        best_store_res: SolveResult | None = None
+        best_store_mid: str | None = None
+        best_store_rank: tuple[int, int] | None = None
+        total_nodes = 0
+        total_pruned = 0
+        for mid, idxs in merchant_buckets.items():
+            if len(idxs) < len(model.required_groups):
+                continue
+            sub_eligible = [eligible[i] for i in idxs]
+            sub_texts = [offer_texts[i] for i in idxs]
+            sub_res = solve_bundle_branch_and_bound(
+                sub_eligible, sub_texts, relaxed_model, local_reranker, max_nodes=max_nodes
+            )
+            total_nodes += sub_res.nodes_explored
+            total_pruned += sub_res.pruned_branches
+            if sub_res.recommendations:
+                rank_key = (-len(sub_res.recommendations), sub_res.total_price_cent)
+                if best_store_rank is None or rank_key < best_store_rank:
+                    best_store_rank = rank_key
+                    best_store_res = sub_res
+                    best_store_mid = mid
+
+        if best_store_res is not None and best_store_mid is not None:
+            return SolveResult(
+                recommendations=best_store_res.recommendations,
+                candidates=best_store_res.candidates,
+                solved_mode='BUNDLE_BNB',
+                total_price_cent=best_store_res.total_price_cent,
+                nodes_explored=total_nodes,
+                pruned_branches=total_pruned,
+                solve_ms=(time.perf_counter() - t0) * 1000.0,
+                same_store_satisfied=True,
+                same_store_merchant_id=best_store_mid,
+            )
+
+        # 全校没有任何单店同时满足所有品类组合 -> 回退全局求解并显式标记 same_store_satisfied=False
+        cross_res = solve_bundle_branch_and_bound(
+            eligible, offer_texts, relaxed_model, local_reranker, max_nodes=max_nodes
+        )
+        return SolveResult(
+            recommendations=cross_res.recommendations,
+            candidates=cross_res.candidates,
+            solved_mode=cross_res.solved_mode,
+            total_price_cent=cross_res.total_price_cent,
+            nodes_explored=total_nodes + cross_res.nodes_explored,
+            pruned_branches=total_pruned + cross_res.pruned_branches,
+            solve_ms=(time.perf_counter() - t0) * 1000.0,
+            same_store_satisfied=False,
+            same_store_merchant_id=None,
+        )
 
     unit_qty = model.unit_quantity
     limit = model.budget_cent
@@ -307,6 +395,65 @@ def solve_ranked_candidates(
             matched_tier.sort(key=lambda r: (eligible[int(r.item_id)]['priceCent'], -r.score, int(r.item_id)))
             ranked = matched_tier + rest_tier
 
+    if model.same_store_only and len(ranked) > 1:
+        # 按门店分组执行单店约束筛选，优先选出可凑齐 >=2 款且相关度最高的同一门店候选池
+        by_merchant: dict[str, list[RerankResult]] = {}
+        for r in ranked[:24]:
+            mid = str(eligible[int(r.item_id)].get('merchantId') or '').strip()
+            if not mid:
+                continue
+            by_merchant.setdefault(mid, []).append(r)
+
+        relaxed_model = PurchaseConstraintModel(
+            purchase_mode=model.purchase_mode,
+            budget_cent=model.budget_cent,
+            budget_state=model.budget_state,
+            quantity=model.quantity,
+            quantity_state=model.quantity_state,
+            required_groups=model.required_groups,
+            required_specs=model.required_specs,
+            forbidden_specs=model.forbidden_specs,
+            corpus_free_of=model.corpus_free_of,
+            spec_ambiguous=model.spec_ambiguous,
+            spec_axes=model.spec_axes,
+            price_sort_asc=model.price_sort_asc,
+            is_comparison=model.is_comparison,
+            is_followup=model.is_followup,
+            is_topic_switch=model.is_topic_switch,
+            unresolved_reference=model.unresolved_reference,
+            clean_retrieval_query=model.clean_retrieval_query,
+            demand_clause=model.demand_clause,
+            same_store_only=False,
+        )
+        best_mid: str | None = None
+        best_res: SolveResult | None = None
+        best_rank: tuple[int, float, int] | None = None
+        for mid, sub_ranked in by_merchant.items():
+            sub_res = solve_ranked_candidates(
+                eligible, sub_ranked, rerank_map, relaxed_model, question=question, has_semantic=has_semantic
+            )
+            if not sub_res.recommendations:
+                continue
+            score_sum = sum(
+                rerank_map[r['skuId']].score for r in sub_res.recommendations if r['skuId'] in rerank_map
+            )
+            rank_key = (-min(2, len(sub_res.recommendations)), -round(score_sum, 4), sub_res.total_price_cent)
+            if best_rank is None or rank_key < best_rank:
+                best_rank = rank_key
+                best_res = sub_res
+                best_mid = mid
+
+        if best_res is not None and best_mid is not None:
+            return SolveResult(
+                recommendations=best_res.recommendations,
+                candidates=best_res.candidates,
+                solved_mode=best_res.solved_mode,
+                total_price_cent=best_res.total_price_cent,
+                solve_ms=(time.perf_counter() - t0) * 1000.0,
+                same_store_satisfied=True,
+                same_store_merchant_id=best_mid,
+            )
+
     top_results = ranked[:12]
     candidates = [eligible[int(r.item_id)] for r in top_results]
     unit_qty = model.unit_quantity
@@ -396,8 +543,9 @@ def reconcile_recommendations(
     model: PurchaseConstraintModel,
     accepts_fn: Callable[[dict[str, Any]], bool] | None = None,
     sanitize_reason_fn: Callable[[Any, dict[str, Any]], str] | None = None,
+    locked_merchant_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """统一终审核验：严格验证 SKU 来自在售快照、满足规格/数量/库存/总预算与模式上限（SINGLE=1, BUNDLE=组数, EXPLORE<=3）。"""
+    """统一终审核验：严格验证 SKU 来自在售快照、满足规格/数量/库存/总预算、同店锁定与模式上限（SINGLE=1, BUNDLE=组数, EXPLORE<=3）。"""
     if not isinstance(recs, list) or not candidates:
         return []
     lookup = {
@@ -417,6 +565,7 @@ def reconcile_recommendations(
     reconciled: list[dict[str, Any]] = []
     seen: set[str] = set()
     spent = 0
+    enforced_merchant = str(locked_merchant_id or '').strip() or None
     for rec in recs:
         if not isinstance(rec, dict):
             continue
@@ -424,6 +573,8 @@ def reconcile_recommendations(
         if not isinstance(sku_id, str) or sku_id not in lookup or sku_id in seen:
             continue
         offer = lookup[sku_id]
+        if enforced_merchant is not None and str(offer.get('merchantId') or '').strip() != enforced_merchant:
+            continue
         if model.spec_active and accepts_fn is not None and not accepts_fn(offer):
             continue
         qty = enforce_exact_qty if enforce_exact_qty is not None else rec.get('quantity', model.unit_quantity)

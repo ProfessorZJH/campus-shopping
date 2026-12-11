@@ -444,6 +444,7 @@ FIELD_DOCS: dict[str, str] = {
     'label': '权限中文显示名称',
     'lastActiveAt': '会话最后活跃时间（ISO-8601 UTC）',
     'latencyMs': 'AI 服务本次处理耗时（毫秒）',
+    'budgetMaxCent': '本次提问解析出的结构化预算上限（分，无预算约束时为 null）',
     'location': '校园自提门店物理位置',
     'memberships': '当前用户在各商户下的有效成员关系列表',
     'merchantId': '所属商户 ID',

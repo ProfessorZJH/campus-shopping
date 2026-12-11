@@ -487,9 +487,6 @@ def run(args, report):
             (args.output.parent/'tested-sources.json').write_text(
                 json.dumps(source_hashes, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
             env = os.environ.copy()
-            # CI executes the real Uvicorn process contract when the isolated
-            # verifier copies the full ai-service into its temporary build.
-            env['AGENT_RUNTIME_PROCESS_TEST'] = 'true'
             redis_test_address = env.get('REDIS_TEST_ADDRESS', '').strip()
             for name in ('REDIS_ENABLED', 'REDIS_SECURITY_ADDRESS', 'REDIS_SECURITY_PASSWORD',
                          'REDIS_CACHE_ADDRESS', 'REDIS_CACHE_PASSWORD', 'REDIS_NAMESPACE'):

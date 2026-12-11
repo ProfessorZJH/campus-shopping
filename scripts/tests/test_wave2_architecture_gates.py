@@ -292,7 +292,7 @@ class SupplyChainGateSelfTest(unittest.TestCase):
             supply_gate.main()
         result = json.loads(stdout.getvalue().strip())
         self.assertEqual(result["status"], "PASS")
-        self.assertGreaterEqual(result["lockedImages"], 7)
+        self.assertGreaterEqual(result["lockedImages"], 6)
         self.assertGreaterEqual(result["imageReferences"], 7)
 
     def test_adversarial_unpinned_image_or_mutable_workflow_action_rejected(self):

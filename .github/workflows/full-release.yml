@@ -237,20 +237,49 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Real Maven build + MySQL tests
         run: |
+          set -o pipefail
+          mkdir -p var/verify
           python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --experiments P-L,P-D,P-H,P-H-R,P-TERMS --prepare-java-input "${{ github.workspace }}/var/evaluation/java-input.json"
           python ai-service/evaluate.py --dataset campus-shopping-v2 --split smoke --profile controlled --experiments P-L,P-D,P-H,P-H-R,P-TERMS --prepare-java-input "${{ github.workspace }}/var/evaluation/java-input-v2.json"
           export EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input.json"
           export EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results.json"
           export EVALUATION_SAFETY_OUTPUT="${{ github.workspace }}/var/evaluation/safety"
-          export AGENT_RUNTIME_PROCESS_TEST=true
           MVN_RETRY_ARGS=(
             -Daether.transport.http.retryHandler.count=5
             -Daether.transport.http.retryHandler.interval=5000
             -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
           )
-          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify
-          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
-          python scripts/generate-release-manifest.py --require-full-tests
+          bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify 2>&1 | tee var/verify/maven-step.log
+          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee -a var/verify/maven-step.log
+          python scripts/generate-release-manifest.py --require-full-tests 2>&1 | tee -a var/verify/maven-step.log
+      - name: Surface Surefire failure summary
+        if: failure()
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          found = 0
+          for xml_path in sorted(pathlib.Path('.').glob('**/target/surefire-reports/TEST-*.xml')):
+              try:
+                  root = ET.parse(xml_path).getroot()
+              except Exception:
+                  continue
+              for tc in root.findall('testcase'):
+                  for tag in ('failure', 'error'):
+                      el = tc.find(tag)
+                      if el is not None:
+                          found += 1
+                          msg = (el.get('message') or (el.text or '').strip()).replace('\n', ' | ')[:400]
+                          print(f"::error title=Surefire {tag}::{tc.get('classname')}#{tc.get('name')} :: {msg}")
+          if found == 0:
+              log_path = pathlib.Path('var/verify/maven-step.log')
+              if log_path.is_file():
+                  lines = [ln.strip() for ln in log_path.read_text('utf-8', errors='replace').splitlines() if ln.strip()]
+                  err_lines = [ln for ln in lines if '[ERROR]' in ln or 'FAILURE' in ln or 'Exception' in ln or 'Error' in ln or 'error:' in ln.lower()]
+                  excerpt = ' | '.join((err_lines[-15:] or lines[-15:]))[:1200]
+                  print(f"::error title=Maven Step Failed::{excerpt}")
+              else:
+                  print("::error title=Maven Step Failed::No failing Surefire testcase XML and no maven-step.log found")
+          PY
       - name: Real Chromium QINIU CSP contract
         # fixture 由上一步的 Maven 测试（MediaAssetContractTest）写到 campus-shopping-app/target，
         # Playwright Chromium 已在前面的依赖步骤安装；本步骤只使用假下载域名与本地测试对端。
@@ -259,8 +288,6 @@ jobs:
         run: python scripts/generate-sbom.py
       - name: Local AI HTTP capacity and restart
         run: python scripts/verify-ai-load-isolated.py
-      - name: Isolated Qdrant recovery
-        run: python scripts/verify-qdrant-isolated.py
       - name: Python AI and evaluation tests
         run: |
           mkdir -p docs/testing/evidence
