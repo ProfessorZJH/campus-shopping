@@ -250,6 +250,27 @@ jobs:
           bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify
           EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false
           python scripts/generate-release-manifest.py --require-full-tests
+      - name: Surface Surefire failure summary
+        if: failure()
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          found = 0
+          for xml_path in sorted(pathlib.Path('.').glob('**/target/surefire-reports/TEST-*.xml')):
+              try:
+                  root = ET.parse(xml_path).getroot()
+              except Exception:
+                  continue
+              for tc in root.findall('testcase'):
+                  for tag in ('failure', 'error'):
+                      el = tc.find(tag)
+                      if el is not None:
+                          found += 1
+                          msg = (el.get('message') or (el.text or '').strip()).replace('\n', ' | ')[:400]
+                          print(f"::error title=Surefire {tag}::{tc.get('classname')}#{tc.get('name')} :: {msg}")
+          if found == 0:
+              print("::error title=Maven Step Failed::No failing Surefire testcase XML found (check build/compile/manifest error)")
+          PY
       - name: Real Chromium QINIU CSP contract
         # fixture 由上一步的 Maven 测试（MediaAssetContractTest）写到 campus-shopping-app/target，
         # Playwright Chromium 已在前面的依赖步骤安装；本步骤只使用假下载域名与本地测试对端。
