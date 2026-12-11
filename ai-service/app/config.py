@@ -37,7 +37,9 @@ class Settings:
     embedding_url: str = ""
     embedding_key: str = ""
     embedding_model: str = ""
+    embedding_fallback_model: str = ""
     embedding_dimensions: int = 0
+    embedding_proxy: str = ""
     llm_url: str = ""
     llm_key: str = ""
     llm_model: str = ""
@@ -85,7 +87,7 @@ class Settings:
     @classmethod
     def from_env(cls):
         return cls(api_key=os.getenv("AI_SERVICE_KEY", ""),db_path=os.getenv("AI_DB_PATH", "./var/knowledge.sqlite3"),
-            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),
+            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
             llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),llm_key=os.getenv("LLM_API_KEY", ""),llm_model=os.getenv("LLM_MODEL", ""),
             milvus_uri=os.getenv("MILVUS_URI", "").rstrip("/"),milvus_token=os.getenv("MILVUS_TOKEN", ""),
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
@@ -117,6 +119,19 @@ class Settings:
             raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus 或 local")
         if self.embedding_dimensions != 0 and not (64 <= self.embedding_dimensions <= 4096):
             raise ValueError("EMBEDDING_DIMENSIONS 必须为 0（使用模型默认维度）或 64 至 4096")
+        if self.embedding_fallback_model:
+            if not self.embedding_model:
+                raise ValueError("配置 EMBEDDING_FALLBACK_MODEL 前必须先配置主 EMBEDDING_MODEL")
+            if len(self.embedding_fallback_model) > 128 or any(ord(ch) < 32 for ch in self.embedding_fallback_model):
+                raise ValueError("EMBEDDING_FALLBACK_MODEL 格式非法")
+        if self.embedding_proxy:
+            parsed_proxy = urlsplit(self.embedding_proxy)
+            if parsed_proxy.scheme not in ("http", "https") or not parsed_proxy.hostname:
+                raise ValueError("EMBEDDING_PROXY 必须为合法 http/https 代理地址")
+            if parsed_proxy.username or parsed_proxy.password:
+                raise ValueError("EMBEDDING_PROXY 不允许内嵌凭据")
+            if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
+                raise ValueError("明文 HTTP EMBEDDING_PROXY 仅允许本机回环地址")
         for prefix in ("embedding", "llm", "reranker", "vision"):
             values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
             if any(values) and not all(values):

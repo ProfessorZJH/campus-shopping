@@ -819,9 +819,10 @@ def open_stream_with_retry(
 class EndpointHttpPool:
     """管理嵌入与聊天端点的 httpx 连接池，并在单测替换 httpx.Client 时自动退回临时客户端。"""
 
-    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0):
+    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0, embed_proxy: str = ""):
         self._llm_timeout_seconds = float(llm_timeout_seconds)
         self._embed_timeout_seconds = float(embed_timeout_seconds)
+        self._embed_proxy = (embed_proxy or "").strip()
         self._lock = threading.Lock()
         self.embed_client: httpx.Client | None = None
         self.llm_client: httpx.Client | None = None
@@ -841,12 +842,15 @@ class EndpointHttpPool:
             with self._lock:
                 if kind == "embed":
                     if self.embed_client is None or self.embed_client.is_closed:
-                        self.embed_client = cls(
-                            timeout=self._embed_timeout_seconds,
-                            follow_redirects=False,
-                            trust_env=False,
-                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
-                        )
+                        embed_kwargs: dict[str, Any] = {
+                            "timeout": self._embed_timeout_seconds,
+                            "follow_redirects": False,
+                            "trust_env": False,
+                            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                        }
+                        if self._embed_proxy:
+                            embed_kwargs["proxy"] = self._embed_proxy
+                        self.embed_client = cls(**embed_kwargs)
                     client = self.embed_client
                 else:
                     if self.llm_client is None or self.llm_client.is_closed:

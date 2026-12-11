@@ -68,7 +68,10 @@ class _ProviderCore:
             password=settings.redis_password,
             namespace=settings.redis_namespace,
         )
-        self._http_pool = EndpointHttpPool(llm_timeout_seconds=settings.llm_timeout_seconds)
+        self._http_pool = EndpointHttpPool(
+            llm_timeout_seconds=settings.llm_timeout_seconds,
+            embed_proxy=settings.embedding_proxy,
+        )
         self._embed_breaker = EndpointCircuitBreaker(
             threshold=self._CB_THRESHOLD,
             window_seconds=self._CB_WINDOW_SECONDS,
@@ -246,34 +249,53 @@ class _ProviderCore:
         deadline = self._clock() + 25.0
         try:
             with self._http_client("embed") as client:
+                fallback_model = (getattr(s, "embedding_fallback_model", "") or "").strip()
+                if fallback_model == s.embedding_model:
+                    fallback_model = ""
                 for start in range(0, len(unique_order), 32):
                     slice_items = unique_order[start : start + 32]
                     batch = [item[0] for item in slice_items]
-                    payload: dict[str, Any] = {"model": s.embedding_model, "input": batch}
                     dims = int(getattr(s, "embedding_dimensions", 0) or 0)
-                    if dims > 0:
-                        payload["dimensions"] = dims
-                    if s.embedding_model.startswith("nvidia/"):
-                        payload.update(input_type=input_type, truncate="END")
-                    # 审计仅含供应商、用途、数量和字节，不含待嵌入文本。
-                    audit(s.embedding_url, "embedding." + input_type, len(batch), payload)
+
+                    def _build_embed_payload(model_name: str, items: list[str]) -> dict[str, Any]:
+                        body: dict[str, Any] = {"model": model_name, "input": items}
+                        if dims > 0:
+                            body["dimensions"] = dims
+                        if model_name.startswith("nvidia/"):
+                            body.update(input_type=input_type, truncate="END")
+                        return body
+
+                    def _fetch_batch(model_name: str) -> list[list[float]]:
+                        body = _build_embed_payload(model_name, batch)
+                        # 审计仅含供应商、用途、数量和字节，不含待嵌入文本。
+                        audit(s.embedding_url, "embedding." + input_type, len(batch), body)
+                        try:
+                            data = self._post_embed(client, body, allow_retry=real_http and len(batch) == 1, deadline=deadline)
+                            return extract_embedding_vectors(data, len(batch))
+                        except httpx.HTTPStatusError as error:
+                            status = getattr(getattr(error, "response", None), "status_code", None)
+                            if len(batch) <= 1 or status not in (413, 422, 500):
+                                raise
+                            out: list[list[float]] = []
+                            for text in batch:
+                                single_payload = _build_embed_payload(model_name, [text])
+                                audit(s.embedding_url, "embedding." + input_type, 1, single_payload)
+                                single_data = self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline)
+                                out.extend(extract_embedding_vectors(single_data, 1))
+                            return out
+
+                    used_fallback = False
                     try:
-                        data = self._post_embed(client, payload, allow_retry=real_http and len(batch) == 1, deadline=deadline)
-                        vectors = extract_embedding_vectors(data, len(batch))
-                    except httpx.HTTPStatusError as error:
-                        status = getattr(getattr(error, "response", None), "status_code", None)
-                        if len(batch) <= 1 or status not in (413, 422, 500):
+                        vectors = _fetch_batch(s.embedding_model)
+                    except (httpx.HTTPError, ValueError):
+                        if not fallback_model or self._clock() >= deadline:
                             raise
-                        vectors = []
-                        for text in batch:
-                            single_payload = {**payload, "input": [text]}
-                            audit(s.embedding_url, "embedding." + input_type, 1, single_payload)
-                            single_data = self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline)
-                            vectors.extend(extract_embedding_vectors(single_data, 1))
+                        used_fallback = True
+                        vectors = _fetch_batch(fallback_model)
                     for (_, cache_key, orig_indices), vector in zip(slice_items, vectors):
                         for orig_idx in orig_indices:
                             resolved[orig_idx] = vector
-                        if real_http and cache_key:
+                        if real_http and cache_key and not used_fallback:
                             to_cache.append((cache_key, vector))
             self._embed_breaker.record_success(is_probe=embed_is_probe, generation=embed_gen)
             recorded_outcome = True

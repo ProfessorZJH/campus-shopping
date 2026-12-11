@@ -360,3 +360,49 @@ def test_b3_configurable_embedding_dimensions_isolates_cache_and_forwards_payloa
     finally:
         p512.close()
         p1024.close()
+
+
+def test_embedding_fallback_model_and_proxy_validation(tmp_path, monkeypatch):
+    import httpx
+    import pytest
+    from app.provider import Provider
+
+    # 1) EMBEDDING_PROXY 安全边界：放行本机回环 HTTP，拒绝远端明文代理与内嵌凭据
+    ok_proxy = Settings(
+        api_key='unit-test-service-key-0000000000',
+        db_path=str(tmp_path / 'proxy-ok.sqlite3'),
+        embedding_url='https://generativelanguage.googleapis.com/v1beta/openai',
+        embedding_key='stub-embed-key',
+        embedding_model='gemini-embedding-2',
+        embedding_fallback_model='gemini-embedding-001',
+        embedding_dimensions=2048,
+        embedding_proxy='http://127.0.0.1:7890',
+    )
+    ok_proxy.validate()
+    with pytest.raises(ValueError, match='EMBEDDING_PROXY'):
+        replace(ok_proxy, embedding_proxy='http://proxy.evil.example:7890').validate()
+    with pytest.raises(ValueError, match='EMBEDDING_PROXY'):
+        replace(ok_proxy, embedding_proxy='https://user:pass@proxy.example:7890').validate()
+
+    # 2) 主嵌入模型（gemini-embedding-2）失败时自动降级到兜底模型（gemini-embedding-001）并保持同维度
+    provider = Provider(ok_proxy)
+    try:
+        seen_models: list[tuple[str, int | None]] = []
+
+        def fake_post(client, payload, *, allow_retry, deadline):
+            seen_models.append((payload['model'], payload.get('dimensions')))
+            if payload['model'] == 'gemini-embedding-2':
+                req = httpx.Request('POST', 'https://generativelanguage.googleapis.com/v1beta/openai/embeddings')
+                resp = httpx.Response(429, request=req)
+                raise httpx.HTTPStatusError('rate limited', request=req, response=resp)
+            return [{'index': 0, 'embedding': [0.5] * 4}]
+
+        monkeypatch.setattr(provider._core, '_post_embed', fake_post)
+        vecs = provider.embed(['校园无糖乌龙茶'], input_type='query')
+        assert vecs == [[0.5, 0.5, 0.5, 0.5]]
+        assert seen_models == [
+            ('gemini-embedding-2', 2048),
+            ('gemini-embedding-001', 2048),
+        ]
+    finally:
+        provider.close()
