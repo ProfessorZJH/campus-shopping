@@ -34,13 +34,14 @@ function hasRaf(): boolean {
 export function computeStepChars(
   backlog: number,
   finishing: boolean,
-  maxFinishFrames = 32,
+  maxFinishFrames = 36,
 ): number {
   if (backlog <= 0) return 0;
   if (finishing) {
-    return Math.max(2, Math.ceil(backlog / Math.max(8, maxFinishFrames)));
+    return Math.max(1, Math.ceil(backlog / Math.max(8, maxFinishFrames)));
   }
-  if (backlog <= 12) return 2;
+  if (backlog <= 4) return 1;
+  if (backlog <= 14) return 2;
   if (backlog <= 36) return 3;
   if (backlog <= 90) return 5;
   return Math.max(6, Math.ceil(backlog / 18));

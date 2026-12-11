@@ -34,7 +34,9 @@ _SUSPICIOUS_PREFIX_RE = re.compile(
 )
 _TRAILING_PARTIAL_TOKENS = (
     'bearer', 'sk-', 'rk-', 'pk-', 'nvapi-', 'mysql://', 'redis://', 'rediss://', 'http://', 'https://',
-    'jdbc:', 'traceback', 'x-service-key', 'api_key', 'api-key', 'service_key', 'pickup_pin', 'pickup_code',
+    'postgres://', 'postgresql://', 'mongodb://', 'amqps://', 'wss://', 'ftp://', 'file "',
+    'jdbc:', 'traceback', 'x-service-key', 'x-api-key', 'api_key', 'api-key', 'service_key',
+    'pickup_pin', 'pickup_code', 'pin_code', 'pin-code',
     '取件码', '自提码', '核销码', '验证码', '已下单', '已付款', '已支付',
     '已扣款', '已退款', '完成下单', '完成支付', '下单成功', '支付成功', '退款成功',
 )

@@ -104,6 +104,8 @@ export default {
   setup() {
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
+    const bagDrawerOpen = ref(false);
+    const sidebarCollapsed = ref(false);
     const imageSearchOpen = ref(false);
     const conversationTransport = createAiStreamClient();
     const input = ref('');
@@ -245,8 +247,12 @@ export default {
     }
 
     function onDocKeydown(event) {
-      if (event.key === 'Escape' && historyOpen.value) {
-        historyOpen.value = false;
+      if (event.key === 'Escape') {
+        if (bagDrawerOpen.value) {
+          bagDrawerOpen.value = false;
+        } else if (historyOpen.value) {
+          historyOpen.value = false;
+        }
       }
     }
 
@@ -380,7 +386,14 @@ export default {
       resetStreamTransient();
     });
 
-    function applyChatAnswer(answer, stamp, identity, actor, alreadyDisplayedPrefix = '') {
+    function applyChatAnswer(
+      answer,
+      stamp,
+      identity,
+      actor,
+      alreadyDisplayedPrefix = '',
+      transitionedFromPreview = false,
+    ) {
       if (stamp !== conversationEpoch || !answer) return;
       store.conversationId = answer.conversationId || store.conversationId;
       mode.value = answer.mode || '';
@@ -437,6 +450,7 @@ export default {
           : null,
         orderCard: orderInquiry ? { loading: true, orders: [] } : null,
         showClarify,
+        transitionedFromPreview,
       };
 
       stopRevealPacer();
@@ -448,7 +462,7 @@ export default {
 
       if (needsSmoothReveal) {
         revealPacer = createStreamPacer({
-          maxFinishFrames: 30,
+          maxFinishFrames: 42,
           onUpdate: (partial) => {
             if (stamp !== conversationEpoch) return;
             reactiveMsg.displayedContent = partial;
@@ -677,9 +691,11 @@ export default {
           onCompleted: (answer) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;
+            const hadPreview = previewItems.value.length > 0;
             const prefix = livePacer.getDisplayed();
+            applyChatAnswer(answer, stamp, identity, actor, prefix, hadPreview);
+            thinking.value = false;
             resetStreamTransient();
-            applyChatAnswer(answer, stamp, identity, actor, prefix);
           },
           onCancelled: () => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
@@ -1023,12 +1039,29 @@ export default {
       bagRefreshKey.value += 1;
     }
 
+    function toggleSidebar() {
+      sidebarCollapsed.value = !sidebarCollapsed.value;
+    }
+
+    function openBagDrawer() {
+      bagDrawerOpen.value = true;
+    }
+
+    function closeBagDrawer() {
+      bagDrawerOpen.value = false;
+    }
+
     return {
       store,
       go,
       preview,
       openLogin,
       bagRefreshKey,
+      bagDrawerOpen,
+      sidebarCollapsed,
+      toggleSidebar,
+      openBagDrawer,
+      closeBagDrawer,
       imageSearchOpen,
       STRUCTURED_BUDGET_OPTIONS,
       activeBudgetCent,
@@ -1099,10 +1132,16 @@ export default {
 
 <template>
   <ConsumerShell active="ai">
-    <div class="guide-shell guide-workbench-3col" :class="{ 'has-proposal': showProposal }">
-      <!-- 左栏：新建对话 + 历史会话 + 高频场景 -->
-      <aside class="guide-left-rail" aria-label="AI 导购快捷场景与历史">
-        <div class="guide-left-card">
+    <div
+      class="guide-shell guide-chatgpt-shell"
+      :class="{
+        'has-proposal': showProposal,
+        'is-sidebar-collapsed': sidebarCollapsed,
+      }"
+    >
+      <!-- 左侧可折叠极简会话栏（移动端自适应为紧凑单行顶栏 + 横滑快捷芯片） -->
+      <aside class="guide-sidebar" aria-label="AI 导购快捷场景与历史">
+        <div class="guide-sidebar-inner">
           <GuideHistory
             v-if="!preview"
             :open="historyOpen"
@@ -1123,7 +1162,7 @@ export default {
           />
           <div class="guide-left-section-title">
             <Icon name="sparkles" :size="13" />
-            <span>高频场景</span>
+            <span>常用导购</span>
           </div>
           <div class="guide-scene-list quick-prompts">
             <button
@@ -1141,158 +1180,194 @@ export default {
         </div>
       </aside>
 
-      <!-- 中栏：流式对话 + 嵌入式生成式 UI (GenUI) 消息流 + 结构化约束栏 -->
-      <section class="ai-workspace-main guide-center-stage" aria-label="AI 智能导购对话">
-        <header class="guide-center-head">
-          <div class="wenwen-brand">
-            <span class="wenwen-avatar" aria-hidden="true">
-              <Icon name="sparkles" :size="18" />
-            </span>
-            <div class="wenwen-brand-copy">
-              <div class="wenwen-title-row">
-                <h1><span>AI</span> 智能导购</h1>
-                <span class="wenwen-live-pill">
-                  <i class="wenwen-live-dot" aria-hidden="true"></i>
-                  流式生成式 UI · 实时核验
-                </span>
-              </div>
-              <p>实时流式回答 · 动态嵌入商品搭配、PK 对比、订单取件与偏好选择组件</p>
+      <!-- 主阅读画布：ChatGPT 网页版纯白居中文档流 + 原地无缝内联生成式 UI -->
+      <section class="ai-workspace-main guide-canvas" aria-label="AI 智能导购对话">
+        <header class="guide-topbar">
+          <div class="guide-topbar-left">
+            <button
+              type="button"
+              class="guide-sidebar-toggle"
+              :aria-expanded="!sidebarCollapsed"
+              :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+              @click="toggleSidebar"
+            >
+              <Icon name="menu" :size="16" />
+            </button>
+            <div class="guide-topbar-brand">
+              <span class="guide-topbar-dot" aria-hidden="true"></span>
+              <h1>AI 智能导购</h1>
+              <span class="guide-topbar-tag">实时核验</span>
             </div>
           </div>
+          <button
+            type="button"
+            class="guide-bag-trigger"
+            :aria-expanded="bagDrawerOpen"
+            aria-label="打开自提袋"
+            @click="openBagDrawer"
+          >
+            <Icon name="bag" :size="15" />
+            <span>自提袋</span>
+            <em v-if="store.cartCount > 0" class="guide-bag-count">{{ store.cartCount }}</em>
+          </button>
         </header>
 
-        <GuideConversation
-          :messages="messages"
-          :thinking="thinking"
-          :reconnecting="reconnecting"
-          :cancel-requested="cancelRequested"
-          :stream-progress="streamProgress"
-          :stream-stage="streamStage"
-          :stage-label="stageLabel"
-          :streaming-text="displayedStreamingText"
-          :error="error"
-          :preview="preview"
-          :preview-items="previewItems"
-          :display-items="displayItems"
-          :selected-ids="effectiveSelectedIds"
-          :total="total"
-          :show-proposal="showProposal"
-          :is-preview-stage="isPreviewStage"
-          :proposal-status="proposal?.status"
-          :proposal-feedback="proposalFeedback"
-          :confirming-proposal="confirmingProposal"
-          :rejecting-proposal="rejectingProposal"
-          :multi-store="multiStore"
-          :budget-max-cent="effectiveBudgetCent"
-          :proposal-expires-at="proposal?.expiresAt"
-          @prompt="ask"
-          @open-orders="go('/orders')"
-          @open-order="openOrderDetail"
-          @toggle="toggle"
-          @detail="openDetail"
-          @swap-item="swapProposalItem"
-          @reject="reject"
-          @confirm="confirm"
-          @cart="go('/cart')"
-        />
+        <div class="guide-canvas-inner">
+          <GuideConversation
+            :messages="messages"
+            :thinking="thinking"
+            :reconnecting="reconnecting"
+            :cancel-requested="cancelRequested"
+            :stream-progress="streamProgress"
+            :stream-stage="streamStage"
+            :stage-label="stageLabel"
+            :streaming-text="displayedStreamingText"
+            :error="error"
+            :preview="preview"
+            :preview-items="previewItems"
+            :display-items="displayItems"
+            :selected-ids="effectiveSelectedIds"
+            :total="total"
+            :show-proposal="showProposal"
+            :is-preview-stage="isPreviewStage"
+            :proposal-status="proposal?.status"
+            :proposal-feedback="proposalFeedback"
+            :confirming-proposal="confirmingProposal"
+            :rejecting-proposal="rejectingProposal"
+            :multi-store="multiStore"
+            :budget-max-cent="effectiveBudgetCent"
+            :proposal-expires-at="proposal?.expiresAt"
+            @prompt="ask"
+            @open-orders="go('/orders')"
+            @open-order="openOrderDetail"
+            @toggle="toggle"
+            @detail="openDetail"
+            @swap-item="swapProposalItem"
+            @reject="reject"
+            @confirm="confirm"
+            @cart="go('/cart')"
+          />
 
-        <div v-if="error && !thinking" class="guide-error-actions">
-          <button
-            ref="retryBtnRef"
-            type="button"
-            class="ghost-button guide-retry-btn"
-            @click="retryFailedTurn"
-          >
-            重试提问
-          </button>
-        </div>
-
-        <GuidePreviewStrip
-          :thinking="thinking"
-          :reconnecting="reconnecting"
-          :cancel-requested="cancelRequested"
-          :stage="streamStage"
-          :stage-label="stageLabel"
-          :progress="streamProgress"
-          :items="previewItems"
-          :citations="previewCitations"
-          @detail="openDetail"
-        />
-
-        <div class="guide-composer-dock">
-          <div class="guide-constraint-bar" aria-label="发问筛选条件">
-            <span class="guide-constraint-label">筛选条件</span>
+          <div v-if="error && !thinking" class="guide-error-actions">
             <button
-              v-for="opt in STRUCTURED_BUDGET_OPTIONS"
-              :key="opt.cent"
+              ref="retryBtnRef"
               type="button"
-              class="guide-constraint-chip"
-              :class="{ 'is-active': activeBudgetCent === opt.cent }"
-              :aria-pressed="activeBudgetCent === opt.cent"
-              :disabled="thinking || openingConversation"
-              @click="toggleBudgetConstraint(opt.cent)"
+              class="ghost-button guide-retry-btn"
+              @click="retryFailedTurn"
             >
-              <span>{{ opt.label }}</span>
-              <span v-if="activeBudgetCent === opt.cent" class="chip-clear-x" aria-hidden="true"
-                >×</span
-              >
-            </button>
-            <button
-              type="button"
-              class="guide-constraint-chip"
-              :class="{ 'is-active': sameStoreOnly }"
-              :aria-pressed="sameStoreOnly"
-              :disabled="thinking || openingConversation"
-              @click="toggleSameStoreConstraint"
-            >
-              <Icon name="store" :size="12" />
-              <span>同店自提</span>
-              <span v-if="sameStoreOnly" class="chip-clear-x" aria-hidden="true">×</span>
-            </button>
-            <button
-              v-if="hasActiveConstraints"
-              type="button"
-              class="guide-constraint-apply-btn"
-              :disabled="thinking || openingConversation || proposalBusy"
-              @click="applyActiveConstraintsNow"
-            >
-              {{ hasConversationContext ? '按所选条件重算 →' : '按条件立即推荐 →' }}
-            </button>
-            <button
-              v-if="!preview"
-              type="button"
-              class="guide-constraint-chip is-camera"
-              :disabled="thinking"
-              @click="openImageSearchTrigger"
-            >
-              <Icon name="camera" :size="13" />
-              <span>拍照搭单</span>
+              重试提问
             </button>
           </div>
 
-          <GuideComposer
-            v-model="input"
-            :prompts="[]"
+          <GuidePreviewStrip
             :thinking="thinking"
-            :opening-conversation="openingConversation"
-            :proposal-busy="proposalBusy"
+            :reconnecting="reconnecting"
             :cancel-requested="cancelRequested"
-            :can-cancel="!!store.conversationId"
-            @submit="ask"
-            @cancel="cancelTurn"
+            :stage="streamStage"
+            :stage-label="stageLabel"
+            :progress="streamProgress"
+            :items="previewItems"
+            :citations="previewCitations"
+            @detail="openDetail"
           />
+
+          <div class="guide-composer-dock">
+            <div class="guide-constraint-bar" aria-label="发问筛选条件">
+              <span class="guide-constraint-label">筛选</span>
+              <button
+                v-for="opt in STRUCTURED_BUDGET_OPTIONS"
+                :key="opt.cent"
+                type="button"
+                class="guide-constraint-chip"
+                :class="{ 'is-active': activeBudgetCent === opt.cent }"
+                :aria-pressed="activeBudgetCent === opt.cent"
+                :disabled="thinking || openingConversation"
+                @click="toggleBudgetConstraint(opt.cent)"
+              >
+                <span>{{ opt.label }}</span>
+                <span v-if="activeBudgetCent === opt.cent" class="chip-clear-x" aria-hidden="true"
+                  >×</span
+                >
+              </button>
+              <button
+                type="button"
+                class="guide-constraint-chip"
+                :class="{ 'is-active': sameStoreOnly }"
+                :aria-pressed="sameStoreOnly"
+                :disabled="thinking || openingConversation"
+                @click="toggleSameStoreConstraint"
+              >
+                <Icon name="store" :size="12" />
+                <span>同店自提</span>
+                <span v-if="sameStoreOnly" class="chip-clear-x" aria-hidden="true">×</span>
+              </button>
+              <button
+                v-if="hasActiveConstraints"
+                type="button"
+                class="guide-constraint-apply-btn"
+                :disabled="thinking || openingConversation || proposalBusy"
+                @click="applyActiveConstraintsNow"
+              >
+                {{ hasConversationContext ? '按所选条件重算 →' : '按条件立即推荐 →' }}
+              </button>
+              <button
+                v-if="!preview"
+                type="button"
+                class="guide-constraint-chip is-camera"
+                :disabled="thinking"
+                @click="openImageSearchTrigger"
+              >
+                <Icon name="camera" :size="13" />
+                <span>拍照搭单</span>
+              </button>
+            </div>
+
+            <GuideComposer
+              v-model="input"
+              :prompts="[]"
+              :thinking="thinking"
+              :opening-conversation="openingConversation"
+              :proposal-busy="proposalBusy"
+              :cancel-requested="cancelRequested"
+              :can-cancel="!!store.conversationId"
+              @submit="ask"
+              @cancel="cancelTurn"
+            />
+          </div>
         </div>
       </section>
 
-      <!-- 右栏：实时自提购物车（直连 /api/v1/cart，AI 确认加购后即时同步） -->
-      <aside class="guide-right-rail" aria-label="自提购物车">
-        <HomePickupBag
-          variant="docked"
-          :refresh-key="bagRefreshKey"
-          :preview="preview"
-          @open-login="openBagLogin"
-        />
-      </aside>
+      <!-- 右侧滑出式实时自提袋抽屉（平时零占宽，AI 确认加购后角标即时同步） -->
+      <div
+        v-show="bagDrawerOpen"
+        class="guide-bag-drawer-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="自提购物车"
+        @click.self="closeBagDrawer"
+      >
+        <aside class="guide-bag-drawer">
+          <div class="guide-bag-drawer-head">
+            <strong>我的自提袋</strong>
+            <button
+              type="button"
+              class="guide-bag-drawer-close"
+              aria-label="关闭自提袋"
+              @click="closeBagDrawer"
+            >
+              ×
+            </button>
+          </div>
+          <div class="guide-bag-drawer-body">
+            <HomePickupBag
+              variant="docked"
+              :refresh-key="bagRefreshKey"
+              :preview="preview"
+              @open-login="openBagLogin"
+            />
+          </div>
+        </aside>
+      </div>
     </div>
 
     <HomeImageSearchModal

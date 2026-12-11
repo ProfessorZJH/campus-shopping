@@ -71,6 +71,7 @@ export interface Message {
     orders: GenUiOrderSummary[];
   } | null;
   showClarify?: boolean;
+  transitionedFromPreview?: boolean;
 }
 
 const props = withDefaults(
@@ -280,13 +281,23 @@ function friendlyWarning(raw?: string): string {
   return text;
 }
 
-function scrollAnchorIntoView() {
+const streamingBlocks = computed(() => parseRichBlocks(props.streamingText || ''));
+
+const messageBlocksList = computed(() =>
+  props.messages.map((message) =>
+    message.role === 'user' ? [] : parseRichBlocks(messageVisibleText(message)),
+  ),
+);
+
+let lastStreamScrollAt = 0;
+
+function scrollAnchorIntoView(instant = false) {
   if (typeof window === 'undefined') return;
   const el = scrollAnchorRef.value;
   if (!el || typeof el.scrollIntoView !== 'function') return;
   const rect = el.getBoundingClientRect?.();
   if (rect && rect.bottom > window.innerHeight - 90) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    el.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'nearest' });
   }
 }
 
@@ -297,9 +308,16 @@ watch(
     lastAssistantMessage.value?.displayedContent?.length || 0,
     props.previewItems?.length || 0,
   ],
-  async () => {
+  async ([msgLen], [prevMsgLen]) => {
+    const isDiscrete = msgLen !== prevMsgLen;
+    const isLiveStream = Boolean(props.thinking || lastAssistantMessage.value?.streamingReveal);
+    if (!isDiscrete && isLiveStream) {
+      const now = Date.now();
+      if (now - lastStreamScrollAt < 110) return;
+      lastStreamScrollAt = now;
+    }
     await nextTick();
-    scrollAnchorIntoView();
+    scrollAnchorIntoView(!isDiscrete && isLiveStream);
   },
 );
 </script>
@@ -427,7 +445,7 @@ watch(
           :class="{ 'chat-streaming-bubble': message.streamingReveal }"
         >
           <p
-            v-for="(block, pi) in parseRichBlocks(messageVisibleText(message))"
+            v-for="(block, pi) in messageBlocksList[index]"
             :key="pi"
             class="chat-rich-line"
             :class="{
@@ -454,10 +472,7 @@ watch(
                 <template v-else>{{ seg.text }}</template>
               </template>
               <span
-                v-if="
-                  message.streamingReveal &&
-                  pi === parseRichBlocks(messageVisibleText(message)).length - 1
-                "
+                v-if="message.streamingReveal && pi === messageBlocksList[index].length - 1"
                 class="stream-cursor"
                 aria-hidden="true"
               ></span>
@@ -473,6 +488,7 @@ watch(
         <div
           v-if="message.role !== 'user' && isMessageActiveProposalOwner(index)"
           class="genui-inline-block guide-inline-proposal-wrap"
+          :class="{ 'is-settled': message.transitionedFromPreview }"
         >
           <GuideRecommendations
             :items="displayItems"
@@ -639,17 +655,22 @@ watch(
         </svg>
       </span>
       <div class="chat-body">
-        <div class="typing-bubble guide-live-trace" role="status" aria-live="polite">
-          <div class="typing-head">
-            <i></i><i></i><i></i>
-            <small v-if="reconnecting">网络波动，正在恢复…</small>
-            <small v-else-if="cancelRequested">正在停止…</small>
-            <small v-else>{{ stageLabel || '正在为你挑选商品…' }}</small>
+        <details class="typing-bubble guide-trace-details is-live" role="status" aria-live="polite">
+          <summary class="guide-trace-summary">
+            <span class="guide-live-pulse" aria-hidden="true"></span>
+            <span class="guide-trace-live-label">
+              <template v-if="reconnecting">网络波动，正在恢复…</template>
+              <template v-else-if="cancelRequested">正在停止…</template>
+              <template v-else>{{ stageLabel || '正在为你挑选校内现货…' }}</template>
+            </span>
             <span v-if="previewItems.length > 0" class="guide-trace-count">
               已核验 {{ previewItems.length }} 款现货
             </span>
-          </div>
-          <ol class="guide-trace-steps is-inline">
+            <span class="guide-trace-caret" aria-hidden="true">
+              <Icon name="chevronDown" :size="12" />
+            </span>
+          </summary>
+          <ol class="guide-trace-steps">
             <li
               v-for="step in liveSteps"
               :key="step.id"
@@ -662,11 +683,11 @@ watch(
               <span>{{ step.label }}</span>
             </li>
           </ol>
-        </div>
+        </details>
 
         <div v-if="streamingText" class="chat-bubble chat-rich-lines chat-streaming-bubble">
           <p
-            v-for="(block, pi) in parseRichBlocks(streamingText)"
+            v-for="(block, pi) in streamingBlocks"
             :key="pi"
             class="chat-rich-line"
             :class="{
@@ -693,7 +714,7 @@ watch(
                 <template v-else>{{ seg.text }}</template>
               </template>
               <span
-                v-if="pi === parseRichBlocks(streamingText).length - 1"
+                v-if="pi === streamingBlocks.length - 1"
                 class="stream-cursor"
                 aria-hidden="true"
               ></span>
