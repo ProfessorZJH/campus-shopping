@@ -686,9 +686,32 @@ def extract_demand_clause(question: str) -> str:
     return ' '.join(demand_parts) if demand_parts else clauses[-1]
 
 
+_DIRECT_AND_COMBO_RE = re.compile(
+    r'(?:帮我|给我)?(?:推荐|挑|选|找|想买|要买|买点?|来[点些份]?)\s*'
+    r'([\u3400-\u9fffA-Za-z0-9]{2,14})\s*(?:和|以及|与|加上)\s*([\u3400-\u9fffA-Za-z0-9]{2,14})'
+)
+_VAGUE_COMBO_TOKEN_RE = re.compile(r'^(?:喝的|吃的|用的|穿的|玩的|东西|商品|其他|别的)$')
+
+
 def extract_combo_clauses(question: str, *, is_comparison: bool = False) -> tuple[str, ...]:
     clean_q = _sanitize_text(question)
-    if is_comparison or not clean_q or not EXPLICIT_COMBO_RE.search(clean_q):
+    if is_comparison or not clean_q:
+        return ()
+    if not EXPLICIT_COMBO_RE.search(clean_q):
+        core = _SERVICE_TAIL_RE.split(clean_q, 1)[0].strip()
+        m = _DIRECT_AND_COMBO_RE.search(core)
+        if not m:
+            return ()
+        p1 = _COMBO_PURPOSE_TAIL_RE.sub('', m.group(1).strip(' ，,。；;的')).strip()
+        p2 = _COMBO_PURPOSE_TAIL_RE.sub('', m.group(2).strip(' ，,。；;的')).strip()
+        if (
+            len(p1) >= 2
+            and len(p2) >= 2
+            and p1 != p2
+            and not _VAGUE_COMBO_TOKEN_RE.match(p1)
+            and not _VAGUE_COMBO_TOKEN_RE.match(p2)
+        ):
+            return (p1, p2)
         return ()
     core = _SERVICE_TAIL_RE.split(clean_q, 1)[0].strip()
     clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(core) if c.strip()]

@@ -562,7 +562,7 @@ def remaining_timeout(
     deadline: float,
     *,
     clock: Callable[[], float] | None = None,
-    connect_cap: float = 30.0,
+    connect_cap: float = 8.0,
 ) -> httpx.Timeout:
     """按剩余截止时间构造单次请求的连接与读取超时。"""
     eff_clock = clock or time.monotonic
@@ -685,12 +685,14 @@ def build_chat_request_payload(
     *,
     stream: bool,
     json_mode: bool = True,
+    max_completion_tokens: int | None = None,
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
 ) -> dict[str, Any]:
     """构造并校验 OpenAI 兼容聊天补全请求体。"""
+    eff_tokens = 2048 if max_completion_tokens is None else max(64, min(2048, int(max_completion_tokens)))
     data: dict[str, Any] = {
         "model": model,
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": eff_tokens,
         "stream": stream,
         "messages": [
             {"role": "system", "content": system},
@@ -787,7 +789,7 @@ def open_stream_with_retry(
             with open_client(remaining) as client:
                 req_kwargs: dict[str, Any] = {"headers": headers, "json": json_body}
                 if use_real_timeout is not None and use_real_timeout(client):
-                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=eff_clock, connect_cap=30.0)
+                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=eff_clock, connect_cap=8.0)
                 with client.stream(method, url, **req_kwargs) as response:
                     response.raise_for_status()
                     validate_stream_response_headers(response, max_response_bytes=max_response_bytes)
@@ -846,7 +848,7 @@ class EndpointHttpPool:
                             "timeout": self._embed_timeout_seconds,
                             "follow_redirects": False,
                             "trust_env": False,
-                            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         }
                         if self._embed_proxy:
                             embed_kwargs["proxy"] = self._embed_proxy
@@ -855,10 +857,10 @@ class EndpointHttpPool:
                 else:
                     if self.llm_client is None or self.llm_client.is_closed:
                         self.llm_client = cls(
-                            timeout=httpx.Timeout(30.0, read=eff_llm_timeout),
+                            timeout=httpx.Timeout(8.0, read=eff_llm_timeout),
                             follow_redirects=False,
                             trust_env=False,
-                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         )
                     client = self.llm_client
             yield client

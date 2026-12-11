@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import GenUiClarifyCard from './GenUiClarifyCard.vue';
 import GenUiOrderCard, { type GenUiOrderSummary } from './GenUiOrderCard.vue';
 import GuideRecommendations from './GuideRecommendations.vue';
@@ -288,6 +288,54 @@ const messageBlocksList = computed(() =>
     message.role === 'user' ? [] : parseRichBlocks(messageVisibleText(message)),
   ),
 );
+
+const thinkingElapsedMs = ref(0);
+let thinkingTimerId: ReturnType<typeof setInterval> | null = null;
+let thinkingStartedAt = 0;
+
+function clearThinkingTimer() {
+  if (thinkingTimerId !== null) {
+    clearInterval(thinkingTimerId);
+    thinkingTimerId = null;
+  }
+}
+
+watch(
+  () => props.thinking,
+  (isThinking) => {
+    clearThinkingTimer();
+    if (isThinking) {
+      thinkingStartedAt = Date.now();
+      thinkingElapsedMs.value = 0;
+      if (typeof window !== 'undefined') {
+        thinkingTimerId = setInterval(() => {
+          thinkingElapsedMs.value = Math.max(0, Date.now() - thinkingStartedAt);
+        }, 100);
+      }
+    } else {
+      thinkingElapsedMs.value = 0;
+    }
+  },
+  { immediate: true },
+);
+
+onUnmounted(() => {
+  clearThinkingTimer();
+});
+
+const liveElapsedLabel = computed(() => `${(thinkingElapsedMs.value / 1000).toFixed(1)}s`);
+
+const liveStatusHint = computed(() => {
+  if (props.reconnecting) return '网络波动，正在恢复连接…';
+  if (props.cancelRequested) return '正在停止生成…';
+  if (props.streamingText) return '正在流式生成搭配说明';
+  if (props.previewItems.length > 0) {
+    return `已锁定 ${props.previewItems.length} 款校内现货，正在组织推荐…`;
+  }
+  if (props.streamStage === 'generating') return '已连接模型，正在构思并输出回答…';
+  if (thinkingElapsedMs.value >= 2000) return '正在核验校内门店实时现货与价格，马上开始输出…';
+  return props.stageLabel || '正在理解需求并检索校内实时现货…';
+});
 
 let lastStreamScrollAt = 0;
 
@@ -655,14 +703,16 @@ watch(
         </svg>
       </span>
       <div class="chat-body">
-        <details class="typing-bubble guide-trace-details is-live" role="status" aria-live="polite">
+        <details
+          class="typing-bubble guide-trace-details is-live"
+          :open="!streamingText"
+          role="status"
+          aria-live="polite"
+        >
           <summary class="guide-trace-summary">
             <span class="guide-live-pulse" aria-hidden="true"></span>
-            <span class="guide-trace-live-label">
-              <template v-if="reconnecting">网络波动，正在恢复…</template>
-              <template v-else-if="cancelRequested">正在停止…</template>
-              <template v-else>{{ stageLabel || '正在为你挑选校内现货…' }}</template>
-            </span>
+            <span class="guide-trace-live-label">{{ liveStatusHint }}</span>
+            <span class="guide-live-timer" aria-hidden="true">{{ liveElapsedLabel }}</span>
             <span v-if="previewItems.length > 0" class="guide-trace-count">
               已核验 {{ previewItems.length }} 款现货
             </span>
@@ -670,6 +720,9 @@ watch(
               <Icon name="chevronDown" :size="12" />
             </span>
           </summary>
+          <div v-if="!streamingText" class="guide-live-progress-rail" aria-hidden="true">
+            <span class="guide-live-progress-bar"></span>
+          </div>
           <ol class="guide-trace-steps">
             <li
               v-for="step in liveSteps"
@@ -684,6 +737,15 @@ watch(
             </li>
           </ol>
         </details>
+
+        <div v-if="!streamingText" class="guide-live-skeleton" aria-hidden="true">
+          <div class="guide-skeleton-line is-w1"></div>
+          <div class="guide-skeleton-line is-w2"></div>
+          <div class="guide-skeleton-row">
+            <div class="guide-skeleton-line is-w3"></div>
+            <span class="stream-cursor"></span>
+          </div>
+        </div>
 
         <div v-if="streamingText" class="chat-bubble chat-rich-lines chat-streaming-bubble">
           <p

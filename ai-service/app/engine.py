@@ -187,6 +187,24 @@ def purchase_constraints(question: str, history: list[dict]) -> tuple[tuple[int 
     return (slot.budget_cent, slot.budget_state), (slot.quantity, slot.quantity_state)
 
 
+def _fast_aux_complete(provider: Any, system: str, payload: dict[str, Any], *, timeout_seconds: float = 2.0, max_completion_tokens: int = 160) -> Any:
+    """辅助查询改写/召回词扩展启用严格短超时与零重试，避免阻塞主回答首字延迟。"""
+    fn = provider.complete
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if 'timeout_seconds' in params:
+        return fn(
+            system,
+            payload,
+            timeout_seconds=timeout_seconds,
+            max_retries=0,
+            max_completion_tokens=max_completion_tokens,
+        )
+    return fn(system, payload)
+
+
 def query_rewrite(question: str, history: list[dict], store: KnowledgeStore) -> str:
     clean_question = sanitize_user_text(question, max_chars=MAX_QUESTION_CHARS)
     clean_history = sanitize_history(history)
@@ -194,7 +212,11 @@ def query_rewrite(question: str, history: list[dict], store: KnowledgeStore) -> 
     query = slot.clean_retrieval_query
     if slot.is_followup and query != clean_question and store.settings.llm_key:
         try:
-            candidate = store.provider.complete(INTENT_SYSTEM, {'history': clean_history[-4:], 'question': clean_question}).get('query', '')
+            candidate = _fast_aux_complete(
+                store.provider,
+                INTENT_SYSTEM,
+                {'history': clean_history[-4:], 'question': clean_question},
+            ).get('query', '')
             if isinstance(candidate, str):
                 candidate = sanitize_user_text(candidate, max_chars=MAX_QUESTION_CHARS, strip_delimiters=True)
             if isinstance(candidate, str) and 0 < len(candidate) <= 2000 and set(re.findall(r'\d+', candidate)) <= set(re.findall(r'\d+', query)):
@@ -230,7 +252,11 @@ def recall_terms(store: KnowledgeStore, question: str, history: list[dict]) -> d
     model_terms: list[str] = []
     if store.settings.llm_key and (followup or not local):
         try:
-            result = store.provider.complete(RECALL_SYSTEM, {'question': clean_question, 'recentUserQuestions': previous})
+            result = _fast_aux_complete(
+                store.provider,
+                RECALL_SYSTEM,
+                {'question': clean_question, 'recentUserQuestions': previous},
+            )
             rewritten = result.get('query')
             if isinstance(rewritten, str):
                 rewritten = sanitize_user_text(rewritten, max_chars=MAX_QUESTION_CHARS, strip_delimiters=True)
@@ -748,11 +774,28 @@ def answer(
     zero_product_match = bool(offers and not knowledge_only and not candidates and not has_service_inquiry(question))
     if store.settings.llm_key and answer_preview and not zero_product_match:
         try:
+            solved_ids = {r['skuId'] for r in local_recommendations if isinstance(r, dict) and r.get('skuId')}
+            prioritized_candidates = (
+                [c for c in candidates if c.get('skuId') in solved_ids]
+                + [c for c in candidates if c.get('skuId') not in solved_ids]
+            )[:6]
+            slim_candidates = [
+                {
+                    'skuId': c['skuId'],
+                    'merchantId': c.get('merchantId', ''),
+                    'title': c.get('title', ''),
+                    'specKey': c.get('specKey', ''),
+                    'description': str(c.get('description', ''))[:80],
+                    'priceCent': c.get('priceCent', 0),
+                    'available': c.get('available', 0),
+                }
+                for c in prioritized_candidates
+            ]
             model_payload = {
                 'question': question,
                 'history': clean_history[-3:],
                 'authorizedEvidence': [e for e in evidence if e['documentId'] in egress],
-                'candidates': candidates,
+                'candidates': slim_candidates,
                 'solvedRecommendations': local_recommendations,
                 'purchaseConstraints': model.to_dict(),
                 'sameStoreOnly': model.same_store_only,
@@ -774,8 +817,33 @@ def answer(
                     and (locked_by_solver or knowledge_only)
                     and _supports_plain_stream(store.provider)
                 )
+                llm_payload = model_payload
+                if use_plain_stream and locked_by_solver:
+                    solved_ids = {r['skuId'] for r in local_recommendations if isinstance(r, dict) and r.get('skuId')}
+                    compact_candidates = [
+                        {
+                            'skuId': c['skuId'],
+                            'merchantId': c.get('merchantId', ''),
+                            'title': c.get('title', ''),
+                            'specKey': c.get('specKey', ''),
+                            'priceCent': c.get('priceCent', 0),
+                            'available': c.get('available', 0),
+                        }
+                        for c in candidates
+                        if c.get('skuId') in solved_ids
+                    ][:4]
+                    llm_payload = {
+                        'question': question,
+                        'history': clean_history[-2:],
+                        'authorizedEvidence': [e for e in evidence if e['documentId'] in egress][:2],
+                        'candidates': compact_candidates,
+                        'solvedRecommendations': local_recommendations,
+                        'budgetCent': limit,
+                        'sameStoreOnly': model.same_store_only,
+                        'sameStoreSatisfied': solve_result.same_store_satisfied,
+                    }
                 result = _run_llm_step(
-                    store, model_payload,
+                    store, llm_payload,
                     allow_live_passthrough=allow_live,
                     plain_text_stream=use_plain_stream,
                     non_public_titles=non_public_titles,

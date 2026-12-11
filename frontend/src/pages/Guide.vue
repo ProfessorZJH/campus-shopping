@@ -1189,6 +1189,7 @@ export default {
               class="guide-sidebar-toggle"
               :aria-expanded="!sidebarCollapsed"
               :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+              :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
               @click="toggleSidebar"
             >
               <Icon name="menu" :size="16" />

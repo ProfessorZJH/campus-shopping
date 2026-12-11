@@ -5,7 +5,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
+import inspect
+import json
 import re
+import threading
+import time
 from typing import Any
 
 from .constraint_solver import PurchaseConstraintModel
@@ -202,6 +207,47 @@ def parse_and_merge_intent_draft(
     return merged_model, extra_query
 
 
+_INTENT_CACHE_LOCK = threading.Lock()
+_INTENT_CACHE: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+_INTENT_CACHE_TTL_SECONDS = 600.0
+_INTENT_CACHE_MAX_ENTRIES = 256
+_INTENT_FAST_TIMEOUT_SECONDS = 2.5
+
+
+def _call_fast_complete(
+    complete_fn: Any,
+    system: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float = _INTENT_FAST_TIMEOUT_SECONDS,
+    max_completion_tokens: int = 256,
+) -> Any:
+    """在支持快速超时参数的 Provider 上启用严格辅助预算，防止意图解析拖慢首字流式输出。"""
+    try:
+        params = inspect.signature(complete_fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if 'timeout_seconds' in params:
+        return complete_fn(
+            system,
+            payload,
+            timeout_seconds=timeout_seconds,
+            max_retries=0,
+            max_completion_tokens=max_completion_tokens,
+        )
+    return complete_fn(system, payload)
+
+
+def _intent_cache_digest(trigger: str, question: str, history: list[dict[str, Any]]) -> str:
+    hist_tail = [
+        (str(h.get('role', '')), str(h.get('content', ''))[:160])
+        for h in (history or [])[-4:]
+        if isinstance(h, dict)
+    ]
+    raw = json.dumps([trigger, question.strip(), hist_tail], ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
 def assist_intent_constraints(
     store: Any,
     question: str,
@@ -212,7 +258,7 @@ def assist_intent_constraints(
     *,
     knowledge_only: bool = False,
 ) -> tuple[PurchaseConstraintModel, str, str | None]:
-    """在满足触发条件且已配置 LLM 时执行 Stage 1 结构化意图补全；任何失败静默回退至确定性模型。"""
+    """在满足触发条件且已配置 LLM 时执行 Stage 1 结构化意图补全；带快速超时与缓存，任何失败静默回退至确定性模型。"""
     settings = getattr(store, 'settings', None)
     if not getattr(settings, 'llm_key', ''):
         return model, '', None
@@ -223,17 +269,51 @@ def assist_intent_constraints(
     complete_fn = getattr(provider, 'complete', None)
     if not callable(complete_fn):
         return model, '', None
-    # 严禁向意图解析器透传随机目录商品名，避免模型对超目录/缺货查询强行凑单产生幻觉匹配。
-    payload = {
-        'intentParsing': True,
-        'trigger': trigger,
-        'question': question,
-        'history': [h for h in (history or [])[-4:] if isinstance(h, dict)],
-        'ruleDraft': model.to_dict(),
-    }
-    try:
-        raw = complete_fn(INTENT_PARSE_SYSTEM, payload)
-    except Exception:
-        return model, '', None
+
+    digest = _intent_cache_digest(trigger, question, history)
+    cache_key = (id(store), digest)
+    now = time.monotonic()
+    raw: Any = None
+    with _INTENT_CACHE_LOCK:
+        cached = _INTENT_CACHE.get(cache_key)
+        if cached is not None and now - cached[0] < _INTENT_CACHE_TTL_SECONDS:
+            raw = cached[1]
+
+    redis_cache = getattr(provider, 'redis_cache', None)
+    redis_key = ''
+    if raw is None and redis_cache is not None and getattr(settings, 'redis_url', ''):
+        ns = (getattr(settings, 'redis_namespace', '') or 'cs:dev').strip() or 'cs:dev'
+        redis_key = f'{ns}:ai:intent:v1:{digest}'
+        try:
+            cached_map = redis_cache.get_json_many([redis_key])
+            if isinstance(cached_map.get(redis_key), dict):
+                raw = cached_map[redis_key]
+        except Exception:
+            raw = None
+
+    if raw is None:
+        # 严禁向意图解析器透传随机目录商品名，避免模型对超目录/缺货查询强行凑单产生幻觉匹配。
+        payload = {
+            'intentParsing': True,
+            'trigger': trigger,
+            'question': question,
+            'history': [h for h in (history or [])[-4:] if isinstance(h, dict)],
+            'ruleDraft': model.to_dict(),
+        }
+        try:
+            raw = _call_fast_complete(complete_fn, INTENT_PARSE_SYSTEM, payload)
+        except Exception:
+            return model, '', None
+        if isinstance(raw, dict) and 'recommendations' not in raw:
+            with _INTENT_CACHE_LOCK:
+                if len(_INTENT_CACHE) >= _INTENT_CACHE_MAX_ENTRIES:
+                    _INTENT_CACHE.clear()
+                _INTENT_CACHE[cache_key] = (now, raw)
+            if redis_key and redis_cache is not None:
+                try:
+                    redis_cache.set_json_many([(redis_key, raw)], ttl_seconds=int(_INTENT_CACHE_TTL_SECONDS))
+                except Exception:
+                    pass
+
     merged_model, extra_query = parse_and_merge_intent_draft(raw, model, question=question, history=history)
     return merged_model, extra_query, trigger

@@ -2649,36 +2649,46 @@
    ========================================================================== */
 
 .guide-shell.guide-chatgpt-shell {
+  position: relative;
   display: flex;
+  flex-direction: row;
   align-items: stretch;
   width: 100%;
   max-width: 100%;
-  min-height: calc(100vh - 68px);
+  min-height: calc(100vh - 136px);
   margin: 0;
   padding: 0;
   gap: 0;
   background: #ffffff;
-  border-radius: 0;
-  box-shadow: none;
-  overflow-x: clip;
+  border: 1px solid #eceef2;
+  border-radius: 16px;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.03);
+  overflow: clip;
 }
 
 .guide-chatgpt-shell .guide-sidebar {
-  width: 260px;
-  flex: 0 0 260px;
-  background: #f9f9fb;
+  position: relative;
+  width: 248px;
+  flex: 0 0 248px;
+  min-width: 248px;
+  margin-left: 0;
+  overflow: hidden;
+  background: #f9fafb;
   border-right: 1px solid #eceef2;
+  opacity: 1;
   transition:
-    width 0.2s ease,
-    flex-basis 0.2s ease,
-    opacity 0.2s ease;
-  min-width: 0;
+    margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    border-right-color 0.18s ease;
 }
 
 .guide-chatgpt-shell .guide-sidebar-inner {
+  width: 248px;
+  min-width: 248px;
+  box-sizing: border-box;
   position: sticky;
-  top: 68px;
-  max-height: calc(100vh - 68px);
+  top: 0;
+  max-height: calc(100vh - 138px);
   overflow-y: auto;
   padding: 14px 12px 20px;
   display: flex;
@@ -2687,12 +2697,66 @@
 }
 
 .guide-chatgpt-shell.is-sidebar-collapsed .guide-sidebar {
-  width: 0;
-  flex-basis: 0;
-  overflow: hidden;
-  border-right-width: 0;
+  margin-left: -248px;
+  border-right-color: transparent;
   opacity: 0;
   pointer-events: none;
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-head button {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 500;
+  justify-content: flex-start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-head button:hover:not(:disabled) {
+  background: #eff1f5;
+  border-color: transparent;
+  color: #111827;
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-head button.ai-new-chat {
+  height: 38px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #111827;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-head button.ai-new-chat:hover:not(:disabled) {
+  background: #fff8f4;
+  border-color: var(--color-brand-border, #ffd5bd);
+  color: var(--color-brand, #ff5000);
+}
+
+.guide-chatgpt-shell .guide-sidebar .ai-history-list {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 6px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #eceef2;
+  max-height: 220px;
 }
 
 .guide-chatgpt-shell .guide-sidebar .guide-left-section-title {
@@ -2703,6 +2767,7 @@
   font-size: 12px;
   font-weight: 600;
   color: #6b7280;
+  white-space: nowrap;
 }
 
 .guide-chatgpt-shell .guide-sidebar .guide-scene-list.quick-prompts {
@@ -2726,6 +2791,9 @@
   font-size: 13px;
   font-weight: 500;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -2733,7 +2801,7 @@
 }
 
 .guide-chatgpt-shell .guide-sidebar .guide-scene-item:hover:not(:disabled) {
-  background: #efeff4;
+  background: #eff1f5;
   color: #111827;
 }
 
@@ -2750,18 +2818,17 @@
 }
 
 .guide-chatgpt-shell .guide-topbar {
-  position: sticky;
-  top: 64px;
-  z-index: 20;
+  position: relative;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   height: 52px;
   padding: 0 20px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid #f1f2f5;
+  background: #ffffff;
+  border-bottom: 1px solid #f0f1f4;
+  flex-shrink: 0;
 }
 
 .guide-chatgpt-shell .guide-topbar-left {
@@ -2775,18 +2842,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: #4b5563;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .guide-chatgpt-shell .guide-sidebar-toggle:hover {
   background: #f3f4f6;
+  border-color: #e5e7eb;
   color: #111827;
 }
 
@@ -3036,6 +3108,119 @@
   border: 1px solid #eceef2;
 }
 
+.guide-chatgpt-shell .guide-live-timer {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #c2410c;
+  background: rgba(255, 80, 0, 0.08);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.guide-chatgpt-shell .guide-live-progress-rail {
+  position: relative;
+  width: min(360px, 100%);
+  height: 2.5px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  overflow: hidden;
+}
+
+.guide-chatgpt-shell .guide-live-progress-bar {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 80, 0, 0.15) 0%, #ff5000 55%, #ff944d 100%);
+  animation: campusLiveRail 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes campusLiveRail {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.guide-chatgpt-shell .guide-trace-step.is-active .guide-step-dot {
+  background: var(--color-brand, #ff5000);
+  box-shadow: 0 0 0 3px rgba(255, 80, 0, 0.18);
+  animation: campusLivePulse 1.1s ease-in-out infinite;
+}
+
+.guide-chatgpt-shell .guide-live-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0 4px;
+  max-width: 560px;
+}
+
+.guide-chatgpt-shell .guide-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-chatgpt-shell .guide-skeleton-line {
+  height: 13px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f3f4f6 25%, #e8eaef 50%, #f3f4f6 75%);
+  background-size: 200% 100%;
+  animation: campusSkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+.guide-chatgpt-shell .guide-skeleton-line.is-w1 {
+  width: 84%;
+}
+
+.guide-chatgpt-shell .guide-skeleton-line.is-w2 {
+  width: 96%;
+  animation-delay: 0.12s;
+}
+
+.guide-chatgpt-shell .guide-skeleton-line.is-w3 {
+  width: 52%;
+  animation-delay: 0.24s;
+}
+
+@keyframes campusSkeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.guide-chatgpt-shell .stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--color-brand, #ff5000);
+  animation: campusCaretBlink 0.85s steps(2, start) infinite;
+}
+
+@keyframes campusCaretBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
 /* 原地平滑衔接的内联 GenUI 卡片：轻极细描边融入同一文档流，告别“两张割裂大框” */
 .guide-chatgpt-shell .genui-inline-block {
   width: 100%;
@@ -3168,25 +3353,53 @@
   .guide-shell.guide-chatgpt-shell {
     flex-direction: column;
     min-height: calc(100vh - 56px);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .guide-chatgpt-shell .guide-sidebar,
   .guide-chatgpt-shell.is-sidebar-collapsed .guide-sidebar {
     width: 100%;
+    min-width: 0;
     flex: 0 0 auto;
+    margin-left: 0;
     border-right: 0;
     border-bottom: 1px solid #eceef2;
     opacity: 1;
     pointer-events: auto;
     overflow: visible;
+    transition: none;
   }
 
   .guide-chatgpt-shell .guide-sidebar-inner {
+    width: 100%;
+    min-width: 0;
     position: static;
     max-height: none;
     overflow: visible;
     padding: 8px 12px 10px;
     gap: 8px;
+  }
+
+  .guide-chatgpt-shell .guide-sidebar .ai-history-head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .guide-chatgpt-shell .guide-sidebar .ai-history-head button {
+    width: auto;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid #e5e7eb;
+    background: #ffffff;
+    font-size: 12px;
+  }
+
+  .guide-chatgpt-shell .guide-sidebar .ai-history-head button.ai-new-chat {
+    height: 32px;
   }
 
   .guide-chatgpt-shell .guide-sidebar .guide-left-section-title {

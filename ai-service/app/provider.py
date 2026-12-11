@@ -316,12 +316,12 @@ class _ProviderCore:
         return result
 
     @observed("llm")
-    def complete(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
         s = self.settings
         if not s.llm_key:
             raise RuntimeError("未配置真实模型")
         clean_payload = minimized(payload)
-        data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=False)
+        data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=False, max_completion_tokens=max_completion_tokens)
         headers = build_outbound_headers(s.llm_key)
         url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
         audit(s.llm_url, "completion", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
@@ -329,7 +329,9 @@ class _ProviderCore:
         llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
         recorded_outcome = False
         attempted = False
-        deadline = tighten_deadline(self._clock() + max(0.05, float(s.llm_timeout_seconds)), clock=self._clock)
+        eff_timeout = float(s.llm_timeout_seconds) if timeout_seconds is None else min(float(s.llm_timeout_seconds), float(timeout_seconds))
+        eff_retries = self._MAX_RETRIES if max_retries is None else max(0, int(max_retries))
+        deadline = tighten_deadline(self._clock() + max(0.05, eff_timeout), clock=self._clock)
 
         def _mark_attempted() -> None:
             nonlocal attempted
@@ -339,14 +341,14 @@ class _ProviderCore:
             with self._http_client("llm", read_timeout=remaining) as client:
                 req_kwargs: dict[str, Any] = {"headers": headers, "json": data}
                 if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client():
-                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=self._clock, connect_cap=30.0)
+                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=self._clock, connect_cap=8.0)
                 return _bounded_json(client, "POST", url, limit=MAX_LLM_RESPONSE_BYTES, deadline=deadline, clock=self._clock, **req_kwargs)
 
         try:
             result = run_with_retry(
                 _send,
                 deadline=deadline,
-                max_retries=self._MAX_RETRIES,
+                max_retries=eff_retries,
                 base_delay=self._RETRY_DELAY_SECONDS,
                 max_delay=self._RETRY_MAX_DELAY_SECONDS,
                 operation="llm",
@@ -397,7 +399,7 @@ class _ProviderCore:
                 raise RuntimeError("未配置真实模型")
             clean_payload = minimized(payload)
             data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=True, json_mode=json_mode)
-            headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity"})
+            headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity", "Connection": "close"})
             url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
             audit(s.llm_url, "completion.stream", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
 
@@ -493,13 +495,11 @@ class ChatProvider:
     def __init__(self, core: _ProviderCore):
         self._core = core
 
-    def complete(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return self._core.complete(system, payload)
+    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
+        return self._core.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens)
 
     def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
-        if json_mode:
-            return self._core.stream_complete(system, payload)
-        return self._core.stream_complete(system, payload, json_mode=False)
+        return self._core.stream_complete(system, payload) if json_mode else self._core.stream_complete(system, payload, json_mode=False)
 
     def reset_circuit_breakers(self) -> None:
         self._core.reset_circuit_breakers()
@@ -537,13 +537,11 @@ class Provider:
     def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]:
         return self.embedding.embed(texts, input_type)
 
-    def complete(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.chat.complete(system, payload)
+    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
+        return self.chat.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens)
 
     def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
-        if json_mode:
-            return self.chat.stream_complete(system, payload)
-        return self.chat.stream_complete(system, payload, json_mode=False)
+        return self.chat.stream_complete(system, payload) if json_mode else self.chat.stream_complete(system, payload, json_mode=False)
 
     def reset_circuit_breakers(self) -> None:
         self._core.reset_circuit_breakers()
