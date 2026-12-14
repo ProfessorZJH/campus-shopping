@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "fd9df3d82b874ddb4c23317ec8ee2c41e974317ad03a7b685982ba7f63f622a4",
+  "schemaFingerprint": "09c391ecdf31e842a9580ddeb606c83bbbb866cd08ec41dc6a48b1b223ec0c16",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -121,6 +121,11 @@
       "version": "V20261208_01",
       "file": "V20261208_01__async_outbox_task.sql",
       "sha256": "c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb"
+    },
+    {
+      "version": "V20261211_01",
+      "file": "V20261211_01__ai_message_blocks.sql",
+      "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
     }
   ]
 }

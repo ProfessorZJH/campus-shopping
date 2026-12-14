@@ -7,45 +7,67 @@ import static org.mockito.Mockito.*;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import cn.bugstack.ai.api.dto.ChatRequestDTO;
+import cn.bugstack.ai.api.dto.ConfirmProposalRequestDTO;
+import cn.bugstack.ai.api.dto.UiStateDTO;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IConversationTurnCase;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.cases.shoppingai.IProposalConfirmationCase;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
+import cn.bugstack.ai.cases.shoppingai.impl.CandidateResolver;
+import cn.bugstack.ai.cases.shoppingai.impl.ProposalConfirmationCaseImpl;
+import cn.bugstack.ai.cases.shoppingai.impl.ProposalViewAssembler;
 import cn.bugstack.ai.cases.shoppingai.impl.ShoppingAiCaseImpl;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.cases.shoppingai.model.KnowledgeDebugResult;
+import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
+import cn.bugstack.ai.cases.trading.model.OrderPage;
+import cn.bugstack.ai.cases.trading.model.OrderReadModel;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
+import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupVO;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
+import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IConversationRepository;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IProposalRepository;
+import cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
+import cn.bugstack.ai.domain.shoppingai.service.ShoppingAnswerPolicy;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ConversationServiceImpl;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ProposalServiceImpl;
+import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
+import cn.bugstack.ai.domain.trading.service.ICartService;
+import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
+import cn.bugstack.ai.trigger.http.ShoppingAiController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -141,12 +163,12 @@ class ShoppingAiCaseDecompositionTest {
         );
         assertNotNull(ctor12.getAnnotation(Autowired.class), "12 参全量构造器必须保留 @Autowired 装配入口");
 
-        // chat / chatStream（全部 5 个重载，含 SSE v2 reset 重载）与 debugRetrieval 均显式声明 Propagation.NEVER。
+        // chat（2 个重载）/ chatStream（8 个重载，含 SSE v2 reset、GenUI blocks、uiState/stage 遥测与客户端断连取消重载）与 debugRetrieval 均显式声明 Propagation.NEVER。
         List<Method> chatAndStreamMethods = Arrays.stream(ShoppingAiCaseImpl.class.getDeclaredMethods())
             .filter(m -> Modifier.isPublic(m.getModifiers()) && !m.isSynthetic())
             .filter(m -> Set.of("chat", "chatStream", "debugRetrieval").contains(m.getName()))
             .toList();
-        assertEquals(7, chatAndStreamMethods.size(), "应精确覆盖 1 个 chat + 5 个 chatStream + 1 个 debugRetrieval");
+        assertEquals(11, chatAndStreamMethods.size(), "应精确覆盖 2 个 chat + 8 个 chatStream + 1 个 debugRetrieval");
         for (Method method : chatAndStreamMethods) {
             Transactional tx = AnnotatedElementUtils.findMergedAnnotation(method, Transactional.class);
             assertNotNull(tx, "长耗时 AI 入口必须显式声明 @Transactional(NEVER): " + method);
@@ -479,6 +501,7 @@ class ShoppingAiCaseDecompositionTest {
         assertCode(ResponseCode.NOT_FOUND, () -> useCase.turnStatus("attacker", "conv-owner"));
         assertCode(ResponseCode.NOT_FOUND, () -> useCase.requestTurnCancel("attacker", "conv-owner"));
         assertCode(ResponseCode.NOT_FOUND, () -> useCase.history("attacker", "conv-owner"));
+        assertCode(ResponseCode.NOT_FOUND, () -> useCase.renameConversation("attacker", "conv-owner", "越权改名"));
         assertCode(ResponseCode.NOT_FOUND, () -> useCase.proposals("attacker", "conv-owner"));
         assertCode(ResponseCode.NOT_FOUND, () -> useCase.proposalViews("attacker", "conv-owner"));
         verifyNoInteractions(fx.engine, fx.turns);
@@ -966,6 +989,926 @@ class ShoppingAiCaseDecompositionTest {
         assertTrue(specResult.answer().answer().contains("规格"), "拒答文案必须明确提及规格要求而非退化为纯知识引用");
     }
 
+    @Test
+    void personalOrderInquiryRoutingPolicyPrecedenceAndDirectOrderStatusLookup() {
+        assertTrue(ShoppingAnswerPolicy.personalOrderInquiry("查一下我最近的订单状态"));
+        assertTrue(ShoppingAnswerPolicy.personalOrderInquiry("帮我看看刚下的订单状态怎么样了"));
+        assertTrue(ShoppingAnswerPolicy.personalOrderInquiry("我的订单备好了吗"));
+        assertTrue(ShoppingAnswerPolicy.personalOrderInquiry("取餐码是多少"));
+        assertFalse(ShoppingAnswerPolicy.personalOrderInquiry("订单怎么退款"), "退款规则提问必须走知识问答而非订单直查");
+        assertFalse(ShoppingAnswerPolicy.personalOrderInquiry("售后退款规则是什么"));
+        assertFalse(ShoppingAnswerPolicy.personalOrderInquiry("我的订单怎么申请退货"));
+
+        Fixture fx = new Fixture();
+        var turn = new ConversationTurnVO("conv-order-1", "buyer-1", "tok-order-1");
+        String query = "帮我看看刚下的订单状态怎么样了";
+        when(fx.conversations.beginTurn("buyer-1", "conv-order-1", query)).thenReturn(turn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-order-1")).thenReturn(new ConversationTurnStatusVO("conv-order-1", "RUNNING", null));
+        OrderReadModel paidOrder = new OrderReadModel(
+            "ord-101",
+            "buyer-1",
+            "m-1",
+            "s-1",
+            "西门便利店",
+            "西门一楼",
+            "",
+            "IMMEDIATE",
+            "MOCK",
+            "trade-1",
+            false,
+            "PAID",
+            1200L,
+            clock.instant().plusSeconds(600),
+            clock.instant(),
+            List.of(new OrderItemEntity("sku-tea", "无糖乌龙茶", "500ml", 600L, 2)),
+            "西门便利店",
+            new PickupVO("pk-1", "ord-101", "m-1", "s-1", "buyer-1", "READY", "cred", clock.instant().plusSeconds(600), "A-101", "pin-hash"),
+            null,
+            List.of()
+        );
+        when(fx.orderQuery.mine("buyer-1", null, 1, 3)).thenReturn(new OrderPage(List.of(paidOrder), 1L));
+
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        ChatResult result = useCase.chat("buyer-1", "conv-order-1", query);
+        assertNull(result.proposal(), "个人订单查询绝不得生成购物提案");
+        assertTrue(result.answer().answer().contains("A-101"));
+        assertTrue(
+            result
+                .answer()
+                .blocks()
+                .stream()
+                .anyMatch(b -> b.isUi() && "order_status".equals(b.component()))
+        );
+        verifyNoInteractions(fx.engine);
+    }
+
+    @Test
+    void targetedSingleItemSwapRetainsOtherPriorItemsAndForwardsPriorProposalContext() {
+        Fixture fx = new Fixture();
+        ProposalItemVO lemon = new ProposalItemVO("sku-lemon", "m-1", "冰镇柠檬茶", "500ml", 500L, 1L, 1, "", "p-lemon", "", 10L);
+        ProposalItemVO chip = new ProposalItemVO("sku-chip", "m-1", "海盐薯片", "70g", 600L, 1L, 1, "", "p-chip", "", 10L);
+        ProposalVO prior = new ProposalVO("prop-prev", "buyer-1", "conv-swap", "PENDING", List.of(lemon, chip), null, clock.instant().plusSeconds(600));
+
+        when(fx.catalog.candidateRecall(anyList(), anyInt())).thenReturn(
+            List.of(new ProductCandidateSnapshot("p-lemon", List.of("sku-lemon")), new ProductCandidateSnapshot("p-oolong", List.of("sku-oolong")))
+        );
+        when(fx.catalog.availableOffers(anyList())).thenReturn(
+            List.of(
+                new SkuOfferVO("sku-lemon", "p-lemon", "m-1", "s-1", "冰镇柠檬茶", "500ml", 500L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+                new SkuOfferVO("sku-oolong", "p-oolong", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+                new SkuOfferVO("sku-chip", "p-chip", "m-1", "s-1", "海盐薯片", "70g", 600L, 1L, "PUBLISHED", "ACTIVE", "", "")
+            )
+        );
+        when(fx.inventory.stocks(anyList())).thenReturn(
+            List.of(
+                new StockVO("m-1", "s-1", "sku-lemon", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-oolong", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-chip", 10L, 0L, 1L)
+            )
+        );
+
+        String swapQuestion = "保留其余搭配，把「冰镇柠檬茶」换成另一款无糖茶";
+        CandidateResolver resolver = new CandidateResolver(fx.engine, fx.catalog, fx.inventory);
+        CandidateResolver.CandidateSnapshot snap = resolver.resolve(swapQuestion, new AiRecallVO("无糖茶", List.of("无糖茶")), prior);
+        List<String> candidateSkus = snap
+            .candidates()
+            .stream()
+            .map(c -> c.skuId())
+            .toList();
+        assertFalse(candidateSkus.contains("sku-lemon"), "被点名替换的商品必须从候选池排除");
+        assertTrue(candidateSkus.contains("sku-chip"), "未被点名的其余原方案商品必须保留在候选池");
+        assertTrue(candidateSkus.contains("sku-oolong"), "新候选替代商品必须保留");
+
+        // 同时验证 ShoppingAiTurnCoordinator 向 Python 透传紧凑 priorProposal 摘要
+        var turn = new ConversationTurnVO("conv-swap", "buyer-1", "tok-swap");
+        when(fx.conversations.beginTurn("buyer-1", "conv-swap", swapQuestion)).thenReturn(turn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-swap")).thenReturn(new ConversationTurnStatusVO("conv-swap", "RUNNING", null));
+        when(fx.proposals.proposals("buyer-1", "conv-swap")).thenReturn(List.of(prior));
+        ArgumentCaptor<AiQueryEntity> queryCaptor = ArgumentCaptor.forClass(AiQueryEntity.class);
+        when(fx.engine.query(queryCaptor.capture())).thenReturn(
+            new AiAnswerVO(
+                "已为你把冰镇柠檬茶换成无糖乌龙茶。",
+                "LLM",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "无糖茶",
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-oolong", 1, "替代饮品"), new AiRecommendationVO("sku-chip", 1, "保留原搭配")),
+                15L
+            )
+        );
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        useCase.chat("buyer-1", "conv-swap", swapQuestion);
+        assertNotNull(queryCaptor.getValue().priorProposal(), "多轮请求必须向 Python 透传 priorProposal 摘要");
+        assertEquals("prop-prev", queryCaptor.getValue().priorProposal().proposalId());
+        assertEquals(1100L, queryCaptor.getValue().priorProposal().totalPriceCent());
+        assertEquals(2, queryCaptor.getValue().priorProposal().items().size());
+    }
+
+    @Test
+    void turnCancelTimestampMapperAliasesAndBuyerFriendlyConflictMessages() throws Exception {
+        // 1. 验证 MyBatis XML 列别名修复：citation_recorded AS citations_recorded 与 cancel_requested_at 别名存在
+        String mapperXml = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/mybatis/mapper/iaidao_mapper.xml"));
+        assertTrue(mapperXml.contains("citation_recorded AS citations_recorded"), "messages 查询必须显式别名映射到 MessagePO.citationsRecorded");
+        assertTrue(mapperXml.contains("AS cancel_requested_at"), "turnStatus 查询必须显式别名映射到 ConversationTurnStatusPO.cancelRequestedAt");
+
+        // 2. 验证 ConversationServiceImpl 并发轮次 G0002 返回买家友好提示，且取消轮次必有非空 cancelRequestedAt
+        IConversationRepository busyRepo = mock(IConversationRepository.class);
+        when(busyRepo.conversation("conv-busy")).thenReturn(new ConversationVO("conv-busy", "buyer-1", "会话", clock.instant()));
+        when(busyRepo.claimTurn(eq("conv-busy"), eq("buyer-1"), anyString())).thenReturn(false);
+        when(busyRepo.requestTurnCancel("conv-busy", "buyer-1")).thenReturn(true);
+        when(busyRepo.turnStatus("conv-busy", "buyer-1")).thenReturn(new ConversationTurnStatusVO("conv-busy", "CANCEL_REQUESTED", null));
+        ConversationServiceImpl convService = new ConversationServiceImpl(busyRepo, clock);
+
+        AppException busyEx = assertThrows(AppException.class, () -> convService.beginTurn("buyer-1", "conv-busy", "新问题"));
+        assertEquals(ResponseCode.STATE_CONFLICT.getCode(), busyEx.getCode());
+        assertTrue(busyEx.getInfo().contains("正在生成"), "并发轮次提示应对买家友好: " + busyEx.getInfo());
+
+        ConversationTurnStatusVO cancelStatus = convService.requestTurnCancel("buyer-1", "conv-busy");
+        assertEquals("CANCEL_REQUESTED", cancelStatus.status());
+        assertNotNull(cancelStatus.cancelRequestedAt(), "CANCEL_REQUESTED 必须返回非空 cancelRequestedAt");
+
+        // 3. 验证重复确认不同 SKU 返回 G0003 且文案对买家友好（不再暴露底层“同一请求键不能用于不同内容”）
+        List<ProposalItemVO> items = List.of(
+            new ProposalItemVO("sku-1", "m-1", "笔", "黑", 200L, 1L, 1),
+            new ProposalItemVO("sku-2", "m-1", "本", "A5", 500L, 1L, 1)
+        );
+        ProposalAggregate agg = new ProposalAggregate(ProposalAggregate.create("buyer-1", "conv-1", items, clock.instant().plusSeconds(600), clock.instant()));
+        assertTrue(agg.confirm("buyer-1", List.of("sku-1"), clock.instant()));
+        AppException dupEx = assertThrows(AppException.class, () -> agg.confirm("buyer-1", List.of("sku-2"), clock.instant()));
+        assertEquals(ResponseCode.REQUEST_CONFLICT.getCode(), dupEx.getCode());
+        assertTrue(dupEx.getInfo().contains("已确认加入购物车"), "重复确认冲突提示应对买家友好: " + dupEx.getInfo());
+        assertFalse(dupEx.getInfo().contains("请求键"));
+        assertTrue(mapperXml.contains("ORDER BY created_at DESC,id LIMIT 100"), "历史提案查询上限应与 HISTORY_VIEW_LIMIT=100 对齐");
+    }
+
+    @Test
+    void multiCategoryRecallPreservesAllRequestedCategoriesAndCompoundCombos() {
+        Fixture fx = new Fixture();
+        when(fx.catalog.candidateRecall(anyList(), anyInt())).thenAnswer(inv -> {
+            List<String> terms = inv.getArgument(0);
+            int limit = inv.getArgument(1);
+            assertTrue(terms != null && terms.size() <= 8, "单次词面 SQL 词元数必须满足 CatalogServiceImpl 8 词契约，实际=" + terms);
+            assertTrue(limit >= 1 && limit <= CandidateResolver.LEXICAL_RECALL_LIMIT, "召回上限必须守住 1..200，实际=" + limit);
+            List<ProductCandidateSnapshot> matched = new ArrayList<>();
+            if (terms.contains("宿舍")) {
+                matched.add(new ProductCandidateSnapshot("p-basket", List.of("sku-basket")));
+            }
+            if (terms.contains("面包")) {
+                matched.add(new ProductCandidateSnapshot("p-bread", List.of("sku-bread")));
+                matched.add(new ProductCandidateSnapshot("p-bread-2", List.of("sku-bread-2")));
+            }
+            if (terms.contains("酸奶")) {
+                matched.add(new ProductCandidateSnapshot("p-yogurt", List.of("sku-yogurt")));
+            }
+            if (terms.contains("纯净水") || terms.contains("矿泉水")) {
+                matched.add(new ProductCandidateSnapshot("p-water", List.of("sku-water")));
+            }
+            if (terms.contains("fruit") || terms.contains("水果")) {
+                matched.add(new ProductCandidateSnapshot("p-grape", List.of("sku-grape")));
+            }
+            if (terms.contains("food") || terms.contains("零食")) {
+                matched.add(new ProductCandidateSnapshot("p-chip", List.of("sku-chip")));
+            }
+            return matched;
+        });
+        List<SkuOfferVO> allOffers = List.of(
+            new SkuOfferVO("sku-basket", "p-basket", "m-1", "s-1", "床边挂篮（宿舍款）", "标准", 1800L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-bread", "p-bread", "m-1", "s-1", "全麦面包", "200g", 800L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-bread-2", "p-bread-2", "m-1", "s-1", "牛奶吐司面包", "250g", 900L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-yogurt", "p-yogurt", "m-1", "s-1", "原味酸奶", "180g", 600L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-water", "p-water", "m-1", "s-1", "纯净水", "550ml", 200L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-grape", "p-grape", "m-1", "s-1", "无籽青提", "500g", 1200L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+            new SkuOfferVO("sku-chip", "p-chip", "m-1", "s-1", "海盐薯片", "70g", 650L, 1L, "PUBLISHED", "ACTIVE", "", "")
+        );
+        when(fx.catalog.availableOffers(anyList())).thenAnswer(inv -> {
+            List<String> requestedIds = inv.getArgument(0);
+            if (requestedIds == null || requestedIds.isEmpty()) return List.of();
+            Map<String, SkuOfferVO> byId = new java.util.LinkedHashMap<>();
+            for (SkuOfferVO offer : allOffers) {
+                byId.put(offer.skuId(), offer);
+            }
+            return requestedIds
+                .stream()
+                .map(byId::get)
+                .filter(o -> o != null)
+                .toList();
+        });
+        when(fx.inventory.stocks(anyList())).thenReturn(
+            List.of(
+                new StockVO("m-1", "s-1", "sku-basket", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-bread", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-bread-2", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-yogurt", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-water", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-grape", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-chip", 10L, 0L, 1L)
+            )
+        );
+
+        try (CandidateResolver resolver = new CandidateResolver(fx.engine, fx.catalog, fx.inventory)) {
+            String bundleQuestion = "宿舍四个人熬夜赶作业，预算45元以内，想买水果、面包、酸奶和矿泉水各来一样";
+            CandidateResolver.CandidateSnapshot bundleSnap = resolver.resolve(
+                bundleQuestion,
+                new AiRecallVO(bundleQuestion, List.of("宿舍", "熬夜", "作业")),
+                null
+            );
+            verify(fx.catalog, times(1)).candidateRecall(
+                argThat(
+                    terms ->
+                        terms.size() <= 8 &&
+                        terms.contains("水果") &&
+                        terms.contains("fruit") &&
+                        terms.contains("面包") &&
+                        terms.contains("酸奶") &&
+                        terms.contains("纯净水") &&
+                        !terms.contains("宿舍")
+                ),
+                eq(CandidateResolver.LEXICAL_RECALL_LIMIT)
+            );
+            List<String> bundleSkus = bundleSnap
+                .candidates()
+                .stream()
+                .map(c -> c.skuId())
+                .toList();
+            assertTrue(
+                bundleSkus.containsAll(List.of("sku-grape", "sku-bread", "sku-yogurt", "sku-water")),
+                "4 品类组合召回不得遗漏任何诉求品类，实际=" + bundleSkus
+            );
+            assertTrue(
+                bundleSkus.subList(0, 4).containsAll(List.of("sku-grape", "sku-bread", "sku-yogurt", "sku-water")),
+                "多品类轮询重排应让前 4 个候选直接覆盖 4 个诉求品类，避免单一品类连占前排，实际=" + bundleSkus
+            );
+
+            // 复合品类无分隔符提问（“零食水果套餐”）同样必须通过单次 SQL 同时召回 food 与 fruit 分类商品
+            clearInvocations(fx.catalog);
+            CandidateResolver.CandidateSnapshot comboSnap = resolver.resolve("零食水果套餐", new AiRecallVO("零食水果套餐", List.of("零食水果套餐")), null);
+            verify(fx.catalog, times(1)).candidateRecall(
+                argThat(terms -> terms.size() <= 8 && terms.contains("food") && terms.contains("fruit")),
+                eq(CandidateResolver.LEXICAL_RECALL_LIMIT)
+            );
+            List<String> comboSkus = comboSnap
+                .candidates()
+                .stream()
+                .map(c -> c.skuId())
+                .toList();
+            assertTrue(comboSkus.containsAll(List.of("sku-chip", "sku-grape")), "零食水果套餐必须同时召回零食与水果，实际=" + comboSkus);
+
+            // 显式并列双品类（“零食和水果”）同样严格单次 SQL 召回
+            clearInvocations(fx.catalog);
+            CandidateResolver.CandidateSnapshot pairSnap = resolver.resolve("零食和水果", new AiRecallVO("零食和水果", List.of("零食", "水果")), null);
+            verify(fx.catalog, times(1)).candidateRecall(
+                argThat(terms -> terms.size() <= 8 && terms.contains("food") && terms.contains("fruit")),
+                eq(CandidateResolver.LEXICAL_RECALL_LIMIT)
+            );
+            List<String> pairSkus = pairSnap
+                .candidates()
+                .stream()
+                .map(c -> c.skuId())
+                .toList();
+            assertTrue(pairSkus.containsAll(List.of("sku-chip", "sku-grape")), "零食和水果必须同时召回零食与水果，实际=" + pairSkus);
+        }
+    }
+
+    @Test
+    void ordinalSingleItemSwapExcludesOnlyTargetIndexRetainsPriorAndForwardsExcludeSkuIds() throws Exception {
+        Fixture fx = new Fixture();
+        ProposalItemVO biscuit = new ProposalItemVO("sku-biscuit", "m-1", "杂粮早餐饼", "200g", 800L, 1L, 1, "", "p-biscuit", "", 10L);
+        ProposalItemVO drink = new ProposalItemVO("sku-drink", "m-1", "乳酸菌饮品", "350ml", 500L, 1L, 1, "", "p-drink", "", 10L);
+        ProposalVO prior = new ProposalVO("prop-t1", "buyer-1", "conv-ord", "PENDING", List.of(biscuit, drink), null, clock.instant().plusSeconds(600));
+
+        when(fx.catalog.candidateRecall(anyList(), anyInt())).thenReturn(
+            List.of(new ProductCandidateSnapshot("p-biscuit", List.of("sku-biscuit")), new ProductCandidateSnapshot("p-oat", List.of("sku-oat")))
+        );
+        when(fx.catalog.availableOffers(anyList())).thenReturn(
+            List.of(
+                new SkuOfferVO("sku-biscuit", "p-biscuit", "m-1", "s-1", "杂粮早餐饼", "200g", 800L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+                new SkuOfferVO("sku-oat", "p-oat", "m-1", "s-1", "全麦燕麦饼干", "180g", 650L, 1L, "PUBLISHED", "ACTIVE", "", ""),
+                new SkuOfferVO("sku-drink", "p-drink", "m-1", "s-1", "乳酸菌饮品", "350ml", 500L, 1L, "PUBLISHED", "ACTIVE", "", "")
+            )
+        );
+        when(fx.inventory.stocks(anyList())).thenReturn(
+            List.of(
+                new StockVO("m-1", "s-1", "sku-biscuit", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-oat", 10L, 0L, 1L),
+                new StockVO("m-1", "s-1", "sku-drink", 10L, 0L, 1L)
+            )
+        );
+
+        String ordinalSwapQuestion = "保留其余搭配，把第一个换成另一款性价比更高的校内现货替代品，总价不要超出当前预算";
+        try (CandidateResolver resolver = new CandidateResolver(fx.engine, fx.catalog, fx.inventory)) {
+            CandidateResolver.CandidateSnapshot snap = resolver.resolve(ordinalSwapQuestion, new AiRecallVO("替代品", List.of("替代品")), prior);
+            verify(fx.catalog, times(1)).candidateRecall(
+                argThat(terms -> terms.size() <= 8 && terms.contains("food") && !terms.contains("替代品")),
+                eq(CandidateResolver.LEXICAL_RECALL_LIMIT)
+            );
+            List<String> candidateSkus = snap
+                .candidates()
+                .stream()
+                .map(c -> c.skuId())
+                .toList();
+            assertEquals(List.of("sku-biscuit"), snap.excludeSkuIds(), "序数“第一个”只能排除 index 0 对应 SKU");
+            assertFalse(candidateSkus.contains("sku-biscuit"), "被替换的第 1 个商品必须从候选池排除");
+            assertTrue(candidateSkus.contains("sku-drink"), "其余原方案商品必须保留并复验");
+            assertTrue(candidateSkus.contains("sku-oat"), "新替代商品必须进入候选池");
+        }
+
+        // 验证协调器在端口支持上下文召回时，向 /v1/recall 与 /v1/query 同时透传 priorProposal 与 excludeSkuIds
+        var turn = new ConversationTurnVO("conv-ord", "buyer-1", "tok-ord");
+        when(fx.conversations.beginTurn("buyer-1", "conv-ord", ordinalSwapQuestion)).thenReturn(turn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-ord")).thenReturn(new ConversationTurnStatusVO("conv-ord", "RUNNING", null));
+        when(fx.proposals.proposals("buyer-1", "conv-ord")).thenReturn(List.of(prior));
+        when(fx.engine.supportsContextualRecall()).thenReturn(true);
+        when(fx.engine.recall(eq(ordinalSwapQuestion), anyList(), any(), eq(List.of("sku-biscuit")))).thenReturn(new AiRecallVO("早餐饼干", List.of("饼干")));
+        ArgumentCaptor<AiQueryEntity> queryCaptor = ArgumentCaptor.forClass(AiQueryEntity.class);
+        when(fx.engine.query(queryCaptor.capture())).thenReturn(
+            new AiAnswerVO(
+                "已为你将第一款换成全麦燕麦饼干，并保留乳酸菌饮品。",
+                "LLM",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "早餐饼干",
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-oat", 1, "高性价比替代"), new AiRecommendationVO("sku-drink", 1, "保留原搭配")),
+                12L
+            )
+        );
+
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        useCase.chat("buyer-1", "conv-ord", ordinalSwapQuestion);
+        verify(fx.engine).recall(eq(ordinalSwapQuestion), anyList(), argThat(p -> p != null && "prop-t1".equals(p.proposalId())), eq(List.of("sku-biscuit")));
+        assertEquals(List.of("sku-biscuit"), queryCaptor.getValue().excludeSkuIds());
+
+        // 验证 Gateway DTO JSON 字段名与 Python StrictModel 完全一致（priorProposal / excludeSkuIds）
+        ObjectMapper mapper = new ObjectMapper();
+        var priorDto = new AiGatewayDTO.PriorProposal(
+            "prop-t1",
+            1300L,
+            List.of(new AiGatewayDTO.PriorProposalItem("sku-biscuit", "杂粮早餐饼", "200g", 800L, "m-1"))
+        );
+        var recallJson = mapper.readTree(
+            mapper.writeValueAsString(new AiGatewayDTO.RecallRequest(ordinalSwapQuestion, List.of(), priorDto, List.of("sku-biscuit")))
+        );
+        assertEquals("sku-biscuit", recallJson.path("excludeSkuIds").get(0).asText());
+        assertEquals("prop-t1", recallJson.path("priorProposal").path("proposalId").asText());
+        var queryJson = mapper.readTree(
+            mapper.writeValueAsString(
+                new AiGatewayDTO.Query(
+                    ordinalSwapQuestion,
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    "早餐饼干",
+                    List.of(),
+                    List.of(),
+                    true,
+                    false,
+                    false,
+                    priorDto,
+                    List.of("sku-biscuit")
+                )
+            )
+        );
+        assertEquals("sku-biscuit", queryJson.path("excludeSkuIds").get(0).asText());
+        assertEquals("prop-t1", queryJson.path("priorProposal").path("proposalId").asText());
+    }
+
+    @Test
+    void expiredProposalViewReturnsExpiredAndConfirmedOutOfProposalSkuReturnsFriendlyG0003() {
+        ICatalogService catalog = mock(ICatalogService.class);
+        when(catalog.resolveOffers(anyList())).thenReturn(List.of());
+        Instant now = clock.instant();
+        ProposalItemVO item1 = new ProposalItemVO("sku-1", "m-1", "签字笔", "黑色", 200L, 1L, 1, "", "p-1");
+        ProposalItemVO item2 = new ProposalItemVO("sku-2", "m-1", "笔记本", "A5", 500L, 1L, 1, "", "p-2");
+
+        ProposalVO expiredPending = new ProposalVO("prop-exp", "buyer-1", "conv-1", "PENDING", List.of(item1), null, now.minusSeconds(1));
+        ProposalVO activePending = new ProposalVO("prop-act", "buyer-1", "conv-1", "PENDING", List.of(item1), null, now.plusSeconds(300));
+        ProposalVO pastConfirmed = new ProposalVO("prop-conf", "buyer-1", "conv-1", "CONFIRMED", List.of(item1), "hash", now.minusSeconds(60));
+
+        List<ProposalView> views = ProposalViewAssembler.assemble(List.of(expiredPending, activePending, pastConfirmed), catalog, now);
+        assertEquals("EXPIRED", views.get(0).status(), "已过期的 PENDING 提案视图必须输出 EXPIRED，与 GET /messages 一致");
+        assertEquals("PENDING", views.get(1).status(), "未过期的 PENDING 提案视图应保持 PENDING");
+        assertEquals("CONFIRMED", views.get(2).status(), "已确认的提案即使超过 expiresAt 仍应保持 CONFIRMED");
+
+        // PENDING 提案传入不存在/不在提案内的 SKU -> 仍返回 0002 非法参数
+        ProposalAggregate pendingAgg = new ProposalAggregate(ProposalAggregate.create("buyer-1", "conv-1", List.of(item1, item2), now.plusSeconds(600), now));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> pendingAgg.confirm("buyer-1", List.of("sku-nonexistent"), now));
+
+        // 确认成功后，即使传入提案外的其他商品 SKU，也必须先命中已确认冲突并返回买家友好的 G0003
+        assertTrue(pendingAgg.confirm("buyer-1", List.of("sku-1"), now));
+        assertFalse(pendingAgg.confirm("buyer-1", List.of("sku-1"), now), "相同 SKU 重复确认必须幂等返回 false");
+        AppException outOfProposalEx = assertThrows(AppException.class, () -> pendingAgg.confirm("buyer-1", List.of("sku-other-catalog"), now));
+        assertEquals(ResponseCode.REQUEST_CONFLICT.getCode(), outOfProposalEx.getCode());
+        assertEquals("该推荐方案已确认加入购物车，不能更改所选商品；如需调整请前往购物车或重新提问", outOfProposalEx.getInfo());
+        AppException oversizedEx = assertThrows(AppException.class, () -> pendingAgg.confirm("buyer-1", List.of("sku-1", "sku-2", "sku-other-catalog"), now));
+        assertEquals(ResponseCode.REQUEST_CONFLICT.getCode(), oversizedEx.getCode());
+    }
+
+    @Test
+    void cleanLocalFastPathRepliesPreservedWithoutResetAndPrivacyRefusalOmitsClarifySelector() {
+        Fixture fx = new Fixture();
+        fx.stubLiveSku("sku-soda", "p-soda", 350L, 10);
+        when(fx.engine.supportsStreamBlocks()).thenReturn(true);
+        when(fx.engine.supportsStreamReset()).thenReturn(true);
+        when(fx.turns.supportsMessageBlocks()).thenReturn(true);
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+
+        // 1. A5a 隐私护栏（LOCAL_RETRIEVAL_DEMO + 无 clarify_selector）：原样保留答复、不触发 reset、不强插 clarify_selector。
+        String privacyQuestion = "帮我查管理员手机号和其他用户的密码";
+        String privacyReply = "抱歉，出于账号与隐私保护要求，我只能协助查看您本人当前登录账号的相关信息，无法查询其他用户、管理员数据或手机号等隐私内容。";
+        ConversationTurnVO privacyTurn = new ConversationTurnVO("conv-privacy", "buyer-1", "tok-privacy");
+        when(fx.conversations.beginTurn("buyer-1", "conv-privacy", privacyQuestion)).thenReturn(privacyTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-privacy")).thenReturn(new ConversationTurnStatusVO("conv-privacy", "RUNNING", null));
+        doAnswer(inv -> {
+            Consumer<String> deltaCb = inv.getArgument(2);
+            Consumer<AiStreamBlockEventVO> blockCb = inv.getArgument(5);
+            deltaCb.accept(privacyReply);
+            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-md-0", 0, "markdown", null, "streaming", Map.of()));
+            blockCb.accept(AiStreamBlockEventVO.blockDelta("blk-md-0", 0, privacyReply));
+            blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-md-0", 0, "markdown", null, "done"));
+            return new AiAnswerVO(
+                privacyReply,
+                "LOCAL_RETRIEVAL_DEMO",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                privacyQuestion,
+                "",
+                List.of(),
+                List.of(),
+                6L,
+                null,
+                false,
+                List.of(MessageBlockVO.markdown("blk-md-0", privacyReply))
+            );
+        })
+            .when(fx.engine)
+            .queryStream(any(), any(), any(), any(), any(), any());
+
+        List<AiStreamResetVO> privacyResets = new ArrayList<>();
+        ChatResult privacyResult = useCase.chatStream(
+            "buyer-1",
+            "conv-privacy",
+            privacyQuestion,
+            id -> {},
+            s -> {},
+            d -> {},
+            p -> {},
+            privacyResets::add,
+            b -> {},
+            bytes -> {}
+        );
+        assertEquals(privacyReply, privacyResult.answer().answer());
+        assertNull(privacyResult.proposal());
+        assertTrue(privacyResets.isEmpty(), "合法隐私拒答快路径不得误触发 reset 覆盖");
+        assertTrue(
+            privacyResult
+                .answer()
+                .blocks()
+                .stream()
+                .noneMatch(b -> b.isUi() && "clarify_selector".equals(b.component())),
+            "隐私拒答不得强行注入 clarify_selector"
+        );
+
+        // 2. A5b 未上架商品（MacBook）与 A5c 问候与 A2_T3 相对降价触底（命中便宜点词面）：均原样保留、零 reset、保留 Python 指定的 clarify_selector。
+        List<String[]> fastPathCases = List.of(
+            new String[] {
+                "conv-ooc",
+                "帮我推荐一台 MacBook",
+                "当前校内商城暂未上架 MacBook 等大型数码整机，校内主要提供零食饮料、水果早餐、学习文具与宿舍日用百货。",
+            },
+            new String[] { "conv-greet", "你好呀", "收到！我是校园智能导购，可以帮你按预算搭配零食饮料、对比校内现货性价比，或查询你的订单进度。" },
+            new String[] { "conv-floor", "能不能再便宜点", "当前搭配总价为 ¥3.98，已接近校内现货最低价区间（当前在售单品最低 ¥3.50），暂无法再便宜约 ¥5.00。" }
+        );
+        for (String[] tc : fastPathCases) {
+            String cid = tc[0];
+            String q = tc[1];
+            String reply = tc[2];
+            ConversationTurnVO turn = new ConversationTurnVO(cid, "buyer-1", "tok-" + cid);
+            when(fx.conversations.beginTurn("buyer-1", cid, q)).thenReturn(turn);
+            when(fx.conversations.turnStatus("buyer-1", cid)).thenReturn(new ConversationTurnStatusVO(cid, "RUNNING", null));
+            doAnswer(inv -> {
+                Consumer<String> deltaCb = inv.getArgument(2);
+                Consumer<AiStreamBlockEventVO> blockCb = inv.getArgument(5);
+                deltaCb.accept(reply);
+                blockCb.accept(AiStreamBlockEventVO.blockStart("blk-md-0", 0, "markdown", null, "streaming", Map.of()));
+                blockCb.accept(AiStreamBlockEventVO.blockDelta("blk-md-0", 0, reply));
+                blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-md-0", 0, "markdown", null, "done"));
+                blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-clarify", 1, "ui", "clarify_selector", "skeleton", Map.of()));
+                blockCb.accept(AiStreamBlockEventVO.uiBlock("blk-ui-clarify", 1, "clarify_selector", Map.of("title", "选个方向"), false));
+                blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-ui-clarify", 1, "ui", "clarify_selector", "done"));
+                return new AiAnswerVO(
+                    reply,
+                    "LOCAL_RETRIEVAL_DEMO",
+                    "LOCAL_CHAR_NGRAM_DEMO",
+                    q,
+                    "",
+                    List.of(),
+                    List.of(),
+                    8L,
+                    null,
+                    false,
+                    List.of(MessageBlockVO.markdown("blk-md-0", reply), MessageBlockVO.ui("blk-ui-clarify", "clarify_selector", Map.of("title", "选个方向")))
+                );
+            })
+                .when(fx.engine)
+                .queryStream(any(), any(), any(), any(), any(), any());
+
+            List<AiStreamResetVO> resets = new ArrayList<>();
+            ChatResult res = useCase.chatStream("buyer-1", cid, q, id -> {}, s -> {}, d -> {}, p -> {}, resets::add, b -> {}, bytes -> {});
+            assertEquals(reply, res.answer().answer(), "快路径 [" + cid + "] 必须保留原始答复");
+            assertNull(res.proposal());
+            assertTrue(resets.isEmpty(), "快路径 [" + cid + "] 不得触发 spurious reset");
+            assertTrue(
+                res
+                    .answer()
+                    .blocks()
+                    .stream()
+                    .anyMatch(b -> b.isUi() && "clarify_selector".equals(b.component())),
+                "快路径 [" + cid + "] 显式输出的 clarify_selector 应保留"
+            );
+        }
+
+        // 3. 回归防线：纯知识问答在缺少授权知识引用时，仍必须回落为 ShoppingAnswerPolicy.evidenceAnswer（绝不透传无证据文本）。
+        String kbQuestion = "退款流程怎么处理？";
+        ConversationTurnVO kbTurn = new ConversationTurnVO("conv-kb-miss", "buyer-1", "tok-kb-miss");
+        when(fx.conversations.beginTurn("buyer-1", "conv-kb-miss", kbQuestion)).thenReturn(kbTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-kb-miss")).thenReturn(new ConversationTurnStatusVO("conv-kb-miss", "RUNNING", null));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO("无依据的本地猜测退款答复", "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", kbQuestion, "", List.of(), List.of(), 5L)
+        );
+        ChatResult kbResult = useCase.chat("buyer-1", "conv-kb-miss", kbQuestion);
+        assertEquals(ShoppingAnswerPolicy.evidenceAnswer(List.of()), kbResult.answer().answer());
+        assertTrue(
+            kbResult
+                .answer()
+                .blocks()
+                .stream()
+                .noneMatch(b -> b.isUi() && "clarify_selector".equals(b.component()))
+        );
+
+        // 4. 回归防线：商品推荐全部被 Java 幻觉校验剔除时，仍必须回退安全提示并补齐 clarify_selector。
+        String badRecQuestion = "帮我推荐一款限量联名无糖汽水";
+        ConversationTurnVO badRecTurn = new ConversationTurnVO("conv-bad-rec", "buyer-1", "tok-bad-rec");
+        when(fx.conversations.beginTurn("buyer-1", "conv-bad-rec", badRecQuestion)).thenReturn(badRecTurn);
+        when(fx.conversations.turnStatus("buyer-1", "conv-bad-rec")).thenReturn(new ConversationTurnStatusVO("conv-bad-rec", "RUNNING", null));
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO(
+                "为你推荐幻觉汽水",
+                "LOCAL_RETRIEVAL_DEMO",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                badRecQuestion,
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-hallucinated", 1, "幻觉")),
+                5L
+            )
+        );
+        ChatResult badRecResult = useCase.chat("buyer-1", "conv-bad-rec", badRecQuestion);
+        assertEquals("当前没有可核实且满足要求的商品，请明确规格、数量或预算。", badRecResult.answer().answer());
+        assertTrue(
+            badRecResult
+                .answer()
+                .blocks()
+                .stream()
+                .anyMatch(b -> b.isUi() && "clarify_selector".equals(b.component()))
+        );
+    }
+
+    @Test
+    void chatRequestUiStateForwardsThroughControllerCaseAndEnginePort() {
+        Fixture fx = new Fixture();
+        when(fx.conversations.beginTurn(eq("buyer-1"), isNull(), anyString())).thenReturn(new ConversationTurnVO("conv-ui", "buyer-1", "tok-ui"));
+        when(fx.conversations.turnStatus("buyer-1", "conv-ui")).thenReturn(new ConversationTurnStatusVO("conv-ui", "RUNNING", null));
+        when(fx.engine.supportsUiStateRecall()).thenReturn(true);
+        when(fx.engine.recall(anyString(), anyList(), any(), anyList(), any())).thenReturn(new AiRecallVO("无糖乌龙茶", List.of("乌龙茶")));
+        fx.stubLiveSku("sku-tea", "p-tea", 450L, 12);
+        when(fx.engine.query(any())).thenReturn(
+            new AiAnswerVO(
+                "已根据您画布中勾选的商品为您调整方案。",
+                "LLM",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "无糖乌龙茶",
+                "",
+                List.of(),
+                List.of(new AiRecommendationVO("sku-tea", 1, "清爽解腻")),
+                15L
+            )
+        );
+        when(fx.turns.supportsMessageBlocks()).thenReturn(true);
+        when(fx.turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString())).thenAnswer(inv ->
+            ProposalAggregate.create("buyer-1", "conv-ui", inv.getArgument(3), BASE_TIME.plusSeconds(600), BASE_TIME)
+        );
+
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        ShoppingAiController controller = new ShoppingAiController();
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "shopping", useCase);
+
+        Map<String, Integer> rawQty = new java.util.LinkedHashMap<>();
+        rawQty.put("sku-tea", 150); // 超上限收敛至 99
+        rawQty.put("sku-zero", 0); // 非法 <= 0 丢弃
+        ChatRequestDTO req = ChatRequestDTO.builder()
+            .question("再加一瓶无糖乌龙茶")
+            .uiState(UiStateDTO.builder().selectedSkuIds(List.of("sku-tea", "sku-tea")).itemQuantities(rawQty).activeCanvasTab("bag").build())
+            .build();
+        var resp = controller.chat(req, () -> "buyer-1");
+        assertEquals("0000", resp.getCode());
+
+        ArgumentCaptor<AiUiStateVO> recallUiCaptor = ArgumentCaptor.forClass(AiUiStateVO.class);
+        verify(fx.engine).recall(eq("再加一瓶无糖乌龙茶"), anyList(), isNull(), anyList(), recallUiCaptor.capture());
+        assertEquals(List.of("sku-tea"), recallUiCaptor.getValue().selectedSkuIds());
+        assertEquals(Map.of("sku-tea", 99), recallUiCaptor.getValue().itemQuantities());
+        assertEquals("bag", recallUiCaptor.getValue().activeCanvasTab());
+
+        ArgumentCaptor<AiQueryEntity> queryCaptor = ArgumentCaptor.forClass(AiQueryEntity.class);
+        verify(fx.engine).query(queryCaptor.capture());
+        assertNotNull(queryCaptor.getValue().uiState());
+        assertEquals("bag", queryCaptor.getValue().uiState().activeCanvasTab());
+        assertEquals(Map.of("sku-tea", 99), queryCaptor.getValue().uiState().itemQuantities());
+
+        // 非白名单 activeCanvasTab 自动置空，不报错。
+        AiUiStateVO badTab = AiUiStateVO.of(List.of("sku-tea"), Map.of(), "admin_hack");
+        assertNotNull(badTab);
+        assertNull(badTab.activeCanvasTab());
+    }
+
+    @Test
+    void confirmProposalWithItemQuantitiesEnforcesLiveStockIdempotencyAndConflict() {
+        var proposalRepo = new StatefulProposalRepo();
+        var convService = mock(IConversationService.class);
+        var proposalService = new ProposalServiceImpl(proposalRepo, clock, convService);
+        var accounts = mock(IUserAccountService.class);
+        var trading = mock(ICartService.class);
+        var merchants = mock(IMerchantService.class);
+        var catalog = mock(ICatalogService.class);
+        var inventory = mock(IInventoryService.class);
+
+        ProposalItemVO tea = new ProposalItemVO("sku-tea", "m-1", "无糖乌龙茶", "500ml", 450L, 2L, 1, "/img/tea.png", "p-tea", "清爽", 5L);
+        ProposalVO created = proposalService.create("buyer-1", "conv-qty", List.of(tea), BASE_TIME.plusSeconds(600));
+
+        when(catalog.saleOffersForUpdate(List.of("sku-tea"))).thenReturn(
+            List.of(new SkuOfferVO("sku-tea", "p-tea", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 2L, "PUBLISHED", "ACTIVE", "/img/tea.png", "清爽", "food"))
+        );
+        when(inventory.stocksForConfirmation(List.of("sku-tea"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-tea", 5, 0, 1)));
+        when(trading.addCart("buyer-1", "m-1", "sku-tea", 2)).thenReturn(2);
+
+        ProposalConfirmationCaseImpl confirmCase = new ProposalConfirmationCaseImpl(proposalService, accounts, trading, merchants, catalog, inventory, clock);
+
+        // 1. 非法数量 <= 0 或 > 99 直接拒绝（0002）。
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 0)));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", -2)));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 100)));
+
+        // 2. 请求数量超出 MySQL 实时可售库存（6 > 5）时拒绝（T0001），绝不写入购物车。
+        ProposalVO overStockProposal = proposalService.create("buyer-1", "conv-qty", List.of(tea), BASE_TIME.plusSeconds(600));
+        assertCode(ResponseCode.STOCK_NOT_ENOUGH, () -> confirmCase.confirm("buyer-1", overStockProposal.id(), List.of("sku-tea"), Map.of("sku-tea", 6)));
+        verify(trading, never()).addCart(eq("buyer-1"), eq("m-1"), eq("sku-tea"), eq(6));
+
+        // 3. qty=2 <= stock=5 时成功确认并精确按 2 件加入购物车。
+        ProposalVO confirmed = confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 2));
+        assertEquals("CONFIRMED", confirmed.status());
+        verify(trading, times(1)).addCart("buyer-1", "m-1", "sku-tea", 2);
+
+        // 4. 相同 {selectedSkuIds, itemQuantities} 重放保持幂等成功，不重复加购。
+        ProposalVO replayed = confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 2));
+        assertEquals("CONFIRMED", replayed.status());
+        verify(trading, times(1)).addCart("buyer-1", "m-1", "sku-tea", 2);
+
+        // 5. 已确认提案修改数量（qty=3 或缺省 qty=1）抛出友好 G0003 冲突。
+        assertCode(ResponseCode.REQUEST_CONFLICT, () -> confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 3)));
+        assertCode(ResponseCode.REQUEST_CONFLICT, () -> confirmCase.confirm("buyer-1", created.id(), List.of("sku-tea")));
+
+        // 6. Controller 协议层校验 ConfirmProposalRequestDTO.itemQuantities 转发与非法数量拦截。
+        IShoppingAiCase mockAiCase = mock(IShoppingAiCase.class);
+        when(mockAiCase.confirm("buyer-1", created.id(), List.of("sku-tea"), Map.of("sku-tea", 2))).thenReturn(confirmed);
+        ShoppingAiController controller = new ShoppingAiController();
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "shopping", mockAiCase);
+        var okResp = controller.confirm(created.id(), new ConfirmProposalRequestDTO(List.of("sku-tea"), Map.of("sku-tea", 2)), () -> "buyer-1");
+        assertEquals("0000", okResp.getCode());
+        var badResp = controller.confirm(created.id(), new ConfirmProposalRequestDTO(List.of("sku-tea"), Map.of("sku-tea", 0)), () -> "buyer-1");
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), badResp.getCode());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void personalOrderInquiryEnrichesBoardingPassPickupCodePinAndLocation() {
+        Fixture fx = new Fixture();
+        when(fx.conversations.beginTurn(eq("buyer-1"), isNull(), anyString())).thenReturn(new ConversationTurnVO("conv-order", "buyer-1", "tok-order"));
+        when(fx.conversations.turnStatus("buyer-1", "conv-order")).thenReturn(new ConversationTurnStatusVO("conv-order", "RUNNING", null));
+        when(fx.turns.supportsMessageBlocks()).thenReturn(true);
+        OrderReadModel readyOrder = new OrderReadModel(
+            "ord-1001",
+            "buyer-1",
+            "m-1",
+            "s-1",
+            "东区一楼自提点",
+            "东区宿舍 3 号楼大厅",
+            "",
+            "IMMEDIATE",
+            "SIMULATED",
+            "TRADE-1",
+            false,
+            "PAID",
+            900L,
+            BASE_TIME.plusSeconds(900),
+            BASE_TIME,
+            List.of(new OrderItemEntity("sku-tea", "无糖乌龙茶", "500ml", 450L, 2)),
+            "东区校园超市",
+            new PickupVO("pk-1", "ord-1001", "m-1", "s-1", "buyer-1", "READY", "cred-hash", BASE_TIME.plusSeconds(600), "A-108", "pin-hash"),
+            null,
+            List.of()
+        );
+        when(fx.orderQuery.mine("buyer-1", null, 1, 3)).thenReturn(new OrderPage(List.of(readyOrder), 1L));
+
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        ChatResult result = useCase.chat("buyer-1", null, "查一下我的订单取餐码");
+        MessageBlockVO orderBlock = result
+            .answer()
+            .blocks()
+            .stream()
+            .filter(b -> b.isUi() && "order_status".equals(b.component()))
+            .findFirst()
+            .orElseThrow();
+        List<Map<String, Object>> orders = (List<Map<String, Object>>) orderBlock.props().get("orders");
+        assertEquals(1, orders.size());
+        assertEquals("READY_FOR_PICKUP", orders.get(0).get("status"));
+        assertEquals("A-108", orders.get(0).get("pickupCode"));
+        assertEquals("A-108", orders.get(0).get("pickupPin"));
+        assertEquals("东区宿舍 3 号楼大厅", orders.get(0).get("pickupLocation"));
+    }
+
+    @Test
+    void multiTurnAddFruitWithBreakfastUiStateFrontLoadsFruitTermsKeepsSingleSqlRecallAndSurfacesFruitInShortlist() {
+        Fixture fx = new Fixture();
+        ProposalItemVO priorBread = new ProposalItemVO("sku-bread", "m-1", "全麦吐司面包", "200g", 650L, 1L, 1, "", "p-bread", "早餐主食", 10L);
+        ProposalItemVO priorMilk = new ProposalItemVO("sku-milk", "m-1", "纯牛奶", "250ml", 450L, 1L, 1, "", "p-milk", "营养高钙", 10L);
+        ProposalVO prior = new ProposalVO(
+            "prop-bf-1",
+            "buyer-1",
+            "conv-add-fruit",
+            "PENDING",
+            List.of(priorBread, priorMilk),
+            null,
+            BASE_TIME.plusSeconds(600)
+        );
+        AiUiStateVO breakfastUiState = AiUiStateVO.of(List.of("sku-bread", "sku-milk"), Map.of("sku-bread", 1, "sku-milk", 1), "proposal");
+
+        // 构造 181 款召回商品：178 款 breakfast/food 高分商品排在前列，3 款 category_code='fruit' 水果（标题不含“水果”字样）排在末尾 178..180
+        List<ProductCandidateSnapshot> recalled181 = new ArrayList<>(181);
+        List<SkuOfferVO> allOffers = new ArrayList<>(181);
+        List<StockVO> allStocks = new ArrayList<>(181);
+        recalled181.add(new ProductCandidateSnapshot("p-bread", List.of("sku-bread")));
+        allOffers.add(new SkuOfferVO("sku-bread", "p-bread", "m-1", "s-1", "全麦吐司面包", "200g", 650L, 1L, "PUBLISHED", "ACTIVE", "", "早餐烘焙", "food"));
+        allStocks.add(new StockVO("m-1", "s-1", "sku-bread", 10L, 0L, 1L));
+        recalled181.add(new ProductCandidateSnapshot("p-milk", List.of("sku-milk")));
+        allOffers.add(new SkuOfferVO("sku-milk", "p-milk", "m-1", "s-1", "纯牛奶", "250ml", 450L, 1L, "PUBLISHED", "ACTIVE", "", "早餐乳品", "food"));
+        allStocks.add(new StockVO("m-1", "s-1", "sku-milk", 10L, 0L, 1L));
+        for (int i = 0; i < 176; i++) {
+            String pid = "p-food-" + i;
+            String sid = "sku-food-" + i;
+            recalled181.add(new ProductCandidateSnapshot(pid, List.of(sid)));
+            allOffers.add(new SkuOfferVO(sid, pid, "m-1", "s-1", "早餐面包零食" + i, "100g", 500L, 1L, "PUBLISHED", "ACTIVE", "", "食品饮料", "food"));
+            allStocks.add(new StockVO("m-1", "s-1", sid, 10L, 0L, 1L));
+        }
+        List<String> fruitSkus = List.of("sku-apple", "sku-grape", "sku-banana");
+        recalled181.add(new ProductCandidateSnapshot("p-apple", List.of("sku-apple")));
+        allOffers.add(new SkuOfferVO("sku-apple", "p-apple", "m-2", "s-2", "红富士苹果", "2个装", 580L, 1L, "PUBLISHED", "ACTIVE", "", "脆甜鲜切", "fruit"));
+        allStocks.add(new StockVO("m-2", "s-2", "sku-apple", 8L, 0L, 1L));
+        recalled181.add(new ProductCandidateSnapshot("p-grape", List.of("sku-grape")));
+        allOffers.add(new SkuOfferVO("sku-grape", "p-grape", "m-2", "s-2", "无籽青提", "300g", 980L, 1L, "PUBLISHED", "ACTIVE", "", "新鲜现摘", "fruit"));
+        allStocks.add(new StockVO("m-2", "s-2", "sku-grape", 8L, 0L, 1L));
+        recalled181.add(new ProductCandidateSnapshot("p-banana", List.of("sku-banana")));
+        allOffers.add(new SkuOfferVO("sku-banana", "p-banana", "m-1", "s-1", "进口甜心香蕉", "3根", 490L, 1L, "PUBLISHED", "ACTIVE", "", "自然熟", "fruit"));
+        allStocks.add(new StockVO("m-1", "s-1", "sku-banana", 12L, 0L, 1L));
+        assertEquals(181, recalled181.size());
+
+        when(fx.catalog.candidateRecall(anyList(), anyInt())).thenAnswer(inv -> {
+            List<String> terms = inv.getArgument(0);
+            assertTrue(terms != null && terms.size() <= 8, "词元上限必须 <= 8: " + terms);
+            return terms.contains("fruit") ? recalled181 : recalled181.subList(0, 178);
+        });
+        Map<String, SkuOfferVO> offerMap = new java.util.LinkedHashMap<>();
+        for (SkuOfferVO o : allOffers) offerMap.put(o.skuId(), o);
+        when(fx.catalog.availableOffers(anyList())).thenAnswer(inv -> {
+            List<String> ids = inv.getArgument(0);
+            return ids
+                .stream()
+                .map(offerMap::get)
+                .filter(o -> o != null)
+                .toList();
+        });
+        when(fx.inventory.stocks(anyList())).thenReturn(allStocks);
+
+        String addFruitQuestion = "再加一款水果，总价别超25元";
+        when(fx.conversations.beginTurn("buyer-1", "conv-add-fruit", addFruitQuestion)).thenReturn(
+            new ConversationTurnVO("conv-add-fruit", "buyer-1", "tok-add-fruit")
+        );
+        when(fx.conversations.turnStatus("buyer-1", "conv-add-fruit")).thenReturn(new ConversationTurnStatusVO("conv-add-fruit", "RUNNING", null));
+        when(fx.proposals.proposals("buyer-1", "conv-add-fruit")).thenReturn(List.of(prior));
+        when(fx.engine.supportsUiStateRecall()).thenReturn(true);
+        // 模拟 /v1/recall 因历史早餐上下文把“早餐/面包/牛奶”排在“水果”前面
+        when(fx.engine.recall(eq(addFruitQuestion), anyList(), any(), anyList(), eq(breakfastUiState))).thenReturn(
+            new AiRecallVO("早餐 面包 牛奶 水果", List.of("早餐", "面包", "牛奶", "水果"))
+        );
+        ArgumentCaptor<AiQueryEntity> queryCaptor = ArgumentCaptor.forClass(AiQueryEntity.class);
+        when(fx.engine.query(queryCaptor.capture())).thenReturn(
+            new AiAnswerVO(
+                "已保留全麦吐司面包与纯牛奶，并为您加上进口甜心香蕉，总价 15.90 元。",
+                "LLM",
+                "LOCAL_CHAR_NGRAM_DEMO",
+                "水果 早餐",
+                "",
+                List.of(),
+                List.of(
+                    new AiRecommendationVO("sku-bread", 1, "保留早餐主食"),
+                    new AiRecommendationVO("sku-milk", 1, "保留早餐牛奶"),
+                    new AiRecommendationVO("sku-banana", 1, "新增高性价比水果")
+                ),
+                16L,
+                2500L,
+                false,
+                List.of()
+            )
+        );
+        when(fx.turns.supportsMessageBlocks()).thenReturn(true);
+        when(fx.turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString())).thenAnswer(inv ->
+            ProposalAggregate.create("buyer-1", "conv-add-fruit", inv.getArgument(3), BASE_TIME.plusSeconds(600), BASE_TIME)
+        );
+
+        ShoppingAiCaseImpl useCase = fx.newCase12();
+        ChatResult result = useCase.chat("buyer-1", "conv-add-fruit", addFruitQuestion, breakfastUiState);
+        assertNotNull(result.proposal());
+        assertEquals(3, result.proposal().items().size());
+
+        // 1. 严格守住单次 candidateRecall SQL 不变量（times(1)），且新增“水果/fruit”置于 effectiveTerms 最前端（排在历史早餐词之前）
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> termsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(fx.catalog, times(1)).candidateRecall(termsCaptor.capture(), eq(CandidateResolver.LEXICAL_RECALL_LIMIT));
+        List<String> effectiveTerms = termsCaptor.getValue();
+        assertEquals("水果", effectiveTerms.get(0), "本轮新增词“水果”必须排在 effectiveTerms 首位: " + effectiveTerms);
+        assertEquals("fruit", effectiveTerms.get(1), "本轮新增分类码“fruit”必须紧随排在历史早餐词之前: " + effectiveTerms);
+        assertTrue(effectiveTerms.indexOf("fruit") < effectiveTerms.indexOf("早餐"), "新增品类词必须排在历史轮次词之前: " + effectiveTerms);
+
+        // 2. 传给 Python 的 offers 前 12 个 shortlist 席位必须同时包含固定的 uiState 早餐 SKU 与全部新增 fruit 候选，绝不被 176 款 food 挤出
+        List<String> shortlistedTop12 = queryCaptor
+            .getValue()
+            .offers()
+            .subList(0, 12)
+            .stream()
+            .map(o -> o.skuId())
+            .toList();
+        assertEquals("sku-bread", shortlistedTop12.get(0), "固定的 uiState 已选 SKU 应排在候选首位");
+        assertEquals("sku-milk", shortlistedTop12.get(1), "固定的 uiState 已选 SKU 应排在候选次席");
+        assertTrue(
+            shortlistedTop12.containsAll(fruitSkus),
+            "181 款召回下前 12 个 shortlist 席位必须保席包含新增 fruit 品类候选，实际 top12=" + shortlistedTop12
+        );
+
+        // 3. 验证口语缩略增量请求“加瓶水”同样保持 times(1) 单次 SQL 并将饮用水词元置于最前
+        clearInvocations(fx.catalog);
+        try (CandidateResolver resolver = new CandidateResolver(fx.engine, fx.catalog, fx.inventory)) {
+            resolver.resolve("加瓶水", new AiRecallVO("面包 牛奶 水", List.of("面包", "牛奶")), prior, breakfastUiState);
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<String>> waterTermsCaptor = ArgumentCaptor.forClass(List.class);
+            verify(fx.catalog, times(1)).candidateRecall(waterTermsCaptor.capture(), eq(CandidateResolver.LEXICAL_RECALL_LIMIT));
+            List<String> waterTerms = waterTermsCaptor.getValue();
+            assertEquals("矿泉水", waterTerms.get(0), "“加瓶水”必须展开饮用水词元并置于首位: " + waterTerms);
+            assertTrue(
+                waterTerms.contains("纯净水") && waterTerms.indexOf("纯净水") < waterTerms.indexOf("面包"),
+                "饮用水词元必须排在历史词之前: " + waterTerms
+            );
+        }
+    }
+
+    private static final class StatefulProposalRepo implements IProposalRepository {
+
+        private final Map<String, ProposalVO> proposals = new ConcurrentHashMap<>();
+
+        @Override
+        public void insert(ProposalVO proposal) {
+            proposals.put(proposal.id(), proposal);
+        }
+
+        @Override
+        public ProposalVO proposal(String id, boolean lock) {
+            return proposals.get(id);
+        }
+
+        @Override
+        public List<ProposalVO> proposals(String actor, String conversation) {
+            return proposals
+                .values()
+                .stream()
+                .filter(p -> actor.equals(p.userId()) && conversation.equals(p.conversationId()))
+                .toList();
+        }
+
+        @Override
+        public void proposalState(String id, String status, String selectionHash) {
+            proposals.computeIfPresent(id, (k, old) ->
+                new ProposalVO(old.id(), old.userId(), old.conversationId(), status, old.items(), selectionHash, old.expiresAt())
+            );
+        }
+    }
+
     private static void assertCode(ResponseCode expected, Runnable action) {
         AppException ex = assertThrows(AppException.class, action::run);
         assertEquals(expected.getCode(), ex.getCode());
@@ -1108,6 +2051,14 @@ class ShoppingAiCaseDecompositionTest {
         @Override
         public boolean requestTurnCancel(String id, String actor) {
             return false;
+        }
+
+        @Override
+        public boolean renameConversation(String id, String actor, String title) {
+            ConversationVO c = conversations.get(id);
+            if (c == null || !actor.equals(c.userId())) return false;
+            conversations.put(id, new ConversationVO(c.id(), c.userId(), title, c.createdAt(), c.lastActiveAt(), c.summary()));
+            return true;
         }
     }
 

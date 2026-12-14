@@ -8,14 +8,20 @@ import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.cases.shoppingai.model.KnowledgeDebugResult;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
+import cn.bugstack.ai.domain.catalog.model.valobj.CategoryVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
+import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
+import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
@@ -26,8 +32,11 @@ import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.springframework.beans.factory.DisposableBean;
@@ -49,12 +58,16 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     private final ICatalogService catalog;
     private final IUserAccountService accounts;
     private final IProposalConfirmationCase confirmation;
+    private final Clock clock;
     private final CandidateResolver candidateResolver;
     private final ShoppingAiTurnCoordinator turnCoordinator;
     private final AtomicBoolean recallLifecycleRunning = new AtomicBoolean(false);
 
     @Autowired(required = false)
     private cn.bugstack.ai.cases.catalog.ICatalogQueryCase catalogQuery;
+
+    @Autowired(required = false)
+    private IMerchantService merchants;
 
     @Value("${campus.proposal.minutes:10}")
     private long proposalMinutes = 10;
@@ -112,6 +125,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         this.catalog = catalog;
         this.accounts = accounts;
         this.confirmation = confirmation;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
         this.candidateResolver = new CandidateResolver(engine, catalog, inventory);
         EvidenceAssembler evidenceAssembler = new EvidenceAssembler(knowledge);
         this.turnCoordinator = new ShoppingAiTurnCoordinator(
@@ -125,8 +139,47 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             orderQuery,
             candidateResolver,
             evidenceAssembler,
-            () -> this.proposalMinutes
+            () -> this.proposalMinutes,
+            this::resolveMerchantNames,
+            this::resolveCategoryNames
         );
+    }
+
+    private Map<String, String> resolveMerchantNames(List<String> merchantIds) {
+        if (merchants == null || merchantIds == null || merchantIds.isEmpty()) return Map.of();
+        Map<String, String> result = new LinkedHashMap<>();
+        for (int start = 0; start < merchantIds.size(); start += 100) {
+            List<String> batch = merchantIds.subList(start, Math.min(start + 100, merchantIds.size()));
+            List<MerchantVO> loaded = merchants.findAll(batch);
+            if (loaded == null) continue;
+            for (MerchantVO merchant : loaded) {
+                if (merchant == null || merchant.id() == null || merchant.id().isBlank()) continue;
+                String displayName =
+                    merchant.name() != null && !merchant.name().isBlank()
+                        ? merchant.name().strip()
+                        : merchant.storeName() != null
+                          ? merchant.storeName().strip()
+                          : "";
+                if (!displayName.isEmpty()) {
+                    result.putIfAbsent(merchant.id(), displayName);
+                }
+            }
+        }
+        return result;
+    }
+
+    private Map<String, String> resolveCategoryNames() {
+        if (catalog == null) return Map.of();
+        List<CategoryVO> loaded = catalog.categories();
+        if (loaded == null || loaded.isEmpty()) return Map.of();
+        Map<String, String> result = new LinkedHashMap<>();
+        for (CategoryVO category : loaded) {
+            if (category == null || category.code() == null || category.code().isBlank()) continue;
+            if (category.name() != null && !category.name().isBlank()) {
+                result.putIfAbsent(category.code().strip(), category.name().strip());
+            }
+        }
+        return result;
     }
 
     @Override
@@ -188,9 +241,20 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     @Transactional(propagation = Propagation.NEVER)
     @Override
     public ChatResult chat(String actor, String conversationId, String question) {
+        return chat(actor, conversationId, question, null);
+    }
+
+    @Override
+    public boolean supportsUiState() {
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chat(String actor, String conversationId, String question, AiUiStateVO uiState) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
-        return turnCoordinator.runTurn(cleanActor, conversationId, question, null, null, null, null, null, null);
+        return turnCoordinator.runTurn(cleanActor, conversationId, question, uiState, null, null, null, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -246,6 +310,11 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         return true;
     }
 
+    @Override
+    public boolean supportsStreamBlocks() {
+        return true;
+    }
+
     @Transactional(propagation = Propagation.NEVER)
     @Override
     public ChatResult chatStream(
@@ -259,6 +328,34 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
+        return chatStream(
+            actor,
+            conversationId,
+            question,
+            conversationReady,
+            stageListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            null,
+            progress
+        );
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress
+    ) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
         return turnCoordinator.runTurn(
@@ -270,7 +367,86 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             deltaListener,
             proposalPreviewListener,
             resetListener,
+            blockEventListener,
             progress
+        );
+    }
+
+    @Override
+    public boolean supportsStreamStageTelemetry() {
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<AiStreamStageVO> stageEventListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress
+    ) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        return turnCoordinator.runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            uiState,
+            conversationReady,
+            null,
+            stageEventListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            progress
+        );
+    }
+
+    @Override
+    public boolean supportsStreamCancellation() {
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatStream(
+        String actor,
+        String conversationId,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<AiStreamStageVO> stageEventListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress,
+        BooleanSupplier cancelled
+    ) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        return turnCoordinator.runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            uiState,
+            conversationReady,
+            null,
+            stageEventListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            progress,
+            cancelled
         );
     }
 
@@ -287,7 +463,9 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         String cleanConversation = ShoppingAiTurnCoordinator.cleanId(conversation, "会话编号");
         accounts.requireActive(cleanActor);
-        return conversations.requestTurnCancel(cleanActor, cleanConversation);
+        ConversationTurnStatusVO status = conversations.requestTurnCancel(cleanActor, cleanConversation);
+        turnCoordinator.signalLocalCancel(cleanConversation);
+        return status;
     }
 
     @Override
@@ -306,6 +484,14 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     }
 
     @Override
+    public ConversationVO renameConversation(String actor, String conversation, String title) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        String cleanConversation = ShoppingAiTurnCoordinator.cleanId(conversation, "会话编号");
+        accounts.requireActive(cleanActor);
+        return conversations.renameConversation(cleanActor, cleanConversation, title);
+    }
+
+    @Override
     public List<ProposalVO> proposals(String actor, String conversation) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         String cleanConversation = ShoppingAiTurnCoordinator.cleanId(conversation, "会话编号");
@@ -318,12 +504,17 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         String cleanConversation = ShoppingAiTurnCoordinator.cleanId(conversation, "会话编号");
         accounts.requireActive(cleanActor);
-        return ProposalViewAssembler.assemble(proposals.proposals(cleanActor, cleanConversation), catalog);
+        return ProposalViewAssembler.assemble(proposals.proposals(cleanActor, cleanConversation), catalog, clock.instant());
     }
 
     @Override
     public ProposalVO confirm(String actor, String id, List<String> selected) {
         return confirmation.confirm(actor, id, selected);
+    }
+
+    @Override
+    public ProposalVO confirm(String actor, String id, List<String> selected, Map<String, Integer> itemQuantities) {
+        return confirmation.confirm(actor, id, selected, itemQuantities);
     }
 
     @Override

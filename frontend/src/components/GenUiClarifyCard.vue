@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
+import { computed, reactive } from 'vue';
 import {
   buildClarifiedPrompt,
   CLARIFY_PREFERENCE_GROUPS,
+  isClarifyOptionSelected,
+  normalizeClarifyValueList,
+  toggleClarifySelection,
   type ClarifyGroup,
+  type ClarifySelectionMap,
 } from '../services/guide-helpers';
 
 defineProps<{
@@ -14,17 +18,29 @@ const emit = defineEmits<{
   prompt: [query: string];
 }>();
 
-const selected = reactive<Partial<Record<ClarifyGroup['key'], string>>>({
-  budget: '预算30元以内',
-  scene: '泡面和无糖乌龙茶',
-});
+const selected = reactive<ClarifySelectionMap>({});
+
+const selectedCount = computed(() =>
+  CLARIFY_PREFERENCE_GROUPS.reduce(
+    (sum, g) => sum + normalizeClarifyValueList(selected[g.key]).length,
+    0,
+  ),
+);
+
+function isOptionSelected(key: ClarifyGroup['key'], value: string): boolean {
+  return isClarifyOptionSelected(selected[key], value);
+}
 
 function toggleOption(key: ClarifyGroup['key'], value: string) {
-  selected[key] = selected[key] === value ? undefined : value;
+  const next = toggleClarifySelection(selected, key, value, key !== 'budget');
+  selected[key] = next[key];
 }
 
 function submitSelection() {
-  const query = buildClarifiedPrompt(selected);
+  if (selectedCount.value === 0) return;
+  const query = buildClarifiedPrompt(
+    selected as Partial<Record<ClarifyGroup['key'], string | string[]>>,
+  );
   if (query) {
     emit('prompt', query);
   }
@@ -35,7 +51,7 @@ function submitSelection() {
   <section class="genui-clarify-widget" aria-label="偏好快速选择器">
     <header class="genui-widget-head">
       <div class="genui-widget-title">
-        <span class="genui-widget-badge">GenUI · 需求微调</span>
+        <span class="genui-widget-badge">快速筛选偏好</span>
         <strong>勾选偏好，立刻生成校内现货方案</strong>
       </div>
     </header>
@@ -49,8 +65,8 @@ function submitSelection() {
             :key="opt.label"
             type="button"
             class="genui-clarify-chip"
-            :class="{ 'is-selected': selected[group.key] === opt.value }"
-            :aria-pressed="selected[group.key] === opt.value"
+            :class="{ 'is-selected': isOptionSelected(group.key, opt.value) }"
+            :aria-pressed="isOptionSelected(group.key, opt.value)"
             :disabled="disabled"
             @click="toggleOption(group.key, opt.value)"
           >
@@ -64,11 +80,12 @@ function submitSelection() {
       <button
         type="button"
         class="genui-clarify-submit"
-        :disabled="disabled"
+        :disabled="disabled || selectedCount === 0"
+        :title="selectedCount === 0 ? '请先至少选择一项偏好' : '按所选偏好生成校内现货方案'"
         @click="submitSelection"
       >
-        <Icon name="sparkles" :size="14" />
-        <span>按所选条件生成现货方案</span>
+        <Icon name="sparkles" :size="13" />
+        <span>直接按此推荐</span>
       </button>
     </div>
   </section>

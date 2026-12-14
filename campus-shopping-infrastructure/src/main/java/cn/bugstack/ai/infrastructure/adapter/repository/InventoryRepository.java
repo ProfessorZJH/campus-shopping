@@ -8,7 +8,10 @@ import cn.bugstack.ai.infrastructure.dao.IInventoryDao;
 import cn.bugstack.ai.infrastructure.dao.po.*;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import jakarta.annotation.Resource;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -19,6 +22,9 @@ public class InventoryRepository implements IInventoryRepository {
 
     @Resource
     private IInventoryDao dao;
+
+    @Autowired(required = false)
+    private Clock clock;
 
     public long countMovements(String merchant) {
         return dao.countMovements(merchant);
@@ -78,6 +84,7 @@ public class InventoryRepository implements IInventoryRepository {
     }
 
     public void movement(StockVO s, String type, int q, String key) {
+        Instant now = clock == null ? Instant.now() : clock.instant();
         dao.recordMovement(
             StockMovementPO.builder()
                 .id(UUID.randomUUID().toString())
@@ -87,6 +94,7 @@ public class InventoryRepository implements IInventoryRepository {
                 .type(type)
                 .quantity(q)
                 .bizKey(key)
+                .createdAt(now)
                 .build()
         );
     }

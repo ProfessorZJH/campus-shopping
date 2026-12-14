@@ -17,13 +17,17 @@ import cn.bugstack.ai.api.dto.ImageSearchResponseDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugHitResponseDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugRequestDTO;
 import cn.bugstack.ai.api.dto.KnowledgeDebugResponseDTO;
+import cn.bugstack.ai.api.dto.MessageBlockResponseDTO;
 import cn.bugstack.ai.api.dto.MessageResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalItemResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalResponseDTO;
+import cn.bugstack.ai.api.dto.RenameConversationRequestDTO;
+import cn.bugstack.ai.api.dto.UiStateDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -41,9 +45,11 @@ import org.springframework.web.bind.annotation.*;
 public class ShoppingAiController implements IShoppingAiApi {
 
     private static final int MAX_ID_LENGTH = 64;
+    private static final int MAX_CONVERSATION_TITLE_LENGTH = 60;
     private static final int MAX_CHAT_QUESTION_LENGTH = 2000;
     private static final int MAX_DEBUG_QUESTION_LENGTH = 1000;
     private static final int MAX_SELECTED_SKUS = 20;
+    private static final int MAX_SKU_QUANTITY = 99;
 
     @Resource
     private IShoppingAiCase shopping;
@@ -57,7 +63,11 @@ public class ShoppingAiController implements IShoppingAiApi {
             required(request);
             String conversationId = optionalId(request.getConversationId(), "会话编号");
             String question = cleanPrompt(request.getQuestion(), "问题", MAX_CHAT_QUESTION_LENGTH);
-            var result = shopping.chat(currentActor, conversationId, question);
+            AiUiStateVO uiState = toUiState(request.getUiState());
+            var result =
+                uiState != null && shopping.supportsUiState()
+                    ? shopping.chat(currentActor, conversationId, question, uiState)
+                    : shopping.chat(currentActor, conversationId, question);
             var answer = result.answer();
             var citations = answer.citations() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : answer.citations();
             return ChatResponseDTO.builder()
@@ -75,6 +85,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .proposal(proposal(result.proposal()))
                 .latencyMs(answer.latencyMs())
                 .budgetMaxCent(answer.budgetMaxCent())
+                .blocks(messageBlocks(answer.blocks()))
                 .build();
         });
     }
@@ -136,20 +147,36 @@ public class ShoppingAiController implements IShoppingAiApi {
         return execute(() -> {
             String currentActor = cleanActor(principal);
             offset(page, size);
-            return shopping
-                .conversations(currentActor, page, size)
-                .stream()
-                .map(c ->
-                    ConversationResponseDTO.builder()
-                        .id(c.id())
-                        .title(c.title())
-                        .createdAt(c.createdAt())
-                        .lastActiveAt(c.lastActiveAt())
-                        .summary(c.summary())
-                        .build()
-                )
-                .toList();
+            return shopping.conversations(currentActor, page, size).stream().map(ShoppingAiController::conversation).toList();
         });
+    }
+
+    /** 重命名本人导购会话标题。 */
+    @Override
+    @PatchMapping("/ai/conversations/{conversationId}")
+    public Response<ConversationResponseDTO> renameConversation(
+        @PathVariable("conversationId") String conversationId,
+        @RequestBody RenameConversationRequestDTO request,
+        Principal principal
+    ) {
+        return execute(() -> {
+            String currentActor = cleanActor(principal);
+            String cleanConversationId = requiredId(conversationId, "会话编号");
+            RenameConversationRequestDTO body = required(request);
+            String cleanTitle = cleanConversationTitle(body.getTitle());
+            return conversation(shopping.renameConversation(currentActor, cleanConversationId, cleanTitle));
+        });
+    }
+
+    private static ConversationResponseDTO conversation(cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO c) {
+        require(c != null, ResponseCode.NOT_FOUND);
+        return ConversationResponseDTO.builder()
+            .id(c.id())
+            .title(c.title())
+            .createdAt(c.createdAt())
+            .lastActiveAt(c.lastActiveAt())
+            .summary(c.summary())
+            .build();
     }
 
     /** 加载已重新核验知识权限的历史回答。 */
@@ -176,6 +203,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                                 .toList()
                         )
                         .citationStatus(citationStatus(m))
+                        .blocks(messageBlocks(m.blocks()))
                         .build();
                 })
                 .toList();
@@ -203,6 +231,24 @@ public class ShoppingAiController implements IShoppingAiApi {
             .status(status.status())
             .cancelRequestedAt(status.cancelRequestedAt())
             .build();
+    }
+
+    private List<MessageBlockResponseDTO> messageBlocks(List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO> blocks) {
+        if (blocks == null || blocks.isEmpty()) return List.of();
+        return blocks
+            .stream()
+            .filter(b -> b != null)
+            .map(b ->
+                MessageBlockResponseDTO.builder()
+                    .id(b.id())
+                    .kind(b.kind())
+                    .text(b.isMarkdown() ? b.text() : null)
+                    .component(b.isUi() ? b.component() : null)
+                    .status(b.status())
+                    .props(b.isUi() ? b.props() : null)
+                    .build()
+            )
+            .toList();
     }
 
     private String citationStatus(cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO message) {
@@ -234,8 +280,14 @@ public class ShoppingAiController implements IShoppingAiApi {
         return execute(() -> {
             String currentActor = cleanActor(principal);
             String cleanProposalId = requiredId(proposalId, "提案编号");
-            List<String> selectedSkuIds = cleanSkuIds(required(request).getSelectedSkuIds());
-            return proposal(shopping.confirm(currentActor, cleanProposalId, selectedSkuIds));
+            ConfirmProposalRequestDTO body = required(request);
+            List<String> selectedSkuIds = cleanSkuIds(body.getSelectedSkuIds());
+            Map<String, Integer> itemQuantities = cleanItemQuantities(body.getItemQuantities());
+            return proposal(
+                itemQuantities.isEmpty()
+                    ? shopping.confirm(currentActor, cleanProposalId, selectedSkuIds)
+                    : shopping.confirm(currentActor, cleanProposalId, selectedSkuIds, itemQuantities)
+            );
         });
     }
 
@@ -317,6 +369,11 @@ public class ShoppingAiController implements IShoppingAiApi {
         return text(value, field, maxLength);
     }
 
+    private static String cleanConversationTitle(String value) {
+        require(value != null && !hasAnyControlChar(value), ResponseCode.ILLEGAL_PARAMETER);
+        return text(value, "会话标题", MAX_CONVERSATION_TITLE_LENGTH);
+    }
+
     private static List<String> cleanSkuIds(List<String> raw) {
         require(raw != null && !raw.isEmpty() && raw.size() <= MAX_SELECTED_SKUS, ResponseCode.ILLEGAL_PARAMETER);
         TreeSet<String> sorted = new TreeSet<>();
@@ -325,6 +382,25 @@ public class ShoppingAiController implements IShoppingAiApi {
             require(sorted.add(cleanSku), ResponseCode.ILLEGAL_PARAMETER);
         }
         return List.copyOf(sorted);
+    }
+
+    private static Map<String, Integer> cleanItemQuantities(Map<String, Integer> raw) {
+        if (raw == null || raw.isEmpty()) return Map.of();
+        require(raw.size() <= MAX_SELECTED_SKUS, ResponseCode.ILLEGAL_PARAMETER);
+        Map<String, Integer> cleaned = new LinkedHashMap<>(Math.max(4, raw.size() * 2));
+        for (Map.Entry<String, Integer> entry : raw.entrySet()) {
+            require(entry != null, ResponseCode.ILLEGAL_PARAMETER);
+            String cleanSku = requiredId(entry.getKey(), "SKU");
+            Integer qty = entry.getValue();
+            require(qty != null && qty >= 1 && qty <= MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
+            require(cleaned.putIfAbsent(cleanSku, qty) == null, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return Collections.unmodifiableMap(cleaned);
+    }
+
+    private static AiUiStateVO toUiState(UiStateDTO raw) {
+        if (raw == null) return null;
+        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab());
     }
 
     private static boolean hasAnyControlChar(String value) {

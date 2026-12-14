@@ -395,18 +395,39 @@ const daypartAiPrompt = computed(() => {
   return '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶';
 });
 
+const discoveryCatalogPool = computed(() => {
+  const seen = new Set<string>();
+  const list: Array<DiscoveryProductItem & { categoryCode?: string }> = [];
+  const pushAll = (source?: Array<DiscoveryProductItem & { categoryCode?: string }>) => {
+    for (const p of Array.isArray(source) ? source : []) {
+      if (!p?.productId || seen.has(p.productId)) continue;
+      seen.add(p.productId);
+      list.push(p);
+    }
+  };
+  pushAll(props.products);
+  pushAll(props.discovery?.hotProducts as Array<DiscoveryProductItem & { categoryCode?: string }>);
+  pushAll(
+    props.discovery?.recommendedProducts as Array<DiscoveryProductItem & { categoryCode?: string }>,
+  );
+  pushAll(
+    props.discovery?.recentProducts as Array<DiscoveryProductItem & { categoryCode?: string }>,
+  );
+  return list;
+});
+
 function scenePriceText(categoryCode: string): string {
-  const cent = resolveSceneMinPriceCent(props.products, categoryCode);
+  const cent = resolveSceneMinPriceCent(discoveryCatalogPool.value, categoryCode);
   return cent > 0 ? '¥' + (cent / 100).toFixed(2) + '起' : '现货自提';
 }
 
 function sceneCountText(categoryCode: string): string {
-  const cnt = resolveSceneInStockCount(props.products, categoryCode);
+  const cnt = resolveSceneInStockCount(discoveryCatalogPool.value, categoryCode);
   return cnt > 0 ? cnt + '款现货' : '';
 }
 
 const topValueProducts = computed(() => {
-  const list = (props.products || [])
+  const list = discoveryCatalogPool.value
     .filter(
       (p) =>
         Array.isArray(p?.skus) &&

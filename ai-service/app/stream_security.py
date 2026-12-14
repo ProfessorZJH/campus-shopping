@@ -163,6 +163,15 @@ class StreamSecurityBuffer:
         cut = max(0, total_len - self.lookahead_chars)
         while cut < total_len and len(pending[cut:].encode('utf-8')) > self.lookahead_max_bytes:
             cut += 1
+        if cut > 0:
+            # 防止内联实体芯片 [[sku:ID|Label]] 或 [[cite:ID|Label]] 被前瞻切片腰斩导致前端半截闪烁。
+            last_open = pending.rfind('[[', 0, cut + 1)
+            if last_open != -1 and pending.find(']]', last_open + 2, cut) == -1:
+                tail_seg = pending[last_open:]
+                if len(tail_seg) <= 160 and '\n' not in tail_seg:
+                    cut = last_open
+            elif cut == total_len and pending[cut - 1] == '[':
+                cut -= 1
         return cut
 
     def feed(self, chunk: str) -> str:

@@ -399,7 +399,7 @@ class _ProviderCore:
                 raise RuntimeError("未配置真实模型")
             clean_payload = minimized(payload)
             data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=True, json_mode=json_mode)
-            headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity", "Connection": "close"})
+            headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity"})
             url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
             audit(s.llm_url, "completion.stream", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
 

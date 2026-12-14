@@ -510,15 +510,39 @@ class AuditAndObservabilityTest {
         MockHttpServletResponse resCtx = new MockHttpServletResponse();
         filter.doFilter(reqCtx, resCtx, okChain);
 
-        MockHttpServletRequest reqHuge = new MockHttpServletRequest("GET", "/seg".repeat(300));
+        MockHttpServletRequest reqHuge = new MockHttpServletRequest("GET", "/api/v1" + "/seg".repeat(300));
         MockHttpServletResponse resHuge = new MockHttpServletResponse();
         filter.doFilter(reqHuge, resHuge, okChain);
+
+        // 5. 静态前端资源跳过路由延迟/状态指标采集，但保持 X-Request-ID 与 traceparent 响应头完整
+        for (String staticPath : List.of(
+            "/",
+            "/index.html",
+            "/src/styles/consumer.css",
+            "/chunks/Guide.js",
+            "/images/logo.png",
+            "/vendor/vue.js",
+            "/ui.bundle.js",
+            "/favicon.ico"
+        )) {
+            MockHttpServletRequest reqStatic = new MockHttpServletRequest("GET", staticPath);
+            MockHttpServletResponse resStatic = new MockHttpServletResponse();
+            filter.doFilter(reqStatic, resStatic, okChain);
+            assertNotNull(resStatic.getHeader("X-Request-ID"));
+            assertTrue(W3C_TRACEPARENT.matcher(resStatic.getHeader("traceparent")).matches());
+        }
 
         var snap = registry.snapshot();
         assertEquals(0L, snap.inFlightRequests());
         assertEquals(7L, snap.totalRequests());
         assertEquals(6L, snap.status2xxCount());
         assertEquals(1L, snap.status5xxCount());
+        assertTrue(
+            snap
+                .routes()
+                .stream()
+                .allMatch(r -> r.route().startsWith("/api/") || r.route().equals("/_other"))
+        );
         assertTrue(
             snap
                 .routes()

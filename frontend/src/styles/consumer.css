@@ -11440,6 +11440,10 @@ html[data-consumer-theme='taobao'] body,
   transform-origin: center center;
 }
 
+.pdp-v2-triptych-frame.is-zoom-detail img.is-placeholder {
+  transform: none;
+}
+
 .pdp-v2-triptych-card figcaption {
   text-align: center;
   font-size: 13px;
@@ -11730,4 +11734,269 @@ html[data-consumer-theme='taobao'] body,
   margin-top: 2px !important;
   padding-top: 2px !important;
   min-height: 30px !important;
+}
+
+/* 移动端头栏触控热区达标（>= 36px），同时保持紧凑不换行与零横向溢出 */
+@media (max-width: 768px) {
+  .bt-utility-inner {
+    min-height: 44px;
+    padding: 4px 12px;
+  }
+
+  .bt-zone-trigger {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+
+  .user-menu-btn {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 10px 0 4px;
+  }
+
+  .account-pill {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .bt-utility-bar .header-login {
+    min-height: 36px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .big-search,
+  .big-search.is-subpage,
+  .consumer-mode-taobao .big-search {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 3px 0 12px;
+  }
+
+  .big-search input {
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .big-search button,
+  .big-search.is-subpage button,
+  .consumer-mode-taobao .big-search button {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 15px;
+    font-size: 12.5px;
+  }
+}
+
+/* ==========================================================================
+   V5.4 Consumer E-Commerce UX Hardening（搜索清除、商品卡片防溢出、订单自提守卫、移动端触控热区）
+   ========================================================================== */
+
+.big-search .big-search-clear,
+.big-search.is-subpage .big-search-clear,
+.header-jd .big-search .big-search-clear,
+.header-youpin .big-search .big-search-clear,
+.header-xiaohongshu .big-search .big-search-clear {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.big-search .big-search-clear:hover,
+.big-search.is-subpage .big-search-clear:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+@media (max-width: 768px) {
+  .big-search .big-search-clear,
+  .big-search.is-subpage .big-search-clear,
+  .consumer-mode-taobao .big-search .big-search-clear,
+  .header-jd .big-search .big-search-clear,
+  .header-youpin .big-search .big-search-clear,
+  .header-xiaohongshu .big-search .big-search-clear {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    box-shadow: none;
+  }
+}
+
+.product-store-chip-row {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.product-store-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.cart-empty-box,
+.auth-gate-card {
+  max-width: 520px;
+  margin: 28px auto;
+  padding: 36px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card, 14px);
+}
+
+.checkout-ritual-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin: 10px 0 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.checkout-ritual-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checkout-ritual-row span {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.checkout-ritual-row strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.checkout-confirm-submit {
+  white-space: nowrap;
+}
+
+.orders-pickup-hero.is-preparing {
+  border-color: #e5e7eb;
+  background: linear-gradient(180deg, #f9fafb 0%, #ffffff 52%);
+  box-shadow: 0 4px 14px rgba(17, 25, 45, 0.04);
+}
+
+.orders-pickup-hero.is-preparing .orders-pickup-hero-bar {
+  border-bottom-color: #eef0f3;
+  background: rgba(107, 114, 128, 0.06);
+}
+
+.orders-pickup-hero.is-preparing .orders-pickup-live-pill {
+  background: #6b7280;
+}
+
+.orders-pickup-hero.is-preparing .orders-pickup-live-sub {
+  color: #4b5563;
+}
+
+.orders-pickup-qr-btn:disabled {
+  background: #e5e7eb;
+  color: #6b7280;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.hero-queue-ticket.is-paused,
+.pickup-queue-badge.is-paused {
+  background: #f3f4f6;
+  color: #6b7280;
+  border-color: #e5e7eb;
+}
+
+.hero-queue-ticket.is-paused strong {
+  font-size: 14px;
+  color: #4b5563;
+}
+
+.detail-error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.detail-error-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.account-security-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-security-status-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.account-security-badge,
+.account-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-logout-bar {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.account-logout-btn {
+  width: 100%;
+  max-width: 320px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--color-danger, #dc2626);
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.account-logout-btn:hover:not(:disabled) {
+  background: var(--color-danger-bg, #fef2f2);
 }

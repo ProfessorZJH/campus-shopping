@@ -46,7 +46,7 @@ UPDATE iam_invitation SET status='ACCEPTED' WHERE id=#{id} AND status='PENDING'
 UPDATE iam_invitation SET status='CANCELED' WHERE merchant_id=#{merchantId} AND target_user_id=#{targetUserId} AND status='PENDING'
     </update>
     <insert id="audit">
-INSERT INTO sys_audit(id,actor_user_id,action,target_id,merchant_id,detail) VALUES(#{id},#{actor},#{action},#{target},#{merchantId},#{detail})
+INSERT INTO sys_audit(id,actor_user_id,action,target_id,merchant_id,detail,created_at) VALUES(#{id},#{actor},#{action},#{target},#{merchantId},#{detail},#{createdAt})
     </insert>
     <select id="auditLogs" resultType="cn.bugstack.ai.infrastructure.dao.po.AuditLogPO">
 SELECT id,actor_user_id,action,target_id,merchant_id,detail,created_at

@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -43,6 +45,7 @@ final class AiGatewayHttpTransport {
 
     private static final int TRACEPARENT_LENGTH = 55;
     private static final int MAX_REQUEST_ID_LENGTH = 128;
+    private static final long CANCEL_POLL_SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
     private static final byte[] EMPTY_BYTES = new byte[0];
     private static final Set<Integer> EXTRACT_CLIENT_REJECT_STATUSES = Set.of(400, 413, 415, 422);
 
@@ -255,6 +258,23 @@ final class AiGatewayHttpTransport {
         Object payload,
         SseResponseReader<T> reader
     ) {
+        return postSseStream(baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, null, reader);
+    }
+
+    <T> T postSseStream(
+        String baseUrl,
+        String key,
+        int timeoutSeconds,
+        ObjectMapper mapper,
+        IAiResourceRepository resources,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
+        String requestId,
+        String path,
+        Object payload,
+        BooleanSupplier cancelled,
+        SseResponseReader<T> reader
+    ) {
         long started = System.nanoTime();
         int timeout = clampTimeoutSeconds(timeoutSeconds);
         // CR-07：总截止时间覆盖许可排队、序列化、建连与完整 SSE 消费全周期。
@@ -269,6 +289,9 @@ final class AiGatewayHttpTransport {
         String failureType = "RemoteStatus";
         try (var permit = resources.acquire()) {
             try {
+                if (isCancelled(cancelled)) {
+                    throw new CancellationException("AI stream cancelled");
+                }
                 String requestBody;
                 try {
                     requestBody = mapper.writeValueAsString(payload);
@@ -294,6 +317,9 @@ final class AiGatewayHttpTransport {
                     releaseBreakerNeutral(breaker, breakerPermit);
                     throw new AppException(ResponseCode.AI_UNAVAILABLE);
                 }
+                if (isCancelled(cancelled)) {
+                    throw new CancellationException("AI stream cancelled");
+                }
                 future = client.sendAsync(httpRequest, responseInfo -> {
                     // 非 2xx 响应无需缓冲错误正文，直接有界丢弃并保持连接干净。
                     AiSseStreamParser.StreamChunkQueue subscriber = new AiSseStreamParser.StreamChunkQueue(
@@ -302,13 +328,12 @@ final class AiGatewayHttpTransport {
                     );
                     AiSseStreamParser.StreamChunkQueue previous = createdStream.getAndSet(subscriber);
                     if (previous != null) previous.close();
-                    if (aborted.get()) subscriber.close();
+                    if (aborted.get() || isCancelled(cancelled)) subscriber.close();
                     return subscriber;
                 });
                 HttpResponse<AiSseStreamParser.StreamChunkQueue> response;
                 try {
-                    long remainingNanos = Math.max(1L, deadline - System.nanoTime());
-                    response = future.get(remainingNanos, TimeUnit.NANOSECONDS);
+                    response = awaitSseResponse(future, deadline, cancelled, aborted, createdStream);
                 } catch (TimeoutException e) {
                     failureType = e.getClass().getSimpleName();
                     aborted.set(true);
@@ -399,6 +424,40 @@ final class AiGatewayHttpTransport {
                 );
             }
         }
+    }
+
+    private static HttpResponse<AiSseStreamParser.StreamChunkQueue> awaitSseResponse(
+        CompletableFuture<HttpResponse<AiSseStreamParser.StreamChunkQueue>> future,
+        long deadline,
+        BooleanSupplier cancelled,
+        AtomicBoolean aborted,
+        AtomicReference<AiSseStreamParser.StreamChunkQueue> createdStream
+    ) throws InterruptedException, ExecutionException, TimeoutException {
+        while (true) {
+            if (isCancelled(cancelled)) {
+                aborted.set(true);
+                AiSseStreamParser.StreamChunkQueue sub = createdStream.get();
+                if (sub != null) sub.close();
+                future.cancel(true);
+                throw new CancellationException("AI stream cancelled");
+            }
+            long remainingNanos = deadline - System.nanoTime();
+            if (remainingNanos <= 0L) {
+                throw new TimeoutException("AI 流式请求总截止时间已耗尽");
+            }
+            long waitNanos = cancelled == null ? remainingNanos : Math.min(remainingNanos, CANCEL_POLL_SLICE_NANOS);
+            try {
+                return future.get(waitNanos, TimeUnit.NANOSECONDS);
+            } catch (TimeoutException sliceTimeout) {
+                if (cancelled == null || deadline - System.nanoTime() <= 0L) {
+                    throw sliceTimeout;
+                }
+            }
+        }
+    }
+
+    private static boolean isCancelled(BooleanSupplier cancelled) {
+        return cancelled != null && cancelled.getAsBoolean();
     }
 
     HttpRequest buildJsonPostRequest(String baseUrl, String path, String key, String requestBody, String acceptHeader, int timeoutSeconds, String requestId) {

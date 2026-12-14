@@ -14,16 +14,24 @@ import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiOfferVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiPriorProposalVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiBlockHydrator;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
@@ -43,10 +51,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -73,7 +87,15 @@ final class ShoppingAiTurnCoordinator {
     private static final int MAX_RAW_PROMPT_PADDING = 128;
     private static final int MAX_REASON_LENGTH = 120;
     private static final long CANCEL_POLL_INTERVAL_NANOS = 200_000_000L;
-    private static final Pattern REPLACEMENT_PATTERN = Pattern.compile("换一个|换一款|还有别的|类似的|便宜点|便宜一些|更便宜");
+    private static final Pattern REPLACEMENT_PATTERN = Pattern.compile(
+        "换成另一款|换成别的|换成其他|换掉|换一个|换一款|还有别的|类似的|替换|便宜点|便宜一些|更便宜"
+    );
+    private static final Pattern BUDGET_HINT_PATTERN = Pattern.compile(
+        "(?:预算|不超过|最多|控制在|限制在|以内|内)\\s*[¥￥]?\\s*(\\d{1,4}(?:\\.\\d{1,2})?)\\s*(?:元|块|rmb|RMB)?|[¥￥]?\\s*(\\d{1,4}(?:\\.\\d{1,2})?)\\s*(?:元|块)\\s*(?:以内|以下|内|左右|预算)?"
+    );
+    private static final Pattern CHINESE_BUDGET_HINT_PATTERN = Pattern.compile(
+        "(?:预算|不超过|最多|控制在|限制在)\\s*([零一二两三四五六七八九十百千]{1,6})\\s*(?:元|块)?|([零一二两三四五六七八九十百千]{1,6})\\s*(?:元|块)\\s*(?:以内|以下|内|左右|预算)?|([零一二两三四五六七八九十百千]{1,6})\\s*(?:以内|以下)"
+    );
     private static final Pattern SENSITIVE_DIAGNOSTIC_PATTERN = Pattern.compile(
         "(?is)(?:" +
             "bearer\\s+[a-z0-9._\\-+/=]{4,}" +
@@ -107,6 +129,9 @@ final class ShoppingAiTurnCoordinator {
     private final CandidateResolver candidateResolver;
     private final EvidenceAssembler evidenceAssembler;
     private final LongSupplier proposalMinutesSupplier;
+    private final Function<List<String>, Map<String, String>> merchantNameResolver;
+    private final Supplier<Map<String, String>> categoryNameResolver;
+    private final ConcurrentHashMap<String, Set<AtomicBoolean>> localCancelFlags = new ConcurrentHashMap<>();
 
     ShoppingAiTurnCoordinator(
         KnowledgeEgressPolicy egress,
@@ -121,6 +146,38 @@ final class ShoppingAiTurnCoordinator {
         EvidenceAssembler evidenceAssembler,
         LongSupplier proposalMinutesSupplier
     ) {
+        this(
+            egress,
+            conversations,
+            proposals,
+            engine,
+            knowledge,
+            clock,
+            turns,
+            orderQuery,
+            candidateResolver,
+            evidenceAssembler,
+            proposalMinutesSupplier,
+            ids -> Map.of(),
+            Map::of
+        );
+    }
+
+    ShoppingAiTurnCoordinator(
+        KnowledgeEgressPolicy egress,
+        IConversationService conversations,
+        IProposalService proposals,
+        IAiEnginePort engine,
+        IKnowledgeCase knowledge,
+        Clock clock,
+        IConversationTurnCase turns,
+        IOrderQueryCase orderQuery,
+        CandidateResolver candidateResolver,
+        EvidenceAssembler evidenceAssembler,
+        LongSupplier proposalMinutesSupplier,
+        Function<List<String>, Map<String, String>> merchantNameResolver,
+        Supplier<Map<String, String>> categoryNameResolver
+    ) {
         this.egress = egress;
         this.conversations = conversations;
         this.proposals = proposals;
@@ -132,6 +189,8 @@ final class ShoppingAiTurnCoordinator {
         this.candidateResolver = candidateResolver;
         this.evidenceAssembler = evidenceAssembler;
         this.proposalMinutesSupplier = proposalMinutesSupplier;
+        this.merchantNameResolver = merchantNameResolver == null ? ids -> Map.of() : merchantNameResolver;
+        this.categoryNameResolver = categoryNameResolver == null ? Map::of : categoryNameResolver;
     }
 
     /** 校验非空标识符：拒绝 NUL/CR/LF 等所有控制字符与超长输入。 */
@@ -174,7 +233,57 @@ final class ShoppingAiTurnCoordinator {
     List<MessageVO> loadHistory(String actor, String conversationId) {
         List<KnowledgeScopeVO> readable = safeReadableScope(actor);
         List<MessageVO> messages = boundHistory(conversations.messages(actor, conversationId, HISTORY_VIEW_LIMIT), HISTORY_VIEW_LIMIT);
-        return evidenceAssembler.sanitizeHistory(actor, messages, scopeFingerprint(readable), readable);
+        List<MessageVO> sanitized = evidenceAssembler.sanitizeHistory(actor, messages, scopeFingerprint(readable), readable);
+        boolean hasProposalBlocks = sanitized.stream().anyMatch(
+            m ->
+                m != null &&
+                m.blocks() != null &&
+                m
+                    .blocks()
+                    .stream()
+                    .anyMatch(b -> b != null && b.isUi() && GenUiBlockHydrator.COMP_PROPOSAL_CARDS.equals(b.component()))
+        );
+        if (!hasProposalBlocks) {
+            return sanitized;
+        }
+        List<ProposalVO> liveProposals = Optional.ofNullable(proposals.proposals(actor, conversationId)).orElse(List.of());
+        if (liveProposals.isEmpty()) {
+            return sanitized;
+        }
+        Map<String, ProposalVO> proposalsById = liveProposals
+            .stream()
+            .filter(
+                p ->
+                    p != null &&
+                    p.id() != null &&
+                    (p.userId() == null || actor.equals(p.userId())) &&
+                    (p.conversationId() == null || conversationId.equals(p.conversationId()))
+            )
+            .collect(Collectors.toMap(ProposalVO::id, p -> p, (first, second) -> first));
+        if (proposalsById.isEmpty()) {
+            return sanitized;
+        }
+        var now = clock.instant();
+        return sanitized
+            .stream()
+            .map(m -> {
+                if (m == null || m.blocks() == null || m.blocks().isEmpty()) return m;
+                List<MessageBlockVO> reconciled = GenUiBlockHydrator.reconcileProposalBlocks(m.blocks(), proposalsById, now);
+                if (reconciled.equals(m.blocks())) return m;
+                return new MessageVO(
+                    m.id(),
+                    m.conversationId(),
+                    m.role(),
+                    m.content(),
+                    m.createdAt(),
+                    m.accessFingerprint(),
+                    m.citations(),
+                    m.citationsRecorded(),
+                    m.citationsVisible(),
+                    reconciled
+                );
+            })
+            .toList();
     }
 
     AiQueryEntity buildDebugQuery(String question, List<KnowledgeScopeVO> readable, AiRecallVO recall) {
@@ -247,22 +356,121 @@ final class ShoppingAiTurnCoordinator {
         Consumer<AiStreamResetVO> resetListener,
         LongConsumer progress
     ) {
+        return runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            conversationReady,
+            stageListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            null,
+            progress
+        );
+    }
+
+    ChatResult runTurn(
+        String cleanActor,
+        String conversationId,
+        String question,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress
+    ) {
+        return runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            null,
+            conversationReady,
+            stageListener,
+            null,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            progress
+        );
+    }
+
+    ChatResult runTurn(
+        String cleanActor,
+        String conversationId,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<AiStreamStageVO> stageEventListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress
+    ) {
+        return runTurn(
+            cleanActor,
+            conversationId,
+            question,
+            uiState,
+            conversationReady,
+            stageListener,
+            stageEventListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            progress,
+            null
+        );
+    }
+
+    ChatResult runTurn(
+        String cleanActor,
+        String conversationId,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<String> stageListener,
+        Consumer<AiStreamStageVO> stageEventListener,
+        Consumer<String> deltaListener,
+        Consumer<List<ProposalItemVO>> proposalPreviewListener,
+        Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress,
+        BooleanSupplier externalCancelled
+    ) {
         String cleanConversationId = cleanOptionalId(conversationId, "会话编号");
         String normalizedQuestion = cleanPrompt(question, "问题", MAX_CHAT_QUESTION_LENGTH);
+        AiUiStateVO cleanUiState = uiState == null || uiState.isEmpty() ? null : uiState;
         ConversationTurnVO turn = beginOwnedTurn(cleanActor, cleanConversationId, normalizedQuestion);
+        AtomicBoolean localCancelled = new AtomicBoolean(false);
+        registerLocalCancelFlag(turn.conversationId(), localCancelled);
+        BooleanSupplier immediateCancelled = () -> localCancelled.get() || (externalCancelled != null && externalCancelled.getAsBoolean());
         boolean completed = false;
         Throwable failure = null;
         try {
+            if (immediateCancelled.getAsBoolean()) {
+                throw new AiTurnCancelledException();
+            }
             if (conversationReady != null) conversationReady.accept(turn.conversationId());
             ChatResult result = executeTurn(
                 cleanActor,
                 turn,
                 normalizedQuestion,
+                cleanUiState,
                 stageListener,
+                stageEventListener,
                 deltaListener,
                 proposalPreviewListener,
                 resetListener,
-                progress
+                blockEventListener,
+                progress,
+                immediateCancelled
             );
             completed = true;
             return result;
@@ -274,11 +482,38 @@ final class ShoppingAiTurnCoordinator {
             failure = fatal;
             throw fatal;
         } finally {
+            unregisterLocalCancelFlag(turn.conversationId(), localCancelled);
             // 成功提交已经在短事务中原子释放租约；仅未完成路径做 turn_token 条件释放，不能误清除后继请求。
             if (!completed) {
                 releaseTurnSafely(turn, failure);
             }
         }
+    }
+
+    /** 同实例收到 cancelTurn 请求时立即置位本机活跃轮次取消标志，避免慢 TTFT 阶段等待数据库轮询。 */
+    void signalLocalCancel(String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) return;
+        Set<AtomicBoolean> flags = localCancelFlags.get(conversationId);
+        if (flags != null) {
+            for (AtomicBoolean flag : flags) {
+                flag.set(true);
+            }
+        }
+    }
+
+    private void registerLocalCancelFlag(String conversationId, AtomicBoolean flag) {
+        localCancelFlags.compute(conversationId, (key, existing) -> {
+            Set<AtomicBoolean> target = existing != null ? existing : ConcurrentHashMap.newKeySet();
+            target.add(flag);
+            return target;
+        });
+    }
+
+    private void unregisterLocalCancelFlag(String conversationId, AtomicBoolean flag) {
+        localCancelFlags.computeIfPresent(conversationId, (key, existing) -> {
+            existing.remove(flag);
+            return existing.isEmpty() ? null : existing;
+        });
     }
 
     /** 对直接通过 IAiEnginePort 执行的调用做统一失败分类与脱敏，保留中断标记，绝不泄露下游正文或凭据。 */
@@ -296,10 +531,9 @@ final class ShoppingAiTurnCoordinator {
 
     private ConversationTurnVO beginOwnedTurn(String cleanActor, String cleanConversationId, String normalizedQuestion) {
         ConversationTurnVO turn = conversations.beginTurn(cleanActor, cleanConversationId, normalizedQuestion);
-        require(
-            turn != null && turn.conversationId() != null && !turn.conversationId().isBlank() && turn.token() != null && !turn.token().isBlank(),
-            ResponseCode.STATE_CONFLICT
-        );
+        if (turn == null || turn.conversationId() == null || turn.conversationId().isBlank() || turn.token() == null || turn.token().isBlank()) {
+            throw new AppException(ResponseCode.STATE_CONFLICT.getCode(), "当前会话正在生成回复，请等待本轮完成或停止后再提问");
+        }
         if (!cleanActor.equals(turn.userId())) {
             throw new AppException(ResponseCode.AUTH_FORBIDDEN);
         }
@@ -315,27 +549,69 @@ final class ShoppingAiTurnCoordinator {
         String actor,
         ConversationTurnVO turn,
         String question,
+        AiUiStateVO uiState,
         Consumer<String> stageListener,
+        Consumer<AiStreamStageVO> stageEventListener,
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
         Consumer<AiStreamResetVO> resetListener,
-        LongConsumer progress
+        Consumer<AiStreamBlockEventVO> blockEventListener,
+        LongConsumer progress,
+        BooleanSupplier immediateCancelled
     ) {
         String conversation = turn.conversationId();
         if (orderQuery != null && ShoppingAnswerPolicy.personalOrderInquiry(question)) {
-            return answerPersonalOrderInquiry(actor, turn, question, stageListener, deltaListener);
+            return answerPersonalOrderInquiry(actor, turn, question, stageListener, stageEventListener, deltaListener, blockEventListener);
         }
-        if (stageListener != null) stageListener.accept("recall");
-        TurnContext context = assembleContext(actor, conversation, question);
-
-        ensureTurnActive(actor, conversation);
-        if (stageListener != null) stageListener.accept("generating");
+        if (stageEventListener == null && stageListener != null) {
+            stageListener.accept("recall");
+        }
+        TurnContext context = assembleContext(actor, conversation, question, uiState);
+        int offerCount = context.candidateSnapshot().candidates().size();
+        int merchantCount = countDistinctMerchants(context.candidateSnapshot().candidates());
         StreamEmissionState emission = new StreamEmissionState();
-        AiAnswerVO answer = invokeAiEngine(actor, context, deltaListener, proposalPreviewListener, resetListener, progress, emission);
+        if (stageEventListener != null) {
+            String recallDetail = offerCount > 0 ? "已召回 " + offerCount + " 款校内现货" : "正在匹配校内门店商品与规则";
+            emitStage(null, stageEventListener, "recall", recallDetail, offerCount, merchantCount);
+            emission.lastStageRank = stageRank("recall");
+        }
+
+        ensureTurnActive(actor, conversation, immediateCancelled);
+        if (stageEventListener == null || !engine.supportsStreamStageEvents()) {
+            emitStage(
+                stageListener,
+                stageEventListener,
+                "generating",
+                offerCount > 0 ? "正在生成推荐与对比方案" : "正在整理导购回复",
+                offerCount,
+                merchantCount
+            );
+            if (stageEventListener != null) {
+                emission.lastStageRank = stageRank("generating");
+            }
+        }
+        AiAnswerVO answer = invokeAiEngine(
+            actor,
+            context,
+            stageEventListener,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            progress,
+            emission,
+            immediateCancelled
+        );
         require(answer != null, ResponseCode.AI_UNAVAILABLE);
 
-        ensureTurnActive(actor, conversation);
-        if (stageListener != null) stageListener.accept("verifying");
+        ensureTurnActive(actor, conversation, immediateCancelled);
+        String verifyDetail = merchantCount > 0 ? "正在核验 " + merchantCount + " 家营业门店实时价格与库存" : "正在核验实时价格、库存与知识权限";
+        if (stageEventListener == null) {
+            emitStage(stageListener, null, "verifying", verifyDetail, offerCount, merchantCount);
+        } else if (!emission.emittedVerifyingStage) {
+            emitStage(null, stageEventListener, "verifying", verifyDetail, offerCount, merchantCount);
+            emission.emittedVerifyingStage = true;
+        }
         // 远程响应返回前重新校验整个知识授权快照，撤权/撤稿期间不输出已生成内容。
         List<KnowledgeScopeVO> current = safeReadableScope(actor);
         require(context.fingerprint().equals(scopeFingerprint(current)), ResponseCode.KNOWLEDGE_NOT_READY);
@@ -348,24 +624,76 @@ final class ShoppingAiTurnCoordinator {
 
         // 落库前执行最终权限与轮次活性复核，确保撤销授权或迟到取消绝不写入旧结果。
         require(context.fingerprint().equals(scopeFingerprint(safeReadableScope(actor))), ResponseCode.KNOWLEDGE_NOT_READY);
-        ensureTurnActive(actor, conversation);
-        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, context.fingerprint());
-        reconcileStreamEmission(conversation, safe.answer(), items, deltaListener, resetListener, emission);
-        return new ChatResult(conversation, safe, proposal);
+        ensureTurnActive(actor, conversation, immediateCancelled);
+        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, safe.blocks(), context.fingerprint());
+        List<MessageBlockVO> committedBlocks = GenUiBlockHydrator.bindCommittedProposal(safe.blocks(), proposal);
+        AiAnswerVO finalAnswer = committedBlocks.equals(safe.blocks())
+            ? safe
+            : new AiAnswerVO(
+                  safe.answer(),
+                  safe.mode(),
+                  safe.retrievalMode(),
+                  safe.rewrittenQuery(),
+                  safe.warning(),
+                  safe.citations(),
+                  safe.recommendations(),
+                  safe.latencyMs(),
+                  safe.budgetMaxCent(),
+                  safe.specConstrained(),
+                  committedBlocks
+              );
+        reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
+        return new ChatResult(conversation, finalAnswer, proposal);
     }
 
-    private TurnContext assembleContext(String actor, String conversationId, String question) {
+    private static void emitStage(
+        Consumer<String> legacyStageListener,
+        Consumer<AiStreamStageVO> stageEventListener,
+        String stage,
+        String detail,
+        Integer candidateCount,
+        Integer merchantCount
+    ) {
+        if (stageEventListener != null) {
+            AiStreamStageVO event = AiStreamStageVO.of(stage, detail, candidateCount, merchantCount);
+            if (event != null) {
+                stageEventListener.accept(event);
+            }
+        } else if (legacyStageListener != null && stage != null) {
+            legacyStageListener.accept(stage);
+        }
+    }
+
+    private static int stageRank(String stage) {
+        if (stage == null) return 0;
+        return switch (stage) {
+            case "recall" -> 10;
+            case "intent" -> 20;
+            case "retrieval" -> 30;
+            case "ranking" -> 40;
+            case "solving" -> 50;
+            case "verifying" -> 60;
+            case "generating" -> 70;
+            case "streaming" -> 80;
+            default -> 0;
+        };
+    }
+
+    private static int countDistinctMerchants(List<AiOfferVO> offers) {
+        if (offers == null || offers.isEmpty()) return 0;
+        return (int) offers
+            .stream()
+            .map(AiOfferVO::merchantId)
+            .filter(id -> id != null && !id.isBlank())
+            .distinct()
+            .count();
+    }
+
+    private TurnContext assembleContext(String actor, String conversationId, String question, AiUiStateVO uiState) {
         List<KnowledgeScopeVO> documents = safeReadableScope(actor);
         String fingerprint = scopeFingerprint(documents);
         List<MessageVO> rawHistory = boundHistory(conversations.messages(actor, conversationId, HISTORY_CONTEXT_LIMIT), HISTORY_CONTEXT_LIMIT);
         List<MessageVO> history = evidenceAssembler.sanitizeHistory(actor, rawHistory, fingerprint, documents);
-        AiRecallVO recall;
-        try {
-            recall = engine.recall(question, history);
-        } catch (RuntimeException ex) {
-            throw classifyEngineFailure("recall", conversationId, ex);
-        }
-        require(recall != null, ResponseCode.AI_UNAVAILABLE);
         ProposalVO prior = Optional.ofNullable(proposals.proposals(actor, conversationId))
             .orElse(List.of())
             .stream()
@@ -374,7 +702,23 @@ final class ShoppingAiTurnCoordinator {
             )
             .findFirst()
             .orElse(null);
-        CandidateResolver.CandidateSnapshot candidateSnapshot = candidateResolver.resolve(question, recall, prior);
+        AiPriorProposalVO priorProposal = AiPriorProposalVO.from(prior);
+        List<String> preRecallExcludeSkuIds = CandidateResolver.resolveExcludedPriorSkus(question, prior);
+        AiRecallVO recall;
+        try {
+            if (uiState != null && engine.supportsUiStateRecall()) {
+                recall = engine.recall(question, history, priorProposal, preRecallExcludeSkuIds, uiState);
+            } else if (engine.supportsContextualRecall() && (priorProposal != null || !preRecallExcludeSkuIds.isEmpty())) {
+                recall = engine.recall(question, history, priorProposal, preRecallExcludeSkuIds);
+            } else {
+                recall = engine.recall(question, history);
+            }
+        } catch (RuntimeException ex) {
+            throw classifyEngineFailure("recall", conversationId, ex);
+        }
+        require(recall != null, ResponseCode.AI_UNAVAILABLE);
+        CandidateResolver.CandidateSnapshot candidateSnapshot = candidateResolver.resolve(question, recall, prior, uiState);
+        GenUiBlockHydrator.AuthorityMetadata authorityMetadata = resolveAuthorityMetadata(candidateSnapshot);
         AiQueryEntity aiQuery = new AiQueryEntity(
             question,
             documents.stream().map(KnowledgeScopeVO::id).toList(),
@@ -382,28 +726,102 @@ final class ShoppingAiTurnCoordinator {
             history,
             recall.query(),
             candidateSnapshot.semanticSkuIds(),
-            externalAllowedDocumentIds(documents)
+            externalAllowedDocumentIds(documents),
+            priorProposal,
+            candidateSnapshot.excludeSkuIds(),
+            uiState
         );
-        return new TurnContext(conversationId, question, fingerprint, history, candidateSnapshot, aiQuery, ShoppingAnswerPolicy.knowledgeQuestion(question));
+        return new TurnContext(
+            conversationId,
+            question,
+            fingerprint,
+            documents,
+            history,
+            candidateSnapshot,
+            authorityMetadata,
+            aiQuery,
+            ShoppingAnswerPolicy.knowledgeQuestion(question),
+            ShoppingAnswerPolicy.personalOrderInquiry(question)
+        );
+    }
+
+    private GenUiBlockHydrator.AuthorityMetadata resolveAuthorityMetadata(CandidateResolver.CandidateSnapshot snapshot) {
+        if (snapshot == null) return GenUiBlockHydrator.AuthorityMetadata.EMPTY;
+        Set<String> merchantIdSet = new java.util.LinkedHashSet<>();
+        for (AiOfferVO offer : snapshot.candidates()) {
+            if (offer != null && offer.merchantId() != null && !offer.merchantId().isBlank()) {
+                merchantIdSet.add(offer.merchantId());
+            }
+        }
+        for (ProposalItemVO quote : snapshot.quotes()) {
+            if (quote != null && quote.merchantId() != null && !quote.merchantId().isBlank()) {
+                merchantIdSet.add(quote.merchantId());
+            }
+        }
+        Map<String, String> merchantNames = Map.of();
+        if (!merchantIdSet.isEmpty()) {
+            try {
+                Map<String, String> resolved = merchantNameResolver.apply(List.copyOf(merchantIdSet));
+                if (resolved != null && !resolved.isEmpty()) {
+                    merchantNames = resolved;
+                }
+            } catch (RuntimeException ignored) {
+                // 商户展示名加载失败不阻断导购主链路。
+            }
+        }
+        Map<String, String> categoryNames = Map.of();
+        if (!snapshot.categoryCodeBySku().isEmpty()) {
+            try {
+                Map<String, String> resolved = categoryNameResolver.get();
+                if (resolved != null && !resolved.isEmpty()) {
+                    categoryNames = resolved;
+                }
+            } catch (RuntimeException ignored) {
+                // 品类展示名回退内置默认字典，不阻断导购主链路。
+            }
+        }
+        return new GenUiBlockHydrator.AuthorityMetadata(merchantNames, snapshot.categoryCodeBySku(), categoryNames);
     }
 
     /** 零延迟直通 + 64 字已发尾窗快检（不叠加二次 hold-back 缓冲）；命中风险即刻中断原流并交终态发 reset。 */
     private AiAnswerVO invokeAiEngine(
         String actor,
         TurnContext context,
+        Consumer<AiStreamStageVO> stageEventListener,
         Consumer<String> deltaListener,
         Consumer<List<ProposalItemVO>> proposalPreviewListener,
         Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
         LongConsumer progress,
-        StreamEmissionState emission
+        StreamEmissionState emission,
+        BooleanSupplier immediateCancelled
     ) {
         AtomicLong lastCancellationCheck = new AtomicLong(0);
-        Runnable throttledTurnCheck = () -> {
+        BooleanSupplier streamCancelled = () -> {
+            if (immediateCancelled != null && immediateCancelled.getAsBoolean()) {
+                return true;
+            }
             long now = System.nanoTime();
             long previous = lastCancellationCheck.get();
             if (previous == 0 || now - previous >= CANCEL_POLL_INTERVAL_NANOS) {
                 if (lastCancellationCheck.compareAndSet(previous, now)) {
-                    ensureTurnActive(actor, context.conversationId());
+                    ConversationTurnStatusVO status = conversations.turnStatus(actor, context.conversationId());
+                    if (status != null && ("CANCEL_REQUESTED".equals(status.status()) || "IDLE".equals(status.status()))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        Runnable throttledTurnCheck = () -> {
+            if (immediateCancelled != null && immediateCancelled.getAsBoolean()) {
+                throw new AiTurnCancelledException();
+            }
+            long now = System.nanoTime();
+            long previous = lastCancellationCheck.get();
+            if (previous == 0 || now - previous >= CANCEL_POLL_INTERVAL_NANOS) {
+                if (lastCancellationCheck.compareAndSet(previous, now)) {
+                    ensureTurnActive(actor, context.conversationId(), immediateCancelled);
                 }
             }
         };
@@ -430,53 +848,240 @@ final class ShoppingAiTurnCoordinator {
                       emission.appendEmitted(delta);
                       deltaListener.accept(delta);
                   };
+        Map<String, ProposalItemVO> quotesBySku = indexQuotesBySku(context.candidateSnapshot().quotes());
+        Map<String, Long> available = context.candidateSnapshot().available();
+        Long liveBudgetHint = resolveLiveBudgetHint(context.question(), context.history());
         Consumer<AiStreamResetVO> guardedReset =
             resetListener == null
                 ? null
                 : reset -> {
                       throttledTurnCheck.run();
                       if (reset == null || emission.streamAborted) return;
-                      String replacement = reset.replacementText();
+                      String replacement = GenUiBlockHydrator.stripFenceArtifacts(reset.replacementText());
                       if (isUnsafeStreamFragment(replacement, replacement)) {
                           emission.streamAborted = true;
                           emission.emittedTail.setLength(0);
                           log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=SENSITIVE_RESET_PAYLOAD", safeLogId(context.conversationId()));
                           return;
                       }
-                      emission.applyReset(replacement, reset.clearPreview());
-                      resetListener.accept(reset);
+                      Long effectiveBudget = emission.previewBudgetMaxCent != null ? emission.previewBudgetMaxCent : liveBudgetHint;
+                      List<MessageBlockVO> hydratedReplacementBlocks = hydrateResetBlocks(
+                          actor,
+                          context,
+                          reset.replacementBlocks(),
+                          quotesBySku,
+                          available,
+                          emission.lastVerifiedPreviewItems,
+                          effectiveBudget,
+                          emission.observedBadgesBySku
+                      );
+                      AiStreamResetVO safeReset = new AiStreamResetVO(
+                          reset.reason(),
+                          reset.clearPreview(),
+                          replacement,
+                          reset.revision(),
+                          hydratedReplacementBlocks
+                      );
+                      emission.applyReset(replacement, reset.clearPreview(), hydratedReplacementBlocks);
+                      resetListener.accept(safeReset);
                   };
         Consumer<AiProposalPreviewVO> verifiedPreviewForwarder = null;
-        if (proposalPreviewListener != null) {
-            Map<String, ProposalItemVO> quotesBySku = indexQuotesBySku(context.candidateSnapshot().quotes());
-            Map<String, Long> available = context.candidateSnapshot().available();
+        if (proposalPreviewListener != null || blockEventListener != null) {
             verifiedPreviewForwarder = rawPreview -> {
                 throttledTurnCheck.run();
-                if (
-                    emission.streamAborted ||
-                    context.knowledgeOnly() ||
-                    rawPreview == null ||
-                    rawPreview.recommendations() == null ||
-                    rawPreview.recommendations().isEmpty()
-                ) {
+                if (emission.streamAborted || context.knowledgeOnly() || context.personalOrderInquiry() || rawPreview == null) {
+                    return;
+                }
+                if (rawPreview.budgetMaxCent() != null && rawPreview.budgetMaxCent() > 0L) {
+                    emission.previewBudgetMaxCent = rawPreview.budgetMaxCent();
+                }
+                if (rawPreview.recommendations() == null || rawPreview.recommendations().isEmpty()) {
                     return;
                 }
                 List<ProposalItemVO> verifiedItems = verifyProposalPreview(rawPreview, quotesBySku, available);
                 if (!verifiedItems.isEmpty()) {
                     emission.previewEmitted = true;
-                    proposalPreviewListener.accept(verifiedItems);
+                    emission.lastVerifiedPreviewItems = verifiedItems;
+                    if (proposalPreviewListener != null) {
+                        proposalPreviewListener.accept(verifiedItems);
+                    }
                 }
             };
         }
+        Consumer<AiStreamBlockEventVO> guardedBlockForwarder =
+            blockEventListener == null
+                ? null
+                : rawBlock -> {
+                      throttledTurnCheck.run();
+                      if (rawBlock == null || emission.streamAborted) return;
+                      String eventType = rawBlock.eventType();
+                      String blockId = rawBlock.blockId();
+                      if (AiStreamBlockEventVO.EVENT_BLOCK_START.equals(eventType)) {
+                          if (MessageBlockVO.KIND_UI.equals(rawBlock.kind())) {
+                              if (
+                                  !GenUiBlockHydrator.isAllowedLlmComponent(rawBlock.component()) || isBlockedShoppingComponent(context, rawBlock.component())
+                              ) {
+                                  emission.suppressedBlockIds.add(blockId);
+                                  return;
+                              }
+                          }
+                          emission.emittedAnyBlockEvent = true;
+                          blockEventListener.accept(rawBlock);
+                      } else if (AiStreamBlockEventVO.EVENT_BLOCK_DELTA.equals(eventType)) {
+                          if (emission.suppressedBlockIds.contains(blockId)) return;
+                          String piece = rawBlock.text();
+                          if (piece == null || piece.isEmpty()) return;
+                          String window = emission.blockTail.toString() + piece;
+                          if (isUnsafeStreamFragment(piece, window)) {
+                              emission.streamAborted = true;
+                              emission.blockTail.setLength(0);
+                              log.warn(
+                                  "ai_stream_gate_bypass_triggered conversationId={} reason=SENSITIVE_BLOCK_DELTA_WINDOW",
+                                  safeLogId(context.conversationId())
+                              );
+                              return;
+                          }
+                          emission.appendBlockTail(piece);
+                          emission.emittedAnyBlockEvent = true;
+                          blockEventListener.accept(rawBlock);
+                      } else if (AiStreamBlockEventVO.EVENT_UI_BLOCK.equals(eventType)) {
+                          if (emission.suppressedBlockIds.contains(blockId)) return;
+                          if (isBlockedShoppingComponent(context, rawBlock.component())) {
+                              emission.suppressedBlockIds.add(blockId);
+                              return;
+                          }
+                          Long effectiveBudget = emission.previewBudgetMaxCent != null ? emission.previewBudgetMaxCent : liveBudgetHint;
+                          List<AiCitationVO> midStreamCitations = GenUiBlockHydrator.COMP_CITATION_CARDS.equals(rawBlock.component())
+                              ? resolveMidStreamCitations(actor, rawBlock.props(), context.readableDocuments())
+                              : List.of();
+                          Map<String, Object> enrichedDraftProps = enrichDraftPropsWithSharedBadges(
+                              rawBlock.component(),
+                              rawBlock.props(),
+                              emission.observedBadgesBySku
+                          );
+                          // 强制 Server-Hydrated GenUI：流式 UI 块立即由 Java 实时报价、库存、商户名、品类与授权文档复验水合，绝不透传模型原始价格与库存。
+                          Optional<MessageBlockVO> hydrated = GenUiBlockHydrator.hydrateDraftUiBlock(
+                              blockId,
+                              rawBlock.component(),
+                              enrichedDraftProps,
+                              quotesBySku,
+                              available,
+                              emission.lastVerifiedPreviewItems,
+                              effectiveBudget,
+                              midStreamCitations,
+                              null,
+                              false,
+                              false,
+                              context.authorityMetadata()
+                          );
+                          if (hydrated.isPresent()) {
+                              emission.emittedAnyBlockEvent = true;
+                              emission.emittedUiBlockIds.add(blockId);
+                              blockEventListener.accept(
+                                  AiStreamBlockEventVO.uiBlock(blockId, rawBlock.index(), hydrated.get().component(), hydrated.get().props(), false)
+                              );
+                          } else {
+                              emission.droppedBlockIds.add(blockId);
+                              blockEventListener.accept(
+                                  AiStreamBlockEventVO.blockEnd(
+                                      blockId,
+                                      rawBlock.index(),
+                                      MessageBlockVO.KIND_UI,
+                                      rawBlock.component(),
+                                      MessageBlockVO.STATUS_DROPPED
+                                  )
+                              );
+                          }
+                      } else if (AiStreamBlockEventVO.EVENT_BLOCK_END.equals(eventType)) {
+                          if (emission.suppressedBlockIds.contains(blockId) || emission.droppedBlockIds.contains(blockId)) {
+                              return;
+                          }
+                          emission.emittedAnyBlockEvent = true;
+                          blockEventListener.accept(rawBlock);
+                      }
+                  };
+        Consumer<AiStreamStageVO> guardedStageForwarder =
+            stageEventListener == null
+                ? null
+                : rawStage -> {
+                      throttledTurnCheck.run();
+                      if (rawStage == null || emission.streamAborted) return;
+                      String safeDetail = rawStage.detail();
+                      if (
+                          safeDetail != null &&
+                          (hasAnyControlChar(safeDetail) || containsSensitiveDiagnostic(safeDetail) || leaksPrompt(safeDetail, context.question()))
+                      ) {
+                          safeDetail = null;
+                      }
+                      AiStreamStageVO clean = AiStreamStageVO.of(rawStage.stage(), safeDetail, rawStage.candidateCount(), rawStage.merchantCount());
+                      if (clean != null) {
+                          int rank = stageRank(clean.stage());
+                          if (rank <= emission.lastStageRank) {
+                              return;
+                          }
+                          emission.lastStageRank = rank;
+                          if ("verifying".equals(clean.stage())) {
+                              emission.emittedVerifyingStage = true;
+                          }
+                          stageEventListener.accept(clean);
+                      }
+                  };
         try {
-            if (progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null) return engine.query(context.aiQuery());
+            if (
+                progress == null &&
+                deltaListener == null &&
+                proposalPreviewListener == null &&
+                resetListener == null &&
+                blockEventListener == null &&
+                guardedStageForwarder == null
+            ) return engine.query(context.aiQuery());
+            if (engine.supportsStreamCancellation()) {
+                return engine.queryStream(
+                    context.aiQuery(),
+                    guardedProgress,
+                    guardedDelta,
+                    verifiedPreviewForwarder,
+                    guardedReset,
+                    guardedBlockForwarder,
+                    guardedStageForwarder,
+                    streamCancelled
+                );
+            }
+            if (guardedStageForwarder != null && engine.supportsStreamStageEvents()) {
+                return engine.queryStream(
+                    context.aiQuery(),
+                    guardedProgress,
+                    guardedDelta,
+                    verifiedPreviewForwarder,
+                    guardedReset,
+                    guardedBlockForwarder,
+                    guardedStageForwarder
+                );
+            }
+            if (guardedBlockForwarder != null && engine.supportsStreamBlocks()) {
+                return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder, guardedReset, guardedBlockForwarder);
+            }
             if (resetListener != null && engine.supportsStreamReset()) {
                 return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder, guardedReset);
             }
             if (verifiedPreviewForwarder == null) return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta);
             return engine.queryStream(context.aiQuery(), guardedProgress, guardedDelta, verifiedPreviewForwarder);
+        } catch (CancellationException cancelled) {
+            if (immediateCancelled != null && immediateCancelled.getAsBoolean()) {
+                throw new AiTurnCancelledException();
+            }
+            ensureTurnActive(actor, context.conversationId(), immediateCancelled);
+            throw new AiTurnCancelledException();
         } catch (RuntimeException ex) {
-            String stage = progress == null && deltaListener == null && proposalPreviewListener == null && resetListener == null ? "query" : "stream";
+            String stage =
+                progress == null &&
+                deltaListener == null &&
+                proposalPreviewListener == null &&
+                resetListener == null &&
+                blockEventListener == null &&
+                guardedStageForwarder == null
+                    ? "query"
+                    : "stream";
             throw classifyEngineFailure(stage, context.conversationId(), ex);
         }
     }
@@ -490,34 +1095,75 @@ final class ShoppingAiTurnCoordinator {
         );
     }
 
-    /** 终态正文一致性收口：若流曾被安全中断，或终态安全正文/提案与已发流不一致，则发独立 reset(clearPreview=true, replacementText=safeText)。 */
+    /** 终态正文与块结构一致性收口：规整空白差异避免误触发 reset，且对块增删和预览失效执行干净对齐。 */
     private void reconcileStreamEmission(
         String conversationId,
         String safeAnswer,
+        List<MessageBlockVO> finalBlocks,
         List<ProposalItemVO> finalItems,
         Consumer<String> deltaListener,
         Consumer<AiStreamResetVO> resetListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener,
         StreamEmissionState emission
     ) {
-        if (deltaListener == null && resetListener == null) return;
+        if (deltaListener == null && resetListener == null && blockEventListener == null) return;
         String safeText = safeAnswer == null ? "" : safeAnswer;
         String emitted = emission.emittedText.toString();
         boolean previewInvalidated = emission.previewEmitted && (finalItems == null || finalItems.isEmpty());
+        Set<String> finalUiIds =
+            finalBlocks == null
+                ? Set.of()
+                : finalBlocks
+                      .stream()
+                      .filter(b -> b != null && b.isUi())
+                      .map(MessageBlockVO::id)
+                      .collect(Collectors.toSet());
+        boolean emittedUiRemoved = !emission.emittedUiBlockIds.isEmpty() && emission.emittedUiBlockIds.stream().anyMatch(id -> !finalUiIds.contains(id));
+
         if (emission.streamAborted) {
-            if (resetListener != null) resetListener.accept(new AiStreamResetVO("JAVA_STREAM_GUARD_ABORTED", true, safeText));
+            if (resetListener != null) resetListener.accept(new AiStreamResetVO("JAVA_STREAM_GUARD_ABORTED", true, safeText, 1, finalBlocks));
             return;
         }
-        if (emission.emittedAnyLiveDelta && (!safeText.startsWith(emitted) || previewInvalidated)) {
-            String reason = previewInvalidated ? "PREVIEW_INVALIDATED" : "FINAL_ANSWER_RECONCILED";
+        if (previewInvalidated || emittedUiRemoved) {
+            String reason = previewInvalidated ? "PREVIEW_INVALIDATED" : "BLOCKS_RECONCILED";
             log.warn("ai_stream_gate_bypass_triggered conversationId={} reason={}", safeLogId(conversationId), reason);
-            if (resetListener != null) resetListener.accept(new AiStreamResetVO(reason, true, safeText));
+            if (resetListener != null) resetListener.accept(new AiStreamResetVO(reason, true, safeText, 1, finalBlocks));
             return;
         }
-        if (emission.emittedAnyLiveDelta && safeText.length() > emitted.length() && deltaListener != null) {
-            deltaListener.accept(safeText.substring(emitted.length()));
-        } else if (!emission.emittedAnyLiveDelta && previewInvalidated && resetListener != null) {
-            log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=PREVIEW_INVALIDATED", safeLogId(conversationId));
-            resetListener.accept(new AiStreamResetVO("PREVIEW_INVALIDATED", true, safeText));
+        if (emission.emittedAnyLiveDelta) {
+            if (safeText.startsWith(emitted)) {
+                if (safeText.length() > emitted.length() && deltaListener != null) {
+                    deltaListener.accept(safeText.substring(emitted.length()));
+                }
+            } else if (normalizeForStreamMatch(safeText).equals(normalizeForStreamMatch(emitted))) {
+                // 仅存在空白/换行符规整差异，不触发全量 reset 闪烁。
+            } else if (!emitted.trim().isEmpty() && safeText.trim().startsWith(emitted.trim())) {
+                String trimmedSafe = safeText.trim();
+                String trimmedEmitted = emitted.trim();
+                if (trimmedSafe.length() > trimmedEmitted.length() && deltaListener != null) {
+                    deltaListener.accept(trimmedSafe.substring(trimmedEmitted.length()));
+                }
+            } else {
+                log.warn("ai_stream_gate_bypass_triggered conversationId={} reason=FINAL_ANSWER_RECONCILED", safeLogId(conversationId));
+                if (resetListener != null) resetListener.accept(new AiStreamResetVO("FINAL_ANSWER_RECONCILED", true, safeText, 1, finalBlocks));
+                return;
+            }
+        }
+        if (blockEventListener != null && emission.emittedAnyBlockEvent && finalBlocks != null && !finalBlocks.isEmpty()) {
+            for (int i = 0; i < finalBlocks.size(); i++) {
+                MessageBlockVO block = finalBlocks.get(i);
+                if (block != null && block.isUi() && !emission.emittedUiBlockIds.contains(block.id())) {
+                    boolean commitReady = Boolean.TRUE.equals(block.props().get("commitReady"));
+                    blockEventListener.accept(
+                        AiStreamBlockEventVO.blockStart(block.id(), i, MessageBlockVO.KIND_UI, block.component(), MessageBlockVO.STATUS_SKELETON, Map.of())
+                    );
+                    blockEventListener.accept(AiStreamBlockEventVO.uiBlock(block.id(), i, block.component(), block.props(), commitReady));
+                    blockEventListener.accept(
+                        AiStreamBlockEventVO.blockEnd(block.id(), i, MessageBlockVO.KIND_UI, block.component(), MessageBlockVO.STATUS_DONE)
+                    );
+                    emission.emittedUiBlockIds.add(block.id());
+                }
+            }
         }
     }
 
@@ -558,7 +1204,7 @@ final class ShoppingAiTurnCoordinator {
 
     /** 最终提案条目必须经过 ADR-02 纯结构化交易护栏（含 Python 结构化预算上限）与 Java 实时候选快照双重校验，零幻觉 SKU 穿透。 */
     private List<ProposalItemVO> reconcileProposalItems(TurnContext context, List<AiRecommendationVO> rawRecommendations, Long budgetMaxCent) {
-        if (context.knowledgeOnly() || rawRecommendations.isEmpty()) return List.of();
+        if (context.knowledgeOnly() || context.personalOrderInquiry() || rawRecommendations.isEmpty()) return List.of();
         List<AiRecommendationVO> cleanRecommendations = rawRecommendations
             .stream()
             .filter(r -> r != null && r.skuId() != null && !hasAnyControlChar(r.skuId()))
@@ -612,21 +1258,62 @@ final class ShoppingAiTurnCoordinator {
         Map<String, String> visibilityByDoc = currentScope
             .stream()
             .collect(Collectors.toMap(KnowledgeScopeVO::id, KnowledgeScopeVO::visibility, (first, second) -> first));
+        String sanitizedWarning = sanitizeWarning(answer.warning(), context.question());
+        boolean hasWarning = sanitizedWarning != null && !sanitizedWarning.isBlank();
         boolean hasNonPublicCitation = citations.stream().anyMatch(c -> !"PUBLIC".equals(visibilityByDoc.get(c.documentId())));
         boolean replacementRequest = REPLACEMENT_PATTERN.matcher(context.question()).find();
         boolean specConstrained = answer.specConstrained();
+        String cleanedNatural = isSafeNaturalAnswer(answer.answer()) ? GenUiBlockHydrator.stripFenceArtifacts(answer.answer()) : "";
+        boolean floorPriceFastPath =
+            "LOCAL_RETRIEVAL_DEMO".equals(answer.mode()) &&
+            !context.knowledgeOnly() &&
+            !context.personalOrderInquiry() &&
+            !hasWarning &&
+            !specConstrained &&
+            rawRecommendations.isEmpty() &&
+            items.isEmpty() &&
+            citations.isEmpty() &&
+            !hasNonPublicCitation &&
+            !cleanedNatural.isBlank() &&
+            !leaksPrompt(cleanedNatural, context.question()) &&
+            (cleanedNatural.contains("最低价") ||
+                cleanedNatural.contains("暂无法再便宜") ||
+                cleanedNatural.contains("当前搭配") ||
+                cleanedNatural.contains("最低单价"));
         boolean rejectedRecommendation =
-            !context.knowledgeOnly() && items.isEmpty() && (replacementRequest || !rawRecommendations.isEmpty() || specConstrained);
+            !context.knowledgeOnly() &&
+            !context.personalOrderInquiry() &&
+            items.isEmpty() &&
+            ((replacementRequest && !floorPriceFastPath) || !rawRecommendations.isEmpty() || specConstrained);
+        // Python 明确命中的非导购/隐私护栏/未上架/底价快路径（LOCAL_RETRIEVAL_DEMO 且无告警、无被拒推荐、无知识缺口、无敏感/Prompt 泄漏）原样保留。
+        boolean cleanLocalFastPath =
+            "LOCAL_RETRIEVAL_DEMO".equals(answer.mode()) &&
+            !context.knowledgeOnly() &&
+            !context.personalOrderInquiry() &&
+            !hasNonPublicCitation &&
+            !hasWarning &&
+            !rejectedRecommendation &&
+            rawRecommendations.isEmpty() &&
+            items.isEmpty() &&
+            citations.isEmpty() &&
+            !cleanedNatural.isBlank() &&
+            !leaksPrompt(cleanedNatural, context.question());
         String safeText;
-        if ("LLM".equals(answer.mode()) && !hasNonPublicCitation && !rejectedRecommendation && isSafeNaturalAnswer(answer.answer())) {
-            String natural = answer.answer().trim();
+        if ("LLM".equals(answer.mode()) && !hasNonPublicCitation && !rejectedRecommendation && !cleanedNatural.isBlank()) {
+            String natural = cleanedNatural;
             if (!items.isEmpty() && !natural.contains("不会自动下单") && !natural.contains("加入购物车")) {
                 natural = natural + "\n\n确认提案后只加入购物车，不会自动下单或付款。";
             }
             safeText = natural;
+        } else if (cleanLocalFastPath) {
+            safeText = cleanedNatural;
         } else {
             safeText = ShoppingAnswerPolicy.evidenceAnswer(citations);
-            if (!context.knowledgeOnly() && (replacementRequest || !items.isEmpty() || !rawRecommendations.isEmpty() || specConstrained)) {
+            if (
+                !context.knowledgeOnly() &&
+                !context.personalOrderInquiry() &&
+                (replacementRequest || !items.isEmpty() || !rawRecommendations.isEmpty() || specConstrained)
+            ) {
                 String recommendationText = items.isEmpty()
                     ? replacementRequest
                         ? "当前没有找到符合要求的替代商品，请放宽规格或预算后重试。"
@@ -641,18 +1328,66 @@ final class ShoppingAiTurnCoordinator {
                 safeText = appendKnowledge ? ShoppingAnswerPolicy.evidenceBrief(citations) + "\n" + recommendationText : recommendationText;
             }
         }
+        boolean sameStoreUnavailable = sanitizedWarning != null && sanitizedWarning.contains("暂无单家自提点同时售卖");
+        boolean allowModelBlocks =
+            ("LLM".equals(answer.mode()) || cleanLocalFastPath) && !hasNonPublicCitation && !rejectedRecommendation && isSafeNaturalAnswer(answer.answer());
+        boolean pythonProvidedBlocks = answer.blocks() != null && !answer.blocks().isEmpty();
+        boolean pythonEmittedClarify =
+            pythonProvidedBlocks &&
+            answer
+                .blocks()
+                .stream()
+                .anyMatch(b -> b != null && b.isUi() && GenUiBlockHydrator.COMP_CLARIFY_SELECTOR.equals(b.component()));
+        boolean pythonOmittedClarifyIntentionally = allowModelBlocks && pythonProvidedBlocks && !pythonEmittedClarify;
+        boolean shouldSuggestClarify =
+            !context.knowledgeOnly() &&
+            !context.personalOrderInquiry() &&
+            items.isEmpty() &&
+            citations.isEmpty() &&
+            !isPrivacyRefusal(safeText) &&
+            !pythonOmittedClarifyIntentionally &&
+            (pythonEmittedClarify || (!cleanLocalFastPath && (safeText.contains("请明确") || safeText.contains("请补充") || safeText.contains("请放宽"))));
+        Map<String, ProposalItemVO> liveQuotesBySku = indexQuotesBySku(context.candidateSnapshot().quotes());
+        Set<String> authorizedSkuIds = new java.util.LinkedHashSet<>(liveQuotesBySku.keySet());
+        for (ProposalItemVO item : items) {
+            if (item != null && item.skuId() != null) authorizedSkuIds.add(item.skuId());
+        }
+        Set<String> authorizedDocIds = citations
+            .stream()
+            .filter(c -> c != null && c.documentId() != null && !c.documentId().isBlank())
+            .map(AiCitationVO::documentId)
+            .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        safeText = GenUiBlockHydrator.sanitizeMarkdownText(safeText, authorizedSkuIds, authorizedDocIds);
+        List<MessageBlockVO> authorityBlocks = GenUiBlockHydrator.buildFinalAuthorityBlocks(
+            allowModelBlocks ? answer.blocks() : List.of(),
+            safeText,
+            liveQuotesBySku,
+            context.candidateSnapshot().available(),
+            items,
+            null,
+            answer.budgetMaxCent(),
+            citations,
+            sameStoreUnavailable,
+            shouldSuggestClarify,
+            context.authorityMetadata()
+        );
         return new AiAnswerVO(
             safeText,
             answer.mode(),
             answer.retrievalMode(),
             sanitizeRewrittenQuery(answer.rewrittenQuery()),
-            sanitizeWarning(answer.warning(), context.question()),
+            sanitizedWarning,
             List.copyOf(citations),
             verified,
             answer.latencyMs(),
             answer.budgetMaxCent(),
-            specConstrained
+            specConstrained,
+            authorityBlocks
         );
+    }
+
+    private static boolean isPrivacyRefusal(String text) {
+        return text != null && (text.contains("隐私") || text.contains("无法查询其他用户") || text.contains("账号与隐私保护"));
     }
 
     private ChatResult answerPersonalOrderInquiry(
@@ -660,15 +1395,18 @@ final class ShoppingAiTurnCoordinator {
         ConversationTurnVO turn,
         String question,
         Consumer<String> stageListener,
-        Consumer<String> deltaListener
+        Consumer<AiStreamStageVO> stageEventListener,
+        Consumer<String> deltaListener,
+        Consumer<AiStreamBlockEventVO> blockEventListener
     ) {
         long started = System.nanoTime();
-        if (stageListener != null) stageListener.accept("verifying");
+        emitStage(stageListener, stageEventListener, "verifying", "正在同步本人实时订单与自提进度", null, null);
         List<KnowledgeScopeVO> documents = safeReadableScope(actor);
         String fingerprint = scopeFingerprint(documents);
         var page = orderQuery.mine(actor, null, 1, 3);
         List<OrderReadModel> recent = page == null || page.items() == null ? List.of() : page.items();
         String summary;
+        List<Map<String, Object>> orderSummaries = new ArrayList<>();
         if (recent.isEmpty()) {
             summary = "您当前暂无订单记录。如需选购校园好物，可以直接告诉我预算或想要的品类，我会为您推荐并核实实时库存。";
         } else {
@@ -700,16 +1438,76 @@ final class ShoppingAiTurnCoordinator {
                     sb.append("）");
                 }
                 sb.append("\n");
+
+                Map<String, Object> orderCardRow = new java.util.LinkedHashMap<>();
+                orderCardRow.put("orderId", o.orderId());
+                orderCardRow.put("merchantId", o.merchantId());
+                orderCardRow.put("merchantName", o.pickupStoreName() != null && !o.pickupStoreName().isBlank() ? o.pickupStoreName() : o.merchantName());
+                String displayStatus = "PAID".equals(o.status()) && o.pickup() != null && "READY".equals(o.pickup().status()) ? "READY_FOR_PICKUP" : o.status();
+                orderCardRow.put("status", displayStatus);
+                orderCardRow.put("totalCent", o.totalCent());
+                orderCardRow.put("createdAt", o.createdAt() == null ? null : o.createdAt().toString());
+                String livePickupCode =
+                    o.pickup() != null && o.pickup().pickupCode() != null && !o.pickup().pickupCode().isBlank() ? o.pickup().pickupCode().strip() : null;
+                if (livePickupCode != null) {
+                    orderCardRow.put("pickupCode", livePickupCode);
+                    orderCardRow.put("pickupPin", livePickupCode);
+                }
+                String livePickupLocation =
+                    o.pickupLocation() != null && !o.pickupLocation().isBlank()
+                        ? o.pickupLocation().strip()
+                        : o.pickupStoreName() != null && !o.pickupStoreName().isBlank()
+                          ? o.pickupStoreName().strip()
+                          : null;
+                if (livePickupLocation != null) {
+                    orderCardRow.put("pickupLocation", livePickupLocation);
+                }
+                orderCardRow.put(
+                    "items",
+                    orderItems == null
+                        ? List.of()
+                        : orderItems
+                              .stream()
+                              .map(i -> Map.<String, Object>of("title", i.title(), "specKey", i.specKey(), "quantity", i.quantity()))
+                              .toList()
+                );
+                orderSummaries.add(orderCardRow);
             }
             sb.append("以上为服务端实时只读状态；如需出示自提核销码或申请退款，请前往「我的订单」页面操作。");
             summary = sb.toString();
         }
+        List<MessageBlockVO> orderBlocks = GenUiBlockHydrator.buildOrderStatusBlocks(summary, orderSummaries);
+        if (blockEventListener != null) {
+            blockEventListener.accept(
+                AiStreamBlockEventVO.blockStart("blk-md-0", 0, MessageBlockVO.KIND_MARKDOWN, null, MessageBlockVO.STATUS_STREAMING, Map.of())
+            );
+            blockEventListener.accept(AiStreamBlockEventVO.blockDelta("blk-md-0", 0, summary));
+            blockEventListener.accept(AiStreamBlockEventVO.blockEnd("blk-md-0", 0, MessageBlockVO.KIND_MARKDOWN, null, MessageBlockVO.STATUS_DONE));
+            MessageBlockVO orderUi = orderBlocks.get(orderBlocks.size() - 1);
+            blockEventListener.accept(
+                AiStreamBlockEventVO.blockStart(orderUi.id(), 1, MessageBlockVO.KIND_UI, orderUi.component(), MessageBlockVO.STATUS_SKELETON, Map.of())
+            );
+            blockEventListener.accept(AiStreamBlockEventVO.uiBlock(orderUi.id(), 1, orderUi.component(), orderUi.props(), true));
+            blockEventListener.accept(AiStreamBlockEventVO.blockEnd(orderUi.id(), 1, MessageBlockVO.KIND_UI, orderUi.component(), MessageBlockVO.STATUS_DONE));
+        }
         if (deltaListener != null) deltaListener.accept(summary);
         long latencyMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
         String rewritten = sanitizeRewrittenQuery(question.replaceAll("\\s+", " "));
-        AiAnswerVO safe = new AiAnswerVO(summary, "LOCAL_RETRIEVAL_DEMO", "LOCAL_CHAR_NGRAM_DEMO", rewritten, "", List.of(), List.of(), latencyMs);
+        AiAnswerVO safe = new AiAnswerVO(
+            summary,
+            "LOCAL_RETRIEVAL_DEMO",
+            "LOCAL_CHAR_NGRAM_DEMO",
+            rewritten,
+            "",
+            List.of(),
+            List.of(),
+            latencyMs,
+            null,
+            false,
+            orderBlocks
+        );
         ensureTurnActive(actor, turn.conversationId());
-        ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), fingerprint);
+        ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), orderBlocks, fingerprint);
         return new ChatResult(turn.conversationId(), safe, proposal);
     }
 
@@ -734,11 +1532,15 @@ final class ShoppingAiTurnCoordinator {
         String answerText,
         List<ProposalItemVO> items,
         List<AiCitationVO> citations,
+        List<MessageBlockVO> blocks,
         String fingerprint
     ) {
         long boundedMinutes = Math.max(1L, Math.min(proposalMinutesSupplier.getAsLong(), 30L));
         try {
-            return turns.complete(turn, question, answerText, items, citations, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
+            if (blocks == null || blocks.isEmpty() || !turns.supportsMessageBlocks()) {
+                return turns.complete(turn, question, answerText, items, citations, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
+            }
+            return turns.complete(turn, question, answerText, items, citations, blocks, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
         } catch (AppException failure) {
             // 取消请求可能在最终状态复核与 finishTurn 条件更新之间抢先落库，统一归类为轮次已取消。
             if (ResponseCode.STATE_CONFLICT.getCode().equals(failure.getCode())) {
@@ -773,6 +1575,13 @@ final class ShoppingAiTurnCoordinator {
     }
 
     private void ensureTurnActive(String actor, String conversation) {
+        ensureTurnActive(actor, conversation, null);
+    }
+
+    private void ensureTurnActive(String actor, String conversation, BooleanSupplier immediateCancelled) {
+        if (immediateCancelled != null && immediateCancelled.getAsBoolean()) {
+            throw new AiTurnCancelledException();
+        }
         ConversationTurnStatusVO status = conversations.turnStatus(actor, conversation);
         if (status == null) return;
         if ("CANCEL_REQUESTED".equals(status.status())) throw new AiTurnCancelledException();
@@ -895,12 +1704,271 @@ final class ShoppingAiTurnCoordinator {
         return id;
     }
 
+    private static boolean isBlockedShoppingComponent(TurnContext context, String component) {
+        if (component == null) return false;
+        if (!context.knowledgeOnly() && !context.personalOrderInquiry()) return false;
+        String trimmed = component.trim();
+        return (
+            GenUiBlockHydrator.COMP_PROPOSAL_CARDS.equals(trimmed) ||
+            GenUiBlockHydrator.COMP_COMPARE_MATRIX.equals(trimmed) ||
+            GenUiBlockHydrator.COMP_BUDGET_METER.equals(trimmed)
+        );
+    }
+
+    private static Map<String, Object> enrichDraftPropsWithSharedBadges(
+        String rawComponent,
+        Map<String, Object> draftProps,
+        Map<String, String> sharedBadgesSink
+    ) {
+        if (rawComponent == null || sharedBadgesSink == null) return draftProps;
+        String component = rawComponent.trim();
+        if (!GenUiBlockHydrator.COMP_PROPOSAL_CARDS.equals(component) && !GenUiBlockHydrator.COMP_COMPARE_MATRIX.equals(component)) {
+            return draftProps;
+        }
+        GenUiBlockHydrator.collectSanitizedBadgesFromProps(draftProps, sharedBadgesSink);
+        if (sharedBadgesSink.isEmpty()) return draftProps;
+        Map<String, Object> safeDraft = draftProps == null ? Map.of() : draftProps;
+        Map<String, Object> mergedBadges = new java.util.LinkedHashMap<>(sharedBadgesSink);
+        if (safeDraft.get("badgeBySku") instanceof Map<?, ?> ownMap) {
+            for (var entry : ownMap.entrySet()) {
+                if (entry.getKey() instanceof String k && entry.getValue() instanceof String v && !k.isBlank() && !v.isBlank()) {
+                    mergedBadges.put(k.trim(), v.trim());
+                }
+            }
+        }
+        Map<String, Object> enriched = new java.util.LinkedHashMap<>(safeDraft);
+        enriched.put("badgeBySku", mergedBadges);
+        return enriched;
+    }
+
+    private List<MessageBlockVO> hydrateResetBlocks(
+        String actor,
+        TurnContext context,
+        List<MessageBlockVO> rawBlocks,
+        Map<String, ProposalItemVO> quotesBySku,
+        Map<String, Long> available,
+        List<ProposalItemVO> lastVerifiedPreviewItems,
+        Long budgetMaxCent,
+        Map<String, String> observedBadgesBySku
+    ) {
+        if (rawBlocks == null || rawBlocks.isEmpty()) return List.of();
+        Map<String, String> sharedBadges = new java.util.LinkedHashMap<>();
+        if (observedBadgesBySku != null) {
+            sharedBadges.putAll(observedBadgesBySku);
+        }
+        sharedBadges.putAll(GenUiBlockHydrator.collectSanitizedBadges(rawBlocks));
+        if (observedBadgesBySku != null) {
+            observedBadgesBySku.putAll(sharedBadges);
+        }
+        Set<String> authorizedDocIds = context
+            .readableDocuments()
+            .stream()
+            .filter(d -> d != null && d.id() != null && !d.id().isBlank())
+            .map(KnowledgeScopeVO::id)
+            .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        List<MessageBlockVO> out = new ArrayList<>(rawBlocks.size());
+        for (MessageBlockVO block : rawBlocks) {
+            if (block == null || out.size() >= GenUiBlockHydrator.MAX_BLOCKS_PER_MESSAGE) break;
+            if (block.isMarkdown()) {
+                String cleaned = GenUiBlockHydrator.sanitizeMarkdownText(block.text(), quotesBySku.keySet(), authorizedDocIds);
+                if (!cleaned.isBlank() && isSafeNaturalAnswer(cleaned)) {
+                    out.add(MessageBlockVO.markdown(block.id(), cleaned));
+                }
+            } else if (block.isUi()) {
+                if (!GenUiBlockHydrator.isAllowedLlmComponent(block.component()) || isBlockedShoppingComponent(context, block.component())) {
+                    continue;
+                }
+                List<AiCitationVO> midStreamCitations = GenUiBlockHydrator.COMP_CITATION_CARDS.equals(block.component())
+                    ? resolveMidStreamCitations(actor, block.props(), context.readableDocuments())
+                    : List.of();
+                Map<String, Object> enrichedProps = enrichDraftPropsWithSharedBadges(block.component(), block.props(), sharedBadges);
+                GenUiBlockHydrator.hydrateDraftUiBlock(
+                    block.id(),
+                    block.component(),
+                    enrichedProps,
+                    quotesBySku,
+                    available,
+                    lastVerifiedPreviewItems,
+                    budgetMaxCent,
+                    midStreamCitations,
+                    null,
+                    false,
+                    false,
+                    context.authorityMetadata()
+                ).ifPresent(out::add);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** 流中 citation_cards 权威水合：仅允许当前授权知识范围中的文档，内部文档严格遮蔽原文片段。 */
+    private List<AiCitationVO> resolveMidStreamCitations(String actor, Map<String, Object> draftProps, List<KnowledgeScopeVO> readableDocuments) {
+        if (draftProps == null || draftProps.isEmpty() || readableDocuments == null || readableDocuments.isEmpty()) return List.of();
+        Map<String, KnowledgeScopeVO> scopeById = new java.util.LinkedHashMap<>();
+        for (KnowledgeScopeVO doc : readableDocuments) {
+            if (doc != null && doc.id() != null) scopeById.putIfAbsent(doc.id(), doc);
+        }
+        java.util.LinkedHashSet<String> requestedIds = new java.util.LinkedHashSet<>();
+        Object rawDocIds = draftProps.get("documentIds");
+        if (rawDocIds instanceof java.util.Collection<?> col) {
+            for (Object item : col) {
+                if (item instanceof String s && scopeById.containsKey(s.trim())) requestedIds.add(s.trim());
+            }
+        }
+        Object rawCitations = draftProps.get("citations");
+        if (rawCitations instanceof java.util.Collection<?> col) {
+            for (Object item : col) {
+                if (item instanceof Map<?, ?> map && map.get("documentId") instanceof String s && scopeById.containsKey(s.trim())) {
+                    requestedIds.add(s.trim());
+                }
+            }
+        }
+        if (requestedIds.isEmpty()) return List.of();
+        List<String> allowedIds = requestedIds.stream().limit(10).toList();
+        Map<String, KnowledgeDocumentVO> docsById = new java.util.LinkedHashMap<>();
+        try {
+            List<KnowledgeDocumentVO> fetched = knowledge.citationDocuments(actor, allowedIds);
+            if (fetched != null) {
+                for (KnowledgeDocumentVO doc : fetched) {
+                    if (doc != null && doc.id() != null) docsById.putIfAbsent(doc.id(), doc);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 流中预览仅做尽最大努力元数据水合，最终仍由 EvidenceAssembler.verifyOutput 强制复验。
+        }
+        List<AiCitationVO> result = new ArrayList<>(allowedIds.size());
+        for (String docId : allowedIds) {
+            KnowledgeScopeVO scope = scopeById.get(docId);
+            if (scope == null) continue;
+            KnowledgeDocumentVO fullDoc = docsById.get(docId);
+            boolean isPublic = "PUBLIC".equals(fullDoc != null ? fullDoc.visibility() : scope.visibility());
+            String title = fullDoc != null && fullDoc.title() != null ? fullDoc.title() : scope.title();
+            String snippet;
+            if (!isPublic) {
+                snippet = "内部资料来源，原文片段不公开展示";
+            } else if (fullDoc != null && fullDoc.content() != null && !fullDoc.content().isBlank()) {
+                String normalized = fullDoc.content().replaceAll("\\s+", " ").trim();
+                snippet = normalized.length() <= 160 ? normalized : normalized.substring(0, 160) + "…";
+            } else {
+                snippet = "";
+            }
+            result.add(new AiCitationVO(docId, docId + ":0", title == null ? "参考说明" : title, snippet, 1.0));
+        }
+        return List.copyOf(result);
+    }
+
+    private static String normalizeForStreamMatch(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return text.replace("\r\n", "\n").replace('\r', '\n').replaceAll("[ \\t]*\\n[ \\t\\n]*", "\n").trim();
+    }
+
+    static Long resolveLiveBudgetHint(String question, List<MessageVO> history) {
+        Long direct = extractBudgetHintCent(question);
+        if (direct != null) return direct;
+        if (history == null || history.isEmpty()) return null;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            MessageVO msg = history.get(i);
+            if (msg == null) continue;
+            if ("assistant".equals(msg.role()) && msg.blocks() != null) {
+                for (MessageBlockVO block : msg.blocks()) {
+                    if (block == null || !block.isUi() || block.props() == null) continue;
+                    Object rawBudget = block.props().get("budgetMaxCent");
+                    if (rawBudget instanceof Number num) {
+                        long cent = num.longValue();
+                        if (cent >= 100L && cent <= 500_000L) return cent;
+                    }
+                }
+            }
+            if ("user".equals(msg.role())) {
+                Long priorBudget = extractBudgetHintCent(msg.content());
+                if (priorBudget != null) return priorBudget;
+            }
+        }
+        return null;
+    }
+
+    static Long extractBudgetHintCent(String question) {
+        if (question == null || question.isBlank()) return null;
+        var matcher = BUDGET_HINT_PATTERN.matcher(question);
+        if (matcher.find()) {
+            String num = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            if (num != null && !num.isBlank()) {
+                try {
+                    double yuan = Double.parseDouble(num);
+                    if (Double.isFinite(yuan) && yuan >= 1.0 && yuan <= 5000.0) {
+                        return Math.round(yuan * 100.0);
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        var cnMatcher = CHINESE_BUDGET_HINT_PATTERN.matcher(question);
+        if (cnMatcher.find()) {
+            String cn = cnMatcher.group(1) != null ? cnMatcher.group(1) : cnMatcher.group(2) != null ? cnMatcher.group(2) : cnMatcher.group(3);
+            Long yuan = parseChineseYuan(cn);
+            if (yuan != null && yuan >= 1L && yuan <= 5000L) {
+                return yuan * 100L;
+            }
+        }
+        return null;
+    }
+
+    private static Long parseChineseYuan(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        long total = 0L;
+        long current = 0L;
+        boolean seenDigit = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            long digit = switch (ch) {
+                case '零' -> 0L;
+                case '一' -> 1L;
+                case '二', '两' -> 2L;
+                case '三' -> 3L;
+                case '四' -> 4L;
+                case '五' -> 5L;
+                case '六' -> 6L;
+                case '七' -> 7L;
+                case '八' -> 8L;
+                case '九' -> 9L;
+                default -> -1L;
+            };
+            if (digit >= 0L) {
+                current = digit;
+                seenDigit = true;
+                continue;
+            }
+            long unit = switch (ch) {
+                case '十' -> 10L;
+                case '百' -> 100L;
+                case '千' -> 1000L;
+                default -> -1L;
+            };
+            if (unit < 0L) return null;
+            long factor = seenDigit ? current : 1L;
+            total += factor * unit;
+            current = 0L;
+            seenDigit = false;
+        }
+        total += current;
+        return total > 0L ? total : null;
+    }
+
     private static final class StreamEmissionState {
 
         private final StringBuilder emittedText = new StringBuilder();
         private final StringBuilder emittedTail = new StringBuilder(64);
+        private final StringBuilder blockTail = new StringBuilder(64);
+        private final Set<String> suppressedBlockIds = new HashSet<>();
+        private final Set<String> droppedBlockIds = new HashSet<>();
+        private final Set<String> emittedUiBlockIds = new java.util.LinkedHashSet<>();
+        private final Map<String, String> observedBadgesBySku = new java.util.LinkedHashMap<>();
+        private List<ProposalItemVO> lastVerifiedPreviewItems = List.of();
+        private Long previewBudgetMaxCent;
+        private int lastStageRank;
+        private boolean emittedVerifyingStage;
         private boolean streamAborted;
         private boolean emittedAnyLiveDelta;
+        private boolean emittedAnyBlockEvent;
         private boolean previewEmitted;
 
         private void appendEmitted(String delta) {
@@ -912,14 +1980,31 @@ final class ShoppingAiTurnCoordinator {
             emittedTail.append(combined, tailStart, combined.length());
         }
 
-        private void applyReset(String replacementText, boolean clearPreview) {
+        private void appendBlockTail(String delta) {
+            String combined = blockTail.toString() + delta;
+            int tailStart = Math.max(0, combined.length() - 64);
+            blockTail.setLength(0);
+            blockTail.append(combined, tailStart, combined.length());
+        }
+
+        private void applyReset(String replacementText, boolean clearPreview, List<MessageBlockVO> replacementBlocks) {
             emittedAnyLiveDelta = true;
             emittedText.setLength(0);
             emittedText.append(replacementText);
             int tailStart = Math.max(0, replacementText.length() - 64);
             emittedTail.setLength(0);
             emittedTail.append(replacementText, tailStart, replacementText.length());
+            blockTail.setLength(0);
+            blockTail.append(replacementText, tailStart, replacementText.length());
             if (clearPreview) previewEmitted = false;
+            emittedUiBlockIds.clear();
+            if (replacementBlocks != null) {
+                for (MessageBlockVO block : replacementBlocks) {
+                    if (block != null && block.isUi()) {
+                        emittedUiBlockIds.add(block.id());
+                    }
+                }
+            }
         }
     }
 
@@ -927,9 +2012,12 @@ final class ShoppingAiTurnCoordinator {
         String conversationId,
         String question,
         String fingerprint,
+        List<KnowledgeScopeVO> readableDocuments,
         List<MessageVO> history,
         CandidateResolver.CandidateSnapshot candidateSnapshot,
+        GenUiBlockHydrator.AuthorityMetadata authorityMetadata,
         AiQueryEntity aiQuery,
-        boolean knowledgeOnly
+        boolean knowledgeOnly,
+        boolean personalOrderInquiry
     ) {}
 }

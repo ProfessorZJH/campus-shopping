@@ -45,6 +45,78 @@ const titles = {
   '/admin/categories': '分类管理',
 };
 
+export const DEFAULT_CATEGORY_LABELS = Object.freeze({
+  food: '零食食品',
+  drink: '饮品茶水',
+  fruit: '生鲜水果',
+  daily: '日用百货',
+  digital: '数码配件',
+  stationery: '学习文具',
+  book: '教材图书',
+  beauty: '美妆个护',
+  sports: '运动户外',
+  snack: '休闲零食',
+});
+
+export function formatCategoryLabel(code, categoriesList = []) {
+  const raw = String(code || '').trim();
+  if (!raw) return '—';
+  const lower = raw.toLowerCase();
+  const matched = (categoriesList || []).find(
+    (c) =>
+      String(c?.code || '')
+        .trim()
+        .toLowerCase() === lower,
+  );
+  if (matched?.name) return matched.name;
+  return DEFAULT_CATEGORY_LABELS[lower] || raw;
+}
+
+export function summarizeGmvMetrics(stats) {
+  const completedAmountCent = Math.max(0, Number(stats?.completedAmountCent || 0));
+  const statuses = Array.isArray(stats?.statuses) ? stats.statuses : [];
+  const completedRow = statuses.find((s) => s?.status === 'COMPLETED');
+  const paidRow = statuses.find((s) => s?.status === 'PAID');
+  const completedOrders = Math.max(0, Number(completedRow?.orderCount || 0));
+  const paidPendingOrders = Math.max(0, Number(paidRow?.orderCount || 0));
+  const paidPendingAmountCent = Math.max(0, Number(paidRow?.amountCent || 0));
+  const paidOrders = Math.max(
+    Math.max(0, Number(stats?.paidOrders || 0)),
+    completedOrders + paidPendingOrders,
+  );
+  const paidTotalAmountCent = completedAmountCent + paidPendingAmountCent;
+  const hasPendingPaid = paidOrders > completedOrders || paidPendingAmountCent > 0;
+  return {
+    completedAmountCent,
+    completedOrders,
+    paidOrders,
+    paidPendingOrders,
+    paidPendingAmountCent,
+    paidTotalAmountCent,
+    hasPendingPaid,
+  };
+}
+
+export function resolvePlatformPendingAppCount({ route, preview, applications, pendingAppTotal }) {
+  if (preview) {
+    return (applications || []).filter((a) => a?.status === 'SUBMITTED').length;
+  }
+  if (route === '/admin') {
+    return Math.max(0, Number(pendingAppTotal || 0));
+  }
+  return (applications || []).filter((a) => a?.status === 'SUBMITTED').length;
+}
+
+export function resolvePlatformDisputedCount({ route, preview, aftersales, disputedTotal }) {
+  if (preview) {
+    return (aftersales || []).filter((a) => a?.status === 'DISPUTED').length;
+  }
+  if (route === '/admin' || route === '/admin/disputes') {
+    return Math.max(0, Number(disputedTotal || 0));
+  }
+  return (aftersales || []).filter((a) => a?.status === 'DISPUTED').length;
+}
+
 export default {
   name: 'Platform',
   components: {
@@ -81,6 +153,8 @@ export default {
     const categories = ref([]);
     const merchantTotal = ref(0);
     const productTotal = ref(0);
+    const pendingAppTotal = ref(0);
+    const disputedTotal = ref(0);
     const selectedId = ref('');
     const search = ref('');
     const statsPeriod = ref(7);
@@ -149,6 +223,8 @@ export default {
       categories.value = [];
       merchantTotal.value = 0;
       productTotal.value = 0;
+      pendingAppTotal.value = 0;
+      disputedTotal.value = 0;
       pageInfo.value = { total: 0, hasNext: false };
       selectedId.value = '';
       historyEvents.value = [];
@@ -188,6 +264,8 @@ export default {
         categories.value = DEMO_CATEGORIES;
         merchantTotal.value = DEMO_MERCHANTS.length;
         productTotal.value = DEMO_PRODUCTS.filter((p) => p.status === 'PUBLISHED').length;
+        pendingAppTotal.value = DEMO_APPLICATIONS.filter((a) => a.status === 'SUBMITTED').length;
+        disputedTotal.value = DEMO_AFTERSALES.filter((a) => a.status === 'DISPUTED').length;
         return;
       }
       loading.value = true;
@@ -205,12 +283,18 @@ export default {
           return;
         }
         if (current === '/admin') {
-          const [s, m, o, t, p] = await Promise.all([
+          const [s, m, o, t, p, pendingAppsRes, disputesRes] = await Promise.all([
             read('/admin/statistics/operations' + query({ periodDays: statsPeriod.value })),
-            read('/admin/merchants/page' + query({ page: 1, size: 6 })),
+            read('/admin/merchants/page' + query({ page: 1, size: 50 })),
             read('/admin/orders/page' + query({ page: 1, size: 6 })),
             read('/admin/redis-telemetry').catch(() => null),
             read('/admin/products/page' + query({ page: 1, size: 50 })).catch(() => null),
+            read(
+              '/admin/merchant-applications/page' + query({ page: 1, size: 1, state: 'SUBMITTED' }),
+            ).catch(() => null),
+            read('/admin/aftersales/page' + query({ page: 1, size: 1, state: 'DISPUTED' })).catch(
+              () => null,
+            ),
           ]);
           if (!valid()) return;
           stats.value = s;
@@ -220,14 +304,22 @@ export default {
           telemetry.value = t;
           if (p?.items?.length) products.value = p.items;
           if (p?.total != null) productTotal.value = Number(p.total);
+          pendingAppTotal.value = Number(pendingAppsRes?.total ?? 0);
+          disputedTotal.value = Number(disputesRes?.total ?? 0);
         }
         if (current === '/admin/applications') {
-          const result = await read(
-            '/admin/merchant-applications/page' +
-              query({ page: page.value, size: 12, state: state.value, q: search.value }),
-          );
+          const [result, catRes] = await Promise.all([
+            read(
+              '/admin/merchant-applications/page' +
+                query({ page: page.value, size: 12, state: state.value, q: search.value }),
+            ),
+            categories.value.length || store.categories.length
+              ? Promise.resolve(null)
+              : read('/categories').catch(() => null),
+          ]);
           if (!valid()) return;
           applications.value = result.items || [];
+          if (Array.isArray(catRes) && catRes.length) categories.value = catRes;
           pageInfo.value = result;
         }
         if (current === '/admin/merchants') {
@@ -239,11 +331,15 @@ export default {
           pageInfo.value = result;
         }
         if (current === '/admin/products') {
-          const result = await read(
-            '/admin/products/page' + query({ page: page.value, size: 12, q: search.value }),
-          );
+          const [result, catRes] = await Promise.all([
+            read('/admin/products/page' + query({ page: page.value, size: 12, q: search.value })),
+            categories.value.length || store.categories.length
+              ? Promise.resolve(null)
+              : read('/categories').catch(() => null),
+          ]);
           if (!valid()) return;
           products.value = result.items || [];
+          if (Array.isArray(catRes) && catRes.length) categories.value = catRes;
           pageInfo.value = result;
         }
         if (current === '/admin/orders') {
@@ -256,7 +352,7 @@ export default {
           pageInfo.value = result;
         }
         if (current === '/admin/disputes') {
-          const [result, mRes] = await Promise.all([
+          const [result, mRes, disputedRes] = await Promise.all([
             read(
               '/admin/aftersales/page' + query({ page: page.value, size: 12, state: state.value }),
             ),
@@ -265,10 +361,19 @@ export default {
               : read('/admin/merchants/page' + query({ page: 1, size: 100 })).catch(() => ({
                   items: [],
                 })),
+            state.value === 'DISPUTED'
+              ? Promise.resolve(null)
+              : read(
+                  '/admin/aftersales/page' + query({ page: 1, size: 1, state: 'DISPUTED' }),
+                ).catch(() => null),
           ]);
           if (!valid()) return;
           aftersales.value = result.items || [];
           if (!merchants.value.length && mRes?.items?.length) merchants.value = mRes.items;
+          disputedTotal.value =
+            state.value === 'DISPUTED'
+              ? Number(result?.total ?? aftersales.value.length)
+              : Number(disputedRes?.total ?? 0);
           pageInfo.value = result;
         }
         if (current === '/admin/categories') {
@@ -425,11 +530,23 @@ export default {
       reason.value = '';
     }
 
+    function selectAdminView(nextTab) {
+      const normalized =
+        nextTab === 'governance' || nextTab === 'audit' || nextTab === 'observability'
+          ? nextTab
+          : 'overview';
+      adminView.value = normalized;
+      if (route.value !== '/admin') return;
+      const nextRoute = normalized === 'overview' ? '/admin' : `/admin?tab=${normalized}`;
+      store.route = nextRoute;
+      if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+        const baseUrl = window.location.pathname + window.location.search;
+        window.history.replaceState(null, '', `${baseUrl}#${nextRoute}`);
+      }
+    }
+
     const categoryName = (code) =>
-      categories.value.find((c) => c.code === code)?.name ||
-      store.categories.find((c) => c.code === code)?.name ||
-      code ||
-      '—';
+      formatCategoryLabel(code, [...categories.value, ...(store.categories || [])]);
 
     const merchantName = (id, row) =>
       row?.merchantName ||
@@ -448,13 +565,22 @@ export default {
       );
     };
 
-    const pendingAppCount = computed(
-      () => applications.value.filter((a) => a.status === 'SUBMITTED').length,
+    const gmvSummary = computed(() => summarizeGmvMetrics(stats.value));
+    const pendingAppCount = computed(() =>
+      resolvePlatformPendingAppCount({
+        route: route.value,
+        preview,
+        applications: applications.value,
+        pendingAppTotal: pendingAppTotal.value,
+      }),
     );
-    const disputedCount = computed(
-      () =>
-        aftersales.value.filter((a) => a.status === 'DISPUTED').length ||
-        Number(stats.value?.refundedOrders || 0),
+    const disputedCount = computed(() =>
+      resolvePlatformDisputedCount({
+        route: route.value,
+        preview,
+        aftersales: aftersales.value,
+        disputedTotal: disputedTotal.value,
+      }),
     );
     const displayMerchantCount = computed(() =>
       preview ? merchants.value.length : merchantTotal.value || merchants.value.length,
@@ -502,6 +628,8 @@ export default {
     return {
       adminTheme,
       adminView,
+      selectAdminView,
+      gmvSummary,
       route,
       title,
       stats,
@@ -592,7 +720,7 @@ export default {
           role="tab"
           :aria-selected="adminView === 'overview'"
           :class="{ active: adminView === 'overview' }"
-          @click="adminView = 'overview'"
+          @click="selectAdminView('overview')"
         >
           <Icon name="home" :size="15" />经营总览
         </button>
@@ -601,7 +729,7 @@ export default {
           role="tab"
           :aria-selected="adminView === 'governance'"
           :class="{ active: adminView === 'governance' }"
-          @click="adminView = 'governance'"
+          @click="selectAdminView('governance')"
         >
           <Icon name="shield" :size="15" />平台治理
         </button>
@@ -610,7 +738,7 @@ export default {
           role="tab"
           :aria-selected="adminView === 'audit'"
           :class="{ active: adminView === 'audit' }"
-          @click="adminView = 'audit'"
+          @click="selectAdminView('audit')"
         >
           <Icon name="clipboard" :size="15" />审计追踪
         </button>
@@ -619,7 +747,7 @@ export default {
           role="tab"
           :aria-selected="adminView === 'observability'"
           :class="{ active: adminView === 'observability' }"
-          @click="adminView = 'observability'"
+          @click="selectAdminView('observability')"
         >
           <Icon name="activity" :size="15" />可观测性监控
         </button>
@@ -669,8 +797,11 @@ export default {
                   ><Icon name="creditCard" :size="20"
                 /></span>
                 <div class="arco-metric-copy">
-                  <span>平台成交额</span
+                  <span>已核销成交额</span
                   ><strong>{{ stats ? money(stats.completedAmountCent) : '—' }}</strong>
+                  <small v-if="stats && gmvSummary.hasPendingPaid" class="kpi-subnote"
+                    >不含待取货 · 已支付总额 {{ money(gmvSummary.paidTotalAmountCent) }}</small
+                  >
                 </div>
               </div>
               <div class="arco-hero-metric">
@@ -741,7 +872,7 @@ export default {
                 <span class="arco-shortcut-ico"><Icon name="book" :size="18" /></span
                 ><span>知识库</span>
               </button>
-              <button type="button" class="arco-shortcut-tile" @click="adminView = 'audit'">
+              <button type="button" class="arco-shortcut-tile" @click="selectAdminView('audit')">
                 <span class="arco-shortcut-ico"><Icon name="clipboard" :size="18" /></span
                 ><span>日志审计</span>
               </button>
@@ -801,19 +932,26 @@ export default {
         <div class="antd-chartcard-grid">
           <article class="antd-chart-card">
             <div class="antd-cc-top">
-              <span>平台总成交额</span><em class="antd-cc-badge">近 {{ statsPeriod }} 天</em>
+              <span>已核销成交额</span><em class="antd-cc-badge">近 {{ statsPeriod }} 天</em>
             </div>
             <strong class="antd-cc-value">{{
               stats ? money(stats.completedAmountCent) : '—'
             }}</strong>
             <div class="antd-cc-visual">
-              <span class="antd-cc-trend"
+              <span v-if="stats && gmvSummary.hasPendingPaid" class="antd-cc-trend"
+                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b
+                >（{{ gmvSummary.paidOrders }} 笔）</span
+              >
+              <span v-else class="antd-cc-trend"
                 >已支付 <b>{{ stats?.paidOrders || 0 }}</b> 笔 · 退款
                 <b>{{ stats?.refundedOrders || 0 }}</b> 笔</span
               >
             </div>
             <div class="antd-cc-footer">
-              <span>交易实时复验正常</span><b>{{ stats?.totalOrders || 0 }} 笔总单</b>
+              <span
+                >已核销 {{ gmvSummary.completedOrders }} 笔 · 退款
+                {{ stats?.refundedOrders || 0 }} 笔</span
+              ><b>{{ stats?.totalOrders || 0 }} 笔总单</b>
             </div>
           </article>
           <article class="antd-chart-card">
@@ -1028,7 +1166,10 @@ export default {
         </section>
         <div class="ops-kpis meituan-kpi-strip" v-if="stats">
           <div>
-            <span>成交总额</span><strong>{{ money(stats.completedAmountCent) }}</strong>
+            <span>已核销成交额</span><strong>{{ money(stats.completedAmountCent) }}</strong>
+            <small v-if="gmvSummary.hasPendingPaid" class="kpi-subnote"
+              >已支付总额 {{ money(gmvSummary.paidTotalAmountCent) }}（不含待取货）</small
+            >
           </div>
           <div>
             <span>订单总数</span><strong>{{ stats.totalOrders || 0 }}</strong>
@@ -1157,7 +1298,7 @@ export default {
                       :aria-pressed="pickedApplication?.applicationId === a.applicationId"
                     >
                       {{ a.merchantName }}</button
-                    ><small>{{ a.category }}</small>
+                    ><small>{{ categoryName(a.category) }}</small>
                   </td>
                   <td>{{ a.contactName }}</td>
                   <td>{{ a.storeName }}</td>
@@ -1314,33 +1455,23 @@ export default {
     <template v-else-if="route === '/admin/disputes'"
       ><div class="ops-kpis dispute-kpis">
         <div>
-          <span>售后工单</span><strong>{{ aftersales.length }}</strong>
+          <span>售后工单</span><strong>{{ preview ? aftersales.length : pageInfo.total }}</strong>
         </div>
         <div>
-          <span>待平台介入</span
-          ><strong class="red-text">{{
-            aftersales.filter((a) => a.status === 'DISPUTED').length
-          }}</strong>
+          <span>待平台介入</span><strong class="red-text">{{ disputedCount }}</strong>
         </div>
       </div>
       <section class="ops-card">
         <div class="ops-card-header">
           <div><h2>争议工单</h2></div>
           <div class="ops-header-controls">
-            <select
-              class="admin-input compact-select"
-              v-model="state"
-              @change="
-                page = 1;
-                load();
-              "
-            >
+            <select class="admin-input compact-select" v-model="state">
               <option value="">全部状态</option>
               <option value="REQUESTED">待商户审核</option>
               <option value="DISPUTED">待平台裁决</option>
               <option value="REFUNDED">已退款</option>
               <option value="REJECTED">已驳回</option></select
-            ><span>{{ aftersales.length }} 条</span>
+            ><span>{{ preview ? aftersales.length : pageInfo.total }} 条</span>
           </div>
         </div>
         <div class="ops-list-line dispute-line" v-for="a in aftersales" :key="a.id">

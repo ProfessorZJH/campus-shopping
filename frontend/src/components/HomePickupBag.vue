@@ -4,6 +4,7 @@ export interface PickupBagItem {
   merchantName?: string;
   skuId: string;
   productId?: string;
+  categoryCode?: string;
   title: string;
   specKey?: string;
   imageUrl?: string;
@@ -419,7 +420,13 @@ watch(
             }"
           >
             <div class="pickup-bag-thumb">
-              <ProductImage :src="item.imageUrl" :alt="item.title" />
+              <ProductImage
+                :src="item.imageUrl"
+                :alt="item.title"
+                :title="item.title"
+                :category-code="item.categoryCode || ''"
+                :editorial="props.variant === 'docked'"
+              />
             </div>
             <div class="pickup-bag-copy">
               <strong>{{ item.title }}</strong>

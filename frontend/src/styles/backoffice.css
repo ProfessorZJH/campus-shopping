@@ -2300,11 +2300,16 @@ html[data-admin-theme='meituan'] .sidebar-back:hover {
   color: #86909c;
 }
 
+.table-wrap,
 .ops-table-wrap,
+.admin-table-wrap,
 .product-table-scroll {
+  display: block;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
 
@@ -4461,9 +4466,14 @@ textarea.admin-input {
   margin-bottom: 0;
 }
 
-.audit-action-select {
-  min-width: 180px;
-  max-width: 240px;
+.ops-toolbar .audit-action-select {
+  min-width: 190px;
+  max-width: 260px;
+}
+
+.ops-toolbar .audit-scope-select {
+  min-width: 215px;
+  max-width: 280px;
 }
 
 .audit-action-cell {
@@ -4818,7 +4828,7 @@ textarea.admin-input {
 }
 
 .gov-kpi-grid {
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .gov-kpi-card {
@@ -4911,6 +4921,16 @@ textarea.admin-input {
   max-width: 100%;
 }
 
+@media (max-width: 960px) {
+  .gov-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .knowledge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 560px) {
   .gov-kpi-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -4923,5 +4943,266 @@ textarea.admin-input {
   .gov-alert-action {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ==========================================================================
+   12. Backoffice Polish: GMV Subnotes, Quick Publish, Knowledge Debug & Mobile Hardening
+   ========================================================================== */
+.kpi-subnote {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #4e5969;
+  line-height: 1.4;
+}
+
+.access-denied p {
+  margin: 0;
+  max-width: 480px;
+  font-size: 13px;
+  color: #4e5969;
+  line-height: 1.6;
+}
+
+.access-denied-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.aftersale-readonly-notice {
+  margin-top: 12px;
+}
+
+.table-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.row-action-pill,
+.inspector-quick-publish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border-control);
+  background: #ffffff;
+  color: #1d2129;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.row-action-pill.is-publish,
+.inspector-quick-publish.is-publish {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-border);
+  color: var(--color-brand);
+}
+
+.row-action-pill.is-publish:hover:not(:disabled),
+.inspector-quick-publish.is-publish:hover:not(:disabled) {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+.row-action-pill.is-unpublish:hover:not(:disabled),
+.inspector-quick-publish.is-unpublish:hover:not(:disabled) {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.row-action-pill:disabled,
+.inspector-quick-publish:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inspector-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kb-meta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f2f3f5;
+  border: 1px solid #e5e6eb;
+  color: #4e5969;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.kb-meta-badge.is-latency {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-border);
+  color: var(--color-brand);
+}
+
+.kb-score-cell {
+  white-space: nowrap;
+}
+
+.kb-score-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #1d2129;
+}
+
+.kb-score-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f2f3f5;
+  border: 1px solid #e5e6eb;
+  color: #4e5969;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.kb-doc-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kb-doc-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .table-wrap,
+  .ops-table-wrap,
+  .admin-table-wrap,
+  .product-table-scroll {
+    background-image:
+      linear-gradient(to right, #ffffff, #ffffff), linear-gradient(to right, #ffffff, #ffffff),
+      linear-gradient(to right, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0)),
+      linear-gradient(to left, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
+    background-position:
+      left center,
+      right center,
+      left center,
+      right center;
+    background-repeat: no-repeat;
+    background-size:
+      18px 100%,
+      18px 100%,
+      14px 100%,
+      14px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+
+  .governance-subnav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+    scrollbar-width: none;
+    padding-right: 26px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  .governance-subnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .governance-subnav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .merchant-shell .merchant-mobile-nav {
+    -webkit-overflow-scrolling: touch;
+    padding-right: 28px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  .ops-toolbar .audit-action-select,
+  .ops-toolbar .audit-scope-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .kb-doc {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .kb-doc > button,
+  .kb-doc-main {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .kb-doc strong,
+  .kb-doc-title {
+    white-space: normal;
+    word-break: break-word;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.45;
+    font-size: 14px;
+  }
+
+  .kb-doc small,
+  .kb-doc-sub {
+    white-space: normal;
+    line-height: 1.45;
+  }
+
+  .kb-doc-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px dashed #edf0f5;
+  }
+
+  .kb-doc-actions {
+    gap: 6px;
+  }
+
+  .kb-doc-actions button {
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border-default);
+    background: #ffffff;
+    border-radius: 6px;
   }
 }

@@ -1,34 +1,71 @@
 <script>
+import BrandLogo from '../components/BrandLogo.vue';
+import ConsumerShell from '../components/ConsumerShell.vue';
+import GuideCanvasPane, {
+  computeCanvasProposalTotal,
+  resolveDefaultCanvasTab,
+} from '../components/GuideCanvasPane.vue';
+import GuideCommandPalette from '../components/GuideCommandPalette.vue';
 import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
-import HomePickupBag from '../components/HomePickupBag.vue';
-import ConsumerShell from '../components/ConsumerShell.vue';
 import { api } from '../services/api.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
+import { abortableWait, normalizeMessageBlocks } from '../services/guide-conversation.js';
 import {
   applyStructuredConstraints,
+  buildCancelledAssistantMessage,
+  buildConfirmProposalPayload,
   buildConstraintActionQuery,
+  buildImageSearchFollowupPrompt,
+  buildSwapProposalPrompt,
+  buildUiStatePayload,
+  clampCanvasWidth,
+  clampItemQuantity,
   detectPreferredProposalView,
+  extractActiveProposalBlockItemMetaBySku,
   extractBudgetCentFromText,
+  extractProposalBlockItemMetaBySku,
+  formatConversationMarkdownExport,
+  formatGuideTurnError,
   isOrderInquiryAnswer,
+  isProposalExpired,
+  mergeProposalItemsMeta,
+  persistConfirmedProposalSnapshot,
+  readConfirmedProposalSnapshots,
+  readSidebarThreadPrefs,
+  readStoredCanvasWidth,
+  reconcileProposalStatusInMessages,
+  resolveConversationDisplayTitle,
   shouldShowClarifySelector,
   summarizeProposalStores,
+  upsertCanonicalStageStep,
+  writeSidebarThreadPrefs,
 } from '../services/guide-helpers';
-import { createStreamPacer } from '../services/stream-pacer';
+import { countGuestBagQty, readGuestBag } from '../services/guest-bag';
+import { createBlockStreamPacer, createStreamPacer } from '../services/stream-pacer';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
-import { store, go, skuOf, shopName, preview, previewGuard, notify } from '../services/store.js';
+import {
+  store,
+  go,
+  skuOf,
+  shopName,
+  preview,
+  previewGuard,
+  notify,
+  replaceSession,
+} from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
-import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
   if (!event || event.key !== 'Enter') return 'noop';
   if (event.shiftKey) return 'newline';
-  if (event.isComposing) return 'noop';
+  if (event.isComposing || event.keyCode === 229) return 'noop';
   if (disabled || !String(text || '').trim()) return 'prevent';
   return 'submit';
 }
@@ -36,21 +73,21 @@ export function resolveComposerKeyAction(event, { disabled = false, text = '' } 
 const prompts = [
   {
     label: '30元内夜宵',
-    icon: 'sparkles',
+    icon: 'flame',
     query: '预算30元以内，帮我推荐泡面和无糖乌龙茶',
   },
   {
-    label: '课间低糖提神',
+    label: '20元内低糖提神',
     icon: 'clock',
     query: '预算20元以内推荐无糖乌龙茶或美式咖啡，顺便问自提几点关门？',
   },
   {
-    label: '宿舍常备补给',
-    icon: 'cart',
-    query: '推荐宿舍常备抽纸和纯牛奶，预算40元以内',
+    label: '热门零食横评',
+    icon: 'shield',
+    query: '帮我横向对比几款20元以内的校内热门零食和饮品，看哪款更划算',
   },
   {
-    label: '查取餐进度',
+    label: '查取件进度',
     icon: 'order',
     query: '帮我看看我的订单备好货了吗？',
   },
@@ -59,7 +96,6 @@ const prompts = [
 const STRUCTURED_BUDGET_OPTIONS = [
   { label: '20元内', cent: 2000 },
   { label: '30元内', cent: 3000 },
-  { label: '50元内', cent: 5000 },
 ];
 
 const PROPOSAL_FAILURE_MESSAGES = {
@@ -67,11 +103,76 @@ const PROPOSAL_FAILURE_MESSAGES = {
   C0001: '其中商品已下架或暂不可售，请重新咨询后选择。',
   C0002: '商品价格或版本已变化，请重新查看推荐后确认。',
   I0001: '其中商品库存不足，请调整选择或重新咨询。',
-  G0002: '这份推荐状态已变化，请重新打开会话后再试。',
-  G0003: '这份推荐已经用另一组选择确认，不能更换选择重复加购。',
+  G0002: '这份推荐状态已更新，请重新查看方案或发起新一轮咨询。',
+  G0003: '这份推荐已经确认加购过啦，可以直接去自提袋或购物车结算，或发起新提问。',
   NETWORK: '确认请求未完成，请稍后用相同选择重试。',
   TIMEOUT: '确认结果暂时未知，请稍后用相同选择重试。',
 };
+
+const ACTIVE_CONV_STORAGE_PREFIX = 'campus:ai:activeConv:';
+
+function readConversationIdFromHash() {
+  try {
+    const rawHash =
+      (typeof location !== 'undefined' && location.hash ? location.hash.replace(/^#/, '') : '') ||
+      String(store.route || '');
+    const qIdx = rawHash.indexOf('?');
+    if (qIdx < 0) return '';
+    const base = rawHash.slice(0, qIdx);
+    if (base && base !== '/ai') return '';
+    const params = new URLSearchParams(rawHash.slice(qIdx + 1));
+    return String(params.get('c') || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function syncConversationHash(id) {
+  try {
+    if (
+      typeof location === 'undefined' ||
+      typeof window === 'undefined' ||
+      typeof window.history?.replaceState !== 'function'
+    ) {
+      return;
+    }
+    const currentHash = String(location.hash || '').replace(/^#/, '');
+    const base = currentHash.split('?')[0] || '/';
+    if (base !== '/ai') return;
+    const nextHash = id ? `#/ai?c=${encodeURIComponent(id)}` : '#/ai';
+    if (location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash);
+    }
+  } catch {
+    // 非浏览器环境或受限沙箱静默跳过 URL 同步
+  }
+}
+
+function readPersistedConversationId(actor) {
+  const fromHash = readConversationIdFromHash();
+  if (fromHash) return fromHash;
+  if (store.conversationId) return String(store.conversationId).trim();
+  if (!actor) return '';
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      return String(sessionStorage.getItem(ACTIVE_CONV_STORAGE_PREFIX + actor) || '').trim();
+    }
+  } catch {}
+  return '';
+}
+
+function persistActiveConversationId(id, actor) {
+  const cleanId = String(id || '').trim();
+  if (actor) {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (cleanId) sessionStorage.setItem(ACTIVE_CONV_STORAGE_PREFIX + actor, cleanId);
+        else sessionStorage.removeItem(ACTIVE_CONV_STORAGE_PREFIX + actor);
+      }
+    } catch {}
+  }
+  syncConversationHash(cleanId);
+}
 
 const formatTime = () =>
   new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -90,23 +191,63 @@ const formatHistoryTime = (value) => {
       });
 };
 
+function seedQuantitiesFromItems(items) {
+  const map = {};
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item?.skuId) continue;
+    map[item.skuId] = clampItemQuantity(item.quantity || 1, item.available);
+  }
+  return map;
+}
+
 export default {
   name: 'Guide',
   components: {
+    BrandLogo,
     ConsumerShell,
+    GuideCanvasPane,
+    GuideCommandPalette,
     GuideComposer,
     GuideConversation,
     GuideHistory,
     GuidePreviewStrip,
     HomeImageSearchModal,
-    HomePickupBag,
   },
   setup() {
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
-    const bagDrawerOpen = ref(false);
+    const canvasOpen = ref(false);
+    const activeCanvasTab = ref('proposal');
+    const previousCanvasTab = ref('proposal');
+    const inspectedItem = ref(null);
+    const highlightedSkuId = ref('');
+    const highlightedCiteId = ref('');
+    const itemQuantities = ref({});
+
     const sidebarCollapsed = ref(false);
+    const mobileDrawerOpen = ref(false);
+    const viewportWidth = ref(
+      typeof window !== 'undefined' && typeof window.innerWidth === 'number'
+        ? window.innerWidth
+        : 1440,
+    );
+    const isMobileViewport = computed(() => viewportWidth.value <= 1023);
+    const isSheetCanvasViewport = computed(() => viewportWidth.value < 1200);
+    const canvasWidthPx = ref(readStoredCanvasWidth(viewportWidth.value));
+    const swappingSkuId = ref('');
+    const commandPaletteOpen = ref(false);
+    const composerRef = ref(null);
+    const historyRef = ref(null);
+    const sidebarPrefs = ref(
+      readSidebarThreadPrefs(store.user?.userId || store.user?.id || store.user?.username || ''),
+    );
+    const lastHiddenThreadId = ref('');
+    let hiddenUndoTimer = null;
+    let autoCollapsedSidebarForCanvas = false;
+
     const imageSearchOpen = ref(false);
+    const attachedImage = ref(null);
+    const imageRecognizing = ref(false);
     const conversationTransport = createAiStreamClient();
     const input = ref('');
     const thinking = ref(false);
@@ -127,48 +268,133 @@ export default {
     const proposalFeedback = ref('');
     const streamProgress = ref(0);
     const streamStage = ref('');
+    const stageDetail = ref(null);
+    const stageCandidateCount = ref(null);
+    const stageMerchantCount = ref(null);
+    const stageTrail = ref([]);
     const streamingText = ref('');
     const displayedStreamingText = ref('');
+    const streamingGenUiBlocks = ref([]);
     const previewItems = ref([]);
     const previewCitations = ref([]);
     const reconnecting = ref(false);
     const cancelRequested = ref(false);
     const lastFailedQuestion = ref('');
     const retryBtnRef = ref(null);
+    const conversationRef = ref(null);
+    const showScrollToBottom = ref(false);
     const activeBudgetCent = ref(null);
     const sameStoreOnly = ref(false);
     const lastBudgetMaxCent = ref(null);
     const lastQuestionText = ref('');
     let conversationEpoch = 0,
       historyEpoch = 0,
-      activeStreamController = null;
+      messageSeq = 0,
+      activeStreamController = null,
+      activeCancelGraceTimer = null,
+      pendingCancelSnapshot = null,
+      lastCancelledConversationId = '',
+      lastCancelTimestampMs = 0,
+      lastCancelSettlingPromise = null;
+
+    function clearCancelGraceTimer() {
+      if (activeCancelGraceTimer !== null) {
+        clearTimeout(activeCancelGraceTimer);
+        activeCancelGraceTimer = null;
+      }
+    }
+
+    const nextMessageId = (prefix) => `${prefix}-${Date.now()}-${++messageSeq}`;
+
+    function removeMessageById(msgId) {
+      if (!msgId) return;
+      const idx = messages.value.findIndex((m) => m && m.id === msgId);
+      if (idx >= 0) messages.value.splice(idx, 1);
+    }
 
     const livePacer = createStreamPacer({
       onUpdate: (text) => {
         displayedStreamingText.value = text;
       },
     });
+    const liveBlockPacer = createBlockStreamPacer({
+      onUpdate: (blocks) => {
+        streamingGenUiBlocks.value = blocks;
+      },
+    });
     let revealPacer = null;
+    let revealBlockPacer = null;
 
     function stopRevealPacer() {
       if (revealPacer) {
         revealPacer.cancel();
         revealPacer = null;
       }
+      if (revealBlockPacer) {
+        revealBlockPacer.cancel();
+        revealBlockPacer = null;
+      }
       for (const m of messages.value) {
         if (m && m.streamingReveal) {
           m.displayedContent = m.content;
+          if (Array.isArray(m._finalBlocks)) {
+            m.blocks = m._finalBlocks;
+            delete m._finalBlocks;
+          }
           m.streamingReveal = false;
         }
       }
     }
 
     const currentActorId = () => store.user?.userId || store.user?.id || store.user?.username || '';
+    const userInitial = computed(() =>
+      (store.user?.displayName || store.user?.username || '同').slice(0, 1).toUpperCase(),
+    );
 
     const isTurnCurrent = (stamp, identity, actor) =>
       stamp === conversationEpoch &&
       identity === store.identityVersion &&
       (preview || currentActorId() === actor);
+
+    const isEmptyThread = computed(() => messages.value.length === 0 && !thinking.value);
+
+    const activeSessionTitle = computed(() => {
+      if (store.conversationId) {
+        const hit = conversations.value.find((c) => c.id === store.conversationId);
+        const resolved = resolveConversationDisplayTitle(
+          hit || { id: store.conversationId },
+          sidebarPrefs.value.titles,
+          '',
+        );
+        if (resolved) return resolved;
+      }
+      const firstUser = messages.value.find((m) => m.role === 'user');
+      if (firstUser?.content) {
+        const clean = String(firstUser.content).trim();
+        return clean.length > 22 ? clean.slice(0, 22) + '…' : clean;
+      }
+      return '青柠 AI 导购';
+    });
+
+    const visibleConversationsForPalette = computed(() => {
+      const hiddenSet = new Set(sidebarPrefs.value.hiddenIds || []);
+      const pinnedOrder = sidebarPrefs.value.pinnedIds || [];
+      const pinnedSet = new Set(pinnedOrder);
+      const list = conversations.value
+        .filter((c) => c?.id && !hiddenSet.has(c.id))
+        .map((c) => ({
+          ...c,
+          displayTitle: resolveConversationDisplayTitle(c, sidebarPrefs.value.titles),
+          pinned: pinnedSet.has(c.id),
+        }));
+      const byId = new Map(list.map((c) => [c.id, c]));
+      const pinnedFirst = [];
+      for (const pid of pinnedOrder) {
+        const hit = byId.get(pid);
+        if (hit) pinnedFirst.push(hit);
+      }
+      return [...pinnedFirst, ...list.filter((c) => !pinnedSet.has(c.id))];
+    });
 
     const stageLabel = computed(() => guideStageLabel(streamStage.value));
     const examples = computed(() => DEMO_PRODUCTS.slice(0, 3));
@@ -184,6 +410,7 @@ export default {
             available: skuOf(p).available,
             quantity: 1,
             merchantId: p.merchantId,
+            categoryCode: p.categoryCode || '',
             detailAvailable: true,
           }))
         : (proposal.value?.items || []).map((i) => ({ ...i })),
@@ -193,23 +420,64 @@ export default {
       () => !preview && thinking.value && !items.value.length && previewItems.value.length > 0,
     );
 
-    const displayItems = computed(() =>
-      isPreviewStage.value ? previewItems.value.map((i) => ({ ...i })) : items.value,
+    const proposalBlockItemMetaBySku = computed(() =>
+      extractActiveProposalBlockItemMetaBySku({
+        messages: messages.value,
+        activeProposalId: proposal.value?.proposalId || proposal.value?.id || null,
+        streamingBlocks: streamingGenUiBlocks.value,
+        thinking: thinking.value,
+      }),
     );
+
+    const displayItems = computed(() => {
+      const base = isPreviewStage.value ? previewItems.value.map((i) => ({ ...i })) : items.value;
+      return mergeProposalItemsMeta(base, proposalBlockItemMetaBySku.value);
+    });
 
     const effectiveSelectedIds = computed(() =>
       isPreviewStage.value ? previewItems.value.map((i) => i.skuId) : selectedIds.value,
     );
 
     const total = computed(() =>
-      displayItems.value
-        .filter((i) => effectiveSelectedIds.value.includes(i.skuId))
-        .reduce((n, i) => n + Number(i.priceCent) * Number(i.quantity || 1), 0),
+      computeCanvasProposalTotal(
+        displayItems.value,
+        effectiveSelectedIds.value,
+        isPreviewStage.value ? {} : itemQuantities.value,
+      ),
     );
 
     const showProposal = computed(
       () => preview || !!proposal.value?.items?.length || isPreviewStage.value,
     );
+
+    const latestCompareBlockProps = computed(() => {
+      for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+        const msg = messages.value[i];
+        if (!msg || msg.role !== 'assistant' || !Array.isArray(msg.blocks)) continue;
+        const found = msg.blocks.find(
+          (b) => b && b.kind === 'ui' && b.component === 'compare_matrix' && b.status !== 'dropped',
+        );
+        if (found?.props && Array.isArray(found.props.items) && found.props.items.length >= 2) {
+          return found.props;
+        }
+      }
+      return null;
+    });
+
+    const latestCompareItems = computed(() => {
+      const blockProps = latestCompareBlockProps.value;
+      const fromBlock = blockProps?.items;
+      if (Array.isArray(fromBlock) && fromBlock.length >= 2) {
+        const blockMeta = extractProposalBlockItemMetaBySku([
+          { kind: 'ui', component: 'compare_matrix', status: 'hydrated', props: blockProps },
+        ]);
+        return mergeProposalItemsMeta(fromBlock, {
+          ...proposalBlockItemMetaBySku.value,
+          ...blockMeta,
+        });
+      }
+      return displayItems.value.length >= 2 ? displayItems.value : [];
+    });
 
     const effectiveBudgetCent = computed(() => {
       if (lastBudgetMaxCent.value && lastBudgetMaxCent.value > 0) return lastBudgetMaxCent.value;
@@ -226,11 +494,19 @@ export default {
     });
 
     function resetStreamTransient() {
+      clearCancelGraceTimer();
+      pendingCancelSnapshot = null;
       livePacer.cancel();
+      liveBlockPacer.cancel();
       streamProgress.value = 0;
       streamStage.value = '';
+      stageDetail.value = null;
+      stageCandidateCount.value = null;
+      stageMerchantCount.value = null;
+      stageTrail.value = [];
       streamingText.value = '';
       displayedStreamingText.value = '';
+      streamingGenUiBlocks.value = [];
       previewItems.value = [];
       previewCitations.value = [];
       reconnecting.value = false;
@@ -238,6 +514,7 @@ export default {
     }
 
     function stopActiveStream() {
+      clearCancelGraceTimer();
       stopRevealPacer();
       const controller = activeStreamController;
       activeStreamController = null;
@@ -246,10 +523,95 @@ export default {
       } catch {}
     }
 
+    function focusComposer() {
+      composerRef.value?.focus?.();
+    }
+
+    function onCanvasWidthUpdate(nextWidth) {
+      canvasWidthPx.value = clampCanvasWidth(nextWidth, viewportWidth.value);
+    }
+
+    function onWindowResize() {
+      if (typeof window === 'undefined' || typeof window.innerWidth !== 'number') return;
+      viewportWidth.value = window.innerWidth;
+      canvasWidthPx.value = clampCanvasWidth(canvasWidthPx.value, window.innerWidth);
+      if (window.innerWidth > 1023 && mobileDrawerOpen.value) {
+        mobileDrawerOpen.value = false;
+      }
+    }
+
+    function isEditableElement(target) {
+      if (!target || typeof target !== 'object') return false;
+      const tag = String(target.tagName || '').toUpperCase();
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target.isContentEditable)
+      );
+    }
+
+    function openCommandPalette() {
+      commandPaletteOpen.value = true;
+    }
+
+    function closeCommandPalette() {
+      commandPaletteOpen.value = false;
+      nextTick(() => {
+        if (!isMobileViewport.value) focusComposer();
+      });
+    }
+
+    function runPaletteCommand(commandId, payload = '') {
+      if (commandId === 'new-chat') {
+        newConversation();
+      } else if (commandId === 'open-bag') {
+        openCanvasPane('bag');
+      } else if (commandId === 'open-compare') {
+        openCanvasPane('compare');
+      } else if (commandId === 'ask-query') {
+        const cleanQuery = String(payload || '').trim();
+        if (cleanQuery) ask(cleanQuery);
+      }
+    }
+
     function onDocKeydown(event) {
+      if (!event) return;
+      const keyLower = String(event.key || '').toLowerCase();
+      const mod = Boolean(event.ctrlKey || event.metaKey);
+
+      if (mod && !event.altKey && !event.shiftKey && keyLower === 'k') {
+        event.preventDefault?.();
+        if (commandPaletteOpen.value) closeCommandPalette();
+        else openCommandPalette();
+        return;
+      }
+      if (mod && event.shiftKey && !event.altKey && keyLower === 'o') {
+        event.preventDefault?.();
+        commandPaletteOpen.value = false;
+        newConversation();
+        return;
+      }
+      if (event.key === '/' && !mod && !event.altKey) {
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        if (!isEditableElement(event.target) && !isEditableElement(activeEl)) {
+          if (!commandPaletteOpen.value && !imageSearchOpen.value) {
+            event.preventDefault?.();
+            focusComposer();
+          }
+          return;
+        }
+      }
       if (event.key === 'Escape') {
-        if (bagDrawerOpen.value) {
-          bagDrawerOpen.value = false;
+        if (commandPaletteOpen.value) {
+          closeCommandPalette();
+        } else if (historyRef.value?.hasOpenPopover?.()) {
+          historyRef.value.closeMenus();
+        } else if (canvasOpen.value) {
+          if (activeCanvasTab.value === 'detail') backFromCanvasDetail();
+          else closeCanvasPane();
+        } else if (mobileDrawerOpen.value) {
+          mobileDrawerOpen.value = false;
         } else if (historyOpen.value) {
           historyOpen.value = false;
         }
@@ -265,6 +627,22 @@ export default {
         }
       } catch {
         // 单元测试或离线环境未提供门店列表时静默降级
+      }
+    }
+
+    async function syncCartBadgeCount() {
+      if (preview) return;
+      if (!store.user) {
+        store.cartCount = countGuestBagQty(readGuestBag());
+        return;
+      }
+      try {
+        const res = await api('/cart');
+        if (Array.isArray(res)) {
+          store.cartCount = res.reduce((sum, i) => sum + Math.max(0, Number(i?.quantity || 0)), 0);
+        }
+      } catch {
+        // 静默忽略未登录或离线状态
       }
     }
 
@@ -293,6 +671,11 @@ export default {
       stopActiveStream();
       ++conversationEpoch;
       ++historyEpoch;
+      if (was) {
+        persistActiveConversationId('', was);
+      } else if (!now) {
+        syncConversationHash('');
+      }
       store.conversationId = '';
       messages.value = [];
       conversations.value = [];
@@ -300,6 +683,11 @@ export default {
       historyHasMore.value = false;
       proposal.value = null;
       selectedIds.value = [];
+      itemQuantities.value = {};
+      inspectedItem.value = null;
+      highlightedSkuId.value = '';
+      highlightedCiteId.value = '';
+      canvasOpen.value = false;
       proposalFeedback.value = '';
       mode.value = '';
       error.value = '';
@@ -309,22 +697,39 @@ export default {
       activeBudgetCent.value = null;
       sameStoreOnly.value = false;
       input.value = '';
+      attachedImage.value = null;
+      imageRecognizing.value = false;
       thinking.value = false;
       confirmingProposal.value = false;
       rejectingProposal.value = false;
       openingConversation.value = false;
       loadingHistory.value = false;
       historyOpen.value = false;
+      mobileDrawerOpen.value = false;
+      commandPaletteOpen.value = false;
+      swappingSkuId.value = '';
+      lastHiddenThreadId.value = '';
+      if (hiddenUndoTimer !== null) {
+        clearTimeout(hiddenUndoTimer);
+        hiddenUndoTimer = null;
+      }
+      autoCollapsedSidebarForCanvas = false;
+      sidebarPrefs.value = readSidebarThreadPrefs(now || '');
       resetStreamTransient();
       if (was) {
-        // 已登录用户退出或切换账号时，必须清理跨身份遗留草稿，避免串号泄露。
         designTheme.aiPromptDraft = '';
         designTheme.aiAutoSubmit = false;
       }
       if (now) {
         loadHistory();
         ensureMerchantsLoaded();
+        syncCartBadgeCount();
+        const hadIncomingPrompt = Boolean(String(designTheme.aiPromptDraft || '').trim());
         consumeIncomingPrompt();
+        if (!hadIncomingPrompt) {
+          const savedConvId = readPersistedConversationId(now);
+          if (savedConvId) restorePersistedConversation(savedConvId);
+        }
       }
     });
 
@@ -351,30 +756,103 @@ export default {
       }
     }
 
+    async function restorePersistedConversation(id) {
+      const targetId = String(id || '').trim();
+      if (
+        !targetId ||
+        preview ||
+        !store.user ||
+        thinking.value ||
+        openingConversation.value ||
+        proposalBusy.value
+      ) {
+        return;
+      }
+      stopActiveStream();
+      const stamp = ++conversationEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
+      openingConversation.value = true;
+      activeStreamController = new AbortController();
+      const controller = activeStreamController;
+      try {
+        const applied = await loadConversationSnapshot(
+          targetId,
+          stamp,
+          identity,
+          actor,
+          null,
+          null,
+          controller.signal,
+        );
+        if (isTurnCurrent(stamp, identity, actor)) {
+          if (!applied) {
+            persistActiveConversationId('', actor);
+          }
+          error.value = '';
+          lastFailedQuestion.value = '';
+          proposalFeedback.value = '';
+          resetStreamTransient();
+        }
+      } catch (e) {
+        if (e?.name !== 'AbortError' && isTurnCurrent(stamp, identity, actor)) {
+          persistActiveConversationId('', actor);
+        }
+      } finally {
+        if (activeStreamController === controller) activeStreamController = null;
+        if (isTurnCurrent(stamp, identity, actor)) openingConversation.value = false;
+      }
+    }
+
     onMounted(() => {
       if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         document.addEventListener('keydown', onDocKeydown);
       }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', onWindowResize, { passive: true });
+        onWindowResize();
+      }
       if (!preview) {
         loadHistory();
         ensureMerchantsLoaded();
+        syncCartBadgeCount();
       }
       if (preview) {
-        messages.value = DEMO_CHAT.map((m) => ({ ...m, time: '20:14' }));
+        messages.value = DEMO_CHAT.map((m, idx) => ({
+          ...m,
+          id: `demo-${idx}`,
+          time: '20:14',
+        }));
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
+        itemQuantities.value = seedQuantitiesFromItems(items.value);
         lastBudgetMaxCent.value = 3000;
       }
-      // 接收首页 AI 场景条或快捷提问传入的预算/场景草稿，登录后自动直达流式导购。
+      const hadIncomingPrompt = Boolean(String(designTheme.aiPromptDraft || '').trim());
       consumeIncomingPrompt();
+      if (!preview && store.user && !hadIncomingPrompt && !messages.value.length) {
+        const savedConvId = readPersistedConversationId(currentActorId());
+        if (savedConvId) {
+          restorePersistedConversation(savedConvId);
+        }
+      }
       if (!preview && store.user && designTheme.openImageSearchAfterLogin) {
         designTheme.openImageSearchAfterLogin = false;
         imageSearchOpen.value = true;
+      } else if (!isMobileViewport.value) {
+        nextTick(() => focusComposer());
       }
     });
 
     onUnmounted(() => {
+      if (hiddenUndoTimer !== null) {
+        clearTimeout(hiddenUndoTimer);
+        hiddenUndoTimer = null;
+      }
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('keydown', onDocKeydown);
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', onWindowResize);
       }
       stopActiveStream();
       ++conversationEpoch;
@@ -393,17 +871,35 @@ export default {
       actor,
       alreadyDisplayedPrefix = '',
       transitionedFromPreview = false,
+      capturedStageSnapshot = null,
+      alreadyDisplayedBlocks = [],
+      sameConversation = false,
     ) {
       if (stamp !== conversationEpoch || !answer) return;
       store.conversationId = answer.conversationId || store.conversationId;
+      if (store.conversationId) {
+        persistActiveConversationId(store.conversationId, actor);
+      }
       mode.value = answer.mode || '';
+      const finalAnswer = answer.answer || '暂时没有找到合适答案';
+      const nextProposal = answer.proposal || null;
+      const hasNextProposal = Boolean(
+        nextProposal && Array.isArray(nextProposal.items) && nextProposal.items.length > 0,
+      );
+      const prevSwappedSku = swappingSkuId.value;
+      const hasPriorProposal = Boolean(
+        proposal.value && Array.isArray(proposal.value.items) && proposal.value.items.length > 0,
+      );
+      const preservePriorProposal =
+        !hasNextProposal && hasPriorProposal && Boolean(sameConversation || prevSwappedSku);
       if (typeof answer.budgetMaxCent === 'number' && answer.budgetMaxCent > 0) {
         lastBudgetMaxCent.value = answer.budgetMaxCent;
       } else {
-        lastBudgetMaxCent.value = extractBudgetCentFromText(lastQuestionText.value);
+        const parsedBudget = extractBudgetCentFromText(lastQuestionText.value);
+        if (parsedBudget || !preservePriorProposal) {
+          lastBudgetMaxCent.value = parsedBudget;
+        }
       }
-      const finalAnswer = answer.answer || '暂时没有找到合适答案';
-      const nextProposal = answer.proposal || null;
       const citations = citationsOf(answer);
       const preferredView = detectPreferredProposalView(lastQuestionText.value, finalAnswer);
       const orderInquiry = isOrderInquiryAnswer(lastQuestionText.value, finalAnswer);
@@ -421,13 +917,37 @@ export default {
         hasBrowserRaf && alreadyDisplayedPrefix && finalAnswer.startsWith(alreadyDisplayedPrefix)
           ? alreadyDisplayedPrefix
           : '';
-      const needsSmoothReveal = hasBrowserRaf && startPrefix.length < finalAnswer.length;
+      const finalBlocks = normalizeMessageBlocks(answer.blocks, finalAnswer);
+      const hasStructuredUi = finalBlocks.some((b) => b.kind === 'ui');
+
+      // 结构化 GenUI 场景若流式阶段仍有未吐完的 markdown 尾字，从已展示前缀无闪烁平滑收口
+      const displayedMdChars = Array.isArray(alreadyDisplayedBlocks)
+        ? alreadyDisplayedBlocks.reduce(
+            (sum, b) => sum + (b?.kind === 'markdown' ? String(b.text || '').length : 0),
+            0,
+          )
+        : 0;
+      const finalMdChars = finalBlocks.reduce(
+        (sum, b) => sum + (b?.kind === 'markdown' ? String(b.text || '').length : 0),
+        0,
+      );
+      const needsSmoothBlockReveal =
+        hasStructuredUi &&
+        hasBrowserRaf &&
+        Array.isArray(alreadyDisplayedBlocks) &&
+        alreadyDisplayedBlocks.length > 0 &&
+        displayedMdChars < finalMdChars;
+      const needsSmoothReveal =
+        !hasStructuredUi && hasBrowserRaf && startPrefix.length < finalAnswer.length;
 
       const assistantMsg = {
+        id: answer.messageId || nextMessageId('assistant'),
         role: 'assistant',
         content: finalAnswer,
         displayedContent: needsSmoothReveal ? startPrefix : finalAnswer,
-        streamingReveal: needsSmoothReveal,
+        streamingReveal: needsSmoothReveal || needsSmoothBlockReveal,
+        blocks: finalBlocks,
+        _finalBlocks: needsSmoothBlockReveal ? finalBlocks : undefined,
         questionText: lastQuestionText.value,
         warning: answer.warning,
         citations,
@@ -438,6 +958,9 @@ export default {
           mode: answer.mode,
           retrievalMode: answer.retrievalMode,
           itemCount: nextProposal?.items?.length || 0,
+          candidateCount: capturedStageSnapshot?.candidateCount ?? null,
+          merchantCount: capturedStageSnapshot?.merchantCount ?? null,
+          stageSteps: capturedStageSnapshot?.trail?.length ? capturedStageSnapshot.trail : [],
         },
         proposalSnapshot: nextProposal?.items?.length
           ? {
@@ -454,13 +977,60 @@ export default {
       };
 
       stopRevealPacer();
+      if (proposal.value?.items?.length && !preservePriorProposal) {
+        const prevAssistant = [...messages.value].reverse().find((m) => m.role === 'assistant');
+        if (prevAssistant && !prevAssistant.proposalSnapshot) {
+          prevAssistant.proposalSnapshot = {
+            proposalId: proposal.value.id,
+            status: proposal.value.status,
+            items: proposal.value.items.map((i) => ({ ...i })),
+            budgetMaxCent: lastBudgetMaxCent.value,
+          };
+        }
+      }
+      const prevSkuIds = new Set((proposal.value?.items || []).map((i) => i.skuId));
       messages.value.push(assistantMsg);
       const reactiveMsg = messages.value[messages.value.length - 1];
-      proposal.value = nextProposal;
-      selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
+      if (hasNextProposal) {
+        proposal.value = nextProposal;
+        selectedIds.value = nextProposal.items.map((i) => i.skuId);
+        itemQuantities.value = seedQuantitiesFromItems(nextProposal.items);
+      } else if (!preservePriorProposal) {
+        proposal.value = null;
+        selectedIds.value = [];
+        itemQuantities.value = {};
+      }
       proposalFeedback.value = '';
+      if (
+        activeCanvasTab.value === 'detail' &&
+        prevSwappedSku &&
+        inspectedItem.value?.skuId === prevSwappedSku &&
+        nextProposal?.items?.length
+      ) {
+        const replacement = nextProposal.items.find((i) => !prevSkuIds.has(i.skuId));
+        if (replacement) {
+          inspectedItem.value = { ...replacement };
+          highlightedSkuId.value = String(replacement.skuId || '');
+        }
+      }
 
-      if (needsSmoothReveal) {
+      if (needsSmoothBlockReveal) {
+        revealBlockPacer = createBlockStreamPacer({
+          maxFinishFrames: 24,
+          onUpdate: (partialBlocks) => {
+            if (stamp !== conversationEpoch) return;
+            reactiveMsg.blocks = partialBlocks;
+          },
+          onComplete: () => {
+            if (stamp !== conversationEpoch) return;
+            reactiveMsg.blocks = finalBlocks;
+            delete reactiveMsg._finalBlocks;
+            reactiveMsg.streamingReveal = false;
+          },
+        });
+        revealBlockPacer.seedDisplayed(alreadyDisplayedBlocks);
+        revealBlockPacer.finish(finalBlocks);
+      } else if (needsSmoothReveal) {
         revealPacer = createStreamPacer({
           maxFinishFrames: 42,
           onUpdate: (partial) => {
@@ -484,22 +1054,103 @@ export default {
       }
     }
 
-    function applyConversationSnapshot(snapshot, id, stamp) {
+    function applyConversationSnapshot(snapshot, id, stamp, options = {}) {
       if (stamp !== conversationEpoch || !snapshot) return false;
       stopRevealPacer();
+      const preservePriorOnEmpty = Boolean(options?.preservePriorOnEmpty);
       store.conversationId = id;
-      messages.value = snapshot.messages.map((m) => ({
+      persistActiveConversationId(id, currentActorId());
+      const mappedMessages = snapshot.messages.map((m, idx) => ({
+        id: m.id || `hist-${id}-${idx}`,
         role: m.role,
         content: m.content,
+        blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
         citations: citationsOf(m),
-        citationStatus: m.citationStatus || 'MISSING',
+        citationStatus: m.citationStatus || 'NONE',
         time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
       }));
       const lastUser = [...snapshot.messages].reverse().find((m) => m.role === 'user');
       lastQuestionText.value = lastUser?.content || '';
-      lastBudgetMaxCent.value = extractBudgetCentFromText(lastQuestionText.value);
-      proposal.value = snapshot.proposal;
-      selectedIds.value = (proposal.value?.items || []).map((i) => i.skuId);
+      const snapProposal = snapshot.proposal;
+      const snapHasItems = Boolean(
+        snapProposal && Array.isArray(snapProposal.items) && snapProposal.items.length > 0,
+      );
+      const snapStatus = String(snapProposal?.status || '')
+        .trim()
+        .toUpperCase();
+      const isExpired = isProposalExpired(snapProposal);
+      const effectiveSnapStatus = isExpired ? 'EXPIRED' : snapStatus || snapProposal?.status;
+      const isPendingReopen = !isExpired && snapStatus === 'PENDING' && snapHasItems;
+      const shouldPreservePrior =
+        preservePriorOnEmpty && !snapHasItems && Boolean(proposal.value?.items?.length);
+      const resolvedBudget =
+        (typeof snapProposal?.budgetMaxCent === 'number' && snapProposal.budgetMaxCent > 0
+          ? snapProposal.budgetMaxCent
+          : null) || extractBudgetCentFromText(lastQuestionText.value);
+      if (resolvedBudget || !shouldPreservePrior) {
+        lastBudgetMaxCent.value = resolvedBudget;
+      }
+
+      const savedConfirmedMap = readConfirmedProposalSnapshots(currentActorId());
+      for (const [savedPid, savedSelection] of Object.entries(savedConfirmedMap)) {
+        reconcileProposalStatusInMessages(mappedMessages, savedPid, 'CONFIRMED', savedSelection);
+      }
+
+      if (isPendingReopen) {
+        proposal.value = snapProposal;
+        selectedIds.value = snapProposal.items.map((i) => i.skuId);
+        itemQuantities.value = seedQuantitiesFromItems(snapProposal.items);
+      } else if (!shouldPreservePrior) {
+        proposal.value = null;
+        selectedIds.value = [];
+        itemQuantities.value = {};
+        if (snapHasItems) {
+          const snapPid = String(snapProposal.id || '').trim();
+          const snapConfirmed =
+            effectiveSnapStatus === 'CONFIRMED' && snapPid
+              ? savedConfirmedMap[snapPid] || null
+              : null;
+          const reconciled = reconcileProposalStatusInMessages(
+            mappedMessages,
+            snapProposal.id,
+            effectiveSnapStatus,
+            snapConfirmed,
+          );
+          if (!reconciled) {
+            const lastAssistant = [...mappedMessages].reverse().find((m) => m.role === 'assistant');
+            const proposalBlock = Array.isArray(lastAssistant?.blocks)
+              ? lastAssistant.blocks.find(
+                  (b) => b && b.kind === 'ui' && b.component === 'proposal_cards',
+                )
+              : null;
+            if (proposalBlock && !String(proposalBlock.props?.proposalId || '').trim()) {
+              proposalBlock.props = { ...(proposalBlock.props || {}), proposalId: snapProposal.id };
+              reconcileProposalStatusInMessages(
+                [lastAssistant],
+                snapProposal.id,
+                effectiveSnapStatus,
+                snapConfirmed,
+              );
+            } else if (lastAssistant && !proposalBlock) {
+              lastAssistant.proposalSnapshot = {
+                proposalId: snapProposal.id,
+                status: effectiveSnapStatus,
+                items: snapProposal.items.map((i) => ({ ...i })),
+                budgetMaxCent: lastBudgetMaxCent.value,
+              };
+              if (snapConfirmed) {
+                reconcileProposalStatusInMessages(
+                  [lastAssistant],
+                  snapProposal.id,
+                  effectiveSnapStatus,
+                  snapConfirmed,
+                );
+              }
+            }
+          }
+        }
+      }
+      messages.value = mappedMessages;
       return true;
     }
 
@@ -530,6 +1181,7 @@ export default {
       knownLastMessage,
       knownCount,
       signal,
+      sameConversation = false,
     ) {
       if (!id || !isTurnCurrent(stamp, identity, actor) || signal?.aborted) return false;
       reconnecting.value = true;
@@ -546,27 +1198,125 @@ export default {
           },
         });
         if (!isTurnCurrent(stamp, identity, actor) || signal?.aborted) return true;
-        if (recovered && recovered !== true) applyConversationSnapshot(recovered, id, stamp);
-        else if (recovered === true) notify('后台仍在生成回答，稍后可重新打开当前会话查看结果');
+        if (recovered && recovered !== true) {
+          applyConversationSnapshot(recovered, id, stamp, {
+            preservePriorOnEmpty: sameConversation,
+          });
+        } else if (recovered === true) notify('后台仍在生成回答，稍后可重新打开当前会话查看结果');
         return recovered;
       } finally {
         if (isTurnCurrent(stamp, identity, actor)) reconnecting.value = false;
       }
     }
 
+    function captureVisibleStreamSnapshot() {
+      const blocks = liveBlockPacer.getDisplayedBlocks();
+      return {
+        streamedText:
+          livePacer.getDisplayed() || displayedStreamingText.value || streamingText.value,
+        streamedBlocks: blocks.length ? blocks : streamingGenUiBlocks.value.slice(),
+      };
+    }
+
+    const CANCEL_SETTLE_WINDOW_MS = 1500;
+    const CANCEL_SETTLE_TIMEOUT_MS = 800;
+    const CANCEL_SETTLE_POLL_MS = 100;
+
+    async function waitForCancelledTurnSettlement(conversationId, stamp, identity, actor, signal) {
+      const targetId = String(conversationId || '').trim();
+      if (!targetId || lastCancelledConversationId !== targetId) return;
+      if (Date.now() - lastCancelTimestampMs > CANCEL_SETTLE_WINDOW_MS) {
+        lastCancelledConversationId = '';
+        lastCancelSettlingPromise = null;
+        return;
+      }
+      const settlingPromise = lastCancelSettlingPromise;
+      const deadline = Date.now() + CANCEL_SETTLE_TIMEOUT_MS;
+      if (settlingPromise) {
+        const remainingMs = Math.max(0, deadline - Date.now());
+        if (remainingMs > 0) {
+          await Promise.race([
+            settlingPromise.catch(() => null),
+            abortableWait(remainingMs, signal),
+          ]);
+        }
+      }
+      while (Date.now() < deadline) {
+        if (signal?.aborted) {
+          const abortErr = new Error('aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        let statusResp = null;
+        try {
+          statusResp = await api.turnStatus(targetId, { signal });
+        } catch (err) {
+          if (err?.name === 'AbortError' || signal?.aborted) {
+            const abortErr = new Error('aborted');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
+          break;
+        }
+        if (signal?.aborted) {
+          const abortErr = new Error('aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        const turnState = String(statusResp?.status || '')
+          .trim()
+          .toUpperCase();
+        if (!turnState || turnState === 'IDLE') {
+          break;
+        }
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) break;
+        const waited = await abortableWait(Math.min(CANCEL_SETTLE_POLL_MS, remainingMs), signal);
+        if (!waited || signal?.aborted) {
+          const abortErr = new Error('aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+      }
+      if (lastCancelledConversationId === targetId) {
+        lastCancelledConversationId = '';
+        lastCancelSettlingPromise = null;
+      }
+    }
+
     async function cancelTurn() {
+      if (preview || !thinking.value || cancelRequested.value) return;
       const id = store.conversationId;
-      if (preview || !thinking.value || !id || cancelRequested.value) return;
       const stamp = conversationEpoch;
       const identity = store.identityVersion;
       const actor = currentActorId();
+      // 先捕获当前可见的部分文本与 GenUI 块，避免后续清理流态时丢失用户已看到的回答片段
+      pendingCancelSnapshot = captureVisibleStreamSnapshot();
       cancelRequested.value = true;
+      if (!id) {
+        stopActiveStream();
+        return;
+      }
+      clearCancelGraceTimer();
+      activeCancelGraceTimer = setTimeout(() => {
+        activeCancelGraceTimer = null;
+        if (isTurnCurrent(stamp, identity, actor) && thinking.value && cancelRequested.value) {
+          stopActiveStream();
+        }
+      }, 350);
+      lastCancelledConversationId = id;
+      lastCancelTimestampMs = Date.now();
+      const cancelPromise = Promise.resolve(conversationTransport.cancelTurn(id));
+      lastCancelSettlingPromise = cancelPromise.catch(() => null);
       try {
-        await conversationTransport.cancelTurn(id);
+        await cancelPromise;
+        lastCancelTimestampMs = Date.now();
       } catch (err) {
         if (!isTurnCurrent(stamp, identity, actor)) return;
-        cancelRequested.value = false;
-        notify(err?.message || '取消请求未完成，请稍后重试');
+        stopActiveStream();
+        notify(err?.message || '已停止本次生成');
       }
     }
 
@@ -576,7 +1326,7 @@ export default {
       if (question) return ask(question);
     }
 
-    async function ask(question = input.value) {
+    async function ask(question = input.value, options = null) {
       const rawText = String(question || '').trim();
       if (!rawText || thinking.value || openingConversation.value || proposalBusy.value) return;
       const isOrderQuery = isOrderInquiryAnswer(rawText, '');
@@ -591,6 +1341,7 @@ export default {
         return;
       }
       if (!preview && !store.user) {
+        swappingSkuId.value = '';
         input.value = rawText;
         designTheme.aiPromptDraft = text;
         designTheme.aiAutoSubmit = true;
@@ -602,6 +1353,14 @@ export default {
         });
         return;
       }
+      // 在清空本轮旧提案之前捕获当前右侧画布编辑状态（选中 SKU、件数、当前标签），双向透传给 AI
+      const sameConversation = Boolean(store.conversationId || messages.value.length > 0);
+      const liveUiState = buildUiStatePayload({
+        selectedSkuIds: selectedIds.value,
+        itemQuantities: itemQuantities.value,
+        activeCanvasTab: canvasOpen.value ? activeCanvasTab.value : null,
+      });
+
       stopActiveStream();
       const stamp = ++conversationEpoch;
       const identity = store.identityVersion;
@@ -613,26 +1372,30 @@ export default {
       lastFailedQuestion.value = '';
       lastQuestionText.value = text;
       proposalFeedback.value = '';
-      // 开启新一轮提问时，将旧提案保存在上一轮消息的 proposalSnapshot 里，并清空当前活跃提案以便新回合原地生长
-      if (!preview && proposal.value?.items?.length) {
-        const lastAssistant = [...messages.value].reverse().find((m) => m.role === 'assistant');
-        if (lastAssistant && !lastAssistant.proposalSnapshot) {
-          lastAssistant.proposalSnapshot = {
-            proposalId: proposal.value.id,
-            status: proposal.value.status,
-            items: proposal.value.items.map((i) => ({ ...i })),
-            budgetMaxCent: lastBudgetMaxCent.value,
-          };
-        }
+      highlightedCiteId.value = '';
+
+      if (!preview && proposal.value?.items?.length && !sameConversation) {
         proposal.value = null;
         selectedIds.value = [];
+        itemQuantities.value = {};
       }
-      messages.value.push({ role: 'user', content: text, time: formatTime() });
+      const userMsgId = nextMessageId('user');
+      messages.value.push({
+        id: userMsgId,
+        role: 'user',
+        content: text,
+        displayContent: options?.displayContent || '',
+        attachment: options?.attachment || null,
+        time: formatTime(),
+      });
       if (preview) {
         lastBudgetMaxCent.value = extractBudgetCentFromText(text) || activeBudgetCent.value || 3000;
         messages.value.push({
+          id: nextMessageId('demo'),
           role: 'assistant',
-          content: '为你挑了几款校内现货搭配，可以在下方切换「卡片 / PK 对比」并调整勾选。',
+          content: isMobileViewport.value
+            ? '为你挑了几款校内现货搭配，可以在下方横向浏览或点「展开画布 ↗」精调件数。'
+            : '为你挑了几款校内现货搭配，可以在下方横向浏览或点「在右侧画布展开 ↗」精调件数。',
           questionText: text,
           time: formatTime(),
           demo: true,
@@ -648,21 +1411,67 @@ export default {
       let streamConversationId = store.conversationId || null;
       let completed = false;
       let cancelled = false;
+      let cancelledFinalized = false;
       let restoreRetryFocus = false;
+
+      function finalizeCancelledTurn() {
+        if (cancelledFinalized || completed || !isTurnCurrent(stamp, identity, actor)) return;
+        cancelledFinalized = true;
+        clearCancelGraceTimer();
+        swappingSkuId.value = '';
+        const captured = pendingCancelSnapshot || captureVisibleStreamSnapshot();
+        pendingCancelSnapshot = null;
+        const partialAssistant = buildCancelledAssistantMessage({
+          id: nextMessageId('assistant-cancelled'),
+          streamedText: captured.streamedText,
+          streamedBlocks: captured.streamedBlocks,
+          questionText: text,
+          time: formatTime(),
+        });
+        // 非破坏性停止：保留 userMsgId 与用户正在输入的新草稿，仅落盘部分回答 + “已停止生成”标记
+        messages.value.push(partialAssistant);
+        notify('已停止本次生成');
+      }
+
       try {
+        await waitForCancelledTurnSettlement(
+          store.conversationId,
+          stamp,
+          identity,
+          actor,
+          controller.signal,
+        );
+        if (!isTurnCurrent(stamp, identity, actor)) return;
         const result = await conversationTransport.streamTurn({
           question: text,
           conversationId: store.conversationId || null,
+          uiState: liveUiState,
           signal: controller.signal,
           isCurrent: () => isTurnCurrent(stamp, identity, actor),
           onConversationId: (id) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamConversationId = id;
             store.conversationId = id;
+            persistActiveConversationId(id, actor);
           },
-          onStage: (stage) => {
+          onStage: (stage, label, meta) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamStage.value = stage;
+            const nextDetail = meta?.detail || null;
+            if (nextDetail) stageDetail.value = nextDetail;
+            if (typeof meta?.candidateCount === 'number') {
+              stageCandidateCount.value = meta.candidateCount;
+            }
+            if (typeof meta?.merchantCount === 'number') {
+              stageMerchantCount.value = meta.merchantCount;
+            }
+            stageTrail.value = upsertCanonicalStageStep(stageTrail.value, {
+              stage,
+              label: label || guideStageLabel(stage),
+              detail: nextDetail,
+              candidateCount: meta?.candidateCount ?? null,
+              merchantCount: meta?.merchantCount ?? null,
+            });
           },
           onProgress: (bytes) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
@@ -672,6 +1481,10 @@ export default {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             previewItems.value = previewEvent?.items || [];
             previewCitations.value = previewEvent?.citations || [];
+          },
+          onBlocksChange: (nextBlocks) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveBlockPacer.pushBlocks(nextBlocks || []);
           },
           onDelta: (_chunk, accumulated) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
@@ -683,6 +1496,11 @@ export default {
             const replacement = resetEvent?.streamedText ?? '';
             streamingText.value = replacement;
             livePacer.reset(replacement);
+            if (Array.isArray(resetEvent?.replacementBlocks)) {
+              liveBlockPacer.reset(resetEvent.replacementBlocks);
+            } else {
+              liveBlockPacer.reset([]);
+            }
             if (resetEvent?.clearPreview !== false) {
               previewItems.value = [];
               previewCitations.value = [];
@@ -691,19 +1509,42 @@ export default {
           onCompleted: (answer) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             completed = true;
+            clearCancelGraceTimer();
             const hadPreview = previewItems.value.length > 0;
             const prefix = livePacer.getDisplayed();
-            applyChatAnswer(answer, stamp, identity, actor, prefix, hadPreview);
+            const displayedBlocks = liveBlockPacer.getDisplayedBlocks();
+            const stageSnap = {
+              candidateCount: stageCandidateCount.value,
+              merchantCount: stageMerchantCount.value,
+              trail: stageTrail.value.slice(),
+            };
+            applyChatAnswer(
+              answer,
+              stamp,
+              identity,
+              actor,
+              prefix,
+              hadPreview,
+              stageSnap,
+              displayedBlocks,
+              sameConversation,
+            );
+            swappingSkuId.value = '';
             thinking.value = false;
             resetStreamTransient();
+            loadHistory(true);
           },
           onCancelled: () => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             cancelled = true;
             cancelRequested.value = true;
+            swappingSkuId.value = '';
+            finalizeCancelledTurn();
             livePacer.cancel();
+            liveBlockPacer.cancel();
             streamingText.value = '';
             displayedStreamingText.value = '';
+            streamingGenUiBlocks.value = [];
             previewItems.value = [];
             previewCitations.value = [];
           },
@@ -711,16 +1552,15 @@ export default {
         completed = result.completed;
         cancelled = result.cancelled;
         if (cancelled && !completed && isTurnCurrent(stamp, identity, actor)) {
-          messages.value.pop();
-          input.value = rawText;
-          notify('已停止本次生成');
+          finalizeCancelledTurn();
         }
       } catch (err) {
-        if (
-          err?.name === 'AbortError' &&
-          (cancelRequested.value || !isTurnCurrent(stamp, identity, actor))
-        )
+        if (err?.name === 'AbortError') {
+          if (cancelRequested.value && !completed && isTurnCurrent(stamp, identity, actor)) {
+            finalizeCancelledTurn();
+          }
           return;
+        }
         if (!isTurnCurrent(stamp, identity, actor)) return;
         const knownId = streamConversationId || err?.conversationId || null;
         if ((err?.code === 'NETWORK' || err?.code === 'RESPONSE') && knownId) {
@@ -733,16 +1573,17 @@ export default {
             knownLastMessage,
             knownCount,
             controller.signal,
+            sameConversation,
           );
           if (recovered || !isTurnCurrent(stamp, identity, actor)) return;
         }
         if (isTurnCurrent(stamp, identity, actor) && !cancelled) {
-          error.value = err.status === 401 ? '请先登录账号再使用 AI 导购' : err.message;
+          error.value = formatGuideTurnError(err);
           lastFailedQuestion.value = rawText;
-          messages.value.pop();
+          removeMessageById(userMsgId);
           input.value = rawText;
           restoreRetryFocus = true;
-          if (err.status === 401) {
+          if (err?.status === 401 || err?.code === 'A0004') {
             designTheme.aiPromptDraft = text;
             designTheme.aiAutoSubmit = true;
             openLogin({
@@ -754,9 +1595,11 @@ export default {
           }
         }
       } finally {
+        clearCancelGraceTimer();
         if (activeStreamController === controller) activeStreamController = null;
         if (isTurnCurrent(stamp, identity, actor)) {
           thinking.value = false;
+          swappingSkuId.value = '';
           resetStreamTransient();
           if (restoreRetryFocus) {
             await nextTick();
@@ -822,7 +1665,12 @@ export default {
           error.value = '';
           lastFailedQuestion.value = '';
           proposalFeedback.value = '';
+          swappingSkuId.value = '';
           historyOpen.value = false;
+          mobileDrawerOpen.value = false;
+          inspectedItem.value = null;
+          highlightedSkuId.value = '';
+          highlightedCiteId.value = '';
           resetStreamTransient();
         }
       } catch (e) {
@@ -833,15 +1681,174 @@ export default {
       }
     }
 
+    function updateSidebarPrefs(updater) {
+      const next = updater({
+        titles: { ...(sidebarPrefs.value.titles || {}) },
+        pinnedIds: [...(sidebarPrefs.value.pinnedIds || [])],
+        hiddenIds: [...(sidebarPrefs.value.hiddenIds || [])],
+      });
+      sidebarPrefs.value = writeSidebarThreadPrefs(currentActorId(), next);
+    }
+
+    async function handleRenameConversation(id, nextTitle) {
+      const cleanId = String(id || '').trim();
+      const trimmedTitle = String(nextTitle || '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, 60);
+      if (!cleanId || !trimmedTitle) return null;
+      // 乐观更新本地侧栏偏好与会话列表（< 16ms 即时响应）
+      updateSidebarPrefs((draft) => {
+        draft.titles[cleanId] = trimmedTitle;
+        return draft;
+      });
+      conversations.value = conversations.value.map((c) =>
+        c && c.id === cleanId ? { ...c, title: trimmedTitle } : c,
+      );
+      if (preview || !store.user) return null;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
+      try {
+        const updated = await api.renameConversation(cleanId, trimmedTitle);
+        if (
+          updated &&
+          typeof updated === 'object' &&
+          identity === store.identityVersion &&
+          currentActorId() === actor
+        ) {
+          const serverTitle = String(updated.title || trimmedTitle)
+            .replace(/[\r\n\t]+/g, ' ')
+            .trim()
+            .slice(0, 60);
+          if (serverTitle) {
+            conversations.value = conversations.value.map((c) =>
+              c && c.id === cleanId
+                ? {
+                    ...c,
+                    ...updated,
+                    title: serverTitle,
+                  }
+                : c,
+            );
+            updateSidebarPrefs((draft) => {
+              draft.titles[cleanId] = serverTitle;
+              return draft;
+            });
+          }
+        }
+        return updated || null;
+      } catch {
+        // 旧版服务端、访客态或离线异常时保留本地乐观标题，静默降级不阻断操作
+        return null;
+      }
+    }
+
+    function togglePinConversation(id) {
+      const cleanId = String(id || '').trim();
+      if (!cleanId) return;
+      updateSidebarPrefs((draft) => {
+        const exists = draft.pinnedIds.includes(cleanId);
+        draft.pinnedIds = exists
+          ? draft.pinnedIds.filter((x) => x !== cleanId)
+          : [cleanId, ...draft.pinnedIds];
+        return draft;
+      });
+    }
+
+    function hideConversation(id) {
+      const cleanId = String(id || '').trim();
+      if (!cleanId) return;
+      updateSidebarPrefs((draft) => {
+        if (!draft.hiddenIds.includes(cleanId)) draft.hiddenIds.push(cleanId);
+        draft.pinnedIds = draft.pinnedIds.filter((x) => x !== cleanId);
+        return draft;
+      });
+      lastHiddenThreadId.value = cleanId;
+      if (hiddenUndoTimer !== null) clearTimeout(hiddenUndoTimer);
+      hiddenUndoTimer = setTimeout(() => {
+        lastHiddenThreadId.value = '';
+        hiddenUndoTimer = null;
+      }, 6000);
+    }
+
+    function undoHideConversation(id) {
+      const cleanId = String(id || lastHiddenThreadId.value || '').trim();
+      if (!cleanId) return;
+      updateSidebarPrefs((draft) => {
+        draft.hiddenIds = draft.hiddenIds.filter((x) => x !== cleanId);
+        return draft;
+      });
+      lastHiddenThreadId.value = '';
+      if (hiddenUndoTimer !== null) {
+        clearTimeout(hiddenUndoTimer);
+        hiddenUndoTimer = null;
+      }
+    }
+
+    async function exportConversationMarkdown(conv) {
+      const id = String(conv?.id || '').trim();
+      if (!id) return;
+      try {
+        let exportMsgs = [];
+        if (id === store.conversationId && messages.value.length > 0) {
+          exportMsgs = messages.value;
+        } else {
+          const rows = await api('/ai/conversations/' + encodeURIComponent(id) + '/messages');
+          exportMsgs = Array.isArray(rows)
+            ? rows.map((m) => ({
+                role: m.role,
+                content: m.content,
+                time: m.createdAt ? formatHistoryTime(m.createdAt) : '',
+                blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
+              }))
+            : [];
+        }
+        const title = resolveConversationDisplayTitle(
+          conv || { id },
+          sidebarPrefs.value.titles,
+          '青柠 AI 导购对话',
+        );
+        const markdown = formatConversationMarkdownExport(title, exportMsgs);
+        if (
+          typeof document !== 'undefined' &&
+          typeof Blob !== 'undefined' &&
+          typeof URL !== 'undefined' &&
+          typeof URL.createObjectURL === 'function'
+        ) {
+          const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+          const href = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const safeFile = title.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) || 'conversation';
+          link.href = href;
+          link.download = `${safeFile}.md`;
+          document.body?.appendChild?.(link);
+          link.click?.();
+          document.body?.removeChild?.(link);
+          setTimeout(() => URL.revokeObjectURL(href), 1000);
+        }
+        notify('已导出 Markdown 对话记录');
+      } catch (err) {
+        notify(err?.message || '导出对话失败，请稍后重试');
+      }
+    }
+
     /** 新对话只切换前端会话代次；旧请求仍可能在服务端完成，但不得写回当前页面。 */
     function newConversation() {
       if (proposalBusy.value) return;
       stopActiveStream();
       ++conversationEpoch;
       store.conversationId = '';
+      persistActiveConversationId('', currentActorId());
       messages.value = [];
       proposal.value = null;
       selectedIds.value = [];
+      itemQuantities.value = {};
+      inspectedItem.value = null;
+      highlightedSkuId.value = '';
+      highlightedCiteId.value = '';
+      swappingSkuId.value = '';
+      canvasOpen.value = false;
+      autoCollapsedSidebarForCanvas = false;
       proposalFeedback.value = '';
       mode.value = '';
       error.value = '';
@@ -849,10 +1856,134 @@ export default {
       lastBudgetMaxCent.value = null;
       lastQuestionText.value = '';
       input.value = '';
+      attachedImage.value = null;
+      imageRecognizing.value = false;
       thinking.value = false;
       openingConversation.value = false;
       historyOpen.value = false;
+      mobileDrawerOpen.value = false;
+      commandPaletteOpen.value = false;
       resetStreamTransient();
+      nextTick(() => {
+        if (!isMobileViewport.value) focusComposer();
+      });
+    }
+
+    function regenerateTurn(messageIndex) {
+      if (
+        thinking.value ||
+        openingConversation.value ||
+        proposalBusy.value ||
+        imageRecognizing.value
+      )
+        return;
+      const targetMsg = messages.value[messageIndex];
+      let promptText = '';
+      for (let i = Math.min(messageIndex - 1, messages.value.length - 1); i >= 0; i -= 1) {
+        if (messages.value[i]?.role === 'user') {
+          promptText = String(messages.value[i].content || '').trim();
+          break;
+        }
+      }
+      if (!promptText) {
+        promptText = String(
+          targetMsg?.questionText || lastQuestionText.value || '换一版不同的校内现货推荐',
+        ).trim();
+      }
+      if (promptText) return ask(promptText);
+    }
+
+    function editAndResend(editedText) {
+      const clean = String(editedText || '').trim();
+      if (!clean || thinking.value || openingConversation.value || proposalBusy.value) return;
+      return ask(clean);
+    }
+
+    function onAttachImage(attachment) {
+      if (!attachment?.dataUrl) return;
+      attachedImage.value = attachment;
+    }
+
+    function removeAttachedImage() {
+      if (imageRecognizing.value) return;
+      attachedImage.value = null;
+    }
+
+    function onAttachImageError(msg) {
+      if (msg) notify(msg);
+    }
+
+    async function askWithAttachedImage() {
+      if (
+        !attachedImage.value ||
+        thinking.value ||
+        openingConversation.value ||
+        proposalBusy.value ||
+        imageRecognizing.value
+      ) {
+        return;
+      }
+      const attachment = attachedImage.value;
+      const userText = String(input.value || '').trim();
+      if (!preview && !store.user) {
+        openLogin({
+          reason: AUTH_PROMPTS.aiImageSearch,
+        });
+        return;
+      }
+      imageRecognizing.value = true;
+      error.value = '';
+      const stamp = conversationEpoch;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
+      try {
+        const res = preview
+          ? {
+              recognizedName: userText || '校内现货饮品',
+              keywords: ['校内现货', '高性价比'],
+            }
+          : await api('/ai/image-search', {
+              method: 'POST',
+              body: {
+                filename: attachment.filename,
+                contentType: attachment.contentType,
+                base64: attachment.base64,
+                hint: userText,
+                limit: 8,
+              },
+            });
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        const composedPrompt = buildImageSearchFollowupPrompt(res, userText);
+        const recognizedName = String(res?.recognizedName || '').trim();
+        attachedImage.value = null;
+        imageRecognizing.value = false;
+        await ask(composedPrompt, {
+          displayContent: userText || (recognizedName ? `以图找款：${recognizedName}` : '以图找款'),
+          attachment: {
+            dataUrl: attachment.dataUrl,
+            filename: attachment.filename,
+            recognizedName,
+          },
+        });
+      } catch (err) {
+        if (!isTurnCurrent(stamp, identity, actor)) return;
+        imageRecognizing.value = false;
+        if (err?.status === 401 || err?.code === 'A0004') {
+          openLogin({ reason: AUTH_PROMPTS.aiImageSearch });
+        } else {
+          notify(err?.message || '图片识别失败，请重试或换一张清晰商品图');
+        }
+      }
+    }
+
+    function handleComposerSubmit(question) {
+      if (typeof question === 'string' && question.trim()) {
+        return ask(question);
+      }
+      if (attachedImage.value) {
+        return askWithAttachedImage();
+      }
+      return ask(input.value);
     }
 
     function toggle(id) {
@@ -861,7 +1992,72 @@ export default {
       else selectedIds.value = [...selectedIds.value, id];
     }
 
+    function setItemQuantity(skuId, quantity) {
+      const target = displayItems.value.find((i) => i.skuId === skuId);
+      const clamped = clampItemQuantity(quantity, target?.available);
+      itemQuantities.value = { ...itemQuantities.value, [skuId]: clamped };
+      if (!selectedIds.value.includes(skuId)) {
+        selectedIds.value = [...selectedIds.value, skuId];
+      }
+    }
+
+    function maybeAutoCollapseSidebarForCanvas() {
+      if (viewportWidth.value >= 1200 && viewportWidth.value <= 1480 && !sidebarCollapsed.value) {
+        sidebarCollapsed.value = true;
+        autoCollapsedSidebarForCanvas = true;
+      }
+    }
+
+    function openCanvasPane(preferredTab = null) {
+      const targetTab = resolveDefaultCanvasTab({
+        hasProposal: displayItems.value.length > 0,
+        hasCompare: latestCompareItems.value.length >= 2,
+        hasInspectItem: Boolean(inspectedItem.value),
+        preferredTab,
+      });
+      if (targetTab !== 'detail') {
+        previousCanvasTab.value = targetTab;
+      }
+      activeCanvasTab.value = targetTab;
+      canvasOpen.value = true;
+      maybeAutoCollapseSidebarForCanvas();
+    }
+
+    function toggleCanvasPane() {
+      if (canvasOpen.value) {
+        closeCanvasPane();
+      } else {
+        openCanvasPane(null);
+      }
+    }
+
+    function closeCanvasPane() {
+      canvasOpen.value = false;
+      if (autoCollapsedSidebarForCanvas) {
+        sidebarCollapsed.value = false;
+        autoCollapsedSidebarForCanvas = false;
+      }
+    }
+
+    function setActiveCanvasTab(tab) {
+      if (tab !== 'detail') previousCanvasTab.value = tab;
+      activeCanvasTab.value = tab;
+    }
+
+    /** 在右侧画布内检视商品详情，不离开当前对话流也不丢失滚动位置。 */
     function openDetail(item) {
+      if (!item) return;
+      if (activeCanvasTab.value !== 'detail') {
+        previousCanvasTab.value = activeCanvasTab.value;
+      }
+      inspectedItem.value = item;
+      highlightedSkuId.value = String(item.skuId || '');
+      activeCanvasTab.value = 'detail';
+      canvasOpen.value = true;
+      maybeAutoCollapseSidebarForCanvas();
+    }
+
+    function openProductPage(item) {
       if (preview) {
         if (item?.productId) go('/detail/' + encodeURIComponent(item.productId));
         return;
@@ -873,16 +2069,84 @@ export default {
       go('/detail/' + encodeURIComponent(item.productId));
     }
 
+    function backFromCanvasDetail() {
+      activeCanvasTab.value =
+        previousCanvasTab.value === 'detail' ? 'proposal' : previousCanvasTab.value || 'proposal';
+    }
+
+    function findItemAcrossMessages(skuId) {
+      const cleanId = String(skuId || '').trim();
+      if (!cleanId) return null;
+      const activeHit = displayItems.value.find((i) => String(i?.skuId || '') === cleanId);
+      if (activeHit) return activeHit;
+      const compareHit = latestCompareItems.value.find((i) => String(i?.skuId || '') === cleanId);
+      if (compareHit) return compareHit;
+      for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+        const msg = messages.value[i];
+        if (!msg) continue;
+        const snapHit = msg.proposalSnapshot?.items?.find(
+          (it) => String(it?.skuId || '') === cleanId,
+        );
+        if (snapHit) return snapHit;
+        for (const b of Array.isArray(msg.blocks) ? msg.blocks : []) {
+          if (b?.kind === 'ui' && Array.isArray(b.props?.items)) {
+            const blkHit = b.props.items.find((it) => String(it?.skuId || '') === cleanId);
+            if (blkHit) return blkHit;
+          }
+        }
+      }
+      return null;
+    }
+
+    function handleInspectSku(skuId, label = '') {
+      const hit = findItemAcrossMessages(skuId);
+      if (hit) {
+        openDetail(hit);
+        return;
+      }
+      if (label) {
+        ask(`请介绍一下「${label}」的价格、库存与校内自提点信息`);
+      }
+    }
+
+    function handleInspectCite(citeId, label = '') {
+      const clean = String(citeId || '').trim();
+      if (clean) {
+        highlightedCiteId.value = highlightedCiteId.value === clean ? '' : clean;
+      } else if (label) {
+        notify(`参考来源：${label}`);
+      }
+    }
+
+    function addInspectedItemToProposal(item) {
+      if (!item?.title) return;
+      ask(`请把「${item.title}」加入本轮校内现货搭配方案中`);
+    }
+
     function openOrderDetail(orderId) {
       if (orderId) go('/orders/' + encodeURIComponent(orderId));
       else go('/orders');
     }
 
-    function swapProposalItem(item) {
+    function swapProposalItem(item, intent = '') {
+      if (
+        !item?.title ||
+        thinking.value ||
+        openingConversation.value ||
+        proposalBusy.value ||
+        imageRecognizing.value
+      ) {
+        return;
+      }
+      const promptText = buildSwapProposalPrompt(item.title, intent);
+      if (!promptText) return;
+      swappingSkuId.value = String(item.skuId || '').trim();
+      return ask(promptText);
+    }
+
+    function likeProposalItem(item) {
       if (!item?.title || thinking.value || proposalBusy.value) return;
-      ask(
-        `保留其余搭配，把「${item.title}」换成另一款性价比更高的校内现货替代品，总价不要超出当前预算`,
-      );
+      ask(`再帮我推荐几款和「${item.title}」风格或口味类似的校内现货`);
     }
 
     const currentProposal = (stamp, identity, actor, proposalId) =>
@@ -901,17 +2165,52 @@ export default {
         notify('至少选择一件商品');
         return;
       }
+      const confirmPayload = buildConfirmProposalPayload(chosen, itemQuantities.value);
+      const chosenSet = new Set(chosen);
+      const confirmedItems = (proposal.value?.items || [])
+        .filter((item) => chosenSet.has(item.skuId))
+        .map((item) => ({
+          ...item,
+          quantity: clampItemQuantity(
+            Object.prototype.hasOwnProperty.call(itemQuantities.value, item.skuId)
+              ? itemQuantities.value[item.skuId]
+              : item.quantity || 1,
+            item.available,
+          ),
+        }));
+      const confirmedQuantities = {};
+      for (const item of confirmedItems) {
+        confirmedQuantities[item.skuId] = item.quantity;
+      }
+      const confirmedTotalCent = confirmedItems.reduce(
+        (sum, item) => sum + Math.max(0, Math.trunc(Number(item.priceCent || 0))) * item.quantity,
+        0,
+      );
+      const confirmedSnapshot = {
+        selectedSkuIds: chosen,
+        itemQuantities: confirmedQuantities,
+        totalCent: confirmedTotalCent,
+      };
       proposalFeedback.value = '';
       confirmingProposal.value = true;
       try {
         const updated = await api('/ai/proposals/' + encodeURIComponent(proposalId) + '/confirm', {
           method: 'POST',
-          body: { selectedSkuIds: chosen },
+          body: confirmPayload,
         });
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposal.value = updated;
           selectedIds.value = chosen;
+          itemQuantities.value = confirmedQuantities;
+          persistConfirmedProposalSnapshot(actor, proposalId, confirmedSnapshot);
+          reconcileProposalStatusInMessages(
+            messages.value,
+            proposalId,
+            updated?.status || 'CONFIRMED',
+            confirmedSnapshot,
+          );
           bagRefreshKey.value += 1;
+          syncCartBadgeCount();
           notify('已加入，购物车已更新');
         }
       } catch (err) {
@@ -940,7 +2239,10 @@ export default {
           method: 'POST',
         });
         if (currentProposal(stamp, identity, actor, proposalId)) {
+          reconcileProposalStatusInMessages(messages.value, proposalId, 'REJECTED');
           proposal.value = null;
+          selectedIds.value = [];
+          itemQuantities.value = {};
           notify('已收起推荐');
         }
       } catch (err) {
@@ -951,6 +2253,33 @@ export default {
       } finally {
         if (currentRequest(stamp, identity, actor)) rejectingProposal.value = false;
       }
+    }
+
+    async function logout() {
+      try {
+        await api('/auth/logout', { method: 'POST' });
+      } catch (err) {
+        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
+          notify(err?.message || '退出登录失败');
+          return;
+        }
+      }
+      replaceSession(null);
+      notify('已退出登录');
+    }
+
+    function navigateProtected(path, reason) {
+      mobileDrawerOpen.value = false;
+      if (preview || store.user) {
+        go(path);
+        return;
+      }
+      openLogin({
+        reason,
+        onSuccess: () => {
+          go(path);
+        },
+      });
     }
 
     const hasActiveConstraints = computed(
@@ -1037,32 +2366,95 @@ export default {
 
     function onImageSearchCartAdded() {
       bagRefreshKey.value += 1;
+      syncCartBadgeCount();
     }
 
     function toggleSidebar() {
-      sidebarCollapsed.value = !sidebarCollapsed.value;
+      if (typeof window !== 'undefined' && typeof window.innerWidth === 'number') {
+        viewportWidth.value = window.innerWidth;
+      }
+      if (isMobileViewport.value) {
+        mobileDrawerOpen.value = !mobileDrawerOpen.value;
+      } else {
+        sidebarCollapsed.value = !sidebarCollapsed.value;
+      }
     }
 
-    function openBagDrawer() {
-      bagDrawerOpen.value = true;
+    function closeMobileSidebar() {
+      mobileDrawerOpen.value = false;
     }
 
-    function closeBagDrawer() {
-      bagDrawerOpen.value = false;
+    function onScrollBottomChange(visible) {
+      showScrollToBottom.value = Boolean(visible);
+    }
+
+    function jumpConversationToBottom() {
+      conversationRef.value?.jumpToBottom?.();
     }
 
     return {
       store,
       go,
       preview,
+      AUTH_PROMPTS,
       openLogin,
+      logout,
+      navigateProtected,
+      userInitial,
       bagRefreshKey,
-      bagDrawerOpen,
+      canvasOpen,
+      activeCanvasTab,
+      inspectedItem,
+      highlightedSkuId,
+      highlightedCiteId,
+      itemQuantities,
+      latestCompareItems,
+      latestCompareBlockProps,
+      openCanvasPane,
+      toggleCanvasPane,
+      closeCanvasPane,
+      setActiveCanvasTab,
+      backFromCanvasDetail,
+      openProductPage,
+      handleInspectSku,
+      handleInspectCite,
+      addInspectedItemToProposal,
+      setItemQuantity,
       sidebarCollapsed,
+      mobileDrawerOpen,
+      isMobileViewport,
+      isSheetCanvasViewport,
+      canvasWidthPx,
+      swappingSkuId,
+      commandPaletteOpen,
+      composerRef,
+      historyRef,
+      sidebarPrefs,
+      lastHiddenThreadId,
+      visibleConversationsForPalette,
+      onCanvasWidthUpdate,
+      openCommandPalette,
+      closeCommandPalette,
+      runPaletteCommand,
+      handleRenameConversation,
+      renameConversation: handleRenameConversation,
+      togglePinConversation,
+      hideConversation,
+      undoHideConversation,
+      exportConversationMarkdown,
+      isEmptyThread,
+      activeSessionTitle,
       toggleSidebar,
-      openBagDrawer,
-      closeBagDrawer,
+      closeMobileSidebar,
       imageSearchOpen,
+      attachedImage,
+      imageRecognizing,
+      onAttachImage,
+      removeAttachedImage,
+      onAttachImageError,
+      handleComposerSubmit,
+      regenerateTurn,
+      editAndResend,
       STRUCTURED_BUDGET_OPTIONS,
       activeBudgetCent,
       sameStoreOnly,
@@ -1087,6 +2479,7 @@ export default {
       openDetail,
       openOrderDetail,
       swapProposalItem,
+      likeProposalItem,
       confirm,
       reject,
       historyOpen,
@@ -1102,14 +2495,23 @@ export default {
       streamProgress,
       streamStage,
       stageLabel,
+      stageDetail,
+      stageCandidateCount,
+      stageMerchantCount,
+      stageTrail,
       streamingText,
       displayedStreamingText,
+      streamingGenUiBlocks,
       previewItems,
       previewCitations,
       reconnecting,
       cancelRequested,
       lastFailedQuestion,
       retryBtnRef,
+      conversationRef,
+      showScrollToBottom,
+      onScrollBottomChange,
+      jumpConversationToBottom,
       retryFailedTurn,
       cancelTurn,
       loadHistory,
@@ -1137,21 +2539,79 @@ export default {
       :class="{
         'has-proposal': showProposal,
         'is-sidebar-collapsed': sidebarCollapsed,
+        'is-mobile-sidebar-open': mobileDrawerOpen,
+        'is-canvas-open': canvasOpen && !isSheetCanvasViewport,
       }"
     >
-      <!-- 左侧可折叠极简会话栏（移动端自适应为紧凑单行顶栏 + 横滑快捷芯片） -->
-      <aside class="guide-sidebar" aria-label="AI 导购快捷场景与历史">
-        <div class="guide-sidebar-inner">
+      <div
+        v-if="mobileDrawerOpen"
+        class="guide-sidebar-backdrop"
+        aria-hidden="true"
+        @click="closeMobileSidebar"
+      ></div>
+
+      <!-- 左侧 ChatGPT 风格可折叠会话栏（桌面 260px ↔ 52px 图标轨，移动滑出抽屉） -->
+      <aside class="guide-sidebar" aria-label="AI 导购会话侧栏">
+        <div class="guide-sidebar-top">
+          <button type="button" class="guide-sidebar-brand" title="返回校园商城" @click="go('/')">
+            <BrandLogo :size="24" />
+            <span class="guide-sidebar-brand-name">青柠导购</span>
+          </button>
+
+          <button
+            type="button"
+            class="guide-rail-toggle"
+            :aria-label="isMobileViewport ? '关闭侧栏' : sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+            :title="isMobileViewport ? '关闭侧栏' : sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+            @click="isMobileViewport ? closeMobileSidebar() : toggleSidebar()"
+          >
+            <Icon :name="isMobileViewport ? 'x' : 'panelLeft'" :size="17" />
+          </button>
+        </div>
+
+        <div class="guide-sidebar-new-wrap">
+          <button
+            type="button"
+            class="ai-new-chat"
+            aria-label="新对话"
+            title="新对话 (Ctrl+Shift+O)"
+            :disabled="openingConversation || proposalBusy"
+            @click="newConversation"
+          >
+            <Icon name="plus" :size="16" />
+            <span class="guide-sidebar-label">新对话</span>
+            <kbd class="ai-shortcut-kbd guide-sidebar-label">Ctrl+Shift+O</kbd>
+          </button>
+          <button
+            v-if="sidebarCollapsed && !isMobileViewport"
+            type="button"
+            class="guide-rail-search-btn"
+            aria-label="快捷搜索历史对话 (Ctrl+K)"
+            title="快捷搜索与指令 (Ctrl+K)"
+            @click="openCommandPalette"
+          >
+            <Icon name="search" :size="16" />
+          </button>
+        </div>
+
+        <!-- 侧栏中段：按“置顶 / 今天 / 近7天 / 更早”分组的历史对话，铺满纵向空间零留白 -->
+        <div class="guide-sidebar-scroll">
           <GuideHistory
             v-if="!preview"
+            ref="historyRef"
             :open="historyOpen"
             :conversations="conversations"
+            :active-conversation-id="store.conversationId"
             :thinking="thinking"
             :opening-conversation="openingConversation"
             :confirming-proposal="proposalBusy"
             :has-more="historyHasMore"
             :loading="loadingHistory"
             :format-time="formatHistoryTime"
+            :custom-titles="sidebarPrefs.titles"
+            :pinned-ids="sidebarPrefs.pinnedIds"
+            :hidden-ids="sidebarPrefs.hiddenIds"
+            :last-hidden-id="lastHiddenThreadId"
             @new="newConversation"
             @toggle="
               historyOpen = !historyOpen;
@@ -1159,62 +2619,140 @@ export default {
             "
             @open="openConversation"
             @more="loadHistory(false)"
+            @open-palette="openCommandPalette"
+            @rename="handleRenameConversation"
+            @toggle-pin="togglePinConversation"
+            @export-md="exportConversationMarkdown"
+            @hide="hideConversation"
+            @undo-hide="undoHideConversation"
           />
-          <div class="guide-left-section-title">
-            <Icon name="sparkles" :size="13" />
-            <span>常用导购</span>
-          </div>
-          <div class="guide-scene-list quick-prompts">
-            <button
-              v-for="p in prompts"
-              :key="p.label"
-              type="button"
-              class="guide-scene-item"
-              :disabled="thinking || openingConversation || proposalBusy"
-              @click="ask(p.query)"
-            >
-              <Icon :name="p.icon" :size="15" />
-              <span>{{ p.label }}</span>
-            </button>
+          <div v-else class="ai-history-empty is-preview-note">
+            <span>设计预览模式 · 历史会话在真实登录后自动按日期归档</span>
           </div>
         </div>
+
+        <!-- 侧栏底栏：商城直达 + 我的订单 + 紧凑登录/账号胶囊（移动端抽屉内同样完整渲染） -->
+        <footer class="guide-sidebar-footer">
+          <button
+            type="button"
+            class="guide-sidebar-nav-btn"
+            title="返回校园商城"
+            @click="
+              closeMobileSidebar();
+              go('/');
+            "
+          >
+            <Icon name="arrowLeft" :size="15" />
+            <span class="guide-sidebar-label">返回校园商城</span>
+          </button>
+
+          <button
+            type="button"
+            class="guide-sidebar-nav-btn"
+            title="我的订单"
+            @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
+          >
+            <Icon name="order" :size="15" />
+            <span class="guide-sidebar-label">我的订单</span>
+          </button>
+
+          <div class="guide-sidebar-account">
+            <span v-if="store.preview" class="demo-pill">设计预览</span>
+            <button
+              v-else-if="!store.user"
+              type="button"
+              class="header-login guide-sidebar-login"
+              title="登录账号"
+              @click="
+                closeMobileSidebar();
+                openLogin();
+              "
+            >
+              <Icon name="user" :size="15" />
+              <span class="guide-sidebar-label">登录</span>
+            </button>
+            <div v-else class="guide-sidebar-user-row">
+              <button
+                type="button"
+                class="guide-sidebar-user-btn"
+                title="个人中心"
+                @click="
+                  closeMobileSidebar();
+                  go('/account');
+                "
+              >
+                <span class="guide-user-avatar">{{ userInitial }}</span>
+                <span class="guide-sidebar-user-name guide-sidebar-label">
+                  {{ store.user.displayName || store.user.username || '同学' }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="account-pill guide-logout-pill"
+                title="退出登录"
+                aria-label="退出登录"
+                @click="
+                  closeMobileSidebar();
+                  logout();
+                "
+              >
+                <Icon name="logout" :size="14" />
+              </button>
+            </div>
+          </div>
+        </footer>
       </aside>
 
-      <!-- 主阅读画布：ChatGPT 网页版纯白居中文档流 + 原地无缝内联生成式 UI -->
-      <section class="ai-workspace-main guide-canvas" aria-label="AI 智能导购对话">
+      <!-- 主阅读画布：ChatGPT 纯白流式画布 + 空态居中输入框 + Breakout 3 列网格 -->
+      <section
+        class="ai-workspace-main guide-canvas"
+        :class="{ 'is-empty-thread': isEmptyThread }"
+        aria-label="AI 智能导购对话"
+      >
         <header class="guide-topbar">
           <div class="guide-topbar-left">
             <button
+              v-if="isMobileViewport"
               type="button"
               class="guide-sidebar-toggle"
-              :aria-expanded="!sidebarCollapsed"
-              :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
-              :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+              :aria-expanded="mobileDrawerOpen"
+              aria-label="打开侧栏"
+              title="打开侧栏"
               @click="toggleSidebar"
             >
-              <Icon name="menu" :size="16" />
+              <Icon name="menu" :size="17" />
             </button>
             <div class="guide-topbar-brand">
-              <span class="guide-topbar-dot" aria-hidden="true"></span>
-              <h1>AI 智能导购</h1>
-              <span class="guide-topbar-tag">实时核验</span>
+              <h1 class="guide-topbar-title">{{ activeSessionTitle }}</h1>
+              <span class="guide-topbar-live-pill" title="校内营业门店实时核验">
+                <span class="guide-topbar-dot" aria-hidden="true"></span>
+                <span>实时核验</span>
+              </span>
             </div>
           </div>
-          <button
-            type="button"
-            class="guide-bag-trigger"
-            :aria-expanded="bagDrawerOpen"
-            aria-label="打开自提袋"
-            @click="openBagDrawer"
-          >
-            <Icon name="bag" :size="15" />
-            <span>自提袋</span>
-            <em v-if="store.cartCount > 0" class="guide-bag-count">{{ store.cartCount }}</em>
-          </button>
+
+          <div class="guide-topbar-right">
+            <button
+              type="button"
+              class="guide-canvas-toggle"
+              :class="{ 'is-active': canvasOpen }"
+              :aria-expanded="canvasOpen"
+              aria-label="切换购物画布与自提袋"
+              @click="toggleCanvasPane"
+            >
+              <Icon name="panelRight" :size="15" />
+              <span>{{ showProposal ? '画布 / 自提袋' : '自提袋' }}</span>
+              <span v-if="store.cartCount > 0" class="nav-cart-badge">{{ store.cartCount }}</span>
+              <em v-else-if="displayItems.length > 0" class="guide-canvas-pill-dot">
+                {{ displayItems.length }}
+              </em>
+            </button>
+          </div>
         </header>
 
         <div class="guide-canvas-inner">
           <GuideConversation
+            ref="conversationRef"
             :messages="messages"
             :thinking="thinking"
             :reconnecting="reconnecting"
@@ -1222,15 +2760,25 @@ export default {
             :stream-progress="streamProgress"
             :stream-stage="streamStage"
             :stage-label="stageLabel"
+            :stage-detail="stageDetail"
+            :stage-candidate-count="stageCandidateCount"
+            :stage-merchant-count="stageMerchantCount"
+            :stage-trail="stageTrail"
             :streaming-text="displayedStreamingText"
+            :streaming-gen-ui-blocks="streamingGenUiBlocks"
             :error="error"
             :preview="preview"
             :preview-items="previewItems"
+            :preview-citations="previewCitations"
             :display-items="displayItems"
             :selected-ids="effectiveSelectedIds"
+            :item-quantities="itemQuantities"
+            :highlighted-sku-id="highlightedSkuId"
+            :highlighted-cite-id="highlightedCiteId"
             :total="total"
             :show-proposal="showProposal"
             :is-preview-stage="isPreviewStage"
+            :active-proposal-id="proposal?.id || null"
             :proposal-status="proposal?.status"
             :proposal-feedback="proposalFeedback"
             :confirming-proposal="confirmingProposal"
@@ -1238,15 +2786,23 @@ export default {
             :multi-store="multiStore"
             :budget-max-cent="effectiveBudgetCent"
             :proposal-expires-at="proposal?.expiresAt"
+            :is-mobile="isMobileViewport"
             @prompt="ask"
             @open-orders="go('/orders')"
             @open-order="openOrderDetail"
             @toggle="toggle"
             @detail="openDetail"
             @swap-item="swapProposalItem"
+            @like-item="likeProposalItem"
             @reject="reject"
             @confirm="confirm"
             @cart="go('/cart')"
+            @open-canvas="openCanvasPane"
+            @inspect-sku="handleInspectSku"
+            @inspect-cite="handleInspectCite"
+            @scroll-bottom-change="onScrollBottomChange"
+            @regenerate="regenerateTurn"
+            @edit-resend="editAndResend"
           />
 
           <div v-if="error && !thinking" class="guide-error-actions">
@@ -1271,105 +2827,141 @@ export default {
             :citations="previewCitations"
             @detail="openDetail"
           />
+        </div>
 
-          <div class="guide-composer-dock">
-            <div class="guide-constraint-bar" aria-label="发问筛选条件">
-              <span class="guide-constraint-label">筛选</span>
-              <button
-                v-for="opt in STRUCTURED_BUDGET_OPTIONS"
-                :key="opt.cent"
-                type="button"
-                class="guide-constraint-chip"
-                :class="{ 'is-active': activeBudgetCent === opt.cent }"
-                :aria-pressed="activeBudgetCent === opt.cent"
-                :disabled="thinking || openingConversation"
-                @click="toggleBudgetConstraint(opt.cent)"
-              >
-                <span>{{ opt.label }}</span>
-                <span v-if="activeBudgetCent === opt.cent" class="chip-clear-x" aria-hidden="true"
-                  >×</span
-                >
-              </button>
-              <button
-                type="button"
-                class="guide-constraint-chip"
-                :class="{ 'is-active': sameStoreOnly }"
-                :aria-pressed="sameStoreOnly"
-                :disabled="thinking || openingConversation"
-                @click="toggleSameStoreConstraint"
-              >
-                <Icon name="store" :size="12" />
-                <span>同店自提</span>
-                <span v-if="sameStoreOnly" class="chip-clear-x" aria-hidden="true">×</span>
-              </button>
-              <button
-                v-if="hasActiveConstraints"
-                type="button"
-                class="guide-constraint-apply-btn"
-                :disabled="thinking || openingConversation || proposalBusy"
-                @click="applyActiveConstraintsNow"
-              >
-                {{ hasConversationContext ? '按所选条件重算 →' : '按条件立即推荐 →' }}
-              </button>
-              <button
-                v-if="!preview"
-                type="button"
-                class="guide-constraint-chip is-camera"
-                :disabled="thinking"
-                @click="openImageSearchTrigger"
-              >
-                <Icon name="camera" :size="13" />
-                <span>拍照搭单</span>
-              </button>
-            </div>
+        <!-- 单实例持久化圆角悬浮输入框（空态自动垂直居中，发问后平滑停靠底部，永不重挂） -->
+        <div class="guide-composer-dock">
+          <div v-if="showScrollToBottom && !isEmptyThread" class="guide-scroll-bottom-bar">
+            <button
+              type="button"
+              class="guide-scroll-bottom-btn"
+              aria-label="回到底部"
+              @click="jumpConversationToBottom"
+            >
+              <Icon name="chevronDown" :size="15" />
+            </button>
+          </div>
 
+          <div class="guide-composer-inner">
             <GuideComposer
+              ref="composerRef"
               v-model="input"
-              :prompts="[]"
+              :prompts="isEmptyThread ? prompts : []"
               :thinking="thinking"
               :opening-conversation="openingConversation"
               :proposal-busy="proposalBusy"
               :cancel-requested="cancelRequested"
-              :can-cancel="!!store.conversationId"
-              @submit="ask"
+              :can-cancel="thinking"
+              :attached-image="attachedImage"
+              :image-recognizing="imageRecognizing"
+              @submit="handleComposerSubmit"
               @cancel="cancelTurn"
-            />
+              @attach-image="onAttachImage"
+              @remove-image="removeAttachedImage"
+              @attach-error="onAttachImageError"
+            >
+              <template #toolbar-left>
+                <div class="guide-constraint-bar" aria-label="发问约束选项">
+                  <button
+                    v-for="opt in STRUCTURED_BUDGET_OPTIONS"
+                    :key="opt.cent"
+                    type="button"
+                    class="guide-constraint-chip"
+                    :class="{ 'is-active': activeBudgetCent === opt.cent }"
+                    :aria-pressed="activeBudgetCent === opt.cent"
+                    :disabled="thinking || openingConversation"
+                    @click="toggleBudgetConstraint(opt.cent)"
+                  >
+                    <span>{{ opt.label }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="guide-constraint-chip"
+                    :class="{ 'is-active': sameStoreOnly }"
+                    :aria-pressed="sameStoreOnly"
+                    :disabled="thinking || openingConversation"
+                    @click="toggleSameStoreConstraint"
+                  >
+                    <Icon name="store" :size="12" />
+                    <span>同店自提</span>
+                  </button>
+                  <button
+                    v-if="!preview"
+                    type="button"
+                    class="guide-constraint-chip is-camera"
+                    :disabled="thinking"
+                    @click="openImageSearchTrigger"
+                  >
+                    <Icon name="camera" :size="12" />
+                    <span>拍照搭单</span>
+                  </button>
+                  <button
+                    v-if="hasActiveConstraints"
+                    type="button"
+                    class="guide-constraint-apply-btn"
+                    :disabled="thinking || openingConversation || proposalBusy"
+                    @click="applyActiveConstraintsNow"
+                  >
+                    {{ hasConversationContext ? '按条件重算' : '立即推荐' }}
+                  </button>
+                </div>
+              </template>
+            </GuideComposer>
           </div>
         </div>
       </section>
 
-      <!-- 右侧滑出式实时自提袋抽屉（平时零占宽，AI 确认加购后角标即时同步） -->
-      <div
-        v-show="bagDrawerOpen"
-        class="guide-bag-drawer-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="自提购物车"
-        @click.self="closeBagDrawer"
-      >
-        <aside class="guide-bag-drawer">
-          <div class="guide-bag-drawer-head">
-            <strong>我的自提袋</strong>
-            <button
-              type="button"
-              class="guide-bag-drawer-close"
-              aria-label="关闭自提袋"
-              @click="closeBagDrawer"
-            >
-              ×
-            </button>
-          </div>
-          <div class="guide-bag-drawer-body">
-            <HomePickupBag
-              variant="docked"
-              :refresh-key="bagRefreshKey"
-              :preview="preview"
-              @open-login="openBagLogin"
-            />
-          </div>
-        </aside>
-      </div>
+      <!-- 右侧 ChatGPT Canvas 风格三标签交互购物画布（桌面可拖拽调宽分栏 / 移动自适应 Bottom Sheet） -->
+      <GuideCanvasPane
+        :open="canvasOpen"
+        :active-tab="activeCanvasTab"
+        :items="displayItems"
+        :selected-ids="effectiveSelectedIds"
+        :item-quantities="itemQuantities"
+        :compare-items="latestCompareItems"
+        :compare-block-props="latestCompareBlockProps"
+        :inspected-item="inspectedItem"
+        :highlighted-sku-id="highlightedSkuId"
+        :swapping-sku-id="swappingSkuId"
+        :width-px="canvasWidthPx"
+        :budget-max-cent="effectiveBudgetCent"
+        :proposal-status="proposal?.status || 'PENDING'"
+        :proposal-feedback="proposalFeedback"
+        :preview="preview"
+        :preview-stage="isPreviewStage"
+        :thinking="thinking"
+        :confirming="confirmingProposal"
+        :rejecting="rejectingProposal"
+        :bag-refresh-key="bagRefreshKey"
+        :is-mobile="isSheetCanvasViewport"
+        @close="closeCanvasPane"
+        @update:active-tab="setActiveCanvasTab"
+        @update:width-px="onCanvasWidthUpdate"
+        @toggle="toggle"
+        @set-quantity="setItemQuantity"
+        @inspect="openDetail"
+        @back-from-detail="backFromCanvasDetail"
+        @open-product-page="openProductPage"
+        @add-to-proposal="addInspectedItemToProposal"
+        @swap-item="swapProposalItem"
+        @confirm="confirm"
+        @reject="reject"
+        @cart="go('/cart')"
+        @open-login="openBagLogin"
+      />
     </div>
+
+    <GuideCommandPalette
+      :open="commandPaletteOpen"
+      :conversations="visibleConversationsForPalette"
+      :active-conversation-id="store.conversationId"
+      :has-proposal="showProposal"
+      :has-compare="latestCompareItems.length >= 2"
+      :format-time="formatHistoryTime"
+      @close="closeCommandPalette"
+      @select-conversation="openConversation"
+      @run-command="runPaletteCommand"
+    />
 
     <HomeImageSearchModal
       v-if="imageSearchOpen"

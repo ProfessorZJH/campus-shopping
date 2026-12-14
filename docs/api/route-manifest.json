@@ -605,6 +605,29 @@
       "csrf": false
     },
     {
+      "method": "PATCH",
+      "path": "/api/v1/ai/conversations/{conversationId}",
+      "controller": "ShoppingAiController.java",
+      "handler": "renameConversation",
+      "responseType": "ConversationResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "conversationId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "RenameConversationRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": true
+    },
+    {
       "method": "GET",
       "path": "/api/v1/ai/conversations/{conversationId}/messages",
       "controller": "ShoppingAiController.java",

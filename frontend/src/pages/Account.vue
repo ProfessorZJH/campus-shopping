@@ -5,7 +5,15 @@ import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import AuthDialog from '../components/AuthDialog.vue';
 import { api, idempotency, query } from '../services/api.js';
-import { store, go, preview, notify, setFavoriteIds, updateFavoriteId } from '../services/store.js';
+import {
+  store,
+  go,
+  preview,
+  notify,
+  replaceSession,
+  setFavoriteIds,
+  updateFavoriteId,
+} from '../services/store.js';
 import { DEMO_APPLICATIONS } from '../services/pages-demo.js';
 import { applicationStatusLabel } from '../services/page-utils.js';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
@@ -175,6 +183,24 @@ export default {
       }
     }
 
+    async function logoutAccount() {
+      if (preview || busy.value || !store.user) return;
+      busy.value = true;
+      try {
+        await api('/auth/logout', { method: 'POST' });
+      } catch (err) {
+        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
+          notify(err.message);
+          busy.value = false;
+          return;
+        }
+      }
+      busy.value = false;
+      replaceSession(null);
+      notify('已退出登录');
+      go('/');
+    }
+
     return {
       store,
       go,
@@ -194,6 +220,7 @@ export default {
       isApply,
       isInvite,
       onFavoriteRemoved,
+      logoutAccount,
       submit,
       applicationStatusLabel,
       load,
@@ -232,31 +259,46 @@ export default {
         @open-login="login = true"
         @favorite-removed="onFavoriteRemoved"
       />
-      <div class="account-section-head">
-        <h2>入驻记录</h2>
-        <button @click="go('/apply')">申请入驻 <Icon name="chevronRight" :size="15" /></button>
-      </div>
-      <div v-if="error" class="inline-error">{{ error }}</div>
-      <div v-for="a in apps" :key="a.applicationId" class="account-application">
-        <div>
-          <strong>{{ a.merchantName }}</strong
-          ><span>{{ a.storeName }} · {{ a.location }}</span>
+      <template v-if="store.user || preview">
+        <div class="account-section-head">
+          <h2>入驻记录</h2>
+          <button type="button" @click="go('/apply')">
+            申请入驻 <Icon name="chevronRight" :size="15" />
+          </button>
         </div>
-        <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{
-          applicationStatusLabel(a.status)
-        }}</b>
-        <p v-if="a.rejectionReason">{{ a.rejectionReason }}</p>
-      </div>
-      <div v-if="!loading && !apps.length && !error" class="mobile-empty">暂无入驻记录</div>
-      <UiPagination
-        v-if="!preview && pageInfo.total > 0"
-        :page="page"
-        :has-next="pageInfo.hasNext"
-        :busy="loading"
-        @previous="page--"
-        @next="page++"
-        >{{ pageInfo.total }} 条</UiPagination
-      >
+        <div v-if="error" class="inline-error">{{ error }}</div>
+        <div v-for="a in apps" :key="a.applicationId" class="account-application">
+          <div>
+            <strong>{{ a.merchantName }}</strong
+            ><span>{{ a.storeName }} · {{ a.location }}</span>
+          </div>
+          <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{
+            applicationStatusLabel(a.status)
+          }}</b>
+          <p v-if="a.rejectionReason">{{ a.rejectionReason }}</p>
+        </div>
+        <div v-if="!loading && !apps.length && !error" class="mobile-empty">暂无入驻记录</div>
+        <UiPagination
+          v-if="!preview && pageInfo.total > 0"
+          :page="page"
+          :has-next="pageInfo.hasNext"
+          :busy="loading"
+          @previous="page--"
+          @next="page++"
+          >{{ pageInfo.total }} 条</UiPagination
+        >
+        <div v-if="store.user && !preview" class="account-logout-bar">
+          <button
+            type="button"
+            class="outline-button account-logout-btn"
+            :disabled="busy"
+            @click="logoutAccount"
+          >
+            <Icon name="logout" :size="15" />
+            <span>退出登录</span>
+          </button>
+        </div>
+      </template>
     </template>
     <form v-else-if="isApply" class="account-form detail-card" @submit.prevent="submit">
       <div class="account-form-head">

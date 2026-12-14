@@ -119,14 +119,18 @@ export default {
       <strong>{{ merchant?.name || '门店主页' }}</strong>
     </nav>
 
-    <StatusPanel
-      v-if="error"
-      state="error"
-      :message="error"
-      action-label="重新加载"
-      :busy="loading"
-      @retry="load"
-    />
+    <div v-if="error" class="detail-error-state">
+      <StatusPanel
+        state="error"
+        :message="error"
+        action-label="重新加载"
+        :busy="loading"
+        @retry="load"
+      />
+      <div class="detail-error-actions">
+        <button type="button" class="outline-button" @click="go('/')">返回首页</button>
+      </div>
+    </div>
 
     <template v-if="merchant">
       <section class="shop-hero meituan-shop-banner">

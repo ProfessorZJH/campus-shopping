@@ -59,6 +59,7 @@ public interface IAiDao {
         @Param("lastActiveAt") Instant lastActiveAt,
         @Param("summary") String summary
     );
+    int conversationRename(@Param("conversationId") String conversationId, @Param("userId") String userId, @Param("title") String title);
     int claimTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int finishTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int releaseTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);

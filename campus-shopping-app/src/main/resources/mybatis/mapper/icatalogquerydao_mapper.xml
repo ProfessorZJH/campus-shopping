@@ -97,14 +97,14 @@ JOIN (
 WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
 AND (sku.spec_score &gt; 0 OR
  <foreach collection="terms" item="term" separator=" OR ">
-    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name))) &gt; 0
+    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name,p.category_code))) &gt; 0
  </foreach>
 )
 ORDER BY (sku.spec_score +
  <foreach collection="terms" item="term" separator=" + ">
    (CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.title)) &gt; 0 THEN 6 ELSE 0 END
     + CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.description)) &gt; 0 THEN 3 ELSE 0 END
-    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 THEN 1 ELSE 0 END)
+    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 OR LOWER(COALESCE(p.category_code,'')) = LOWER(#{term}) THEN 1 ELSE 0 END)
  </foreach>
 ) DESC,p.created_at DESC,p.id LIMIT #{limit}
 </select>

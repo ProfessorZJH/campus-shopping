@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS ai_conversation (
 
 CREATE TABLE IF NOT EXISTS ai_message (
  seq_no BIGINT NOT NULL AUTO_INCREMENT UNIQUE,
- id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, role VARCHAR(16) NOT NULL, content TEXT NOT NULL, access_fingerprint CHAR(64), citation_recorded TINYINT(1) NOT NULL DEFAULT 0,
+ id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, role VARCHAR(16) NOT NULL, content TEXT NOT NULL, blocks_json JSON NULL, access_fingerprint CHAR(64), citation_recorded TINYINT(1) NOT NULL DEFAULT 0,
  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), KEY ix_message_conversation(conversation_id,created_at), KEY ix_message_sequence(conversation_id,seq_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -332,3 +332,4 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261125_01','1daa37
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261126_01','5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261207_01','3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261208_01','c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261211_01','3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;

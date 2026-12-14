@@ -12,7 +12,9 @@ import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,17 +64,43 @@ public class ProposalServiceImpl implements IProposalService {
     /** 返回 null 表示相同选择已确认；调用方只在首次确认时执行同事务加购。 */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public ProposalVO confirmSelection(String actor, String id, List<String> selected) {
+        return confirmSelection(actor, id, selected, Map.of());
+    }
+
+    /** 返回 null 表示相同选择与数量已确认；调用方只在首次确认时执行同事务加购。 */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Override
+    public ProposalVO confirmSelection(String actor, String id, List<String> selected, Map<String, Integer> itemQuantities) {
         require(
             selected != null && !selected.isEmpty() && selected.size() <= 20 && selected.stream().allMatch(s -> s != null && !s.isBlank() && s.length() <= 64),
             ResponseCode.ILLEGAL_PARAMETER
         );
         var ids = selected.stream().distinct().sorted().toList();
         require(ids.size() == selected.size(), ResponseCode.ILLEGAL_PARAMETER);
+        Map<String, Integer> cleanQuantities = sanitizeQuantities(itemQuantities);
         ProposalVO p = required(actor, id, true);
         var aggregate = new ProposalAggregate(p);
-        if (!aggregate.confirm(actor, ids, clock.instant())) return null;
+        if (!aggregate.confirm(actor, ids, cleanQuantities, clock.instant())) return null;
         repository.proposalState(id, aggregate.getStatus(), aggregate.getSelectionHash());
         return p;
+    }
+
+    private static Map<String, Integer> sanitizeQuantities(Map<String, Integer> raw) {
+        if (raw == null || raw.isEmpty()) return Map.of();
+        require(raw.size() <= 20, ResponseCode.ILLEGAL_PARAMETER);
+        Map<String, Integer> cleaned = new LinkedHashMap<>(Math.max(4, raw.size() * 2));
+        for (Map.Entry<String, Integer> entry : raw.entrySet()) {
+            require(entry != null, ResponseCode.ILLEGAL_PARAMETER);
+            String key = entry.getKey();
+            Integer qty = entry.getValue();
+            require(key != null && !key.isBlank() && key.length() <= 64 && qty != null && qty >= 1 && qty <= 99, ResponseCode.ILLEGAL_PARAMETER);
+            String normalizedKey = key.strip();
+            require(
+                !normalizedKey.isEmpty() && normalizedKey.length() <= 64 && cleaned.putIfAbsent(normalizedKey, qty) == null,
+                ResponseCode.ILLEGAL_PARAMETER
+            );
+        }
+        return cleaned;
     }
 
     @Transactional(rollbackFor = Exception.class)

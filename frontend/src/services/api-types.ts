@@ -2,7 +2,9 @@
  * 传输层类型定义，字段与后端 HTTP / SSE 契约保持一致。
  * 这里只描述 HTTP 与流式事件响应结构，不复制领域状态机或权限规则。
  */
-export type { ApiEndpoints } from '../api/generated';
+import type { MessageBlockResponseDTO } from '../api/generated';
+
+export type { ApiEndpoints, MessageBlockResponseDTO } from '../api/generated';
 export type * as GeneratedApi from '../api/generated';
 
 export interface ApiEnvelope<T> {
@@ -37,6 +39,7 @@ export interface MessageResponse {
   createdAt: string;
   citations: Citation[];
   citationStatus: CitationStatus;
+  blocks?: MessageBlockResponseDTO[] | null;
 }
 
 export interface ProposalItem {
@@ -44,6 +47,10 @@ export interface ProposalItem {
   productId?: string | null;
   merchantId: string;
   merchantName?: string;
+  categoryCode?: string;
+  categoryName?: string;
+  badge?: string;
+  stockText?: string;
   title: string;
   specKey: string;
   imageUrl: string;
@@ -58,7 +65,7 @@ export interface ProposalItem {
 
 export interface Proposal {
   id: string;
-  status: 'PENDING' | 'CONFIRMED' | 'REJECTED';
+  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'EXPIRED';
   items: ProposalItem[];
   expiresAt: string;
 }
@@ -73,6 +80,7 @@ export interface ChatResponse {
   proposal: Proposal | null;
   latencyMs: number;
   budgetMaxCent?: number | null;
+  blocks?: MessageBlockResponseDTO[] | null;
 }
 
 export interface ProposalPreviewEvent {

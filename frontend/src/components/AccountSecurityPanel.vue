@@ -167,7 +167,7 @@ export function shouldClearAccountStateOnIdentitySwitch(
 import { computed, onUnmounted, ref, watch } from 'vue';
 import ProductImage from './ProductImage.vue';
 import UiPagination from './UiPagination.vue';
-import { api, resetCsrf } from '../services/api.js';
+import { api } from '../services/api.js';
 import { invitationStatusLabel, pathId, priceSku } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
 import { go, money, notify, skuOf, store, updateFavoriteId } from '../services/store.js';
@@ -247,58 +247,6 @@ onUnmounted(() => {
 const profile = computed(() => resolveAccountProfileSummary(props.user, props.preview));
 const workspaceLinks = computed(() => computeWorkspaceEntryLinks(props.workspace, props.preview));
 const actionableInvitations = computed(() => countActionableInvitations(props.invitations));
-
-function togglePasswordPanel() {
-  if (isBusy.value) return;
-  if (draft.value.open) {
-    draft.value = createEmptySecurityDraft();
-  } else {
-    draft.value = { ...createEmptySecurityDraft(), open: true };
-  }
-}
-
-function closePasswordPanel() {
-  if (!localBusy.value) draft.value = createEmptySecurityDraft();
-}
-
-async function submitPasswordChange() {
-  if (props.preview || isBusy.value || !props.user) return;
-  const check = validatePasswordChangeDraft(draft.value);
-  if (!check.valid) {
-    draft.value.error = check.error;
-    return;
-  }
-  draft.value.error = '';
-  const current = scope.capture();
-  const stamp = ++mutationEpoch;
-  const actor = props.user.userId || props.user.username || '';
-  const payload = {
-    currentPassword: draft.value.currentPassword,
-    newPassword: draft.value.newPassword,
-  };
-  const stillCurrent = () =>
-    current() &&
-    stamp === mutationEpoch &&
-    (props.user?.userId || props.user?.username || '') === actor;
-  localBusy.value = true;
-  try {
-    await api('/auth/password', { method: 'POST', body: payload });
-    if (!stillCurrent()) return;
-    resetCsrf();
-    draft.value = createEmptySecurityDraft();
-    notify('密码已更新');
-  } catch (err) {
-    if (stillCurrent()) {
-      const status = (err as { status?: number })?.status;
-      draft.value.error =
-        status === 404
-          ? '当前站点暂未开放自助改密接口，请联系管理员'
-          : (err as Error).message || '密码修改失败';
-    }
-  } finally {
-    if (stamp === mutationEpoch) localBusy.value = false;
-  }
-}
 
 async function removeFavorite(product: AccountShelfProductView) {
   if (props.preview || isBusy.value || !product?.productId) return;
@@ -381,83 +329,29 @@ function resolveInvitationMerchantName(invitation: AccountInvitationView): strin
       >
         登录 / 注册
       </button>
-      <button
-        v-else-if="profile.canChangePassword"
-        type="button"
-        class="outline-button small"
-        :aria-expanded="draft.open"
-        :disabled="isBusy"
-        @click="togglePasswordPanel"
+      <span
+        v-else-if="profile.authenticated && !preview && profile.statusLabel"
+        class="account-status-chip"
       >
-        {{ draft.open ? '收起安全设置' : '修改密码' }}
-      </button>
+        <Icon name="shield" :size="13" />{{ profile.statusLabel }}
+      </span>
       <span v-if="preview" class="demo-pill">设计预览</span>
     </section>
 
-    <form
-      v-if="draft.open && profile.canChangePassword"
-      class="account-form detail-card account-security-card"
-      aria-label="修改密码"
-      @submit.prevent="submitPasswordChange"
-      @keydown.escape.stop="closePasswordPanel"
+    <section
+      v-if="profile.authenticated && !preview"
+      class="detail-card account-security-status"
+      aria-label="账号安全状态"
     >
-      <div class="account-form-head">
-        <h2>修改登录密码</h2>
-        <p class="muted-short">密码须为 8~64 位字符（UTF-8 不超过 72 字节）。</p>
+      <div class="account-security-status-head">
+        <span class="account-security-badge">
+          <Icon name="shield" :size="14" />
+          {{ profile.statusLabel || '账号正常' }}
+        </span>
+        <strong>密码与登录安全</strong>
       </div>
-      <label for="account-current-pwd">
-        当前密码
-        <input
-          id="account-current-pwd"
-          v-model="draft.currentPassword"
-          type="password"
-          autocomplete="current-password"
-          required
-          maxlength="64"
-          placeholder="输入当前密码"
-        />
-      </label>
-      <label for="account-new-pwd">
-        新密码
-        <input
-          id="account-new-pwd"
-          v-model="draft.newPassword"
-          type="password"
-          autocomplete="new-password"
-          required
-          minlength="8"
-          maxlength="64"
-          placeholder="输入8~64位新密码"
-        />
-      </label>
-      <label for="account-confirm-pwd">
-        确认新密码
-        <input
-          id="account-confirm-pwd"
-          v-model="draft.confirmPassword"
-          type="password"
-          autocomplete="new-password"
-          required
-          minlength="8"
-          maxlength="64"
-          placeholder="再次输入新密码"
-        />
-      </label>
-      <div v-if="draft.error" class="inline-error" role="alert">{{ draft.error }}</div>
-      <div class="account-security-actions">
-        <button
-          type="button"
-          class="outline-button"
-          :disabled="localBusy"
-          @click="closePasswordPanel"
-        >
-          取消
-        </button>
-        <button type="submit" class="teal-button" :disabled="isBusy">
-          {{ localBusy ? '保存中…' : '保存新密码' }}
-        </button>
-      </div>
-    </form>
+      <p class="muted-short">密码自助修改暂未开放，如需重置请联系校园平台管理员。</p>
+    </section>
 
     <div class="account-quick">
       <button type="button" @click="go('/orders')">

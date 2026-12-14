@@ -20,4 +20,5 @@ public class ChatResponseDTO {
     private ProposalResponseDTO proposal;
     private Long latencyMs;
     private Long budgetMaxCent;
+    private List<MessageBlockResponseDTO> blocks;
 }

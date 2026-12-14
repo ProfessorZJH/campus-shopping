@@ -19,6 +19,11 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html:has(.ai-guide-mode),
+html:has(.consumer-page-ai) {
+  scrollbar-gutter: auto;
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -377,8 +382,9 @@ textarea.admin-input {
 .toast-banner,
 .app-toast {
   position: fixed;
-  z-index: 900;
-  bottom: 88px;
+  z-index: 1250;
+  top: 104px;
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(90vw, 460px);
@@ -396,6 +402,33 @@ textarea.admin-input {
   text-align: center;
   white-space: normal;
   pointer-events: none;
+}
+
+/* AI 导购页提示条避让顶部消费端头栏与 .guide-topbar 分隔线 */
+.application.ai-guide-mode > .toast,
+.application:has(.consumer-page-ai) > .toast,
+.consumer-page-ai .toast {
+  top: 158px;
+}
+
+@media (max-width: 768px) {
+  .application.ai-guide-mode > .toast,
+  .application:has(.consumer-page-ai) > .toast,
+  .consumer-page-ai .toast {
+    top: 174px;
+  }
+}
+
+img.is-placeholder {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  object-fit: contain !important;
+  padding: 10px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  box-sizing: border-box;
 }
 
 /* ---------- 公共状态面板 StatusPanel.vue 与全局空态/加载/报错 ---------- */
@@ -583,13 +616,19 @@ textarea.admin-input {
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .product-image-preview > img {
+  display: block;
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: cover;
 }
 

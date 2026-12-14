@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 import uuid
 
 import anyio
@@ -23,6 +23,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 
 from .config import Settings
 from .engine import StreamCancelled, answer, iter_answer_chunks, recall_terms
@@ -158,6 +159,16 @@ def _accepts_wait_kwarg(fn: Any) -> bool:
         ):
             return True
     return False
+
+
+async def _safe_is_disconnected(http_request: Request) -> bool:
+    """安全探测客户端是否已断开，避免在 ASGI 断开态抛出 ClientDisconnect/通道异常干扰清理。"""
+    try:
+        return bool(await http_request.is_disconnected())
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        return True
 
 
 async def _safe_close(name: str, resource: Any, *, timeout: float | None = None) -> None:
@@ -331,6 +342,29 @@ class Offer(StrictModel):
     available: int = Field(ge=0)
 
 
+class PriorProposalItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    skuId: str = Field(default="", max_length=64)
+    title: str = Field(default="", max_length=120)
+    specKey: str = Field(default="", max_length=120)
+    priceCent: int = Field(default=0, ge=0, le=100000000)
+    merchantId: str = Field(default="", max_length=64)
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
+class PriorProposal(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    totalPriceCent: int | None = Field(default=None, ge=0, le=100000000)
+    items: list[PriorProposalItem] = Field(default_factory=list, max_length=20)
+
+
+class UiState(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    selectedSkuIds: list[str] = Field(default_factory=list, max_length=20)
+    itemQuantities: dict[str, int] = Field(default_factory=dict, max_length=20)
+    activeCanvasTab: Optional[str] = None
+
+
 class QueryRequest(StrictModel):
     externalDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
     question: str = Field(min_length=1, max_length=2000)
@@ -339,13 +373,20 @@ class QueryRequest(StrictModel):
     retrievalQuery: str = Field(default="", max_length=2000)
     history: list[HistoryItem] = Field(default_factory=list, max_length=12)
     semanticSkuIds: list[str] = Field(default_factory=list, max_length=300)
+    priorProposal: PriorProposal | None = None
+    excludeSkuIds: list[str] = Field(default_factory=list, max_length=100)
+    uiState: Optional[UiState] = None
     answerPreview: bool = True
     streamText: bool = False
+    streamBlocks: bool = False
 
 
 class RecallRequest(StrictModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[HistoryItem] = Field(default_factory=list, max_length=12)
+    priorProposal: PriorProposal | None = None
+    excludeSkuIds: list[str] = Field(default_factory=list, max_length=100)
+    uiState: Optional[UiState] = None
 
 
 class ProductRecord(StrictModel):
@@ -595,7 +636,17 @@ def create_app(settings: Settings | None = None):
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
         try:
-            return recall_terms(store, request.question, [h.model_dump() for h in request.history])
+            hist = [h.model_dump() for h in request.history]
+            recall_kwargs: dict[str, Any] = {}
+            if request.priorProposal is not None:
+                recall_kwargs["prior_proposal"] = request.priorProposal.model_dump()
+            if request.excludeSkuIds:
+                recall_kwargs["exclude_sku_ids"] = request.excludeSkuIds
+            if request.uiState is not None:
+                recall_kwargs["ui_state"] = request.uiState.model_dump()
+            if recall_kwargs:
+                return recall_terms(store, request.question, hist, **recall_kwargs)
+            return recall_terms(store, request.question, hist)
         except Exception as error:
             failure("recall", error)
             raise HTTPException(503, "检索意图暂不可用") from None
@@ -610,6 +661,9 @@ def create_app(settings: Settings | None = None):
         deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
             constraints_meta: dict[str, Any] = {}
+            query_kwargs: dict[str, Any] = {}
+            if request.uiState is not None:
+                query_kwargs["ui_state"] = request.uiState.model_dump()
             result = answer(
                 store,
                 request.question,
@@ -621,6 +675,9 @@ def create_app(settings: Settings | None = None):
                 _constraints=constraints_meta,
                 external_document_ids=request.externalDocumentIds,
                 answer_preview=request.answerPreview,
+                prior_proposal=request.priorProposal.model_dump() if request.priorProposal is not None else None,
+                exclude_sku_ids=request.excludeSkuIds or None,
+                **query_kwargs,
             )
             return {
                 **result,
@@ -716,7 +773,7 @@ def create_app(settings: Settings | None = None):
                     if stopped.is_set():
                         done.set()
                         return
-                    if item[0] in ("delta", "reset"):
+                    if item[0] in ("delta", "reset", "block_start", "block_delta", "ui_block", "block_end"):
                         loop_seen_delta = True
                     if queue.qsize() < max_buffered:
                         queue.put_nowait(item)
@@ -797,22 +854,22 @@ def create_app(settings: Settings | None = None):
 
             revision = 1
 
-            def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True):
+            def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True, replacement_blocks=None):
                 nonlocal emitted_delta, revision
                 if stopped.is_set():
                     return True
                 emitted_delta = True
                 revision += 1
-                publish(
-                    "reset",
-                    {
-                        "schemaVersion": 2,
-                        "revision": revision,
-                        "reason": reason or "STREAM_RECONCILED",
-                        "clearPreview": bool(clear_preview),
-                        "replacementText": replacement_text or "",
-                    },
-                )
+                reset_payload: dict[str, Any] = {
+                    "schemaVersion": 2,
+                    "revision": revision,
+                    "reason": reason or "STREAM_RECONCILED",
+                    "clearPreview": bool(clear_preview),
+                    "replacementText": replacement_text or "",
+                }
+                if isinstance(replacement_blocks, list) and replacement_blocks:
+                    reset_payload["replacementBlocks"] = replacement_blocks
+                publish("reset", reset_payload)
                 return stopped.is_set()
 
             def emit_delta(chunk, reset=False):
@@ -827,17 +884,50 @@ def create_app(settings: Settings | None = None):
                 publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
                 return stopped.is_set()
 
+            def emit_block(event_name, block_payload):
+                nonlocal emitted_delta
+                if stopped.is_set():
+                    return True
+                if event_name not in ("block_start", "block_delta", "ui_block", "block_end"):
+                    return False
+                emitted_delta = True
+                body = {"schemaVersion": 2, "revision": revision}
+                if isinstance(block_payload, dict):
+                    body.update(block_payload)
+                publish(event_name, body)
+                return stopped.is_set()
+
+            def emit_stage(stage_payload):
+                if stopped.is_set():
+                    return True
+                if not isinstance(stage_payload, dict):
+                    return False
+                stage_name = stage_payload.get("stage")
+                if stage_name not in ("recall", "verifying", "generating"):
+                    return False
+                if emitted_delta:
+                    return False
+                publish("stage", stage_payload)
+                return stopped.is_set()
+
             def work():
                 deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
                 try:
-                    enable_preview = bool(request.streamText or settings.llm_key)
-                    enable_delta = bool(request.streamText)
-                    extra_kwargs = {}
+                    enable_preview = bool(request.streamText or request.streamBlocks or settings.llm_key)
+                    enable_delta = bool(request.streamText or request.streamBlocks)
+                    enable_blocks = bool(request.streamBlocks)
+                    extra_kwargs: dict[str, Any] = {}
                     if enable_preview:
                         extra_kwargs["_stream_preview"] = preview
                     if enable_delta:
                         extra_kwargs["_stream_delta"] = emit_delta
                         extra_kwargs["_stream_reset"] = emit_reset
+                    if enable_blocks:
+                        extra_kwargs["_stream_block"] = emit_block
+                        extra_kwargs["_stream_stage"] = emit_stage
+                        extra_kwargs["stream_blocks"] = True
+                    if request.uiState is not None:
+                        extra_kwargs["ui_state"] = request.uiState.model_dump()
                     constraints_meta: dict[str, Any] = {}
                     result = answer(
                         store,
@@ -851,15 +941,24 @@ def create_app(settings: Settings | None = None):
                         external_document_ids=request.externalDocumentIds,
                         _stream_progress=progress if settings.llm_key else None,
                         answer_preview=request.answerPreview,
+                        prior_proposal=request.priorProposal.model_dump() if request.priorProposal is not None else None,
+                        exclude_sku_ids=request.excludeSkuIds or None,
+                        cancel_event=stopped,
                         **extra_kwargs,
                     )
-                    if request.streamText and not emitted_delta and isinstance(result, dict):
+                    if (request.streamText or request.streamBlocks) and not emitted_delta and isinstance(result, dict):
                         final_answer = result.get("answer") or ""
                         if isinstance(final_answer, str) and final_answer:
+                            if enable_blocks:
+                                emit_block("block_start", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "streaming"})
                             for chunk in iter_answer_chunks(final_answer):
                                 if stopped.is_set():
                                     raise StreamCancelled()
+                                if enable_blocks:
+                                    emit_block("block_delta", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "streaming", "text": chunk})
                                 publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
+                            if enable_blocks:
+                                emit_block("block_end", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "done"})
                     completed_payload = (
                         {
                             **result,
@@ -884,7 +983,7 @@ def create_app(settings: Settings | None = None):
                     _signal_done()
 
             try:
-                if await http_request.is_disconnected():
+                if await _safe_is_disconnected(http_request):
                     stopped.set()
                     return
                 ctx = contextvars.copy_context()
@@ -893,11 +992,11 @@ def create_app(settings: Settings | None = None):
                 started = True
                 yield event("started", {"mode": "FULL_RESPONSE" if not settings.llm_key else "UPSTREAM_STREAMING_JSON"})
                 while True:
-                    if await http_request.is_disconnected():
+                    if await _safe_is_disconnected(http_request):
                         stopped.set()
                         break
                     try:
-                        item = await asyncio.wait_for(queue.get(), timeout=0.25)
+                        item = await asyncio.wait_for(queue.get(), timeout=0.1)
                     except asyncio.TimeoutError:
                         continue
                     if queue.qsize() < max_buffered:
@@ -905,11 +1004,11 @@ def create_app(settings: Settings | None = None):
                     if item is None:
                         break
                     name, payload = item
-                    if await http_request.is_disconnected():
+                    if await _safe_is_disconnected(http_request):
                         stopped.set()
                         break
                     yield event(name, payload)
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, ClientDisconnect):
                 stopped.set()
                 raise
             except Exception as error:

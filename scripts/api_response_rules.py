@@ -10,7 +10,7 @@ FIELDS = {
     'AuditLogResponseDTO': ('id actorUserId action targetId detail createdAt', 'merchantId'),
     'CartResponseDTO': ('merchantId merchantName skuId title specKey imageUrl priceCent quoteVersion quantity available sellable', ''),
     'CategoryResponseDTO': ('code name active', ''),
-    'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal budgetMaxCent'),
+    'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal budgetMaxCent blocks'),
     'CitationResponseDTO': ('documentId title snippet', ''),
     'ConversationResponseDTO': ('id title createdAt lastActiveAt summary', ''),
     'ConversationTurnStatusResponseDTO': ('conversationId status', 'cancelRequestedAt'),
@@ -29,7 +29,8 @@ FIELDS = {
     'MembershipResponseDTO': ('merchantId userId role status', ''),
     'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount truncated restockAlerts actionHints', 'refundRate'),
     'MerchantResponseDTO': ('merchantId name category status storeId storeName location description businessHours imageUrl', ''),
-    'MessageResponseDTO': ('id role content createdAt citations citationStatus', ''),
+    'MessageBlockResponseDTO': ('id kind status', 'text component props'),
+    'MessageResponseDTO': ('id role content createdAt citations citationStatus', 'blocks'),
     'OrderEventResponseDTO': ('eventId type occurredAt actorRole reason', ''),
     'OrderItemResponseDTO': ('skuId title specKey imageUrl unitPriceCent quantity', ''),
     'OrderResponseDTO': ('orderId buyerId merchantId merchantName storeId pickupStoreName pickupLocation buyerRemark pickupSlot paymentChannel paymentTradeNo reviewed status totalCent deadline createdAt items events', 'pickup afterSale'),
@@ -69,7 +70,6 @@ ENUM_FIELDS = {
     ('ProductResponseDTO', 'status'): 'catalog/model/valobj/ProductStatusEnumVO',
     ('SkuResponseDTO', 'status'): 'catalog/model/valobj/SkuStatusEnumVO',
     ('PickupResponseDTO', 'status'): 'fulfillment/model/valobj/PickupStatusEnumVO',
-    ('ProposalResponseDTO', 'status'): 'shoppingai/model/valobj/ProposalStatusEnumVO',
     ('ConversationTurnStatusResponseDTO', 'status'): 'shoppingai/model/valobj/ConversationTurnStatusEnumVO',
     ('KnowledgeBaseResponseDTO', 'visibility'): 'shoppingai/model/valobj/KnowledgeVisibilityEnumVO',
     ('KnowledgeDocumentResponseDTO', 'status'): 'shoppingai/model/valobj/KnowledgeDocumentStatusEnumVO',
@@ -103,11 +103,16 @@ def merge_response_rules(schemas, root):
         schemas[name]['properties'][field]['enum'] = enum_codes(root, source)
     schemas['MessageResponseDTO']['properties']['role']['enum'] = ['user', 'assistant']
     schemas['MessageResponseDTO']['properties']['citationStatus']['enum'] = ['AVAILABLE', 'NONE', 'MISSING', 'HIDDEN']
+    schemas['MessageBlockResponseDTO']['properties']['kind']['enum'] = ['markdown', 'ui']
     schemas['ChatResponseDTO']['properties']['mode']['enum'] = ['LOCAL_RETRIEVAL_DEMO', 'LLM', 'LOCAL_FALLBACK']
     schemas['ChatResponseDTO']['properties']['retrievalMode']['enum'] = ['REMOTE_EMBEDDING', 'LOCAL_CHAR_NGRAM_DEMO', 'BM25_DEGRADED']
     schemas['OrderResponseDTO']['properties']['items']['minItems'] = 1
     schemas['ProductResponseDTO']['properties']['skus'].update(minItems=1, maxItems=20)
-    schemas['ProposalResponseDTO']['properties']['items'].update(minItems=1, maxItems=3)
+    schemas['ProposalResponseDTO']['properties']['status']['enum'] = [
+        *enum_codes(root, 'shoppingai/model/valobj/ProposalStatusEnumVO'),
+        'EXPIRED',
+    ]
+    schemas['ProposalResponseDTO']['properties']['items'].update(minItems=1, maxItems=10)
     schemas['WorkspaceResponseDTO']['properties']['merchantPermissions'] = {
         'type': 'object', 'additionalProperties': {'type': 'array', 'items': {'type': 'string'}, 'uniqueItems': True}}
     schemas['MerchantInsightsResponseDTO']['properties']['healthStatus']['enum'] = ['HEALTHY', 'WATCH', 'ACTION_REQUIRED']

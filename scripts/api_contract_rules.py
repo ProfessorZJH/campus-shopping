@@ -75,7 +75,10 @@ REQUEST_RULES = {
         'expectedPriceCent': {'minimum': 1}, 'expectedVersion': VERSION}, TRADING),
     'ConfirmProposalRequestDTO': rule('selectedSkuIds', {
         'selectedSkuIds': {'minItems': 1, 'maxItems': 20, 'uniqueItems': True,
-                           'items': {'type': 'string'}, 'description': '只能选择当前提案内 SKU，不可重复或包含 null。'}},
+                           'items': {'type': 'string'}, 'description': '只能选择当前提案内 SKU，不可重复或包含 null。'},
+        'itemQuantities': {'type': ['object', 'null'], 'maxProperties': 20,
+                           'additionalProperties': {'type': 'integer', 'minimum': 1, 'maximum': 99},
+                           'description': '可选按 SKU 覆盖加购数量（1～99），缺省回退提案默认数量，服务端事务内实时复验可售库存。'}},
         'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
     'RefundRequestDTO': rule('reason', {'reason': REASON,
         'evidenceImageUrl': optional_text(255, pattern=OPTIONAL_IMAGE_URL)}, 'domain/trading/service/impl/AfterSaleServiceImpl.java'),
@@ -107,7 +110,10 @@ REQUEST_RULES = {
         'base64': text(2_800_000, writeOnly=True, description='标准 Base64，解码后 1–2,000,000 字节；图片重编码为 PNG。')},
         'trigger/http/RequestInputs.java'),
     'ChatRequestDTO': rule('question', {'conversationId': optional_text(36), 'question': text(2000,
-        description='API 最长 2000；当前导购 UI 主动限制为 500。')}, 'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
+        description='API 最长 2000；当前导购 UI 主动限制为 500。'),
+        'uiState': {'anyOf': [{'$ref': '#/components/schemas/UiStateDTO'}, {'type': 'null'}],
+                    'description': '可选画布当前交互态上下文（selectedSkuIds / itemQuantities / activeCanvasTab），缺省或 null 时忽略。'}},
+        'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
     'KnowledgeDebugRequestDTO': rule('question', {'question': text(1000), 'answerPreview': {'type': ['boolean', 'null']}},
         'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
     'ImageSearchRequestDTO': rule('base64', {
@@ -118,6 +124,9 @@ REQUEST_RULES = {
         'merchantId': optional_text(64),
         'limit': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 12}},
         'cases/shoppingai/impl/ShoppingAiCaseImpl.java'),
+    'RenameConversationRequestDTO': rule('title', {
+        'title': text(60, description='新的会话标题（1～60 字符，禁止控制字符，首尾空白自动清理）。')},
+        'domain/shoppingai/service/impl/ConversationServiceImpl.java'),
 }
 
 
@@ -135,7 +144,10 @@ def merge_request_rules(schemas, root):
         assert set(values['required']) <= set(schema['properties']), name
         assert set(values['properties']) == set(schema['properties']), name+' 约束字段与 DTO 不一致'
         for field, constraints in values.pop('properties').items():
-            schema['properties'][field].update(constraints)
+            if 'anyOf' in constraints and '$ref' in schema['properties'][field]:
+                schema['properties'][field] = constraints
+            else:
+                schema['properties'][field].update(constraints)
         schema.update(values)
         schema['additionalProperties'] = True
         schema['description'] += '；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。'

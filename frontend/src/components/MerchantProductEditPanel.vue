@@ -110,10 +110,24 @@ const inventoryPercent = computed(() =>
   ),
 );
 
+const FALLBACK_CATEGORY_LABELS: Record<string, string> = {
+  food: '零食食品',
+  drink: '饮品茶水',
+  fruit: '生鲜水果',
+  daily: '日用百货',
+  digital: '数码配件',
+  stationery: '学习文具',
+  book: '教材图书',
+  beauty: '美妆个护',
+  sports: '运动户外',
+  snack: '休闲零食',
+};
+
 function tableCategory(product: MerchantProduct): string {
-  return (
-    props.categories.find((c) => c.code === product.categoryCode)?.name || product.categoryCode
-  );
+  const code = String(product.categoryCode || '').trim();
+  const matched = props.categories.find((c) => c.code === code);
+  if (matched?.name) return matched.name;
+  return FALLBACK_CATEGORY_LABELS[code.toLowerCase()] || code || '—';
 }
 
 function activeSkuCount(product: MerchantProduct | null): number {
@@ -165,9 +179,24 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
   <aside v-if="selected" class="product-inspector">
     <div class="inspector-head">
       <span class="inspector-title">商品详情</span>
-      <small class="inspector-version-pill" :title="'乐观锁版本 v' + (selected.version ?? 0)">
-        v{{ selected.version ?? 0 }}
-      </small>
+      <div class="inspector-head-actions">
+        <button
+          v-if="owned"
+          type="button"
+          class="inspector-quick-publish"
+          :class="selected.status === 'PUBLISHED' ? 'is-unpublish' : 'is-publish'"
+          :disabled="preview || saving || !!publishReason(selected)"
+          :title="
+            publishReason(selected) || (selected.status === 'PUBLISHED' ? '下架商品' : '上架商品')
+          "
+          @click="$emit('publish', selected)"
+        >
+          {{ selected.status === 'PUBLISHED' ? '下架商品' : '上架商品' }}
+        </button>
+        <small class="inspector-version-pill" :title="'乐观锁版本 v' + (selected.version ?? 0)">
+          v{{ selected.version ?? 0 }}
+        </small>
+      </div>
     </div>
 
     <div class="inspector-product">

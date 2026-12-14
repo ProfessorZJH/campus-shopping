@@ -575,64 +575,68 @@ function onEscapeUpload() {
           class="kb-doc"
           :class="{ active: selected?.id === d.id }"
         >
-          <button type="button" @click="readDoc(d)">
+          <button type="button" class="kb-doc-main" @click="readDoc(d)">
             <span class="mini-icon"><Icon name="clipboard" /></span>
-            <span>
-              <strong>{{ d.title }}</strong>
-              <small
+            <span class="kb-doc-copy">
+              <strong class="kb-doc-title">{{ d.title }}</strong>
+              <small class="kb-doc-sub"
                 >v{{ d.version }} · {{ knowledgeIndexStatusLabel(d.indexStatus) }} ·
                 {{ dateTime(d.createdAt) }}</small
               >
             </span>
           </button>
-          <span
-            v-if="d.indexStatus && d.indexStatus !== 'READY'"
-            class="status-tag"
-            :class="resolveKnowledgeIndexStatusTone(d.indexStatus)"
-          >
-            {{ knowledgeIndexStatusLabel(d.indexStatus) }}
-          </span>
-          <span class="status-tag" :class="resolveKnowledgeDocStatusTone(d.status)">
-            {{ knowledgeStatusLabel(d.status) }}
-          </span>
-          <span v-if="canManage" class="kb-doc-actions">
-            <button
-              type="button"
-              :disabled="isBusy || preview"
-              title="上传新版本"
-              aria-label="上传新版本"
-              @click="startNewVersion(d)"
-            >
-              <Icon name="plus" :size="15" />
-            </button>
-            <button
-              type="button"
-              :disabled="isBusy || preview"
-              :title="d.indexStatus === 'FAILED' ? '重试索引' : '重建索引'"
-              aria-label="重建索引"
-              @click="runAction(d, 'index')"
-            >
-              <Icon name="refresh" :size="15" />
-            </button>
-            <button
-              type="button"
-              :disabled="isBusy || preview || !canPublishKnowledgeDoc(d)"
-              title="发布"
-              aria-label="发布文档"
-              @click="runAction(d, 'publish')"
-            >
-              <Icon name="check" :size="15" />
-            </button>
-            <button
-              type="button"
-              :disabled="isBusy || preview || !canWithdrawKnowledgeDoc(d)"
-              title="撤回"
-              aria-label="撤回文档"
-              @click="runAction(d, 'withdraw')"
-            >
-              <Icon name="x" :size="15" />
-            </button>
-          </span>
+          <div class="kb-doc-controls">
+            <div class="kb-doc-badges">
+              <span
+                v-if="d.indexStatus && d.indexStatus !== 'READY'"
+                class="status-tag"
+                :class="resolveKnowledgeIndexStatusTone(d.indexStatus)"
+              >
+                {{ knowledgeIndexStatusLabel(d.indexStatus) }}
+              </span>
+              <span class="status-tag" :class="resolveKnowledgeDocStatusTone(d.status)">
+                {{ knowledgeStatusLabel(d.status) }}
+              </span>
+            </div>
+            <span v-if="canManage" class="kb-doc-actions">
+              <button
+                type="button"
+                :disabled="isBusy || preview"
+                title="上传新版本"
+                aria-label="上传新版本"
+                @click="startNewVersion(d)"
+              >
+                <Icon name="plus" :size="15" />
+              </button>
+              <button
+                type="button"
+                :disabled="isBusy || preview"
+                :title="d.indexStatus === 'FAILED' ? '重试索引' : '重建索引'"
+                aria-label="重建索引"
+                @click="runAction(d, 'index')"
+              >
+                <Icon name="refresh" :size="15" />
+              </button>
+              <button
+                type="button"
+                :disabled="isBusy || preview || !canPublishKnowledgeDoc(d)"
+                title="发布"
+                aria-label="发布文档"
+                @click="runAction(d, 'publish')"
+              >
+                <Icon name="check" :size="15" />
+              </button>
+              <button
+                type="button"
+                :disabled="isBusy || preview || !canWithdrawKnowledgeDoc(d)"
+                title="撤回"
+                aria-label="撤回文档"
+                @click="runAction(d, 'withdraw')"
+              >
+                <Icon name="x" :size="15" />
+              </button>
+            </span>
+          </div>
         </div>
       </template>
 

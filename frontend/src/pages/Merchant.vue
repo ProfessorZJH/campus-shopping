@@ -197,8 +197,24 @@ export default {
     const pageRows = computed(() =>
       preview ? filtered.value.slice((page.value - 1) * 9, page.value * 9) : filtered.value,
     );
-    const tableCategory = (p) =>
-      store.categories.find((c) => c.code === p.categoryCode)?.name || p.categoryCode;
+    const FALLBACK_CATEGORY_LABELS = {
+      food: '零食食品',
+      drink: '饮品茶水',
+      fruit: '生鲜水果',
+      daily: '日用百货',
+      digital: '数码配件',
+      stationery: '学习文具',
+      book: '教材图书',
+      beauty: '美妆个护',
+      sports: '运动户外',
+      snack: '休闲零食',
+    };
+    const tableCategory = (p) => {
+      const code = String(p?.categoryCode || '').trim();
+      const matched = store.categories.find((c) => c.code === code);
+      if (matched?.name) return matched.name;
+      return FALLBACK_CATEGORY_LABELS[code.toLowerCase()] || code || '—';
+    };
 
     function choose(p) {
       if (p.productId !== selected.value?.productId) editImageInvalid.value = false;
@@ -751,6 +767,7 @@ export default {
       openPrice,
       create,
       publish,
+      publishReason,
       changeSkuStatus,
       replenish,
       saveInfo,
@@ -762,7 +779,7 @@ export default {
 </script>
 
 <template>
-  <BackofficeShell title="商品管理">
+  <BackofficeShell title="商品管理" :suppress-store-error="!!store.error">
     <template #actions
       ><div class="head-actions">
         <button class="outline-button small" @click="refreshPage" :disabled="store.loading">
@@ -913,9 +930,24 @@ export default {
                     >
                   </td>
                   <td class="t-right">
-                    <button class="row-link" @click.stop="choose(p)">
-                      查看 <Icon name="chevronRight" :size="14" />
-                    </button>
+                    <div class="table-row-actions">
+                      <button
+                        v-if="owned"
+                        type="button"
+                        class="row-action-pill"
+                        :class="p.status === 'PUBLISHED' ? 'is-unpublish' : 'is-publish'"
+                        :disabled="preview || saving || !!publishReason(p)"
+                        :title="
+                          publishReason(p) || (p.status === 'PUBLISHED' ? '下架商品' : '上架商品')
+                        "
+                        @click.stop="publish(p)"
+                      >
+                        {{ p.status === 'PUBLISHED' ? '下架商品' : '上架商品' }}
+                      </button>
+                      <button type="button" class="row-link" @click.stop="choose(p)">
+                        查看 <Icon name="chevronRight" :size="14" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>

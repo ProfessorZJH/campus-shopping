@@ -465,6 +465,11 @@ export default {
       if (preview || busy.value || !sku.value?.skuId) return;
       const requested = Number(count.value);
       if (!store.user) {
+        const avail = Number(sku.value.available ?? 0);
+        if (avail <= 0) {
+          notify('该规格暂时缺货');
+          return;
+        }
         const res = upsertGuestBagItem(
           {
             productId: product.value.productId,
@@ -472,7 +477,7 @@ export default {
             title: product.value.title,
             specKey: sku.value.specKey || '标准装',
             priceCent: Number(sku.value.priceCent || 0),
-            available: Number(sku.value.available || 99),
+            available: avail,
             merchantId: product.value.merchantId || '',
             merchantName:
               product.value.merchantStoreName ||
@@ -558,6 +563,14 @@ export default {
       }
     }
 
+    function goBack() {
+      if (typeof window !== 'undefined' && window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      go('/');
+    }
+
     function splitTags(raw) {
       return String(raw || '')
         .split(/[,，]/)
@@ -576,6 +589,7 @@ export default {
       errorText,
       preview,
       go,
+      goBack,
       splitDetailPrice,
       splitFixedDetailPrice,
       skuOf,
@@ -615,26 +629,39 @@ export default {
 <template>
   <ConsumerShell active="home">
     <div class="mobile-page-top">
-      <button aria-label="返回首页" @click="go('/')"><Icon name="arrowLeft" /></button>
+      <button type="button" aria-label="返回" @click="goBack"><Icon name="arrowLeft" /></button>
       <b>商品详情</b>
       <span></span>
     </div>
 
     <StatusPanel v-if="loading" state="loading" message="正在加载商品…" />
-    <StatusPanel
-      v-else-if="error"
-      state="error"
-      :message="errorText"
-      action-label="重新加载"
-      :busy="loading"
-      @retry="load"
-    />
+    <div v-else-if="error" class="detail-error-state">
+      <StatusPanel
+        state="error"
+        :message="errorText"
+        action-label="重新加载"
+        :busy="loading"
+        @retry="load"
+      />
+      <div class="detail-error-actions">
+        <button type="button" class="outline-button" @click="go('/')">返回首页</button>
+      </div>
+    </div>
 
     <div v-else-if="product" class="detail-info pdp-v2-shell">
       <nav class="mall-breadcrumb pdp-v2-breadcrumb" aria-label="面包屑导航">
         <button type="button" @click="go('/')">首页</button>
         <span class="crumb-sep">&gt;</span>
-        <button type="button" @click="go('/')">{{ categoryName }}</button>
+        <button
+          type="button"
+          @click="
+            product.categoryCode
+              ? go('/?category=' + encodeURIComponent(product.categoryCode))
+              : go('/')
+          "
+        >
+          {{ categoryName }}
+        </button>
         <span class="crumb-sep">&gt;</span>
         <button type="button" @click="go('/shops/' + pathId(product.merchantId))">
           {{ product.merchantName || merchant.name || '校内门店' }}
@@ -814,7 +841,11 @@ export default {
           </div>
 
           <!-- Tab 1: 宝贝详情（极简 3 图实拍展示，去除冗余参数表/重复横幅/流程解释） -->
-          <div v-if="activeTab === 'detail'" class="pdp-v2-tab-panel pdp-v2-gallery-tab">
+          <div
+            v-if="activeTab === 'detail'"
+            role="tabpanel"
+            class="pdp-v2-tab-panel pdp-v2-gallery-tab"
+          >
             <div class="pdp-v2-triptych">
               <figure v-for="card in showcasePhotos" :key="card.key" class="pdp-v2-triptych-card">
                 <div class="pdp-v2-triptych-frame" :class="{ 'is-zoom-detail': card.zoomed }">
@@ -829,7 +860,7 @@ export default {
           </div>
 
           <!-- Tab 2: AI智能导购测评 -->
-          <div v-else-if="activeTab === 'ai'" class="pdp-v2-tab-panel">
+          <div v-else-if="activeTab === 'ai'" role="tabpanel" class="pdp-v2-tab-panel">
             <div class="pdp-v2-ai-review-deck">
               <div class="pdp-v2-ai-metric-grid">
                 <div class="pdp-v2-ai-metric">
@@ -869,7 +900,7 @@ export default {
           </div>
 
           <!-- Tab 3: 学生评价 -->
-          <div v-else-if="activeTab === 'reviews'" class="pdp-v2-tab-panel">
+          <div v-else-if="activeTab === 'reviews'" role="tabpanel" class="pdp-v2-tab-panel">
             <div class="detail-section-head">
               <h2>学生评价 ({{ reviewSummary?.totalCount || 0 }})</h2>
               <div v-if="reviewSummary?.totalCount" class="review-summary-pill">
@@ -904,7 +935,7 @@ export default {
           </div>
 
           <!-- Tab 4: 自提路线指引 -->
-          <div v-else class="pdp-v2-tab-panel">
+          <div v-else role="tabpanel" class="pdp-v2-tab-panel">
             <div class="pdp-v2-pickup-guide">
               <div class="pdp-v2-pickup-guide-photo">
                 <ProductImage :src="merchantPhoto" :alt="merchant.name || '门店实景'" />

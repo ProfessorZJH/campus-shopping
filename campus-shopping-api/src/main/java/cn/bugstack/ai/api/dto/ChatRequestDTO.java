@@ -13,4 +13,9 @@ public class ChatRequestDTO {
 
     private String conversationId;
     private String question;
+    private UiStateDTO uiState;
+
+    public ChatRequestDTO(String conversationId, String question) {
+        this(conversationId, question, null);
+    }
 }

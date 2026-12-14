@@ -214,10 +214,11 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
     'POST /api/v1/knowledge/documents/{documentId}/publish': ('发布知识文档使其参与导购检索', '仅索引就绪的文档允许发布，发布后自动归档同 rootId 旧生效版本。'),
     'POST /api/v1/knowledge/documents/{documentId}/withdraw': ('撤回已发布知识文档', '将文档从在线导购召回白名单中撤回并删除检索索引。'),
 
-    # 13-AI智能导购 (10)
+    # 13-AI智能导购 (11)
     'POST /api/v1/ai/chat': ('发送 AI 智能导购消息（完整 JSON）', '非流式导购入口；Java 先实时召回与复权，长调用不持数据库事务，提交后返回回答、知识引用与可确认加购提案（流式 SSE 另见 POST /api/v1/ai/chat/stream）。'),
     'POST /api/v1/ai/image-search': ('多模态以图搜商品', '上传商品图片（Base64），由服务端校验真实图片魔数并调用多模态视觉引擎识别，最终按 Java/MySQL 实时在售状态与库存返回匹配商品。'),
     'GET /api/v1/ai/conversations': ('查询我的导购会话列表', '按最近活跃时间分页返回当前用户的历史导购会话。'),
+    'PATCH /api/v1/ai/conversations/{conversationId}': ('重命名导购会话标题', '修改当前用户指定导购会话的显示标题（1～60 字符，禁止控制字符）；仅会话归属人可操作，后续多轮提问不会覆盖已设置的标题。'),
     'GET /api/v1/ai/conversations/{conversationId}/messages': ('获取会话历史消息与知识引用', '返回指定会话内全部问答消息及已复权核验的知识引用片段。'),
     'GET /api/v1/ai/conversations/{conversationId}/proposals': ('获取会话关联的加购提案列表', '返回指定导购会话下生成的商品推荐提案及其状态与有效期。'),
     'GET /api/v1/ai/conversations/{conversationId}/turn/status': ('查询会话当前轮次执行状态', '用于流式断线轮询恢复，返回 IDLE/RUNNING/CANCELING 等状态（不暴露内部租约令牌）。'),
@@ -319,6 +320,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'MerchantInsightsResponseDTO': '商户经营健康度与补货洞察快照响应',
     'MerchantProfileRequestDTO': '更新商户与门店资料请求体',
     'MerchantResponseDTO': '商户及自提门店公开/管理详情响应',
+    'MessageBlockResponseDTO': 'AI 导购单条回复中的有序生成式 UI 内容块（Markdown 文本块或服务端水合的受控组件块）',
     'MessageResponseDTO': '导购会话单条消息响应',
     'ObservabilitySnapshotResponseDTO': '平台可观测性运行快照响应（HTTP 分位延迟与 JVM 指标）',
     'OperationsStatisticsResponseDTO': '经营趋势分析统计响应',
@@ -344,6 +346,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'RefundRequestDTO': '买家发起退款申请请求体',
     'RegisterRequestDTO': '用户注册请求体',
     'RegisterResponseDTO': '用户注册成功响应',
+    'RenameConversationRequestDTO': '重命名导购会话标题请求体',
     'ReplenishRequestDTO': 'SKU 补货入库请求体',
     'RestockAlertResponseDTO': '单条在售规格补货紧急度告警响应',
     'ReviewRequestDTO': '入驻审核或退款裁决请求体',
@@ -364,6 +367,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'SubmitMerchantApplicationRequestDTO': '商户入驻申请请求体',
     'SubmitMerchantApplicationResponseDTO': '商户入驻申请受理响应',
     'TokenResponseDTO': '买家自提凭证、6 位短码与二维码载荷响应',
+    'UiStateDTO': 'AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）',
     'VerifyPickupRequestDTO': '商户自提核销请求体',
     'WorkspaceResponseDTO': '用户多身份工作台权限聚合响应',
 }
@@ -608,6 +612,9 @@ FIELD_DOCS: dict[str, str] = {
     'riskAlerts': '按严重度降序、计数降序与编码升序排列的平台风险告警列表（最多 10 条）',
     'severity': '风险告警严重度等级（HIGH 高危 / MEDIUM 中危 / LOW 低危）',
     'targetRoute': '该风险告警对应的前端治理跳转路由路径（如 /admin/disputes、/admin/applications、/admin/merchants、/admin/knowledge）',
+    'uiState': '可选导购画布当前交互态上下文（已勾选 SKU、数量及当前页签）',
+    'itemQuantities': '可选按 SKU ID 映射的期望数量字典（最多 20 项，单品 1～99）',
+    'activeCanvasTab': '画布当前激活页签白名单值（proposal / compare / bag / detail；未知值由服务端忽略）',
 }
 
 # 按 "DTO.field" 精细覆写存在语境差异的同名字段
@@ -641,6 +648,18 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'ImageSearchResponseDTO.summary': '对上传图片中商品类型与特征的简短客观中文描述',
     'ImageSearchResponseDTO.warning': '降级或补充提示信息（无异常时为空字符串）',
     'ImageSearchResponseDTO.products': '经 Java/MySQL 实时复验在售状态与库存的匹配商品列表',
+    'ChatResponseDTO.blocks': '有序穿插的生成式 UI 内容块列表（Markdown 文本块与服务端水合组件块；旧端可继续只读 answer 与 proposal）',
+    'MessageResponseDTO.blocks': '持久化还原的有序内容块列表（历史旧消息或撤权隐藏时为空数组或 null）',
+    'MessageBlockResponseDTO.id': '内容块在本条消息内的唯一标识（如 blk-md-0、blk-ui-1）',
+    'MessageBlockResponseDTO.kind': '内容块类型（markdown 为富文本段落块，ui 为受控白名单交互组件块）',
+    'MessageBlockResponseDTO.text': 'Markdown 文本块正文（ui 块为 null）',
+    'MessageBlockResponseDTO.component': '白名单受控 UI 组件名称（proposal_cards / compare_matrix / budget_meter / clarify_selector / order_status / citation_cards；markdown 块为 null）',
+    'MessageBlockResponseDTO.status': '内容块生命周期状态（done / hydrated / streaming / skeleton / dropped）',
+    'MessageBlockResponseDTO.props': '经 Java/MySQL 实时核验并水合后的组件属性载荷（markdown 块为 null）',
+    'UiStateDTO.selectedSkuIds': '当前在导购画布中勾选的 SKU ID 列表（最多 20 项，服务端仅作上下文参考）',
+    'UiStateDTO.itemQuantities': '当前在导购画布中调整的 SKU 数量映射（最多 20 项，服务端自动收敛至 1～99）',
+    'ConfirmProposalRequestDTO.itemQuantities': '可选按 SKU 指定本次确认加购数量（1～99，缺省回退提案默认数量；事务内实时复验可售库存）',
+    'RenameConversationRequestDTO.title': '新的导购会话显示标题（1～60 字符，不含控制字符，首尾空白自动清理）',
 }
 
 

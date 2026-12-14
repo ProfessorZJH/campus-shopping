@@ -10,6 +10,38 @@ public interface IAiEnginePort {
         String question,
         java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO> history
     );
+
+    /** 是否原生支持携带 priorProposal 与 excludeSkuIds 的多轮召回；默认 false 以兼容仅 mock 两参 recall 的测试替身。 */
+    default boolean supportsContextualRecall() {
+        return false;
+    }
+
+    /** 多轮上下文召回：可选透传上一轮提案摘要与明确排除的 SKU 列表，辅助 Python 生成精准替代召回词。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO recall(
+        String question,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO> history,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiPriorProposalVO priorProposal,
+        java.util.List<String> excludeSkuIds
+    ) {
+        return recall(question, history);
+    }
+
+    /** 是否原生支持携带画布双向 uiState 的上下文召回；默认 false 以兼容既有测试替身。 */
+    default boolean supportsUiStateRecall() {
+        return false;
+    }
+
+    /** 多轮上下文召回：在 priorProposal 与 excludeSkuIds 基础上可选透传经清洗的画布 uiState。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO recall(
+        String question,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO> history,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiPriorProposalVO priorProposal,
+        java.util.List<String> excludeSkuIds,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO uiState
+    ) {
+        return recall(question, history, priorProposal, excludeSkuIds);
+    }
+
     AiAnswerVO query(AiQueryEntity query);
 
     default AiAnswerVO query(AiQueryEntity query, boolean answerPreview) {
@@ -54,6 +86,60 @@ public interface IAiEnginePort {
         java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener
     ) {
         return queryStream(query, progress, deltaListener, previewListener);
+    }
+
+    /** 是否原生支持流式块级 GenUI 事件（block_start / block_delta / ui_block / block_end）。 */
+    default boolean supportsStreamBlocks() {
+        return false;
+    }
+
+    /** 流式查询并支持透传块级 GenUI 事件与独立安全回滚 reset 事件；旧端口默认回退为五参流式查询。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO> blockEventListener
+    ) {
+        return queryStream(query, progress, deltaListener, previewListener, resetListener);
+    }
+
+    /** 是否原生支持透传下游 SSE 事实阶段遥测事件（event: stage）。 */
+    default boolean supportsStreamStageEvents() {
+        return false;
+    }
+
+    /** 流式查询并同时支持透传块级 GenUI 事件、reset 与下游事实阶段遥测 stage 事件。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO> blockEventListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO> stageEventListener
+    ) {
+        return queryStream(query, progress, deltaListener, previewListener, resetListener, blockEventListener);
+    }
+
+    /** 是否原生支持向底层流式 HTTP/SSE 传输实时透传取消信号；默认 false 以兼容既有测试替身。 */
+    default boolean supportsStreamCancellation() {
+        return false;
+    }
+
+    /** 流式查询并向底层传输实时透传取消信号（客户端断连或轮次取消时及时中止上游流）。 */
+    default AiAnswerVO queryStream(
+        AiQueryEntity query,
+        LongConsumer progress,
+        java.util.function.Consumer<String> deltaListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiProposalPreviewVO> previewListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO> resetListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO> blockEventListener,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO> stageEventListener,
+        java.util.function.BooleanSupplier cancelled
+    ) {
+        return queryStream(query, progress, deltaListener, previewListener, resetListener, blockEventListener, stageEventListener);
     }
 
     /** 只返回可能相关的商品ID，不包含价格与库存；故障时由调用者降级关键词检索。 */

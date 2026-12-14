@@ -87,6 +87,7 @@ export interface CategoryResponseDTO {
 export interface ChatRequestDTO {
   conversationId?: string | null;
   question: string;
+  uiState?: UiStateDTO | null;
 }
 
 export interface ChatResponseDTO {
@@ -99,6 +100,7 @@ export interface ChatResponseDTO {
   proposal: ProposalResponseDTO | null;
   latencyMs: number;
   budgetMaxCent: number | null;
+  blocks: MessageBlockResponseDTO[] | null;
 }
 
 export interface CheckoutItemDTO {
@@ -123,6 +125,7 @@ export interface CitationResponseDTO {
 
 export interface ConfirmProposalRequestDTO {
   selectedSkuIds: string[];
+  itemQuantities?: Record<string, number> | null;
 }
 
 export interface ConversationResponseDTO {
@@ -342,6 +345,15 @@ export interface MerchantResponseDTO {
   imageUrl: string;
 }
 
+export interface MessageBlockResponseDTO {
+  id: string;
+  kind: 'markdown' | 'ui';
+  text: string | null;
+  component: string | null;
+  status: string;
+  props: Record<string, unknown> | null;
+}
+
 export interface MessageResponseDTO {
   id: string;
   role: 'user' | 'assistant';
@@ -349,6 +361,7 @@ export interface MessageResponseDTO {
   createdAt: string;
   citations: CitationResponseDTO[];
   citationStatus: 'AVAILABLE' | 'NONE' | 'MISSING' | 'HIDDEN';
+  blocks: MessageBlockResponseDTO[] | null;
 }
 
 export interface ObservabilitySnapshotResponseDTO {
@@ -547,7 +560,7 @@ export interface ProposalItemResponseDTO {
 
 export interface ProposalResponseDTO {
   id: string;
-  status: 'PENDING' | 'CONFIRMED' | 'REJECTED';
+  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'EXPIRED';
   items: ProposalItemResponseDTO[];
   expiresAt: string;
 }
@@ -585,6 +598,10 @@ export interface RegisterRequestDTO {
 
 export interface RegisterResponseDTO {
   userId: string;
+}
+
+export interface RenameConversationRequestDTO {
+  title: string;
 }
 
 export interface ReplenishRequestDTO {
@@ -732,6 +749,12 @@ export interface TokenResponseDTO {
   pickupCode: string;
   pinCode: string;
   qrPayload: string;
+}
+
+export interface UiStateDTO {
+  selectedSkuIds?: string[];
+  itemQuantities?: Record<string, unknown>;
+  activeCanvasTab?: string;
 }
 
 export interface VerifyPickupRequestDTO {
@@ -914,6 +937,12 @@ export interface ApiEndpoints {
     GET: {
       request: never;
       response: ConversationResponseDTO[];
+    };
+  };
+  '/api/v1/ai/conversations/{conversationId}': {
+    PATCH: {
+      request: RenameConversationRequestDTO;
+      response: ConversationResponseDTO;
     };
   };
   '/api/v1/ai/conversations/{conversationId}/messages': {

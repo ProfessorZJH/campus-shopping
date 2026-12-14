@@ -17,11 +17,13 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.slf4j.Logger;
@@ -78,10 +80,6 @@ final class AiSseStreamParser {
         return readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, null);
     }
 
-    /**
-     * 在总超时截止时间前增量消费 SSE v2 字节流并返回最终 completed 答案；
-     * 同时支持解析标准 event: reset 与兼容旧版 delta(reset=true) 帧。
-     */
     AiGatewayDTO.Answer readSseAnswer(
         StreamChunkQueue stream,
         long deadlineNanos,
@@ -92,6 +90,67 @@ final class AiSseStreamParser {
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
         Consumer<AiGatewayDTO.StreamReset> resetListener
     ) throws IOException, InterruptedException {
+        return readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener, null);
+    }
+
+    AiGatewayDTO.Answer readSseAnswer(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener
+    ) throws IOException, InterruptedException {
+        return readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener, blockEventListener, null);
+    }
+
+    AiGatewayDTO.Answer readSseAnswer(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener
+    ) throws IOException, InterruptedException {
+        return readSseAnswer(
+            stream,
+            deadlineNanos,
+            mapper,
+            limits,
+            progress,
+            deltaListener,
+            proposalPreviewListener,
+            resetListener,
+            blockEventListener,
+            stageListener,
+            null
+        );
+    }
+
+    /**
+     * 在总超时截止时间前增量消费 SSE v2 字节流并返回最终 completed 答案；
+     * 同时支持解析块级 GenUI 事件、事实阶段遥测 event: stage、标准 event: reset 与即时取消信号传播。
+     */
+    AiGatewayDTO.Answer readSseAnswer(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener,
+        BooleanSupplier cancelled
+    ) throws IOException, InterruptedException {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE);
@@ -101,7 +160,11 @@ final class AiSseStreamParser {
         CharBuffer chars = CharBuffer.allocate(CHAR_DECODE_BUFFER_SIZE);
         long totalBytes = 0L;
         while (true) {
-            byte[] chunk = stream.poll(deadlineNanos);
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                stream.close();
+                throw new CancellationException("AI stream cancelled");
+            }
+            byte[] chunk = stream.poll(deadlineNanos, cancelled);
             boolean eof = chunk == null;
             if (!eof) {
                 totalBytes += chunk.length;
@@ -134,7 +197,9 @@ final class AiSseStreamParser {
                     progress,
                     deltaListener,
                     proposalPreviewListener,
-                    resetListener
+                    resetListener,
+                    blockEventListener,
+                    stageListener
                 );
                 if (answer != null) return answer;
                 chars.clear();
@@ -157,7 +222,9 @@ final class AiSseStreamParser {
                         progress,
                         deltaListener,
                         proposalPreviewListener,
-                        resetListener
+                        resetListener,
+                        blockEventListener,
+                        stageListener
                     );
                     if (answer != null) return answer;
                     chars.clear();
@@ -174,11 +241,13 @@ final class AiSseStreamParser {
                         progress,
                         deltaListener,
                         proposalPreviewListener,
-                        resetListener
+                        resetListener,
+                        blockEventListener,
+                        stageListener
                     );
                     if (last != null) return last;
                 }
-                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
+                return consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener, blockEventListener, stageListener);
             }
         }
     }
@@ -193,7 +262,9 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener
     ) throws IOException {
         while (chars.hasRemaining()) {
             char ch = chars.get();
@@ -217,7 +288,9 @@ final class AiSseStreamParser {
                     progress,
                     deltaListener,
                     proposalPreviewListener,
-                    resetListener
+                    resetListener,
+                    blockEventListener,
+                    stageListener
                 );
                 if (answer != null) return answer;
             } else {
@@ -238,10 +311,21 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener
     ) throws IOException {
         if (line.isEmpty()) {
-            AiGatewayDTO.Answer answer = consumeStreamEvent(mapper, state, progress, deltaListener, proposalPreviewListener, resetListener);
+            AiGatewayDTO.Answer answer = consumeStreamEvent(
+                mapper,
+                state,
+                progress,
+                deltaListener,
+                proposalPreviewListener,
+                resetListener,
+                blockEventListener,
+                stageListener
+            );
             state.resetEvent();
             return answer;
         }
@@ -282,7 +366,9 @@ final class AiSseStreamParser {
         LongConsumer progress,
         Consumer<String> deltaListener,
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
-        Consumer<AiGatewayDTO.StreamReset> resetListener
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener
     ) throws IOException {
         String event = state.event;
         if (event == null || event.isBlank()) return null;
@@ -299,12 +385,39 @@ final class AiSseStreamParser {
             return null;
         }
         return switch (event) {
+            case "stage" -> {
+                JsonNode stageNode = parseNonTerminalObjectFrame(mapper, state, "stage", data);
+                if (stageNode != null && stageListener != null) {
+                    String stageName = stageNode.path("stage").asText("").trim();
+                    if (!stageName.isEmpty() && stageName.length() <= 32) {
+                        String detail = stageNode.has("detail") && stageNode.get("detail").isTextual() ? stageNode.get("detail").asText() : null;
+                        Integer candidateCount =
+                            stageNode.has("candidateCount") && stageNode.get("candidateCount").isIntegralNumber()
+                                ? stageNode.get("candidateCount").asInt()
+                                : null;
+                        Integer merchantCount =
+                            stageNode.has("merchantCount") && stageNode.get("merchantCount").isIntegralNumber() ? stageNode.get("merchantCount").asInt() : null;
+                        stageListener.accept(new AiGatewayDTO.StreamStage(stageName, detail, candidateCount, merchantCount));
+                    }
+                }
+                yield null;
+            }
             case "proposal_preview" -> {
                 JsonNode previewNode = parseNonTerminalObjectFrame(mapper, state, "proposal_preview", data);
                 if (previewNode != null && proposalPreviewListener != null) {
                     AiGatewayDTO.ProposalPreview preview = parseProposalPreview(previewNode);
-                    if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty())) {
+                    if (preview != null && (!preview.recommendations().isEmpty() || !preview.note().isEmpty() || preview.budgetMaxCent() != null)) {
                         proposalPreviewListener.accept(preview);
+                    }
+                }
+                yield null;
+            }
+            case "block_start", "block_delta", "ui_block", "block_end" -> {
+                JsonNode blockNode = parseNonTerminalObjectFrame(mapper, state, event, data);
+                if (blockNode != null && blockEventListener != null) {
+                    AiGatewayDTO.StreamBlockEvent blockEvent = parseStreamBlockEvent(mapper, event, blockNode);
+                    if (blockEvent != null) {
+                        blockEventListener.accept(blockEvent);
                     }
                 }
                 yield null;
@@ -318,7 +431,8 @@ final class AiSseStreamParser {
                     String reason = sanitizeResetReason(resetNode.path("reason").asText("STREAM_RECONCILED"));
                     boolean clearPreview = !resetNode.has("clearPreview") || resetNode.path("clearPreview").asBoolean(true);
                     int revision = Math.max(1, resetNode.path("revision").asInt(1));
-                    resetListener.accept(new AiGatewayDTO.StreamReset(reason, clearPreview, replacementText, revision));
+                    List<AiGatewayDTO.MessageBlock> replacementBlocks = parseMessageBlocks(mapper, resetNode.path("replacementBlocks"));
+                    resetListener.accept(new AiGatewayDTO.StreamReset(reason, clearPreview, replacementText, revision, replacementBlocks));
                 }
                 yield null;
             }
@@ -429,7 +543,65 @@ final class AiSseStreamParser {
         }
         String note = node.has("note") ? node.path("note").asText("").trim() : node.path("summary").asText("").trim();
         if (note.length() > MAX_REASON_OR_NOTE_CHARS) note = note.substring(0, MAX_REASON_OR_NOTE_CHARS);
-        return new AiGatewayDTO.ProposalPreview(recommendations, note);
+        Long budgetMaxCent = null;
+        JsonNode budgetNode = node.get("budgetMaxCent");
+        if (budgetNode != null && budgetNode.isNumber()) {
+            long parsedBudget = budgetNode.asLong(-1L);
+            if (parsedBudget > 0L && parsedBudget <= 1_000_000_000L) {
+                budgetMaxCent = parsedBudget;
+            }
+        }
+        return new AiGatewayDTO.ProposalPreview(recommendations, note, budgetMaxCent);
+    }
+
+    /** 解析 Python 下发的块级 GenUI SSE 事件帧；字段长度与载荷结构严格有界。 */
+    @SuppressWarnings("unchecked")
+    private AiGatewayDTO.StreamBlockEvent parseStreamBlockEvent(ObjectMapper mapper, String eventType, JsonNode node) {
+        if (node == null || !node.isObject()) return null;
+        String blockId = node.path("blockId").asText("").trim();
+        if (blockId.isEmpty() || blockId.length() > MAX_SKU_ID_CHARS) return null;
+        int index = Math.max(0, node.path("index").asInt(0));
+        String kind = "ui".equals(node.path("kind").asText("")) ? "ui" : "markdown";
+        String component = node.has("component") && !node.get("component").isNull() ? node.path("component").asText("").trim() : null;
+        if (component != null && component.length() > MAX_SSE_EVENT_NAME_CHARS) component = null;
+        String status = node.path("status").asText("streaming").trim();
+        if (status.length() > 32) status = "streaming";
+        String text = node.has("text") ? node.path("text").asText("") : "";
+        java.util.Map<String, Object> props = java.util.Map.of();
+        JsonNode propsNode = node.get("props");
+        if (propsNode != null && propsNode.isObject()) {
+            props = mapper.convertValue(propsNode, java.util.Map.class);
+        }
+        return new AiGatewayDTO.StreamBlockEvent(eventType, blockId, index, kind, component, status, text, props);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<AiGatewayDTO.MessageBlock> parseMessageBlocks(ObjectMapper mapper, JsonNode arrayNode) {
+        if (arrayNode == null || !arrayNode.isArray()) return List.of();
+        List<AiGatewayDTO.MessageBlock> blocks = new ArrayList<>();
+        for (JsonNode item : arrayNode) {
+            if (blocks.size() >= 16) break;
+            if (item == null || !item.isObject()) continue;
+            String id = item
+                .path("id")
+                .asText("blk-" + blocks.size())
+                .trim();
+            if (id.length() > MAX_SKU_ID_CHARS) id = "blk-" + blocks.size();
+            String kind = "ui".equals(item.path("kind").asText("")) ? "ui" : "markdown";
+            String text = item.has("text") ? item.path("text").asText("") : "";
+            String component = item.has("component") && !item.get("component").isNull() ? item.path("component").asText("").trim() : null;
+            String status = item
+                .path("status")
+                .asText("ui".equals(kind) ? "hydrated" : "done")
+                .trim();
+            java.util.Map<String, Object> props = java.util.Map.of();
+            JsonNode propsNode = item.get("props");
+            if (propsNode != null && propsNode.isObject()) {
+                props = mapper.convertValue(propsNode, java.util.Map.class);
+            }
+            blocks.add(new AiGatewayDTO.MessageBlock(id, kind, text, component, status, props));
+        }
+        return List.copyOf(blocks);
     }
 
     /** 仅保留受控 ASCII 原因码，避免下游异常文案或控制字符注入到上层事件或日志。 */
@@ -469,6 +641,7 @@ final class AiSseStreamParser {
 
         private static final Object EOF = new Object();
         private static final int WINDOW = 64;
+        private static final long CANCEL_POLL_SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
 
         private final boolean discardOnly;
         private final int maxErrorDrainBytes;
@@ -570,6 +743,14 @@ final class AiSseStreamParser {
         }
 
         byte[] poll(long deadlineNanos) throws IOException, InterruptedException {
+            return poll(deadlineNanos, null);
+        }
+
+        byte[] poll(long deadlineNanos, BooleanSupplier cancelled) throws IOException, InterruptedException {
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                close();
+                throw new CancellationException("AI stream cancelled");
+            }
             // 优先在取队列前执行总截止时间校验，确保高频持续分片无法拖延总超时预算。
             if (deadlineNanos - System.nanoTime() <= 0) throw new IOException("AI stream timeout");
             Object immediate = queue.poll();
@@ -580,19 +761,28 @@ final class AiSseStreamParser {
                 Object trailing = queue.poll();
                 return trailing == null ? null : unwrapItem(trailing);
             }
-            long remaining = deadlineNanos - System.nanoTime();
-            if (remaining <= 0) throw new IOException("AI stream timeout");
-            Object item = queue.poll(remaining, TimeUnit.NANOSECONDS);
-            if (item == null) {
+            while (true) {
+                if (cancelled != null && cancelled.getAsBoolean()) {
+                    close();
+                    throw new CancellationException("AI stream cancelled");
+                }
+                long remaining = deadlineNanos - System.nanoTime();
+                if (remaining <= 0) throw new IOException("AI stream timeout");
+                long waitNanos = cancelled == null ? remaining : Math.min(remaining, CANCEL_POLL_SLICE_NANOS);
+                Object item = queue.poll(waitNanos, TimeUnit.NANOSECONDS);
+                if (item != null) {
+                    return unwrapItem(item);
+                }
                 Throwable lateError = terminalError;
                 if (lateError != null) throw toIoException(lateError);
                 if (eofReceived) {
                     Object trailing = queue.poll();
                     return trailing == null ? null : unwrapItem(trailing);
                 }
-                throw new IOException("AI stream timeout");
+                if (cancelled == null || deadlineNanos - System.nanoTime() <= 0) {
+                    throw new IOException("AI stream timeout");
+                }
             }
-            return unwrapItem(item);
         }
 
         private byte[] unwrapItem(Object item) throws IOException {

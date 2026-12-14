@@ -66,6 +66,21 @@ function writeSearchHistory(list) {
   } catch {}
 }
 
+export function selectCardSku(p, { minPriceCent = null, maxPriceCent = null } = {}) {
+  const active = (p?.skus || []).filter((s) => s && s.status === 'ACTIVE');
+  const matched = active.filter(
+    (s) =>
+      (minPriceCent == null || Number(s.priceCent) >= minPriceCent) &&
+      (maxPriceCent == null || Number(s.priceCent) <= maxPriceCent),
+  );
+  const pool = matched.length ? matched : active;
+  const inStock = pool.filter((s) => Number(s.available || 0) > 0);
+  const candidates = inStock.length ? inStock : pool;
+  return (
+    [...candidates].sort((a, b) => Number(a.priceCent) - Number(b.priceCent))[0] || priceSku(p)
+  );
+}
+
 export default {
   name: 'Home',
   components: {
@@ -104,6 +119,8 @@ export default {
     const storeSwitcherRef = ref(null);
     const searchBundleRef = ref(null);
     const priceFilterRef = ref(null);
+    const resultsSectionRef = ref(null);
+    const unscopedCatalogProducts = ref([]);
     const inStockOnly = ref(false);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
@@ -154,7 +171,27 @@ export default {
       return arr;
     });
 
-    const seckillProducts = computed(() => shown.value.slice(0, 4));
+    const bannerProducts = computed(() => {
+      const seen = new Set();
+      const merged = [];
+      const addList = (list) => {
+        for (const item of Array.isArray(list) ? list : []) {
+          if (!item?.productId || seen.has(item.productId)) continue;
+          seen.add(item.productId);
+          merged.push(item);
+        }
+      };
+      addList(unscopedCatalogProducts.value);
+      addList(discovery.value?.hotProducts);
+      addList(discovery.value?.recommendedProducts);
+      addList(discovery.value?.recentProducts);
+      if (!merged.length) addList(store.products.filter((p) => p.status === 'PUBLISHED'));
+      return merged;
+    });
+
+    const seckillProducts = computed(() =>
+      (bannerProducts.value.length ? bannerProducts.value : shown.value).slice(0, 4),
+    );
 
     const merchantMap = computed(() => {
       const map = new Map();
@@ -195,6 +232,34 @@ export default {
       if (direct.length) return direct.slice(0, 5);
       return published.filter((p) => currentShopName(p).toLowerCase().includes(q)).slice(0, 5);
     });
+
+    const pageInfo = computed(() => store.publicPage);
+    const priceActive = computed(() => appliedMin.value != null || appliedMax.value != null);
+    const hasActiveSearch = computed(() =>
+      Boolean(
+        search.value.trim() ||
+        category.value ||
+        merchant.value ||
+        appliedMin.value != null ||
+        appliedMax.value != null ||
+        sort.value !== 'popular' ||
+        page.value > 1,
+      ),
+    );
+    const showDiscoveryFloors = computed(() =>
+      Boolean(
+        discovery.value &&
+        !search.value.trim() &&
+        !category.value &&
+        !merchant.value &&
+        !priceActive.value &&
+        page.value === 1 &&
+        sort.value === 'popular',
+      ),
+    );
+    const discoveryFloors = computed(() =>
+      showDiscoveryFloors.value ? normalizeDiscoveryFloors(discovery.value) : [],
+    );
 
     function onDocClickPopovers(event) {
       const t = event?.target;
@@ -302,40 +367,43 @@ export default {
       }
     });
 
+    watch(
+      () => store.products,
+      (list) => {
+        if (!hasActiveSearch.value && Array.isArray(list) && list.length) {
+          unscopedCatalogProducts.value = list.filter((p) => p && p.status === 'PUBLISHED');
+        }
+      },
+      { immediate: true },
+    );
+
+    watch(
+      () => store.homeResetVersion,
+      () => {
+        const hadFilter = Boolean(
+          search.value.trim() ||
+          category.value ||
+          merchant.value ||
+          inStockOnly.value ||
+          sort.value !== 'popular' ||
+          priceMin.value ||
+          priceMax.value ||
+          appliedMin.value != null ||
+          appliedMax.value != null ||
+          page.value > 1,
+        );
+        if (hadFilter) {
+          resetFilters();
+        }
+      },
+    );
+
     onUnmounted(() => {
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('click', onDocClickPopovers);
         document.removeEventListener('keydown', onDocKeyPopovers);
       }
     });
-
-    const pageInfo = computed(() => store.publicPage);
-    const priceActive = computed(() => appliedMin.value != null || appliedMax.value != null);
-    const hasActiveSearch = computed(() =>
-      Boolean(
-        search.value.trim() ||
-        category.value ||
-        merchant.value ||
-        appliedMin.value != null ||
-        appliedMax.value != null ||
-        sort.value !== 'popular' ||
-        page.value > 1,
-      ),
-    );
-    const showDiscoveryFloors = computed(() =>
-      Boolean(
-        discovery.value &&
-        !search.value.trim() &&
-        !category.value &&
-        !merchant.value &&
-        !priceActive.value &&
-        page.value === 1 &&
-        sort.value === 'popular',
-      ),
-    );
-    const discoveryFloors = computed(() =>
-      showDiscoveryFloors.value ? normalizeDiscoveryFloors(discovery.value) : [],
-    );
 
     function resolveSortEnum(value) {
       if (value === 'sales') return 'SALES_DESC';
@@ -439,6 +507,12 @@ export default {
       loadSearch({ syncUrl: true });
     }
 
+    function scrollToResults() {
+      const el = resultsSectionRef.value;
+      if (!el || typeof el.scrollIntoView !== 'function') return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
     function triggerBanner(b) {
       if (b?.categoryCode) {
         category.value = b.categoryCode;
@@ -449,6 +523,7 @@ export default {
       }
       page.value = 1;
       loadSearch({ syncUrl: true });
+      scrollToResults();
     }
 
     function triggerSeckillSort() {
@@ -462,9 +537,18 @@ export default {
       searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
+      scrollToResults();
     }
 
     function submitSearch() {
+      searchSuggestOpen.value = false;
+      page.value = 1;
+      loadSearch({ syncUrl: true });
+      scrollToResults();
+    }
+
+    function clearSearchInput() {
+      search.value = '';
       searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
@@ -477,19 +561,12 @@ export default {
       applyPrice();
     }
 
-    /** 卡片在有价格筛选时展示命中区间的最低有效规格，不能把区间外的最低价当作结果。 */
+    /** 卡片优先选择命中价格区间且有货的最低有效规格，无现货时再回退至缺货规格。 */
     function cardSku(p) {
-      const active = (p?.skus || []).filter((s) => s.status === 'ACTIVE');
-      const matched = active.filter(
-        (s) =>
-          (appliedMin.value == null || Number(s.priceCent) >= appliedMin.value) &&
-          (appliedMax.value == null || Number(s.priceCent) <= appliedMax.value),
-      );
-      return (
-        (matched.length ? matched : active).sort(
-          (a, b) => Number(a.priceCent) - Number(b.priceCent),
-        )[0] || priceSku(p)
-      );
+      return selectCardSku(p, {
+        minPriceCent: appliedMin.value,
+        maxPriceCent: appliedMax.value,
+      });
     }
 
     function cardPriceCent(p) {
@@ -759,6 +836,7 @@ export default {
       categories,
       shops,
       shown,
+      bannerProducts,
       seckillProducts,
       storePhotoByMerchantId,
       currentShopName,
@@ -772,6 +850,7 @@ export default {
       storeSwitcherRef,
       searchBundleRef,
       priceFilterRef,
+      resultsSectionRef,
       PRICE_PRESETS,
       searchMatches,
       storeInStockCount,
@@ -789,6 +868,7 @@ export default {
       askAiFromSearch,
       loadSearch,
       submitSearch,
+      clearSearchInput,
       retryLoad,
       setCategory,
       toggleMerchant,
@@ -920,6 +1000,15 @@ export default {
               @focus="searchSuggestOpen = true"
               @keydown.enter="submitSearch"
             />
+            <button
+              v-if="search"
+              type="button"
+              class="big-search-clear"
+              aria-label="清空搜索词"
+              @click="clearSearchInput"
+            >
+              <Icon name="x" :size="14" />
+            </button>
             <button type="button" @click="submitSearch">搜索</button>
           </div>
           <button
@@ -1065,7 +1154,7 @@ export default {
       :consumer-mode="consumerMode"
       :categories="categories"
       :shops="shops"
-      :products="store.products"
+      :products="bannerProducts"
       :seckill-products="seckillProducts"
       :category="category"
       :merchant="merchant"
@@ -1090,7 +1179,7 @@ export default {
         consumerMode === 'taobao' ? 'home-instant-layout is-full-feed' : 'home-classic-layout'
       "
     >
-      <section class="reco-section">
+      <section ref="resultsSectionRef" class="reco-section">
         <div :class="{ 'home-decision-sticky': consumerMode === 'taobao' }">
           <div v-if="consumerMode === 'taobao'" class="campus-cat-bar-wrap" aria-label="商品分类">
             <div class="campus-cat-strip">

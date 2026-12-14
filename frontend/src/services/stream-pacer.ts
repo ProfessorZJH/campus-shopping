@@ -20,6 +20,31 @@ export interface StreamPacer {
   isActive: () => boolean;
 }
 
+export interface PacedGenUiBlock {
+  id: string;
+  kind: string;
+  text?: string | null;
+  status?: string;
+  [key: string]: any;
+}
+
+export interface BlockStreamPacerOptions<T extends PacedGenUiBlock> {
+  onUpdate: (displayedBlocks: T[]) => void;
+  onComplete?: (finalBlocks: T[]) => void;
+  maxFinishFrames?: number;
+}
+
+export interface BlockStreamPacer<T extends PacedGenUiBlock> {
+  pushBlocks: (blocks: T[]) => void;
+  seedDisplayed: (displayedBlocks: T[]) => void;
+  reset: (replacementBlocks?: T[]) => void;
+  finish: (finalBlocks: T[], onDone?: () => void) => void;
+  flush: () => T[];
+  cancel: () => void;
+  getDisplayedBlocks: () => T[];
+  isActive: () => boolean;
+}
+
 function hasRaf(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -174,6 +199,259 @@ export function createStreamPacer(options: StreamPacerOptions): StreamPacer {
 
     getDisplayed() {
       return displayed;
+    },
+
+    isActive() {
+      return rafId !== null || finishing;
+    },
+  };
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) i += 1;
+  return i;
+}
+
+/**
+ * GenUI 块流 60fps 逐字渲染调度器（Browser rAF Block Pacer）：
+ * - 对流式 `kind === 'markdown'` 块按帧平滑推进可见字数，避免网络分片突兀整段弹入；
+ * - UI 骨架与水合块零延迟直通渲染，确保卡片与骨架即时落地；
+ * - 在 `completed` / `reset` / `cancelled` 或无 rAF 的 Node 单测环境下支持同步直通与无缝交接。
+ */
+export function createBlockStreamPacer<T extends PacedGenUiBlock>(
+  options: BlockStreamPacerOptions<T>,
+): BlockStreamPacer<T> {
+  const maxFinishFrames = options.maxFinishFrames ?? 24;
+  let targetBlocks: T[] = [];
+  const revealedById = new Map<string, number>();
+  const lastTextById = new Map<string, string>();
+  let finishing = false;
+  let finishCallback: (() => void) | null = null;
+  let rafId: number | null = null;
+  let remainingFinishFrames = maxFinishFrames;
+
+  function stopFrame() {
+    if (rafId !== null && hasRaf()) {
+      window.cancelAnimationFrame(rafId);
+    }
+    rafId = null;
+  }
+
+  function hasPendingMarkdown(): boolean {
+    for (const block of targetBlocks) {
+      if (!block || block.kind !== 'markdown') continue;
+      const fullLen = String(block.text ?? '').length;
+      const revealed = revealedById.get(block.id) ?? 0;
+      if (revealed < fullLen) return true;
+    }
+    return false;
+  }
+
+  function buildSnapshot(): T[] {
+    return targetBlocks.map((block) => {
+      if (!block || block.kind !== 'markdown') return { ...block };
+      const fullText = String(block.text ?? '');
+      const revealed = Math.min(fullText.length, revealedById.get(block.id) ?? 0);
+      const stillTyping = revealed < fullText.length;
+      return {
+        ...block,
+        text: fullText.slice(0, revealed),
+        status: stillTyping ? 'streaming' : block.status,
+      };
+    });
+  }
+
+  function pruneStaleIds(nextBlocks: T[]) {
+    const validIds = new Set(nextBlocks.map((b) => b.id));
+    for (const id of [...revealedById.keys()]) {
+      if (!validIds.has(id)) {
+        revealedById.delete(id);
+        lastTextById.delete(id);
+      }
+    }
+  }
+
+  function syncTargetBlocks(rawBlocks: T[], snapAll: boolean) {
+    const nextBlocks = Array.isArray(rawBlocks)
+      ? rawBlocks.filter(Boolean).map((b) => ({ ...b }))
+      : [];
+    const prevMdOrder: Array<{ id: string; displayed: string }> = [];
+    for (const prev of targetBlocks) {
+      if (prev && prev.kind === 'markdown') {
+        const prevFull = lastTextById.get(prev.id) ?? String(prev.text ?? '');
+        const prevRev = revealedById.get(prev.id) ?? prevFull.length;
+        prevMdOrder.push({ id: prev.id, displayed: prevFull.slice(0, prevRev) });
+      }
+    }
+
+    let mdCursor = 0;
+    for (const block of nextBlocks) {
+      if (block.kind !== 'markdown') continue;
+      const fullText = String(block.text ?? '');
+      if (snapAll) {
+        revealedById.set(block.id, fullText.length);
+        lastTextById.set(block.id, fullText);
+        mdCursor += 1;
+        continue;
+      }
+      let prevDisplayed = '';
+      if (revealedById.has(block.id)) {
+        const prevFull = lastTextById.get(block.id) ?? '';
+        const prevRev = revealedById.get(block.id) ?? 0;
+        prevDisplayed = prevFull.slice(0, prevRev);
+      } else if (mdCursor < prevMdOrder.length) {
+        // 服务端在 completed 时若重命名了 markdown 块 ID，按位置公共前缀无缝衔接避免闪白
+        const candidate = prevMdOrder[mdCursor].displayed;
+        if (candidate && fullText.startsWith(candidate)) {
+          prevDisplayed = candidate;
+        }
+      }
+      const nextRev = fullText.startsWith(prevDisplayed)
+        ? prevDisplayed.length
+        : commonPrefixLength(prevDisplayed, fullText);
+      revealedById.set(block.id, nextRev);
+      lastTextById.set(block.id, fullText);
+      mdCursor += 1;
+    }
+
+    targetBlocks = nextBlocks;
+    pruneStaleIds(nextBlocks);
+  }
+
+  function completeIfReady() {
+    if (!finishing || hasPendingMarkdown()) return;
+    finishing = false;
+    stopFrame();
+    const cb = finishCallback;
+    finishCallback = null;
+    const finalSnapshot = buildSnapshot();
+    options.onComplete?.(finalSnapshot);
+    cb?.();
+  }
+
+  function tick() {
+    rafId = null;
+    let advanced = false;
+    for (const block of targetBlocks) {
+      if (!block || block.kind !== 'markdown') continue;
+      const fullText = String(block.text ?? '');
+      const revealed = revealedById.get(block.id) ?? 0;
+      const backlog = fullText.length - revealed;
+      if (backlog <= 0) continue;
+      const blockFinishing = finishing || block.status !== 'streaming';
+      const step = computeStepChars(backlog, blockFinishing, remainingFinishFrames);
+      revealedById.set(block.id, Math.min(fullText.length, revealed + step));
+      advanced = true;
+    }
+    if (finishing && remainingFinishFrames > 4) {
+      remainingFinishFrames -= 1;
+    }
+    if (advanced) {
+      options.onUpdate(buildSnapshot());
+    }
+    if (hasPendingMarkdown()) {
+      schedule();
+    } else {
+      completeIfReady();
+    }
+  }
+
+  function schedule() {
+    if (rafId !== null || !hasRaf()) return;
+    rafId = window.requestAnimationFrame(tick);
+  }
+
+  return {
+    pushBlocks(blocks: T[]) {
+      finishing = false;
+      finishCallback = null;
+      const snapAll = !hasRaf();
+      syncTargetBlocks(blocks, snapAll);
+      options.onUpdate(buildSnapshot());
+      if (!snapAll && hasPendingMarkdown()) {
+        schedule();
+      } else {
+        stopFrame();
+      }
+    },
+
+    seedDisplayed(displayedBlocks: T[]) {
+      stopFrame();
+      finishing = false;
+      finishCallback = null;
+      revealedById.clear();
+      lastTextById.clear();
+      syncTargetBlocks(displayedBlocks, true);
+    },
+
+    reset(replacementBlocks: T[] = []) {
+      stopFrame();
+      finishing = false;
+      finishCallback = null;
+      revealedById.clear();
+      lastTextById.clear();
+      syncTargetBlocks(replacementBlocks, true);
+      options.onUpdate(buildSnapshot());
+    },
+
+    finish(finalBlocks: T[], onDone?: () => void) {
+      if (!hasRaf()) {
+        stopFrame();
+        finishing = false;
+        finishCallback = null;
+        syncTargetBlocks(finalBlocks, true);
+        const snap = buildSnapshot();
+        options.onUpdate(snap);
+        options.onComplete?.(snap);
+        onDone?.();
+        return;
+      }
+      syncTargetBlocks(finalBlocks, false);
+      const snap = buildSnapshot();
+      options.onUpdate(snap);
+      if (!hasPendingMarkdown()) {
+        stopFrame();
+        finishing = false;
+        finishCallback = null;
+        options.onComplete?.(snap);
+        onDone?.();
+        return;
+      }
+      finishing = true;
+      remainingFinishFrames = maxFinishFrames;
+      finishCallback = onDone ?? null;
+      schedule();
+    },
+
+    flush() {
+      stopFrame();
+      finishing = false;
+      finishCallback = null;
+      for (const block of targetBlocks) {
+        if (block && block.kind === 'markdown') {
+          const fullText = String(block.text ?? '');
+          revealedById.set(block.id, fullText.length);
+          lastTextById.set(block.id, fullText);
+        }
+      }
+      const snap = buildSnapshot();
+      options.onUpdate(snap);
+      return snap;
+    },
+
+    cancel() {
+      stopFrame();
+      finishing = false;
+      finishCallback = null;
+      targetBlocks = [];
+      revealedById.clear();
+      lastTextById.clear();
+    },
+
+    getDisplayedBlocks() {
+      return buildSnapshot();
     },
 
     isActive() {

@@ -63,6 +63,74 @@ const routePermission = {
   '/merchant/settings': 'store.manage',
 };
 
+export function summarizeMerchantGmvMetrics(stats) {
+  const completedAmountCent = Math.max(0, Number(stats?.completedAmountCent || 0));
+  const statuses = Array.isArray(stats?.statuses) ? stats.statuses : [];
+  const completedRow = statuses.find((s) => s?.status === 'COMPLETED');
+  const paidRow = statuses.find((s) => s?.status === 'PAID');
+  const completedOrders = Math.max(0, Number(completedRow?.orderCount || 0));
+  const paidPendingOrders = Math.max(0, Number(paidRow?.orderCount || 0));
+  const paidPendingAmountCent = Math.max(0, Number(paidRow?.amountCent || 0));
+  const paidOrders = Math.max(
+    Math.max(0, Number(stats?.paidOrders || 0)),
+    completedOrders + paidPendingOrders,
+  );
+  const paidTotalAmountCent = completedAmountCent + paidPendingAmountCent;
+  const hasPendingPaid = paidOrders > completedOrders || paidPendingAmountCent > 0;
+  return {
+    completedAmountCent,
+    completedOrders,
+    paidOrders,
+    paidPendingOrders,
+    paidPendingAmountCent,
+    paidTotalAmountCent,
+    hasPendingPaid,
+  };
+}
+
+export function resolveMerchantPendingAfterSaleCount({
+  route,
+  preview,
+  afterSales,
+  overviewPendingAfterSaleTotal,
+}) {
+  if (preview) {
+    return (afterSales || []).filter((s) => s?.status === 'REQUESTED').length;
+  }
+  if (route === '/merchant') {
+    return Math.max(0, Number(overviewPendingAfterSaleTotal || 0));
+  }
+  return (afterSales || []).filter((s) => s?.status === 'REQUESTED').length;
+}
+
+export function resolveMerchantFulfillmentCounts({
+  route,
+  preview,
+  hasOverviewCounts,
+  orders,
+  overviewPaidTotal,
+  overviewReadyPickupTotal,
+  overviewPendingPaymentTotal,
+}) {
+  if (!preview && route === '/merchant' && hasOverviewCounts) {
+    const ready = Math.max(0, Number(overviewReadyPickupTotal || 0));
+    const paid = Math.max(0, Number(overviewPaidTotal || 0));
+    return {
+      pendingPrepCount: Math.max(0, paid - ready),
+      pendingPickupCount: ready,
+      pendingPaymentCount: Math.max(0, Number(overviewPendingPaymentTotal || 0)),
+    };
+  }
+  const list = Array.isArray(orders) ? orders : [];
+  return {
+    pendingPrepCount: list.filter((o) => o?.status === 'PAID' && o?.pickup?.status !== 'READY')
+      .length,
+    pendingPickupCount: list.filter((o) => o?.status === 'PAID' && o?.pickup?.status === 'READY')
+      .length,
+    pendingPaymentCount: list.filter((o) => o?.status === 'PENDING_PAYMENT').length,
+  };
+}
+
 export default {
   name: 'MerchantOps',
   components: {
@@ -125,7 +193,12 @@ export default {
         imageUrl: '',
       }),
       replenishKey = ref(''),
-      replenishFingerprint = ref('');
+      replenishFingerprint = ref(''),
+      overviewPaidTotal = ref(0),
+      overviewReadyPickupTotal = ref(0),
+      overviewPendingPaymentTotal = ref(0),
+      overviewPendingAfterSaleTotal = ref(0),
+      hasOverviewCounts = ref(false);
     let historyVersion = 0;
 
     const merchant = computed(
@@ -167,6 +240,9 @@ export default {
     const canInsights = computed(
       () => preview || canOwner.value || hasPermission('dashboard.read'),
     );
+    const noAuthorizedMerchant = computed(
+      () => !preview && !loading.value && !store.merchantId && store.workspace != null,
+    );
     const restricted = computed(
       () => !preview && !hasPermission(routePermission[route.value] || 'order.read'),
     );
@@ -192,7 +268,7 @@ export default {
       const mid = store.merchantId;
       if (!mid) {
         loading.value = false;
-        error.value = store.error || '尚未加入商户';
+        error.value = store.workspace != null ? '' : store.error || '尚未加入商户';
         return;
       }
       if (restricted.value) {
@@ -201,6 +277,7 @@ export default {
       }
       if (preview) {
         loading.value = false;
+        hasOverviewCounts.value = false;
         pageInfo.value = { total: DEMO_MERCHANT_ORDERS.length, hasNext: false };
         stats.value = { ...DEMO_STATS };
         orders.value = DEMO_MERCHANT_ORDERS.map((o) => ({ ...o }));
@@ -224,16 +301,41 @@ export default {
       loading.value = true;
       try {
         if (section === '/merchant') {
-          const [s, o] = await Promise.all([
+          const [s, o, paidRes, readyRes, pendingPayRes, pendingAfterSaleRes] = await Promise.all([
             hasPermission('dashboard.read')
               ? read(base + '/statistics/operations' + query({ periodDays: statsPeriod.value }))
               : Promise.resolve(null),
             read(base + '/orders/page' + query({ page: 1, size: 5 })),
+            read(base + '/orders/page' + query({ page: 1, size: 1, state: 'PAID' })).catch(
+              () => null,
+            ),
+            read(
+              base +
+                '/orders/page' +
+                query({ page: 1, size: 1, state: 'PAID', pickupState: 'READY' }),
+            ).catch(() => null),
+            read(
+              base + '/orders/page' + query({ page: 1, size: 1, state: 'PENDING_PAYMENT' }),
+            ).catch(() => null),
+            hasPermission('aftersale.read')
+              ? read(
+                  base + '/aftersales/page' + query({ page: 1, size: 1, state: 'REQUESTED' }),
+                ).catch(() => null)
+              : Promise.resolve(null),
           ]);
           if (!current()) return;
           stats.value = s;
           orders.value = o.items || [];
           pageInfo.value = o;
+          if (paidRes != null && readyRes != null) {
+            overviewPaidTotal.value = Number(paidRes.total ?? 0);
+            overviewReadyPickupTotal.value = Number(readyRes.total ?? 0);
+            overviewPendingPaymentTotal.value = Number(pendingPayRes?.total ?? 0);
+            hasOverviewCounts.value = true;
+          } else {
+            hasOverviewCounts.value = false;
+          }
+          overviewPendingAfterSaleTotal.value = Number(pendingAfterSaleRes?.total ?? 0);
         }
         if (section === '/merchant/orders' || section === '/merchant/pickup') {
           const result = await read(
@@ -345,6 +447,22 @@ export default {
       if (parsed === 'insights' && !canInsights.value) return 'overview';
       return parsed;
     };
+    function selectOpsView(nextTab) {
+      const normalized =
+        nextTab === 'audit' && canAudit.value
+          ? 'audit'
+          : nextTab === 'insights' && canInsights.value
+            ? 'insights'
+            : 'overview';
+      opsView.value = normalized;
+      if (route.value !== '/merchant') return;
+      const nextRoute = normalized === 'overview' ? '/merchant' : `/merchant?tab=${normalized}`;
+      store.route = nextRoute;
+      if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+        const baseUrl = window.location.pathname + window.location.search;
+        window.history.replaceState(null, '', `${baseUrl}#${nextRoute}`);
+      }
+    }
     opsView.value = resolveAllowedOpsView(store.route);
     onMounted(() => {
       load();
@@ -373,6 +491,11 @@ export default {
           reason.value = '';
           historyEvents.value = [];
           historyError.value = '';
+          overviewPaidTotal.value = 0;
+          overviewReadyPickupTotal.value = 0;
+          overviewPendingPaymentTotal.value = 0;
+          overviewPendingAfterSaleTotal.value = 0;
+          hasOverviewCounts.value = false;
         }
         realtimeSub?.refreshContext({
           resetIdentity: nextIdentity !== prevIdentity || nextMid !== prevMid,
@@ -553,7 +676,11 @@ export default {
       }
     }
     async function decisionAction(s, approved) {
-      if (!hasPermission('aftersale.review') || !s) return;
+      if (!s) return;
+      if (!hasPermission('aftersale.review')) {
+        notify('当前角色仅具备售后查看权限（aftersale.read），审批退款需要 aftersale.review 权限');
+        return;
+      }
       if (afterSales.value.find((row) => row.id === s.id)?.status !== 'REQUESTED') {
         notify('该售后已不处于待审核状态，请刷新列表');
         return;
@@ -574,22 +701,35 @@ export default {
 
     const topOrders = computed(() => orders.value.slice(0, 5));
     const merchantName = computed(() => merchant.value.name || '校内商户');
-    const pendingPrepCount = computed(
-      () => orders.value.filter((o) => o.status === 'PAID' && o.pickup?.status !== 'READY').length,
+    const gmvSummary = computed(() => summarizeMerchantGmvMetrics(stats.value));
+    const fulfillmentCounts = computed(() =>
+      resolveMerchantFulfillmentCounts({
+        route: route.value,
+        preview,
+        hasOverviewCounts: hasOverviewCounts.value,
+        orders: orders.value,
+        overviewPaidTotal: overviewPaidTotal.value,
+        overviewReadyPickupTotal: overviewReadyPickupTotal.value,
+        overviewPendingPaymentTotal: overviewPendingPaymentTotal.value,
+      }),
     );
-    const pendingPickupCount = computed(
-      () => orders.value.filter((o) => o.status === 'PAID' && o.pickup?.status === 'READY').length,
-    );
-    const pendingPaymentCount = computed(
-      () => orders.value.filter((o) => o.status === 'PENDING_PAYMENT').length,
-    );
-    const pendingAfterSaleCount = computed(
-      () =>
-        afterSales.value.filter((s) => s.status === 'REQUESTED').length ||
-        Number(stats.value?.refundedOrders || 0),
+    const pendingPrepCount = computed(() => fulfillmentCounts.value.pendingPrepCount);
+    const pendingPickupCount = computed(() => fulfillmentCounts.value.pendingPickupCount);
+    const pendingPaymentCount = computed(() => fulfillmentCounts.value.pendingPaymentCount);
+    const pendingAfterSaleCount = computed(() =>
+      resolveMerchantPendingAfterSaleCount({
+        route: route.value,
+        preview,
+        afterSales: afterSales.value,
+        overviewPendingAfterSaleTotal: overviewPendingAfterSaleTotal.value,
+      }),
     );
     const avgOrderCent = computed(() => {
-      const denom = Number(stats.value?.paidOrders || stats.value?.totalOrders || 0);
+      const paidOrders = gmvSummary.value.paidOrders;
+      if (paidOrders > 0) {
+        return Math.round(gmvSummary.value.paidTotalAmountCent / paidOrders);
+      }
+      const denom = Number(stats.value?.totalOrders || 0);
       return denom > 0 ? Math.round(Number(stats.value?.completedAmountCent || 0) / denom) : 0;
     });
     const peakDayOrders = computed(() =>
@@ -629,6 +769,9 @@ export default {
       preview,
       adminTheme,
       opsView,
+      selectOpsView,
+      gmvSummary,
+      noAuthorizedMerchant,
       canAudit,
       canInsights,
       route,
@@ -701,20 +844,43 @@ export default {
 </script>
 
 <template>
-  <BackofficeShell role="merchant" :title="title"
+  <BackofficeShell
+    role="merchant"
+    :title="title"
+    :suppress-store-error="noAuthorizedMerchant || !!error"
     ><template #actions
       ><button class="outline-button small" @click="load">
         <Icon name="refresh" :size="16" />刷新
       </button></template
-    ><StatusPanel v-if="loading" state="loading" message="正在加载…" /><StatusPanel
-      v-if="error"
+    ><StatusPanel v-if="loading" state="loading" message="正在加载…" />
+    <section
+      v-else-if="noAuthorizedMerchant"
+      class="ops-card access-denied merchant-onboarding-card"
+    >
+      <Icon name="store" :size="36" />
+      <h2>暂未关联可用商户</h2>
+      <p>
+        {{
+          store.error ||
+          '当前账号尚未开通或加入任何校园商户工作台。如已提交入驻申请，请等待平台审核通过；或联系门店负责人添加为店员。'
+        }}
+      </p>
+      <div class="access-denied-actions">
+        <button type="button" class="teal-button" @click="go('/account')">
+          查看入驻申请与账号
+        </button>
+        <button type="button" class="outline-button" @click="go('/')">返回校园商城</button>
+      </div>
+    </section>
+    <StatusPanel
+      v-else-if="error"
       state="error"
       :message="error"
       action-label="重新加载"
       :busy="loading"
       @retry="load"
     />
-    <div v-if="restricted" class="ops-card access-denied">
+    <div v-else-if="restricted" class="ops-card access-denied">
       <Icon name="shield" :size="32" />
       <h2>无权限访问</h2>
     </div>
@@ -730,7 +896,7 @@ export default {
           role="tab"
           :aria-selected="opsView === 'overview'"
           :class="{ active: opsView === 'overview' }"
-          @click="opsView = 'overview'"
+          @click="selectOpsView('overview')"
         >
           <Icon name="home" :size="15" />经营概览
         </button>
@@ -740,7 +906,7 @@ export default {
           role="tab"
           :aria-selected="opsView === 'insights'"
           :class="{ active: opsView === 'insights' }"
-          @click="opsView = 'insights'"
+          @click="selectOpsView('insights')"
         >
           <Icon name="trendingUp" :size="15" />经营诊断
         </button>
@@ -750,7 +916,7 @@ export default {
           role="tab"
           :aria-selected="opsView === 'audit'"
           :class="{ active: opsView === 'audit' }"
-          @click="opsView = 'audit'"
+          @click="selectOpsView('audit')"
         >
           <Icon name="clipboard" :size="15" />操作审计
         </button>
@@ -804,8 +970,11 @@ export default {
                   ><Icon name="creditCard" :size="20"
                 /></span>
                 <div class="arco-metric-copy">
-                  <span>成交金额</span
+                  <span>已核销成交额</span
                   ><strong>{{ stats ? money(stats.completedAmountCent) : '—' }}</strong>
+                  <small v-if="stats && gmvSummary.hasPendingPaid" class="kpi-subnote"
+                    >不含待取货 · 已支付总额 {{ money(gmvSummary.paidTotalAmountCent) }}</small
+                  >
                 </div>
               </div>
               <div class="arco-hero-metric">
@@ -997,13 +1166,17 @@ export default {
         <div class="antd-chartcard-grid">
           <article class="antd-chart-card">
             <div class="antd-cc-top">
-              <span>总成交额</span><em class="antd-cc-badge">近 {{ statsPeriod }} 天</em>
+              <span>已核销成交额</span><em class="antd-cc-badge">近 {{ statsPeriod }} 天</em>
             </div>
             <strong class="antd-cc-value">{{
               stats ? money(stats.completedAmountCent) : '—'
             }}</strong>
             <div class="antd-cc-visual">
-              <span class="antd-cc-trend"
+              <span v-if="stats && gmvSummary.hasPendingPaid" class="antd-cc-trend"
+                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b
+                >（{{ gmvSummary.paidOrders }} 笔）</span
+              >
+              <span v-else class="antd-cc-trend"
                 >已支付 <b>{{ stats?.paidOrders || 0 }}</b> 笔 · 退款
                 <b>{{ stats?.refundedOrders || 0 }}</b> 笔</span
               >
@@ -1040,7 +1213,7 @@ export default {
           </article>
           <article class="antd-chart-card">
             <div class="antd-cc-top">
-              <span>千牛待履约工单</span><em class="antd-cc-badge is-amber">自提现场</em>
+              <span>青柠校园待履约工单</span><em class="antd-cc-badge is-amber">自提现场</em>
             </div>
             <strong class="antd-cc-value">{{ pendingPrepCount + pendingPickupCount }}</strong>
             <div class="antd-cc-visual">
@@ -1097,7 +1270,7 @@ export default {
               >
             </div>
             <div class="antd-cc-footer">
-              <span>千牛售后保障正常</span
+              <span>校园售后保障正常</span
               ><button type="button" class="antd-cc-link" @click="go('/merchant/aftersales')">
                 处理售后 →
               </button>
@@ -1114,7 +1287,7 @@ export default {
           <template #besideDonut>
             <section class="ops-card antd-qianniu-card">
               <div class="ops-card-header">
-                <h2>千牛待办与最新订单</h2>
+                <h2>待办工单与最新订单</h2>
                 <button type="button" @click="go('/merchant/orders')">
                   全部订单 <Icon name="chevronRight" :size="15" />
                 </button>
@@ -1166,7 +1339,7 @@ export default {
         </OperationsCharts>
         <section v-else class="ops-card antd-qianniu-card">
           <div class="ops-card-header">
-            <h2>千牛待办与最新订单</h2>
+            <h2>待办工单与最新订单</h2>
             <button type="button" @click="go('/merchant/orders')">
               全部订单 <Icon name="chevronRight" :size="15" />
             </button>
@@ -1240,7 +1413,10 @@ export default {
         </section>
         <div class="ops-kpis meituan-kpi-strip" v-if="stats">
           <div>
-            <span>周期营业额</span><strong>{{ money(stats.completedAmountCent) }}</strong>
+            <span>已核销成交额</span><strong>{{ money(stats.completedAmountCent) }}</strong>
+            <small v-if="gmvSummary.hasPendingPaid" class="kpi-subnote"
+              >已支付总额 {{ money(gmvSummary.paidTotalAmountCent) }}（不含待取货）</small
+            >
           </div>
           <div>
             <span>有效订单数</span><strong>{{ stats.totalOrders || 0 }}</strong>
@@ -1495,7 +1671,7 @@ export default {
             class="outline-button small"
             @click="openAfterSaleDecision(s.orderId)"
           >
-            {{ s.status === 'REQUESTED' ? '审核' : '查看历程' }}
+            {{ s.status === 'REQUESTED' && can('aftersale.review') ? '审核' : '查看历程' }}
           </button>
         </div>
         <div v-if="!afterSales.length" class="admin-empty">暂无售后</div>
@@ -1518,48 +1694,61 @@ export default {
             <p v-else-if="historyLoading" class="muted-short">正在加载处理历程…</p>
             <p v-else class="muted-short">{{ historyError || '历史记录不完整，仅显示当前状态' }}</p>
           </div>
-          <form
-            v-if="afterSales.find((s) => s.orderId === decision)?.status === 'REQUESTED'"
-            @submit.prevent="
-              decisionAction(
-                afterSales.find((s) => s.orderId === decision),
-                true,
-              )
-            "
-          >
-            <div class="quick-chip-row">
-              <button type="button" class="quick-chip" @click="reason = '同意退款，款项原路退回'">
-                原路退回</button
-              ><button type="button" class="quick-chip" @click="reason = '商品已备好，请到店取货'">
-                已备好请取货
-              </button>
-            </div>
-            <textarea
-              class="admin-input"
-              rows="3"
-              v-model="reason"
-              maxlength="500"
-              required
-              placeholder="填写或点选审核说明"
-            ></textarea>
-            <div class="form-buttons">
-              <button
-                type="button"
-                class="outline-button"
-                :disabled="!canAct || !reason.trim()"
-                @click="
-                  decisionAction(
-                    afterSales.find((s) => s.orderId === decision),
-                    false,
-                  )
-                "
+          <template v-if="afterSales.find((s) => s.orderId === decision)?.status === 'REQUESTED'">
+            <form
+              v-if="can('aftersale.review')"
+              @submit.prevent="
+                decisionAction(
+                  afterSales.find((s) => s.orderId === decision),
+                  true,
+                )
+              "
+            >
+              <div class="quick-chip-row">
+                <button type="button" class="quick-chip" @click="reason = '同意退款，款项原路退回'">
+                  原路退回</button
+                ><button
+                  type="button"
+                  class="quick-chip"
+                  @click="reason = '商品已备好，请到店取货'"
+                >
+                  已备好请取货
+                </button>
+              </div>
+              <textarea
+                class="admin-input"
+                rows="3"
+                v-model="reason"
+                maxlength="500"
+                required
+                placeholder="填写或点选审核说明"
+              ></textarea>
+              <div class="form-buttons">
+                <button
+                  type="button"
+                  class="outline-button"
+                  :disabled="!canAct || !reason.trim()"
+                  @click="
+                    decisionAction(
+                      afterSales.find((s) => s.orderId === decision),
+                      false,
+                    )
+                  "
+                >
+                  驳回</button
+                ><button type="submit" class="teal-button" :disabled="!canAct || !reason.trim()">
+                  同意退款
+                </button>
+              </div>
+            </form>
+            <div v-else class="governance-inline-warn aftersale-readonly-notice" role="status">
+              <Icon name="shield" :size="15" />
+              <span
+                >当前角色仅具备售后查看权限（aftersale.read），审批退款需要 aftersale.review
+                权限</span
               >
-                驳回</button
-              ><button type="submit" class="teal-button" :disabled="!canAct || !reason.trim()">
-                同意退款
-              </button>
             </div>
-          </form>
+          </template>
         </section>
       </section></template
     >

@@ -17,4 +17,5 @@ public class MessageResponseDTO {
     private Instant createdAt;
     private List<CitationResponseDTO> citations;
     private String citationStatus;
+    private List<MessageBlockResponseDTO> blocks;
 }

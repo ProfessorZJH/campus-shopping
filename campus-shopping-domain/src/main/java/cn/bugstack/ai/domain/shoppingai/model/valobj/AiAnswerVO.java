@@ -13,8 +13,13 @@ public record AiAnswerVO(
     List<AiRecommendationVO> recommendations,
     long latencyMs,
     Long budgetMaxCent,
-    boolean specConstrained
+    boolean specConstrained,
+    List<MessageBlockVO> blocks
 ) {
+    public AiAnswerVO {
+        blocks = blocks == null ? List.of() : List.copyOf(blocks);
+    }
+
     public AiAnswerVO(
         String answer,
         String mode,
@@ -25,6 +30,21 @@ public record AiAnswerVO(
         List<AiRecommendationVO> recommendations,
         long latencyMs
     ) {
-        this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, false);
+        this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, false, List.of());
+    }
+
+    public AiAnswerVO(
+        String answer,
+        String mode,
+        String retrievalMode,
+        String rewrittenQuery,
+        String warning,
+        List<AiCitationVO> citations,
+        List<AiRecommendationVO> recommendations,
+        long latencyMs,
+        Long budgetMaxCent,
+        boolean specConstrained
+    ) {
+        this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, List.of());
     }
 }

@@ -1,6 +1,7 @@
 package cn.bugstack.ai.infrastructure.gateway.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
@@ -26,6 +27,29 @@ public final class AiGatewayDTO {
 
     public record History(String role, String content) {}
 
+    public record PriorProposalItem(String skuId, String title, String specKey, long priceCent, String merchantId) {}
+
+    public record PriorProposal(String proposalId, long totalPriceCent, List<PriorProposalItem> items) {
+        public PriorProposal {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
+
+    /** 透传给 Python AI 的客户端画布交互态（严格 camelCase，不替代服务端交易与库存复验）。 */
+    public record UiState(
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> selectedSkuIds,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) java.util.Map<String, Integer> itemQuantities,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String activeCanvasTab
+    ) {
+        public UiState {
+            selectedSkuIds = selectedSkuIds == null ? List.of() : List.copyOf(selectedSkuIds);
+            itemQuantities =
+                itemQuantities == null || itemQuantities.isEmpty()
+                    ? java.util.Map.of()
+                    : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(itemQuantities));
+        }
+    }
+
     public record Query(
         String question,
         List<String> allowedDocumentIds,
@@ -35,8 +59,131 @@ public final class AiGatewayDTO {
         List<String> semanticSkuIds,
         List<String> externalDocumentIds,
         boolean answerPreview,
-        boolean streamText
+        boolean streamText,
+        boolean streamBlocks,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PriorProposal priorProposal,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> excludeSkuIds,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UiState uiState
     ) {
+        public Query {
+            excludeSkuIds = excludeSkuIds == null ? List.of() : List.copyOf(excludeSkuIds);
+        }
+
+        public Query(
+            String question,
+            List<String> allowedDocumentIds,
+            List<Offer> offers,
+            List<History> history,
+            String retrievalQuery,
+            List<String> semanticSkuIds,
+            List<String> externalDocumentIds,
+            boolean answerPreview,
+            boolean streamText,
+            boolean streamBlocks,
+            PriorProposal priorProposal,
+            List<String> excludeSkuIds
+        ) {
+            this(
+                question,
+                allowedDocumentIds,
+                offers,
+                history,
+                retrievalQuery,
+                semanticSkuIds,
+                externalDocumentIds,
+                answerPreview,
+                streamText,
+                streamBlocks,
+                priorProposal,
+                excludeSkuIds,
+                null
+            );
+        }
+
+        public Query(
+            String question,
+            List<String> allowedDocumentIds,
+            List<Offer> offers,
+            List<History> history,
+            String retrievalQuery,
+            List<String> semanticSkuIds,
+            List<String> externalDocumentIds,
+            boolean answerPreview,
+            boolean streamText,
+            boolean streamBlocks,
+            PriorProposal priorProposal
+        ) {
+            this(
+                question,
+                allowedDocumentIds,
+                offers,
+                history,
+                retrievalQuery,
+                semanticSkuIds,
+                externalDocumentIds,
+                answerPreview,
+                streamText,
+                streamBlocks,
+                priorProposal,
+                List.of()
+            );
+        }
+
+        public Query(
+            String question,
+            List<String> allowedDocumentIds,
+            List<Offer> offers,
+            List<History> history,
+            String retrievalQuery,
+            List<String> semanticSkuIds,
+            List<String> externalDocumentIds,
+            boolean answerPreview,
+            boolean streamText,
+            boolean streamBlocks
+        ) {
+            this(
+                question,
+                allowedDocumentIds,
+                offers,
+                history,
+                retrievalQuery,
+                semanticSkuIds,
+                externalDocumentIds,
+                answerPreview,
+                streamText,
+                streamBlocks,
+                null,
+                List.of()
+            );
+        }
+
+        public Query(
+            String question,
+            List<String> allowedDocumentIds,
+            List<Offer> offers,
+            List<History> history,
+            String retrievalQuery,
+            List<String> semanticSkuIds,
+            List<String> externalDocumentIds,
+            boolean answerPreview,
+            boolean streamText
+        ) {
+            this(
+                question,
+                allowedDocumentIds,
+                offers,
+                history,
+                retrievalQuery,
+                semanticSkuIds,
+                externalDocumentIds,
+                answerPreview,
+                streamText,
+                false,
+                null,
+                List.of()
+            );
+        }
+
         public Query(
             String question,
             List<String> allowedDocumentIds,
@@ -47,7 +194,20 @@ public final class AiGatewayDTO {
             List<String> externalDocumentIds,
             boolean answerPreview
         ) {
-            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, answerPreview, false);
+            this(
+                question,
+                allowedDocumentIds,
+                offers,
+                history,
+                retrievalQuery,
+                semanticSkuIds,
+                externalDocumentIds,
+                answerPreview,
+                false,
+                false,
+                null,
+                List.of()
+            );
         }
 
         public Query(
@@ -59,11 +219,30 @@ public final class AiGatewayDTO {
             List<String> semanticSkuIds,
             List<String> externalDocumentIds
         ) {
-            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, true, false);
+            this(question, allowedDocumentIds, offers, history, retrievalQuery, semanticSkuIds, externalDocumentIds, true, false, false, null, List.of());
         }
     }
 
-    public record RecallRequest(String question, List<History> history) {}
+    public record RecallRequest(
+        String question,
+        List<History> history,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PriorProposal priorProposal,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> excludeSkuIds,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UiState uiState
+    ) {
+        public RecallRequest {
+            history = history == null ? List.of() : List.copyOf(history);
+            excludeSkuIds = excludeSkuIds == null ? List.of() : List.copyOf(excludeSkuIds);
+        }
+
+        public RecallRequest(String question, List<History> history, PriorProposal priorProposal, List<String> excludeSkuIds) {
+            this(question, history, priorProposal, excludeSkuIds, null);
+        }
+
+        public RecallRequest(String question, List<History> history) {
+            this(question, history, null, List.of(), null);
+        }
+    }
 
     public record RecallResponse(String query, List<String> terms) {}
 
@@ -123,19 +302,67 @@ public final class AiGatewayDTO {
     public record Recommendation(String skuId, int quantity, String reason) {}
 
     /** 流式输出过程中的可选候选提案预览载荷；不替代最终已完成答案的 Java 事实复核。 */
-    public record ProposalPreview(List<Recommendation> recommendations, String note) {
+    public record ProposalPreview(List<Recommendation> recommendations, String note, Long budgetMaxCent) {
         public ProposalPreview {
             recommendations = recommendations == null ? List.of() : List.copyOf(recommendations);
             note = note == null ? "" : note;
+            budgetMaxCent = budgetMaxCent != null && budgetMaxCent > 0L ? budgetMaxCent : null;
+        }
+
+        public ProposalPreview(List<Recommendation> recommendations, String note) {
+            this(recommendations, note, null);
         }
     }
 
-    /** 流式输出过程中的独立安全回滚事件载荷；用于替换当前展示文本并按需清理预览卡片。 */
-    public record StreamReset(String reason, boolean clearPreview, String replacementText, int revision) {
+    /** Python 返回的有序内容块（Markdown 文本块或待 Java 权威水合的 UI 草稿块）。 */
+    public record MessageBlock(String id, String kind, String text, String component, String status, java.util.Map<String, Object> props) {
+        public MessageBlock {
+            id = id == null || id.isBlank() ? "blk-0" : id.trim();
+            kind = "ui".equals(kind) ? "ui" : "markdown";
+            text = text == null ? "" : text;
+            component = component == null || component.isBlank() ? null : component.trim();
+            status = status == null || status.isBlank() ? ("ui".equals(kind) ? "hydrated" : "done") : status.trim();
+            props = props == null ? java.util.Map.of() : props;
+        }
+    }
+
+    /** Python 流式块级 SSE 事件（block_start / block_delta / ui_block / block_end）。 */
+    public record StreamBlockEvent(
+        String eventType,
+        String blockId,
+        int index,
+        String kind,
+        String component,
+        String status,
+        String text,
+        java.util.Map<String, Object> props
+    ) {
+        public StreamBlockEvent {
+            eventType = eventType == null || eventType.isBlank() ? "block_delta" : eventType.trim();
+            blockId = blockId == null || blockId.isBlank() ? "blk-0" : blockId.trim();
+            index = Math.max(0, index);
+            kind = "ui".equals(kind) ? "ui" : "markdown";
+            component = component == null || component.isBlank() ? null : component.trim();
+            status = status == null || status.isBlank() ? "streaming" : status.trim();
+            text = text == null ? "" : text;
+            props = props == null ? java.util.Map.of() : props;
+        }
+    }
+
+    /** Python 流式事实阶段遥测事件（event: stage）；进入领域层前须执行白名单与脱敏清洗。 */
+    public record StreamStage(String stage, String detail, Integer candidateCount, Integer merchantCount) {}
+
+    /** 流式输出过程中的独立安全回滚事件载荷；用于替换当前展示文本与结构化 blocks[] 并按需清理预览卡片。 */
+    public record StreamReset(String reason, boolean clearPreview, String replacementText, int revision, List<MessageBlock> replacementBlocks) {
         public StreamReset {
             reason = reason == null || reason.isBlank() ? "STREAM_RECONCILED" : reason.trim();
             replacementText = replacementText == null ? "" : replacementText;
             revision = Math.max(1, revision);
+            replacementBlocks = replacementBlocks == null ? List.of() : List.copyOf(replacementBlocks);
+        }
+
+        public StreamReset(String reason, boolean clearPreview, String replacementText, int revision) {
+            this(reason, clearPreview, replacementText, revision, List.of());
         }
     }
 
@@ -149,8 +376,28 @@ public final class AiGatewayDTO {
         List<Recommendation> recommendations,
         long latencyMs,
         Long budgetMaxCent,
-        Boolean specConstrained
+        Boolean specConstrained,
+        List<MessageBlock> blocks
     ) {
+        public Answer {
+            blocks = blocks == null ? List.of() : List.copyOf(blocks);
+        }
+
+        public Answer(
+            String answer,
+            String mode,
+            String retrievalMode,
+            String rewrittenQuery,
+            String warning,
+            List<Citation> citations,
+            List<Recommendation> recommendations,
+            long latencyMs,
+            Long budgetMaxCent,
+            Boolean specConstrained
+        ) {
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, List.of());
+        }
+
         public Answer(
             String answer,
             String mode,
@@ -161,7 +408,7 @@ public final class AiGatewayDTO {
             List<Recommendation> recommendations,
             long latencyMs
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null);
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null, List.of());
         }
     }
 

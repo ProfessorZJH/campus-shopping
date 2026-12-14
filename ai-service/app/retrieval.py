@@ -316,6 +316,7 @@ class KnowledgeStore:
         self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
         self._milvus_lock=threading.Lock();self._milvus_client=milvus_client;self._milvus_verified_dims: dict[tuple[int, str], int]={}
         self._chunk_cache_lock=threading.Lock()
+        self._doc_titles_cache: list[tuple[str, str]] | None = None
         self._retrieval_cache=RetrievalCache()
         self._subject_cache: OrderedDict[tuple[int, tuple[str, ...]], tuple[dict[str, str], tuple[str, ...]]] = OrderedDict()
         self._chunk_cache: OrderedDict[
@@ -349,6 +350,24 @@ class KnowledgeStore:
             for k in stale:
                 self._chunk_cache.pop(k, None)
             self._subject_cache.clear()
+            self._doc_titles_cache = None
+
+    def list_doc_titles(self) -> list[tuple[str, str]]:
+        """返回 (doc_id, title) 内存缓存快照，避免每轮对话加锁扫描 SQLite chunks 表；index/delete 自动失效。"""
+        with self._chunk_cache_lock:
+            cached = self._doc_titles_cache
+        if cached is not None:
+            return cached
+        with self.lock:
+            rows = self.db.execute('SELECT DISTINCT doc_id, title FROM chunks').fetchall()
+        snapshot = [
+            (str(r['doc_id']), str(r['title']))
+            for r in rows
+            if isinstance(r['doc_id'], str) and isinstance(r['title'], str)
+        ]
+        with self._chunk_cache_lock:
+            self._doc_titles_cache = snapshot
+        return snapshot
     def _chunk_features(
         self,
         row: dict[str, Any],

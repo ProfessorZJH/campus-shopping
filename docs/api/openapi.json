@@ -20126,6 +20126,193 @@
         ]
       }
     },
+    "/api/v1/ai/conversations/{conversationId}": {
+      "patch": {
+        "tags": [
+          "13-AI智能导购"
+        ],
+        "x-apifox-folder": "13-AI智能导购",
+        "summary": "重命名导购会话标题",
+        "description": "修改当前用户指定导购会话的显示标题（1～60 字符，禁止控制字符）；仅会话归属人可操作，后续多轮提问不会覆盖已设置的标题。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "ShoppingAiController_renameConversation",
+        "x-java-controller": "ShoppingAiController.java",
+        "x-java-method": "renameConversation",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 导购会话 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ConversationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameConversationRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/conversations/{conversationId}/messages": {
       "get": {
         "tags": [
@@ -22956,6 +23143,17 @@
             "maxLength": 2000,
             "pattern": "\\S",
             "description": "用户提问内容（最长 1000 字符）（API 最长 2000；当前导购 UI 主动限制为 500。）"
+          },
+          "uiState": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UiStateDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选导购画布当前交互态上下文（已勾选 SKU、数量及当前页签）（可选画布当前交互态上下文（selectedSkuIds / itemQuantities / activeCanvasTab），缺省或 null 时忽略。）"
           }
         },
         "description": "AI 智能导购提问请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ChatRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
@@ -23040,6 +23238,20 @@
               }
             ],
             "description": "本次提问解析出的结构化预算上限（分，无预算约束时为 null）"
+          },
+          "blocks": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageBlockResponseDTO"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "有序穿插的生成式 UI 内容块列表（Markdown 文本块与服务端水合组件块；旧端可继续只读 answer 与 proposal）"
           }
         },
         "description": "AI 智能导购问答结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ChatResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -23052,12 +23264,14 @@
           "citations",
           "proposal",
           "latencyMs",
-          "budgetMaxCent"
+          "budgetMaxCent",
+          "blocks"
         ],
         "x-nullable-fields": [
           "warning",
           "proposal",
-          "budgetMaxCent"
+          "budgetMaxCent",
+          "blocks"
         ],
         "title": "AI 智能导购问答结果响应"
       },
@@ -23184,6 +23398,19 @@
             "maxItems": 20,
             "uniqueItems": true,
             "description": "用户勾选确认加入购物车的提案 SKU ID 列表（只能选择当前提案内 SKU，不可重复或包含 null。）"
+          },
+          "itemQuantities": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "maxProperties": 20,
+            "description": "可选按 SKU 指定本次确认加购数量（1～99，缺省回退提案默认数量；事务内实时复验可售库存）（可选按 SKU 覆盖加购数量（1～99），缺省回退提案默认数量，服务端事务内实时复验可售库存。）"
           }
         },
         "description": "确认 AI 加购提案请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ConfirmProposalRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
@@ -24372,6 +24599,76 @@
         "x-nullable-fields": [],
         "title": "商户及自提门店公开/管理详情响应"
       },
+      "MessageBlockResponseDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "内容块在本条消息内的唯一标识（如 blk-md-0、blk-ui-1）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "ui"
+            ],
+            "description": "内容块类型（markdown 为富文本段落块，ui 为受控白名单交互组件块）"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Markdown 文本块正文（ui 块为 null）"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "白名单受控 UI 组件名称（proposal_cards / compare_matrix / budget_meter / clarify_selector / order_status / citation_cards；markdown 块为 null）"
+          },
+          "status": {
+            "type": "string",
+            "description": "内容块生命周期状态（done / hydrated / streaming / skeleton / dropped）"
+          },
+          "props": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "经 Java/MySQL 实时核验并水合后的组件属性载荷（markdown 块为 null）"
+          }
+        },
+        "description": "AI 导购单条回复中的有序生成式 UI 内容块（Markdown 文本块或服务端水合的受控组件块）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MessageBlockResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "component",
+          "status",
+          "props"
+        ],
+        "x-nullable-fields": [
+          "text",
+          "component",
+          "props"
+        ],
+        "title": "AI 导购单条回复中的有序生成式 UI 内容块（Markdown 文本块或服务端水合的受控组件块）"
+      },
       "MessageResponseDTO": {
         "type": "object",
         "properties": {
@@ -24412,6 +24709,20 @@
               "HIDDEN"
             ],
             "description": "知识引用可信校验状态（VERIFIED / PARTIAL / NONE 等）"
+          },
+          "blocks": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageBlockResponseDTO"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "持久化还原的有序内容块列表（历史旧消息或撤权隐藏时为空数组或 null）"
           }
         },
         "description": "导购会话单条消息响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MessageResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -24421,9 +24732,12 @@
           "content",
           "createdAt",
           "citations",
-          "citationStatus"
+          "citationStatus",
+          "blocks"
         ],
-        "x-nullable-fields": [],
+        "x-nullable-fields": [
+          "blocks"
+        ],
         "title": "导购会话单条消息响应"
       },
       "ObservabilitySnapshotResponseDTO": {
@@ -25539,7 +25853,8 @@
             "enum": [
               "PENDING",
               "CONFIRMED",
-              "REJECTED"
+              "REJECTED",
+              "EXPIRED"
             ],
             "description": "AI 提案状态（PENDING / CONFIRMED / REJECTED / EXPIRED）"
           },
@@ -25549,7 +25864,7 @@
               "$ref": "#/components/schemas/ProposalItemResponseDTO"
             },
             "minItems": 1,
-            "maxItems": 3,
+            "maxItems": 10,
             "description": "明细条目数组（分页数据项 / 订单商品项 / 提案 SKU 项 / 评价项）"
           },
           "expiresAt": {
@@ -25750,6 +26065,25 @@
         ],
         "x-nullable-fields": [],
         "title": "用户注册成功响应"
+      },
+      "RenameConversationRequestDTO": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "\\S",
+            "description": "新的导购会话显示标题（1～60 字符，不含控制字符，首尾空白自动清理）（新的会话标题（1～60 字符，禁止控制字符，首尾空白自动清理）。）"
+          }
+        },
+        "description": "重命名导购会话标题请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/RenameConversationRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "title"
+        ],
+        "x-constraint-source": "campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/impl/ConversationServiceImpl.java",
+        "additionalProperties": true,
+        "title": "重命名导购会话标题请求体"
       },
       "ReplenishRequestDTO": {
         "type": "object",
@@ -26516,6 +26850,29 @@
         ],
         "x-nullable-fields": [],
         "title": "买家自提凭证、6 位短码与二维码载荷响应"
+      },
+      "UiStateDTO": {
+        "type": "object",
+        "properties": {
+          "selectedSkuIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "当前在导购画布中勾选的 SKU ID 列表（最多 20 项，服务端仅作上下文参考）"
+          },
+          "itemQuantities": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "当前在导购画布中调整的 SKU 数量映射（最多 20 项，服务端自动收敛至 1～99）"
+          },
+          "activeCanvasTab": {
+            "type": "string",
+            "description": "画布当前激活页签白名单值（proposal / compare / bag / detail；未知值由服务端忽略）"
+          }
+        },
+        "description": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UiStateDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "title": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）"
       },
       "VerifyPickupRequestDTO": {
         "type": "object",

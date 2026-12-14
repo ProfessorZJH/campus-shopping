@@ -33,7 +33,7 @@ UPDATE inv_reservation SET status=#{status} WHERE order_id=#{orderId} AND sku_id
 SELECT * FROM inv_stock_movement WHERE store_id=#{storeId} AND sku_id=#{skuId} AND type=#{type} AND biz_key=#{bizKey}
     </select>
     <insert id="recordMovement">
-INSERT INTO inv_stock_movement(id,merchant_id,store_id,sku_id,type,quantity,biz_key) VALUES(#{p.id},#{p.merchantId},#{p.storeId},#{p.skuId},#{p.type},#{p.quantity},#{p.bizKey})
+INSERT INTO inv_stock_movement(id,merchant_id,store_id,sku_id,type,quantity,biz_key,created_at) VALUES(#{p.id},#{p.merchantId},#{p.storeId},#{p.skuId},#{p.type},#{p.quantity},#{p.bizKey},#{p.createdAt})
     </insert>
     <select id="movements" resultType="cn.bugstack.ai.infrastructure.dao.po.StockMovementPO">
 SELECT * FROM inv_stock_movement WHERE merchant_id=#{merchantId} ORDER BY created_at DESC,id LIMIT #{limit} OFFSET #{offset}

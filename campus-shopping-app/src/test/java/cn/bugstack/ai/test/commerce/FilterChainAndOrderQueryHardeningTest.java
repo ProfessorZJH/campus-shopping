@@ -172,7 +172,7 @@ class FilterChainAndOrderQueryHardeningTest {
 
         // 1. 干净 Tomcat 线程上，下游写入额外 MDC 键后抛出 RuntimeException：退出后 MDC 必须全量清空
         MDC.clear();
-        MockHttpServletRequest reqRt = new MockHttpServletRequest("GET", "/campus");
+        MockHttpServletRequest reqRt = new MockHttpServletRequest("GET", "/campus/api/v1/orders");
         reqRt.setContextPath("/campus");
         MockHttpServletResponse resRt = new MockHttpServletResponse();
         assertThrows(IllegalStateException.class, () ->
@@ -182,6 +182,20 @@ class FilterChainAndOrderQueryHardeningTest {
             })
         );
         assertTrue(MDC.getCopyOfContextMap() == null || MDC.getCopyOfContextMap().isEmpty(), "RuntimeException 后不得残留任何 MDC 键");
+
+        // 1b. 非 API 根路径异常同样彻底清理 MDC 并写入关联头，但不污染 API 指标计数
+        MockHttpServletRequest reqRootStatic = new MockHttpServletRequest("GET", "/campus");
+        reqRootStatic.setContextPath("/campus");
+        MockHttpServletResponse resRootStatic = new MockHttpServletResponse();
+        assertThrows(IllegalStateException.class, () ->
+            filter.doFilter(reqRootStatic, resRootStatic, (req, res) -> {
+                MDC.put("leakedStatic", "static-secret");
+                throw new IllegalStateException("static-boom");
+            })
+        );
+        assertTrue(MDC.getCopyOfContextMap() == null || MDC.getCopyOfContextMap().isEmpty(), "静态根路径异常后不得残留任何 MDC 键");
+        assertNotNull(resRootStatic.getHeader("X-Request-ID"));
+        assertNotNull(resRootStatic.getHeader("traceparent"));
 
         // 2. 下游抛出 Error 时同样必须彻底清理 MDC 并归零 inFlight
         MockHttpServletRequest reqErr = new MockHttpServletRequest("POST", "/api/v1/orders");

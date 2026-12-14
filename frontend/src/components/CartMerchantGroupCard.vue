@@ -51,16 +51,39 @@ export function reconcileCartSelection(
   items: CartLineItem[],
   prevMerchantId: string,
   prevCheckedSkus: string[],
+  knownSkuIds?: readonly string[],
 ): { merchantId: string; checkedSkus: string[] } {
   const merchantId = items.some((i) => i.merchantId === prevMerchantId)
     ? prevMerchantId
     : items[0]?.merchantId || '';
+  if (!merchantId) {
+    return { merchantId: '', checkedSkus: [] };
+  }
   const validIds = new Set(items.map((i) => i.skuId));
-  const kept = prevCheckedSkus.filter((id) => validIds.has(id));
+  const kept = [...new Set(prevCheckedSkus.filter((id) => validIds.has(id)))];
   const activeStoreSkus = items.filter((i) => i.merchantId === merchantId).map((i) => i.skuId);
-  const checkedSkus = kept.some((id) => activeStoreSkus.includes(id))
-    ? [...new Set([...kept, ...activeStoreSkus.filter((id) => !kept.includes(id))])]
-    : [...activeStoreSkus];
+  const sameMerchant = Boolean(prevMerchantId && prevMerchantId === merchantId);
+  const hasKnownHistory = Array.isArray(knownSkuIds) && knownSkuIds.length > 0;
+
+  if (sameMerchant) {
+    if (hasKnownHistory) {
+      const knownSet = new Set(knownSkuIds);
+      const newlyAddedActiveSkus = activeStoreSkus.filter((id) => !knownSet.has(id));
+      return {
+        merchantId,
+        checkedSkus: [...new Set([...kept, ...newlyAddedActiveSkus])],
+      };
+    }
+    if (kept.some((id) => activeStoreSkus.includes(id))) {
+      return { merchantId, checkedSkus: kept };
+    }
+    if (prevCheckedSkus.length === 0) {
+      return { merchantId, checkedSkus: [...activeStoreSkus] };
+    }
+    return { merchantId, checkedSkus: [...activeStoreSkus] };
+  }
+
+  const checkedSkus = kept.some((id) => activeStoreSkus.includes(id)) ? kept : [...activeStoreSkus];
   return { merchantId, checkedSkus };
 }
 
@@ -81,11 +104,13 @@ export function toggleCartSkuSelection(
   currentMerchantId: string,
   currentCheckedSkus: string[],
 ): { merchantId: string; checkedSkus: string[] } {
-  const merchantId = item.merchantId !== currentMerchantId ? item.merchantId : currentMerchantId;
+  if (item.merchantId !== currentMerchantId) {
+    return { merchantId: item.merchantId, checkedSkus: [item.skuId] };
+  }
   const checkedSkus = currentCheckedSkus.includes(item.skuId)
     ? currentCheckedSkus.filter((id) => id !== item.skuId)
     : [...currentCheckedSkus, item.skuId];
-  return { merchantId, checkedSkus };
+  return { merchantId: currentMerchantId, checkedSkus };
 }
 
 export function canMutateCartQuantity(

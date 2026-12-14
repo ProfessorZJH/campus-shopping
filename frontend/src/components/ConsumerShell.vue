@@ -70,10 +70,19 @@ export default {
       go(path);
     }
 
+    function goHome() {
+      designTheme.searchDraft = '';
+      go('/');
+    }
+
     function submitQuickSearch() {
       const q = String(designTheme.searchDraft || '').trim();
       designTheme.searchDraft = q;
       go(q ? '/?q=' + encodeURIComponent(q) : '/');
+    }
+
+    function clearQuickSearch() {
+      designTheme.searchDraft = '';
     }
 
     function onDocClick(event) {
@@ -176,7 +185,9 @@ export default {
       cycleZone,
       logout,
       navigateFromMenu,
+      goHome,
       submitQuickSearch,
+      clearQuickSearch,
       hasWorkbench,
       workbenchPath,
       workbenchLabel,
@@ -189,12 +200,23 @@ export default {
 </script>
 
 <template>
-  <div :class="['consumer-shell', 'consumer-mode-' + consumerMode]">
+  <div
+    :class="[
+      'consumer-shell',
+      'consumer-mode-' + consumerMode,
+      { 'consumer-page-ai': active === 'ai' },
+    ]"
+  >
+    <!-- ==================== AI 导购全屏模式：100dvh × 100vw ChatGPT Web + Shopping Canvas 沉浸画布 ==================== -->
+    <main v-if="active === 'ai'" class="consumer-ai-fullbleed">
+      <slot />
+    </main>
+
     <!-- ==================== 模式 4：小红书 Web 双栏骨架 (左侧固定白底竖向导航 + 右侧纯白吸顶搜索流) ==================== -->
-    <div v-if="consumerMode === 'xiaohongshu'" class="xhs-app-frame">
+    <div v-else-if="consumerMode === 'xiaohongshu'" class="xhs-app-frame">
       <aside class="xhs-left-sidebar" aria-label="小红书侧边栏">
         <div class="xhs-sidebar-top">
-          <button type="button" class="campus-location xhs-logo-btn" @click="go('/')">
+          <button type="button" class="campus-location xhs-logo-btn" @click="goHome">
             <BrandLogo :size="34" />
             <div class="brand-wordmark-col">
               <span class="location-name">青柠校园</span>
@@ -272,7 +294,7 @@ export default {
               :class="{ selected: active === 'home' }"
               :aria-current="consumerNavAriaCurrent(active, 'home')"
               aria-label="首页"
-              @click="go('/')"
+              @click="goHome"
             >
               <Icon name="home" :size="19" /><span>首页</span>
             </button>
@@ -329,6 +351,15 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
@@ -516,7 +547,7 @@ export default {
       <header :class="['consumer-header', 'header-' + consumerMode]">
         <div :class="['consumer-header-inner', consumerMode + '-header-inner']">
           <div class="header-brand-group">
-            <button type="button" class="campus-location" @click="go('/')">
+            <button type="button" class="campus-location" @click="goHome">
               <BrandLogo :size="consumerMode === 'youpin' ? 32 : 34" />
               <div class="brand-wordmark-col">
                 <span class="location-name">{{
@@ -547,7 +578,7 @@ export default {
                   :class="{ selected: active === 'home' }"
                   :aria-current="consumerNavAriaCurrent(active, 'home')"
                   aria-label="首页"
-                  @click="go('/')"
+                  @click="goHome"
                 >
                   <Icon name="home" :size="18" /><span>首页</span>
                 </button>
@@ -602,6 +633,15 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
@@ -620,6 +660,15 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
@@ -645,7 +694,7 @@ export default {
                     :class="{ selected: active === 'home' }"
                     :aria-current="consumerNavAriaCurrent(active, 'home')"
                     aria-label="首页"
-                    @click="go('/')"
+                    @click="goHome"
                   >
                     <Icon name="home" :size="18" /><span>首页</span>
                   </button>

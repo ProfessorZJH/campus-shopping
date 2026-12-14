@@ -230,7 +230,13 @@ const mainArtEl = ref<HTMLElement | null>(null);
 const zoomActive = ref(false);
 const zoomState = ref<MagnifierState>(computeMagnifierState(0, 0, 400, 400, 2.4));
 
+const mainImageBroken = ref(false);
 const ZOOM_FACTOR = 2.4;
+
+function onMainImageError() {
+  mainImageBroken.value = true;
+  zoomActive.value = false;
+}
 
 function canUseDesktopMagnifier(): boolean {
   if (typeof window === 'undefined') return false;
@@ -238,7 +244,10 @@ function canUseDesktopMagnifier(): boolean {
   if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
     return false;
   }
-  return Boolean(currentImage.value?.url);
+  if (!hasRealCurrentImage.value) return false;
+  const img = mainArtEl.value?.querySelector('img');
+  if (img?.classList.contains('is-placeholder')) return false;
+  return true;
 }
 
 function updateZoomFromPointer(event: MouseEvent) {
@@ -297,6 +306,18 @@ watch(
 
 const currentImage = computed(
   () => detailImages.value[imageIndex.value] || detailImages.value[0] || { url: '' },
+);
+
+const hasRealCurrentImage = computed(
+  () => Boolean(currentImage.value?.url?.trim()) && !mainImageBroken.value,
+);
+
+watch(
+  () => currentImage.value?.url,
+  () => {
+    mainImageBroken.value = false;
+    zoomActive.value = false;
+  },
 );
 
 const activeSku = computed<DetailSku>(() => {
@@ -469,6 +490,7 @@ function closeLightbox() {
                 type="button"
                 class="detail-art-trigger"
                 aria-label="查看大图"
+                @error.capture="onMainImageError"
                 @click="
                   closeZoom();
                   lightboxOpen = true;
@@ -482,7 +504,11 @@ function closeLightbox() {
                 :style="lensStyle"
                 aria-hidden="true"
               ></div>
-              <span v-if="!zoomActive" class="pdp-v2-zoom-hint" aria-hidden="true">
+              <span
+                v-if="!zoomActive && hasRealCurrentImage"
+                class="pdp-v2-zoom-hint"
+                aria-hidden="true"
+              >
                 <Icon name="search" :size="11" />
                 <span>悬停局部放大</span>
               </span>
@@ -637,7 +663,12 @@ function closeLightbox() {
             <span class="pdp-v2-meta-label">数量</span>
             <div class="quantity-picker pdp-v2-qty-picker">
               <div class="pdp-v2-stepper">
-                <button type="button" aria-label="减少" :disabled="busy" @click="onDecreaseQty">
+                <button
+                  type="button"
+                  aria-label="减少"
+                  :disabled="busy || quantity <= 1"
+                  @click="onDecreaseQty"
+                >
                   <Icon name="minus" :size="14" />
                 </button>
                 <b>{{ quantity }}</b>

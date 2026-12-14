@@ -58,6 +58,8 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
         TraceContext trace = resolveTrace(readSingleTraceparentHeader(request));
 
         long startNanos = System.nanoTime();
+        String path = resolvePath(request);
+        boolean observeMetrics = metrics != null && isObservedApiPath(path);
         boolean metricsStarted = false;
         boolean failed = false;
         try {
@@ -68,7 +70,7 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
             response.setHeader(REQUEST_ID_HEADER, requestId);
             response.setHeader(TRACEPARENT_HEADER, trace.traceparent());
 
-            if (metrics != null) {
+            if (observeMetrics) {
                 metrics.onRequestStart();
                 metricsStarted = true;
             }
@@ -78,11 +80,11 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
             throw e;
         } finally {
             try {
-                if (metrics != null && metricsStarted) {
+                if (observeMetrics && metricsStarted) {
                     try {
                         int status = response.getStatus();
                         if (failed && status < 400) status = HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
-                        metrics.recordHttpRequest(request.getMethod(), resolvePath(request), status, System.nanoTime() - startNanos);
+                        metrics.recordHttpRequest(request.getMethod(), path, status, System.nanoTime() - startNanos);
                     } finally {
                         metrics.onRequestEnd();
                     }
@@ -91,6 +93,11 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
                 restoreMdcContext(previousMdc);
             }
         }
+    }
+
+    /** 仅对业务 API 路由（/api/**）采集可观测性延迟与状态指标，跳过静态前端资源与页面路由。 */
+    static boolean isObservedApiPath(String path) {
+        return path != null && path.startsWith("/api/");
     }
 
     /** 仅接受单一 traceparent 请求头；若存在多个冲突头则视为畸形/走私并丢弃。 */

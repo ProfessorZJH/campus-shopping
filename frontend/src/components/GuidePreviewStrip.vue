@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Citation, ProposalItem } from '../services/api-types';
+import { formatDisplayCitationTitle } from '../services/guide-helpers';
 
 defineProps<{
   thinking: boolean;
@@ -26,7 +27,7 @@ defineEmits<{
     <div class="guide-preview-citations">
       <span v-for="(c, idx) in citations" :key="c.documentId || idx" class="guide-preview-cite">
         <Icon name="book" :size="12" />
-        <span>{{ c.title || '门店规则参考' }}</span>
+        <span>{{ formatDisplayCitationTitle(c.title) || '门店规则参考' }}</span>
       </span>
     </div>
   </section>

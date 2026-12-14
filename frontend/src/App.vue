@@ -176,6 +176,7 @@ export default {
   <div
     class="application"
     :class="{
+      'ai-guide-mode': current === 'Guide',
       'admin-mode':
         current === 'Merchant' ||
         current === 'MerchantOps' ||

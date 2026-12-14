@@ -18,6 +18,8 @@ export interface GenUiOrderSummary {
   amountCent?: number;
   createdAt?: string;
   pickupPin?: string;
+  pickupCode?: string;
+  pickupLocation?: string;
   items?: GenUiOrderItem[];
 }
 
@@ -47,7 +49,15 @@ function summarizeItems(order: GenUiOrderSummary): string {
 }
 
 function resolveStore(order: GenUiOrderSummary): string {
-  return order.merchantName || (order.merchantId ? shopName(order.merchantId) : '校内自提点');
+  return (
+    order.pickupLocation ||
+    order.merchantName ||
+    (order.merchantId ? shopName(order.merchantId) : '校内自提点')
+  );
+}
+
+function resolvePickupCode(order: GenUiOrderSummary): string {
+  return String(order.pickupPin || order.pickupCode || '').trim();
 }
 </script>
 
@@ -55,47 +65,56 @@ function resolveStore(order: GenUiOrderSummary): string {
   <section class="genui-order-widget" aria-label="实时订单与自提进度">
     <header class="genui-widget-head">
       <div class="genui-widget-title">
-        <span class="genui-widget-badge is-live">GenUI · 实时订单</span>
-        <strong>我的校内自提进度</strong>
+        <span class="genui-widget-badge is-live">实时订单</span>
+        <strong>校内自提凭证</strong>
       </div>
       <button type="button" class="genui-link-btn" @click="$emit('open-orders')">全部订单 →</button>
     </header>
 
     <div v-if="loading" class="genui-order-skeleton">
-      <span>正在从交易库同步您的最新订单状态…</span>
+      <span>正在同步校内自提订单状态…</span>
     </div>
 
     <div v-else-if="orders.length" class="genui-order-list">
-      <article v-for="order in orders" :key="order.orderId" class="genui-order-row">
-        <div class="genui-order-top">
-          <span class="genui-order-shop">
-            <Icon name="store" :size="12" />
-            {{ resolveStore(order) }}
-          </span>
-          <span
-            class="genui-status-pill"
-            :class="'tone-' + formatOrderStatusMeta(order.status).tone"
-          >
-            {{ formatOrderStatusMeta(order.status).label }}
-          </span>
-        </div>
-        <div class="genui-order-main">
+      <article
+        v-for="order in orders"
+        :key="order.orderId"
+        class="genui-order-row is-boarding-pass"
+      >
+        <div class="genui-order-pass-left">
+          <div class="genui-order-top">
+            <span
+              class="genui-status-pill"
+              :class="'tone-' + formatOrderStatusMeta(order.status).tone"
+            >
+              {{ formatOrderStatusMeta(order.status).label }}
+            </span>
+            <span class="genui-order-shop">
+              <Icon name="pin" :size="12" />
+              {{ resolveStore(order) }}
+            </span>
+          </div>
           <div class="genui-order-copy">
             <strong>{{ summarizeItems(order) }}</strong>
             <small>{{ formatOrderStatusMeta(order.status).hint }}</small>
           </div>
-          <div class="genui-order-right">
-            <b class="genui-order-price">
-              {{ fixedMoney(order.totalCent ?? order.totalAmountCent ?? order.amountCent) }}
-            </b>
-            <button
-              type="button"
-              class="genui-order-cta"
-              @click="$emit('open-order', order.orderId)"
-            >
-              {{ order.status === 'READY_FOR_PICKUP' ? '出示取件码' : '查看详情' }}
-            </button>
-          </div>
+        </div>
+
+        <div class="genui-order-pass-right">
+          <span
+            v-if="resolvePickupCode(order)"
+            class="genui-pickup-pin-pill"
+            title="到店自提取件码"
+          >
+            <small>取件码</small>
+            <code>{{ resolvePickupCode(order) }}</code>
+          </span>
+          <b class="genui-order-price">
+            {{ fixedMoney(order.totalCent ?? order.totalAmountCent ?? order.amountCent) }}
+          </b>
+          <button type="button" class="genui-order-cta" @click="$emit('open-order', order.orderId)">
+            {{ order.status === 'READY_FOR_PICKUP' ? '出示取件码' : '查看详情' }}
+          </button>
         </div>
       </article>
     </div>

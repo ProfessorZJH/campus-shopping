@@ -2,7 +2,7 @@
 
 > 本文件由 `python scripts/generate-api-contract.py` 从当前 Controller/DTO **生成**；禁止手工追加旧版路由。
 > 路由/字段来自源码；必填、范围、枚举由 `scripts/api_contract_rules.py` 显式核对合并。业务规则见 [行为契约](behavior-v1.1.md)，
-> 机器可读的 118 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
+> 机器可读的 119 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
 
 ## 统一约定
 
@@ -17,7 +17,7 @@
 - 字段约束描述规范化后的输入，Java 字符长度按 UTF-16 单元；商品创建必填 skus，编辑必填 expectedVersion，退款审核必填 reason。
 - 本文件是契约，运行证据另见 docs/testing/CONTRACT-DATABASE-API-AUDIT-09.md。
 
-## 全量路由（共 118 条，按 13 个 Controller 中文模块分包）
+## 全量路由（共 119 条，按 13 个 Controller 中文模块分包）
 
 | 模块分包 | 方法 | 路径 | 接口说明 | 请求参数 / 主体 | data 类型 | 访问控制 | 实现类 |
 |---|---|---|---|---|---|---|---|
@@ -126,6 +126,7 @@
 | 12-知识库管理 | `POST` | `/api/v1/knowledge/documents/{documentId}/withdraw` | 撤回已发布知识文档 | documentId:String | `Void` | authenticated + domain ACL | `KnowledgeController.java` |
 | 13-AI智能导购 | `POST` | `/api/v1/ai/chat` | 发送 AI 智能导购消息（完整 JSON） | body:ChatRequestDTO | `ChatResponseDTO` | authenticated + domain ACL | `ShoppingAiController.java` |
 | 13-AI智能导购 | `GET` | `/api/v1/ai/conversations` | 查询我的导购会话列表 | page?:int、size?:int | `List<ConversationResponseDTO>` | authenticated + domain ACL | `ShoppingAiController.java` |
+| 13-AI智能导购 | `PATCH` | `/api/v1/ai/conversations/{conversationId}` | 重命名导购会话标题 | conversationId:String、body:RenameConversationRequestDTO | `ConversationResponseDTO` | authenticated + domain ACL | `ShoppingAiController.java` |
 | 13-AI智能导购 | `GET` | `/api/v1/ai/conversations/{conversationId}/messages` | 获取会话历史消息与知识引用 | conversationId:String | `List<MessageResponseDTO>` | authenticated + domain ACL | `ShoppingAiController.java` |
 | 13-AI智能导购 | `GET` | `/api/v1/ai/conversations/{conversationId}/proposals` | 获取会话关联的加购提案列表 | conversationId:String | `List<ProposalResponseDTO>` | authenticated + domain ACL | `ShoppingAiController.java` |
 | 13-AI智能导购 | `POST` | `/api/v1/ai/conversations/{conversationId}/turn/cancel` | 请求取消当前进行中的导购轮次 | conversationId:String | `ConversationTurnStatusResponseDTO` | authenticated + domain ACL | `ShoppingAiController.java` |
@@ -182,11 +183,11 @@
 
 ### `ChatRequestDTO`
 
-`conversationId`、`question`
+`conversationId`、`question`、`uiState`
 
 ### `ChatResponseDTO`
 
-`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`、`budgetMaxCent`
+`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`、`budgetMaxCent`、`blocks`
 
 ### `CheckoutItemDTO`
 
@@ -202,7 +203,7 @@
 
 ### `ConfirmProposalRequestDTO`
 
-`selectedSkuIds`
+`selectedSkuIds`、`itemQuantities`
 
 ### `ConversationResponseDTO`
 
@@ -304,9 +305,13 @@
 
 `merchantId`、`name`、`category`、`status`、`storeId`、`storeName`、`location`、`description`、`businessHours`、`imageUrl`
 
+### `MessageBlockResponseDTO`
+
+`id`、`kind`、`text`、`component`、`status`、`props`
+
 ### `MessageResponseDTO`
 
-`id`、`role`、`content`、`createdAt`、`citations`、`citationStatus`
+`id`、`role`、`content`、`createdAt`、`citations`、`citationStatus`、`blocks`
 
 ### `ObservabilitySnapshotResponseDTO`
 
@@ -404,6 +409,10 @@
 
 `userId`
 
+### `RenameConversationRequestDTO`
+
+`title`
+
 ### `ReplenishRequestDTO`
 
 `quantity`
@@ -483,6 +492,10 @@
 ### `TokenResponseDTO`
 
 `token`、`expiresAt`、`pickupCode`、`pinCode`、`qrPayload`
+
+### `UiStateDTO`
+
+`selectedSkuIds`、`itemQuantities`、`activeCanvasTab`
 
 ### `VerifyPickupRequestDTO`
 

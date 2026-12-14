@@ -71,6 +71,13 @@ _SOFT_NEG_SPAN_RE = re.compile(
     r"((?:(?![的了着和与或且但能可想要买找来去给把让])[\u3400-\u9fff]){2,6})"
 )
 _POWER_CUT_HINT_RE = re.compile(r"断电|停电|拉闸|没插座|无插座")
+_NEG_SWEET_QUERY_RE = re.compile(r"别太甜|别这么甜|别甜|不要太甜|不要甜|不想吃太?甜|不爱吃太?甜|不甜|不太甜|少糖|低糖|控糖|戒糖")
+_SUGAR_FREE_EXEMPT_RE = re.compile(r"无糖|0糖|零糖|不加糖|无蔗糖|0蔗糖")
+_SWEET_PENALTY_TERMS: tuple[str, ...] = (
+    "瑞士卷", "蛋糕", "铜锣烧", "八宝粥", "甜辣", "甜味", "甜", "糖", "蜜",
+    "蜂蜜", "焦糖", "巧克力", "奶油", "果酱", "奶昔", "布丁", "甜甜圈",
+    "冰糖", "红糖", "糖果", "曲奇", "奶茶", "果汁", "威化", "蛋黄派",
+)
 
 
 class RerankerCircuitOpenError(httpx.HTTPError):
@@ -141,7 +148,7 @@ def _has_hard_capability_mismatch(query: str, candidate_text: str) -> bool:
 
 
 def _extract_negated_features(query: str) -> tuple[set[str], set[str]]:
-    """提取查询中局部否定/缺失语境下的特征词（如“没地方放底座”“不用插电”），避免把被排除特征当作正向匹配。"""
+    """提取查询中局部否定/缺失语境下的特征词（如“没地方放底座”“不用插电”“别太甜”），避免把被排除特征当作正向匹配。"""
     q_norm = _norm(query)
     neg_bigrams: set[str] = set()
     neg_spec_cues: set[str] = set()
@@ -154,6 +161,9 @@ def _extract_negated_features(query: str) -> tuple[set[str], set[str]]:
             neg_spec_cues.add(span[:2])
     if _POWER_CUT_HINT_RE.search(q_norm):
         neg_spec_cues.add("插电")
+    if _NEG_SWEET_QUERY_RE.search(q_norm):
+        neg_bigrams.update({"太甜", "别太", "甜味", "低糖", "少糖"})
+        neg_spec_cues.add("太甜")
     return neg_bigrams, neg_spec_cues
 
 
@@ -262,6 +272,7 @@ class LocalCrossFeatureReranker:
         *,
         top_k: int | None = None,
         demand_clause: str = "",
+        taste_keywords: Sequence[str] = (),
     ) -> list[RerankResult]:
         if not candidates:
             return []
@@ -298,7 +309,10 @@ class LocalCrossFeatureReranker:
         all_phrases = list(dict.fromkeys(d_phrases + q_phrases))[:20]
 
         # 提取实义单字词根及中心名词词根，用于口语意译场景与细粒度规格对齐。
+        neg_sweet_active = bool(_NEG_SWEET_QUERY_RE.search(_norm(query)))
         neg_chars = {ch for cue in neg_spec_cues for ch in cue if ch not in _STOP_MORPHEMES}
+        if neg_sweet_active:
+            neg_chars.update({"甜", "糖"})
         q_morphs = _extract_content_morphemes(query, exclude_chars=neg_chars)
         d_morphs = _extract_content_morphemes(demand_clause, exclude_chars=neg_chars) if demand_clause else []
         d_morph_set = set(d_morphs)
@@ -448,14 +462,19 @@ class LocalCrossFeatureReranker:
                 # 规格变体精准对齐：同一商品不同变体靠高 IDF 规格词根区分。
                 morpheme_bonus += min(0.36, 0.20 * demand_spec_high_idf_hits)
 
-            # 局部软否定惩罚：若用户明确排除某规格特征或处于断电/无插座场景，对冲突规格温和降权。
+            # 局部软否定惩罚：若用户明确排除某规格特征、处于断电/无插座场景或明确“别太甜/少糖”，对冲突候选强力降权。
             soft_neg_penalty = 0.0
             if neg_spec_cues:
                 for cue in neg_spec_cues:
+                    if cue == "太甜":
+                        continue
                     if cue in spec_n:
                         if cue == "插电" and "充电" in spec_n:
                             continue
                         soft_neg_penalty += 0.42
+            if neg_sweet_active and not _SUGAR_FREE_EXEMPT_RE.search(full_n):
+                if any(st in full_n for st in _SWEET_PENALTY_TERMS):
+                    soft_neg_penalty += 0.90
 
             # 连续短语命中（标题与规格权重最高，描述次之）。
             phrase_bonus = 0.0
@@ -489,6 +508,25 @@ class LocalCrossFeatureReranker:
 
             norm_base = ((cand.base_score - min_base) / base_span) if base_span > 1e-12 else (1.0 if cand.base_score > 0 else 0.0)
 
+            # 软口味/场景偏好加分（如“偏咸口”、“无糖”、“饱腹”），不作为硬门控但提升贴合口味的商品排位。
+            taste_bonus = 0.0
+            taste_hits = 0
+            if taste_keywords:
+                for kw in taste_keywords:
+                    kw_n = _norm(kw)
+                    if not kw_n:
+                        continue
+                    if kw_n in title_n:
+                        taste_bonus += 0.24
+                        taste_hits += 1
+                    elif kw_n in spec_n:
+                        taste_bonus += 0.18
+                        taste_hits += 1
+                    elif kw_n in desc_n:
+                        taste_bonus += 0.10
+                        taste_hits += 1
+                taste_bonus = min(taste_bonus, 0.55)
+
             # 域外通用词碰撞惩罚：查询包含有效多字词，但候选既无核心词/多词根覆盖又无短语/错别字命中时大幅降权。
             strong_morpheme_hit = (
                 (
@@ -498,6 +536,7 @@ class LocalCrossFeatureReranker:
                     and (morph_title_hits >= 2 or morph_spec_hits >= 2)
                 )
                 or (head_noun_matched and morph_ts_hits >= 2 and (title_morph_cov + spec_morph_cov) >= 0.20)
+                or taste_hits >= 1
             )
             demand_term_count = len(demand_term_set) if has_distinct_demand else len(term_weights)
             collision_penalty = 0.0
@@ -549,6 +588,7 @@ class LocalCrossFeatureReranker:
                 + head_bonus
                 + proximity_bonus
                 + typo_bonus
+                + taste_bonus
                 - soft_neg_penalty
                 - collision_penalty
             )
@@ -563,7 +603,7 @@ class LocalCrossFeatureReranker:
                 score=final_score,
                 relevance=max(0.0, relevance) if not hard_mismatch else 0.0,
                 source="LOCAL_CROSS_FEATURE",
-                matched_terms=matched_terms + (morph_ts_hits if strong_morpheme_hit and matched_terms == 0 else 0),
+                matched_terms=matched_terms + (taste_hits if taste_hits > 0 else 0) + (morph_ts_hits if strong_morpheme_hit and matched_terms == 0 else 0),
                 title_coverage=round(reported_title_cov, 4),
                 spec_coverage=round(spec_cov, 4),
                 hard_mismatch=hard_mismatch,
@@ -716,11 +756,14 @@ class CrossEncoderReranker:
         *,
         top_k: int | None = None,
         demand_clause: str = "",
+        taste_keywords: Sequence[str] = (),
     ) -> list[RerankResult]:
         if not candidates:
             return []
 
-        local_results = self.local.rerank(query, candidates, top_k=None, demand_clause=demand_clause)
+        local_results = self.local.rerank(
+            query, candidates, top_k=None, demand_clause=demand_clause, taste_keywords=taste_keywords
+        )
         if not self.remote_enabled:
             return local_results if top_k is None else local_results[:top_k]
 

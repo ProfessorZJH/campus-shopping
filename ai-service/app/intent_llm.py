@@ -53,13 +53,14 @@ def should_invoke_intent_llm(
     offer_texts: list[str],
     *,
     knowledge_only: bool = False,
+    retrieval_query: str = '',
 ) -> str | None:
     """判断是否应触发 Stage 1 结构化意图 LLM；返回触发原因码，无需调用返回 None。"""
     if knowledge_only or not offers or not question:
         return None
     if model.budget_state in ('AMBIGUOUS', 'INVALID') or model.quantity_state in ('AMBIGUOUS', 'INVALID'):
         return None
-    if model.spec_active or model.unresolved_reference:
+    if model.spec_active or model.unresolved_reference or model.is_canvas_add:
         return None
 
     # 触发器 1：命中口语多件/搭配/组合信号，但纯正则未抽出 >=2 个商品组槽位。
@@ -75,6 +76,11 @@ def should_invoke_intent_llm(
         and len(question.strip()) >= 6
         and _SCENARIO_NEED_RE.search(question)
     ):
+        # 若前置 /v1/recall 已提供有效改写检索词并已强命中在售池，则跳过重复的辅助意图 LLM 调用。
+        if retrieval_query and retrieval_query.strip() and offer_texts:
+            rq_hits = bm25(retrieval_query.strip(), offer_texts)
+            if rq_hits and rq_hits[0][1] >= _WEAK_BM25_THRESHOLD:
+                return None
         probe = (model.demand_clause or model.clean_retrieval_query or question).strip()
         if probe and offer_texts:
             hits = bm25(probe, offer_texts)
@@ -257,12 +263,15 @@ def assist_intent_constraints(
     model: PurchaseConstraintModel,
     *,
     knowledge_only: bool = False,
+    retrieval_query: str = '',
 ) -> tuple[PurchaseConstraintModel, str, str | None]:
     """在满足触发条件且已配置 LLM 时执行 Stage 1 结构化意图补全；带快速超时与缓存，任何失败静默回退至确定性模型。"""
     settings = getattr(store, 'settings', None)
     if not getattr(settings, 'llm_key', ''):
         return model, '', None
-    trigger = should_invoke_intent_llm(question, model, offers, offer_texts, knowledge_only=knowledge_only)
+    trigger = should_invoke_intent_llm(
+        question, model, offers, offer_texts, knowledge_only=knowledge_only, retrieval_query=retrieval_query
+    )
     if trigger is None:
         return model, '', None
     provider = getattr(store, 'provider', None)

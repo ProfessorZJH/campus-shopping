@@ -7,8 +7,10 @@ import cn.bugstack.ai.infrastructure.dao.po.*;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
@@ -20,6 +22,9 @@ public class AccessRepository implements IAccessRepository {
 
     @Resource
     private IAccessDao accsessDao;
+
+    @Autowired(required = false)
+    private Clock clock;
 
     public boolean isAdmin(String userId) {
         return accsessDao.countAdmin(userId) > 0;
@@ -85,7 +90,8 @@ public class AccessRepository implements IAccessRepository {
     }
 
     public void audit(String actor, String action, String target, String merchantId, String detail) {
-        accsessDao.audit(UUID.randomUUID().toString(), actor, action, target, merchantId, detail);
+        Instant now = clock == null ? Instant.now() : clock.instant();
+        accsessDao.audit(UUID.randomUUID().toString(), actor, action, target, merchantId, detail, now);
     }
 
     public List<AuditLogVO> auditLogs(

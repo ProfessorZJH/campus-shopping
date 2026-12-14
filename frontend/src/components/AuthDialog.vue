@@ -4,7 +4,7 @@ import { notify, replaceSession } from '../services/store.js';
 import { mergeGuestBagIntoServerCart } from '../services/guest-bag';
 import { clearPendingAuthAction, runPendingAuthAction } from '../services/auth-prompt';
 import QrCodeSvg from './QrCodeSvg.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 /** 登录/注册只使用已有认证接口，不能由前端声明角色。
  * 注意键盘无障碍契约：form.login-dialog 内第一个可聚焦控件为关闭按钮，Tab 下一个为 #login-name。
@@ -25,6 +25,10 @@ export default {
     const busy = ref(false);
     const error = ref('');
     let lastSubmitMs = 0;
+
+    watch([username, password, displayName], () => {
+      if (error.value) error.value = '';
+    });
 
     function closeDialog() {
       clearPendingAuthAction(true);
@@ -50,12 +54,12 @@ export default {
           error.value = '用户名须为4~32位，以字母开头，仅含字母、数字和下划线';
           return;
         }
-        if (
-          password.value.length < 8 ||
-          password.value.length > 64 ||
-          new TextEncoder().encode(password.value).length > 72
-        ) {
-          error.value = '密码须为8~64字符，且UTF-8编码不超过72字节';
+        if (password.value.length < 8 || password.value.length > 64) {
+          error.value = '密码长度需为 8~64 位';
+          return;
+        }
+        if (new TextEncoder().encode(password.value).length > 72) {
+          error.value = '密码长度需为 8~64 位，且 UTF-8 编码不超过 72 字节';
           return;
         }
       }
@@ -134,7 +138,14 @@ export default {
 
 <template>
   <div v-modal="closeDialog" class="ui-overlay auth-modal-overlay" @click.self="closeDialog">
-    <form class="login-dialog is-taobao-split" @submit.prevent="submit" aria-label="账号登录">
+    <form
+      class="login-dialog is-taobao-split"
+      role="dialog"
+      aria-modal="true"
+      aria-label="账号登录"
+      novalidate
+      @submit.prevent="submit"
+    >
       <div class="login-dialog-heading">
         <div class="auth-brand-mark">
           <BrandLogo :size="30" />
@@ -181,8 +192,6 @@ export default {
                   id="login-name"
                   v-model="username"
                   autocomplete="username"
-                  :minlength="mode === 'register' ? 4 : undefined"
-                  required
                   maxlength="32"
                   :placeholder="mode === 'login' ? '请输入校园账号' : '账号（字母开头，4-32位）'"
                 />
@@ -197,8 +206,6 @@ export default {
                   v-model="password"
                   :type="showPwd ? 'text' : 'password'"
                   :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-                  required
-                  :minlength="mode === 'register' ? 8 : undefined"
                   :maxlength="mode === 'register' ? 64 : undefined"
                   :placeholder="mode === 'login' ? '请输入登录密码' : '请设置密码（8-64位）'"
                 />

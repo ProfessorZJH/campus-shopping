@@ -48,6 +48,80 @@ export function guideStageLabel(stage) {
   return '正在为你挑选商品…';
 }
 
+const VALID_CANVAS_TABS = new Set(['proposal', 'compare', 'bag', 'detail']);
+
+/**
+ * 归一化前端画布双向同步状态（uiState），确保字段符合后端白名单与条数限制。
+ */
+export function normalizeUiState(rawUiState) {
+  if (!rawUiState || typeof rawUiState !== 'object' || Array.isArray(rawUiState)) {
+    return null;
+  }
+  const selectedSkuIds = [];
+  const seen = new Set();
+  if (Array.isArray(rawUiState.selectedSkuIds)) {
+    for (const raw of rawUiState.selectedSkuIds) {
+      const id = String(raw || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      selectedSkuIds.push(id);
+      if (selectedSkuIds.length >= 20) break;
+    }
+  }
+  const itemQuantities = {};
+  if (
+    rawUiState.itemQuantities &&
+    typeof rawUiState.itemQuantities === 'object' &&
+    !Array.isArray(rawUiState.itemQuantities)
+  ) {
+    let count = 0;
+    for (const [k, v] of Object.entries(rawUiState.itemQuantities)) {
+      const id = String(k || '').trim();
+      const qty = Math.trunc(Number(v));
+      if (!id || !seen.has(id) || !Number.isFinite(qty) || qty < 1) continue;
+      itemQuantities[id] = Math.min(99, qty);
+      count += 1;
+      if (count >= 20) break;
+    }
+  }
+  const rawTab = String(rawUiState.activeCanvasTab || '').trim();
+  const activeCanvasTab = VALID_CANVAS_TABS.has(rawTab) ? rawTab : null;
+  return { selectedSkuIds, itemQuantities, activeCanvasTab };
+}
+
+/**
+ * 归一化 SSE stage 事件，兼容旧版仅 stage 字段以及新版 detail / candidateCount / merchantCount 实况字段。
+ */
+export function normalizeStageEvent(payload, data = null) {
+  const safePayload =
+    payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  const safeData = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+  const stage = String(safeData?.stage ?? safePayload.stage ?? '').trim();
+  const rawDetail =
+    typeof safeData?.detail === 'string'
+      ? safeData.detail.trim()
+      : typeof safePayload.detail === 'string'
+        ? safePayload.detail.trim()
+        : '';
+  const rawCand = safeData?.candidateCount ?? safePayload.candidateCount;
+  const rawMerch = safeData?.merchantCount ?? safePayload.merchantCount;
+  const candidateCount =
+    typeof rawCand === 'number' && Number.isFinite(rawCand) && rawCand >= 0
+      ? Math.trunc(rawCand)
+      : null;
+  const merchantCount =
+    typeof rawMerch === 'number' && Number.isFinite(rawMerch) && rawMerch >= 0
+      ? Math.trunc(rawMerch)
+      : null;
+  return {
+    stage,
+    label: guideStageLabel(stage),
+    detail: rawDetail || null,
+    candidateCount,
+    merchantCount,
+  };
+}
+
 export function normalizeProposalPreview(payload) {
   const safePayload = payload && typeof payload === 'object' ? payload : {};
   const raw =
@@ -82,10 +156,85 @@ export function normalizeProposalPreview(payload) {
   };
 }
 
+const GENUI_DIRECTIVE_BLOCK_RE =
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*?:::/g;
+const GENUI_DIRECTIVE_UNCLOSED_RE =
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*$/g;
+
+/**
+ * 防御性清洗残留或格式异常的 :::...::: GenUI 原始指令，避免原始 JSON 泄露到学生对话气泡。
+ */
+export function stripLeakedGenUiDirectives(text) {
+  const raw = String(text ?? '');
+  if (!raw.includes(':::')) return raw;
+  return raw
+    .replace(GENUI_DIRECTIVE_BLOCK_RE, '')
+    .replace(GENUI_DIRECTIVE_UNCLOSED_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function normalizeMessageBlocks(rawBlocks, fallbackText = '') {
+  const list = Array.isArray(rawBlocks) ? rawBlocks : [];
+  const normalized = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const raw = list[i];
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    if (raw.status === 'dropped') continue;
+    const kind = raw.kind === 'ui' ? 'ui' : 'markdown';
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `blk-${i}`;
+    if (kind === 'ui') {
+      const component =
+        typeof raw.component === 'string' && raw.component.trim() ? raw.component.trim() : null;
+      if (!component) continue;
+      normalized.push({
+        id,
+        index: typeof raw.index === 'number' ? raw.index : i,
+        kind: 'ui',
+        component,
+        status: raw.status === 'skeleton' ? 'skeleton' : 'hydrated',
+        text: '',
+        props:
+          raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props)
+            ? { ...raw.props }
+            : {},
+        commitReady: raw.commitReady === true || raw.props?.commitReady === true,
+      });
+    } else {
+      const text = stripLeakedGenUiDirectives(typeof raw.text === 'string' ? raw.text : '');
+      if (!text.trim() && raw.status !== 'streaming') continue;
+      normalized.push({
+        id,
+        index: typeof raw.index === 'number' ? raw.index : i,
+        kind: 'markdown',
+        component: null,
+        status: raw.status === 'streaming' ? 'streaming' : 'done',
+        text,
+        props: null,
+      });
+    }
+  }
+  const cleanFallback = stripLeakedGenUiDirectives(
+    typeof fallbackText === 'string' ? fallbackText : '',
+  );
+  if (!normalized.length && cleanFallback.trim()) {
+    normalized.push({
+      id: 'blk-md-0',
+      index: 0,
+      kind: 'markdown',
+      component: null,
+      status: 'done',
+      text: cleanFallback,
+      props: null,
+    });
+  }
+  return normalized;
+}
+
 export function reconcileStreamedAnswer(streamedText, completedPayload) {
-  const draft = String(streamedText ?? '');
+  const draft = stripLeakedGenUiDirectives(String(streamedText ?? ''));
   const base = completedPayload && typeof completedPayload === 'object' ? completedPayload : {};
-  const explicit = typeof base.answer === 'string' ? base.answer : '';
+  const explicit = typeof base.answer === 'string' ? stripLeakedGenUiDirectives(base.answer) : '';
   const hasExplicit = explicit.trim().length > 0;
   const answer = hasExplicit ? explicit : draft || '暂时没有找到合适答案';
   const overridden = Boolean(hasExplicit && draft.trim() && draft.trim() !== explicit.trim());
@@ -133,13 +282,82 @@ function hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, k
   return knownLastIndex < 0 || knownLastIndex < lastQuestion;
 }
 
-function failedEventError(payload) {
+export function failedEventError(payload) {
   const code = payload?.errorCode || payload?.data?.errorCode || 'AI0001';
-  return Object.assign(new Error('智能服务暂不可用，请稍后重试'), { code });
+  const rawMsg =
+    payload?.errorMessage ??
+    payload?.data?.errorMessage ??
+    payload?.message ??
+    payload?.data?.message ??
+    '';
+  const serverMessage = typeof rawMsg === 'string' ? rawMsg.trim() : '';
+  const err = new Error(serverMessage || '智能服务暂不可用，请稍后重试');
+  err.code = code;
+  if (serverMessage) {
+    err.serverMessage = serverMessage;
+  }
+  return err;
 }
 
 function disconnectedError() {
   return Object.assign(new Error('流式连接中断，请稍后重试'), { code: 'NETWORK' });
+}
+
+function extractAssistantMessageProposalIds(msg) {
+  if (!msg || typeof msg !== 'object' || msg.role !== 'assistant') return [];
+  const ids = [];
+  const pushId = (raw) => {
+    const clean = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+    if (clean && !ids.includes(clean)) ids.push(clean);
+  };
+  pushId(msg.proposalSnapshot?.proposalId);
+  pushId(msg.proposalId);
+  if (Array.isArray(msg.blocks)) {
+    for (const b of msg.blocks) {
+      if (b && b.kind === 'ui' && b.component === 'proposal_cards' && b.status !== 'dropped') {
+        pushId(b.props?.proposalId);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * 按会话时间顺序选出最新提案（禁止跳过较新的 CONFIRMED / EXPIRED / REJECTED 提案去复活旧轮次 PENDING 提案）。
+ */
+export function selectActiveConversationProposal(proposalList, messages = []) {
+  const proposals = Array.isArray(proposalList)
+    ? proposalList.filter((item) => item && typeof item === 'object')
+    : [];
+  if (!proposals.length) return null;
+
+  const byId = new Map();
+  for (const item of proposals) {
+    const id = String(item.id || item.proposalId || '').trim();
+    if (id && !byId.has(id)) byId.set(id, item);
+  }
+
+  const msgs = Array.isArray(messages) ? messages : [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const pids = extractAssistantMessageProposalIds(msgs[i]);
+    for (const pid of pids) {
+      if (byId.has(pid)) return byId.get(pid);
+    }
+  }
+
+  let latestByTime = null;
+  let latestTs = -Infinity;
+  for (const item of proposals) {
+    if (!item.createdAt) continue;
+    const ts = Date.parse(item.createdAt);
+    if (Number.isFinite(ts) && ts > latestTs) {
+      latestTs = ts;
+      latestByTime = item;
+    }
+  }
+  if (latestByTime) return latestByTime;
+
+  return proposals[0] || null;
 }
 
 /**
@@ -211,10 +429,7 @@ export function createGuideConversationTransport({
     return {
       id,
       messages: messageHistory,
-      proposal:
-        proposalList.find((item) => item.status === 'PENDING') ||
-        proposalList.find((item) => item.status === 'CONFIRMED') ||
-        null,
+      proposal: selectActiveConversationProposal(proposalList, messageHistory),
     };
   }
 
@@ -279,6 +494,7 @@ export function createGuideConversationTransport({
   async function streamTurn({
     question,
     conversationId = null,
+    uiState = null,
     signal,
     isCurrent = () => true,
     recoverOnStreamError = false,
@@ -290,6 +506,8 @@ export function createGuideConversationTransport({
     onProposalPreview,
     onDelta,
     onReset,
+    onBlocksChange,
+    onBlockEvent,
     onCompleted,
     onCancelled,
   }) {
@@ -300,6 +518,26 @@ export function createGuideConversationTransport({
     let streamedText = '';
     let latestPreview = null;
     let activeRevision = 1;
+    let seenBlockEvents = false;
+    let blocks = [];
+    const cloneBlocks = () =>
+      blocks.map((b) => ({
+        ...b,
+        props: b.props ? { ...b.props } : b.props,
+      }));
+    const emitBlocksSnapshot = () => {
+      if (isCurrent() && !signal?.aborted) {
+        onBlocksChange?.(cloneBlocks());
+      }
+    };
+    const upsertBlock = (incoming) => {
+      const idx = blocks.findIndex((b) => b.id === incoming.id);
+      if (idx >= 0) {
+        blocks[idx] = { ...blocks[idx], ...incoming };
+      } else {
+        blocks.push(incoming);
+      }
+    };
     const extractRevision = (payload, data) => {
       const raw = payload?.revision ?? data?.revision;
       return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 ? raw : null;
@@ -310,9 +548,13 @@ export function createGuideConversationTransport({
     if (signal?.aborted) turnController.abort();
 
     try {
+      const normalizedUiState = normalizeUiState(uiState);
+      const requestBody = normalizedUiState
+        ? { question, conversationId: conversationId || null, uiState: normalizedUiState }
+        : { question, conversationId: conversationId || null };
       await streamRequest('/ai/chat/stream', {
         signal: turnController.signal,
-        body: { question, conversationId: conversationId || null },
+        body: requestBody,
         onEvent: async (event, payload) => {
           if (!isCurrent() || signal?.aborted) {
             abandoned = true;
@@ -334,8 +576,10 @@ export function createGuideConversationTransport({
           }
           const incomingRevision = extractRevision(safePayload, safeData);
           if (event === 'stage') {
-            const nextStage = String(safeData?.stage ?? safePayload.stage ?? '');
-            if (isCurrent() && !signal?.aborted) onStage?.(nextStage, guideStageLabel(nextStage));
+            const stageMeta = normalizeStageEvent(safePayload, safeData);
+            if (isCurrent() && !signal?.aborted) {
+              onStage?.(stageMeta.stage, stageMeta.label, stageMeta);
+            }
           } else if (event === 'progress') {
             const rawBytes = Number(safeData?.bytes ?? safePayload.bytes ?? 0);
             const safeBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
@@ -344,6 +588,93 @@ export function createGuideConversationTransport({
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
             latestPreview = normalizeProposalPreview(safePayload);
             if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
+          } else if (
+            event === 'block_start' ||
+            event === 'block_delta' ||
+            event === 'ui_block' ||
+            event === 'block_end'
+          ) {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
+            seenBlockEvents = true;
+            const raw = safeData || safePayload;
+            const blockId = String(raw.blockId || raw.id || `blk-${blocks.length}`);
+            const blockIndex = typeof raw.index === 'number' ? raw.index : blocks.length;
+            const kind = raw.kind === 'ui' ? 'ui' : 'markdown';
+            const component =
+              typeof raw.component === 'string' && raw.component.trim()
+                ? raw.component.trim()
+                : null;
+            const status = String(raw.status || (kind === 'ui' ? 'skeleton' : 'streaming'));
+            if (event === 'block_start') {
+              upsertBlock({
+                id: blockId,
+                index: blockIndex,
+                kind,
+                component,
+                status: kind === 'ui' ? 'skeleton' : 'streaming',
+                text: '',
+                props:
+                  raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props)
+                    ? { ...raw.props }
+                    : kind === 'ui'
+                      ? {}
+                      : null,
+                commitReady: false,
+              });
+              emitBlocksSnapshot();
+            } else if (event === 'block_delta') {
+              const chunk = String(raw.text ?? '');
+              if (chunk) {
+                const existing = blocks.find((b) => b.id === blockId);
+                if (existing) {
+                  existing.text = `${existing.text || ''}${chunk}`;
+                  existing.status = 'streaming';
+                } else {
+                  blocks.push({
+                    id: blockId,
+                    index: blockIndex,
+                    kind: 'markdown',
+                    component: null,
+                    status: 'streaming',
+                    text: chunk,
+                    props: null,
+                  });
+                }
+                emitBlocksSnapshot();
+              }
+            } else if (event === 'ui_block') {
+              const hydratedProps =
+                raw.props && typeof raw.props === 'object' && !Array.isArray(raw.props)
+                  ? { ...raw.props }
+                  : {};
+              upsertBlock({
+                id: blockId,
+                index: blockIndex,
+                kind: 'ui',
+                component,
+                status: 'hydrated',
+                text: '',
+                props: hydratedProps,
+                commitReady: raw.commitReady === true || hydratedProps.commitReady === true,
+              });
+              emitBlocksSnapshot();
+            } else if (event === 'block_end') {
+              if (status === 'dropped') {
+                blocks = blocks.filter((b) => b.id !== blockId);
+              } else {
+                const existing = blocks.find((b) => b.id === blockId);
+                if (existing) {
+                  existing.status = existing.kind === 'ui' ? 'hydrated' : 'done';
+                }
+              }
+              emitBlocksSnapshot();
+            }
+            if (isCurrent() && !signal?.aborted) {
+              onBlockEvent?.(event, raw, cloneBlocks());
+            }
           } else if (event === 'reset') {
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
             activeRevision =
@@ -362,16 +693,28 @@ export function createGuideConversationTransport({
                 ? safeData.clearPreview !== false
                 : safePayload.clearPreview !== false;
             const reason = String(safeData?.reason ?? safePayload.reason ?? 'STREAM_RECONCILED');
+            const explicitReplacementBlocks =
+              safeData?.replacementBlocks ?? safePayload.replacementBlocks;
+            const replacementBlocks = normalizeMessageBlocks(
+              explicitReplacementBlocks,
+              replacementText,
+            );
             streamedText = replacementText;
+            blocks = replacementBlocks;
             if (clearPreview) latestPreview = null;
+            emitBlocksSnapshot();
             if (isCurrent() && !signal?.aborted) {
-              onReset?.({
+              const resetEvent = {
                 streamedText,
                 replacementText,
                 clearPreview,
                 reason,
                 revision: activeRevision,
-              });
+              };
+              if (Array.isArray(explicitReplacementBlocks)) {
+                resetEvent.replacementBlocks = cloneBlocks();
+              }
+              onReset?.(resetEvent);
             }
           } else if (event === 'delta') {
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
@@ -391,12 +734,15 @@ export function createGuideConversationTransport({
                   : safePayload.clearPreview !== false;
               const reason = String(safeData?.reason ?? safePayload.reason ?? 'LEGACY_DELTA_RESET');
               streamedText = replacementText;
+              blocks = normalizeMessageBlocks([], replacementText);
               if (clearPreview) latestPreview = null;
+              emitBlocksSnapshot();
               if (isCurrent() && !signal?.aborted) {
                 if (onReset) {
                   onReset({
                     streamedText,
                     replacementText,
+                    replacementBlocks: cloneBlocks(),
                     clearPreview,
                     reason,
                     revision: activeRevision,
@@ -410,16 +756,41 @@ export function createGuideConversationTransport({
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
               streamedText += chunk;
+              if (!seenBlockEvents) {
+                const existing = blocks.find((b) => b.id === 'blk-md-0');
+                if (existing) {
+                  existing.text = streamedText;
+                  existing.status = 'streaming';
+                } else {
+                  blocks = [
+                    {
+                      id: 'blk-md-0',
+                      index: 0,
+                      kind: 'markdown',
+                      component: null,
+                      status: 'streaming',
+                      text: streamedText,
+                      props: null,
+                    },
+                  ];
+                }
+                emitBlocksSnapshot();
+              }
               onDelta?.(chunk, streamedText);
             }
           } else if (event === 'completed') {
             completed = true;
             const reconciled = reconcileStreamedAnswer(streamedText, safeData || {});
+            const finalBlocks = normalizeMessageBlocks(
+              reconciled.answerPayload.blocks,
+              reconciled.answer,
+            );
             if (isCurrent() && !signal?.aborted) {
               await onCompleted?.(reconciled.answerPayload, {
                 streamedText,
                 overridden: reconciled.overridden,
                 preview: latestPreview,
+                blocks: finalBlocks,
               });
             }
           } else if (event === 'cancelled') {

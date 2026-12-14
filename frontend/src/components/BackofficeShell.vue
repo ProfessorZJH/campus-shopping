@@ -50,7 +50,11 @@ function playOrderChime() {
 
 export default {
   name: 'BackofficeShell',
-  props: { role: { type: String, default: 'merchant' }, title: String },
+  props: {
+    role: { type: String, default: 'merchant' },
+    title: String,
+    suppressStoreError: { type: Boolean, default: false },
+  },
   components: { AuthDialog },
   setup(props) {
     const loginOpen = ref(false),
@@ -59,8 +63,13 @@ export default {
     const adminTheme = computed(() => designTheme.admin || 'antd');
     const currentPath = computed(() => store.route.split('?')[0] || '/');
     const currentActorId = () => store.user?.userId || store.user?.id || store.user?.username || '';
+    const isAuthorizedAdmin = computed(() => preview || Boolean(store.workspace?.platformAdmin));
+    const hasAuthorizedMerchant = computed(() => preview || Boolean(store.merchants?.length));
+    const visibleAdminNav = computed(() => (isAuthorizedAdmin.value ? adminNav : []));
     const visibleMerchantNav = computed(() =>
-      merchantNav.filter(([, , path]) => hasPermission(merchantPermissions[path])),
+      hasAuthorizedMerchant.value
+        ? merchantNav.filter(([, , path]) => hasPermission(merchantPermissions[path]))
+        : [],
     );
     const alignMobileNav = () => {
       const nav = mobileNav.value;
@@ -70,7 +79,11 @@ export default {
     const realtimeSub = realtimeHub.subscribe({
       merchantId: () => store.merchantId,
       userId: currentActorId,
-      canConnect: () => props.role === 'merchant' && !preview && Boolean(currentActorId()),
+      canConnect: () =>
+        props.role === 'merchant' &&
+        !preview &&
+        Boolean(currentActorId()) &&
+        Boolean(store.merchantId),
       onEvent: (frame) => {
         if (frame.event !== 'ORDER_PAID') return;
         notify('收到新订单，请前往履约/订单台处理');
@@ -152,7 +165,7 @@ export default {
       go('/');
     }
     const groupedNav = computed(() => {
-      const list = props.role === 'admin' ? adminNav : visibleMerchantNav.value;
+      const list = props.role === 'admin' ? visibleAdminNav.value : visibleMerchantNav.value;
       const groupTitleOf = (path) => {
         if (props.role === 'admin') {
           if (path === '/admin') return '概览';
@@ -192,6 +205,9 @@ export default {
       toggleSound,
       logout,
       merchantNav,
+      isAuthorizedAdmin,
+      hasAuthorizedMerchant,
+      visibleAdminNav,
       visibleMerchantNav,
       adminNav,
       groupedNav,
@@ -243,17 +259,22 @@ export default {
       <div class="merchant-topbar-actions merchant-topbar-tools">
         <DesignVariantSwitcher compact />
         <span
-          v-if="role === 'merchant' && adminTheme === 'meituan'"
+          v-if="role === 'merchant' && hasAuthorizedMerchant && adminTheme === 'meituan'"
           class="merchant-live-status is-meituan"
         >
           <i class="live-dot" aria-hidden="true"></i>营业中 · 接单正常
         </span>
-        <span v-else-if="role === 'merchant' && !preview" class="merchant-live-status">
+        <span
+          v-else-if="role === 'merchant' && hasAuthorizedMerchant && !preview"
+          class="merchant-live-status"
+        >
           <i class="live-dot" aria-hidden="true"></i>营业中
         </span>
         <span v-if="preview" class="admin-preview-tag">设计预览</span>
         <button
-          v-if="role === 'merchant' && (!preview || adminTheme === 'meituan')"
+          v-if="
+            role === 'merchant' && hasAuthorizedMerchant && (!preview || adminTheme === 'meituan')
+          "
           type="button"
           class="topbar-chime-btn"
           :class="{ active: soundOn }"
@@ -264,7 +285,7 @@ export default {
           <Icon name="volume" :size="14" />
           <span>{{ soundOn ? '提醒音开启' : '已静音' }}</span>
         </button>
-        <label v-if="role === 'merchant'" class="topbar-merchant-select">
+        <label v-if="role === 'merchant' && hasAuthorizedMerchant" class="topbar-merchant-select">
           <Icon name="store" :size="15" />
           <select
             :value="store.merchantId"
@@ -356,7 +377,7 @@ export default {
           <Icon name="arrowLeft" :size="15" />商城
         </button>
         <button
-          v-for="[ico, label, path] in role === 'admin' ? adminNav : visibleMerchantNav"
+          v-for="[ico, label, path] in role === 'admin' ? visibleAdminNav : visibleMerchantNav"
           :key="path"
           type="button"
           :aria-current="backofficeNavAriaCurrent(currentPath, path)"
@@ -398,7 +419,9 @@ export default {
           </div>
           <slot name="actions" />
         </div>
-        <div v-if="store.error" class="inline-error merchant-error">{{ store.error }}</div>
+        <div v-if="store.error && !suppressStoreError" class="inline-error merchant-error">
+          {{ store.error }}
+        </div>
         <slot />
       </main>
     </div>
