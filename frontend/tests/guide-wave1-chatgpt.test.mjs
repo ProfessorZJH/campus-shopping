@@ -666,3 +666,129 @@ test('Wave 1 absolute invariants: zero v-html, zero #ff5000, prose 15.5px/1.7, a
     'mobile inline citation pill must remain compact (~18px)',
   );
 });
+
+test('W1-8: createBlockStreamPacer normalizes 144Hz speed, preserves progress on reconcile, and reveals UI sequentially', (t) => {
+  const prevWindow = globalThis.window;
+  const rafQueue = [];
+  let nextRafId = 1;
+  globalThis.window = {
+    requestAnimationFrame(cb) {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      const idx = rafQueue.findIndex((item) => item.id === id);
+      if (idx >= 0) rafQueue.splice(idx, 1);
+    },
+  };
+  t.after(() => {
+    globalThis.window = prevWindow;
+  });
+
+  const snapshots = [];
+  let doneBlocks = null;
+  const pacer = createBlockStreamPacer({
+    maxFinishMs: 1800,
+    sequentialUiReveal: true,
+    uiRevealStaggerMs: 120,
+    onUpdate: (blocks) => snapshots.push(blocks),
+    onComplete: (blocks) => {
+      doneBlocks = blocks;
+    },
+  });
+
+  const mdText = '已为你核验南门与学一门店的提神饮品现货，预算三十元以内推荐两款性价比最高的组合。';
+  pacer.pushBlocks([
+    { id: 'blk-md-0', kind: 'markdown', text: mdText, status: 'streaming' },
+    {
+      id: 'blk-ui-1',
+      kind: 'ui',
+      component: 'proposal_cards',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+    {
+      id: 'blk-ui-2',
+      kind: 'ui',
+      component: 'compare_matrix',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+  ]);
+
+  // Sequential mode hides hydrated UI blocks until preceding markdown finishes typing
+  assert.equal(snapshots[0].length, 1);
+  assert.equal(snapshots[0][0].kind, 'markdown');
+  assert.equal(snapshots[0][0].text.length, 0);
+
+  // Simulate 20 frames on a 144Hz monitor (~7ms per frame = ~140ms total):
+  // must reveal progressively (~8-14 chars), NOT snap/finish the entire 42-char paragraph!
+  let now = 1000;
+  for (let i = 0; i < 20 && rafQueue.length > 0; i += 1) {
+    now += 7;
+    rafQueue.shift().cb(now);
+  }
+  const mid144 = pacer.getDisplayedBlocks();
+  assert.equal(mid144.length, 1, 'hydrated UI blocks still wait for markdown to finish typing');
+  assert.ok(mid144[0].text.length >= 4 && mid144[0].text.length < mdText.length);
+
+  // Reconcile (e.g. BLOCKS_RECONCILED) must preserve already-typed progress instead of snapping to 100%
+  const beforeReconcileLen = mid144[0].text.length;
+  pacer.reconcile([
+    { id: 'blk-final-0', kind: 'markdown', text: mdText + '确认后仅加入购物车。', status: 'done' },
+    {
+      id: 'blk-ui-1',
+      kind: 'ui',
+      component: 'proposal_cards',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+    {
+      id: 'blk-ui-2',
+      kind: 'ui',
+      component: 'compare_matrix',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+  ]);
+  const afterReconcile = pacer.getDisplayedBlocks();
+  assert.equal(
+    afterReconcile[0].text.length,
+    beforeReconcileLen,
+    'reconcile must keep typing smoothly from already-revealed prefix without snapping to 100%',
+  );
+  assert.equal(pacer.isActive(), true);
+
+  // Drive finish until completion at 60Hz (~16.67ms/frame) and verify sequential UI stagger
+  pacer.finish([
+    { id: 'blk-final-0', kind: 'markdown', text: mdText + '确认后仅加入购物车。', status: 'done' },
+    {
+      id: 'blk-ui-1',
+      kind: 'ui',
+      component: 'proposal_cards',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+    {
+      id: 'blk-ui-2',
+      kind: 'ui',
+      component: 'compare_matrix',
+      status: 'hydrated',
+      props: { items: [{ skuId: 'sku-1' }] },
+    },
+  ]);
+  let sawOneUiOnly = false;
+  let guard = 0;
+  while (rafQueue.length > 0 && guard < 300) {
+    now += 16.67;
+    rafQueue.shift().cb(now);
+    const cur = pacer.getDisplayedBlocks();
+    if (cur.length === 2 && cur[1].id === 'blk-ui-1') sawOneUiOnly = true;
+    guard += 1;
+  }
+  assert.equal(sawOneUiOnly, true, 'UI blocks must stagger in one by one after markdown completes');
+  assert.ok(doneBlocks && doneBlocks.length === 3);
+  assert.equal(doneBlocks[0].text, mdText + '确认后仅加入购物车。');
+  assert.equal(doneBlocks[0].status, 'done');
+});

@@ -313,11 +313,15 @@ export default {
     }
 
     const livePacer = createStreamPacer({
+      maxFinishMs: 1750,
       onUpdate: (text) => {
         displayedStreamingText.value = text;
       },
     });
     const liveBlockPacer = createBlockStreamPacer({
+      maxFinishMs: 1850,
+      sequentialUiReveal: true,
+      uiRevealStaggerMs: 140,
       onUpdate: (blocks) => {
         streamingGenUiBlocks.value = blocks;
       },
@@ -920,7 +924,7 @@ export default {
       const finalBlocks = normalizeMessageBlocks(answer.blocks, finalAnswer);
       const hasStructuredUi = finalBlocks.some((b) => b.kind === 'ui');
 
-      // 结构化 GenUI 场景若流式阶段仍有未吐完的 markdown 尾字，从已展示前缀无闪烁平滑收口
+      // 结构化 GenUI 场景只要仍有未打完的正文或尚未依次浮现的 UI 卡片，均从已展示状态无闪烁顺滑逐块收口
       const displayedMdChars = Array.isArray(alreadyDisplayedBlocks)
         ? alreadyDisplayedBlocks.reduce(
             (sum, b) => sum + (b?.kind === 'markdown' ? String(b.text || '').length : 0),
@@ -931,22 +935,33 @@ export default {
         (sum, b) => sum + (b?.kind === 'markdown' ? String(b.text || '').length : 0),
         0,
       );
+      const displayedUiCount = Array.isArray(alreadyDisplayedBlocks)
+        ? alreadyDisplayedBlocks.filter(
+            (b) => b && b.kind === 'ui' && b.status !== 'skeleton' && b.status !== 'dropped',
+          ).length
+        : 0;
+      const finalUiCount = finalBlocks.filter(
+        (b) => b && b.kind === 'ui' && b.status !== 'skeleton' && b.status !== 'dropped',
+      ).length;
       const needsSmoothBlockReveal =
         hasStructuredUi &&
         hasBrowserRaf &&
-        Array.isArray(alreadyDisplayedBlocks) &&
-        alreadyDisplayedBlocks.length > 0 &&
-        displayedMdChars < finalMdChars;
+        (displayedMdChars < finalMdChars || displayedUiCount < finalUiCount);
       const needsSmoothReveal =
         !hasStructuredUi && hasBrowserRaf && startPrefix.length < finalAnswer.length;
+      const initialRevealBlocks = needsSmoothBlockReveal
+        ? Array.isArray(alreadyDisplayedBlocks) && alreadyDisplayedBlocks.length > 0
+          ? alreadyDisplayedBlocks.map((b) => ({ ...b }))
+          : []
+        : finalBlocks;
 
       const assistantMsg = {
         id: answer.messageId || nextMessageId('assistant'),
         role: 'assistant',
         content: finalAnswer,
-        displayedContent: needsSmoothReveal ? startPrefix : finalAnswer,
+        displayedContent: needsSmoothReveal || needsSmoothBlockReveal ? startPrefix : finalAnswer,
         streamingReveal: needsSmoothReveal || needsSmoothBlockReveal,
-        blocks: finalBlocks,
+        blocks: initialRevealBlocks,
         _finalBlocks: needsSmoothBlockReveal ? finalBlocks : undefined,
         questionText: lastQuestionText.value,
         warning: answer.warning,
@@ -1016,7 +1031,10 @@ export default {
 
       if (needsSmoothBlockReveal) {
         revealBlockPacer = createBlockStreamPacer({
-          maxFinishFrames: 24,
+          maxFinishFrames: 40,
+          maxFinishMs: 1850,
+          sequentialUiReveal: true,
+          uiRevealStaggerMs: 140,
           onUpdate: (partialBlocks) => {
             if (stamp !== conversationEpoch) return;
             reactiveMsg.blocks = partialBlocks;
@@ -1028,11 +1046,14 @@ export default {
             reactiveMsg.streamingReveal = false;
           },
         });
-        revealBlockPacer.seedDisplayed(alreadyDisplayedBlocks);
+        if (Array.isArray(alreadyDisplayedBlocks) && alreadyDisplayedBlocks.length > 0) {
+          revealBlockPacer.seedDisplayed(alreadyDisplayedBlocks);
+        }
         revealBlockPacer.finish(finalBlocks);
       } else if (needsSmoothReveal) {
         revealPacer = createStreamPacer({
           maxFinishFrames: 42,
+          maxFinishMs: 1750,
           onUpdate: (partial) => {
             if (stamp !== conversationEpoch) return;
             reactiveMsg.displayedContent = partial;
@@ -1494,12 +1515,25 @@ export default {
           onReset: (resetEvent) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             const replacement = resetEvent?.streamedText ?? '';
+            const reason = String(resetEvent?.reason || '');
+            const hasReplacementBlocks =
+              Array.isArray(resetEvent?.replacementBlocks) &&
+              resetEvent.replacementBlocks.length > 0;
+            const isReconcileReset =
+              (Boolean(replacement) || hasReplacementBlocks) && !reason.includes('ABORTED');
             streamingText.value = replacement;
-            livePacer.reset(replacement);
-            if (Array.isArray(resetEvent?.replacementBlocks)) {
-              liveBlockPacer.reset(resetEvent.replacementBlocks);
+            if (isReconcileReset) {
+              livePacer.pushTarget(replacement);
+              if (Array.isArray(resetEvent?.replacementBlocks)) {
+                liveBlockPacer.reconcile(resetEvent.replacementBlocks);
+              }
             } else {
-              liveBlockPacer.reset([]);
+              livePacer.reset(replacement);
+              if (Array.isArray(resetEvent?.replacementBlocks)) {
+                liveBlockPacer.reset(resetEvent.replacementBlocks);
+              } else {
+                liveBlockPacer.reset([]);
+              }
             }
             if (resetEvent?.clearPreview !== false) {
               previewItems.value = [];

@@ -110,6 +110,7 @@ export interface Message {
   showClarify?: boolean;
   transitionedFromPreview?: boolean;
   blocks?: GenUiBlock[];
+  _finalBlocks?: GenUiBlock[];
 }
 
 const props = withDefaults(
@@ -488,14 +489,15 @@ const liveStreamingHasProposalUi = computed(
 );
 
 function hasStructuredBlocks(message: Message): boolean {
-  return Array.isArray(message.blocks) && message.blocks.some((b) => b && b.kind === 'ui');
+  const hasUi = (list?: GenUiBlock[]) =>
+    Array.isArray(list) && list.some((b) => b && b.kind === 'ui');
+  return hasUi(message.blocks) || hasUi(message._finalBlocks);
 }
 
 function messageHasUiComponent(message: Message, component: string): boolean {
-  return Boolean(
-    Array.isArray(message.blocks) &&
-    message.blocks.some((b) => b && b.kind === 'ui' && b.component === component),
-  );
+  const hasComp = (list?: GenUiBlock[]) =>
+    Array.isArray(list) && list.some((b) => b && b.kind === 'ui' && b.component === component);
+  return hasComp(message.blocks) || hasComp(message._finalBlocks);
 }
 
 function knownItemsForMessage(message: Message, index: number): any[] {
@@ -509,9 +511,11 @@ function knownItemsForMessage(message: Message, index: number): any[] {
   };
   if (isMessageActiveProposalOwner(index)) add(props.displayItems);
   add(message.proposalSnapshot?.items);
-  for (const b of Array.isArray(message.blocks) ? message.blocks : []) {
-    if (b?.kind === 'ui' && Array.isArray(b.props?.items)) {
-      add(b.props.items);
+  for (const list of [message.blocks, message._finalBlocks]) {
+    for (const b of Array.isArray(list) ? list : []) {
+      if (b?.kind === 'ui' && Array.isArray(b.props?.items)) {
+        add(b.props.items);
+      }
     }
   }
   return [...map.values()];
@@ -529,9 +533,15 @@ function knownCitationsForMessage(message: Message): Citation[] {
     }
   };
   add(message.citations);
-  for (const b of Array.isArray(message.blocks) ? message.blocks : []) {
-    if (b?.kind === 'ui' && b.component === 'citation_cards' && Array.isArray(b.props?.citations)) {
-      add(b.props.citations);
+  for (const blockList of [message.blocks, message._finalBlocks]) {
+    for (const b of Array.isArray(blockList) ? blockList : []) {
+      if (
+        b?.kind === 'ui' &&
+        b.component === 'citation_cards' &&
+        Array.isArray(b.props?.citations)
+      ) {
+        add(b.props.citations);
+      }
     }
   }
   return list;
@@ -1145,7 +1155,10 @@ watch(
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
           />
 
-          <div v-if="friendlyWarning(message.warning)" class="message-warning">
+          <div
+            v-if="!message.streamingReveal && friendlyWarning(message.warning)"
+            class="message-warning"
+          >
             {{ friendlyWarning(message.warning) }}
           </div>
 
