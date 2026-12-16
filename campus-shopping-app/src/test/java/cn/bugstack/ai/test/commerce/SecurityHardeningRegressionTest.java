@@ -71,6 +71,7 @@ class SecurityHardeningRegressionTest {
             .withProperty("campus.redis.namespace", "cs:prod")
             .withProperty("campus.ai.url", "http://ai:8100")
             .withProperty("campus.ai.service-key", STRONG_AI_KEY)
+            .withProperty("campus.ai.secret.master-key", "M4st3r#K3y_Prod_AiPr0v1der_9xQ7wL2nR8vT5")
             .withProperty("campus.bootstrap.enabled", "true")
             .withProperty("campus.bootstrap.username", "campus_admin")
             .withProperty("campus.bootstrap.password", STRONG_ADMIN_PWD);
@@ -246,6 +247,7 @@ class SecurityHardeningRegressionTest {
                 "campus.ai.url=https://ai.internal.example.com",
                 "campus.security.require-tls-ai=true",
                 "campus.ai.service-key=" + STRONG_AI_KEY,
+                "campus.ai.secret.master-key=M4st3r#K3y_Prod_AiPr0v1der_9xQ7wL2nR8vT5",
                 "campus.bootstrap.enabled=true",
                 "campus.bootstrap.password=" + STRONG_ADMIN_PWD
             )

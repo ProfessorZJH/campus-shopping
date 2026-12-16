@@ -289,8 +289,8 @@
   display: grid;
   grid-template-columns: 240px 1px minmax(0, 1fr);
   gap: 34px;
-  align-items: center;
-  padding-top: 8px;
+  align-items: start;
+  padding-top: 6px;
 }
 
 .auth-qr-col {
@@ -335,8 +335,9 @@
 
 .auth-split-divider {
   width: 1px;
-  height: 248px;
-  background: #f0f1f4;
+  align-self: stretch;
+  min-height: 236px;
+  background: #edf0f5;
 }
 
 .auth-form-col {
@@ -440,12 +441,23 @@
   flex-shrink: 0;
 }
 
+.auth-switch-accent {
+  color: var(--color-brand);
+  font-weight: 700;
+  margin-left: 3px;
+}
+
 .auth-legal-note {
   margin: 12px 0 0;
   font-size: 11.5px;
   line-height: 1.5;
-  color: #9ba3b0;
+  color: #8c93a0;
   text-align: center;
+}
+
+.auth-legal-note b {
+  color: var(--ink-secondary);
+  font-weight: 600;
 }
 
 @media (max-width: 720px) {

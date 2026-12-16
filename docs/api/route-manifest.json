@@ -65,6 +65,337 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/admin/ai/providers",
+      "controller": "AdminAiProviderController.java",
+      "handler": "listProviders",
+      "responseType": "AiProviderListResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/providers",
+      "controller": "AdminAiProviderController.java",
+      "handler": "createProvider",
+      "responseType": "AiProviderMutationResponseDTO",
+      "inputs": [
+        {
+          "in": "body",
+          "name": "request",
+          "type": "CreateAiProviderRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/providers/models/discover",
+      "controller": "AdminAiProviderController.java",
+      "handler": "discoverModels",
+      "responseType": "AiProviderModelDiscoveryResponseDTO",
+      "inputs": [
+        {
+          "in": "body",
+          "name": "request",
+          "type": "DiscoverAiModelsRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/ai/providers/presets",
+      "controller": "AdminAiProviderController.java",
+      "handler": "presets",
+      "responseType": "List<AiProviderPresetResponseDTO>",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/providers/probe",
+      "controller": "AdminAiProviderController.java",
+      "handler": "probe",
+      "responseType": "AiProviderProbeResponseDTO",
+      "inputs": [
+        {
+          "in": "body",
+          "name": "request",
+          "type": "ProbeAiProviderRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/ai/providers/{providerId}",
+      "controller": "AdminAiProviderController.java",
+      "handler": "deleteProvider",
+      "responseType": "AiSyncResultResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/ai/providers/{providerId}",
+      "controller": "AdminAiProviderController.java",
+      "handler": "updateProvider",
+      "responseType": "AiProviderMutationResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "UpdateAiProviderRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/providers/{providerId}/keys",
+      "controller": "AdminAiProviderController.java",
+      "handler": "createKey",
+      "responseType": "AiProviderKeyMutationResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "CreateAiProviderKeyRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/providers/{providerId}/keys/batch",
+      "controller": "AdminAiProviderController.java",
+      "handler": "batchCreateKeys",
+      "responseType": "BatchCreateAiProviderKeysResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "BatchCreateAiProviderKeysRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/ai/providers/{providerId}/keys/{keyId}",
+      "controller": "AdminAiProviderController.java",
+      "handler": "deleteKey",
+      "responseType": "AiSyncResultResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "path",
+          "name": "keyId",
+          "type": "String",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/ai/providers/{providerId}/keys/{keyId}",
+      "controller": "AdminAiProviderController.java",
+      "handler": "updateKey",
+      "responseType": "AiProviderKeyMutationResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "path",
+          "name": "keyId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "UpdateAiProviderKeyRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/ai/providers/{providerId}/models",
+      "controller": "AdminAiProviderController.java",
+      "handler": "saveProviderModels",
+      "responseType": "AiProviderModelCatalogResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "providerId",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "SaveAiProviderModelsRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/ai/routing",
+      "controller": "AdminAiProviderController.java",
+      "handler": "getRouting",
+      "responseType": "AiRoutingOverviewResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/ai/routing/observability",
+      "controller": "AdminAiProviderController.java",
+      "handler": "observability",
+      "responseType": "AiRoutingObservabilityResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/routing/sync",
+      "controller": "AdminAiProviderController.java",
+      "handler": "syncRouting",
+      "responseType": "AiSyncResultResponseDTO",
+      "inputs": [],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/ai/routing/{capability}",
+      "controller": "AdminAiProviderController.java",
+      "handler": "updateRouting",
+      "responseType": "AiRoutingMutationResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "capability",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "UpdateAiRoutingPolicyRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/routing/{capability}/playground",
+      "controller": "AdminAiProviderController.java",
+      "handler": "playground",
+      "responseType": "AiRoutingPlaygroundResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "capability",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "AiRoutingPlaygroundRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ai/routing/{capability}/reset-health",
+      "controller": "AdminAiProviderController.java",
+      "handler": "resetHealth",
+      "responseType": "AiSyncResultResponseDTO",
+      "inputs": [
+        {
+          "in": "path",
+          "name": "capability",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "body",
+          "name": "request",
+          "type": "ResetAiHealthRequestDTO",
+          "required": true
+        }
+      ],
+      "access": "platform-admin",
+      "csrf": true
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/admin/audit-logs",
       "controller": "AuditController.java",
       "handler": "adminAuditLogs",

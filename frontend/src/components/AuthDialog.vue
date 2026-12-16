@@ -250,10 +250,15 @@ export default {
               class="login-switch"
               @click="switchMode(mode === 'login' ? 'register' : 'login')"
             >
-              {{ mode === 'login' ? '没有账号？注册' : '已有账号？登录' }}
+              <template v-if="mode === 'login'">
+                没有账号？<b class="auth-switch-accent">立即注册</b>
+              </template>
+              <template v-else> 已有账号？<b class="auth-switch-accent">返回登录</b> </template>
             </button>
           </div>
-          <p class="auth-legal-note">登录即代表同意青柠校园用户服务协议</p>
+          <p class="auth-legal-note">
+            登录即代表同意 <b>《青柠校园用户服务协议》</b> 与 <b>《隐私说明》</b>
+          </p>
         </div>
       </div>
     </form>

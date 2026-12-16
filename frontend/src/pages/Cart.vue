@@ -26,7 +26,9 @@ const PICKUP_SLOTS = [
   { value: '18:00-18:30 晚课前', label: '18:00 晚课' },
   { value: '21:30-22:15 夜宵时段', label: '21:30 夜宵' },
 ];
-const REMARK_CHIPS = ['少冰', '去冰', '三分糖', '餐具', '放自提架'];
+const BASE_REMARK_CHIPS = ['需要餐具', '无需塑料袋', '放自提架', '尽快备货'];
+const DRINK_REMARK_CHIPS = ['少冰', '三分糖'];
+const formatCartMoney = (cent) => '¥' + (Number(cent || 0) / 100).toFixed(2);
 const CART_DRAFT_STORAGE_PREFIX = 'campus_cart_draft_v1:';
 
 function readCartDraft(actorId) {
@@ -131,6 +133,12 @@ export default {
         selectedCount: selected.value.length,
       }),
     );
+    const activeRemarkChips = computed(() => {
+      const hasDrink = selected.value.some((row) =>
+        /茶|咖啡|拿铁|美式|果汁|饮|奶茶|冷萃/.test(String(row?.title || '')),
+      );
+      return hasDrink ? [...DRINK_REMARK_CHIPS, ...BASE_REMARK_CHIPS] : BASE_REMARK_CHIPS;
+    });
     const merchantName = (id) =>
       items.value.find((i) => i.merchantId === id)?.merchantName ||
       store.merchants.find((m) => m.merchantId === id)?.name ||
@@ -359,7 +367,8 @@ export default {
       pickupSlot,
       buyerRemark,
       PICKUP_SLOTS,
-      REMARK_CHIPS,
+      activeRemarkChips,
+      formatCartMoney,
       pickupSlotLabel,
       busy,
       error,
@@ -406,7 +415,7 @@ export default {
 
     <div class="mall-cart-head desktop-only-head">
       <h1>
-        购物车 <span>全部商品 {{ items.length }}</span>
+        购物车 <span>共 {{ items.length }} 款商品</span>
       </h1>
       <button type="button" class="outline-button small" :disabled="busy || loading" @click="load">
         <Icon name="refresh" :size="14" />刷新
@@ -503,7 +512,7 @@ export default {
               <label class="checkout-ritual-label" for="cart-remark-input">备注</label>
               <div class="quick-chip-row">
                 <button
-                  v-for="chip in REMARK_CHIPS"
+                  v-for="chip in activeRemarkChips"
                   :key="chip"
                   type="button"
                   class="quick-chip"
@@ -517,13 +526,13 @@ export default {
                 v-model="buyerRemark"
                 maxlength="200"
                 class="admin-input checkout-remark-input"
-                placeholder="选填：如少冰、三分糖…"
+                placeholder="选填：如需要餐具、放自提架…"
               />
             </div>
           </div>
 
           <div class="mobile-summary-total">
-            <span>合计</span><b>{{ money(total) }}</b>
+            <span>合计</span><b>{{ formatCartMoney(total) }}</b>
           </div>
           <button
             class="teal-button checkout-submit-btn"
@@ -605,7 +614,7 @@ export default {
               :disabled="busy || confirmLoading || !!confirmError"
               @click="confirmCheckout"
             >
-              {{ busy ? '提交中…' : '确认提交订单' }}
+              {{ busy ? '提交中…' : '确认下单（模拟支付）' }}
             </button>
           </div>
         </template>

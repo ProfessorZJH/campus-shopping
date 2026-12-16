@@ -378,9 +378,23 @@ const donutModel = computed(() => {
                 {{ wideTrendModel.midVal }}
               </text>
               <text class="chart-axis-text" x="34" y="148" text-anchor="end">0</text>
-              <line x1="40" y1="38" x2="564" y2="38" stroke="#F0F0F0" stroke-dasharray="3 3" />
-              <line x1="40" y1="92" x2="564" y2="92" stroke="#F0F0F0" stroke-dasharray="3 3" />
-              <line x1="40" y1="146" x2="564" y2="146" stroke="#D9D9D9" />
+              <line
+                x1="40"
+                y1="38"
+                x2="564"
+                y2="38"
+                stroke="var(--border-default)"
+                stroke-dasharray="3 3"
+              />
+              <line
+                x1="40"
+                y1="92"
+                x2="564"
+                y2="92"
+                stroke="var(--border-default)"
+                stroke-dasharray="3 3"
+              />
+              <line x1="40" y1="146" x2="564" y2="146" stroke="var(--border-control)" />
               <rect
                 v-for="bar in wideTrendModel.bars"
                 :key="'antd-col-' + bar.day"
@@ -389,9 +403,9 @@ const donutModel = computed(() => {
                 :y="bar.y"
                 :width="bar.w"
                 :height="bar.h"
-                rx="2"
+                rx="4"
                 :fill="'url(#' + barGradId + ')'"
-                opacity="0.92"
+                opacity="0.94"
               />
               <g v-for="bar in wideTrendModel.bars" :key="'antd-lbl-' + bar.day">
                 <text
@@ -413,16 +427,22 @@ const donutModel = computed(() => {
         </div>
 
         <div class="antd-dual-right">
-          <h3 class="antd-panel-subtitle">热销商品排名 Top 6</h3>
+          <h3 class="antd-panel-subtitle">热销商品排名 Top {{ topProducts.length }}</h3>
           <ul v-if="topProducts.length" class="antd-rank-list">
             <li v-for="item in topProducts" :key="item.productId" class="antd-rank-row">
-              <span class="antd-rank-badge" :class="{ 'is-top': item.rank <= 3 }">{{
-                item.rank
-              }}</span>
-              <span class="antd-rank-name" :title="item.title || item.productId">{{
-                item.title || item.productId
-              }}</span>
-              <strong class="antd-rank-count">{{ item.quantity }} 件</strong>
+              <div class="antd-rank-top">
+                <span class="antd-rank-badge" :class="{ 'is-top': item.rank <= 3 }">{{
+                  item.rank
+                }}</span>
+                <span class="antd-rank-name" :title="item.title || item.productId">{{
+                  item.title || item.productId
+                }}</span>
+                <strong class="antd-rank-count tabular-nums">{{ item.quantity }} 件</strong>
+              </div>
+              <svg class="antd-rank-bar-svg" viewBox="0 0 280 5" aria-hidden="true">
+                <rect x="0" y="0" width="280" height="5" rx="2.5" class="progress-track-bg" />
+                <rect x="0" y="0" :width="item.barWidth" height="5" rx="2.5" :fill="item.color" />
+              </svg>
             </li>
           </ul>
           <div v-else class="admin-empty">暂无成交商品</div>

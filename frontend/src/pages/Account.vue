@@ -258,47 +258,50 @@ export default {
         :preview="preview"
         @open-login="login = true"
         @favorite-removed="onFavoriteRemoved"
-      />
-      <template v-if="store.user || preview">
-        <div class="account-section-head">
-          <h2>入驻记录</h2>
-          <button type="button" @click="go('/apply')">
-            申请入驻 <Icon name="chevronRight" :size="15" />
-          </button>
-        </div>
-        <div v-if="error" class="inline-error">{{ error }}</div>
-        <div v-for="a in apps" :key="a.applicationId" class="account-application">
-          <div>
-            <strong>{{ a.merchantName }}</strong
-            ><span>{{ a.storeName }} · {{ a.location }}</span>
+      >
+        <template v-if="store.user || preview" #main-extra>
+          <section class="detail-card account-apps-card">
+            <div class="account-section-head compact">
+              <h2>入驻记录</h2>
+              <button type="button" @click="go('/apply')">
+                申请入驻 <Icon name="chevronRight" :size="15" />
+              </button>
+            </div>
+            <div v-if="error" class="inline-error">{{ error }}</div>
+            <div v-for="a in apps" :key="a.applicationId" class="account-application">
+              <div>
+                <strong>{{ a.merchantName }}</strong
+                ><span>{{ a.storeName }} · {{ a.location }}</span>
+              </div>
+              <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{
+                applicationStatusLabel(a.status)
+              }}</b>
+              <p v-if="a.rejectionReason">{{ a.rejectionReason }}</p>
+            </div>
+            <div v-if="!loading && !apps.length && !error" class="mobile-empty">暂无入驻记录</div>
+            <UiPagination
+              v-if="!preview && pageInfo.total > 0"
+              :page="page"
+              :has-next="pageInfo.hasNext"
+              :busy="loading"
+              @previous="page--"
+              @next="page++"
+              >{{ pageInfo.total }} 条</UiPagination
+            >
+          </section>
+          <div v-if="store.user && !preview" class="account-logout-bar">
+            <button
+              type="button"
+              class="outline-button account-logout-btn"
+              :disabled="busy"
+              @click="logoutAccount"
+            >
+              <Icon name="logout" :size="15" />
+              <span>退出登录</span>
+            </button>
           </div>
-          <b class="status-tag" :class="a.status === 'APPROVED' ? 'published' : 'draft'">{{
-            applicationStatusLabel(a.status)
-          }}</b>
-          <p v-if="a.rejectionReason">{{ a.rejectionReason }}</p>
-        </div>
-        <div v-if="!loading && !apps.length && !error" class="mobile-empty">暂无入驻记录</div>
-        <UiPagination
-          v-if="!preview && pageInfo.total > 0"
-          :page="page"
-          :has-next="pageInfo.hasNext"
-          :busy="loading"
-          @previous="page--"
-          @next="page++"
-          >{{ pageInfo.total }} 条</UiPagination
-        >
-        <div v-if="store.user && !preview" class="account-logout-bar">
-          <button
-            type="button"
-            class="outline-button account-logout-btn"
-            :disabled="busy"
-            @click="logoutAccount"
-          >
-            <Icon name="logout" :size="15" />
-            <span>退出登录</span>
-          </button>
-        </div>
-      </template>
+        </template>
+      </AccountSecurityPanel>
     </template>
     <form v-else-if="isApply" class="account-form detail-card" @submit.prevent="submit">
       <div class="account-form-head">

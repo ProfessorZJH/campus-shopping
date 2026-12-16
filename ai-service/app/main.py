@@ -436,6 +436,98 @@ class ImageSearchRequest(StrictModel):
     offers: list[ImageSearchOffer] = Field(default_factory=list, max_length=200)
 
 
+class ProviderKeySnapshotModel(StrictModel):
+    keyId: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=64)
+    apiKey: str = Field(default="", max_length=1024)
+    keyMask: str = Field(default="****", max_length=32)
+    weight: int = Field(default=100, ge=1, le=10000)
+    status: str = Field(default="ACTIVE", max_length=24)
+
+
+class ProviderSnapshotItemModel(StrictModel):
+    providerId: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    protocol: str = Field(default="OPENAI_COMPAT", max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    connectTimeoutMs: int = Field(default=8000, ge=500, le=60000)
+    readTimeoutMs: int = Field(default=60000, ge=1000, le=300000)
+    enabled: bool = True
+    keys: list[ProviderKeySnapshotModel] = Field(default_factory=list, max_length=64)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    compatOptions: dict[str, Any] = Field(default_factory=dict)
+
+
+class RouteTargetSnapshotModel(StrictModel):
+    targetId: str = Field(default="", max_length=64)
+    providerId: str = Field(min_length=1, max_length=64)
+    upstreamModel: str = Field(min_length=1, max_length=128)
+    priority: int = Field(default=10, ge=0, le=10000)
+    weight: int = Field(default=100, ge=1, le=10000)
+    dimensions: Optional[int] = Field(default=None)
+    enabled: bool = True
+
+
+class RoutingPolicySnapshotModel(StrictModel):
+    capability: str = Field(min_length=1, max_length=32)
+    strategy: str = Field(default="PRIORITY_FAILOVER", max_length=32)
+    maxAttempts: int = Field(default=3, ge=1, le=10)
+    firstTokenTimeoutMs: int = Field(default=15000, ge=1000, le=120000)
+    fallbackToEnv: bool = True
+    cbFailureThreshold: int = Field(default=3, ge=1, le=20)
+    cbCooldownSeconds: int = Field(default=20, ge=5, le=3600)
+    targets: list[RouteTargetSnapshotModel] = Field(default_factory=list, max_length=64)
+
+
+class ProviderSnapshotRequest(StrictModel):
+    revision: int = Field(ge=0)
+    providers: list[ProviderSnapshotItemModel] = Field(default_factory=list, max_length=128)
+    policies: list[RoutingPolicySnapshotModel] = Field(default_factory=list, max_length=16)
+
+
+class ProviderProbeRequest(StrictModel):
+    capability: str = Field(default="CHAT_MAIN", min_length=1, max_length=32)
+    protocol: str = Field(default="OPENAI_COMPAT", min_length=1, max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    apiKey: str = Field(min_length=1, max_length=1024)
+    model: str = Field(min_length=1, max_length=128)
+    timeoutMs: int = Field(default=10000, ge=1000, le=30000)
+    dimensions: Optional[int] = Field(default=None)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    compatOptions: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProviderDiscoverModelsRequest(StrictModel):
+    protocol: str = Field(default="OPENAI_COMPAT", min_length=1, max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    apiKey: str = Field(min_length=1, max_length=1024)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    timeoutMs: int = Field(default=12000, ge=1000, le=30000)
+
+
+class ProviderPlaygroundRequest(StrictModel):
+    capability: str = Field(default="CHAT_MAIN", min_length=1, max_length=32)
+    prompt: str = Field(default="", max_length=2000)
+    secondText: str = Field(default="", max_length=2000)
+    documents: list[str] = Field(default_factory=list, max_length=20)
+    imageBase64: str = Field(default="", max_length=2800000)
+    simulatePrimaryFailure: bool = False
+    maxTokens: int = Field(default=256, ge=16, le=2048)
+    timeoutMs: int = Field(default=20000, ge=1000, le=120000)
+
+
+class ProviderResetHealthRequest(StrictModel):
+    capability: str = Field(default="", max_length=32)
+    providerId: str = Field(default="", max_length=64)
+    keyId: str = Field(default="", max_length=64)
+
+
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     settings.validate()
@@ -470,6 +562,7 @@ def create_app(settings: Settings | None = None):
     app.state.store = store
     app.state.products = products
     app.state.gate = gate
+    app.state.provider_router = store.provider.router
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_request: Request, exc: RequestValidationError):
@@ -538,17 +631,38 @@ def create_app(settings: Settings | None = None):
     app.add_middleware(RequestBodyLimit, limit=_DEFAULT_BODY_LIMIT_BYTES)
     app.add_middleware(RequestContext)
 
+    def _chat_configured() -> bool:
+        p = store.provider
+        router = getattr(p, "router", None)
+        if router is not None:
+            if router.has_db_routes("CHAT_MAIN"):
+                return True
+            if not router.is_fallback_to_env_enabled("CHAT_MAIN"):
+                return False
+        return bool(getattr(store.settings, "llm_key", ""))
+
+    def _embedding_configured() -> bool:
+        p = store.provider
+        router = getattr(p, "router", None)
+        if router is not None:
+            if router.has_db_routes("EMBEDDING"):
+                return True
+            if not router.is_fallback_to_env_enabled("EMBEDDING"):
+                return False
+        return bool(getattr(store.settings, "embedding_key", ""))
+
     @app.get("/health")
     def health():
         return JSONResponse(
             content={
                 "status": "UP",
-                "llmConfigured": bool(settings.llm_key),
+                "llmConfigured": _chat_configured(),
                 "retrievalMode": store.provider.vector_mode,
                 "vectorStore": "MILVUS" if store.vector_backend == "milvus" else "LOCAL_SQLITE",
                 "productIndex": "MILVUS" if products.enabled else "DISABLED",
                 "redisConnected": store.provider.redis_connected,
                 "embeddingCacheHits": embedding_cache_hits(),
+                "providerRevision": app.state.provider_router.current_revision,
             },
             headers=_NO_STORE_HEADERS,
         )
@@ -568,8 +682,8 @@ def create_app(settings: Settings | None = None):
         values = diagnostics()
         dependencies = {}
         for name, configured in [
-            ("llm", bool(settings.llm_key)),
-            ("embedding", bool(settings.embedding_key)),
+            ("llm", _chat_configured()),
+            ("embedding", _embedding_configured()),
             ("product.search", products.enabled),
             ("milvus.knowledge", store.vector_backend == "milvus"),
             ("knowledge.index", True),
@@ -913,7 +1027,8 @@ def create_app(settings: Settings | None = None):
             def work():
                 deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
                 try:
-                    enable_preview = bool(request.streamText or request.streamBlocks or settings.llm_key)
+                    chat_configured = _chat_configured()
+                    enable_preview = bool(request.streamText or request.streamBlocks or chat_configured)
                     enable_delta = bool(request.streamText or request.streamBlocks)
                     enable_blocks = bool(request.streamBlocks)
                     extra_kwargs: dict[str, Any] = {}
@@ -939,7 +1054,7 @@ def create_app(settings: Settings | None = None):
                         request.semanticSkuIds,
                         _constraints=constraints_meta,
                         external_document_ids=request.externalDocumentIds,
-                        _stream_progress=progress if settings.llm_key else None,
+                        _stream_progress=progress if chat_configured else None,
                         answer_preview=request.answerPreview,
                         prior_proposal=request.priorProposal.model_dump() if request.priorProposal is not None else None,
                         exclude_sku_ids=request.excludeSkuIds or None,
@@ -990,7 +1105,7 @@ def create_app(settings: Settings | None = None):
                 thread = threading.Thread(target=ctx.run, args=(work,), name="ai-query-stream", daemon=True)
                 thread.start()
                 started = True
-                yield event("started", {"mode": "FULL_RESPONSE" if not settings.llm_key else "UPSTREAM_STREAMING_JSON"})
+                yield event("started", {"mode": "FULL_RESPONSE" if not _chat_configured() else "UPSTREAM_STREAMING_JSON"})
                 while True:
                     if await _safe_is_disconnected(http_request):
                         stopped.set()
@@ -1100,6 +1215,58 @@ def create_app(settings: Settings | None = None):
         finally:
             gate.release()
 
+    @app.put("/v1/internal/providers/snapshot", dependencies=[Depends(authorized)])
+    def apply_provider_snapshot(request: ProviderSnapshotRequest):
+        try:
+            result = app.state.provider_router.apply_snapshot(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="供应商路由快照无效")) from None
+
+    @app.post("/v1/internal/providers/probe", dependencies=[Depends(authorized)])
+    def probe_provider_endpoint(request: ProviderProbeRequest):
+        try:
+            result = app.state.provider_router.probe_endpoint(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="供应商探测参数或地址无效")) from None
+
+    @app.post("/v1/internal/providers/discover-models", dependencies=[Depends(authorized)])
+    def discover_provider_models(request: ProviderDiscoverModelsRequest):
+        try:
+            result = app.state.provider_router.discover_models(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="模型发现参数或地址无效")) from None
+
+    @app.post("/v1/internal/providers/playground", dependencies=[Depends(authorized)])
+    def run_provider_playground(request: ProviderPlaygroundRequest):
+        try:
+            result = app.state.provider_router.run_playground(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="路由演练参数无效")) from None
+
+    @app.get("/v1/internal/providers/health", dependencies=[Depends(authorized)])
+    def provider_router_health():
+        return JSONResponse(content=app.state.provider_router.health_snapshot(), headers=_NO_STORE_HEADERS)
+
+    @app.get("/v1/internal/providers/observability", dependencies=[Depends(authorized)])
+    def provider_router_observability():
+        return JSONResponse(content=app.state.provider_router.observability_snapshot(), headers=_NO_STORE_HEADERS)
+
+    @app.post("/v1/internal/providers/reset-health", dependencies=[Depends(authorized)])
+    def reset_provider_router_health(request: ProviderResetHealthRequest):
+        try:
+            result = app.state.provider_router.reset_health(
+                capability=request.capability,
+                provider_id=request.providerId,
+                key_id=request.keyId,
+            )
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="复位参数无效")) from None
+
     @app.get("/v1/diagnostics", dependencies=[Depends(authorized)])
     def dependency_diagnostics():
         return JSONResponse(content=diagnostics(), headers=_NO_STORE_HEADERS)
@@ -1107,7 +1274,10 @@ def create_app(settings: Settings | None = None):
     @app.get("/metrics", dependencies=[Depends(authorized)])
     def prometheus_metrics():
         return PlainTextResponse(
-            render_prometheus_metrics(gate.snapshot()),
+            render_prometheus_metrics(
+                gate.snapshot(),
+                provider_metrics=app.state.provider_router.prometheus_snapshot(),
+            ),
             media_type="text/plain; version=0.0.4; charset=utf-8",
             headers=_NO_STORE_HEADERS,
         )

@@ -401,7 +401,12 @@ export default {
     });
 
     const stageLabel = computed(() => guideStageLabel(streamStage.value));
-    const examples = computed(() => DEMO_PRODUCTS.slice(0, 3));
+    const examples = computed(() => {
+      const preferred = ['preview-p1', 'preview-p9', 'preview-p3']
+        .map((id) => DEMO_PRODUCTS.find((p) => p.productId === id))
+        .filter(Boolean);
+      return preferred.length === 3 ? preferred : DEMO_PRODUCTS.slice(0, 3);
+    });
     const items = computed(() =>
       preview
         ? examples.value.map((p) => ({
@@ -829,7 +834,7 @@ export default {
         }));
         selectedIds.value = examples.value.map((p) => skuOf(p).skuId);
         itemQuantities.value = seedQuantitiesFromItems(items.value);
-        lastBudgetMaxCent.value = 3000;
+        lastBudgetMaxCent.value = 2000;
       }
       const hadIncomingPrompt = Boolean(String(designTheme.aiPromptDraft || '').trim());
       consumeIncomingPrompt();

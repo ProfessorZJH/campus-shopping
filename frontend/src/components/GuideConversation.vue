@@ -1388,17 +1388,6 @@ watch(
               <Icon name="refresh" :size="14" :stroke="1.75" />
             </button>
             <button
-              v-if="canOpenCanvasForMessage(message, index)"
-              type="button"
-              class="chat-action-pill"
-              aria-label="在画布查看"
-              title="在画布查看"
-              @click="$emit('open-canvas', canvasTabForMessage(message))"
-            >
-              <Icon name="panelRight" :size="13" :stroke="1.75" />
-              <span>画布查看</span>
-            </button>
-            <button
               type="button"
               class="chat-action-btn"
               :class="{

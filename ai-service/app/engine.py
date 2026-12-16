@@ -368,21 +368,62 @@ def purchase_constraints(question: str, history: list[dict]) -> tuple[tuple[int 
     return (slot.budget_cent, slot.budget_state), (slot.quantity, slot.quantity_state)
 
 
-def _fast_aux_complete(provider: Any, system: str, payload: dict[str, Any], *, timeout_seconds: float = 2.0, max_completion_tokens: int = 160) -> Any:
-    """辅助查询改写/召回词扩展启用严格短超时与零重试，避免阻塞主回答首字延迟。"""
+def _env_llm_key(store: Any) -> str:
+    settings = getattr(store, 'settings', None)
+    if settings is not None:
+        return str(getattr(settings, 'llm_key', '') or '')
+    provider = getattr(store, 'provider', None)
+    return str(getattr(getattr(provider, 'settings', None), 'llm_key', '') or '')
+
+
+def _chat_enabled(store: Any) -> bool:
+    """动态判断主对话能力是否可用（支持热同步 DB 路由与 .env 基线回退，兼容单测/评测替换 store.settings）。"""
+    provider = getattr(store, 'provider', None)
+    router = getattr(provider, 'router', None) if provider is not None else None
+    if router is not None:
+        if router.has_db_routes('CHAT_MAIN'):
+            return True
+        if not router.is_fallback_to_env_enabled('CHAT_MAIN'):
+            return False
+    return bool(_env_llm_key(store))
+
+
+def _fast_chat_enabled(store: Any) -> bool:
+    """动态判断快速辅助槽位（CHAT_FAST -> CHAT_MAIN -> .env）是否可用。"""
+    provider = getattr(store, 'provider', None)
+    router = getattr(provider, 'router', None) if provider is not None else None
+    if router is not None:
+        if router.has_db_routes('CHAT_FAST'):
+            return True
+        if not router.is_fallback_to_env_enabled('CHAT_FAST'):
+            return False
+    return _chat_enabled(store)
+
+
+def _fast_aux_complete(
+    provider: Any,
+    system: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float = 2.0,
+    max_completion_tokens: int = 160,
+    capability: str = 'CHAT_FAST',
+) -> Any:
+    """辅助查询改写/召回词扩展启用严格短超时、零重试并优先路由至 CHAT_FAST 槽位。"""
     fn = provider.complete
     try:
         params = inspect.signature(fn).parameters
     except (TypeError, ValueError):
         params = {}
     if 'timeout_seconds' in params:
-        return fn(
-            system,
-            payload,
-            timeout_seconds=timeout_seconds,
-            max_retries=0,
-            max_completion_tokens=max_completion_tokens,
-        )
+        kwargs: dict[str, Any] = {
+            'timeout_seconds': timeout_seconds,
+            'max_retries': 0,
+            'max_completion_tokens': max_completion_tokens,
+        }
+        if 'capability' in params and params['capability'].kind != inspect.Parameter.VAR_KEYWORD:
+            kwargs['capability'] = capability
+        return fn(system, payload, **kwargs)
     return fn(system, payload)
 
 
@@ -391,7 +432,7 @@ def query_rewrite(question: str, history: list[dict], store: KnowledgeStore) -> 
     clean_history = sanitize_history(history)
     slot = track_slots(clean_question, clean_history)
     query = slot.clean_retrieval_query
-    if slot.is_followup and query != clean_question and store.settings.llm_key:
+    if slot.is_followup and query != clean_question and _fast_chat_enabled(store):
         try:
             candidate = _fast_aux_complete(
                 store.provider,
@@ -562,7 +603,7 @@ def recall_terms(
                         cat_fallbacks.append(s)
 
     model_terms: list[str] = []
-    if store.settings.llm_key and not (slot.is_canvas_add and priority_terms) and (followup or (not local and not priority_terms)):
+    if _fast_chat_enabled(store) and not (slot.is_canvas_add and priority_terms) and (followup or (not local and not priority_terms)):
         try:
             result = _fast_aux_complete(
                 store.provider,
@@ -1722,7 +1763,7 @@ def answer(
     )
     # 当明确是纯商品购物且经实时核验无任何可售候选时，直接确定性拒答（省去 3s 无效 LLM 调用并杜绝空候选幻觉）。
     zero_product_match = bool(offers and not knowledge_only and not candidates and not has_service_inquiry(question))
-    if store.settings.llm_key and answer_preview and not zero_product_match:
+    if _chat_enabled(store) and answer_preview and not zero_product_match:
         try:
             solved_ids = {r['skuId'] for r in local_recommendations if isinstance(r, dict) and r.get('skuId')}
             prioritized_candidates = (

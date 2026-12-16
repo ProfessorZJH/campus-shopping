@@ -76,13 +76,17 @@ class Settings:
     def resolved_knowledge_collection(self) -> str:
         return self.knowledge_collection or "campus_knowledge_v1"
 
-    @property
-    def resolved_knowledge_backend(self) -> str:
+    def resolve_knowledge_backend(self, *, embedding_configured: bool | None = None) -> str:
         if self.knowledge_vector_backend != "auto":
             return self.knowledge_vector_backend
-        if self.milvus_uri and self.embedding_key:
+        has_emb = bool(self.embedding_key) if embedding_configured is None else bool(embedding_configured)
+        if self.milvus_uri and has_emb:
             return "milvus"
         return "local"
+
+    @property
+    def resolved_knowledge_backend(self) -> str:
+        return self.resolve_knowledge_backend()
 
     @classmethod
     def from_env(cls):
@@ -142,11 +146,9 @@ class Settings:
             raise ValueError("MILVUS_TRANSPORT 必须是 auto、grpc 或 rest")
         if bool(self.milvus_uri)!=bool(self.milvus_token):
             raise ValueError("Milvus 的地址与凭据必须一起配置")
-        if self.milvus_uri and not (self.embedding_url and self.embedding_key and self.embedding_model):
-            raise ValueError("Milvus 语义索引必须配置完整 Embedding 模型")
         if self.knowledge_vector_backend == "milvus" and not self.milvus_uri:
             raise ValueError("KNOWLEDGE_VECTOR_BACKEND=milvus 必须配置 MILVUS_URI 与 MILVUS_TOKEN")
-        if self.resolved_knowledge_backend == "milvus" and self.resolved_knowledge_collection == self.product_collection:
+        if self.milvus_uri and self.knowledge_vector_backend != "local" and self.resolved_knowledge_collection == self.product_collection:
             raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
         for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
                                       (self.reranker_url, 'Reranker', False), (self.vision_url, 'Vision', False),

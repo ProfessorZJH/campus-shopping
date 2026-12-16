@@ -402,7 +402,7 @@ function onEscapeReview() {
         "
         class="pickup-queue-badge"
       >
-        取餐号 {{ order.pickup.pickupCode }}
+        取件码 {{ order.pickup.pickupCode }}
       </span>
       <span
         v-else-if="
@@ -411,7 +411,7 @@ function onEscapeReview() {
         "
         class="pickup-queue-badge is-paused"
       >
-        取餐码已暂停
+        取件码已暂停
       </span>
       <span v-if="order.pickupSlot && order.pickupSlot !== 'IMMEDIATE'" class="slot-chip">
         {{ order.pickupSlot }}

@@ -114,7 +114,9 @@ class ProductIndex:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.settings.milvus_uri and self.settings.embedding_key)
+        provider_emb = getattr(self.provider, "is_embedding_configured", None)
+        has_emb = bool(provider_emb) if provider_emb is not None else bool(self.settings.embedding_key)
+        return bool(self.settings.milvus_uri and has_emb)
 
     def _connect(self):
         if self._client is None:

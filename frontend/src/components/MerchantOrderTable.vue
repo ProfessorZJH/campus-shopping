@@ -62,7 +62,12 @@ defineEmits<{
             <small>{{ dateTime(order.createdAt) }}</small>
           </td>
           <td>
-            <div>{{ order.items?.[0]?.title || '—' }}</div>
+            <div class="ops-order-title-row">
+              <span>{{ order.items?.[0]?.title || '—' }}</span>
+              <span v-if="(order.items?.length || 0) > 1" class="ops-item-count-pill">
+                共 {{ order.items?.length }} 款
+              </span>
+            </div>
             <div
               v-if="order.buyerRemark || (order.pickupSlot && order.pickupSlot !== 'IMMEDIATE')"
               class="order-ritual-badges compact"
@@ -75,7 +80,7 @@ defineEmits<{
               </span>
             </div>
           </td>
-          <td>{{ money(order.totalCent) }}</td>
+          <td class="tabular-nums">{{ money(order.totalCent) }}</td>
           <td>
             <span class="status-tag" :class="order.status === 'COMPLETED' ? 'published' : 'draft'">
               {{ orderStatusLabel(order.status) }}

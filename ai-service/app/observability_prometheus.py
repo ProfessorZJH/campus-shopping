@@ -56,8 +56,16 @@ _KNOWN_STATIC_ROUTES = frozenset(
         "/v1/products/index",
         "/v1/products/search",
         "/v1/products/delete",
+        "/v1/products/image-search",
         "/v1/diagnostics",
         "/v1/extract",
+        "/v1/internal/providers/snapshot",
+        "/v1/internal/providers/probe",
+        "/v1/internal/providers/health",
+        "/v1/internal/providers/reset-health",
+        "/v1/internal/providers/discover-models",
+        "/v1/internal/providers/playground",
+        "/v1/internal/providers/observability",
     }
 )
 
@@ -668,6 +676,7 @@ def render_prometheus_exposition(
     route_lat_copy: Mapping[str, list[float]],
     err_reasons_copy: Mapping[tuple[str, str], int],
     gate_snapshot: dict[str, Any] | None = None,
+    provider_metrics: Mapping[str, Any] | None = None,
 ) -> str:
     """将已快照的可公开运维指标经由官方 prometheus_client 渲染为标准 Prometheus 0.0.4 文本（零原始 CR、零 NaN/Inf、零凭据）。"""
     calls_ops: dict[str, int] = {}
@@ -806,5 +815,72 @@ def render_prometheus_exposition(
                 value=float(dist_val),
             )
         )
+
+    if isinstance(provider_metrics, Mapping):
+        req_family = CounterMetricFamily(
+            "campus_ai_provider_requests",
+            "Total routed AI provider requests by capability, provider, and outcome.",
+            labels=["capability", "provider", "outcome"],
+        )
+        raw_reqs = provider_metrics.get("requests")
+        if isinstance(raw_reqs, Mapping):
+            for (cap, prov, outcome), cnt in sorted(raw_reqs.items()):
+                req_family.add_metric(
+                    [
+                        _sanitize_label_for_client(cap),
+                        _sanitize_label_for_client(prov),
+                        _sanitize_label_for_client(outcome),
+                    ],
+                    float(_safe_nonneg_int(cnt)),
+                )
+        families.append(req_family)
+
+        fo_family = CounterMetricFamily(
+            "campus_ai_provider_failovers",
+            "Total AI provider failovers by capability and error category.",
+            labels=["capability", "category"],
+        )
+        raw_fo = provider_metrics.get("failovers")
+        if isinstance(raw_fo, Mapping):
+            for (cap, cat), cnt in sorted(raw_fo.items()):
+                fo_family.add_metric(
+                    [_sanitize_label_for_client(cap), _sanitize_label_for_client(cat)],
+                    float(_safe_nonneg_int(cnt)),
+                )
+        families.append(fo_family)
+
+        tok_family = CounterMetricFamily(
+            "campus_ai_provider_tokens",
+            "Total AI provider token usage by capability, provider, and token type.",
+            labels=["capability", "provider", "type"],
+        )
+        raw_tok = provider_metrics.get("tokens")
+        if isinstance(raw_tok, Mapping):
+            for (cap, prov, ttype), cnt in sorted(raw_tok.items()):
+                tok_family.add_metric(
+                    [
+                        _sanitize_label_for_client(cap),
+                        _sanitize_label_for_client(prov),
+                        _sanitize_label_for_client(ttype),
+                    ],
+                    float(_safe_nonneg_int(cnt)),
+                )
+        families.append(tok_family)
+
+        deg_family = GaugeMetricFamily(
+            "campus_ai_provider_degraded_keys",
+            "Current number of degraded AI provider keys by capability and state.",
+            labels=["capability", "state"],
+        )
+        raw_deg = provider_metrics.get("degradedKeys")
+        if isinstance(raw_deg, Mapping) and raw_deg:
+            for (cap, st), cnt in sorted(raw_deg.items()):
+                deg_family.add_metric(
+                    [_sanitize_label_for_client(cap), _sanitize_label_for_client(st)],
+                    float(_safe_nonneg_int(cnt)),
+                )
+        else:
+            deg_family.add_metric(["ALL", "DEGRADED"], 0.0)
+        families.append(deg_family)
 
     return _render_families_text(families)

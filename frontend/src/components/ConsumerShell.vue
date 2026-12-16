@@ -1,7 +1,7 @@
 <script>
 import { go, store, preview, notify, replaceSession } from '../services/store.js';
 import { api } from '../services/api.js';
-import { designTheme } from '../services/design-theme.js';
+import { designTheme, toggleColorMode } from '../services/design-theme.js';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, provide, watch, onMounted, onUnmounted } from 'vue';
 
@@ -175,6 +175,7 @@ export default {
       store,
       preview,
       designTheme,
+      toggleColorMode,
       consumerMode,
       AUTH_PROMPTS,
       openConsumerLogin,
@@ -204,7 +205,7 @@ export default {
     :class="[
       'consumer-shell',
       'consumer-mode-' + consumerMode,
-      { 'consumer-page-ai': active === 'ai' },
+      { 'consumer-page-ai': active === 'ai', 'is-subpage-view': active !== 'home' },
     ]"
   >
     <!-- ==================== AI 导购全屏模式：100dvh × 100vw ChatGPT Web + Shopping Canvas 沉浸画布 ==================== -->
@@ -539,6 +540,18 @@ export default {
             >
               <Icon name="store" :size="12" /><span>{{ workbenchLabel }}</span>
             </a>
+            <button
+              type="button"
+              class="theme-mode-toggle"
+              :aria-label="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+              :title="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+              @click="toggleColorMode"
+            >
+              <Icon :name="designTheme.colorMode === 'dark' ? 'sun' : 'moon'" :size="13" />
+              <span class="bt-util-desktop">{{
+                designTheme.colorMode === 'dark' ? '浅色' : '夜间'
+              }}</span>
+            </button>
             <DesignVariantSwitcher />
           </div>
         </div>

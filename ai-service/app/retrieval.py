@@ -313,7 +313,7 @@ class KnowledgeStore:
     _CHUNK_CACHE_MAX = 4096
 
     def __init__(self, settings: Settings, *, milvus_client: Any = None):
-        self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
+        self.settings=settings;self.provider=Provider(settings);self.reranker=CrossEncoderReranker(settings, provider_router=self.provider.router);self.lock=threading.RLock();self._delete_epoch: dict[str,int]={};self._deleting: dict[str,int]={}
         self._milvus_lock=threading.Lock();self._milvus_client=milvus_client;self._milvus_verified_dims: dict[tuple[int, str], int]={}
         self._chunk_cache_lock=threading.Lock()
         self._doc_titles_cache: list[tuple[str, str]] | None = None
@@ -524,7 +524,10 @@ class KnowledgeStore:
         return scored[:30]
     @property
     def vector_backend(self) -> str:
-        return self.settings.resolved_knowledge_backend
+        provider_emb = getattr(self.provider, "is_embedding_configured", None)
+        return self.settings.resolve_knowledge_backend(
+            embedding_configured=bool(provider_emb) if provider_emb is not None else None
+        )
 
     @property
     def knowledge_collection(self) -> str:

@@ -2,7 +2,7 @@
 
 > 本文件由 `python scripts/generate-api-contract.py` 从当前 Controller/DTO **生成**；禁止手工追加旧版路由。
 > 路由/字段来自源码；必填、范围、枚举由 `scripts/api_contract_rules.py` 显式核对合并。业务规则见 [行为契约](behavior-v1.1.md)，
-> 机器可读的 119 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
+> 机器可读的 137 条接口、参数、返回结构见 [OpenAPI JSON](openapi.json)，可在 CI 运行 `--check` 发现漂移。
 
 ## 统一约定
 
@@ -17,7 +17,7 @@
 - 字段约束描述规范化后的输入，Java 字符长度按 UTF-16 单元；商品创建必填 skus，编辑必填 expectedVersion，退款审核必填 reason。
 - 本文件是契约，运行证据另见 docs/testing/CONTRACT-DATABASE-API-AUDIT-09.md。
 
-## 全量路由（共 119 条，按 13 个 Controller 中文模块分包）
+## 全量路由（共 137 条，按 13 个 Controller 中文模块分包）
 
 | 模块分包 | 方法 | 路径 | 接口说明 | 请求参数 / 主体 | data 类型 | 访问控制 | 实现类 |
 |---|---|---|---|---|---|---|---|
@@ -140,6 +140,24 @@
 | 15-可观测性与运行指标 | `GET` | `/api/v1/admin/observability/snapshot` | 平台获取可观测性与延迟分位快照 | — | `ObservabilitySnapshotResponseDTO` | platform-admin | `ObservabilityController.java` |
 | 16-商户经营洞察 | `GET` | `/api/v1/merchants/{merchantId}/insights` | 商户查询经营健康度与补货洞察 | merchantId:String、days?:int | `MerchantInsightsResponseDTO` | authenticated + domain ACL | `MerchantInsightsController.java` |
 | 17-平台治理总览 | `GET` | `/api/v1/admin/governance/overview` | 平台获取运营治理健康总览 | days?:Integer | `PlatformGovernanceOverviewResponseDTO` | platform-admin | `PlatformGovernanceController.java` |
+| 18-AI供应商与能力路由管理 | `GET` | `/api/v1/admin/ai/providers` | 查询全部 AI 供应商与脱敏 Key 池 | — | `AiProviderListResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/providers` | 创建 AI 供应商 | body:CreateAiProviderRequestDTO | `AiProviderMutationResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/providers/models/discover` | 在线拉取上游可用模型列表并智能分类 | body:DiscoverAiModelsRequestDTO | `AiProviderModelDiscoveryResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `GET` | `/api/v1/admin/ai/providers/presets` | 查询内置 AI 供应商预设模板 | — | `List<AiProviderPresetResponseDTO>` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/providers/probe` | 在线连通性探活与首字延迟测速 | body:ProbeAiProviderRequestDTO | `AiProviderProbeResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `DELETE` | `/api/v1/admin/ai/providers/{providerId}` | 删除 AI 供应商 | providerId:String | `AiSyncResultResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `PUT` | `/api/v1/admin/ai/providers/{providerId}` | 更新 AI 供应商基础配置 | providerId:String、body:UpdateAiProviderRequestDTO | `AiProviderMutationResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/providers/{providerId}/keys` | 为供应商追加加密 API Key | providerId:String、body:CreateAiProviderKeyRequestDTO | `AiProviderKeyMutationResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/providers/{providerId}/keys/batch` | 批量加密导入多条 API Key | providerId:String、body:BatchCreateAiProviderKeysRequestDTO | `BatchCreateAiProviderKeysResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `DELETE` | `/api/v1/admin/ai/providers/{providerId}/keys/{keyId}` | 删除指定 API Key | providerId:String、keyId:String | `AiSyncResultResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `PUT` | `/api/v1/admin/ai/providers/{providerId}/keys/{keyId}` | 更新或轮换指定 API Key | providerId:String、keyId:String、body:UpdateAiProviderKeyRequestDTO | `AiProviderKeyMutationResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `PUT` | `/api/v1/admin/ai/providers/{providerId}/models` | 保存 AI 供应商持久模型目录 | providerId:String、body:SaveAiProviderModelsRequestDTO | `AiProviderModelCatalogResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `GET` | `/api/v1/admin/ai/routing` | 查询五类 AI 能力槽位路由总览 | — | `AiRoutingOverviewResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `GET` | `/api/v1/admin/ai/routing/observability` | 查询 AI 路由运行观测与故障转移事件流 | — | `AiRoutingObservabilityResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/routing/sync` | 手动触发权威配置快照全量热同步 | — | `AiSyncResultResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `PUT` | `/api/v1/admin/ai/routing/{capability}` | 更新指定能力槽位路由策略与目标链 | capability:String、body:UpdateAiRoutingPolicyRequestDTO | `AiRoutingMutationResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/routing/{capability}/playground` | 执行能力槽位实时路由演练与故障转移追踪 | capability:String、body:AiRoutingPlaygroundRequestDTO | `AiRoutingPlaygroundResponseDTO` | platform-admin | `AdminAiProviderController.java` |
+| 18-AI供应商与能力路由管理 | `POST` | `/api/v1/admin/ai/routing/{capability}/reset-health` | 复位能力槽位或节点冷却与熔断态 | capability:String、body:ResetAiHealthRequestDTO | `AiSyncResultResponseDTO` | platform-admin | `AdminAiProviderController.java` |
 
 ## DTO 字段索引
 
@@ -153,6 +171,122 @@
 
 `id`、`orderId`、`merchantId`、`status`、`reason`、`decisionReason`、`createdAt`、`evidenceImageUrl`
 
+### `AiDegradedHealthItemResponseDTO`
+
+`capability`、`providerId`、`providerName`、`keyId`、`keyLabel`、`keyMask`、`state`、`circuitState`、`cooldownRemainingSec`、`lastErrorCategory`、`lastHttpStatus`、`failureCount`
+
+### `AiErrorBreakdownItemResponseDTO`
+
+`category`、`count`
+
+### `AiKeyRuntimeHealthResponseDTO`
+
+`state`、`cooldownRemainingSec`、`ewmaTtftMs`、`lastErrorCategory`、`lastHttpStatus`、`successCount`、`failureCount`、`failoverCount`、`circuitState`、`failuresInWindow`、`promptTokens`、`completionTokens`、`totalTokens`、`lastSuccessAt`、`lastFailureAt`
+
+### `AiObservabilitySummaryResponseDTO`
+
+`totalRequests`、`successRequests`、`failedRequests`、`failoverSuccessCount`、`successRate`、`avgTtftMs`、`p50TtftMs`、`p95TtftMs`、`promptTokens`、`completionTokens`、`totalTokens`、`activeCooldownCount`、`circuitOpenCount`、`exhaustedKeyCount`
+
+### `AiPlaygroundHopResponseDTO`
+
+`attempt`、`tierCode`、`providerId`、`providerName`、`keyMask`、`model`、`ok`、`httpStatus`、`errorCategory`、`safeMessage`、`ttftMs`、`totalMs`、`simulated`
+
+### `AiPlaygroundRerankItemResponseDTO`
+
+`index`、`score`、`text`
+
+### `AiProviderCompatOptionsDTO`
+
+`rerankAdapter`、`tokenParam`、`supportsJsonMode`、`supportsStreamUsage`
+
+### `AiProviderEndpointPathsDTO`
+
+`chatPath`、`embeddingPath`、`rerankPath`、`modelsPath`
+
+### `AiProviderKeyMutationResponseDTO`
+
+`key`、`revision`、`syncStatus`
+
+### `AiProviderKeyResponseDTO`
+
+`keyId`、`providerId`、`label`、`keyMask`、`hasKey`、`weight`、`status`、`lastProbeOk`、`lastProbeHttpStatus`、`lastProbeLatencyMs`、`lastProbeError`、`lastProbeAt`、`runtimeHealth`、`createdAt`、`updatedAt`
+
+### `AiProviderListResponseDTO`
+
+`revision`、`syncStatus`、`pythonRevision`、`items`
+
+### `AiProviderModelCatalogResponseDTO`
+
+`providerId`、`modelsSyncedAt`、`enabledModelCount`、`totalModelCount`、`models`
+
+### `AiProviderModelDiscoveryResponseDTO`
+
+`ok`、`httpStatus`、`totalMs`、`errorCategory`、`safeMessage`、`persisted`、`modelsSyncedAt`、`models`
+
+### `AiProviderModelResponseDTO`
+
+`modelId`、`displayName`、`capabilities`、`suggestedDimensions`、`contextLength`、`source`、`manualOverride`、`enabled`、`updatedAt`
+
+### `AiProviderModelUpsertRequestDTO`
+
+`modelId`、`displayName`、`capabilities`、`suggestedDimensions`、`contextLength`、`source`、`manualOverride`、`enabled`
+
+### `AiProviderMutationResponseDTO`
+
+`provider`、`revision`、`syncStatus`
+
+### `AiProviderPresetResponseDTO`
+
+`presetCode`、`displayName`、`protocol`、`defaultBaseUrl`、`suggestedChatModels`、`suggestedEmbeddingModels`、`suggestedVisionModels`、`suggestedRerankerModels`、`description`
+
+### `AiProviderProbeResponseDTO`
+
+`ok`、`httpStatus`、`ttftMs`、`totalMs`、`detectedDimensions`、`errorCategory`、`safeMessage`
+
+### `AiProviderResponseDTO`
+
+`providerId`、`name`、`presetCode`、`protocol`、`baseUrl`、`egressProxyUrl`、`connectTimeoutMs`、`readTimeoutMs`、`status`、`remark`、`extraHeaders`、`endpointPaths`、`compatOptions`、`modelsSyncedAt`、`enabledModelCount`、`totalModelCount`、`models`、`createdAt`、`updatedAt`、`activeKeyCount`、`keys`
+
+### `AiRouteTargetRequestDTO`
+
+`targetId`、`providerId`、`upstreamModel`、`priority`、`weight`、`dimensions`、`enabled`
+
+### `AiRouteTargetResponseDTO`
+
+`targetId`、`capability`、`providerId`、`providerName`、`providerStatus`、`upstreamModel`、`priority`、`weight`、`dimensions`、`enabled`、`activeKeyCount`、`healthState`、`ewmaTtftMs`、`failoverCount`
+
+### `AiRoutingEventResponseDTO`
+
+`eventId`、`timestamp`、`capability`、`strategy`、`outcome`、`failoverOccurred`、`totalMs`、`ttftMs`、`promptTokens`、`completionTokens`、`winningProviderName`、`winningKeyMask`、`winningModel`、`errorCategory`、`attemptsCount`、`hopsSummary`
+
+### `AiRoutingMutationResponseDTO`
+
+`policy`、`revision`、`syncStatus`
+
+### `AiRoutingObservabilityResponseDTO`
+
+`revision`、`pythonRevision`、`syncStatus`、`windowSeconds`、`summary`、`errorBreakdown`、`degradedItems`、`recentEvents`
+
+### `AiRoutingOverviewResponseDTO`
+
+`revision`、`pythonRevision`、`syncStatus`、`policies`
+
+### `AiRoutingPlaygroundRequestDTO`
+
+`prompt`、`secondText`、`documents`、`imageBase64`、`simulatePrimaryFailure`、`maxTokens`、`timeoutMs`
+
+### `AiRoutingPlaygroundResponseDTO`
+
+`ok`、`capability`、`strategy`、`winningProviderId`、`winningProviderName`、`winningKeyMask`、`winningModel`、`usedEnvFallback`、`ttftMs`、`totalMs`、`tokensPerSec`、`promptTokens`、`completionTokens`、`totalTokens`、`outputPreview`、`detectedDimensions`、`embeddingSimilarity`、`rerankResults`、`errorCategory`、`safeMessage`、`hops`
+
+### `AiRoutingPolicyResponseDTO`
+
+`capability`、`strategy`、`maxAttempts`、`firstTokenTimeoutMs`、`fallbackToEnv`、`cbFailureThreshold`、`cbCooldownSeconds`、`revision`、`updatedAt`、`envFallbackAvailable`、`targets`
+
+### `AiSyncResultResponseDTO`
+
+`revision`、`syncStatus`、`pythonRevision`、`message`
+
 ### `AuditLogPageResponseDTO`
 
 `items`、`size`、`hasNext`、`nextCursor`
@@ -160,6 +294,14 @@
 ### `AuditLogResponseDTO`
 
 `id`、`actorUserId`、`action`、`targetId`、`merchantId`、`detail`、`createdAt`
+
+### `BatchCreateAiProviderKeysRequestDTO`
+
+`items`
+
+### `BatchCreateAiProviderKeysResponseDTO`
+
+`createdCount`、`skippedCount`、`keys`、`revision`、`syncStatus`
 
 ### `CartAddRequestDTO`
 
@@ -213,6 +355,14 @@
 
 `conversationId`、`status`、`cancelRequestedAt`
 
+### `CreateAiProviderKeyRequestDTO`
+
+`label`、`apiKey`、`weight`、`status`
+
+### `CreateAiProviderRequestDTO`
+
+`name`、`presetCode`、`protocol`、`baseUrl`、`egressProxyUrl`、`connectTimeoutMs`、`readTimeoutMs`、`status`、`remark`、`extraHeaders`、`endpointPaths`、`compatOptions`、`initialKeyLabel`、`initialApiKey`、`initialKeyWeight`
+
 ### `CsrfTokenResponseDTO`
 
 `headerName`、`token`
@@ -220,6 +370,10 @@
 ### `CurrentUserResponseDTO`
 
 `userId`、`username`、`displayName`、`status`
+
+### `DiscoverAiModelsRequestDTO`
+
+`providerId`、`keyId`、`protocol`、`baseUrl`、`egressProxyUrl`、`apiKey`、`extraHeaders`、`endpointPaths`、`timeoutMs`、`persist`
 
 ### `DiscoveryHomeResponseDTO`
 
@@ -357,6 +511,10 @@
 
 `priceCent`、`expectedVersion`
 
+### `ProbeAiProviderRequestDTO`
+
+`capability`、`providerId`、`keyId`、`protocol`、`baseUrl`、`egressProxyUrl`、`apiKey`、`model`、`dimensions`、`extraHeaders`、`endpointPaths`、`compatOptions`、`timeoutMs`
+
 ### `ProductImageUploadDTO`
 
 `url`
@@ -417,6 +575,10 @@
 
 `quantity`
 
+### `ResetAiHealthRequestDTO`
+
+`providerId`、`keyId`
+
 ### `RestockAlertResponseDTO`
 
 `skuId`、`productId`、`productTitle`、`specKey`、`available`、`recentSoldQuantity`、`estimatedDaysOfCover`、`suggestedRestockQuantity`、`urgency`
@@ -440,6 +602,10 @@
 ### `RouteMetricResponseDTO`
 
 `method`、`route`、`count`、`status2xx`、`status4xx`、`status5xx`、`avgLatencyMs`、`p50LatencyMs`、`p95LatencyMs`、`p99LatencyMs`、`maxLatencyMs`
+
+### `SaveAiProviderModelsRequestDTO`
+
+`models`
 
 ### `SkuRequestDTO`
 
@@ -496,6 +662,18 @@
 ### `UiStateDTO`
 
 `selectedSkuIds`、`itemQuantities`、`activeCanvasTab`
+
+### `UpdateAiProviderKeyRequestDTO`
+
+`label`、`apiKey`、`weight`、`status`
+
+### `UpdateAiProviderRequestDTO`
+
+`name`、`presetCode`、`protocol`、`baseUrl`、`egressProxyUrl`、`connectTimeoutMs`、`readTimeoutMs`、`status`、`remark`、`extraHeaders`、`endpointPaths`、`compatOptions`
+
+### `UpdateAiRoutingPolicyRequestDTO`
+
+`strategy`、`maxAttempts`、`firstTokenTimeoutMs`、`fallbackToEnv`、`cbFailureThreshold`、`cbCooldownSeconds`、`targets`
 
 ### `VerifyPickupRequestDTO`
 

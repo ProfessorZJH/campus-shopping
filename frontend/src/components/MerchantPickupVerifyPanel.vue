@@ -4,6 +4,7 @@ export interface PickupOrderItem {
   title: string;
   specKey?: string;
   quantity: number;
+  imageUrl?: string | null;
 }
 
 export interface PickupOrderView {
@@ -165,6 +166,7 @@ export function computeOrderReminder(
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
 import {
   orderStatusLabel,
@@ -380,10 +382,14 @@ async function submitOrderVerify() {
     </div>
     <div v-if="inspectorReminder" class="inline-error">{{ inspectorReminder }}</div>
     <div class="inspector-row">
-      <span>金额</span><b class="red-text">{{ money(selectedOrder.totalCent) }}</b>
+      <span>实付金额</span
+      ><b class="inspector-amount-val tabular-nums">{{ money(selectedOrder.totalCent) }}</b>
     </div>
     <div v-for="i in selectedOrder.items" :key="i.skuId" class="order-detail-line">
-      <span class="mini-icon"><Icon name="package" /></span>
+      <span v-if="i.imageUrl" class="order-detail-thumb">
+        <ProductImage :src="i.imageUrl" :alt="i.title" />
+      </span>
+      <span v-else class="mini-icon"><Icon name="package" /></span>
       <div>
         <strong>{{ i.title }}</strong>
         <small>{{ i.specKey }} × {{ i.quantity }}</small>
@@ -397,7 +403,7 @@ async function submitOrderVerify() {
           selectedOrder.pickup?.status === 'WAIT_PREP'
         "
         type="button"
-        class="outline-button"
+        class="teal-button"
         :disabled="!canAct"
         @click="$emit('prepare', { order: selectedOrder, ready: false })"
       >

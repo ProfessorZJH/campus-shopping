@@ -158,7 +158,10 @@ export function resolveOrderIdempotencyState(
 <script setup lang="ts">
 import { computed } from 'vue';
 import ProductImage from './ProductImage.vue';
-import { money } from '../services/store.js';
+
+function formatFixedMoney(cent: number): string {
+  return '¥' + (Number(cent || 0) / 100).toFixed(2);
+}
 
 const props = withDefaults(
   defineProps<{
@@ -214,7 +217,7 @@ function canIncrease(item: CartLineItem): boolean {
       <Icon name="store" :size="15" class="cart-store-icon" />
       <strong>{{ merchantTitle }}</strong>
       <span class="cart-store-tag">到店自提免运费</span>
-      <span class="cart-store-total">{{ money(group.total) }}</span>
+      <span class="cart-store-total">{{ formatFixedMoney(group.total) }}</span>
     </button>
 
     <div v-for="i in group.rows" :key="i.skuId" class="cart-line">
@@ -244,7 +247,7 @@ function canIncrease(item: CartLineItem): boolean {
       </div>
 
       <div class="cart-col-price">
-        <b class="cart-unit-price">{{ money(i.priceCent) }}</b>
+        <b class="cart-unit-price">{{ formatFixedMoney(i.priceCent) }}</b>
       </div>
 
       <div class="cart-col-qty">
@@ -270,7 +273,7 @@ function canIncrease(item: CartLineItem): boolean {
       </div>
 
       <div class="cart-col-sub">
-        <b class="cart-line-subtotal">{{ money(calcCartLineSubtotalCent(i)) }}</b>
+        <b class="cart-line-subtotal">{{ formatFixedMoney(calcCartLineSubtotalCent(i)) }}</b>
       </div>
 
       <div class="cart-col-act">

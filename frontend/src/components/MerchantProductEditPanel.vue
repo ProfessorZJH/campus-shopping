@@ -193,9 +193,6 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
         >
           {{ selected.status === 'PUBLISHED' ? '下架商品' : '上架商品' }}
         </button>
-        <small class="inspector-version-pill" :title="'乐观锁版本 v' + (selected.version ?? 0)">
-          v{{ selected.version ?? 0 }}
-        </small>
       </div>
     </div>
 

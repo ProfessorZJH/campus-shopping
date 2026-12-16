@@ -83,6 +83,10 @@
     {
       "name": "17-平台治理总览",
       "description": "平台管理员只读查询全站商户经营、入驻待审、商品上架、售后争议与知识库索引健康治理总览与风险告警。"
+    },
+    {
+      "name": "18-AI供应商与能力路由管理",
+      "description": "平台管理员管理 OpenAI 兼容 AI 供应商、单供应商多加密 Key 池、在线连通性测速、五类能力槽位路由降级策略与零重启热同步。"
     }
   ],
   "paths": {
@@ -22657,6 +22661,3191 @@
           }
         ]
       }
+    },
+    "/api/v1/admin/ai/providers": {
+      "get": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "查询全部 AI 供应商与脱敏 Key 池",
+        "description": "返回平台已配置的全部 AI 供应商、加密 Key 池脱敏掩码及合并自 Python 数据面的实时健康与同步版本号（永不回显明文密钥）。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "AdminAiProviderController_listProviders",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "listProviders",
+        "x-authorization": "platform-admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderListResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "创建 AI 供应商",
+        "description": "校验外部地址 SSRF 安全并保存新供应商，可选附带初始 API Key（AES-256-GCM 加密落库并写入脱敏审计），事务提交后热同步至 Python。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_createProvider",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "createProvider",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderMutationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAiProviderRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/models/discover": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "在线拉取上游可用模型列表并智能分类",
+        "description": "通过 Python SSRF 校验客户端直连上游 /models 端点并自动标注能力标签与推荐向量维度；已保存供应商合并持久化目录并保留手工覆写，草稿模式仅探测不落库。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_discoverModels",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "discoverModels",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderModelDiscoveryResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverAiModelsRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/presets": {
+      "get": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "查询内置 AI 供应商预设模板",
+        "description": "返回 DeepSeek、通义千问、硅基流动、OpenRouter、OpenAI、Gemini 兼容、智谱 GLM 及自定义等内置 OpenAI 兼容供应商预设与建议模型列表。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "AdminAiProviderController_presets",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "presets",
+        "x-authorization": "platform-admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AiProviderPresetResponseDTO"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ai/providers/probe": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "在线连通性探活与首字延迟测速",
+        "description": "支持已保存 Key（服务端解密）或草稿配置发起有界最小探测请求，返回 TTFT 与脱敏错误分类，绝不污染线上熔断计数器。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_probe",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "probe",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderProbeResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeAiProviderRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{providerId}": {
+      "delete": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "删除 AI 供应商",
+        "description": "受路由引用保护：若仍被已启用能力路由目标引用则拒绝删除；否则清理停用引用与 Key 池并热同步。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_deleteProvider",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "deleteProvider",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiSyncResultResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "更新 AI 供应商基础配置",
+        "description": "修改供应商名称、地址、代理、超时与启停状态，保持既有加密 API Key 池不变并递增版本号热同步。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_updateProvider",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "updateProvider",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderMutationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAiProviderRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{providerId}/keys": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "为供应商追加加密 API Key",
+        "description": "在指定供应商下新增一条带独立权重与状态的加密 API Key，返回脱敏掩码并热同步。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_createKey",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "createKey",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderKeyMutationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAiProviderKeyRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{providerId}/keys/batch": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "批量加密导入多条 API Key",
+        "description": "单次接受 1～50 条 API Key，批内自动明文去重并以 AES-256-GCM 加密，在单次短事务内批量落库、推进版本号并一次性热同步至 Python。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_batchCreateKeys",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "batchCreateKeys",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/BatchCreateAiProviderKeysResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCreateAiProviderKeysRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{providerId}/keys/{keyId}": {
+      "delete": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "删除指定 API Key",
+        "description": "删除供应商下的指定密钥条目、记录脱敏审计并热同步至 Python 数据面。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_deleteKey",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "deleteKey",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 API Key 记录 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiSyncResultResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "更新或轮换指定 API Key",
+        "description": "apiKey 留空时保持既有密文不变；提交新 apiKey 时轮换密文、自动复位 EXHAUSTED 状态并清空数据面冷却。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_updateKey",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "updateKey",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 API Key 记录 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderKeyMutationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAiProviderKeyRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{providerId}/models": {
+      "put": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "保存 AI 供应商持久模型目录",
+        "description": "声明式维护指定供应商的可用模型目录、启用开关、能力标签覆写与手工添加模型条目。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_saveProviderModels",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "saveProviderModels",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 供应商 ID（UUID）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiProviderModelCatalogResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAiProviderModelsRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/routing": {
+      "get": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "查询五类 AI 能力槽位路由总览",
+        "description": "固定顺序返回 CHAT_MAIN、CHAT_FAST、EMBEDDING、VISION、RERANKER 五个槽位的路由策略、目标映射、实时健康态与 .env 回退可用性。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "AdminAiProviderController_getRouting",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "getRouting",
+        "x-authorization": "platform-admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiRoutingOverviewResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ai/routing/observability": {
+      "get": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "查询 AI 路由运行观测与故障转移事件流",
+        "description": "返回滚动时间窗内请求成功率、TTFT 分位延迟、Token 消耗、错误分类分布、冷却/熔断降级矩阵与近期脱敏故障转移事件流。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）。",
+        "operationId": "AdminAiProviderController_observability",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "observability",
+        "x-authorization": "platform-admin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiRoutingObservabilityResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ai/routing/sync": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "手动触发权威配置快照全量热同步",
+        "description": "强制将当前 MySQL 权威供应商与路由配置快照立即推送至 Python 数据面，用于数据面重启后快速自愈。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_syncRouting",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "syncRouting",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiSyncResultResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ai/routing/{capability}": {
+      "put": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "更新指定能力槽位路由策略与目标链",
+        "description": "声明式全量替换指定能力槽位的选路策略、熔断参数与目标模型链，校验 EMBEDDING 向量维度一致性后递增版本号热同步。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_updateRouting",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "updateRouting",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 能力槽位标识（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER；reset-health 另支持 ALL）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiRoutingMutationResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAiRoutingPolicyRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/routing/{capability}/playground": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "执行能力槽位实时路由演练与故障转移追踪",
+        "description": "通过 Python ProviderRouter 对五类能力槽位发起有界实时测试，支持安全模拟首跳故障以验证自动切流，绝不将提示词与输出写入日志或数据库。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_playground",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "playground",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 能力槽位标识（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER；reset-health 另支持 ALL）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiRoutingPlaygroundResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRoutingPlaygroundRequestDTO"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/routing/{capability}/reset-health": {
+      "post": {
+        "tags": [
+          "18-AI供应商与能力路由管理"
+        ],
+        "x-apifox-folder": "18-AI供应商与能力路由管理",
+        "summary": "复位能力槽位或节点冷却与熔断态",
+        "description": "清空指定能力槽位（或 ALL）、供应商或 Key 的冷却、EXHAUSTED 标记与熔断失败计数并记录审计日志。\n\n访问权限：需登录且具备平台管理员角色（PLATFORM_ADMIN）；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "AdminAiProviderController_resetHealth",
+        "x-java-controller": "AdminAiProviderController.java",
+        "x-java-method": "resetHealth",
+        "x-authorization": "platform-admin",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI 能力槽位标识（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER；reset-health 另支持 ALL）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功 code=0000；业务失败仍可能 HTTP 200 且 code 非 0000",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "成功响应信封",
+                      "required": [
+                        "code",
+                        "info",
+                        "data"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "0000",
+                          "description": "业务成功固定返回 0000"
+                        },
+                        "info": {
+                          "type": "string",
+                          "description": "成功提示信息"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/AiSyncResultResponseDTO"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0004：未登录或会话失效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0005/A0006/A0003：CSRF/授权/账号状态拒绝。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：JSON/参数绑定错误；小数不可绑定到整数，禁止尾随 JSON。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：无此 API 路由；私有路径先鉴权。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：方法不支持，附 Allow。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过 3,000,000 字节。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0001：账号状态服务暂不可用，失败关闭。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-maxRequestBodyBytes": 3000000,
+        "requestBody": {
+          "required": true,
+          "description": "JSON 请求体（UTF-8，严禁小数截断整数与尾随垃圾字符）",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetAiHealthRequestDTO"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -22848,6 +26037,2186 @@
         "x-nullable-fields": [],
         "title": "售后退款/争议单详情响应"
       },
+      "AiDegradedHealthItemResponseDTO": {
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string",
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "providerName": {
+            "type": "string",
+            "description": "关联 AI 供应商展示名称"
+          },
+          "keyId": {
+            "type": "string",
+            "description": "API Key 记录唯一标识 ID（UUID）"
+          },
+          "keyLabel": {
+            "type": "string",
+            "description": "关联 API Key 展示标签"
+          },
+          "keyMask": {
+            "type": "string",
+            "description": "不可逆脱敏后的密钥掩码（如 sk-****a1b2）"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "COOLDOWN",
+              "EXHAUSTED",
+              "CIRCUIT_OPEN",
+              "DISABLED",
+              "UNKNOWN"
+            ],
+            "description": "数据面实时运行健康态（HEALTHY / COOLDOWN / EXHAUSTED / CIRCUIT_OPEN / UNKNOWN）"
+          },
+          "circuitState": {
+            "type": "string",
+            "description": "当前熔断状态（CLOSED / HALF_OPEN / OPEN）"
+          },
+          "cooldownRemainingSec": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前剩余冷却秒数（健康态为 0）"
+          },
+          "lastErrorCategory": {
+            "type": "string",
+            "description": "最近一次上游调用失败的脱敏错误分类（无失败时为空字符串）"
+          },
+          "lastHttpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次上游调用返回的 HTTP 状态码（未调用过时为 null）"
+          },
+          "failureCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该节点累计调用失败次数"
+          }
+        },
+        "description": "AI 路由运行观测降级、冷却或熔断节点明细响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiDegradedHealthItemResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "capability",
+          "providerId",
+          "providerName",
+          "keyId",
+          "keyLabel",
+          "keyMask",
+          "state",
+          "circuitState",
+          "cooldownRemainingSec",
+          "lastErrorCategory",
+          "lastHttpStatus",
+          "failureCount"
+        ],
+        "x-nullable-fields": [
+          "lastHttpStatus"
+        ],
+        "title": "AI 路由运行观测降级、冷却或熔断节点明细响应"
+      },
+      "AiErrorBreakdownItemResponseDTO": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "滚动窗口内的脱敏错误分类编码（如 RATE_LIMIT / AUTH_FAILED / TIMEOUT）"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该错误分类在滚动窗口内的出现次数"
+          }
+        },
+        "description": "AI 路由运行观测错误分类计数项响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiErrorBreakdownItemResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "category",
+          "count"
+        ],
+        "x-nullable-fields": [],
+        "title": "AI 路由运行观测错误分类计数项响应"
+      },
+      "AiKeyRuntimeHealthResponseDTO": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "COOLDOWN",
+              "EXHAUSTED",
+              "CIRCUIT_OPEN",
+              "DISABLED",
+              "UNKNOWN"
+            ],
+            "description": "数据面实时运行健康态（HEALTHY / COOLDOWN / EXHAUSTED / CIRCUIT_OPEN / UNKNOWN）"
+          },
+          "cooldownRemainingSec": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前剩余冷却秒数（健康态为 0）"
+          },
+          "ewmaTtftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "滑动平均首字延迟（EWMA TTFT，毫秒；尚无样本时为 null）"
+          },
+          "lastErrorCategory": {
+            "type": "string",
+            "description": "最近一次上游调用失败的脱敏错误分类（无失败时为空字符串）"
+          },
+          "lastHttpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次上游调用返回的 HTTP 状态码（未调用过时为 null）"
+          },
+          "successCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该节点累计调用成功次数"
+          },
+          "failureCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该节点累计调用失败次数"
+          },
+          "failoverCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该节点累计触发故障转移切出的次数"
+          },
+          "circuitState": {
+            "type": "string",
+            "description": "当前熔断状态（CLOSED / HALF_OPEN / OPEN）"
+          },
+          "failuresInWindow": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前滑动窗口内累计失败次数"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计输入提示 Token 数"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计生成补全 Token 数"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计消耗总 Token 数"
+          },
+          "lastSuccessAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次成功调用时间戳（ISO-8601 UTC，尚无记录时为 null）"
+          },
+          "lastFailureAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次失败调用时间戳（ISO-8601 UTC，尚无记录时为 null）"
+          }
+        },
+        "description": "单条 API Key 在 Python 数据面的实时健康与冷却遥测响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiKeyRuntimeHealthResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "state",
+          "cooldownRemainingSec",
+          "ewmaTtftMs",
+          "lastErrorCategory",
+          "lastHttpStatus",
+          "successCount",
+          "failureCount",
+          "failoverCount",
+          "circuitState",
+          "failuresInWindow",
+          "promptTokens",
+          "completionTokens",
+          "totalTokens",
+          "lastSuccessAt",
+          "lastFailureAt"
+        ],
+        "x-nullable-fields": [
+          "ewmaTtftMs",
+          "lastHttpStatus",
+          "lastSuccessAt",
+          "lastFailureAt"
+        ],
+        "title": "单条 API Key 在 Python 数据面的实时健康与冷却遥测响应"
+      },
+      "AiObservabilitySummaryResponseDTO": {
+        "type": "object",
+        "properties": {
+          "totalRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "进程启动以来累计处理的 HTTP 请求总数"
+          },
+          "successRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "滚动窗口内路由成功请求数"
+          },
+          "failedRequests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "滚动窗口内路由失败请求数"
+          },
+          "failoverSuccessCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "滚动窗口内经故障转移后最终成功的请求数"
+          },
+          "successRate": {
+            "type": "number",
+            "description": "滚动窗口内路由请求成功率百分比（0.0～100.0）"
+          },
+          "avgTtftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "滚动窗口内平均首字延迟（毫秒，无样本时为 null）"
+          },
+          "p50TtftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "滚动窗口内 P50 首字延迟（毫秒，无样本时为 null）"
+          },
+          "p95TtftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "滚动窗口内 P95 首字延迟（毫秒，无样本时为 null）"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计输入提示 Token 数"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计生成补全 Token 数"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计消耗总 Token 数"
+          },
+          "activeCooldownCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前正处于冷却期的 Key 槽位数量"
+          },
+          "circuitOpenCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前熔断器处于打开状态的 Key 槽位数量"
+          },
+          "exhaustedKeyCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前处于配额耗尽（EXHAUSTED）状态的 Key 槽位数量"
+          }
+        },
+        "description": "AI 路由滚动时间窗运行观测核心汇总指标响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiObservabilitySummaryResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "totalRequests",
+          "successRequests",
+          "failedRequests",
+          "failoverSuccessCount",
+          "successRate",
+          "avgTtftMs",
+          "p50TtftMs",
+          "p95TtftMs",
+          "promptTokens",
+          "completionTokens",
+          "totalTokens",
+          "activeCooldownCount",
+          "circuitOpenCount",
+          "exhaustedKeyCount"
+        ],
+        "x-nullable-fields": [
+          "avgTtftMs",
+          "p50TtftMs",
+          "p95TtftMs"
+        ],
+        "title": "AI 路由滚动时间窗运行观测核心汇总指标响应"
+      },
+      "AiPlaygroundHopResponseDTO": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前演练尝试序号（从 1 开始）"
+          },
+          "tierCode": {
+            "type": "string",
+            "description": "目标槽位优先级档位标识（如 P1 / P2）"
+          },
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "providerName": {
+            "type": "string",
+            "description": "关联 AI 供应商展示名称"
+          },
+          "keyMask": {
+            "type": "string",
+            "description": "不可逆脱敏后的密钥掩码（如 sk-****a1b2）"
+          },
+          "model": {
+            "type": "string",
+            "description": "待探活验证的上游模型标识名称"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "在线连通性探活是否成功"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "探活上游返回的 HTTP 状态码（网络不可达时为 null）"
+          },
+          "errorCategory": {
+            "type": "string",
+            "description": "探活失败时的脱敏错误分类码（成功时为空字符串）"
+          },
+          "safeMessage": {
+            "type": "string",
+            "description": "经脱敏的安全探活结论说明（绝不回显原始下游正文或密钥）"
+          },
+          "ttftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在线探活首字延迟 TTFT 毫秒数（非流式或失败时可能为 null）"
+          },
+          "totalMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "在线探活完整端到端耗时毫秒数"
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "该跳失败是否为演练模式人工注入的模拟故障"
+          }
+        },
+        "description": "路由演练单跳执行与故障转移追踪明细响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiPlaygroundHopResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "attempt",
+          "tierCode",
+          "providerId",
+          "providerName",
+          "keyMask",
+          "model",
+          "ok",
+          "httpStatus",
+          "errorCategory",
+          "safeMessage",
+          "ttftMs",
+          "totalMs",
+          "simulated"
+        ],
+        "x-nullable-fields": [
+          "httpStatus",
+          "ttftMs"
+        ],
+        "title": "路由演练单跳执行与故障转移追踪明细响应"
+      },
+      "AiPlaygroundRerankItemResponseDTO": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "精排结果对应的原始候选文档下标"
+          },
+          "score": {
+            "type": "number",
+            "description": "检索相关度得分"
+          },
+          "text": {
+            "type": "string",
+            "description": "精排命中的候选文档原文片段"
+          }
+        },
+        "description": "路由演练精排（RERANKER）单条候选打分结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiPlaygroundRerankItemResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "index",
+          "score",
+          "text"
+        ],
+        "x-nullable-fields": [],
+        "title": "路由演练精排（RERANKER）单条候选打分结果响应"
+      },
+      "AiProviderCompatOptionsDTO": {
+        "type": "object",
+        "properties": {
+          "rerankAdapter": {
+            "type": "string",
+            "description": "精排协议适配器（OPENAI_COMPAT 或 DASHSCOPE）"
+          },
+          "tokenParam": {
+            "type": "string",
+            "description": "对话最大输出 Token 参数名策略（AUTO / MAX_COMPLETION_TOKENS / MAX_TOKENS）"
+          },
+          "supportsJsonMode": {
+            "type": "boolean",
+            "description": "上游模型是否支持 JSON 结构化输出模式"
+          },
+          "supportsStreamUsage": {
+            "type": "boolean",
+            "description": "上游流式接口是否支持 stream_options.include_usage 用量回传"
+          }
+        },
+        "description": "AI 供应商协议兼容选项配置。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderCompatOptionsDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "title": "AI 供应商协议兼容选项配置"
+      },
+      "AiProviderEndpointPathsDTO": {
+        "type": "object",
+        "properties": {
+          "chatPath": {
+            "type": "string",
+            "description": "自定义对话补全相对路径（以 / 开头，留空使用默认 /chat/completions）"
+          },
+          "embeddingPath": {
+            "type": "string",
+            "description": "自定义向量嵌入相对路径（以 / 开头，留空使用默认 /embeddings）"
+          },
+          "rerankPath": {
+            "type": "string",
+            "description": "自定义精排相对路径（以 / 开头，留空使用默认 /rerank）"
+          },
+          "modelsPath": {
+            "type": "string",
+            "description": "自定义模型列表发现相对路径（以 / 开头，留空使用默认 /models）"
+          }
+        },
+        "description": "AI 供应商相对端点路径覆写配置。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderEndpointPathsDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "title": "AI 供应商相对端点路径覆写配置"
+      },
+      "AiProviderKeyMutationResponseDTO": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/AiProviderKeyResponseDTO",
+            "description": "变更后的单条脱敏 API Key 详情对象"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          }
+        },
+        "description": "AI 供应商 API Key 创建或更新/轮换结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderKeyMutationResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "key",
+          "revision",
+          "syncStatus"
+        ],
+        "x-nullable-fields": [],
+        "title": "AI 供应商 API Key 创建或更新/轮换结果响应"
+      },
+      "AiProviderKeyResponseDTO": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string",
+            "description": "API Key 记录唯一标识 ID（UUID）"
+          },
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "label": {
+            "type": "string",
+            "description": "管理员为该 API Key 设置的识别标签（如主账号、备用池-1）"
+          },
+          "keyMask": {
+            "type": "string",
+            "description": "不可逆脱敏后的密钥掩码（如 sk-****a1b2）"
+          },
+          "hasKey": {
+            "type": "boolean",
+            "description": "该条目是否已保存有效加密 API Key 密文"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32",
+            "description": "加权轮询或 Key 池调度权重（1～1000）"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "DISABLED",
+              "EXHAUSTED"
+            ],
+            "description": "单条 API Key 状态（ACTIVE 可用 / DISABLED 停用 / EXHAUSTED 配额耗尽或鉴权失败）"
+          },
+          "lastProbeOk": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次在线探活是否连通成功（未探活时为 null）"
+          },
+          "lastProbeHttpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次在线探活返回的 HTTP 状态码（未探活或网络失败时为 null）"
+          },
+          "lastProbeLatencyMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次在线探活测得延迟毫秒数（未探活时为 null）"
+          },
+          "lastProbeError": {
+            "type": "string",
+            "description": "最近一次在线探活的脱敏错误摘要（成功或未探活时为空字符串）"
+          },
+          "lastProbeAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次在线探活时间（ISO-8601 UTC，未探活时为 null）"
+          },
+          "runtimeHealth": {
+            "$ref": "#/components/schemas/AiKeyRuntimeHealthResponseDTO",
+            "description": "合并自 Python 数据面的实时健康与冷却遥测信息"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间（ISO-8601 UTC）"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "最近更新时间（ISO-8601 UTC）"
+          }
+        },
+        "description": "单条脱敏 AI 供应商 API Key 池条目响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderKeyResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "keyId",
+          "providerId",
+          "label",
+          "keyMask",
+          "hasKey",
+          "weight",
+          "status",
+          "lastProbeOk",
+          "lastProbeHttpStatus",
+          "lastProbeLatencyMs",
+          "lastProbeError",
+          "lastProbeAt",
+          "runtimeHealth",
+          "createdAt",
+          "updatedAt"
+        ],
+        "x-nullable-fields": [
+          "lastProbeOk",
+          "lastProbeHttpStatus",
+          "lastProbeLatencyMs",
+          "lastProbeAt"
+        ],
+        "title": "单条脱敏 AI 供应商 API Key 池条目响应"
+      },
+      "AiProviderListResponseDTO": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          },
+          "pythonRevision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Python ai-service 数据面当前已生效的配置快照版本号"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderResponseDTO"
+            },
+            "description": "明细条目数组（分页数据项 / 订单商品项 / 提案 SKU 项 / 评价项）"
+          }
+        },
+        "description": "AI 供应商列表及数据面同步状态总览响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderListResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "revision",
+          "syncStatus",
+          "pythonRevision",
+          "items"
+        ],
+        "x-nullable-fields": [],
+        "title": "AI 供应商列表及数据面同步状态总览响应"
+      },
+      "AiProviderModelCatalogResponseDTO": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "modelsSyncedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次成功拉取并同步上游模型目录的时间戳（ISO-8601 UTC，未同步时为 null）"
+          },
+          "enabledModelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商已启用模型条目数量"
+          },
+          "totalModelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商模型目录总条目数量"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderModelResponseDTO"
+            },
+            "description": "供应商模型目录条目列表"
+          }
+        },
+        "description": "AI 供应商持久模型目录保存结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderModelCatalogResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "providerId",
+          "modelsSyncedAt",
+          "enabledModelCount",
+          "totalModelCount",
+          "models"
+        ],
+        "x-nullable-fields": [
+          "modelsSyncedAt"
+        ],
+        "title": "AI 供应商持久模型目录保存结果响应"
+      },
+      "AiProviderModelDiscoveryResponseDTO": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "在线连通性探活是否成功"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "探活上游返回的 HTTP 状态码（网络不可达时为 null）"
+          },
+          "totalMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "在线探活完整端到端耗时毫秒数"
+          },
+          "errorCategory": {
+            "type": "string",
+            "description": "探活失败时的脱敏错误分类码（成功时为空字符串）"
+          },
+          "safeMessage": {
+            "type": "string",
+            "description": "经脱敏的安全探活结论说明（绝不回显原始下游正文或密钥）"
+          },
+          "persisted": {
+            "type": "boolean",
+            "description": "本次上游模型发现结果是否已合并持久化至数据库"
+          },
+          "modelsSyncedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次成功拉取并同步上游模型目录的时间戳（ISO-8601 UTC，未同步时为 null）"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderModelResponseDTO"
+            },
+            "description": "供应商模型目录条目列表"
+          }
+        },
+        "description": "上游模型目录在线拉取与分类结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderModelDiscoveryResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "ok",
+          "httpStatus",
+          "totalMs",
+          "errorCategory",
+          "safeMessage",
+          "persisted",
+          "modelsSyncedAt",
+          "models"
+        ],
+        "x-nullable-fields": [
+          "httpStatus",
+          "modelsSyncedAt"
+        ],
+        "title": "上游模型目录在线拉取与分类结果响应"
+      },
+      "AiProviderModelResponseDTO": {
+        "type": "object",
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "description": "上游模型唯一标识字符串（如 deepseek-chat / BAAI/bge-m3）"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "用户展示昵称"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "模型支持的能力标签列表（CHAT_MAIN / CHAT_FAST / REASONING / VISION / EMBEDDING / RERANKER）"
+          },
+          "suggestedDimensions": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "推荐向量输出维度（EMBEDDING 模型适用，0 或 64～4096，其他模型为 null）"
+          },
+          "contextLength": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上游模型上下文窗口长度（未知时为 null）"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "DISCOVERED",
+              "MANUAL"
+            ],
+            "description": "模型目录条目来源（DISCOVERED 上游自动发现 / MANUAL 管理员手工添加）"
+          },
+          "manualOverride": {
+            "type": "boolean",
+            "description": "管理员是否已手工覆写该模型的分类标签或维度配置（刷新目录时保留）"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "当前路由目标是否启用参与选路"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近更新时间（ISO-8601 UTC）"
+          }
+        },
+        "description": "AI 供应商模型目录单条模型信息响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderModelResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "modelId",
+          "displayName",
+          "capabilities",
+          "suggestedDimensions",
+          "contextLength",
+          "source",
+          "manualOverride",
+          "enabled",
+          "updatedAt"
+        ],
+        "x-nullable-fields": [
+          "suggestedDimensions",
+          "contextLength",
+          "updatedAt"
+        ],
+        "title": "AI 供应商模型目录单条模型信息响应"
+      },
+      "AiProviderModelUpsertRequestDTO": {
+        "type": "object",
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "description": "上游模型唯一标识字符串（如 deepseek-chat / BAAI/bge-m3）"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "description": "用户展示昵称"
+          },
+          "capabilities": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "CHAT_MAIN",
+                "CHAT_FAST",
+                "REASONING",
+                "VISION",
+                "EMBEDDING",
+                "RERANKER"
+              ]
+            },
+            "maxItems": 6,
+            "description": "模型支持的能力标签列表（CHAT_MAIN / CHAT_FAST / REASONING / VISION / EMBEDDING / RERANKER）"
+          },
+          "suggestedDimensions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 4096,
+            "description": "推荐向量输出维度（EMBEDDING 模型适用，0 或 64～4096，其他模型为 null）"
+          },
+          "contextLength": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 10000000,
+            "description": "上游模型上下文窗口长度（未知时为 null）"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "DISCOVERED",
+              "MANUAL",
+              "",
+              null
+            ],
+            "description": "模型目录条目来源（DISCOVERED 上游自动发现 / MANUAL 管理员手工添加）"
+          },
+          "manualOverride": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "管理员是否已手工覆写该模型的分类标签或维度配置（刷新目录时保留）"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "当前路由目标是否启用参与选路"
+          }
+        },
+        "description": "AI 供应商模型目录单条新增或覆写请求项。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderModelUpsertRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "modelId"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "AI 供应商模型目录单条新增或覆写请求项"
+      },
+      "AiProviderMutationResponseDTO": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/AiProviderResponseDTO",
+            "description": "创建或更新后的 AI 供应商详情对象（含脱敏 Key 池）"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          }
+        },
+        "description": "AI 供应商创建或更新结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderMutationResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "provider",
+          "revision",
+          "syncStatus"
+        ],
+        "x-nullable-fields": [],
+        "title": "AI 供应商创建或更新结果响应"
+      },
+      "AiProviderPresetResponseDTO": {
+        "type": "object",
+        "properties": {
+          "presetCode": {
+            "type": "string",
+            "description": "供应商预设模板编码（如 deepseek / qwen / siliconflow / openrouter / openai / gemini_openai / zhipu / custom）"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "供应商预设模板中文展示名称"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "OPENAI_COMPAT"
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "defaultBaseUrl": {
+            "type": "string",
+            "description": "该预设模板推荐的默认 OpenAI 兼容 Base URL"
+          },
+          "suggestedChatModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该预设建议的对话模型名称列表"
+          },
+          "suggestedEmbeddingModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该预设建议的向量 Embedding 模型名称列表"
+          },
+          "suggestedVisionModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该预设建议的多模态识图 Vision 模型名称列表"
+          },
+          "suggestedRerankerModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "该预设建议的精排 Reranker 模型名称列表"
+          },
+          "description": {
+            "type": "string",
+            "description": "供应商预设模板能力特点与接入说明"
+          }
+        },
+        "description": "内置 OpenAI 兼容 AI 供应商预设模板响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderPresetResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "presetCode",
+          "displayName",
+          "protocol",
+          "defaultBaseUrl",
+          "suggestedChatModels",
+          "suggestedEmbeddingModels",
+          "suggestedVisionModels",
+          "suggestedRerankerModels",
+          "description"
+        ],
+        "x-nullable-fields": [],
+        "title": "内置 OpenAI 兼容 AI 供应商预设模板响应"
+      },
+      "AiProviderProbeResponseDTO": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "在线连通性探活是否成功"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "探活上游返回的 HTTP 状态码（网络不可达时为 null）"
+          },
+          "ttftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在线探活首字延迟 TTFT 毫秒数（非流式或失败时可能为 null）"
+          },
+          "totalMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "在线探活完整端到端耗时毫秒数"
+          },
+          "detectedDimensions": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "探活或演练实测返回的输出向量维度（非 EMBEDDING 或失败时为 null）"
+          },
+          "errorCategory": {
+            "type": "string",
+            "description": "探活失败时的脱敏错误分类码（成功时为空字符串）"
+          },
+          "safeMessage": {
+            "type": "string",
+            "description": "经脱敏的安全探活结论说明（绝不回显原始下游正文或密钥）"
+          }
+        },
+        "description": "AI 供应商在线连通性探活测速结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderProbeResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "ok",
+          "httpStatus",
+          "ttftMs",
+          "totalMs",
+          "detectedDimensions",
+          "errorCategory",
+          "safeMessage"
+        ],
+        "x-nullable-fields": [
+          "httpStatus",
+          "ttftMs",
+          "detectedDimensions"
+        ],
+        "title": "AI 供应商在线连通性探活测速结果响应"
+      },
+      "AiProviderResponseDTO": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "name": {
+            "type": "string",
+            "description": "平台内唯一的 AI 供应商显示名称（最长 80 字符）"
+          },
+          "presetCode": {
+            "type": "string",
+            "description": "供应商预设模板编码（如 deepseek / qwen / siliconflow / openrouter / openai / gemini_openai / zhipu / custom）"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "OPENAI_COMPAT"
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "上游 OpenAI 兼容 API 基础地址（如 https://api.deepseek.com/v1，受 SSRF 与 HTTPS 校验保护）"
+          },
+          "egressProxyUrl": {
+            "type": "string",
+            "description": "可选出站代理地址（留空表示直连，同样受 SSRF 校验保护）"
+          },
+          "connectTimeoutMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "上游建连超时毫秒数（500～60000）"
+          },
+          "readTimeoutMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "上游读取超时毫秒数（1000～300000）"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ENABLED",
+              "DISABLED"
+            ],
+            "description": "AI 供应商启停状态（ENABLED 启用 / DISABLED 停用）"
+          },
+          "remark": {
+            "type": "string",
+            "description": "供应商管理备注说明（最长 255 字符）"
+          },
+          "extraHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "可选自定义出站 HTTP 请求头键值映射（最多 16 项，禁止 Authorization/Host/Cookie 等安全保留头）"
+          },
+          "endpointPaths": {
+            "$ref": "#/components/schemas/AiProviderEndpointPathsDTO",
+            "description": "可选相对端点路径覆写配置（chatPath / embeddingPath / rerankPath / modelsPath）"
+          },
+          "compatOptions": {
+            "$ref": "#/components/schemas/AiProviderCompatOptionsDTO",
+            "description": "可选协议兼容选项（精排适配器、Token 上限参数与 JSON/流式用量开关）"
+          },
+          "modelsSyncedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次成功拉取并同步上游模型目录的时间戳（ISO-8601 UTC，未同步时为 null）"
+          },
+          "enabledModelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商已启用模型条目数量"
+          },
+          "totalModelCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商模型目录总条目数量"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderModelResponseDTO"
+            },
+            "description": "供应商模型目录条目列表"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间（ISO-8601 UTC）"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "最近更新时间（ISO-8601 UTC）"
+          },
+          "activeKeyCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商下处于 ACTIVE 状态的有效加密 API Key 数量"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderKeyResponseDTO"
+            },
+            "description": "该供应商名下的多条脱敏 API Key 池条目列表"
+          }
+        },
+        "description": "单个 AI 供应商详情及其脱敏多 Key 池与模型目录响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiProviderResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "providerId",
+          "name",
+          "presetCode",
+          "protocol",
+          "baseUrl",
+          "egressProxyUrl",
+          "connectTimeoutMs",
+          "readTimeoutMs",
+          "status",
+          "remark",
+          "extraHeaders",
+          "endpointPaths",
+          "compatOptions",
+          "modelsSyncedAt",
+          "enabledModelCount",
+          "totalModelCount",
+          "models",
+          "createdAt",
+          "updatedAt",
+          "activeKeyCount",
+          "keys"
+        ],
+        "x-nullable-fields": [
+          "modelsSyncedAt"
+        ],
+        "title": "单个 AI 供应商详情及其脱敏多 Key 池与模型目录响应"
+      },
+      "AiRouteTargetRequestDTO": {
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "路由目标条目唯一标识 ID（UUID，新增时可留空由服务端生成）"
+          },
+          "providerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "\\S",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "upstreamModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "description": "上游供应商实际接受的模型名称（如 deepseek-chat / text-embedding-v3）"
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "故障转移优先级（数值越小优先级越高，1～1000）"
+          },
+          "weight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "加权轮询或 Key 池调度权重（1～1000）"
+          },
+          "dimensions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 4096,
+            "description": "可选 EMBEDDING 向量维度（0 或 64～4096；非 EMBEDDING 槽位必须为 null）"
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "当前路由目标是否启用参与选路"
+          }
+        },
+        "description": "能力槽位单个路由目标配置项请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRouteTargetRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "providerId",
+          "upstreamModel"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "能力槽位单个路由目标配置项请求体"
+      },
+      "AiRouteTargetResponseDTO": {
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": "string",
+            "description": "路由目标条目唯一标识 ID（UUID，新增时可留空由服务端生成）"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "CHAT_MAIN",
+              "CHAT_FAST",
+              "EMBEDDING",
+              "VISION",
+              "RERANKER"
+            ],
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "providerId": {
+            "type": "string",
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "providerName": {
+            "type": "string",
+            "description": "关联 AI 供应商展示名称"
+          },
+          "providerStatus": {
+            "type": "string",
+            "enum": [
+              "ENABLED",
+              "DISABLED"
+            ],
+            "description": "关联 AI 供应商当前启停状态（ENABLED / DISABLED）"
+          },
+          "upstreamModel": {
+            "type": "string",
+            "description": "上游供应商实际接受的模型名称（如 deepseek-chat / text-embedding-v3）"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "故障转移优先级（数值越小优先级越高，1～1000）"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int32",
+            "description": "加权轮询或 Key 池调度权重（1～1000）"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选 EMBEDDING 向量维度（0 或 64～4096；非 EMBEDDING 槽位必须为 null）"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "当前路由目标是否启用参与选路"
+          },
+          "activeKeyCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前供应商下处于 ACTIVE 状态的有效加密 API Key 数量"
+          },
+          "healthState": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "COOLDOWN",
+              "EXHAUSTED",
+              "CIRCUIT_OPEN",
+              "DISABLED",
+              "UNKNOWN"
+            ],
+            "description": "聚合后的运行态健康等级（HEALTHY / COOLDOWN / EXHAUSTED / CIRCUIT_OPEN / UNKNOWN）"
+          },
+          "ewmaTtftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "滑动平均首字延迟（EWMA TTFT，毫秒；尚无样本时为 null）"
+          },
+          "failoverCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该节点累计触发故障转移切出的次数"
+          }
+        },
+        "description": "能力槽位单个路由目标及聚合健康态响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRouteTargetResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "targetId",
+          "capability",
+          "providerId",
+          "providerName",
+          "providerStatus",
+          "upstreamModel",
+          "priority",
+          "weight",
+          "dimensions",
+          "enabled",
+          "activeKeyCount",
+          "healthState",
+          "ewmaTtftMs",
+          "failoverCount"
+        ],
+        "x-nullable-fields": [
+          "dimensions",
+          "ewmaTtftMs"
+        ],
+        "title": "能力槽位单个路由目标及聚合健康态响应"
+      },
+      "AiRoutingEventResponseDTO": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "订单事件唯一 ID"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "路由事件发生时间戳（ISO-8601 UTC 字符串）"
+          },
+          "capability": {
+            "type": "string",
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "strategy": {
+            "type": "string",
+            "description": "选路与故障转移策略（PRIORITY_FAILOVER / WEIGHTED_ROUND_ROBIN / LOWEST_LATENCY / DRAIN_QUOTA）"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "路由事件最终结果状态（OK / FAILOVER_OK / ENV_FALLBACK / FAILED）"
+          },
+          "failoverOccurred": {
+            "type": "boolean",
+            "description": "该次请求是否发生了跨 Key 或跨供应商故障转移"
+          },
+          "totalMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "在线探活完整端到端耗时毫秒数"
+          },
+          "ttftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在线探活首字延迟 TTFT 毫秒数（非流式或失败时可能为 null）"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "累计输入提示 Token 数"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "累计生成补全 Token 数"
+          },
+          "winningProviderName": {
+            "type": "string",
+            "description": "最终胜出执行的供应商名称"
+          },
+          "winningKeyMask": {
+            "type": "string",
+            "description": "最终胜出执行的 API Key 脱敏掩码"
+          },
+          "winningModel": {
+            "type": "string",
+            "description": "最终胜出执行的上游模型标识"
+          },
+          "errorCategory": {
+            "type": "string",
+            "description": "探活失败时的脱敏错误分类码（成功时为空字符串）"
+          },
+          "attemptsCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "该次请求累计上游尝试跳数"
+          },
+          "hopsSummary": {
+            "type": "string",
+            "description": "脱敏后的单行逐跳摘要（如 DeepSeek 主力(402) → 通义千问备用(200)）"
+          }
+        },
+        "description": "AI 路由近期执行与故障转移脱敏事件记录响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingEventResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "eventId",
+          "timestamp",
+          "capability",
+          "strategy",
+          "outcome",
+          "failoverOccurred",
+          "totalMs",
+          "ttftMs",
+          "promptTokens",
+          "completionTokens",
+          "winningProviderName",
+          "winningKeyMask",
+          "winningModel",
+          "errorCategory",
+          "attemptsCount",
+          "hopsSummary"
+        ],
+        "x-nullable-fields": [
+          "ttftMs"
+        ],
+        "title": "AI 路由近期执行与故障转移脱敏事件记录响应"
+      },
+      "AiRoutingMutationResponseDTO": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/AiRoutingPolicyResponseDTO",
+            "description": "更新后的单个能力槽位路由策略详情"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          }
+        },
+        "description": "能力槽位路由策略更新结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingMutationResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "policy",
+          "revision",
+          "syncStatus"
+        ],
+        "x-nullable-fields": [],
+        "title": "能力槽位路由策略更新结果响应"
+      },
+      "AiRoutingObservabilityResponseDTO": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "pythonRevision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Python ai-service 数据面当前已生效的配置快照版本号"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          },
+          "windowSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "运行观测指标统计滚动时间窗长度（秒，默认 3600）"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AiObservabilitySummaryResponseDTO",
+            "description": "滚动时间窗内的 AI 路由核心汇总指标对象"
+          },
+          "errorBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiErrorBreakdownItemResponseDTO"
+            },
+            "description": "滚动窗口内按脱敏错误分类汇总的失败计数分布"
+          },
+          "degradedItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiDegradedHealthItemResponseDTO"
+            },
+            "description": "当前处于冷却、耗尽或熔断打开态的异常节点明细列表"
+          },
+          "recentEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRoutingEventResponseDTO"
+            },
+            "description": "近期脱敏路由执行与故障转移事件流（最多 200 条）"
+          }
+        },
+        "description": "AI 路由运行观测总览响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingObservabilityResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "revision",
+          "pythonRevision",
+          "syncStatus",
+          "windowSeconds",
+          "summary",
+          "errorBreakdown",
+          "degradedItems",
+          "recentEvents"
+        ],
+        "x-nullable-fields": [],
+        "title": "AI 路由运行观测总览响应"
+      },
+      "AiRoutingOverviewResponseDTO": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "pythonRevision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Python ai-service 数据面当前已生效的配置快照版本号"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRoutingPolicyResponseDTO"
+            },
+            "description": "五类 AI 能力槽位的完整路由策略与目标列表"
+          }
+        },
+        "description": "五类 AI 能力槽位路由策略与同步健康总览响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingOverviewResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "revision",
+          "pythonRevision",
+          "syncStatus",
+          "policies"
+        ],
+        "x-nullable-fields": [],
+        "title": "五类 AI 能力槽位路由策略与同步健康总览响应"
+      },
+      "AiRoutingPlaygroundRequestDTO": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "路由演练主测试文本或问题（绝不落库或写入日志）"
+          },
+          "secondText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "EMBEDDING 演练可选第二段对比文本（用于计算余弦相似度）"
+          },
+          "documents": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "maxItems": 20,
+            "description": "RERANKER 演练候选文档文本列表（最多 20 条）"
+          },
+          "imageBase64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2800000,
+            "writeOnly": true,
+            "description": "VISION 演练可选 Base64 图片载荷（留空时自动使用最小 1x1 PNG 测试图）"
+          },
+          "simulatePrimaryFailure": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否在不污染线上熔断/冷却状态的前提下安全模拟首跳失败以验证故障转移"
+          },
+          "maxTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 16,
+            "maximum": 2048,
+            "description": "对话或视觉演练最大生成 Token 上限（16～2048，默认 256）"
+          },
+          "timeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 60000,
+            "description": "在线探活请求超时上限毫秒数（1000～30000）"
+          }
+        },
+        "description": "能力槽位实时路由演练请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingPlaygroundRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "prompt"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "能力槽位实时路由演练请求体"
+      },
+      "AiRoutingPlaygroundResponseDTO": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "在线连通性探活是否成功"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "CHAT_MAIN",
+              "CHAT_FAST",
+              "EMBEDDING",
+              "VISION",
+              "RERANKER"
+            ],
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "PRIORITY_FAILOVER",
+              "WEIGHTED_ROUND_ROBIN",
+              "LOWEST_LATENCY",
+              "DRAIN_QUOTA"
+            ],
+            "description": "选路与故障转移策略（PRIORITY_FAILOVER / WEIGHTED_ROUND_ROBIN / LOWEST_LATENCY / DRAIN_QUOTA）"
+          },
+          "winningProviderId": {
+            "type": "string",
+            "description": "最终胜出执行的供应商 ID（失败或回退环境变量时可能为空）"
+          },
+          "winningProviderName": {
+            "type": "string",
+            "description": "最终胜出执行的供应商名称"
+          },
+          "winningKeyMask": {
+            "type": "string",
+            "description": "最终胜出执行的 API Key 脱敏掩码"
+          },
+          "winningModel": {
+            "type": "string",
+            "description": "最终胜出执行的上游模型标识"
+          },
+          "usedEnvFallback": {
+            "type": "boolean",
+            "description": "本次演练是否触发了 .env 静态基线兜底回退"
+          },
+          "ttftMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在线探活首字延迟 TTFT 毫秒数（非流式或失败时可能为 null）"
+          },
+          "totalMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "在线探活完整端到端耗时毫秒数"
+          },
+          "tokensPerSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本次演练估算生成吞吐速率（Tokens/s，非生成或失败时为 null）"
+          },
+          "promptTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "累计输入提示 Token 数"
+          },
+          "completionTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "累计生成补全 Token 数"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int32",
+            "description": "累计消耗总 Token 数"
+          },
+          "outputPreview": {
+            "type": "string",
+            "description": "演练截断输出预览文本（仅实时返回，不落库不写日志）"
+          },
+          "detectedDimensions": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "探活或演练实测返回的输出向量维度（非 EMBEDDING 或失败时为 null）"
+          },
+          "embeddingSimilarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "EMBEDDING 双文本演练余弦相似度（未提供第二段文本或失败时为 null）"
+          },
+          "rerankResults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiPlaygroundRerankItemResponseDTO"
+            },
+            "description": "RERANKER 演练按相关度降序排列的打分结果列表"
+          },
+          "errorCategory": {
+            "type": "string",
+            "description": "探活失败时的脱敏错误分类码（成功时为空字符串）"
+          },
+          "safeMessage": {
+            "type": "string",
+            "description": "经脱敏的安全探活结论说明（绝不回显原始下游正文或密钥）"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiPlaygroundHopResponseDTO"
+            },
+            "description": "逐跳执行与故障转移追踪明细列表"
+          }
+        },
+        "description": "能力槽位实时路由演练与逐跳故障转移链路追踪响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingPlaygroundResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "ok",
+          "capability",
+          "strategy",
+          "winningProviderId",
+          "winningProviderName",
+          "winningKeyMask",
+          "winningModel",
+          "usedEnvFallback",
+          "ttftMs",
+          "totalMs",
+          "tokensPerSec",
+          "promptTokens",
+          "completionTokens",
+          "totalTokens",
+          "outputPreview",
+          "detectedDimensions",
+          "embeddingSimilarity",
+          "rerankResults",
+          "errorCategory",
+          "safeMessage",
+          "hops"
+        ],
+        "x-nullable-fields": [
+          "ttftMs",
+          "tokensPerSec",
+          "detectedDimensions",
+          "embeddingSimilarity"
+        ],
+        "title": "能力槽位实时路由演练与逐跳故障转移链路追踪响应"
+      },
+      "AiRoutingPolicyResponseDTO": {
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string",
+            "enum": [
+              "CHAT_MAIN",
+              "CHAT_FAST",
+              "EMBEDDING",
+              "VISION",
+              "RERANKER"
+            ],
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "PRIORITY_FAILOVER",
+              "WEIGHTED_ROUND_ROBIN",
+              "LOWEST_LATENCY",
+              "DRAIN_QUOTA"
+            ],
+            "description": "选路与故障转移策略（PRIORITY_FAILOVER / WEIGHTED_ROUND_ROBIN / LOWEST_LATENCY / DRAIN_QUOTA）"
+          },
+          "maxAttempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "单次请求允许的最大故障转移尝试次数（1～10）"
+          },
+          "firstTokenTimeoutMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "流式首字超时上限毫秒数（1000～120000）"
+          },
+          "fallbackToEnv": {
+            "type": "boolean",
+            "description": "数据库中无可用路线时是否允许平滑回退至 .env 静态基线配置"
+          },
+          "cbFailureThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "连续故障触发熔断的阈值次数（1～20）"
+          },
+          "cbCooldownSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "熔断打开后的冷却恢复秒数（5～3600）"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近更新时间（ISO-8601 UTC）"
+          },
+          "envFallbackAvailable": {
+            "type": "boolean",
+            "description": "Python 数据面当前 .env 基线是否为该能力槽位配置了可用回退"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRouteTargetResponseDTO"
+            },
+            "description": "该能力槽位下的有序候选上游模型目标列表（最多 20 条）"
+          }
+        },
+        "description": "单个 AI 能力槽位路由策略与候选目标链响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiRoutingPolicyResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "capability",
+          "strategy",
+          "maxAttempts",
+          "firstTokenTimeoutMs",
+          "fallbackToEnv",
+          "cbFailureThreshold",
+          "cbCooldownSeconds",
+          "revision",
+          "updatedAt",
+          "envFallbackAvailable",
+          "targets"
+        ],
+        "x-nullable-fields": [
+          "updatedAt"
+        ],
+        "title": "单个 AI 能力槽位路由策略与候选目标链响应"
+      },
+      "AiSyncResultResponseDTO": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          },
+          "pythonRevision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Python ai-service 数据面当前已生效的配置快照版本号"
+          },
+          "message": {
+            "type": "string",
+            "description": "面向管理员的操作结果与同步状态中文提示"
+          }
+        },
+        "description": "删除、健康复位或手动全量热同步结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiSyncResultResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "revision",
+          "syncStatus",
+          "pythonRevision",
+          "message"
+        ],
+        "x-nullable-fields": [],
+        "title": "删除、健康复位或手动全量热同步结果响应"
+      },
       "AuditLogPageResponseDTO": {
         "type": "object",
         "properties": {
@@ -22908,7 +28277,7 @@
           },
           "targetId": {
             "type": "string",
-            "description": "审计记录关联的目标实体 ID"
+            "description": "路由目标条目唯一标识 ID（UUID，新增时可留空由服务端生成）"
           },
           "merchantId": {
             "anyOf": [
@@ -22945,6 +28314,73 @@
           "merchantId"
         ],
         "title": "单条只读审计日志响应（detail 已合规脱敏）"
+      },
+      "BatchCreateAiProviderKeysRequestDTO": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateAiProviderKeyRequestDTO"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "明细条目数组（分页数据项 / 订单商品项 / 提案 SKU 项 / 评价项）"
+          }
+        },
+        "description": "批量导入 AI 供应商 API Key 请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/BatchCreateAiProviderKeysRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "items"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "批量导入 AI 供应商 API Key 请求体"
+      },
+      "BatchCreateAiProviderKeysResponseDTO": {
+        "type": "object",
+        "properties": {
+          "createdCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本次批量导入实际新增落库的 API Key 数量"
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本次批量导入因批内重复明文而自动跳过的条目数"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderKeyResponseDTO"
+            },
+            "description": "该供应商名下的多条脱敏 API Key 池条目列表"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MySQL 权威配置单调递增版本号（防多实例并发乱序覆盖）"
+          },
+          "syncStatus": {
+            "type": "string",
+            "enum": [
+              "SYNCED",
+              "DEGRADED",
+              "SKIPPED"
+            ],
+            "description": "控制面与 Python 数据面的配置热同步状态（SYNCED / DEGRADED / SKIPPED）"
+          }
+        },
+        "description": "批量导入 AI 供应商 API Key 结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/BatchCreateAiProviderKeysResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "createdCount",
+          "skippedCount",
+          "keys",
+          "revision",
+          "syncStatus"
+        ],
+        "x-nullable-fields": [],
+        "title": "批量导入 AI 供应商 API Key 结果响应"
       },
       "CartAddRequestDTO": {
         "type": "object",
@@ -23498,6 +28934,215 @@
         ],
         "title": "AI 导购轮次运行状态响应"
       },
+      "CreateAiProviderKeyRequestDTO": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "管理员为该 API Key 设置的识别标签（留空默认“备用密钥”）"
+          },
+          "apiKey": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 512,
+            "pattern": "\\S",
+            "writeOnly": true,
+            "description": "明文 API Key（仅作 Write-Only 输入或草稿探活使用，服务端加密落库且永不回显）"
+          },
+          "weight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "加权轮询或 Key 池调度权重（1～1000）"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ACTIVE",
+              "DISABLED",
+              "EXHAUSTED",
+              "",
+              null
+            ],
+            "description": "当前实体业务状态枚举值"
+          }
+        },
+        "description": "为 AI 供应商追加 API Key 请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/CreateAiProviderKeyRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "apiKey"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "为 AI 供应商追加 API Key 请求体"
+      },
+      "CreateAiProviderRequestDTO": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S",
+            "description": "平台内唯一的 AI 供应商显示名称（最长 80 字符）"
+          },
+          "presetCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "供应商预设模板编码（如 deepseek / qwen / siliconflow / openrouter / openai / gemini_openai / zhipu / custom）"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OPENAI_COMPAT",
+              "",
+              null
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "baseUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "\\S",
+            "description": "上游 OpenAI 兼容 API 基础地址（如 https://api.deepseek.com/v1，受 SSRF 与 HTTPS 校验保护）"
+          },
+          "egressProxyUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "可选出站代理地址（留空表示直连，同样受 SSRF 校验保护）"
+          },
+          "connectTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 500,
+            "maximum": 60000,
+            "description": "上游建连超时毫秒数（500～60000）"
+          },
+          "readTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 300000,
+            "description": "上游读取超时毫秒数（1000～300000）"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ENABLED",
+              "DISABLED",
+              "",
+              null
+            ],
+            "description": "当前实体业务状态枚举值"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "description": "供应商管理备注说明（最长 255 字符）"
+          },
+          "extraHeaders": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "maxProperties": 16,
+            "description": "可选自定义出站 HTTP 请求头键值映射（最多 16 项，禁止 Authorization/Host/Cookie 等安全保留头）"
+          },
+          "endpointPaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderEndpointPathsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选相对端点路径覆写配置（chatPath / embeddingPath / rerankPath / modelsPath）"
+          },
+          "compatOptions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderCompatOptionsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选协议兼容选项（精排适配器、Token 上限参数与 JSON/流式用量开关）"
+          },
+          "initialKeyLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "创建供应商时初始 API Key 的展示备注标签"
+          },
+          "initialApiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "创建供应商时可选附带的初始明文 API Key（Write-Only，永不回显）"
+          },
+          "initialKeyWeight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "创建供应商时初始 API Key 的调度权重（1～1000）"
+          }
+        },
+        "description": "创建 AI 供应商请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/CreateAiProviderRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "name",
+          "baseUrl"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "创建 AI 供应商请求体"
+      },
       "CsrfTokenResponseDTO": {
         "type": "object",
         "properties": {
@@ -23551,6 +29196,111 @@
         ],
         "x-nullable-fields": [],
         "title": "当前登录用户信息响应"
+      },
+      "DiscoverAiModelsRequestDTO": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "keyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "API Key 记录唯一标识 ID（UUID）"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OPENAI_COMPAT",
+              "",
+              null
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "上游 OpenAI 兼容 API 基础地址（如 https://api.deepseek.com/v1，受 SSRF 与 HTTPS 校验保护）"
+          },
+          "egressProxyUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "可选出站代理地址（留空表示直连，同样受 SSRF 校验保护）"
+          },
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "明文 API Key（仅作 Write-Only 输入或草稿探活使用，服务端加密落库且永不回显）"
+          },
+          "extraHeaders": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "maxProperties": 16,
+            "description": "可选自定义出站 HTTP 请求头键值映射（最多 16 项，禁止 Authorization/Host/Cookie 等安全保留头）"
+          },
+          "endpointPaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderEndpointPathsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选相对端点路径覆写配置（chatPath / embeddingPath / rerankPath / modelsPath）"
+          },
+          "timeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 30000,
+            "description": "在线探活请求超时上限毫秒数（1000～30000）"
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否立即将拉取到的上游模型合并持久化至数据库（false 表示仅预览拉取供勾选，默认 true）"
+          }
+        },
+        "description": "在线拉取上游可用模型列表请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/DiscoverAiModelsRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "providerId"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "在线拉取上游可用模型列表请求体"
       },
       "DiscoveryHomeResponseDTO": {
         "type": "object",
@@ -25449,6 +31199,144 @@
         "additionalProperties": true,
         "title": "SKU 改价请求体"
       },
+      "ProbeAiProviderRequestDTO": {
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string",
+            "enum": [
+              "CHAT_MAIN",
+              "CHAT_FAST",
+              "EMBEDDING",
+              "VISION",
+              "RERANKER"
+            ],
+            "description": "AI 能力槽位编码（CHAT_MAIN / CHAT_FAST / EMBEDDING / VISION / RERANKER）"
+          },
+          "providerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "keyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "API Key 记录唯一标识 ID（UUID）"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OPENAI_COMPAT",
+              "",
+              null
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "上游 OpenAI 兼容 API 基础地址（如 https://api.deepseek.com/v1，受 SSRF 与 HTTPS 校验保护）"
+          },
+          "egressProxyUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "可选出站代理地址（留空表示直连，同样受 SSRF 校验保护）"
+          },
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "明文 API Key（仅作 Write-Only 输入或草稿探活使用，服务端加密落库且永不回显）"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "description": "待探活验证的上游模型标识名称"
+          },
+          "dimensions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 4096,
+            "description": "可选 EMBEDDING 向量维度（0 或 64～4096；非 EMBEDDING 槽位必须为 null）"
+          },
+          "extraHeaders": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "maxProperties": 16,
+            "description": "可选自定义出站 HTTP 请求头键值映射（最多 16 项，禁止 Authorization/Host/Cookie 等安全保留头）"
+          },
+          "endpointPaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderEndpointPathsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选相对端点路径覆写配置（chatPath / embeddingPath / rerankPath / modelsPath）"
+          },
+          "compatOptions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderCompatOptionsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选协议兼容选项（精排适配器、Token 上限参数与 JSON/流式用量开关）"
+          },
+          "timeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 30000,
+            "description": "在线探活请求超时上限毫秒数（1000～30000）"
+          }
+        },
+        "description": "AI 供应商在线连通性探活请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProbeAiProviderRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "capability"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "AI 供应商在线连通性探活请求体"
+      },
       "ProductImageUploadDTO": {
         "type": "object",
         "properties": {
@@ -26104,6 +31992,34 @@
         "additionalProperties": true,
         "title": "SKU 补货入库请求体"
       },
+      "ResetAiHealthRequestDTO": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "AI 供应商唯一标识 ID（UUID）"
+          },
+          "keyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 36,
+            "description": "API Key 记录唯一标识 ID（UUID）"
+          }
+        },
+        "description": "复位 AI 路由节点健康与冷却状态请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ResetAiHealthRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "providerId"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "复位 AI 路由节点健康与冷却状态请求体"
+      },
       "RestockAlertResponseDTO": {
         "type": "object",
         "properties": {
@@ -26361,6 +32277,26 @@
         ],
         "x-nullable-fields": [],
         "title": "单条归一化 HTTP 路由吞吐与分位延迟指标响应"
+      },
+      "SaveAiProviderModelsRequestDTO": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProviderModelUpsertRequestDTO"
+            },
+            "maxItems": 500,
+            "description": "供应商模型目录条目列表"
+          }
+        },
+        "description": "保存 AI 供应商模型目录请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/SaveAiProviderModelsRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "models"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "保存 AI 供应商模型目录请求体"
       },
       "SkuRequestDTO": {
         "type": "object",
@@ -26873,6 +32809,268 @@
         },
         "description": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UiStateDTO.java（字段类型来自源码；必填以领域规则为准）",
         "title": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）"
+      },
+      "UpdateAiProviderKeyRequestDTO": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "管理员为该 API Key 设置的识别标签"
+          },
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "明文 API Key（仅作 Write-Only 输入或草稿探活使用，服务端加密落库且永不回显）"
+          },
+          "weight": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "加权轮询或 Key 池调度权重（1～1000）"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ACTIVE",
+              "DISABLED",
+              "EXHAUSTED",
+              "",
+              null
+            ],
+            "description": "当前实体业务状态枚举值"
+          }
+        },
+        "description": "更新或轮换 AI 供应商 API Key 请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UpdateAiProviderKeyRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "label",
+          "status"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "更新或轮换 AI 供应商 API Key 请求体"
+      },
+      "UpdateAiProviderRequestDTO": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "\\S",
+            "description": "平台内唯一的 AI 供应商显示名称（最长 80 字符）"
+          },
+          "presetCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "供应商预设模板编码（如 deepseek / qwen / siliconflow / openrouter / openai / gemini_openai / zhipu / custom）"
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "OPENAI_COMPAT",
+              "",
+              null
+            ],
+            "description": "上游接口协议类型（当前统一为 OPENAI_COMPAT）"
+          },
+          "baseUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "\\S",
+            "description": "上游 OpenAI 兼容 API 基础地址（如 https://api.deepseek.com/v1，受 SSRF 与 HTTPS 校验保护）"
+          },
+          "egressProxyUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "可选出站代理地址（留空表示直连，同样受 SSRF 校验保护）"
+          },
+          "connectTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 500,
+            "maximum": 60000,
+            "description": "上游建连超时毫秒数（500～60000）"
+          },
+          "readTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 300000,
+            "description": "上游读取超时毫秒数（1000～300000）"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ENABLED",
+              "DISABLED",
+              "",
+              null
+            ],
+            "description": "当前实体业务状态枚举值"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255,
+            "description": "供应商管理备注说明（最长 255 字符）"
+          },
+          "extraHeaders": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "maxProperties": 16,
+            "description": "可选自定义出站 HTTP 请求头键值映射（最多 16 项，禁止 Authorization/Host/Cookie 等安全保留头）"
+          },
+          "endpointPaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderEndpointPathsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选相对端点路径覆写配置（chatPath / embeddingPath / rerankPath / modelsPath）"
+          },
+          "compatOptions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiProviderCompatOptionsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选协议兼容选项（精排适配器、Token 上限参数与 JSON/流式用量开关）"
+          }
+        },
+        "description": "更新 AI 供应商基础配置请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UpdateAiProviderRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "name",
+          "baseUrl"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "更新 AI 供应商基础配置请求体"
+      },
+      "UpdateAiRoutingPolicyRequestDTO": {
+        "type": "object",
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "PRIORITY_FAILOVER",
+              "WEIGHTED_ROUND_ROBIN",
+              "LOWEST_LATENCY",
+              "DRAIN_QUOTA"
+            ],
+            "description": "选路与故障转移策略（PRIORITY_FAILOVER / WEIGHTED_ROUND_ROBIN / LOWEST_LATENCY / DRAIN_QUOTA）"
+          },
+          "maxAttempts": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "单次请求允许的最大故障转移尝试次数（1～10）"
+          },
+          "firstTokenTimeoutMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1000,
+            "maximum": 120000,
+            "description": "流式首字超时上限毫秒数（1000～120000）"
+          },
+          "fallbackToEnv": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "数据库中无可用路线时是否允许平滑回退至 .env 静态基线配置"
+          },
+          "cbFailureThreshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "连续故障触发熔断的阈值次数（1～20）"
+          },
+          "cbCooldownSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "熔断打开后的冷却恢复秒数（5～3600）"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRouteTargetRequestDTO"
+            },
+            "maxItems": 20,
+            "description": "该能力槽位下的有序候选上游模型目标列表（最多 20 条）"
+          }
+        },
+        "description": "更新指定能力槽位路由策略与候选目标链请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UpdateAiRoutingPolicyRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
+        "required": [
+          "strategy",
+          "targets"
+        ],
+        "x-constraint-source": "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/aiprovider/impl/AdminAiProviderCaseImpl.java",
+        "additionalProperties": true,
+        "title": "更新指定能力槽位路由策略与候选目标链请求体"
       },
       "VerifyPickupRequestDTO": {
         "type": "object",

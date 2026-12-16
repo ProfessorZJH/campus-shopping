@@ -75,6 +75,10 @@ final class AiGatewayHttpTransport {
         T read(AiSseStreamParser.StreamChunkQueue stream, long deadlineNanos) throws IOException, InterruptedException;
     }
 
+    boolean hasValidServiceKey(String key) {
+        return isValidServiceKey(key);
+    }
+
     void requireServiceKey(String key) {
         if (!isValidServiceKey(key)) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
@@ -120,6 +124,56 @@ final class AiGatewayHttpTransport {
         Object payload,
         Class<T> type
     ) {
+        return sendJson("POST", baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
+    }
+
+    /** 执行有界 JSON PUT 请求（用于控制面配置快照原子同步，不透出凭据或下游正文）。 */
+    <T> T putJson(
+        String baseUrl,
+        String key,
+        int timeoutSeconds,
+        ObjectMapper mapper,
+        IAiResourceRepository resources,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
+        String requestId,
+        String path,
+        Object payload,
+        Class<T> type
+    ) {
+        return sendJson("PUT", baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
+    }
+
+    /** 执行有界 JSON GET 请求（用于控制面拉取 Python 数据面健康遥测）。 */
+    <T> T getJson(
+        String baseUrl,
+        String key,
+        int timeoutSeconds,
+        ObjectMapper mapper,
+        IAiResourceRepository resources,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
+        String requestId,
+        String path,
+        Class<T> type
+    ) {
+        return sendJson("GET", baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, null, type);
+    }
+
+    private <T> T sendJson(
+        String method,
+        String baseUrl,
+        String key,
+        int timeoutSeconds,
+        ObjectMapper mapper,
+        IAiResourceRepository resources,
+        GatewayCircuitBreaker breaker,
+        GatewayCircuitBreaker.Permit breakerPermit,
+        String requestId,
+        String path,
+        Object payload,
+        Class<T> type
+    ) {
         CompletableFuture<HttpResponse<byte[]>> pending = null;
         AtomicReference<Runnable> activeBodyCancel = new AtomicReference<>();
         AtomicBoolean aborted = new AtomicBoolean(false);
@@ -131,14 +185,16 @@ final class AiGatewayHttpTransport {
         boolean success = false;
         String failureType = "RemoteStatus";
         try (var permit = resources.acquire()) {
-            String requestBody;
-            try {
-                requestBody = mapper.writeValueAsString(payload);
-            } catch (JsonProcessingException e) {
-                failureType = e.getClass().getSimpleName();
-                log.debug("ai_request_serialize_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
-                releaseBreakerNeutral(breaker, breakerPermit);
-                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            String requestBody = null;
+            if (!"GET".equals(method)) {
+                try {
+                    requestBody = mapper.writeValueAsString(payload);
+                } catch (JsonProcessingException e) {
+                    failureType = e.getClass().getSimpleName();
+                    log.debug("ai_request_serialize_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
             }
             long remainingNanos = deadlineNanos - System.nanoTime();
             if (remainingNanos <= 0L) {
@@ -147,7 +203,7 @@ final class AiGatewayHttpTransport {
             long remainingMillis = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos));
             HttpRequest request;
             try {
-                request = buildJsonPostRequest(baseUrl, path, key, requestBody, null, remainingMillis, requestId);
+                request = buildJsonRequest(method, baseUrl, path, key, requestBody, null, remainingMillis, requestId);
             } catch (AppException | IllegalArgumentException e) {
                 failureType = e.getClass().getSimpleName();
                 log.debug("ai_request_build_failed operation={} diagnostic={}", path, FailureDiagnostics.describe(e));
@@ -465,15 +521,30 @@ final class AiGatewayHttpTransport {
     }
 
     HttpRequest buildJsonPostRequest(String baseUrl, String path, String key, String requestBody, String acceptHeader, long timeoutMillis, String requestId) {
+        return buildJsonRequest("POST", baseUrl, path, key, requestBody, acceptHeader, timeoutMillis, requestId);
+    }
+
+    HttpRequest buildJsonRequest(
+        String method,
+        String baseUrl,
+        String path,
+        String key,
+        String requestBody,
+        String acceptHeader,
+        long timeoutMillis,
+        String requestId
+    ) {
         if (baseUrl == null || baseUrl.isBlank() || !isValidServiceKey(key)) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         long safeMillis = Math.max(1L, Math.min(timeoutMillis, TimeUnit.SECONDS.toMillis(MAX_TIMEOUT_SECONDS)));
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/$", "") + path))
             .timeout(Duration.ofMillis(safeMillis))
-            .header("Content-Type", "application/json")
             .header("X-Service-Key", key)
             .header(DEADLINE_HEADER, Long.toString(safeMillis));
+        if (!"GET".equals(method)) {
+            builder.header("Content-Type", "application/json");
+        }
         if (acceptHeader != null && !acceptHeader.isBlank()) {
             if (!isSafeHeaderValue(acceptHeader)) {
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
@@ -481,7 +552,14 @@ final class AiGatewayHttpTransport {
             builder.header("Accept", acceptHeader);
         }
         applyCorrelationHeaders(builder, requestId);
-        return builder.POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8)).build();
+        if ("GET".equals(method)) {
+            return builder.GET().build();
+        }
+        HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.ofString(requestBody == null ? "" : requestBody, StandardCharsets.UTF_8);
+        if ("PUT".equals(method)) {
+            return builder.PUT(bodyPublisher).build();
+        }
+        return builder.POST(bodyPublisher).build();
     }
 
     /** 4xx（含 429 限流/背压与调用方校验失败）不计入下游熔断故障；仅 5xx/非预期状态触发熔断统计。 */

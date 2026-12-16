@@ -795,6 +795,18 @@ export default {
       openBagLogin();
     }
 
+    function productTagTone(tag) {
+      const label = String(tag || '').trim();
+      if (!label) return 'is-instock';
+      if (['0糖', '当季', '鲜切', '低糖', '鲜果'].some((k) => label.includes(k))) {
+        return 'is-fresh';
+      }
+      if (['精选', '严选', '冷萃', '自习', '常备', '刚需'].some((k) => label.includes(k))) {
+        return 'is-curated';
+      }
+      return 'is-promo';
+    }
+
     async function quickAdd(p) {
       await stepCardQty(p, 1);
     }
@@ -884,6 +896,7 @@ export default {
       openDetailInNewTab,
       stepCardQty,
       quickAdd,
+      productTagTone,
     };
   },
 };
@@ -1338,7 +1351,14 @@ export default {
         <div v-if="priceError" class="inline-error price-filter-error" role="alert">
           <Icon name="alert" :size="16" />{{ priceError }}
         </div>
-        <StatusPanel v-if="store.loading" state="loading" message="正在加载商品…" />
+        <div v-if="store.loading" class="ui-skeleton-grid" role="status" aria-label="正在加载商品">
+          <div v-for="n in 10" :key="'sk-' + n" class="ui-skeleton-card">
+            <span class="ui-skeleton ui-skeleton-media"></span>
+            <span class="ui-skeleton ui-skeleton-line"></span>
+            <span class="ui-skeleton ui-skeleton-line is-short"></span>
+            <span class="ui-skeleton ui-skeleton-price"></span>
+          </div>
+        </div>
         <div v-if="store.error" class="inline-error">
           <Icon name="alert" :size="18" />{{ store.error }}
           <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">
@@ -1369,11 +1389,13 @@ export default {
               <span
                 v-if="consumerMode === 'taobao'"
                 class="product-photo-badge"
-                :class="{
-                  'is-soldout': available(p) <= 0,
-                  'is-scarce': available(p) > 0 && available(p) <= 10,
-                  'is-instock': available(p) > 10,
-                }"
+                :class="[
+                  available(p) <= 0
+                    ? 'is-soldout'
+                    : available(p) <= 10
+                      ? 'is-scarce'
+                      : productTagTone(p.tag),
+                ]"
               >
                 {{
                   available(p) <= 0
@@ -1398,12 +1420,6 @@ export default {
                 class="product-photo-badge is-soldout"
               >
                 已售罄
-              </span>
-              <span
-                v-if="consumerMode === 'taobao' && available(p) > 0 && categoryAdvantage(p)"
-                class="product-photo-value-pill"
-              >
-                {{ categoryAdvantage(p) }}
               </span>
             </div>
 
@@ -1439,9 +1455,15 @@ export default {
               <div v-else-if="consumerMode === 'taobao'" class="product-store-chip-row">
                 <span class="product-store-chip">
                   <Icon name="pin" :size="10" />
-                  <span>{{ shortStoreLabel(p) }} · 到店直取</span>
+                  <span>{{ shortStoreLabel(p) }}</span>
                 </span>
-                <span v-if="available(p) > 0" class="product-stock-hint">
+                <span
+                  v-if="available(p) > 0 && categoryAdvantage(p)"
+                  class="product-value-inline-tag"
+                >
+                  {{ categoryAdvantage(p) }}
+                </span>
+                <span v-else-if="available(p) > 0" class="product-stock-hint">
                   余{{ available(p) }}件
                 </span>
               </div>
@@ -1613,6 +1635,36 @@ export default {
         去结算 <Icon name="chevronRight" :size="14" />
       </button>
     </div>
+
+    <footer class="campus-footer" aria-label="平台服务保障">
+      <div class="campus-footer-pillars">
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="shield" :size="16" /></span>
+          <div>
+            <strong>校内严选现货</strong>
+            <small>门店实时库存直连，拒绝虚标缺货</small>
+          </div>
+        </div>
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="clock" :size="16" /></span>
+          <div>
+            <strong>下课 5 分钟秒取</strong>
+            <small>线上下单凭 6 位自提码或二维码核销</small>
+          </div>
+        </div>
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="sparkles" :size="16" /></span>
+          <div>
+            <strong>AI 预算智能搭配</strong>
+            <small>实时核验全校在售商品与组合总价</small>
+          </div>
+        </div>
+      </div>
+      <div class="campus-footer-bottom">
+        <span>青柠校园 · Campus Market</span>
+        <span>校园即时零售与智能导购平台</span>
+      </div>
+    </footer>
 
     <HomeImageSearchModal
       v-if="imageSearchOpen"

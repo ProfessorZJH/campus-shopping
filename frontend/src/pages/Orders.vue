@@ -611,7 +611,10 @@ export default {
             }}
           </span>
         </div>
-        <div class="orders-pickup-hero-body">
+        <div
+          class="orders-pickup-hero-body"
+          :class="{ 'has-qr-box': heroPickupReady && heroQrValue }"
+        >
           <div class="orders-pickup-code-col">
             <small>{{ heroPickupReady && heroPickupCode ? '取件码' : '自提单号' }}</small>
             <strong class="orders-pickup-code-big">{{
@@ -659,7 +662,7 @@ export default {
               :disabled="!heroPickupReady || heroTokenBusy"
               @click="openHeroQrModal"
             >
-              <Icon :name="heroPickupReady ? 'sparkles' : 'clock'" :size="14" />
+              <Icon :name="heroPickupReady ? 'qrCode' : 'clock'" :size="14" />
               {{
                 !heroPickupReady
                   ? '商家备货中'
@@ -681,8 +684,21 @@ export default {
         </div>
       </section>
 
+      <div v-if="loading" class="orders-skeleton-list" role="status" aria-label="正在加载订单">
+        <div v-for="n in 3" :key="'ord-sk-' + n" class="order-skeleton-card">
+          <span class="ui-skeleton ui-skeleton-line is-short"></span>
+          <div class="order-skeleton-row">
+            <span class="ui-skeleton order-skeleton-thumb"></span>
+            <div class="order-skeleton-copy">
+              <span class="ui-skeleton ui-skeleton-line"></span>
+              <span class="ui-skeleton ui-skeleton-line is-short"></span>
+            </div>
+            <span class="ui-skeleton ui-skeleton-price"></span>
+          </div>
+        </div>
+      </div>
       <StatusPanel
-        v-if="!filtered.length"
+        v-else-if="!filtered.length"
         state="empty"
         :message="
           searchQuery.trim()

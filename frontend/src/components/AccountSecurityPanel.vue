@@ -76,8 +76,10 @@ export function resolveAccountProfileSummary(
   const statusLabel =
     user?.status === 'DISABLED' ? '账号已停用' : user?.status === 'ACTIVE' ? '账号正常' : '';
   return {
-    heading: user?.displayName || '同学你好',
-    subtitle: user?.username || '登录后查看订单与收藏',
+    heading: user?.displayName || (preview ? '校园体验同学' : '同学你好'),
+    subtitle:
+      user?.username ||
+      (preview ? '已开启校园自提通行证 · 预览收藏与订单' : '登录后查看订单与收藏'),
     authenticated,
     showLoginAction: !authenticated && !preview,
     canChangePassword: authenticated && !preview,
@@ -314,143 +316,152 @@ function resolveInvitationMerchantName(invitation: AccountInvitationView): strin
 
 <template>
   <template v-if="mode === 'overview'">
-    <section class="account-profile">
-      <div class="profile-avatar"><Icon name="user" :size="26" /></div>
-      <div>
-        <span class="account-member-pill"> <Icon name="sparkles" :size="12" />校园自提通行证 </span>
-        <h1>{{ profile.heading }}</h1>
-        <p>{{ profile.subtitle }}</p>
-      </div>
-      <button
-        v-if="profile.showLoginAction"
-        type="button"
-        class="outline-button"
-        @click="emit('open-login')"
-      >
-        登录 / 注册
-      </button>
-      <span
-        v-else-if="profile.authenticated && !preview && profile.statusLabel"
-        class="account-status-chip"
-      >
-        <Icon name="shield" :size="13" />{{ profile.statusLabel }}
-      </span>
-      <span v-if="preview" class="demo-pill">设计预览</span>
-    </section>
-
-    <section
-      v-if="profile.authenticated && !preview"
-      class="detail-card account-security-status"
-      aria-label="账号安全状态"
-    >
-      <div class="account-security-status-head">
-        <span class="account-security-badge">
-          <Icon name="shield" :size="14" />
-          {{ profile.statusLabel || '账号正常' }}
-        </span>
-        <strong>密码与登录安全</strong>
-      </div>
-      <p class="muted-short">密码自助修改暂未开放，如需重置请联系校园平台管理员。</p>
-    </section>
-
-    <div class="account-quick">
-      <button type="button" @click="go('/orders')">
-        <span class="account-quick-icon"><Icon name="order" :size="18" /></span>
-        <span>我的订单</span>
-      </button>
-      <button type="button" @click="go('/cart')">
-        <span class="account-quick-icon"><Icon name="cart" :size="18" /></span>
-        <span>购物车</span>
-      </button>
-      <button type="button" @click="go('/apply')">
-        <span class="account-quick-icon"><Icon name="store" :size="18" /></span>
-        <span>商户入驻</span>
-      </button>
-      <button type="button" @click="go('/invitations')">
-        <span class="account-quick-icon"><Icon name="users" :size="18" /></span>
-        <span>邀请</span>
-      </button>
-    </div>
-
-    <section v-if="user || preview" class="detail-card account-shelf-card">
-      <div class="account-shelf-tabs">
-        <button
-          type="button"
-          :class="{ active: shelfTab === 'favorites' }"
-          @click="shelfTab = 'favorites'"
-        >
-          <Icon name="heart" :size="14" /> 收藏 <span>{{ favorites.length }}</span>
-        </button>
-        <button
-          type="button"
-          :class="{ active: shelfTab === 'recent' }"
-          @click="shelfTab = 'recent'"
-        >
-          <Icon name="clock" :size="14" /> 足迹 <span>{{ recentProducts.length }}</span>
-        </button>
-      </div>
-      <div v-if="shelfItems.length" class="account-product-grid">
-        <article v-for="p in shelfItems" :key="p.productId" class="account-product-card">
-          <button
-            type="button"
-            class="account-product-open"
-            @click="go('/product/' + pathId(p.productId))"
-          >
-            <div class="account-product-photo">
-              <ProductImage :src="p.imageUrl" :alt="p.title" />
-            </div>
-            <div class="account-product-meta">
-              <strong>{{ p.title }}</strong>
-              <b>{{ resolveShelfPrice(p) }}</b>
-            </div>
-          </button>
-          <button
-            v-if="shelfTab === 'favorites' && !preview"
-            type="button"
-            class="account-fav-remove"
-            :disabled="isBusy"
-            @click="removeFavorite(p)"
-          >
-            取消收藏
-          </button>
-        </article>
-      </div>
-      <p v-else class="muted-short">
-        {{ shelfTab === 'favorites' ? '还没有收藏商品' : '暂无浏览记录' }}
-      </p>
-    </section>
-
-    <section
-      v-if="workspaceLinks.length || actionableInvitations > 0"
-      class="account-workspaces detail-card"
-    >
-      <div class="account-section-head compact">
-        <h2>管理入口</h2>
-        <button v-if="actionableInvitations > 0" type="button" @click="go('/invitations')">
-          待处理邀请 {{ actionableInvitations }} <Icon name="chevronRight" :size="14" />
-        </button>
-      </div>
-      <div v-if="workspaceLinks.length" class="workspace-entry-list">
-        <button
-          v-for="entry in workspaceLinks"
-          :key="entry.key"
-          type="button"
-          class="workspace-entry-btn"
-          @click="go(entry.path)"
-        >
-          <span class="mini-icon"><Icon :name="entry.icon" :size="18" /></span>
+    <div class="account-overview-grid">
+      <div class="account-overview-rail">
+        <section class="account-profile">
+          <div class="profile-avatar"><Icon name="user" :size="26" /></div>
           <div>
-            <strong>{{ entry.title }}</strong>
-            <small>{{ entry.subtitle }}</small>
+            <span class="account-member-pill">
+              <Icon name="sparkles" :size="12" />校园自提通行证
+            </span>
+            <h1>{{ profile.heading }}</h1>
+            <p>{{ profile.subtitle }}</p>
           </div>
-          <Icon name="chevronRight" :size="16" />
-        </button>
+          <button
+            v-if="profile.showLoginAction"
+            type="button"
+            class="teal-button account-login-cta"
+            @click="emit('open-login')"
+          >
+            立即登录 / 注册
+          </button>
+          <span
+            v-else-if="profile.authenticated && !preview && profile.statusLabel"
+            class="account-status-chip"
+          >
+            <Icon name="shield" :size="13" />{{ profile.statusLabel }}
+          </span>
+        </section>
+
+        <section
+          v-if="profile.authenticated && !preview"
+          class="detail-card account-security-status"
+          aria-label="账号安全状态"
+        >
+          <div class="account-security-status-head">
+            <span class="account-security-badge">
+              <Icon name="shield" :size="14" />
+              {{ profile.statusLabel || '账号正常' }}
+            </span>
+            <strong>密码与登录安全</strong>
+          </div>
+          <p class="muted-short">密码自助修改暂未开放，如需重置请联系校园平台管理员。</p>
+        </section>
+
+        <div class="account-quick">
+          <button type="button" @click="go('/orders')">
+            <span class="account-quick-icon"><Icon name="order" :size="18" /></span>
+            <span>我的订单</span>
+          </button>
+          <button type="button" @click="go('/cart')">
+            <span class="account-quick-icon"><Icon name="cart" :size="18" /></span>
+            <span>购物车</span>
+          </button>
+          <button type="button" @click="go('/apply')">
+            <span class="account-quick-icon"><Icon name="store" :size="18" /></span>
+            <span>商户入驻</span>
+          </button>
+          <button type="button" @click="go('/invitations')">
+            <span class="account-quick-icon"><Icon name="users" :size="18" /></span>
+            <span>邀请</span>
+          </button>
+        </div>
+
+        <section
+          v-if="workspaceLinks.length || actionableInvitations > 0"
+          class="account-workspaces detail-card"
+        >
+          <div class="account-section-head compact">
+            <h2>工作台入口</h2>
+            <button v-if="actionableInvitations > 0" type="button" @click="go('/invitations')">
+              待处理邀请 {{ actionableInvitations }} <Icon name="chevronRight" :size="14" />
+            </button>
+          </div>
+          <div v-if="workspaceLinks.length" class="workspace-entry-list">
+            <button
+              v-for="entry in workspaceLinks"
+              :key="entry.key"
+              type="button"
+              class="workspace-entry-btn"
+              @click="go(entry.path)"
+            >
+              <span class="mini-icon"><Icon :name="entry.icon" :size="18" /></span>
+              <div>
+                <strong>{{ entry.title }}</strong>
+                <small>{{ entry.subtitle }}</small>
+              </div>
+              <Icon name="chevronRight" :size="16" />
+            </button>
+          </div>
+        </section>
       </div>
-    </section>
+
+      <div class="account-overview-main">
+        <section v-if="user || preview" class="detail-card account-shelf-card">
+          <div class="account-shelf-tabs">
+            <button
+              type="button"
+              :class="{ active: shelfTab === 'favorites' }"
+              @click="shelfTab = 'favorites'"
+            >
+              <Icon name="heart" :size="14" /> 收藏 <span>{{ favorites.length }}</span>
+            </button>
+            <button
+              type="button"
+              :class="{ active: shelfTab === 'recent' }"
+              @click="shelfTab = 'recent'"
+            >
+              <Icon name="clock" :size="14" /> 足迹 <span>{{ recentProducts.length }}</span>
+            </button>
+          </div>
+          <div v-if="shelfItems.length" class="account-product-grid">
+            <article v-for="p in shelfItems" :key="p.productId" class="account-product-card">
+              <button
+                type="button"
+                class="account-product-open"
+                @click="go('/product/' + pathId(p.productId))"
+              >
+                <div class="account-product-photo">
+                  <ProductImage :src="p.imageUrl" :alt="p.title" />
+                </div>
+                <div class="account-product-meta">
+                  <strong>{{ p.title }}</strong>
+                  <b>{{ resolveShelfPrice(p) }}</b>
+                </div>
+              </button>
+              <button
+                v-if="shelfTab === 'favorites' && !preview"
+                type="button"
+                class="account-fav-remove"
+                :disabled="isBusy"
+                @click="removeFavorite(p)"
+              >
+                取消收藏
+              </button>
+            </article>
+          </div>
+          <p v-else class="muted-short">
+            {{ shelfTab === 'favorites' ? '还没有收藏商品' : '暂无浏览记录' }}
+          </p>
+        </section>
+        <slot name="main-extra" />
+      </div>
+    </div>
   </template>
 
   <section v-else class="detail-card">
     <h2>收到的邀请</h2>
+    <p class="muted-short">接受门店团队邀请后，即可进入商户工作台协同管理商品、库存与自提订单。</p>
     <div v-if="error" class="inline-error">{{ error }}</div>
     <div v-for="i in invitations" :key="i.id" class="invitation-line">
       <div>

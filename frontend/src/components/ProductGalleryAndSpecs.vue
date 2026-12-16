@@ -586,19 +586,25 @@ function closeLightbox() {
         </div>
 
         <div class="pdp-v2-price-banner is-compact">
-          <div class="pdp-v2-price-top">
-            <span class="pdp-v2-price-caption">校园自提价</span>
-            <div class="detail-price rtl-price pdp-v2-price-num">
-              <em class="yen">¥</em><b class="int">{{ priceParts.int }}</b
-              ><i v-if="priceParts.dec" class="dec">{{ priceParts.dec }}</i>
+          <div class="pdp-v2-price-main">
+            <div class="pdp-v2-price-top">
+              <span class="pdp-v2-price-caption">校园自提价</span>
+              <div class="detail-price rtl-price pdp-v2-price-num">
+                <em class="yen">¥</em><b class="int">{{ priceParts.int }}</b
+                ><i v-if="priceParts.dec" class="dec">{{ priceParts.dec }}</i>
+              </div>
+              <span v-if="hasHigherSkuOption" class="pdp-v2-price-range">
+                至 ¥{{ (maxActiveSkuPriceCent / 100).toFixed(2) }}
+              </span>
             </div>
-            <span v-if="hasHigherSkuOption" class="pdp-v2-price-range">
-              至 ¥{{ (maxActiveSkuPriceCent / 100).toFixed(2) }}
-            </span>
+            <div class="pdp-v2-price-badges">
+              <span class="pdp-v2-price-pill">学生特惠</span>
+              <span class="pdp-v2-price-pill">到店免运费</span>
+            </div>
           </div>
-          <div class="pdp-v2-price-badges">
-            <span class="pdp-v2-price-pill">学生特惠</span>
-            <span class="pdp-v2-price-pill">到店即取</span>
+          <div class="pdp-v2-price-sla" aria-hidden="true">
+            <strong>5分钟备好</strong>
+            <small>凭6位码直取 · 未取可退</small>
           </div>
         </div>
 

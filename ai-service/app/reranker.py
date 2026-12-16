@@ -23,6 +23,21 @@ from .config import Settings
 from .egress import audit, minimized
 from .http_limits import bounded_json
 from .observability import failure, observed
+from .provider_http import (
+    _REAL_HTTPX_CLIENT,
+    build_outbound_headers,
+    sanitized_http_error,
+    tighten_deadline,
+    validate_outbound_url,
+)
+from .provider_router import (
+    build_rerank_payload,
+    extract_rerank_results,
+    extract_usage_tokens,
+    resolve_rerank_url,
+)
+
+_DEFAULT_BOUNDED_JSON = bounded_json
 
 _ASCII_SPEC_RE = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
 _CJK_SEQ_RE = re.compile(r"[\u3400-\u9fff]+")
@@ -622,8 +637,9 @@ class CrossEncoderReranker:
     _CB_WINDOW_SECONDS = 30.0
     _CB_OPEN_SECONDS = 20.0
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, provider_router: Any = None):
         self.settings = settings
+        self._router = provider_router
         self.local = LocalCrossFeatureReranker()
         self._client_lock = threading.Lock()
         self._http_client: httpx.Client | None = None
@@ -633,6 +649,8 @@ class CrossEncoderReranker:
 
     @property
     def remote_enabled(self) -> bool:
+        if self._router is not None:
+            return bool(self._router.is_capability_configured("RERANKER"))
         s = self.settings
         return bool(s.reranker_url and s.reranker_key and s.reranker_model)
 
@@ -688,43 +706,9 @@ class CrossEncoderReranker:
                 self._circuit_open_until = now + self._CB_OPEN_SECONDS
                 self._failure_times.clear()
 
-    @observed("reranker")
-    def _remote_rerank_egress(self, query: str, egress_candidates: Sequence[RerankCandidate]) -> dict[str, float]:
-        """仅对已获外发许可的候选调用远端 /rerank（兼容 Cohere / BGE-Reranker / SiliconFlow / Jina）。"""
-        self._check_circuit()
-        s = self.settings
-        url = s.reranker_url if s.reranker_url.endswith("/rerank") else (s.reranker_url + "/rerank")
-        docs = [
-            minimized(f"{c.title} {c.spec_key} {c.text}".strip(), "content")
-            for c in egress_candidates
-        ]
-        payload = {
-            "model": s.reranker_model,
-            "query": minimized(query, "question"),
-            "documents": docs,
-            "top_n": len(docs),
-        }
-        # 审计仅记录元数据，绝不写入文档正文或密钥。
-        audit(url, "rerank", len(docs), payload)
-        try:
-            with self._client() as client:
-                data = bounded_json(
-                    client,
-                    "POST",
-                    url,
-                    limit=2_097_152,
-                    headers={"Authorization": "Bearer " + s.reranker_key},
-                    json=payload,
-                )
-        except (httpx.HTTPError, ValueError, OSError):
-            self._record_failure()
-            raise
-
-        raw_results = data.get("results") if isinstance(data, dict) else None
-        if not isinstance(raw_results, list):
-            self._record_failure()
-            raise ValueError("远端重排响应缺少 results 列表")
-
+    @staticmethod
+    def _parse_remote_scores(data: Any, egress_candidates: Sequence[RerankCandidate]) -> dict[str, float]:
+        raw_results = extract_rerank_results(data)
         remote_scores: dict[str, float] = {}
         for item in raw_results:
             if not isinstance(item, dict):
@@ -741,10 +725,197 @@ class CrossEncoderReranker:
             ):
                 continue
             remote_scores[egress_candidates[idx].item_id] = float(raw_score)
-
         if not remote_scores:
-            self._record_failure()
             raise ValueError("远端重排未返回有效得分")
+        return remote_scores
+
+    @observed("reranker")
+    def _remote_rerank_egress(self, query: str, egress_candidates: Sequence[RerankCandidate]) -> dict[str, float]:
+        """仅对已获外发许可的候选调用远端重排接口（兼容 OpenAI/Cohere/BGE/SiliconFlow/DashScope），支持多供应商故障转移与 SSRF 防护。"""
+        docs = [
+            minimized(f"{c.title} {c.spec_key} {c.text}".strip(), "content")
+            for c in egress_candidates
+        ]
+        clean_query = minimized(query, "question")
+
+        if self._router is not None:
+            plan = self._router.resolve_plan("RERANKER")
+            if plan.mode == "UNCONFIGURED":
+                raise RerankerCircuitOpenError("远端重排未配置")
+            if plan.mode == "ROUTED":
+                if not plan.candidates:
+                    raise RerankerCircuitOpenError("远端重排候选池均处于冷却或熔断状态")
+                max_attempts = max(1, plan.policy.max_attempts)
+                selected = plan.candidates[:max_attempts]
+                overall_started = time.perf_counter()
+                hops_meta: list[tuple[str, int]] = []
+                failed_cats: list[str] = []
+                last_error: BaseException | None = None
+                for idx, cand in enumerate(selected):
+                    try:
+                        is_probe, gen = self._router.acquire_candidate(
+                            cand, lambda: RerankerCircuitOpenError("远端重排服务软熔断开启")
+                        )
+                    except RerankerCircuitOpenError as cb_err:
+                        last_error = cb_err
+                        continue
+                    recorded_outcome = False
+                    attempt_start = time.perf_counter()
+                    try:
+                        url = resolve_rerank_url(
+                            cand.base_url,
+                            cand.endpoint_paths,
+                            cand.compat_options,
+                            trusted_http_hosts=self.settings.trusted_http_hosts,
+                            label="Reranker",
+                        )
+                        headers = build_outbound_headers(cand.api_key, extra=cand.extra_headers or None)
+                        payload = build_rerank_payload(
+                            cand.upstream_model,
+                            clean_query,
+                            docs,
+                            top_n=len(docs),
+                            compat_options=cand.compat_options,
+                        )
+                        audit(url, "rerank", len(docs), payload)
+                        cand_connect_sec = max(0.5, float(cand.connect_timeout_ms) / 1000.0)
+                        cand_read_sec = max(1.0, float(cand.read_timeout_ms) / 1000.0)
+                        cand_deadline = tighten_deadline(time.monotonic() + cand_read_sec, clock=time.monotonic)
+                        with self._router.http_client_for(cand, read_timeout=cand_read_sec, client_cls=httpx.Client) as client:
+                            call_kwargs: dict[str, Any] = {
+                                "limit": 2_097_152,
+                                "headers": headers,
+                                "json": payload,
+                            }
+                            if bounded_json is _DEFAULT_BOUNDED_JSON:
+                                call_kwargs["deadline"] = cand_deadline
+                                call_kwargs["clock"] = time.monotonic
+                                if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client():
+                                    rem = max(0.05, cand_deadline - time.monotonic())
+                                    call_kwargs["timeout"] = httpx.Timeout(
+                                        connect=min(cand_connect_sec, rem),
+                                        read=rem,
+                                        write=rem,
+                                        pool=min(cand_connect_sec, rem),
+                                    )
+                            data = bounded_json(client, "POST", url, **call_kwargs)
+                        remote_scores = self._parse_remote_scores(data, egress_candidates)
+                        pt, ct, tt = extract_usage_tokens(data)
+                        elapsed_ms = (time.perf_counter() - attempt_start) * 1000.0
+                        self._router.record_success(
+                            cand,
+                            is_probe=is_probe,
+                            generation=gen,
+                            ttft_ms=elapsed_ms,
+                            prompt_tokens=pt,
+                            completion_tokens=ct,
+                            total_tokens=tt,
+                        )
+                        recorded_outcome = True
+                        hops_meta.append((cand.provider_name, 200))
+                        failover_occurred = len(hops_meta) > 1
+                        self._router.record_route_event(
+                            capability=plan.capability,
+                            strategy=plan.policy.strategy,
+                            outcome="FAILOVER_OK" if failover_occurred else "OK",
+                            failover_occurred=failover_occurred,
+                            total_ms=(time.perf_counter() - overall_started) * 1000.0,
+                            ttft_ms=elapsed_ms,
+                            prompt_tokens=pt,
+                            completion_tokens=ct,
+                            winning_provider_name=cand.provider_name,
+                            winning_key_mask=cand.key_mask,
+                            winning_model=cand.upstream_model,
+                            attempts_count=len(hops_meta),
+                            hops=hops_meta,
+                            failed_categories=failed_cats,
+                        )
+                        return remote_scores
+                    except Exception as err:
+                        decision = self._router.record_failure(cand, err, is_probe=is_probe, generation=gen)
+                        recorded_outcome = True
+                        last_error = err
+                        hops_meta.append((cand.provider_name, decision.http_status))
+                        failed_cats.append(decision.category)
+                        if decision.should_failover and (idx + 1) < len(selected):
+                            self._router.record_failover(cand)
+                            continue
+                        self._router.record_route_event(
+                            capability=plan.capability,
+                            strategy=plan.policy.strategy,
+                            outcome="FAILED",
+                            failover_occurred=len(hops_meta) > 1,
+                            total_ms=(time.perf_counter() - overall_started) * 1000.0,
+                            ttft_ms=None,
+                            error_category=decision.category,
+                            attempts_count=len(hops_meta),
+                            hops=hops_meta,
+                            failed_categories=failed_cats,
+                        )
+                        if isinstance(err, httpx.HTTPError):
+                            raise sanitized_http_error(err, "reranker") from None
+                        raise
+                    finally:
+                        if not recorded_outcome:
+                            self._router.release_candidate_probe(cand, is_probe=is_probe, generation=gen)
+                self._router.record_route_event(
+                    capability=plan.capability,
+                    strategy=plan.policy.strategy,
+                    outcome="FAILED",
+                    failover_occurred=len(hops_meta) > 1,
+                    total_ms=(time.perf_counter() - overall_started) * 1000.0,
+                    ttft_ms=None,
+                    error_category=failed_cats[-1] if failed_cats else "TRANSIENT",
+                    attempts_count=max(1, len(hops_meta)),
+                    hops=hops_meta,
+                    failed_categories=failed_cats,
+                )
+                if isinstance(last_error, httpx.HTTPError):
+                    raise sanitized_http_error(last_error, "reranker") from None
+                if last_error is not None:
+                    raise last_error
+                raise RerankerCircuitOpenError("远端重排服务软熔断开启")
+
+        self._check_circuit()
+        s = self.settings
+        suffix = "" if s.reranker_url.rstrip("/").endswith("/rerank") else "/rerank"
+        url = validate_outbound_url(
+            s.reranker_url,
+            suffix,
+            trusted_http_hosts=s.trusted_http_hosts,
+            label="Reranker",
+        )
+        headers = build_outbound_headers(s.reranker_key)
+        payload = {
+            "model": s.reranker_model,
+            "query": clean_query,
+            "documents": docs,
+            "top_n": len(docs),
+        }
+        # 审计仅记录元数据，绝不写入文档正文或密钥。
+        audit(url, "rerank", len(docs), payload)
+        try:
+            with self._client() as client:
+                data = bounded_json(
+                    client,
+                    "POST",
+                    url,
+                    limit=2_097_152,
+                    headers=headers,
+                    json=payload,
+                )
+        except httpx.HTTPError as err:
+            self._record_failure()
+            raise sanitized_http_error(err, "reranker") from None
+        except (ValueError, OSError):
+            self._record_failure()
+            raise
+
+        try:
+            remote_scores = self._parse_remote_scores(data, egress_candidates)
+        except ValueError:
+            self._record_failure()
+            raise
 
         self._record_success()
         return remote_scores

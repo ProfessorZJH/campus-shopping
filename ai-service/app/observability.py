@@ -294,7 +294,10 @@ def diagnostics() -> dict[str, Any]:
         return build_diagnostics_snapshot(counts, _latency_samples)
 
 
-def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> str:
+def render_prometheus_metrics(
+    gate_snapshot: dict[str, Any] | None = None,
+    provider_metrics: dict[str, Any] | None = None,
+) -> str:
     """将当前可公开运维指标渲染为 Prometheus 0.0.4 文本格式，绝不含业务内容或凭据。"""
     with lock:
         snapshot_kwargs = dict(
@@ -307,7 +310,11 @@ def render_prometheus_metrics(gate_snapshot: dict[str, Any] | None = None) -> st
             route_lat_copy={rt: list(buf) for rt, buf in _route_latencies.items() if buf},
             err_reasons_copy=dict(_error_reason_counts),
         )
-    return render_prometheus_exposition(**snapshot_kwargs, gate_snapshot=gate_snapshot)
+    return render_prometheus_exposition(
+        **snapshot_kwargs,
+        gate_snapshot=gate_snapshot,
+        provider_metrics=provider_metrics,
+    )
 
 
 class ExecutionGate:

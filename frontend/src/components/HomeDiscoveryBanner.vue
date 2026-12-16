@@ -107,7 +107,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '冰拿铁与低糖茶饮现货',
     categoryCode: 'drink',
     tone: 'amber',
-    img: './images/scene-coffee-3d.svg',
+    img: './images/prod-iced-latte.jpg',
     aiPrompt: '预算20元以内，帮我搭一份早课提神饮品，要校内有货的',
   },
   {
@@ -116,7 +116,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '熬夜充能 · 泡面速食自提',
     categoryCode: 'food',
     tone: 'lavender',
-    img: './images/scene-snack-3d.svg',
+    img: './images/prod-instant-noodles.jpg',
     aiPrompt: '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶',
   },
   {
@@ -125,7 +125,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '考场必备 · 中性笔活页本',
     categoryCode: 'stationery',
     tone: 'sky',
-    img: './images/scene-stationery-3d.svg',
+    img: './images/prod-gel-pens.jpg',
     aiPrompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
   },
   {
@@ -134,7 +134,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     subtitle: '当日现切 · 课间鲜果杯',
     categoryCode: 'fruit',
     tone: 'peach',
-    img: './images/scene-fruit-3d.svg',
+    img: './images/prod-fruit-cup.jpg',
     aiPrompt: '推荐一份校内当日现切鲜果杯，预算20元以内',
   },
 ];
@@ -612,7 +612,7 @@ onUnmounted(() => {
             }}</span>
           </div>
           <div class="tb25-scene-thumb">
-            <img :src="scene.img" :alt="scene.title" />
+            <ProductImage :src="scene.img" :alt="scene.title" />
           </div>
           <span class="tb25-price-pill">{{ scenePriceText(scene.categoryCode) }}</span>
         </article>
@@ -636,9 +636,14 @@ onUnmounted(() => {
       >
         立即登录
       </button>
-      <button v-else type="button" class="tb25-user-cta" @click="launchAiGuide(daypartAiPrompt)">
-        <Icon name="sparkles" :size="14" />
-        <span>AI 帮搭今日好物</span>
+      <button
+        v-else
+        type="button"
+        class="tb25-user-cta"
+        @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
+      >
+        <Icon name="qrCode" :size="14" />
+        <span>查看我的自提码</span>
       </button>
 
       <div class="tb25-user-shortcuts">
@@ -656,16 +661,18 @@ onUnmounted(() => {
         </button>
         <button type="button" @click="go('/ai')">
           <Icon name="sparkles" :size="18" />
-          <span>AI导购</span>
+          <span>AI 导购</span>
         </button>
       </div>
 
-      <div class="tb25-user-tip-box">
+      <div class="tb25-user-tip-box is-assurance">
         <div class="tb25-user-tip-copy">
-          <strong>校园 AI 导购</strong>
-          <small>按预算一键搭配</small>
+          <strong>校内极速自提保障</strong>
+          <small>5 分钟备好 · 未取随时退</small>
         </div>
-        <button type="button" class="tb25-user-tip-btn" @click="go('/ai')">去提问</button>
+        <button type="button" class="tb25-user-tip-btn" @click="emit('reset-channel')">
+          逛现货
+        </button>
       </div>
     </aside>
   </section>

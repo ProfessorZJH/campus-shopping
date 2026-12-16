@@ -27,7 +27,7 @@ import {
   isOwner,
 } from '../services/store.js';
 import {
-  DEMO_STATS,
+  DEMO_MERCHANT_STATS,
   DEMO_MERCHANT_ORDERS,
   DEMO_MEMBERS,
   DEMO_STOCK_MOVES,
@@ -279,7 +279,7 @@ export default {
         loading.value = false;
         hasOverviewCounts.value = false;
         pageInfo.value = { total: DEMO_MERCHANT_ORDERS.length, hasNext: false };
-        stats.value = { ...DEMO_STATS };
+        stats.value = { ...DEMO_MERCHANT_STATS };
         orders.value = DEMO_MERCHANT_ORDERS.map((o) => ({ ...o }));
         members.value = DEMO_MEMBERS;
         afterSales.value = DEMO_AFTERSALES;
@@ -1173,8 +1173,8 @@ export default {
             }}</strong>
             <div class="antd-cc-visual">
               <span v-if="stats && gmvSummary.hasPendingPaid" class="antd-cc-trend"
-                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b
-                >（{{ gmvSummary.paidOrders }} 笔）</span
+                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b>
+                <span class="nowrap-unit">（{{ gmvSummary.paidOrders }} 笔）</span></span
               >
               <span v-else class="antd-cc-trend"
                 >已支付 <b>{{ stats?.paidOrders || 0 }}</b> 笔 · 退款
@@ -1213,7 +1213,7 @@ export default {
           </article>
           <article class="antd-chart-card">
             <div class="antd-cc-top">
-              <span>青柠校园待履约工单</span><em class="antd-cc-badge is-amber">自提现场</em>
+              <span>待履约工单</span><em class="antd-cc-badge is-amber">自提现场</em>
             </div>
             <strong class="antd-cc-value">{{ pendingPrepCount + pendingPickupCount }}</strong>
             <div class="antd-cc-visual">
@@ -1261,7 +1261,7 @@ export default {
               </div>
             </div>
             <strong class="antd-cc-value">{{
-              stats?.refundRate == null ? '—' : (stats.refundRate * 100).toFixed(1) + '%'
+              stats?.refundRate == null ? '0.0%' : (stats.refundRate * 100).toFixed(1) + '%'
             }}</strong>
             <div class="antd-cc-visual">
               <span class="antd-cc-trend"
@@ -1584,7 +1584,34 @@ export default {
         </section></div
     ></template>
     <template v-else-if="route === '/merchant/orders' || route === '/merchant/pickup'"
-      ><div class="ops-card">
+      ><section class="inventory-summary orders-kpi-strip" aria-label="订单履约概况">
+        <div class="summary-piece">
+          <span class="summary-icon orange"><Icon name="clock" :size="19" /></span>
+          <div>
+            <span>待备货</span><strong>{{ pendingPrepCount }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon blue"><Icon name="qrCode" :size="19" /></span>
+          <div>
+            <span>待核销自提</span><strong>{{ pendingPickupCount }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon green"><Icon name="check" :size="19" /></span>
+          <div>
+            <span>已完成</span
+            ><strong>{{ orders.filter((o) => o.status === 'COMPLETED').length }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon purple"><Icon name="order" :size="19" /></span>
+          <div>
+            <span>当前订单数</span><strong>{{ orders.length }}</strong>
+          </div>
+        </div>
+      </section>
+      <div class="ops-card">
         <div class="ops-card-header">
           <div>
             <h2>{{ route === '/merchant/pickup' ? '待核销订单' : '订单列表' }}</h2>
@@ -1619,16 +1646,18 @@ export default {
           v-model:busy="busy"
           @verified="load"
         />
-        <div v-if="route === '/merchant/orders'" class="filter-pills secondary-pills">
-          <button :class="{ active: filter === '' }" @click="filter = ''">所有订单状态</button
-          ><button :class="{ active: filter === 'PAID' }" @click="filter = 'PAID'">已支付</button
-          ><button :class="{ active: filter === 'COMPLETED' }" @click="filter = 'COMPLETED'">
-            已完成
-          </button>
+        <div class="ops-toolbar-row">
+          <label class="ops-search"
+            ><Icon name="search" :size="17" /><input v-model="q" placeholder="搜索订单号 / 商品"
+          /></label>
+          <div v-if="route === '/merchant/orders'" class="filter-pills secondary-pills">
+            <button :class="{ active: filter === '' }" @click="filter = ''">全部订单</button
+            ><button :class="{ active: filter === 'PAID' }" @click="filter = 'PAID'">已支付</button
+            ><button :class="{ active: filter === 'COMPLETED' }" @click="filter = 'COMPLETED'">
+              已完成
+            </button>
+          </div>
         </div>
-        <label class="ops-search"
-          ><Icon name="search" :size="17" /><input v-model="q" placeholder="搜索订单号 / 商品"
-        /></label>
         <div class="ops-grid orders-split">
           <MerchantOrderTable
             :orders="visibleOrders"

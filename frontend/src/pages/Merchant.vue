@@ -172,6 +172,8 @@ export default {
       all: items.value.length,
       published: items.value.filter((p) => p.status === 'PUBLISHED').length,
       unpublished: items.value.filter((p) => p.status !== 'PUBLISHED').length,
+      draft: items.value.filter((p) => p.status === 'DRAFT').length,
+      offShelf: items.value.filter((p) => p.status === 'UNPUBLISHED').length,
       low: items.value.filter((p) => p.status === 'PUBLISHED' && available(p) < 20).length,
     }));
     const filtered = computed(() => {
@@ -810,13 +812,13 @@ export default {
         <div class="summary-piece">
           <span class="summary-icon green"><Icon name="check" :size="19" /></span>
           <div>
-            <span>当前页在售</span><strong>{{ count.published }}</strong>
+            <span>在售商品</span><strong>{{ count.published }}</strong>
           </div>
         </div>
         <div class="summary-piece">
           <span class="summary-icon orange"><Icon name="box" :size="19" /></span>
           <div>
-            <span>当前页未上架</span><strong>{{ count.unpublished }}</strong>
+            <span>待上架 / 草稿</span><strong>{{ count.unpublished }}</strong>
           </div>
         </div>
         <div class="summary-piece">
@@ -827,7 +829,7 @@ export default {
         </div>
         <div class="summary-stockbar">
           <div class="summary-stockbar-head">
-            <span>当前页在售占比</span
+            <span>在售率</span
             ><strong>{{ count.all ? Math.round((count.published / count.all) * 100) : 0 }}%</strong>
           </div>
           <div class="summary-stockbar-track">

@@ -89,8 +89,16 @@ def test_product_routes_service_key_and_offline_semantic_rerank(tmp_path):
 def test_vector_config_is_not_silently_disabled(tmp_path):
     with pytest.raises(ValueError,match="Milvus 的地址与凭据"):
         settings(tmp_path,milvus_uri='http://milvus:19530').validate()
-    with pytest.raises(ValueError,match="完整 Embedding"):
-        settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='app:secret').validate()
+    with pytest.raises(ValueError,match="地址、密钥、模型名称必须同时配置"):
+        settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='app:secret',embedding_url='https://embed.test/v1').validate()
+    # 纯 DB 管理向量供应商时允许 MILVUS_URI+MILVUS_TOKEN 在无静态 EMBEDDING_* 下启动，并在未配置 DB 路由前保持 enabled=False。
+    db_routed = settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='app:secret')
+    assert db_routed.validate() is None
+    from app.provider import Provider
+    prov = Provider(db_routed)
+    idx = ProductIndex(db_routed, prov)
+    assert idx.enabled is False
+    prov.close()
 
 def test_product_index_dimension_mismatch_fails_closed(tmp_path):
     emb=FakeEmbedding();db=FakeMilvus()

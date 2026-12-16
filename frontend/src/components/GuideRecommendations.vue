@@ -381,7 +381,7 @@ function stockBadgeText(item: Recommendation): string {
                 {{
                   item.detailAvailable === false && !item.productId
                     ? formatUnavailableReason(item.detailUnavailableReason)
-                    : '详情'
+                    : '详情 ›'
                 }}
               </button>
             </div>
@@ -515,10 +515,6 @@ function stockBadgeText(item: Recommendation): string {
       </div>
 
       <div class="proposal-actions">
-        <button type="button" class="proposal-canvas-btn" @click="$emit('open-canvas', 'proposal')">
-          <Icon name="panelRight" :size="13" />
-          <span>在画布精调</span>
-        </button>
         <button
           v-if="!preview && proposalStatus === 'PENDING'"
           type="button"

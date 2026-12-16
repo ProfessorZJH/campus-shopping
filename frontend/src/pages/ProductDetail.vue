@@ -579,6 +579,7 @@ export default {
     }
 
     return {
+      store,
       product,
       sku,
       chosen,
@@ -634,7 +635,18 @@ export default {
       <span></span>
     </div>
 
-    <StatusPanel v-if="loading" state="loading" message="正在加载商品…" />
+    <div v-if="loading" class="pdp-skeleton-wrap" role="status" aria-label="正在加载商品详情">
+      <div class="pdp-skeleton-grid">
+        <span class="ui-skeleton ui-skeleton-media"></span>
+        <div class="pdp-skeleton-col">
+          <span class="ui-skeleton ui-skeleton-line"></span>
+          <span class="ui-skeleton ui-skeleton-line is-short"></span>
+          <span class="ui-skeleton pdp-skeleton-banner"></span>
+          <span class="ui-skeleton ui-skeleton-line"></span>
+          <span class="ui-skeleton pdp-skeleton-cta"></span>
+        </div>
+      </div>
+    </div>
     <div v-else-if="error" class="detail-error-state">
       <StatusPanel
         state="error"
@@ -989,7 +1001,6 @@ export default {
                 @click="openProductDetail(rp.productId)"
               >
                 <span class="pdp-v2-similar-thumb">
-                  <span class="pdp-v2-rank-chip" :class="'rank-' + (idx + 1)">{{ idx + 1 }}</span>
                   <ProductImage :src="rp.imageUrl" :alt="rp.title" />
                 </span>
                 <div class="pdp-v2-similar-copy">
@@ -1010,6 +1021,62 @@ export default {
             <p v-else class="muted-short">暂无更多同类商品</p>
           </div>
         </aside>
+      </div>
+    </div>
+
+    <div
+      v-if="product && !loading && !error"
+      class="pdp-mobile-sticky-bar"
+      aria-label="快捷购买操作"
+    >
+      <button
+        type="button"
+        class="pdp-mobile-bar-icon"
+        @click="go('/shops/' + pathId(product.merchantId))"
+      >
+        <Icon name="store" :size="18" />
+        <span>进店</span>
+      </button>
+      <button type="button" class="pdp-mobile-bar-icon" @click="openAiDrawer()">
+        <Icon name="sparkles" :size="18" />
+        <span>问AI</span>
+      </button>
+      <button type="button" class="pdp-mobile-bar-icon" @click="go('/cart')">
+        <Icon name="cart" :size="18" />
+        <span>购物车</span>
+        <em v-if="store.cartCount > 0" class="pdp-mobile-cart-dot">{{ store.cartCount }}</em>
+      </button>
+      <div class="pdp-mobile-bar-ctas">
+        <button
+          type="button"
+          class="pdp-mobile-btn-cart"
+          :disabled="
+            preview ||
+            busy ||
+            isSoldOut ||
+            !sku ||
+            sku.status !== 'ACTIVE' ||
+            Number(sku.available) <= 0
+          "
+          @click="add(false)"
+        >
+          加入购物车
+        </button>
+        <button
+          type="button"
+          class="pdp-mobile-btn-buy"
+          :disabled="
+            preview ||
+            busy ||
+            isSoldOut ||
+            !sku ||
+            sku.status !== 'ACTIVE' ||
+            Number(sku.available) <= 0
+          "
+          @click="add(true)"
+        >
+          立即购买
+        </button>
       </div>
     </div>
 

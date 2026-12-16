@@ -12,7 +12,7 @@ import {
 import { api } from '../services/api.js';
 import { realtimeHub } from '../services/realtime-hub.ts';
 import AuthDialog from './AuthDialog.vue';
-import { designTheme } from '../services/design-theme.js';
+import { designTheme, toggleColorMode } from '../services/design-theme.js';
 import { merchantNav, adminNav, merchantPermissions } from '../services/backoffice-metadata.js';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 
@@ -198,6 +198,7 @@ export default {
       preview,
       loadMerchant,
       designTheme,
+      toggleColorMode,
       adminTheme,
       loginOpen,
       mobileNav,
@@ -298,13 +299,19 @@ export default {
             </option>
           </select>
         </label>
-        <button type="button" class="topbar-ghost-btn topbar-mall-btn" @click="go('/')">
-          返回商城
+        <button
+          type="button"
+          class="theme-mode-toggle"
+          :aria-label="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+          :title="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+          @click="toggleColorMode"
+        >
+          <Icon :name="designTheme.colorMode === 'dark' ? 'sun' : 'moon'" :size="14" />
         </button>
         <button type="button" class="topbar-avatar" title="切换账号" @click="loginOpen = true">
           <Icon name="user" :size="15" />
-          <span v-if="store.user?.displayName" class="admin-user">{{
-            store.user.displayName
+          <span class="admin-user">{{
+            store.user?.displayName || (role === 'admin' ? '平台管理员' : '演示店长')
           }}</span>
         </button>
         <button

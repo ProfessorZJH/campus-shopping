@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "09c391ecdf31e842a9580ddeb606c83bbbb866cd08ec41dc6a48b1b223ec0c16",
+  "schemaFingerprint": "b1ca28104ab1d44f41a0d2daab0c4f76234f0a2c41d25cb58e0af99799e78c68",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -126,6 +126,16 @@
       "version": "V20261211_01",
       "file": "V20261211_01__ai_message_blocks.sql",
       "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
+    },
+    {
+      "version": "V20261214_01",
+      "file": "V20261214_01__ai_provider_routing.sql",
+      "sha256": "1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8"
+    },
+    {
+      "version": "V20261214_02",
+      "file": "V20261214_02__ai_provider_catalog_and_compat.sql",
+      "sha256": "9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f"
     }
   ]
 }

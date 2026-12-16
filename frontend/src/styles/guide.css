@@ -3570,3 +3570,143 @@ details.citation-chip > summary::-webkit-details-marker {
     font-size: 11.5px;
   }
 }
+
+/* ==========================================================================
+   V9 AI 导购旗舰视觉打磨（严守零高饱和橙硬编码，保持翡翠绿/深岩灰克制质感）
+   ========================================================================== */
+.guide-chatgpt-shell .guide-inline-proposal-wrap > section,
+.guide-chatgpt-shell .rec-panel {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.045);
+}
+
+.guide-chatgpt-shell .rec-item {
+  background: #ffffff;
+  border-color: #e6ebf2;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  transition:
+    transform 0.16s var(--ease-out-expo),
+    box-shadow 0.18s var(--ease-out-expo),
+    border-color 0.16s ease;
+}
+
+.guide-chatgpt-shell .rec-item:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.guide-chatgpt-shell .confirm-button {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.26);
+  font-weight: 700;
+}
+
+.guide-chatgpt-shell .confirm-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  box-shadow: 0 6px 16px rgba(4, 120, 87, 0.32);
+}
+
+.guide-chatgpt-shell .confirm-button:disabled {
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  opacity: 1;
+  box-shadow: none;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+.guide-chatgpt-shell .rec-detail-link {
+  color: #047857;
+  font-weight: 600;
+}
+
+.guide-chatgpt-shell .rec-detail-link:hover {
+  color: #065f46;
+  text-decoration: underline;
+}
+
+.guide-chatgpt-shell .rec-price,
+.guide-chatgpt-shell .proposal-total strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-chatgpt-shell .guide-composer-box {
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.07);
+}
+
+.guide-chatgpt-shell .guide-composer-inner {
+  max-width: 780px;
+  width: 100%;
+}
+
+.guide-chatgpt-shell .rec-photo img {
+  object-position: center 22%;
+}
+
+.guide-chatgpt-shell .guide-topbar-title {
+  max-width: 480px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .guide-chatgpt-shell .proposal-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .guide-chatgpt-shell .proposal-actions {
+    width: 100%;
+  }
+
+  .guide-chatgpt-shell .proposal-actions .confirm-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-inline-proposal-wrap > section,
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-panel {
+  background: #141c2c;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item {
+  background: #1b2538;
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+@media (max-width: 768px) {
+  .guide-chatgpt-shell .guide-followup-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    padding-right: 18px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  }
+
+  .guide-chatgpt-shell .guide-followup-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .guide-chatgpt-shell .guide-followup-chip {
+    flex-shrink: 0;
+  }
+
+  .guide-chatgpt-shell .rec-cards {
+    padding-right: 14px;
+    scroll-padding-right: 14px;
+  }
+}

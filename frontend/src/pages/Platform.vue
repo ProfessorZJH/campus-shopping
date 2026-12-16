@@ -159,6 +159,7 @@ export default {
     const search = ref('');
     const statsPeriod = ref(7);
     const state = ref(route.value === '/admin/disputes' ? 'DISPUTED' : '');
+    const productStatusFilter = ref('');
     const page = ref(1);
     const pageInfo = ref({ total: 0, hasNext: false });
     const reason = ref('');
@@ -178,6 +179,28 @@ export default {
         applications.value[0] ||
         null,
     );
+
+    const productGovSummary = computed(() => {
+      const list = products.value || [];
+      const published = list.filter((p) => p.status === 'PUBLISHED').length;
+      const offShelf = list.length - published;
+      const merchantSet = new Set(list.map((p) => p.merchantId).filter(Boolean));
+      return {
+        total: preview ? list.length : pageInfo.value.total || list.length,
+        published,
+        offShelf,
+        merchantCount: merchantSet.size,
+      };
+    });
+
+    const visiblePlatformProducts = computed(() => {
+      const rows = filtered.value || [];
+      if (!productStatusFilter.value) return rows;
+      if (productStatusFilter.value === 'PUBLISHED') {
+        return rows.filter((p) => p.status === 'PUBLISHED');
+      }
+      return rows.filter((p) => p.status !== 'PUBLISHED');
+    });
 
     const filtered = computed(() => {
       const source =
@@ -651,6 +674,9 @@ export default {
       search,
       statsPeriod,
       state,
+      productStatusFilter,
+      productGovSummary,
+      visiblePlatformProducts,
       page,
       pageInfo,
       reason,
@@ -939,8 +965,8 @@ export default {
             }}</strong>
             <div class="antd-cc-visual">
               <span v-if="stats && gmvSummary.hasPendingPaid" class="antd-cc-trend"
-                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b
-                >（{{ gmvSummary.paidOrders }} 笔）</span
+                >不含待取货 · 已支付总额 <b>{{ money(gmvSummary.paidTotalAmountCent) }}</b>
+                <span class="nowrap-unit">（{{ gmvSummary.paidOrders }} 笔）</span></span
               >
               <span v-else class="antd-cc-trend"
                 >已支付 <b>{{ stats?.paidOrders || 0 }}</b> 笔 · 退款
@@ -1024,11 +1050,11 @@ export default {
               </div>
             </div>
             <strong class="antd-cc-value">{{
-              stats?.refundRate == null ? '—' : (stats.refundRate * 100).toFixed(1) + '%'
+              stats?.refundRate == null ? '0.0%' : (stats.refundRate * 100).toFixed(1) + '%'
             }}</strong>
             <div class="antd-cc-visual">
               <span class="antd-cc-trend"
-                >安全风控累计拦截 <b>{{ securityInterceptTotal }}</b> 次</span
+                >近 {{ statsPeriod }} 日风控拦截 <b>{{ securityInterceptTotal }}</b> 次</span
               >
             </div>
             <div class="antd-cc-footer">
@@ -1344,50 +1370,108 @@ export default {
     </template>
 
     <template v-else-if="route === '/admin/products'"
-      ><section class="ops-card">
-        <div class="ops-card-header">
-          <h2>商品监管</h2>
-          <span>{{ preview ? products.length : pageInfo.total }} 件</span>
+      ><section class="inventory-summary platform-gov-kpi-strip" aria-label="商品监管概况">
+        <div class="summary-piece">
+          <span class="summary-icon blue"><Icon name="package" :size="19" /></span>
+          <div>
+            <span>全平台商品</span><strong>{{ productGovSummary.total }}</strong>
+          </div>
         </div>
-        <label class="ops-search"
-          ><Icon name="search" :size="17" /><input v-model="search" placeholder="搜索商品 / 商户"
-        /></label>
+        <div class="summary-piece">
+          <span class="summary-icon green"><Icon name="check" :size="19" /></span>
+          <div>
+            <span>当前在售</span><strong>{{ productGovSummary.published }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon orange"><Icon name="box" :size="19" /></span>
+          <div>
+            <span>下架 / 草稿</span><strong>{{ productGovSummary.offShelf }}</strong>
+          </div>
+        </div>
+        <div class="summary-piece">
+          <span class="summary-icon purple"><Icon name="store" :size="19" /></span>
+          <div>
+            <span>涉及门店</span><strong>{{ productGovSummary.merchantCount }}</strong>
+          </div>
+        </div>
+      </section>
+      <section class="ops-card">
+        <div class="ops-toolbar-row platform-products-toolbar">
+          <div class="filter-pills">
+            <button
+              type="button"
+              :class="{ active: productStatusFilter === '' }"
+              @click="productStatusFilter = ''"
+            >
+              全部 {{ productGovSummary.total }}
+            </button>
+            <button
+              type="button"
+              :class="{ active: productStatusFilter === 'PUBLISHED' }"
+              @click="productStatusFilter = 'PUBLISHED'"
+            >
+              已上架 {{ productGovSummary.published }}
+            </button>
+            <button
+              type="button"
+              :class="{ active: productStatusFilter === 'OFFSHELF' }"
+              @click="productStatusFilter = 'OFFSHELF'"
+            >
+              未上架 {{ productGovSummary.offShelf }}
+            </button>
+          </div>
+          <label class="ops-search"
+            ><Icon name="search" :size="17" /><input v-model="search" placeholder="搜索商品 / 商户"
+          /></label>
+        </div>
         <div class="ops-table-wrap">
-          <table class="ops-table">
+          <table class="ops-table platform-products-table">
             <thead>
               <tr>
                 <th>商品</th>
                 <th>商户</th>
                 <th>分类</th>
-                <th>售价</th>
+                <th class="t-right">售价</th>
                 <th>状态</th>
-                <th>操作</th>
+                <th class="t-right">监管操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in filtered" :key="p.productId">
+              <tr v-for="p in visiblePlatformProducts" :key="p.productId">
                 <td>
                   <div class="table-product-cell">
                     <ProductImage :src="p.imageUrl" :alt="p.title" />
                     <div>
-                      <strong>{{ p.title }}</strong
+                      <strong class="table-title-clamp" :title="p.title">{{ p.title }}</strong
                       ><span v-if="p.skus?.length">{{ p.skus.length }} 个规格</span>
                     </div>
                   </div>
                 </td>
                 <td>{{ merchantName(p.merchantId, p) }}</td>
-                <td>{{ categoryName(p.categoryCode) }}</td>
-                <td>{{ priceSku(p) ? money(priceSku(p).priceCent) + ' 起' : '暂无有效规格' }}</td>
+                <td>
+                  <span class="category-label">{{ categoryName(p.categoryCode) }}</span>
+                </td>
+                <td class="t-right tabular-nums">
+                  {{ priceSku(p) ? money(priceSku(p).priceCent) + ' 起' : '暂无有效规格' }}
+                </td>
                 <td>
                   <span
                     class="status-tag"
-                    :class="p.status === 'PUBLISHED' ? 'published' : 'draft'"
-                    >{{ productStatusLabel(p.status) }}</span
+                    :class="
+                      p.status === 'PUBLISHED'
+                        ? 'published'
+                        : p.status === 'DRAFT'
+                          ? 'draft'
+                          : 'unpublished'
+                    "
+                    ><i></i>{{ productStatusLabel(p.status) }}</span
                   >
                 </td>
-                <td>
+                <td class="t-right">
                   <button
-                    class="row-link"
+                    type="button"
+                    class="row-action-danger"
                     :disabled="loading || !!error || preview || busy || p.status !== 'PUBLISHED'"
                     @click="forceProduct(p)"
                   >
@@ -1397,6 +1481,7 @@ export default {
               </tr>
             </tbody>
           </table>
+          <div v-if="!visiblePlatformProducts.length" class="admin-empty">暂无匹配商品</div>
         </div>
       </section></template
     >

@@ -1296,9 +1296,10 @@ export function readConfirmedProposalSnapshots(
   actor?: string | null,
   storage?: Pick<Storage, 'getItem'> | null,
 ): Record<string, ConfirmedProposalSnapshot> {
-  const targetStorage = storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
-  if (!targetStorage || typeof targetStorage.getItem !== 'function') return {};
   try {
+    const targetStorage =
+      storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    if (!targetStorage || typeof targetStorage.getItem !== 'function') return {};
     const raw = targetStorage.getItem(confirmedSnapshotStorageKey(actor));
     if (!raw) return {};
     const parsed = JSON.parse(raw);
@@ -1339,14 +1340,15 @@ export function persistConfirmedProposalSnapshot(
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): void {
   const cleanPid = String(proposalId || '').trim();
-  const targetStorage = storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
-  if (!cleanPid || !targetStorage || typeof targetStorage.setItem !== 'function') return;
   const sanitized = buildUiStatePayload({
     selectedSkuIds: snapshot?.selectedSkuIds,
     itemQuantities: snapshot?.itemQuantities || null,
   });
-  if (!sanitized.selectedSkuIds.length) return;
+  if (!cleanPid || !sanitized.selectedSkuIds.length) return;
   try {
+    const targetStorage =
+      storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    if (!targetStorage || typeof targetStorage.setItem !== 'function') return;
     const existing = readConfirmedProposalSnapshots(actor, targetStorage);
     const nextEntry: ConfirmedProposalSnapshot = {
       selectedSkuIds: sanitized.selectedSkuIds,
@@ -2104,10 +2106,10 @@ export function readStoredCanvasWidth(
   viewportWidth?: number | null,
   storage?: Pick<Storage, 'getItem'> | null,
 ): number {
-  const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
   const fallback = clampCanvasWidth(DEFAULT_CANVAS_WIDTH_PX, viewportWidth);
-  if (!targetStorage || typeof targetStorage.getItem !== 'function') return fallback;
   try {
+    const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!targetStorage || typeof targetStorage.getItem !== 'function') return fallback;
     const raw = targetStorage.getItem(CANVAS_WIDTH_STORAGE_KEY);
     if (!raw) return fallback;
     return clampCanvasWidth(Number(raw), viewportWidth);
@@ -2122,9 +2124,9 @@ export function persistCanvasWidth(
   storage?: Pick<Storage, 'setItem'> | null,
 ): number {
   const clamped = clampCanvasWidth(widthPx, viewportWidth);
-  const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!targetStorage || typeof targetStorage.setItem !== 'function') return clamped;
   try {
+    const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!targetStorage || typeof targetStorage.setItem !== 'function') return clamped;
     targetStorage.setItem(CANVAS_WIDTH_STORAGE_KEY, String(clamped));
   } catch {
     // 隐私模式或受限沙箱静默跳过
@@ -2391,11 +2393,11 @@ export function readSidebarThreadPrefs(
   actorId?: string | null,
   storage?: Pick<Storage, 'getItem'> | null,
 ): SidebarThreadPrefs {
-  const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!targetStorage || typeof targetStorage.getItem !== 'function') {
-    return { titles: {}, pinnedIds: [], hiddenIds: [] };
-  }
   try {
+    const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!targetStorage || typeof targetStorage.getItem !== 'function') {
+      return { titles: {}, pinnedIds: [], hiddenIds: [] };
+    }
     const raw = targetStorage.getItem(sidebarPrefsStorageKey(actorId));
     if (!raw) return { titles: {}, pinnedIds: [], hiddenIds: [] };
     return sanitizeSidebarThreadPrefs(JSON.parse(raw));
@@ -2413,9 +2415,9 @@ export function writeSidebarThreadPrefs(
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): SidebarThreadPrefs {
   const clean = sanitizeSidebarThreadPrefs(prefs);
-  const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!targetStorage || typeof targetStorage.setItem !== 'function') return clean;
   try {
+    const targetStorage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!targetStorage || typeof targetStorage.setItem !== 'function') return clean;
     targetStorage.setItem(sidebarPrefsStorageKey(actorId), JSON.stringify(clean));
   } catch {
     // 隐私模式或受限沙箱静默跳过
