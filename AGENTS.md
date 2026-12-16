@@ -2,14 +2,15 @@
 
 ## v4 第一性原理重构分支（refactor/first-principles-v4）有效授权说明
 
-- 本分支受 **[ADR-025](docs/architecture/decisions.md#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted)** 授权，允许按波次执行以下收敛与升级（优先于下文历史约束中与之冲突的条目）：
+- 本分支受 **[ADR-025](docs/architecture/decisions.md#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted)**、**[ADR-026](docs/architecture/decisions.md#adr-026wave-2-双运行模式向量架构exact--milvus轻量版本补偿一致性与单-redis-安全收敛2026-12-16accepted)** 及 **[ADR-027](docs/architecture/decisions.md#adr-027wave-4-严守小傅哥-ddd-七模块架构不变收口-http-状态码与统一业务错误码协议2026-12-16accepted)** 授权，允许按波次执行以下收敛与升级（优先于下文历史约束中与之冲突的条目）：
   - 移除 AI Provider 控制面（`/admin/ai-providers`、`domain/aiprovider`、`AdminAiProviderCaseImpl`、`provider_router.py`、`ai_provider*` / `ai_route_*` 等），回归标准 OpenAI 兼容环境变量配置；
   - 合并双 Redis 为单 Redis 实例；
   - 移除 Python 进程内 SQLite 知识存储、`async_outbox_task`、`ai_sync_checkpoint`、`ProductVectorSyncJob` 及残留僵尸表 `ai_run` / `ai_run_invocation`；
   - 将前端构建产物移出 Git（主题皮肤改为按主题拆包懒加载）；
-  - 将 7 模块收口为单模块按业务包分层（保留 MyBatis + Spring Security），启用 `@RestControllerAdvice` 与规范 HTTP 4xx/5xx，引入 Flyway / `springdoc-openapi` + `openapi-typescript` / `vue-router` + `pinia`；
+  - **Wave 4 范围修订（ADR-027）**：正式取消原 ADR-025“七模块合一”及 Wave 4 引入 Flyway / `springdoc-openapi` + `openapi-typescript` / `vue-router` + `pinia` 的条款；Wave 4 严守小傅哥 DDD 七模块结构（`types`/`api`/`domain`/`case`/`infrastructure`/`trigger`/`app`）及既有技术栈不变，仅聚焦 HTTP 状态码标准化（启用唯一 `@RestControllerAdvice` 与规范 HTTP 2xx/4xx/5xx）、统一业务错误码体系（含全链路 `traceId`）以及前后端 / SSE / OpenAPI / 测试同步（施工蓝图见 [WAVE4-HTTP-ERROR-CONTRACT-PLAN.md](docs/architecture/WAVE4-HTTP-ERROR-CONTRACT-PLAN.md)）；
   - 推进商品/SKU 结构化属性标签、Python AI 导购神经符号 v2 升级及首页新商品冷启动推荐对照实验。
 - **严禁破坏的不变量**：
+  - 严守小傅哥 DDD 七模块结构、依赖倒置与既有技术栈边界（`types`/`api` 保持零 Spring 依赖、17 个 `I*Api` 契约与架构门禁不变）；
   - 交易强一致与确定性锁序（幂等下单、15 分钟超时关单、自提核销防重）；
   - AI 零交易写权限与 100% Java/MySQL 实时复验、长 AI 调用不持有数据库事务与行锁、知识库按商户与可见性权限隔离；
   - 明确保留多套前端皮肤、商户自定义 RBAC（`iam_merchant_role*` 与 `/merchant/roles`）、七牛云与本地双模式图片存储、轻量 Python FastAPI 辅助服务（形态 B）及可选极薄 Milvus 插件；
