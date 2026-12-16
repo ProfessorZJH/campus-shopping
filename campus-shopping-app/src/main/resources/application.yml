@@ -61,10 +61,6 @@ campus:
   ai:
     url: ${AI_SERVICE_URL:http://127.0.0.1:8100}
     service-key: ${AI_SERVICE_KEY:}
-    secret:
-      master-key: ${AI_SECRET_MASTER_KEY:}
-    outbound:
-      trusted-http-hosts: ${AI_OUTBOUND_TRUSTED_HTTP_HOSTS:}
     egress:
       base-ids: ${AI_EGRESS_BASE_IDS:}
       merchant-ids: ${AI_EGRESS_MERCHANT_IDS:}

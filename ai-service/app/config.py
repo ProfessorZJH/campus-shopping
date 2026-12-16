@@ -104,9 +104,9 @@ class Settings:
             redis_url=(os.getenv("AI_REDIS_URL") or os.getenv("REDIS_CACHE_ADDRESS") or "").strip(),
             redis_password=(os.getenv("AI_REDIS_PASSWORD") or os.getenv("REDIS_CACHE_PASSWORD") or "").strip(),
             redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
-            reranker_url=os.getenv("AI_RERANKER_URL", "").rstrip("/"),
-            reranker_key=os.getenv("AI_RERANKER_KEY", ""),
-            reranker_model=os.getenv("AI_RERANKER_MODEL", ""),
+            reranker_url=(os.getenv("RERANK_BASE_URL") or os.getenv("RERANKER_BASE_URL") or os.getenv("AI_RERANKER_URL") or "").rstrip("/"),
+            reranker_key=os.getenv("RERANK_API_KEY") or os.getenv("RERANKER_API_KEY") or os.getenv("AI_RERANKER_KEY") or "",
+            reranker_model=os.getenv("RERANK_MODEL") or os.getenv("RERANKER_MODEL") or os.getenv("AI_RERANKER_MODEL") or "",
             vision_url=os.getenv("VISION_BASE_URL", "").rstrip("/"),
             vision_key=os.getenv("VISION_API_KEY", ""),
             vision_model=os.getenv("VISION_MODEL", ""))

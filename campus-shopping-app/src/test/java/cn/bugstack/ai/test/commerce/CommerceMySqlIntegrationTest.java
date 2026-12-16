@@ -204,8 +204,6 @@ class CommerceMySqlIntegrationTest {
         assertEquals("campus_shopping_it", jdbc.queryForObject("SELECT DATABASE()", String.class));
         // 固定表清单，绝不拼接用户输入。JUnit 默认顺序执行，CI 不启用并行测试类。
         for (String table : List.of(
-            "ai_run_invocation",
-            "ai_run",
             "ai_proposal",
             "ai_message",
             "ai_conversation",

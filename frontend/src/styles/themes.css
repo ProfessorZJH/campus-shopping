@@ -1,7 +1,6 @@
 /* ==========================================================================
    V8 国内大厂 1:1 结构复刻主题矩阵与内嵌式切换器样式 (themes.css)
-   - 消费端 4 套完整大厂复刻：taobao / jd / youpin / xiaohongshu
-   - 后台 3 套独立设计系统：arco / antd / meituan
+   - 消费端默认 taobao，后台默认 antd；其余 5 套皮肤拆分至 themes/*.css 按需加载
    - 内嵌顶栏/侧栏触发器与纯白下拉浮层 (.variant-switcher-inline / .variant-switcher-panel)
    ========================================================================== */
 
@@ -35,156 +34,9 @@ html[data-consumer-theme='taobao'] {
   --logo-accent: #ffe066;
 }
 
-/* ---------- 2. 京东 PC 版 ---------- */
-html[data-consumer-theme='jd'] {
-  --bg-canvas: #f4f4f4;
-  --bg-canvas-end: #efefef;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f8f8f8;
-  --bg-hover: #f0f0f0;
-  --ink-primary: #333333;
-  --ink-secondary: #666666;
-  --ink-muted: #999999;
-  --border-subtle: rgba(51, 51, 51, 0.06);
-  --border-default: #e6e6e6;
-  --border-control: #cccccc;
-  --color-brand: #e1251b;
-  --color-brand-hover: #c81623;
-  --color-brand-strong: #a8121b;
-  --color-brand-soft: #fff0f0;
-  --color-brand-border: #ffccc7;
-  --color-focus: #e1251b;
-  --gradient-brand: linear-gradient(135deg, #f12e24 0%, #d91e18 100%);
-  --gradient-buy: linear-gradient(135deg, #ff7a18 0%, #e1251b 100%);
-  --color-price: #e1251b;
-  --radius-card: 4px;
-  --radius-btn: 4px;
-  --search-border: #e1251b;
-  --logo-from: #ec2b21;
-  --logo-to: #c81623;
-  --logo-accent: #ffe066;
-}
-
-/* ---------- 3. 小米有品 PC 版 ---------- */
-html[data-consumer-theme='youpin'] {
-  --bg-canvas: #ffffff;
-  --bg-canvas-end: #f9f9f9;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f8f8f8;
-  --bg-hover: #f3efe9;
-  --ink-primary: #333333;
-  --ink-secondary: #666666;
-  --ink-muted: #999999;
-  --border-subtle: rgba(51, 51, 51, 0.06);
-  --border-default: #e7e7e7;
-  --border-control: #d5cdc2;
-  --color-brand: #845f3f;
-  --color-brand-hover: #6e4e33;
-  --color-brand-strong: #583d27;
-  --color-brand-soft: #f7f3ee;
-  --color-brand-border: #e5d7c6;
-  --color-focus: #845f3f;
-  --gradient-brand: linear-gradient(135deg, #966d49 0%, #7a5637 100%);
-  --gradient-buy: linear-gradient(135deg, #c93b2b 0%, #a92112 100%);
-  --color-price: #a92112;
-  --radius-card: 2px;
-  --radius-btn: 2px;
-  --search-border: #e7e7e7;
-  --logo-from: #946b47;
-  --logo-to: #745134;
-  --logo-accent: #f4dec4;
-}
-
-/* ---------- 4. 小红书 Web 版 ---------- */
-html[data-consumer-theme='xiaohongshu'] {
-  --bg-canvas: #ffffff;
-  --bg-canvas-end: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f5f5f5;
-  --bg-hover: #f0f0f0;
-  --ink-primary: #333333;
-  --ink-secondary: #666666;
-  --ink-muted: #999999;
-  --border-subtle: rgba(0, 0, 0, 0.05);
-  --border-default: #eeeeee;
-  --border-control: #dcdcdc;
-  --color-brand: #ff2442;
-  --color-brand-hover: #e01d38;
-  --color-brand-strong: #c41730;
-  --color-brand-soft: #fff0f2;
-  --color-brand-border: #ffd0d6;
-  --color-focus: #ff2442;
-  --gradient-brand: linear-gradient(135deg, #ff3b56 0%, #ff2442 100%);
-  --gradient-buy: linear-gradient(135deg, #2d2d2d 0%, #171717 100%);
-  --color-price: #ff2442;
-  --radius-card: 16px;
-  --radius-btn: 999px;
-  --search-border: transparent;
-  --logo-from: #ff3b56;
-  --logo-to: #ff2442;
-  --logo-accent: #ffffff;
-}
-
-/* ==========================================================================
-   商家与平台后台 3 套大厂 B 端工作台设计系统（与消费端完全解耦）
-   ========================================================================== */
-
-/* ---------- B1. 字节 Arco Design Pro (Default) ---------- */
+/* ---------- B1. 默认后台工作台：阿里 Ant Design Pro / 淘宝千牛工作台 ---------- */
 .application.admin-mode,
 .merchant-shell,
-html[data-admin-theme='arco'] .application.admin-mode,
-html[data-admin-theme='arco'] .merchant-shell {
-  --bg-canvas: #f2f3f5;
-  --bg-sidebar: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
-  --ink-primary: #1d2129;
-  --ink-secondary: #4e5969;
-  --ink-muted: #86909c;
-  --border-subtle: rgba(29, 33, 41, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
-  --color-brand: #165dff;
-  --color-brand-hover: #0e42d2;
-  --color-brand-strong: #092fa8;
-  --color-brand-soft: #e8f3ff;
-  --color-brand-border: #bedaff;
-  --color-focus: #165dff;
-  --gradient-brand: linear-gradient(135deg, #2b6eff 0%, #165dff 100%);
-  --admin-radius: 8px;
-  --logo-from: #2b6eff;
-  --logo-to: #165dff;
-  --logo-accent: #7bc0ff;
-  --chart-1: #165dff;
-  --chart-2: #14c9c9;
-  --chart-3: #f7ba1e;
-  --chart-4: #722ed1;
-  --chart-5: #f53f3f;
-  --chart-6: #86909c;
-  --ink: var(--ink-primary);
-  --muted: var(--ink-muted);
-  --mint: var(--color-brand-soft);
-  --mintdark: var(--color-brand-strong);
-  --canvas: var(--bg-canvas);
-  --canvas-subtle: var(--bg-subtle);
-  --border: var(--border-default);
-  --white: var(--bg-surface);
-  --obsidian: var(--ink-primary);
-  --emerald-bright: var(--color-brand);
-  --emerald-wash: var(--color-brand-soft);
-  --color-surface: var(--bg-surface);
-  --color-surface-muted: var(--bg-subtle);
-  --color-text: var(--ink-primary);
-  --color-text-secondary: var(--ink-secondary);
-  --color-text-muted: var(--ink-muted);
-  --color-border: var(--border-default);
-  --color-accent: var(--color-brand);
-  --color-control-border: var(--border-control);
-  --color-control-text: var(--ink-secondary);
-}
-
-/* ---------- B2. 阿里 Ant Design Pro / 淘宝千牛工作台 ---------- */
 html[data-admin-theme='antd'] .application.admin-mode,
 html[data-admin-theme='antd'] .merchant-shell {
   --bg-canvas: #f0f2f5;
@@ -215,59 +67,6 @@ html[data-admin-theme='antd'] .merchant-shell {
   --chart-4: #722ed1;
   --chart-5: #ff4d4f;
   --chart-6: #8c8c8c;
-  --ink: var(--ink-primary);
-  --muted: var(--ink-muted);
-  --mint: var(--color-brand-soft);
-  --mintdark: var(--color-brand-strong);
-  --canvas: var(--bg-canvas);
-  --canvas-subtle: var(--bg-subtle);
-  --border: var(--border-default);
-  --white: var(--bg-surface);
-  --obsidian: var(--ink-primary);
-  --emerald-bright: var(--color-brand);
-  --emerald-wash: var(--color-brand-soft);
-  --color-surface: var(--bg-surface);
-  --color-surface-muted: var(--bg-subtle);
-  --color-text: var(--ink-primary);
-  --color-text-secondary: var(--ink-secondary);
-  --color-text-muted: var(--ink-muted);
-  --color-border: var(--border-default);
-  --color-accent: var(--color-brand);
-  --color-control-border: var(--border-control);
-  --color-control-text: var(--ink-secondary);
-}
-
-/* ---------- B3. 美团商家版 ---------- */
-html[data-admin-theme='meituan'] .application.admin-mode,
-html[data-admin-theme='meituan'] .merchant-shell {
-  --bg-canvas: #f5f6f8;
-  --bg-sidebar: #1b2432;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
-  --ink-primary: #1d2129;
-  --ink-secondary: #4e5969;
-  --ink-muted: #86909c;
-  --border-subtle: rgba(29, 33, 41, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
-  --color-brand: #d97706;
-  --color-brand-hover: #b45309;
-  --color-brand-strong: #92400e;
-  --color-brand-soft: #fff8e1;
-  --color-brand-border: #fde68a;
-  --color-focus: #d97706;
-  --gradient-brand: linear-gradient(135deg, #ff9f0a 0%, #d97706 100%);
-  --admin-radius: 8px;
-  --logo-from: #ffca28;
-  --logo-to: #ff9f00;
-  --logo-accent: #1b2432;
-  --chart-1: #ff9500;
-  --chart-2: #334155;
-  --chart-3: #f59e0b;
-  --chart-4: #64748b;
-  --chart-5: #d97706;
-  --chart-6: #94a3b8;
   --ink: var(--ink-primary);
   --muted: var(--ink-muted);
   --mint: var(--color-brand-soft);
@@ -708,10 +507,7 @@ html[data-admin-theme='meituan'] .merchant-shell {
    校园夜间护眼暗黑模式全端覆盖 (data-color-mode="dark")
    themes.css 在业务样式后加载，无需 !important 即可无死角接管消费端 / AI / 后台 / 登录态
    ========================================================================== */
-html[data-color-mode='dark'][data-consumer-theme='taobao'],
-html[data-color-mode='dark'][data-consumer-theme='jd'],
-html[data-color-mode='dark'][data-consumer-theme='youpin'],
-html[data-color-mode='dark'][data-consumer-theme='xiaohongshu'] {
+html[data-color-mode='dark'][data-consumer-theme='taobao'] {
   --bg-canvas: #0b101b;
   --bg-canvas-end: #0f1624;
   --bg-surface: #131b2b;
@@ -731,11 +527,7 @@ html[data-color-mode='dark'][data-consumer-theme='xiaohongshu'] {
 html[data-color-mode='dark'] .application.admin-mode,
 html[data-color-mode='dark'] .merchant-shell,
 html[data-color-mode='dark'][data-admin-theme='antd'] .application.admin-mode,
-html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-shell,
-html[data-color-mode='dark'][data-admin-theme='arco'] .application.admin-mode,
-html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-shell,
-html[data-color-mode='dark'][data-admin-theme='meituan'] .application.admin-mode,
-html[data-color-mode='dark'][data-admin-theme='meituan'] .merchant-shell {
+html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-shell {
   --bg-canvas: #0b101b;
   --bg-sidebar: #111827;
   --bg-surface: #141c2c;
@@ -767,7 +559,6 @@ html[data-color-mode='dark'] .bt-utility-taobao,
 html[data-color-mode='dark'] .consumer-header,
 html[data-color-mode='dark'] .consumer-mode-taobao .consumer-header,
 html[data-color-mode='dark'] .mobile-tabbar,
-html[data-color-mode='dark'] .xhs-left-sidebar,
 html[data-color-mode='dark'] .pdp-mobile-sticky-bar {
   background: var(--bg-surface);
   border-color: var(--border-default);
@@ -1366,10 +1157,9 @@ html[data-color-mode='dark'] .auth-split-divider {
   background: var(--border-default);
 }
 
-/* 4. 商家与平台后台暗黑模式（覆盖 AntD / Arco / Meituan 三套壳层） */
+/* 4. 商家与平台后台暗黑模式（默认 AntD / 通用壳层，非默认皮肤在各自 CSS 内覆盖） */
 html[data-color-mode='dark'] .merchant-sidebar,
 html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-sidebar,
-html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-sidebar,
 html[data-color-mode='dark'] .merchant-sidebar-bottom,
 html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-sidebar-bottom,
 html[data-color-mode='dark'] .antd-page-header {

@@ -36,7 +36,6 @@ MERCHANT = 'domain/merchant/model/aggregate/MerchantApplicationAggregate.java'
 ACCESS = 'domain/identity/service/impl/AccessServiceImpl.java'
 TRADING = 'cases/trading/impl/CheckoutCaseImpl.java'
 KNOWLEDGE = 'cases/shoppingai/impl/KnowledgeCaseImpl.java'
-AI_PROVIDER = 'cases/aiprovider/impl/AdminAiProviderCaseImpl.java'
 
 REQUEST_RULES = {
     'RegisterRequestDTO': rule('username password displayName', {
@@ -128,110 +127,6 @@ REQUEST_RULES = {
     'RenameConversationRequestDTO': rule('title', {
         'title': text(60, description='新的会话标题（1～60 字符，禁止控制字符，首尾空白自动清理）。')},
         'domain/shoppingai/service/impl/ConversationServiceImpl.java'),
-    'CreateAiProviderRequestDTO': rule('name baseUrl', {
-        'name': text(80),
-        'presetCode': optional_text(32),
-        'protocol': {'type': ['string', 'null'], 'enum': ['OPENAI_COMPAT', '', None]},
-        'baseUrl': text(512),
-        'egressProxyUrl': optional_text(512),
-        'connectTimeoutMs': {'type': ['integer', 'null'], 'minimum': 500, 'maximum': 60000},
-        'readTimeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 300000},
-        'status': {'type': ['string', 'null'], 'enum': ['ENABLED', 'DISABLED', '', None]},
-        'remark': optional_text(255),
-        'extraHeaders': {'type': ['object', 'null'], 'maxProperties': 16, 'additionalProperties': {'type': 'string', 'maxLength': 256}},
-        'endpointPaths': {'anyOf': [{'$ref': '#/components/schemas/AiProviderEndpointPathsDTO'}, {'type': 'null'}]},
-        'compatOptions': {'anyOf': [{'$ref': '#/components/schemas/AiProviderCompatOptionsDTO'}, {'type': 'null'}]},
-        'initialKeyLabel': optional_text(64),
-        'initialApiKey': {'type': ['string', 'null'], 'maxLength': 512, 'writeOnly': True},
-        'initialKeyWeight': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 1000}}, AI_PROVIDER),
-    'UpdateAiProviderRequestDTO': rule('name baseUrl', {
-        'name': text(80),
-        'presetCode': optional_text(32),
-        'protocol': {'type': ['string', 'null'], 'enum': ['OPENAI_COMPAT', '', None]},
-        'baseUrl': text(512),
-        'egressProxyUrl': optional_text(512),
-        'connectTimeoutMs': {'type': ['integer', 'null'], 'minimum': 500, 'maximum': 60000},
-        'readTimeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 300000},
-        'status': {'type': ['string', 'null'], 'enum': ['ENABLED', 'DISABLED', '', None]},
-        'remark': optional_text(255),
-        'extraHeaders': {'type': ['object', 'null'], 'maxProperties': 16, 'additionalProperties': {'type': 'string', 'maxLength': 256}},
-        'endpointPaths': {'anyOf': [{'$ref': '#/components/schemas/AiProviderEndpointPathsDTO'}, {'type': 'null'}]},
-        'compatOptions': {'anyOf': [{'$ref': '#/components/schemas/AiProviderCompatOptionsDTO'}, {'type': 'null'}]}}, AI_PROVIDER),
-    'CreateAiProviderKeyRequestDTO': rule('apiKey', {
-        'label': optional_text(64),
-        'apiKey': text(512, minLength=4, writeOnly=True),
-        'weight': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 1000},
-        'status': {'type': ['string', 'null'], 'enum': ['ACTIVE', 'DISABLED', 'EXHAUSTED', '', None]}}, AI_PROVIDER),
-    'BatchCreateAiProviderKeysRequestDTO': rule('items', {
-        'items': {'minItems': 1, 'maxItems': 50}}, AI_PROVIDER),
-    'UpdateAiProviderKeyRequestDTO': rule('label status', {
-        'label': optional_text(64),
-        'apiKey': {'type': ['string', 'null'], 'maxLength': 512, 'writeOnly': True},
-        'weight': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 1000},
-        'status': {'type': ['string', 'null'], 'enum': ['ACTIVE', 'DISABLED', 'EXHAUSTED', '', None]}}, AI_PROVIDER),
-    'ProbeAiProviderRequestDTO': rule('capability', {
-        'capability': {'enum': ['CHAT_MAIN', 'CHAT_FAST', 'EMBEDDING', 'VISION', 'RERANKER']},
-        'providerId': optional_text(36),
-        'keyId': optional_text(36),
-        'protocol': {'type': ['string', 'null'], 'enum': ['OPENAI_COMPAT', '', None]},
-        'baseUrl': optional_text(512),
-        'egressProxyUrl': optional_text(512),
-        'apiKey': {'type': ['string', 'null'], 'maxLength': 512, 'writeOnly': True},
-        'model': optional_text(128),
-        'dimensions': {'type': ['integer', 'null'], 'minimum': 0, 'maximum': 4096},
-        'extraHeaders': {'type': ['object', 'null'], 'maxProperties': 16, 'additionalProperties': {'type': 'string', 'maxLength': 256}},
-        'endpointPaths': {'anyOf': [{'$ref': '#/components/schemas/AiProviderEndpointPathsDTO'}, {'type': 'null'}]},
-        'compatOptions': {'anyOf': [{'$ref': '#/components/schemas/AiProviderCompatOptionsDTO'}, {'type': 'null'}]},
-        'timeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 30000}}, AI_PROVIDER),
-    'DiscoverAiModelsRequestDTO': rule('providerId', {
-        'providerId': optional_text(36),
-        'keyId': optional_text(36),
-        'protocol': {'type': ['string', 'null'], 'enum': ['OPENAI_COMPAT', '', None]},
-        'baseUrl': optional_text(512),
-        'egressProxyUrl': optional_text(512),
-        'apiKey': {'type': ['string', 'null'], 'maxLength': 512, 'writeOnly': True},
-        'extraHeaders': {'type': ['object', 'null'], 'maxProperties': 16, 'additionalProperties': {'type': 'string', 'maxLength': 256}},
-        'endpointPaths': {'anyOf': [{'$ref': '#/components/schemas/AiProviderEndpointPathsDTO'}, {'type': 'null'}]},
-        'timeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 30000},
-        'persist': {'type': ['boolean', 'null']}}, AI_PROVIDER),
-    'AiProviderModelUpsertRequestDTO': rule('modelId', {
-        'modelId': text(128),
-        'displayName': optional_text(128),
-        'capabilities': {'type': ['array', 'null'], 'maxItems': 6, 'items': {'type': 'string', 'enum': ['CHAT_MAIN', 'CHAT_FAST', 'REASONING', 'VISION', 'EMBEDDING', 'RERANKER']}},
-        'suggestedDimensions': {'type': ['integer', 'null'], 'minimum': 0, 'maximum': 4096},
-        'contextLength': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 10_000_000},
-        'source': {'type': ['string', 'null'], 'enum': ['DISCOVERED', 'MANUAL', '', None]},
-        'manualOverride': {'type': ['boolean', 'null']},
-        'enabled': {'type': ['boolean', 'null']}}, AI_PROVIDER),
-    'SaveAiProviderModelsRequestDTO': rule('models', {
-        'models': {'maxItems': 500}}, AI_PROVIDER),
-    'AiRoutingPlaygroundRequestDTO': rule('prompt', {
-        'prompt': optional_text(4000),
-        'secondText': optional_text(4000),
-        'documents': {'type': ['array', 'null'], 'maxItems': 20, 'items': {'type': 'string', 'maxLength': 2000}},
-        'imageBase64': {'type': ['string', 'null'], 'maxLength': 2_800_000, 'writeOnly': True},
-        'simulatePrimaryFailure': {'type': ['boolean', 'null']},
-        'maxTokens': {'type': ['integer', 'null'], 'minimum': 16, 'maximum': 2048},
-        'timeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 60000}}, AI_PROVIDER),
-    'AiRouteTargetRequestDTO': rule('providerId upstreamModel', {
-        'targetId': optional_text(36),
-        'providerId': text(36),
-        'upstreamModel': text(128),
-        'priority': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 1000},
-        'weight': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 1000},
-        'dimensions': {'type': ['integer', 'null'], 'minimum': 0, 'maximum': 4096},
-        'enabled': {'type': ['boolean', 'null']}}, AI_PROVIDER),
-    'UpdateAiRoutingPolicyRequestDTO': rule('strategy targets', {
-        'strategy': {'enum': ['PRIORITY_FAILOVER', 'WEIGHTED_ROUND_ROBIN', 'LOWEST_LATENCY', 'DRAIN_QUOTA']},
-        'maxAttempts': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 10},
-        'firstTokenTimeoutMs': {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 120000},
-        'fallbackToEnv': {'type': ['boolean', 'null']},
-        'cbFailureThreshold': {'type': ['integer', 'null'], 'minimum': 1, 'maximum': 20},
-        'cbCooldownSeconds': {'type': ['integer', 'null'], 'minimum': 5, 'maximum': 3600},
-        'targets': {'maxItems': 20}}, AI_PROVIDER),
-    'ResetAiHealthRequestDTO': rule('providerId', {
-        'providerId': optional_text(36),
-        'keyId': optional_text(36)}, AI_PROVIDER),
 }
 
 

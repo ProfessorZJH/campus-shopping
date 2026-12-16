@@ -296,7 +296,6 @@ def diagnostics() -> dict[str, Any]:
 
 def render_prometheus_metrics(
     gate_snapshot: dict[str, Any] | None = None,
-    provider_metrics: dict[str, Any] | None = None,
 ) -> str:
     """将当前可公开运维指标渲染为 Prometheus 0.0.4 文本格式，绝不含业务内容或凭据。"""
     with lock:
@@ -313,7 +312,6 @@ def render_prometheus_metrics(
     return render_prometheus_exposition(
         **snapshot_kwargs,
         gate_snapshot=gate_snapshot,
-        provider_metrics=provider_metrics,
     )
 
 

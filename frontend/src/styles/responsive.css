@@ -1,7 +1,6 @@
 /* ==========================================================================
    青柠校园 · V8 全端跨断点零溢出响应式规则 (responsive.css)
-   覆盖 4 套消费端大厂复刻 (taobao / jd / youpin / xiaohongshu)
-      + 3 套后台工作台 (arco / antd / meituan)
+   覆盖默认消费端 (taobao) + 默认后台 (antd) 响应式规则；其余主题各自在 themes/*.css 内维护
    全视口 320px / 390px / 768px / 1024px / 1440px 零强权覆盖 & 零横向溢出
    ========================================================================== */
 
@@ -12,16 +11,14 @@
 }
 
 /* ---------- 1. Global Min-Width & Fixed-Containing-Block Guards ---------- */
-/* 保留 .consumer-width / .xhs-app-frame 在 consumer.css 中的居中版心最大宽度，绝不用 100% 覆盖导致大屏卡片撑大 */
-.consumer-width,
-.xhs-app-frame {
+/* 保留 .consumer-width 在 consumer.css 中的居中版心最大宽度，绝不用 100% 覆盖导致大屏卡片撑大 */
+.consumer-width {
   min-width: 0;
   width: 100%;
 }
 
 .consumer-shell,
 .consumer-main,
-.xhs-main-column,
 .guide-shell,
 .ai-workspace,
 .ai-workspace-main,
@@ -39,8 +36,7 @@
 }
 
 /* Prevent sticky/sidebar containers from creating a fixed-position trap for .mobile-tabbar */
-.consumer-header,
-.xhs-left-sidebar {
+.consumer-header {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transform: none;
@@ -56,7 +52,6 @@
   .bt-util-desktop,
   .bt-util-slogan,
   .bt-util-sep,
-  .jd-cart-box,
   .header-workbench-btn,
   .desktop-only-head,
   .floating-cart-pill {
@@ -74,21 +69,13 @@
     gap: 8px;
   }
 
-  .header-search-col,
-  .youpin-search-col,
-  .jd-search-col,
-  .xhs-search-col {
+.header-search-col {
     flex: 1 1 100%;
     max-width: 100%;
     order: 3;
   }
 
-  .xhs-header-right {
-    display: none;
-  }
-
-  .consumer-width,
-  .xhs-content-width {
+.consumer-width {
     padding: 0 12px;
   }
 
@@ -143,18 +130,12 @@
     max-width: 76%;
   }
 
-  .scene-banner-copy h2,
-  .yp-banner-copy h2 {
+.scene-banner-copy h2 {
     font-size: 18px;
   }
 
-  .scene-banner-copy p,
-  .yp-banner-copy p {
+.scene-banner-copy p {
     display: none;
-  }
-
-  .yp-banner-copy {
-    padding: 16px;
   }
 
   .feed-sticky-bar {
@@ -476,94 +457,6 @@
     border: 0;
   }
 
-  /* 小米有品居中编辑感导航微调 */
-  .consumer-shell .youpin-center-nav .mobile-tabbar-inner {
-    gap: 8px;
-  }
-
-  .consumer-shell .youpin-center-nav button {
-    height: 38px;
-    padding: 0 12px;
-    border-radius: 2px;
-    font-size: 14.5px;
-    color: #333333;
-  }
-
-  .consumer-shell .youpin-center-nav button.selected {
-    background: transparent;
-    color: #845f3f;
-    font-weight: 700;
-    box-shadow: inset 0 -2px 0 #845f3f;
-  }
-}
-
-/* 769px..959px 平板端小红书顶部导航过渡态 */
-@media (min-width: 769px) and (max-width: 959px) {
-  .xhs-left-sidebar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 16px;
-  }
-
-  .xhs-sidebar-top {
-    flex: 1;
-  }
-}
-
-/* >= 960px 桌面端小红书左侧 224px 纯白竖向圆角胶囊主导航 */
-@media (min-width: 960px) {
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar {
-    display: block;
-    width: 100%;
-  }
-
-  .consumer-shell .xhs-vertical-nav .mobile-tabbar-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    width: 100%;
-    height: auto;
-  }
-
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button {
-    width: 100%;
-    height: 46px;
-    padding: 0 16px;
-    border-radius: 999px;
-    justify-content: flex-start;
-    gap: 12px;
-    font-size: 15.5px;
-    font-weight: 500;
-    color: #333333;
-  }
-
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button svg {
-    width: 19px;
-    height: 19px;
-  }
-
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button:hover {
-    background: #f7f7f7;
-    color: #1f1f1f;
-  }
-
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button.selected {
-    background: #f7f7f7;
-    color: #1f1f1f;
-    font-weight: 700;
-  }
-
-  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button.selected svg {
-    color: #ff2442;
-  }
-
-  .consumer-shell .xhs-vertical-nav .nav-cart-badge {
-    margin-left: auto;
-  }
 }
 
 /* 769px..1024px 紧凑桌面端头部收敛，防止多元素挤压 */
@@ -571,11 +464,6 @@
   .consumer-header-inner {
     flex-wrap: wrap;
     gap: 10px 14px;
-  }
-
-  .youpin-search-col {
-    flex: 1 1 240px;
-    max-width: 280px;
   }
 
   .bt-util-slogan {
@@ -671,9 +559,7 @@
 
 @media (min-width: 561px) and (max-width: 960px) {
   .merchant-shell,
-  .merchant-shell.shell-arco,
-  .merchant-shell.shell-antd,
-  .merchant-shell.shell-meituan {
+  .merchant-shell.shell-antd {
     grid-template-columns: 72px minmax(0, 1fr);
   }
 
@@ -705,9 +591,7 @@
 /* ---------- 5. Mobile Backoffice & Guide (<= 560px) ---------- */
 @media (max-width: 560px) {
   .merchant-shell,
-  .merchant-shell.shell-arco,
-  .merchant-shell.shell-antd,
-  .merchant-shell.shell-meituan {
+  .merchant-shell.shell-antd {
     display: block;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -737,7 +621,6 @@
   .merchant-live-status,
   .topbar-chime-btn span,
   .admin-user,
-  .arco-crumb,
   .topbar-brand-divider {
     display: none;
   }
@@ -853,9 +736,7 @@
 @media (max-width: 420px) {
   .consumer-header-inner,
   .bt-utility-inner,
-  .xhs-left-sidebar,
-  .consumer-width,
-  .xhs-content-width {
+  .consumer-width {
     padding-inline: 10px;
   }
 
@@ -1030,7 +911,6 @@
   .consumer-shell.is-subpage-view .bt-utility-bar,
   .consumer-shell.is-subpage-view .consumer-header .header-brand-group,
   .consumer-shell.is-subpage-view .consumer-header .header-search-col,
-  .consumer-shell.is-subpage-view .consumer-header .jd-cart-box,
   .consumer-shell:has(.pdp-v2-shell) .bt-utility-bar,
   .consumer-shell:has(.pdp-v2-shell) .consumer-header,
   .consumer-shell:has(.pdp-v2-shell) .pdp-v2-breadcrumb {

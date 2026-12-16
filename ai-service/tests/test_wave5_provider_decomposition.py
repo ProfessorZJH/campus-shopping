@@ -1182,4 +1182,58 @@ def test_cr07_non_ascii_deadline_header_ignored_without_500_or_gate_leak(tmp_pat
                 assert "event: completed" in body
 
 
+def test_env_only_provider_baseline_and_migrated_lightweight_helpers(tmp_path, monkeypatch):
+    """验证移除多供应商动态路由控制面后，轻量辅助函数与标准环境变量配置完整可用且内部控制面端点已下线。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.provider_http import extract_usage_tokens
+    from app.reranker import build_rerank_payload, extract_rerank_results, resolve_rerank_url
+
+    assert extract_usage_tokens({"usage": {"prompt_tokens": 12, "completion_tokens": 8}}) == (12, 8, 20)
+    assert extract_usage_tokens({"input_tokens": 5, "output_tokens": 7, "total_tokens": 12}) == (5, 7, 12)
+    assert extract_usage_tokens(None) == (0, 0, 0)
+
+    assert resolve_rerank_url("https://rerank.example.com/v1") == "https://rerank.example.com/v1/rerank"
+    assert (
+        resolve_rerank_url("https://dashscope.aliyuncs.com/compatible-mode/v1", adapter="DASHSCOPE")
+        == "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+    )
+    assert build_rerank_payload("bge-reranker-v2-m3", "无糖茶", ["a", "b"], top_n=1) == {
+        "model": "bge-reranker-v2-m3",
+        "query": "无糖茶",
+        "documents": ["a", "b"],
+        "top_n": 1,
+    }
+    assert build_rerank_payload("gte-rerank", "无糖茶", ["a"], adapter="DASHSCOPE") == {
+        "model": "gte-rerank",
+        "input": {"query": "无糖茶", "documents": ["a"]},
+        "parameters": {"top_n": 1, "return_documents": False},
+    }
+    assert extract_rerank_results({"output": {"results": [{"index": 0, "relevance_score": 0.91}]}}) == [
+        {"index": 0, "relevance_score": 0.91}
+    ]
+
+    monkeypatch.setenv("AI_SERVICE_KEY", SERVICE_KEY)
+    monkeypatch.setenv("AI_DB_PATH", str(tmp_path / "env-only.db"))
+    monkeypatch.setenv("RERANK_BASE_URL", "https://rerank.example.com/v1/")
+    monkeypatch.setenv("RERANK_API_KEY", "sk-rerank-test")
+    monkeypatch.setenv("RERANK_MODEL", "bge-reranker-v2-m3")
+    env_settings = Settings.from_env()
+    env_settings.validate()
+    assert env_settings.reranker_url == "https://rerank.example.com/v1"
+    assert env_settings.reranker_key == "sk-rerank-test"
+    assert env_settings.reranker_model == "bge-reranker-v2-m3"
+
+    app = create_app(env_settings)
+    assert not hasattr(app.state, "provider_router")
+    with TestClient(app, headers={"X-Service-Key": SERVICE_KEY}) as client:
+        health = client.get("/health").json()
+        assert health["status"] == "UP"
+        assert "providerRevision" not in health
+        assert client.get("/v1/internal/providers/health").status_code == 404
+        assert client.put("/v1/internal/providers/snapshot", json={"revision": 1}).status_code == 404
+
+
+
 

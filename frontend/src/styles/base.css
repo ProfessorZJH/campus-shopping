@@ -1171,15 +1171,6 @@ select:disabled {
   color: #ffffff;
 }
 
-.shell-arco .merchant-topbar .theme-mode-toggle {
-  color: var(--ink-secondary);
-}
-
-.shell-arco .merchant-topbar .theme-mode-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
-}
-
 @media (max-width: 1180px) {
   .ui-skeleton-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

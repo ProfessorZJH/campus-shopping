@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -7,10 +9,21 @@ import { registerSfcTestHooks } from './sfc-loader.mjs';
 
 registerSfcTestHooks();
 
+const FRONTEND_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
-const STATIC_SRC_ROOT = fileURLToPath(
-  new URL('../../campus-shopping-app/src/main/resources/static/src', import.meta.url),
-);
+const BUILD_SCRIPT = fileURLToPath(new URL('../scripts/build.mjs', import.meta.url));
+
+function buildIsolatedBundle(t) {
+  const outDir = mkdtempSync(join(tmpdir(), 'campus-phase4b-gate-'));
+  t.after(() => {
+    rmSync(outDir, { recursive: true, force: true });
+  });
+  execFileSync(process.execPath, [BUILD_SCRIPT, `--out=${outDir}`], {
+    cwd: FRONTEND_ROOT,
+    stdio: 'pipe',
+  });
+  return outDir;
+}
 
 const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
   await import('../src/services/ai-stream-client.ts');
@@ -25,7 +38,7 @@ function walkFiles(dir, out = []) {
   return out;
 }
 
-test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createRealtimeClient and OpenAPI generated.ts exists', () => {
+test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createRealtimeClient and OpenAPI generated.ts exists', (t) => {
   const srcRoot = FRONTEND_SRC_ROOT;
   const vueFiles = walkFiles(srcRoot).filter((f) => f.endsWith('.vue'));
   assert.ok(vueFiles.length >= 25, 'expected SFC pages and components under frontend/src');
@@ -81,15 +94,24 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
     guideSrc.includes('if (!store.user)'),
     'Guide.vue must retain pending homepage prompt draft across guest login remount',
   );
-  // 交付态静态目录安全门禁：static/src 仅允许保留压缩样式模块，严禁残留 .vue/.ts/.js 原始源码。
-  const leakedStaticSources = walkFiles(STATIC_SRC_ROOT).filter((f) =>
+  // 交付态构建产物安全门禁：dist/src 仅允许保留压缩样式模块，严禁残留 .vue/.ts/.js 原始源码。
+  const buildOut = buildIsolatedBundle(t);
+  const leakedStaticSources = walkFiles(join(buildOut, 'src')).filter((f) =>
     /\.(?:vue|ts|js|mjs|cjs)$/i.test(f),
   );
   assert.deepEqual(
     leakedStaticSources,
     [],
-    'A3 安全门禁: campus-shopping-app/src/main/resources/static/src 不得包含原始 .vue/.ts/.js 前端源码',
+    'A3 安全门禁: 构建产物 dist/src 不得包含原始 .vue/.ts/.js 前端源码',
   );
+  const builtThemes = readdirSync(join(buildOut, 'src', 'styles', 'themes')).sort();
+  assert.deepEqual(builtThemes, [
+    'admin-arco.css',
+    'admin-meituan.css',
+    'consumer-jd.css',
+    'consumer-xiaohongshu.css',
+    'consumer-youpin.css',
+  ]);
 });
 
 test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic reset with clearPreview, and drops stale deltas', async () => {
@@ -191,16 +213,15 @@ test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic res
   assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).clearPreview, true);
 });
 
-test('Phase C3 permanent gate: lazy route code-splitting caps entry bundle and typedApi enforces OpenAPI paths', async () => {
-  const entryBundle = fileURLToPath(new URL('../ui.bundle.js', import.meta.url));
+test('Phase C3 permanent gate: lazy route code-splitting caps entry bundle and typedApi enforces OpenAPI paths', async (t) => {
+  const buildOut = buildIsolatedBundle(t);
+  const entryBundle = join(buildOut, 'ui.bundle.js');
   const entryBytes = statSync(entryBundle).size;
   assert.ok(
     entryBytes < 420 * 1024,
     `C3-A 拆包门禁: 首屏 ui.bundle.js 不得重新膨胀回 750KB 单体，当前=${entryBytes} bytes`,
   );
-  const chunksDir = fileURLToPath(
-    new URL('../../campus-shopping-app/src/main/resources/static/chunks', import.meta.url),
-  );
+  const chunksDir = join(buildOut, 'chunks');
   const chunkFiles = readdirSync(chunksDir);
   assert.ok(chunkFiles.includes('Platform.js'), '后台 Platform 页必须拆分独立懒加载 chunk');
   assert.ok(chunkFiles.includes('MerchantOps.js'), '后台 MerchantOps 页必须拆分独立懒加载 chunk');

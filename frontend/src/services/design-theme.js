@@ -70,6 +70,17 @@ const DEFAULTS = {
   admin: 'antd',
 };
 
+const CONSUMER_THEME_STYLES = Object.freeze({
+  jd: './src/styles/themes/consumer-jd.css',
+  youpin: './src/styles/themes/consumer-youpin.css',
+  xiaohongshu: './src/styles/themes/consumer-xiaohongshu.css',
+});
+
+const ADMIN_THEME_STYLES = Object.freeze({
+  arco: './src/styles/themes/admin-arco.css',
+  meituan: './src/styles/themes/admin-meituan.css',
+});
+
 const VALID_CONSUMER = new Set(CONSUMER_THEMES.map((item) => item.id));
 const VALID_ADMIN = new Set(ADMIN_THEMES.map((item) => item.id));
 
@@ -158,12 +169,56 @@ function parseHashQuery() {
   return new URLSearchParams(queryIdx >= 0 ? rawHash.slice(queryIdx + 1) : '');
 }
 
+function syncThemeSlotStylesheet(slot, themeId, styleMap) {
+  if (
+    typeof document === 'undefined' ||
+    !document.head ||
+    typeof document.createElement !== 'function'
+  ) {
+    return;
+  }
+  const href = styleMap[themeId] || '';
+  const selector = `link[data-design-theme-slot="${slot}"]`;
+  const existing =
+    typeof document.head.querySelector === 'function'
+      ? document.head.querySelector(selector)
+      : null;
+
+  if (!href) {
+    if (existing && typeof existing.remove === 'function') {
+      existing.remove();
+    } else if (existing?.parentNode && typeof existing.parentNode.removeChild === 'function') {
+      existing.parentNode.removeChild(existing);
+    }
+    return;
+  }
+
+  if (existing && existing.getAttribute?.('data-design-theme-id') === themeId) {
+    return;
+  }
+
+  const link = existing || document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  link.setAttribute?.('data-design-theme-slot', slot);
+  link.setAttribute?.('data-design-theme-id', themeId);
+  if (!existing && typeof document.head.appendChild === 'function') {
+    document.head.appendChild(link);
+  }
+}
+
+function syncThemeStylesheets() {
+  syncThemeSlotStylesheet('consumer', designTheme.consumer, CONSUMER_THEME_STYLES);
+  syncThemeSlotStylesheet('admin', designTheme.admin, ADMIN_THEME_STYLES);
+}
+
 function applyDataset() {
   if (typeof document === 'undefined' || !document.documentElement) return;
   const root = document.documentElement;
   root.dataset.consumerTheme = designTheme.consumer;
   root.dataset.adminTheme = designTheme.admin;
   root.dataset.colorMode = designTheme.colorMode;
+  syncThemeStylesheets();
 }
 
 let hashListenerInstalled = false;

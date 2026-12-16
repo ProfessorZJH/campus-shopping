@@ -1,0 +1,744 @@
+/* 京东 PC 版按需皮肤样式（默认首屏 taobao 不加载） */
+
+/* ---------- 2. 京东 PC 版 ---------- */
+html[data-consumer-theme='jd'] {
+  --bg-canvas: #f4f4f4;
+  --bg-canvas-end: #efefef;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f8f8;
+  --bg-hover: #f0f0f0;
+  --ink-primary: #333333;
+  --ink-secondary: #666666;
+  --ink-muted: #999999;
+  --border-subtle: rgba(51, 51, 51, 0.06);
+  --border-default: #e6e6e6;
+  --border-control: #cccccc;
+  --color-brand: #e1251b;
+  --color-brand-hover: #c81623;
+  --color-brand-strong: #a8121b;
+  --color-brand-soft: #fff0f0;
+  --color-brand-border: #ffccc7;
+  --color-focus: #e1251b;
+  --gradient-brand: linear-gradient(135deg, #f12e24 0%, #d91e18 100%);
+  --gradient-buy: linear-gradient(135deg, #ff7a18 0%, #e1251b 100%);
+  --color-price: #e1251b;
+  --radius-card: 4px;
+  --radius-btn: 4px;
+  --search-border: #e1251b;
+  --logo-from: #ec2b21;
+  --logo-to: #c81623;
+  --logo-accent: #ffe066;
+}
+
+.bt-utility-jd {
+  background: #e3e4e5;
+  border-bottom: 1px solid #d8d9da;
+  color: #666666;
+}
+
+.bt-utility-jd .bt-utility-inner {
+  min-height: 30px;
+}
+
+.consumer-mode-jd .location-name {
+  color: #e1251b;
+}
+
+.bt-jd-login {
+  height: 22px;
+  border-radius: 3px;
+  background: #e1251b;
+  background-image: none;
+}
+
+/* --- 京东 PC 专属头部：方正 2px 红框 + 纯红按钮 + 我的购物车红框白盒 --- */
+.header-jd {
+  border-bottom: 2px solid #e1251b;
+}
+
+.jd-search-col {
+  max-width: 540px;
+}
+
+.header-jd .big-search {
+  height: 38px;
+  padding: 0 0 0 12px;
+  border: 2px solid #e1251b;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.header-jd .big-search button {
+  height: 100%;
+  padding: 0 22px;
+  border-radius: 0;
+  background: #e1251b;
+  background-image: none;
+}
+
+.header-jd .popular-tags button,
+.header-jd .search-history-chip {
+  height: 20px;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #999999;
+}
+
+.header-jd .popular-tags button.is-hot-lead,
+.header-jd .popular-tags button.active,
+.header-jd .popular-tags button:hover {
+  color: #e1251b;
+  background: transparent;
+}
+
+.jd-cart-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid #e1251b;
+  border-radius: 2px;
+  background: #ffffff;
+  color: #e1251b;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.jd-cart-box:hover {
+  background: #fff5f5;
+}
+
+.jd-cart-count {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e1251b;
+  color: #ffffff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* ---------- REPLICA 2：京东 PC 三块独立分栏 + 红底秒杀横条 ---------- */
+.jd-hero-stage {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.jd-cat-sidebar {
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 8px 10px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.jd-cat-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+.jd-cat-row {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 3px;
+  background: #f8f8f8;
+  color: #333333;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.jd-cat-row strong {
+  font-weight: 650;
+}
+
+.jd-cat-slash,
+.jd-cat-row small {
+  display: none;
+  font-size: 11.5px;
+  color: #888888;
+}
+
+.jd-cat-row:hover,
+.jd-cat-row.categoryActive {
+  background: #fff0f0;
+  color: #e1251b;
+}
+
+.jd-cat-row:hover small,
+.jd-cat-row.categoryActive small {
+  color: #e1251b;
+}
+
+.jd-carousel {
+  border-radius: 4px;
+}
+
+.jd-carousel .carousel-cta-btn {
+  border-radius: 4px;
+}
+
+.jd-half-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 25px;
+  height: 36px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+  transition: background-color 0.16s ease;
+}
+
+.jd-half-arrow:hover {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.jd-half-arrow.is-prev {
+  left: 0;
+  border-radius: 0 18px 18px 0;
+}
+
+.jd-half-arrow.is-next {
+  right: 0;
+  border-radius: 18px 0 0 18px;
+}
+
+.jd-right-panel {
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jd-user-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jd-user-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.jd-user-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #fff0f0;
+  border: 1px solid #ffccc7;
+  color: #e1251b;
+  font-weight: 800;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.jd-user-top strong {
+  display: block;
+  font-size: 12.5px;
+  color: #333333;
+}
+
+.jd-user-top small {
+  font-size: 11px;
+  color: #999999;
+}
+
+.jd-user-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.jd-pill-red,
+.jd-pill-gold {
+  flex: 1;
+  height: 25px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.jd-pill-red {
+  background: #e1251b;
+  color: #ffffff;
+}
+
+.jd-pill-gold {
+  background: #363634;
+  color: #e5d790;
+}
+
+.jd-news-block {
+  border-top: 1px solid #f0f0f0;
+  border-bottom: 1px solid #f0f0f0;
+  padding: 8px 0;
+}
+
+.jd-news-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.jd-news-head strong {
+  font-size: 12.5px;
+  color: #333333;
+}
+
+.jd-news-head a {
+  font-size: 11px;
+  color: #999999;
+}
+
+.jd-news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jd-news-list li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #666666;
+  min-width: 0;
+}
+
+.jd-news-list em {
+  font-style: normal;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #fdeeed;
+  color: #e1251b;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.jd-news-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-service-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jd-service-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 6px;
+  border-radius: 4px;
+  background: #fafafa;
+  color: #333333;
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition:
+    color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.jd-service-tile svg {
+  color: #e1251b;
+}
+
+.jd-service-tile .hero-title {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: inherit;
+}
+
+.jd-service-tile:hover {
+  background: #fff5f5;
+  color: #e1251b;
+}
+
+/* 京东红底「校内秒杀」横条 */
+.jd-seckill-row {
+  background: #ffffff;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.jd-seckill-crimson {
+  background: linear-gradient(155deg, #e1251b 0%, #c81623 100%);
+  color: #ffffff;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  gap: 4px;
+}
+
+.jd-seckill-crimson strong {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.jd-seckill-crimson small {
+  font-size: 10px;
+  opacity: 0.72;
+  letter-spacing: 0.1em;
+}
+
+.jd-seckill-bolt {
+  margin: 4px 0;
+  color: #ffe066;
+}
+
+.jd-seckill-crimson p {
+  font-size: 12px;
+  opacity: 0.94;
+}
+
+.jd-clock-boxes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.jd-clock-boxes span {
+  padding: 3px 6px;
+  background: #2f3430;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  border-radius: 2px;
+}
+
+.jd-clock-boxes i {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.jd-seckill-track {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jd-seckill-tile {
+  padding: 14px 12px;
+  border-right: 1px solid #f0f0f0;
+  border-top: 1px solid #f0f0f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 0.15s ease;
+}
+
+.jd-seckill-tile:hover {
+  background: #fafafa;
+}
+
+.jd-seckill-photo {
+  width: 96px;
+  height: 96px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f8f8f8;
+}
+
+.jd-seckill-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.jd-seckill-title {
+  width: 100%;
+  font-size: 12.5px;
+  color: #333333;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jd-seckill-price {
+  color: #e1251b;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.jd-store-bar {
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 9px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.jd-store-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.jd-store-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #333333;
+  flex-shrink: 0;
+}
+
+.jd-store-label svg {
+  color: #e1251b;
+}
+
+.jd-floor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 0 14px;
+}
+
+.jd-floor-heading h2 {
+  font-size: 24px;
+  font-weight: 800;
+  color: #333333;
+}
+
+.jd-floor-deco {
+  width: 26px;
+  height: 3px;
+  border-radius: 2px;
+  background: #e1251b;
+}
+
+.rtl-inline-tag.is-jd {
+  background: #e1251b;
+  border-radius: 2px;
+}
+
+/* --- 京东卡片：锐利 4px + 经典白底内缩留白商品图框 --- */
+.card-jd {
+  border-radius: 4px;
+}
+
+.card-jd:hover {
+  border-color: #e1251b;
+}
+
+.card-jd .home-product-photo,
+.card-jd .shop-card-photo {
+  padding: 8px 10px 4px;
+  aspect-ratio: 6 / 5;
+  background: #ffffff;
+}
+
+.card-jd .home-product-photo img,
+.card-jd .shop-card-photo img {
+  border-radius: 4px;
+}
+
+.card-jd .product-photo-badge {
+  top: 12px;
+  left: 14px;
+}
+
+@media (min-width: 640px) {
+  .jd-seckill-track {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 769px) {
+  .jd-seckill-row {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .jd-seckill-tile {
+    border-top: 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .card-jd .home-product-photo,
+  .card-jd .shop-card-photo {
+    padding: 12px 18px 6px;
+    aspect-ratio: 5 / 4;
+  }
+
+  .card-jd .product-photo-badge {
+    top: 16px;
+    left: 22px;
+  }
+}
+
+@media (min-width: 1100px) {
+  /* 京东 PC：190px 独立白底多词分类 + 1fr 4px 轮播 + 210px 独立白底快报与服务格 */
+  .jd-hero-stage {
+    grid-template-columns: 190px minmax(0, 1fr) 210px;
+    gap: 10px;
+    height: 344px;
+  }
+
+  .jd-cat-sidebar {
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 10px 0;
+    height: 100%;
+    overflow-x: visible;
+    overflow-y: auto;
+  }
+
+  .jd-cat-row {
+    width: 100%;
+    flex: 1 1 auto;
+    padding: 0 14px;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .jd-cat-slash,
+  .jd-cat-row small {
+    display: inline;
+  }
+
+  .jd-cat-row small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .jd-carousel,
+  .jd-right-panel {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+@media (min-width: 1040px) {
+  .home-product-grid.grid-jd,
+  .shop-product-grid.grid-jd {
+    gap: 10px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .home-product-grid.grid-jd,
+  .shop-product-grid.grid-jd {
+    gap: 12px;
+  }
+}
+
+.header-jd .big-search .big-search-clear {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .jd-cart-box,
+  .consumer-shell.is-subpage-view .consumer-header .jd-cart-box {
+    display: none;
+  }
+
+  .jd-search-col {
+    flex: 1 1 100%;
+    max-width: 100%;
+    order: 3;
+  }
+
+  .header-jd .big-search .big-search-clear {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    box-shadow: none;
+  }
+}
+
+/* 暗黑模式 CSS 变量覆盖（保持高优先级不被浅色变量回盖） */
+html[data-color-mode='dark'][data-consumer-theme='jd'] {
+  --bg-canvas: #0b101b;
+  --bg-canvas-end: #0f1624;
+  --bg-surface: #131b2b;
+  --bg-elevated: #1a2438;
+  --bg-subtle: #182234;
+  --bg-hover: #212e45;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand-soft: rgba(255, 107, 44, 0.16);
+  --color-brand-border: rgba(255, 107, 44, 0.36);
+}

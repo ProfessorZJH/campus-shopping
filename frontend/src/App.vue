@@ -18,7 +18,6 @@ const Knowledge = defineAsyncComponent(() => import('./pages/Knowledge.vue'));
 const KnowledgeDebug = defineAsyncComponent(() => import('./pages/KnowledgeDebug.vue'));
 const Platform = defineAsyncComponent(() => import('./pages/Platform.vue'));
 const RoleManager = defineAsyncComponent(() => import('./pages/RoleManager.vue'));
-const AiProviders = defineAsyncComponent(() => import('./pages/AiProviders.vue'));
 import { backofficeRoutes } from './services/backoffice-metadata.js';
 import {
   AUTH_PROMPTS,
@@ -54,7 +53,6 @@ export default {
     KnowledgeDebug,
     Platform,
     RoleManager,
-    AiProviders,
   },
   setup() {
     const current = computed(() => {
@@ -64,7 +62,6 @@ export default {
       if (r === '/merchant/knowledge' || r === '/admin/knowledge') return 'Knowledge';
       if (r === '/merchant/knowledge/debug' || r === '/admin/knowledge/debug')
         return 'KnowledgeDebug';
-      if (r === '/admin/ai-providers') return 'AiProviders';
       if (backofficeRoutes.includes(r) && r.startsWith('/merchant')) return 'MerchantOps';
       if (backofficeRoutes.includes(r) && r.startsWith('/admin')) return 'Platform';
       if (r.startsWith('/product/') || r.startsWith('/detail/')) return 'ProductDetail';
@@ -87,7 +84,6 @@ export default {
         'Knowledge',
         'KnowledgeDebug',
         'RoleManager',
-        'AiProviders',
       ].includes(current.value),
     );
     let version = 0,
@@ -187,8 +183,7 @@ export default {
         current === 'Platform' ||
         current === 'Knowledge' ||
         current === 'KnowledgeDebug' ||
-        current === 'RoleManager' ||
-        current === 'AiProviders',
+        current === 'RoleManager',
     }"
   >
     <div v-if="!ready" class="inline-loading" role="status">正在恢复身份与权限…</div>

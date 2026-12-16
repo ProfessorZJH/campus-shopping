@@ -1,75 +1,63 @@
 #!/usr/bin/env python3
-"""从唯一 frontend/src 构建同源 UI；--check 拒绝源码/快照漂移，--out 用于独立构建。"""
+"""从唯一 frontend/src 构建同源 UI；--check 在隔离临时目录校验零源码泄漏，默认输出到 frontend/dist 或 --out 指定目录。"""
 import argparse
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / 'frontend'
-STATIC = ROOT / 'campus-shopping-app/src/main/resources/static'
+DEFAULT_OUT = UI / 'dist'
 
 
 def build(output):
-    subprocess.run(['node', str(UI/'scripts/build.mjs'), '--out='+str(output)], check=True, cwd=ROOT)
+    subprocess.run(
+        ['node', str(UI / 'scripts/build.mjs'), '--out=' + str(output)],
+        check=True,
+        cwd=ROOT,
+    )
 
 
-def snapshots(output, check=False):
-    # 禁止把原始 .vue/.ts/.js 前端源码拷贝进交付静态产物或公开目录（仅允许打包根脚本 ui.bundle.js 与样式模块）。
-    forbidden_sources = [
-        p.relative_to(output).as_posix()
-        for p in (output / 'src').rglob('*')
-        if p.is_file() and p.suffix.lower() in {'.vue', '.ts', '.js', '.mjs', '.cjs'}
-    ] if (output / 'src').exists() else []
+def validate_output(output):
+    # 禁止把原始 .vue/.ts/.js 前端源码拷贝进交付静态产物或公开目录（仅允许打包根脚本 ui.bundle.js、chunks 与样式模块）。
+    forbidden_sources = (
+        [
+            p.relative_to(output).as_posix()
+            for p in (output / 'src').rglob('*')
+            if p.is_file() and p.suffix.lower() in {'.vue', '.ts', '.js', '.mjs', '.cjs'}
+        ]
+        if (output / 'src').exists()
+        else []
+    )
     if forbidden_sources:
-        raise SystemExit('Forbidden raw frontend source in UI build output: ' + ', '.join(sorted(forbidden_sources)[:5]))
-    mappings = [(output/'ui.bundle.js', UI/'ui.bundle.js'), (output/'ui-build.json', UI/'ui-build.json')]
-    if (output/'chunks').is_dir():
-        for chunk in (output/'chunks').rglob('*'):
-            if chunk.is_file():
-                mappings.append((chunk, UI/chunk.relative_to(output)))
-    for source in output.rglob('*'):
-        if source.is_file():
-            mappings.append((source, STATIC/source.relative_to(output)))
-    for source, target in mappings:
-        exact_case = target.parent.is_dir() and target.name in {p.name for p in target.parent.iterdir()}
-        if check:
-            if not exact_case or not target.is_file() or source.read_bytes() != target.read_bytes():
-                raise SystemExit('UI artifact drift: '+str(target.relative_to(ROOT)))
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists() and not exact_case:
-                target.unlink()
-            shutil.copy2(source, target)
-    expected = {source.relative_to(output) for source in output.rglob('*') if source.is_file()}
-    for name in ('src', 'chunks', 'vendor', 'images'):
-        for base in ((STATIC, UI) if name == 'chunks' else (STATIC,)):
-            root_dir = base/name
-            if not root_dir.exists():continue
-            for target in root_dir.rglob('*'):
-                if target.is_file() and target.relative_to(base) not in expected:
-                    if check:raise SystemExit('Unexpected generated UI file: '+str(target.relative_to(ROOT)))
-                    target.unlink()
-            if not check:
-                for folder in sorted((p for p in root_dir.rglob('*') if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
-                    try:folder.rmdir()
-                    except OSError:pass
+        raise SystemExit(
+            'Forbidden raw frontend source in UI build output: '
+            + ', '.join(sorted(forbidden_sources)[:5])
+        )
+    if not (output / 'ui.bundle.js').is_file() or not (output / 'ui-build.json').is_file():
+        raise SystemExit('Missing ui.bundle.js or ui-build.json in UI build output')
+    themes_dir = output / 'src/styles/themes'
+    if not themes_dir.is_dir() or not list(themes_dir.glob('*.css')):
+        raise SystemExit('Missing minified lazy theme stylesheets under src/styles/themes/')
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--out', type=Path)
-    args=parser.parse_args()
-    if args.out:
-        build(args.out.resolve())
+    args = parser.parse_args()
+    if args.check:
+        with tempfile.TemporaryDirectory(prefix='campus-ui-check-') as folder:
+            output = Path(folder)
+            build(output)
+            validate_output(output)
+        print('UI build verified (zero leaked sources, dist artifacts clean)')
         return
-    with tempfile.TemporaryDirectory(prefix='campus-ui-build-') as folder:
-        output=Path(folder)
-        build(output)
-        snapshots(output, args.check)
-    print('UI source/artifacts verified' if args.check else 'UI compiled and offline snapshots synchronized')
+    output = args.out.resolve() if args.out else DEFAULT_OUT
+    build(output)
+    validate_output(output)
+    print('UI compiled to ' + str(output))
 
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    main()

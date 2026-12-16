@@ -1,0 +1,569 @@
+/* 小红书 Web 版按需皮肤样式（默认首屏 taobao 不加载） */
+
+/* ---------- 4. 小红书 Web 版 ---------- */
+html[data-consumer-theme='xiaohongshu'] {
+  --bg-canvas: #ffffff;
+  --bg-canvas-end: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5f5f5;
+  --bg-hover: #f0f0f0;
+  --ink-primary: #333333;
+  --ink-secondary: #666666;
+  --ink-muted: #999999;
+  --border-subtle: rgba(0, 0, 0, 0.05);
+  --border-default: #eeeeee;
+  --border-control: #dcdcdc;
+  --color-brand: #ff2442;
+  --color-brand-hover: #e01d38;
+  --color-brand-strong: #c41730;
+  --color-brand-soft: #fff0f2;
+  --color-brand-border: #ffd0d6;
+  --color-focus: #ff2442;
+  --gradient-brand: linear-gradient(135deg, #ff3b56 0%, #ff2442 100%);
+  --gradient-buy: linear-gradient(135deg, #2d2d2d 0%, #171717 100%);
+  --color-price: #ff2442;
+  --radius-card: 16px;
+  --radius-btn: 999px;
+  --search-border: transparent;
+  --logo-from: #ff3b56;
+  --logo-to: #ff2442;
+  --logo-accent: #ffffff;
+}
+
+.xhs-left-sidebar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  filter: none;
+}
+
+.consumer-mode-xiaohongshu .location-name {
+  color: #ff2442;
+}
+
+/* --- 小红书 Web 专属双栏骨架 (桌面 224px 左固定白底竖向栏 + 右侧纯白无框搜索流) --- */
+.xhs-app-frame {
+  min-height: 100vh;
+}
+
+.xhs-left-sidebar {
+  background: #ffffff;
+  border-bottom: 1px solid #eeeeee;
+  padding: 8px 12px;
+  z-index: 46;
+}
+
+.xhs-sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xhs-mobile-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xhs-login-pill {
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: #ff2442;
+  background-image: none;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.header-xiaohongshu {
+  border-bottom: 1px solid #f2f2f2;
+  box-shadow: none;
+}
+
+.xhs-header-inner {
+  min-height: 68px;
+  padding: 10px 20px;
+  gap: 16px;
+}
+
+.xhs-search-col {
+  flex: 1;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.header-xiaohongshu .big-search {
+  height: 40px;
+  padding: 0 4px 0 16px;
+  background: #f5f5f5;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.header-xiaohongshu .big-search:focus-within {
+  background: #ffffff;
+  border-color: #dcdcdc;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+.header-xiaohongshu .big-search button {
+  height: 32px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #ff2442;
+  background-image: none;
+  font-size: 13px;
+}
+
+.xhs-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---------- REPLICA 4：小红书 Web 无横幅单行频道胶囊条 ---------- */
+.xhs-channel-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.xhs-channel-row,
+.xhs-store-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.xhs-channel-row::-webkit-scrollbar,
+.xhs-store-row::-webkit-scrollbar {
+  display: none;
+}
+
+.xhs-channel-pill {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: transparent;
+  color: #666666;
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.xhs-channel-pill:hover {
+  background: #f7f7f7;
+  color: #333333;
+}
+
+.xhs-channel-pill.active,
+.xhs-channel-pill.categoryActive {
+  background: #f5f5f5;
+  color: #1f1f1f;
+  font-weight: 700;
+}
+
+.xhs-ai-pill {
+  margin-left: auto;
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #fff0f2;
+  border: 1px solid #ffd0d6;
+  color: #ff2442;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.xhs-ai-pill .hero-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ff2442;
+}
+
+.xhs-store-chip {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #eeeeee;
+  background: #ffffff;
+  color: #666666;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.xhs-store-chip.merchant-card {
+  padding-left: 5px;
+}
+
+.xhs-store-chip.active {
+  background: #fff0f2;
+  border-color: #ff2442;
+  color: #ff2442;
+  font-weight: 650;
+}
+
+/* --- 小红书笔记卡片：无外框纯白底 + 5:6 轻盈竖版 14px 圆角封面 + 紧凑店标作者底栏 --- */
+.card-xiaohongshu {
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.card-xiaohongshu:hover {
+  transform: translateY(-2px);
+  box-shadow: none;
+}
+
+.card-xiaohongshu .home-product-photo,
+.card-xiaohongshu .shop-card-photo {
+  aspect-ratio: 5 / 6;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  background: #f6f6f6;
+}
+
+.card-xiaohongshu .home-product-info {
+  padding: 7px 2px 4px;
+  gap: 3px;
+}
+
+.card-xiaohongshu .home-product-open {
+  font-size: 13px;
+  font-weight: 600;
+  color: #333333;
+}
+
+.xhs-card-spec-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: #999999;
+}
+
+.xhs-scarce-text {
+  color: #ff2442;
+  font-weight: 600;
+}
+
+.xhs-note-footer {
+  margin-top: auto;
+  padding-top: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.xhs-note-author {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  font-size: 11px;
+  color: #666666;
+}
+
+.xhs-author-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.xhs-note-author span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xhs-note-price-act {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 5px;
+}
+
+.card-xiaohongshu .rtl-price .int {
+  font-size: 16px;
+}
+
+.card-xiaohongshu .rtl-plus-btn {
+  min-width: 24px;
+  height: 24px;
+}
+
+.card-xiaohongshu .rtl-plus-btn.is-spec {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10.5px;
+}
+
+@media (min-width: 960px) {
+  /* 小红书 Web 224px 左侧固定白底竖向栏 + 右侧纯白主内容流 */
+  .xhs-app-frame {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    max-width: 1480px;
+    margin: 0 auto;
+  }
+
+  .xhs-left-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    padding: 20px 16px 18px;
+    border-bottom: 0;
+    border-right: 1px solid #f0f0f0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .xhs-sidebar-top {
+    display: contents;
+  }
+
+  .xhs-logo-btn {
+    order: 1;
+    padding: 4px 8px;
+  }
+
+  .xhs-vertical-nav {
+    order: 2;
+  }
+
+  .xhs-mobile-tools {
+    order: 3;
+    margin-top: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .xhs-login-pill {
+    width: 100%;
+    height: 40px;
+    font-size: 14.5px;
+  }
+
+  .xhs-user-menu {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .xhs-user-menu .user-menu-btn {
+    flex: 1;
+    height: 36px;
+    min-width: 0;
+  }
+
+  .xhs-user-popover {
+    top: auto;
+    bottom: calc(100% + 8px);
+    left: 0;
+    right: auto;
+  }
+
+  .xhs-switcher-slot .variant-switcher-inline,
+  .xhs-switcher-slot .variant-trigger-btn {
+    width: 100%;
+  }
+
+  .xhs-content-width {
+    max-width: 1220px;
+    padding: 0 24px;
+  }
+}
+
+@media (min-width: 1040px) {
+  .home-product-grid.grid-xiaohongshu,
+  .shop-product-grid.grid-xiaohongshu {
+    gap: 14px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .home-product-grid.grid-xiaohongshu,
+  .shop-product-grid.grid-xiaohongshu {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+.header-xiaohongshu .big-search .big-search-clear {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.xhs-app-frame {
+  min-width: 0;
+  width: 100%;
+}
+
+.xhs-main-column {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .xhs-search-col {
+    flex: 1 1 100%;
+    max-width: 100%;
+    order: 3;
+  }
+
+  .xhs-header-right {
+    display: none;
+  }
+
+  .xhs-content-width {
+    padding: 0 12px;
+  }
+
+  .header-xiaohongshu .big-search .big-search-clear {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    box-shadow: none;
+  }
+}
+
+/* 769px..959px 平板端小红书顶部导航过渡态 */
+@media (min-width: 769px) and (max-width: 959px) {
+  .xhs-left-sidebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .xhs-sidebar-top {
+    flex: 1;
+  }
+}
+
+/* >= 960px 桌面端小红书左侧 224px 纯白竖向圆角胶囊主导航 */
+@media (min-width: 960px) {
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar {
+    display: block;
+    width: 100%;
+  }
+
+  .consumer-shell .xhs-vertical-nav .mobile-tabbar-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    width: 100%;
+    height: auto;
+  }
+
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button {
+    width: 100%;
+    height: 46px;
+    padding: 0 16px;
+    border-radius: 999px;
+    justify-content: flex-start;
+    gap: 12px;
+    font-size: 15.5px;
+    font-weight: 500;
+    color: #333333;
+  }
+
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button:hover {
+    background: #f7f7f7;
+    color: #1f1f1f;
+  }
+
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button.selected {
+    background: #f7f7f7;
+    color: #1f1f1f;
+    font-weight: 700;
+  }
+
+  .consumer-shell .xhs-vertical-nav.desktop-consumer-nav.mobile-tabbar button.selected svg {
+    color: #ff2442;
+  }
+
+  .consumer-shell .xhs-vertical-nav .nav-cart-badge {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .xhs-left-sidebar,
+  .xhs-content-width {
+    padding-inline: 10px;
+  }
+}
+
+/* 暗黑模式 CSS 变量与侧栏覆盖 */
+html[data-color-mode='dark'][data-consumer-theme='xiaohongshu'] {
+  --bg-canvas: #0b101b;
+  --bg-canvas-end: #0f1624;
+  --bg-surface: #131b2b;
+  --bg-elevated: #1a2438;
+  --bg-subtle: #182234;
+  --bg-hover: #212e45;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand-soft: rgba(255, 107, 44, 0.16);
+  --color-brand-border: rgba(255, 107, 44, 0.36);
+}
+
+html[data-color-mode='dark'] .xhs-left-sidebar {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-secondary);
+}

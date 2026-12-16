@@ -377,26 +377,12 @@ def _env_llm_key(store: Any) -> str:
 
 
 def _chat_enabled(store: Any) -> bool:
-    """动态判断主对话能力是否可用（支持热同步 DB 路由与 .env 基线回退，兼容单测/评测替换 store.settings）。"""
-    provider = getattr(store, 'provider', None)
-    router = getattr(provider, 'router', None) if provider is not None else None
-    if router is not None:
-        if router.has_db_routes('CHAT_MAIN'):
-            return True
-        if not router.is_fallback_to_env_enabled('CHAT_MAIN'):
-            return False
+    """动态判断主对话能力是否可用（兼容单测/评测替换 store.settings）。"""
     return bool(_env_llm_key(store))
 
 
 def _fast_chat_enabled(store: Any) -> bool:
-    """动态判断快速辅助槽位（CHAT_FAST -> CHAT_MAIN -> .env）是否可用。"""
-    provider = getattr(store, 'provider', None)
-    router = getattr(provider, 'router', None) if provider is not None else None
-    if router is not None:
-        if router.has_db_routes('CHAT_FAST'):
-            return True
-        if not router.is_fallback_to_env_enabled('CHAT_FAST'):
-            return False
+    """判断辅助查询改写/召回词扩展模型是否可用。"""
     return _chat_enabled(store)
 
 
@@ -407,23 +393,21 @@ def _fast_aux_complete(
     *,
     timeout_seconds: float = 2.0,
     max_completion_tokens: int = 160,
-    capability: str = 'CHAT_FAST',
 ) -> Any:
-    """辅助查询改写/召回词扩展启用严格短超时、零重试并优先路由至 CHAT_FAST 槽位。"""
+    """辅助查询改写/召回词扩展启用严格短超时与零重试。"""
     fn = provider.complete
     try:
         params = inspect.signature(fn).parameters
     except (TypeError, ValueError):
         params = {}
     if 'timeout_seconds' in params:
-        kwargs: dict[str, Any] = {
-            'timeout_seconds': timeout_seconds,
-            'max_retries': 0,
-            'max_completion_tokens': max_completion_tokens,
-        }
-        if 'capability' in params and params['capability'].kind != inspect.Parameter.VAR_KEYWORD:
-            kwargs['capability'] = capability
-        return fn(system, payload, **kwargs)
+        return fn(
+            system,
+            payload,
+            timeout_seconds=timeout_seconds,
+            max_retries=0,
+            max_completion_tokens=max_completion_tokens,
+        )
     return fn(system, payload)
 
 

@@ -31,347 +31,6 @@ export interface AfterSaleResponseDTO {
   evidenceImageUrl: string;
 }
 
-export interface AiDegradedHealthItemResponseDTO {
-  capability: string;
-  providerId: string;
-  providerName: string;
-  keyId: string;
-  keyLabel: string;
-  keyMask: string;
-  state: 'HEALTHY' | 'COOLDOWN' | 'EXHAUSTED' | 'CIRCUIT_OPEN' | 'DISABLED' | 'UNKNOWN';
-  circuitState: string;
-  cooldownRemainingSec: number;
-  lastErrorCategory: string;
-  lastHttpStatus: number | null;
-  failureCount: number;
-}
-
-export interface AiErrorBreakdownItemResponseDTO {
-  category: string;
-  count: number;
-}
-
-export interface AiKeyRuntimeHealthResponseDTO {
-  state: 'HEALTHY' | 'COOLDOWN' | 'EXHAUSTED' | 'CIRCUIT_OPEN' | 'DISABLED' | 'UNKNOWN';
-  cooldownRemainingSec: number;
-  ewmaTtftMs: number | null;
-  lastErrorCategory: string;
-  lastHttpStatus: number | null;
-  successCount: number;
-  failureCount: number;
-  failoverCount: number;
-  circuitState: string;
-  failuresInWindow: number;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  lastSuccessAt: string | null;
-  lastFailureAt: string | null;
-}
-
-export interface AiObservabilitySummaryResponseDTO {
-  totalRequests: number;
-  successRequests: number;
-  failedRequests: number;
-  failoverSuccessCount: number;
-  successRate: number;
-  avgTtftMs: number | null;
-  p50TtftMs: number | null;
-  p95TtftMs: number | null;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  activeCooldownCount: number;
-  circuitOpenCount: number;
-  exhaustedKeyCount: number;
-}
-
-export interface AiPlaygroundHopResponseDTO {
-  attempt: number;
-  tierCode: string;
-  providerId: string;
-  providerName: string;
-  keyMask: string;
-  model: string;
-  ok: boolean;
-  httpStatus: number | null;
-  errorCategory: string;
-  safeMessage: string;
-  ttftMs: number | null;
-  totalMs: number;
-  simulated: boolean;
-}
-
-export interface AiPlaygroundRerankItemResponseDTO {
-  index: number;
-  score: number;
-  text: string;
-}
-
-export interface AiProviderCompatOptionsDTO {
-  rerankAdapter?: string;
-  tokenParam?: string;
-  supportsJsonMode?: boolean;
-  supportsStreamUsage?: boolean;
-}
-
-export interface AiProviderEndpointPathsDTO {
-  chatPath?: string;
-  embeddingPath?: string;
-  rerankPath?: string;
-  modelsPath?: string;
-}
-
-export interface AiProviderKeyMutationResponseDTO {
-  key: AiProviderKeyResponseDTO;
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-}
-
-export interface AiProviderKeyResponseDTO {
-  keyId: string;
-  providerId: string;
-  label: string;
-  keyMask: string;
-  hasKey: boolean;
-  weight: number;
-  status: 'ACTIVE' | 'DISABLED' | 'EXHAUSTED';
-  lastProbeOk: boolean | null;
-  lastProbeHttpStatus: number | null;
-  lastProbeLatencyMs: number | null;
-  lastProbeError: string;
-  lastProbeAt: string | null;
-  runtimeHealth: AiKeyRuntimeHealthResponseDTO;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AiProviderListResponseDTO {
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-  pythonRevision: number;
-  items: AiProviderResponseDTO[];
-}
-
-export interface AiProviderModelCatalogResponseDTO {
-  providerId: string;
-  modelsSyncedAt: string | null;
-  enabledModelCount: number;
-  totalModelCount: number;
-  models: AiProviderModelResponseDTO[];
-}
-
-export interface AiProviderModelDiscoveryResponseDTO {
-  ok: boolean;
-  httpStatus: number | null;
-  totalMs: number;
-  errorCategory: string;
-  safeMessage: string;
-  persisted: boolean;
-  modelsSyncedAt: string | null;
-  models: AiProviderModelResponseDTO[];
-}
-
-export interface AiProviderModelResponseDTO {
-  modelId: string;
-  displayName: string;
-  capabilities: string[];
-  suggestedDimensions: number | null;
-  contextLength: number | null;
-  source: 'DISCOVERED' | 'MANUAL';
-  manualOverride: boolean;
-  enabled: boolean;
-  updatedAt: string | null;
-}
-
-export interface AiProviderModelUpsertRequestDTO {
-  modelId: string;
-  displayName?: string | null;
-  capabilities?: ('CHAT_MAIN' | 'CHAT_FAST' | 'REASONING' | 'VISION' | 'EMBEDDING' | 'RERANKER')[] | null;
-  suggestedDimensions?: number | null;
-  contextLength?: number | null;
-  source?: 'DISCOVERED' | 'MANUAL' | '' | null;
-  manualOverride?: boolean | null;
-  enabled?: boolean | null;
-}
-
-export interface AiProviderMutationResponseDTO {
-  provider: AiProviderResponseDTO;
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-}
-
-export interface AiProviderPresetResponseDTO {
-  presetCode: string;
-  displayName: string;
-  protocol: 'OPENAI_COMPAT';
-  defaultBaseUrl: string;
-  suggestedChatModels: string[];
-  suggestedEmbeddingModels: string[];
-  suggestedVisionModels: string[];
-  suggestedRerankerModels: string[];
-  description: string;
-}
-
-export interface AiProviderProbeResponseDTO {
-  ok: boolean;
-  httpStatus: number | null;
-  ttftMs: number | null;
-  totalMs: number;
-  detectedDimensions: number | null;
-  errorCategory: string;
-  safeMessage: string;
-}
-
-export interface AiProviderResponseDTO {
-  providerId: string;
-  name: string;
-  presetCode: string;
-  protocol: 'OPENAI_COMPAT';
-  baseUrl: string;
-  egressProxyUrl: string;
-  connectTimeoutMs: number;
-  readTimeoutMs: number;
-  status: 'ENABLED' | 'DISABLED';
-  remark: string;
-  extraHeaders: Record<string, string>;
-  endpointPaths: AiProviderEndpointPathsDTO;
-  compatOptions: AiProviderCompatOptionsDTO;
-  modelsSyncedAt: string | null;
-  enabledModelCount: number;
-  totalModelCount: number;
-  models: AiProviderModelResponseDTO[];
-  createdAt: string;
-  updatedAt: string;
-  activeKeyCount: number;
-  keys: AiProviderKeyResponseDTO[];
-}
-
-export interface AiRouteTargetRequestDTO {
-  targetId?: string | null;
-  providerId: string;
-  upstreamModel: string;
-  priority?: number | null;
-  weight?: number | null;
-  dimensions?: number | null;
-  enabled?: boolean | null;
-}
-
-export interface AiRouteTargetResponseDTO {
-  targetId: string;
-  capability: 'CHAT_MAIN' | 'CHAT_FAST' | 'EMBEDDING' | 'VISION' | 'RERANKER';
-  providerId: string;
-  providerName: string;
-  providerStatus: 'ENABLED' | 'DISABLED';
-  upstreamModel: string;
-  priority: number;
-  weight: number;
-  dimensions: number | null;
-  enabled: boolean;
-  activeKeyCount: number;
-  healthState: 'HEALTHY' | 'COOLDOWN' | 'EXHAUSTED' | 'CIRCUIT_OPEN' | 'DISABLED' | 'UNKNOWN';
-  ewmaTtftMs: number | null;
-  failoverCount: number;
-}
-
-export interface AiRoutingEventResponseDTO {
-  eventId: string;
-  timestamp: string;
-  capability: string;
-  strategy: string;
-  outcome: string;
-  failoverOccurred: boolean;
-  totalMs: number;
-  ttftMs: number | null;
-  promptTokens: number;
-  completionTokens: number;
-  winningProviderName: string;
-  winningKeyMask: string;
-  winningModel: string;
-  errorCategory: string;
-  attemptsCount: number;
-  hopsSummary: string;
-}
-
-export interface AiRoutingMutationResponseDTO {
-  policy: AiRoutingPolicyResponseDTO;
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-}
-
-export interface AiRoutingObservabilityResponseDTO {
-  revision: number;
-  pythonRevision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-  windowSeconds: number;
-  summary: AiObservabilitySummaryResponseDTO;
-  errorBreakdown: AiErrorBreakdownItemResponseDTO[];
-  degradedItems: AiDegradedHealthItemResponseDTO[];
-  recentEvents: AiRoutingEventResponseDTO[];
-}
-
-export interface AiRoutingOverviewResponseDTO {
-  revision: number;
-  pythonRevision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-  policies: AiRoutingPolicyResponseDTO[];
-}
-
-export interface AiRoutingPlaygroundRequestDTO {
-  prompt: string | null;
-  secondText?: string | null;
-  documents?: string[] | null;
-  imageBase64?: string | null;
-  simulatePrimaryFailure?: boolean | null;
-  maxTokens?: number | null;
-  timeoutMs?: number | null;
-}
-
-export interface AiRoutingPlaygroundResponseDTO {
-  ok: boolean;
-  capability: 'CHAT_MAIN' | 'CHAT_FAST' | 'EMBEDDING' | 'VISION' | 'RERANKER';
-  strategy: 'PRIORITY_FAILOVER' | 'WEIGHTED_ROUND_ROBIN' | 'LOWEST_LATENCY' | 'DRAIN_QUOTA';
-  winningProviderId: string;
-  winningProviderName: string;
-  winningKeyMask: string;
-  winningModel: string;
-  usedEnvFallback: boolean;
-  ttftMs: number | null;
-  totalMs: number;
-  tokensPerSec: number | null;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  outputPreview: string;
-  detectedDimensions: number | null;
-  embeddingSimilarity: number | null;
-  rerankResults: AiPlaygroundRerankItemResponseDTO[];
-  errorCategory: string;
-  safeMessage: string;
-  hops: AiPlaygroundHopResponseDTO[];
-}
-
-export interface AiRoutingPolicyResponseDTO {
-  capability: 'CHAT_MAIN' | 'CHAT_FAST' | 'EMBEDDING' | 'VISION' | 'RERANKER';
-  strategy: 'PRIORITY_FAILOVER' | 'WEIGHTED_ROUND_ROBIN' | 'LOWEST_LATENCY' | 'DRAIN_QUOTA';
-  maxAttempts: number;
-  firstTokenTimeoutMs: number;
-  fallbackToEnv: boolean;
-  cbFailureThreshold: number;
-  cbCooldownSeconds: number;
-  revision: number;
-  updatedAt: string | null;
-  envFallbackAvailable: boolean;
-  targets: AiRouteTargetResponseDTO[];
-}
-
-export interface AiSyncResultResponseDTO {
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
-  pythonRevision: number;
-  message: string;
-}
-
 export interface AuditLogPageResponseDTO {
   items: AuditLogResponseDTO[];
   size: number;
@@ -387,18 +46,6 @@ export interface AuditLogResponseDTO {
   merchantId: string | null;
   detail: string;
   createdAt: string;
-}
-
-export interface BatchCreateAiProviderKeysRequestDTO {
-  items: CreateAiProviderKeyRequestDTO[];
-}
-
-export interface BatchCreateAiProviderKeysResponseDTO {
-  createdCount: number;
-  skippedCount: number;
-  keys: AiProviderKeyResponseDTO[];
-  revision: number;
-  syncStatus: 'SYNCED' | 'DEGRADED' | 'SKIPPED';
 }
 
 export interface CartAddRequestDTO {
@@ -495,31 +142,6 @@ export interface ConversationTurnStatusResponseDTO {
   cancelRequestedAt: string | null;
 }
 
-export interface CreateAiProviderKeyRequestDTO {
-  label?: string | null;
-  apiKey: string;
-  weight?: number | null;
-  status?: 'ACTIVE' | 'DISABLED' | 'EXHAUSTED' | '' | null;
-}
-
-export interface CreateAiProviderRequestDTO {
-  name: string;
-  presetCode?: string | null;
-  protocol?: 'OPENAI_COMPAT' | '' | null;
-  baseUrl: string;
-  egressProxyUrl?: string | null;
-  connectTimeoutMs?: number | null;
-  readTimeoutMs?: number | null;
-  status?: 'ENABLED' | 'DISABLED' | '' | null;
-  remark?: string | null;
-  extraHeaders?: Record<string, string> | null;
-  endpointPaths?: AiProviderEndpointPathsDTO | null;
-  compatOptions?: AiProviderCompatOptionsDTO | null;
-  initialKeyLabel?: string | null;
-  initialApiKey?: string | null;
-  initialKeyWeight?: number | null;
-}
-
 export interface CsrfTokenResponseDTO {
   headerName: string;
   token: string;
@@ -530,19 +152,6 @@ export interface CurrentUserResponseDTO {
   username: string;
   displayName: string;
   status: 'ACTIVE' | 'DISABLED';
-}
-
-export interface DiscoverAiModelsRequestDTO {
-  providerId: string | null;
-  keyId?: string | null;
-  protocol?: 'OPENAI_COMPAT' | '' | null;
-  baseUrl?: string | null;
-  egressProxyUrl?: string | null;
-  apiKey?: string | null;
-  extraHeaders?: Record<string, string> | null;
-  endpointPaths?: AiProviderEndpointPathsDTO | null;
-  timeoutMs?: number | null;
-  persist?: boolean | null;
 }
 
 export interface DiscoveryHomeResponseDTO {
@@ -880,22 +489,6 @@ export interface PriceRequestDTO {
   expectedVersion: number;
 }
 
-export interface ProbeAiProviderRequestDTO {
-  capability: 'CHAT_MAIN' | 'CHAT_FAST' | 'EMBEDDING' | 'VISION' | 'RERANKER';
-  providerId?: string | null;
-  keyId?: string | null;
-  protocol?: 'OPENAI_COMPAT' | '' | null;
-  baseUrl?: string | null;
-  egressProxyUrl?: string | null;
-  apiKey?: string | null;
-  model?: string | null;
-  dimensions?: number | null;
-  extraHeaders?: Record<string, string> | null;
-  endpointPaths?: AiProviderEndpointPathsDTO | null;
-  compatOptions?: AiProviderCompatOptionsDTO | null;
-  timeoutMs?: number | null;
-}
-
 export interface ProductImageUploadDTO {
   url: string;
 }
@@ -1015,11 +608,6 @@ export interface ReplenishRequestDTO {
   quantity: number;
 }
 
-export interface ResetAiHealthRequestDTO {
-  providerId: string | null;
-  keyId?: string | null;
-}
-
 export type ResponseCode = '0000' | '0001' | '0002' | 'A0001' | 'A0002' | 'A0003' | 'A0004' | 'A0005' | 'A0006' | 'A0007' | 'G0001' | 'G0002' | 'G0003' | 'G0004' | 'G0005' | 'G0006' | 'G0007' | 'M0001' | 'M0002' | 'M0003' | 'M0004' | 'M0005' | 'M0006' | 'C0001' | 'C0002' | 'C0003' | 'I0001' | 'I0002' | 'T0001' | 'T0002' | 'T0003' | 'T0004' | 'T0005' | 'T0006' | 'F0001' | 'F0002' | 'F0003' | 'AI0001' | 'AI0002' | 'AI0003' | 'AI0004' | 'AI0005';
 
 export interface RestockAlertResponseDTO {
@@ -1067,10 +655,6 @@ export interface RouteMetricResponseDTO {
   p95LatencyMs: number;
   p99LatencyMs: number;
   maxLatencyMs: number;
-}
-
-export interface SaveAiProviderModelsRequestDTO {
-  models: AiProviderModelUpsertRequestDTO[];
 }
 
 export interface SkuRequestDTO {
@@ -1173,38 +757,6 @@ export interface UiStateDTO {
   activeCanvasTab?: string;
 }
 
-export interface UpdateAiProviderKeyRequestDTO {
-  label: string | null;
-  apiKey?: string | null;
-  weight?: number | null;
-  status: 'ACTIVE' | 'DISABLED' | 'EXHAUSTED' | '' | null;
-}
-
-export interface UpdateAiProviderRequestDTO {
-  name: string;
-  presetCode?: string | null;
-  protocol?: 'OPENAI_COMPAT' | '' | null;
-  baseUrl: string;
-  egressProxyUrl?: string | null;
-  connectTimeoutMs?: number | null;
-  readTimeoutMs?: number | null;
-  status?: 'ENABLED' | 'DISABLED' | '' | null;
-  remark?: string | null;
-  extraHeaders?: Record<string, string> | null;
-  endpointPaths?: AiProviderEndpointPathsDTO | null;
-  compatOptions?: AiProviderCompatOptionsDTO | null;
-}
-
-export interface UpdateAiRoutingPolicyRequestDTO {
-  strategy: 'PRIORITY_FAILOVER' | 'WEIGHTED_ROUND_ROBIN' | 'LOWEST_LATENCY' | 'DRAIN_QUOTA';
-  maxAttempts?: number | null;
-  firstTokenTimeoutMs?: number | null;
-  fallbackToEnv?: boolean | null;
-  cbFailureThreshold?: number | null;
-  cbCooldownSeconds?: number | null;
-  targets: AiRouteTargetRequestDTO[];
-}
-
 export interface VerifyPickupRequestDTO {
   token: string;
 }
@@ -1233,108 +785,6 @@ export interface ApiEndpoints {
         total: number;
         hasNext: boolean;
       };
-    };
-  };
-  '/api/v1/admin/ai/providers': {
-    GET: {
-      request: never;
-      response: AiProviderListResponseDTO;
-    };
-    POST: {
-      request: CreateAiProviderRequestDTO;
-      response: AiProviderMutationResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/models/discover': {
-    POST: {
-      request: DiscoverAiModelsRequestDTO;
-      response: AiProviderModelDiscoveryResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/presets': {
-    GET: {
-      request: never;
-      response: AiProviderPresetResponseDTO[];
-    };
-  };
-  '/api/v1/admin/ai/providers/probe': {
-    POST: {
-      request: ProbeAiProviderRequestDTO;
-      response: AiProviderProbeResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/{providerId}': {
-    PUT: {
-      request: UpdateAiProviderRequestDTO;
-      response: AiProviderMutationResponseDTO;
-    };
-    DELETE: {
-      request: never;
-      response: AiSyncResultResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/{providerId}/keys': {
-    POST: {
-      request: CreateAiProviderKeyRequestDTO;
-      response: AiProviderKeyMutationResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/{providerId}/keys/batch': {
-    POST: {
-      request: BatchCreateAiProviderKeysRequestDTO;
-      response: BatchCreateAiProviderKeysResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/{providerId}/keys/{keyId}': {
-    PUT: {
-      request: UpdateAiProviderKeyRequestDTO;
-      response: AiProviderKeyMutationResponseDTO;
-    };
-    DELETE: {
-      request: never;
-      response: AiSyncResultResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/providers/{providerId}/models': {
-    PUT: {
-      request: SaveAiProviderModelsRequestDTO;
-      response: AiProviderModelCatalogResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing': {
-    GET: {
-      request: never;
-      response: AiRoutingOverviewResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing/observability': {
-    GET: {
-      request: never;
-      response: AiRoutingObservabilityResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing/sync': {
-    POST: {
-      request: never;
-      response: AiSyncResultResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing/{capability}': {
-    PUT: {
-      request: UpdateAiRoutingPolicyRequestDTO;
-      response: AiRoutingMutationResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing/{capability}/playground': {
-    POST: {
-      request: AiRoutingPlaygroundRequestDTO;
-      response: AiRoutingPlaygroundResponseDTO;
-    };
-  };
-  '/api/v1/admin/ai/routing/{capability}/reset-health': {
-    POST: {
-      request: ResetAiHealthRequestDTO;
-      response: AiSyncResultResponseDTO;
     };
   };
   '/api/v1/admin/audit-logs': {

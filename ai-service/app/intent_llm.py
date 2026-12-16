@@ -227,22 +227,20 @@ def _call_fast_complete(
     *,
     timeout_seconds: float = _INTENT_FAST_TIMEOUT_SECONDS,
     max_completion_tokens: int = 256,
-    capability: str = 'CHAT_FAST',
 ) -> Any:
-    """在支持快速超时参数的 Provider 上启用严格辅助预算，并路由至 CHAT_FAST 槽位。"""
+    """在支持快速超时参数的 Provider 上启用严格辅助预算。"""
     try:
         params = inspect.signature(complete_fn).parameters
     except (TypeError, ValueError):
         params = {}
     if 'timeout_seconds' in params:
-        kwargs: dict[str, Any] = {
-            'timeout_seconds': timeout_seconds,
-            'max_retries': 0,
-            'max_completion_tokens': max_completion_tokens,
-        }
-        if 'capability' in params and params['capability'].kind != inspect.Parameter.VAR_KEYWORD:
-            kwargs['capability'] = capability
-        return complete_fn(system, payload, **kwargs)
+        return complete_fn(
+            system,
+            payload,
+            timeout_seconds=timeout_seconds,
+            max_retries=0,
+            max_completion_tokens=max_completion_tokens,
+        )
     return complete_fn(system, payload)
 
 
@@ -270,12 +268,7 @@ def assist_intent_constraints(
     """在满足触发条件且已配置 LLM 时执行 Stage 1 结构化意图补全；带快速超时与缓存，任何失败静默回退至确定性模型。"""
     settings = getattr(store, 'settings', None)
     provider = getattr(store, 'provider', None)
-    router = getattr(provider, 'router', None) if provider is not None else None
-    if router is not None and router.has_db_routes('CHAT_FAST'):
-        chat_ready = True
-    elif router is not None and not router.is_fallback_to_env_enabled('CHAT_FAST'):
-        chat_ready = False
-    elif settings is not None:
+    if settings is not None:
         chat_ready = bool(getattr(settings, 'llm_key', ''))
     else:
         chat_ready = bool(getattr(getattr(provider, 'settings', None), 'llm_key', ''))

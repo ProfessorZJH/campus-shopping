@@ -1,0 +1,677 @@
+/* 小米有品 PC 版按需皮肤样式（默认首屏 taobao 不加载） */
+
+/* ---------- 3. 小米有品 PC 版 ---------- */
+html[data-consumer-theme='youpin'] {
+  --bg-canvas: #ffffff;
+  --bg-canvas-end: #f9f9f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8f8f8;
+  --bg-hover: #f3efe9;
+  --ink-primary: #333333;
+  --ink-secondary: #666666;
+  --ink-muted: #999999;
+  --border-subtle: rgba(51, 51, 51, 0.06);
+  --border-default: #e7e7e7;
+  --border-control: #d5cdc2;
+  --color-brand: #845f3f;
+  --color-brand-hover: #6e4e33;
+  --color-brand-strong: #583d27;
+  --color-brand-soft: #f7f3ee;
+  --color-brand-border: #e5d7c6;
+  --color-focus: #845f3f;
+  --gradient-brand: linear-gradient(135deg, #966d49 0%, #7a5637 100%);
+  --gradient-buy: linear-gradient(135deg, #c93b2b 0%, #a92112 100%);
+  --color-price: #a92112;
+  --radius-card: 2px;
+  --radius-btn: 2px;
+  --search-border: #e7e7e7;
+  --logo-from: #946b47;
+  --logo-to: #745134;
+  --logo-accent: #f4dec4;
+}
+
+/* 小米有品 PC 经典 1080px 居中版心（顶栏 / 头栏 / 首屏 / 4列画廊严丝合缝同宽） */
+.consumer-mode-youpin .consumer-width,
+.consumer-mode-youpin .consumer-header-inner,
+.consumer-mode-youpin .bt-utility-inner {
+  max-width: 1120px;
+}
+
+.bt-utility-youpin {
+  background: #333333;
+  border-bottom: 1px solid #262626;
+  color: #e7e7e7;
+}
+
+.bt-utility-youpin .bt-utility-inner {
+  min-height: 40px;
+}
+
+.bt-utility-youpin .bt-zone-trigger .zone-pin-icon {
+  color: #d6b08a;
+}
+
+.bt-utility-youpin .bt-zone-trigger:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bt-utility-youpin .bt-util-slogan {
+  color: #b8b8b8;
+}
+
+.bt-utility-youpin .bt-util-sep {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.bt-utility-youpin .bt-util-link:hover {
+  color: #f5d6a8;
+}
+
+.bt-utility-youpin .bt-util-accent {
+  color: #f5d6a8;
+}
+
+.consumer-mode-youpin .location-name {
+  color: #5c4028;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.bt-youpin-login {
+  height: 24px;
+  border-radius: 2px;
+  background: #845f3f;
+  background-image: none;
+}
+
+.bt-utility-youpin .demo-pill {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #f5d6a8;
+}
+
+.bt-utility-youpin .user-menu-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #f5f5f5;
+}
+
+.bt-utility-youpin .account-pill {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #e7e7e7;
+}
+
+/* --- 小米有品 PC 专属头部：68px 极简白底 + 居中编辑感导航 + 右侧底线细搜索框 --- */
+.header-youpin {
+  border-bottom: 1px solid #e7e7e7;
+  box-shadow: none;
+}
+
+.youpin-search-col {
+  flex: 0 1 380px;
+  max-width: 380px;
+}
+
+.header-youpin .big-search {
+  height: 34px;
+  padding: 0 0 2px 4px;
+  border: 0;
+  border-bottom: 1px solid #d5cdc2;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.header-youpin .big-search:focus-within {
+  border-bottom-color: #845f3f;
+  box-shadow: none;
+}
+
+.header-youpin .big-search button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 2px;
+  background: #845f3f;
+  background-image: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.header-youpin .popular-tags {
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.header-youpin .popular-tags button,
+.header-youpin .search-history-chip {
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 2px;
+  font-size: 11px;
+  background: transparent;
+  color: #8c8c8c;
+}
+
+.header-youpin .popular-tags button:hover,
+.header-youpin .popular-tags button.active {
+  color: #845f3f;
+  background: #f7f3ee;
+}
+
+/* ---------- REPLICA 3：小米有品 PC 满幅横幅 + 深棕半透明悬浮分类 + 5格严选区 ---------- */
+.yp-hero-stage {
+  margin-bottom: 18px;
+}
+
+.yp-banner-canvas {
+  position: relative;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #f5f2ed;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+}
+
+.yp-banner-canvas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(255, 255, 255, 0.72) 48%,
+    rgba(255, 255, 255, 0.06) 80%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.yp-cat-overlay {
+  position: relative;
+  z-index: 3;
+  background: #845f3f;
+  padding: 8px 10px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.yp-cat-overlay::-webkit-scrollbar {
+  display: none;
+}
+
+.yp-cat-row {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 2px;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.yp-cat-row strong {
+  font-weight: 550;
+}
+
+.yp-cat-sub,
+.yp-cat-arrow {
+  display: none;
+}
+
+.yp-cat-row:hover,
+.yp-cat-row.categoryActive {
+  background: rgba(255, 255, 255, 0.2);
+  color: #f5d6a8;
+}
+
+.yp-banner-copy {
+  position: relative;
+  z-index: 2;
+  padding: 24px 24px;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.yp-banner-tag {
+  padding: 2px 9px;
+  border: 1px solid #845f3f;
+  color: #845f3f;
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.yp-banner-copy h2 {
+  font-size: 26px;
+  font-weight: 700;
+  color: #333333;
+  line-height: 1.24;
+}
+
+.yp-banner-copy p {
+  font-size: 13.5px;
+  color: #555555;
+  margin-bottom: 6px;
+}
+
+.yp-banner-cta {
+  height: 36px;
+  padding: 0 22px;
+  border-radius: 2px;
+  background: #845f3f;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.yp-banner-cta:hover {
+  background: #6e4e33;
+}
+
+.yp-kingkong-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  padding: 6px 0 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #e7e7e7;
+}
+
+.yp-kingkong-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 2px;
+  text-align: center;
+  transition: background-color 0.15s ease;
+}
+
+.yp-kingkong-item:hover,
+.yp-kingkong-item.active {
+  background: #f8f5f0;
+}
+
+.yp-kingkong-circle {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #f5f2ed;
+  border: 1px solid #e5d7c6;
+  display: grid;
+  place-items: center;
+}
+
+.yp-kingkong-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yp-ai-medallion {
+  background: #f7f3ee;
+  color: #845f3f;
+}
+
+.yp-kingkong-item strong,
+.yp-kingkong-item .hero-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #333333;
+}
+
+.yp-kingkong-item.active strong {
+  color: #845f3f;
+}
+
+.yp-kingkong-item small {
+  font-size: 11.5px;
+  color: #999999;
+}
+
+.yp-kingkong-enter {
+  align-self: center;
+  justify-self: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #845f3f;
+  border-radius: 2px;
+  color: #845f3f;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.yp-floor-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.yp-floor-heading h2 {
+  font-size: 24px;
+  font-weight: 700;
+  color: #333333;
+}
+
+.yp-floor-heading span {
+  font-size: 13px;
+  color: #999999;
+}
+
+/* --- 小米有品卡片：2px 锐角 + #F8F8F8 内缩画廊框 + 全居中极简排版 --- */
+.card-youpin {
+  border-radius: 2px;
+  border-color: #efefef;
+  box-shadow: none;
+}
+
+.card-youpin:hover {
+  border-color: #e0d5c8;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.06);
+}
+
+.card-youpin .home-product-photo,
+.card-youpin .shop-card-photo {
+  padding: 10px 12px;
+  aspect-ratio: 6 / 5;
+  background: #f8f8f8;
+  border-radius: 0;
+}
+
+.card-youpin .home-product-photo img,
+.card-youpin .shop-card-photo img {
+  border-radius: 4px;
+}
+
+.card-youpin .product-photo-badge {
+  top: 14px;
+  left: 16px;
+}
+
+.card-youpin .home-product-info {
+  padding: 10px 12px 12px;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+
+.card-youpin .home-product-title-line {
+  width: 100%;
+  -webkit-line-clamp: 1;
+  min-height: 20px;
+  text-align: center;
+}
+
+.card-youpin .home-product-open {
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #333333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yp-card-subtitle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #999999;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.yp-card-subtitle > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-youpin .product-price-row {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 3px;
+}
+
+.card-youpin .rtl-price {
+  color: #a92112;
+}
+
+.card-youpin .rtl-price .int {
+  font-size: 17px;
+}
+
+.shop-product-card.card-youpin {
+  align-items: center;
+  text-align: center;
+}
+
+.shop-product-card.card-youpin strong {
+  -webkit-line-clamp: 1;
+  min-height: 22px;
+  text-align: center;
+}
+
+.shop-product-card.card-youpin .shop-card-bottom {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (min-width: 900px) {
+  .card-youpin .home-product-photo,
+  .card-youpin .shop-card-photo {
+    padding: 14px 20px;
+    aspect-ratio: 4 / 3;
+  }
+
+  .card-youpin .product-photo-badge {
+    top: 18px;
+    left: 24px;
+  }
+}
+
+@media (min-width: 960px) {
+  /* 小米有品 360px 沉浸横幅 + 左侧 220px 深棕悬浮分类 */
+  .yp-hero-stage {
+    height: 360px;
+  }
+
+  .yp-banner-canvas {
+    height: 100%;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .yp-banner-canvas::after {
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(255, 255, 255, 0.88) 22%,
+      rgba(255, 255, 255, 0.78) 54%,
+      rgba(255, 255, 255, 0) 78%
+    );
+  }
+
+  .yp-cat-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 220px;
+    padding: 14px 0;
+    background: rgba(132, 95, 63, 0.92);
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    overflow-x: visible;
+    overflow-y: auto;
+  }
+
+  .yp-cat-row {
+    width: 100%;
+    height: 42px;
+    padding: 0 18px;
+    border-radius: 0;
+    background: transparent;
+    font-size: 13.5px;
+  }
+
+  .yp-cat-sub {
+    display: inline;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.9);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .yp-cat-arrow {
+    display: block;
+    margin-left: auto;
+    opacity: 0.92;
+  }
+
+  .yp-cat-row:hover,
+  .yp-cat-row.categoryActive {
+    background: rgba(255, 255, 255, 0.14);
+    color: #f5d6a8;
+  }
+
+  .yp-cat-row:hover .yp-cat-sub,
+  .yp-cat-row.categoryActive .yp-cat-sub {
+    color: #f5d6a8;
+  }
+
+  .yp-banner-copy {
+    margin-left: 256px;
+    max-width: 460px;
+  }
+
+  .home-product-grid.grid-youpin,
+  .shop-product-grid.grid-youpin {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.header-youpin .big-search .big-search-clear {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .youpin-search-col {
+    flex: 1 1 100%;
+    max-width: 100%;
+    order: 3;
+  }
+
+  .yp-banner-copy h2 {
+    font-size: 18px;
+  }
+
+  .yp-banner-copy p {
+    display: none;
+  }
+
+  .yp-banner-copy {
+    padding: 16px;
+  }
+
+  .header-youpin .big-search .big-search-clear {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    box-shadow: none;
+  }
+}
+
+@media (min-width: 769px) {
+  /* 小米有品居中编辑感导航微调 */
+  .consumer-shell .youpin-center-nav .mobile-tabbar-inner {
+    gap: 8px;
+  }
+
+  .consumer-shell .youpin-center-nav button {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 2px;
+    font-size: 14.5px;
+    color: #333333;
+  }
+
+  .consumer-shell .youpin-center-nav button.selected {
+    background: transparent;
+    color: #845f3f;
+    font-weight: 700;
+    box-shadow: inset 0 -2px 0 #845f3f;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1060px) {
+  .youpin-search-col {
+    flex: 1 1 240px;
+    max-width: 280px;
+  }
+}
+
+/* 暗黑模式 CSS 变量覆盖 */
+html[data-color-mode='dark'][data-consumer-theme='youpin'] {
+  --bg-canvas: #0b101b;
+  --bg-canvas-end: #0f1624;
+  --bg-surface: #131b2b;
+  --bg-elevated: #1a2438;
+  --bg-subtle: #182234;
+  --bg-hover: #212e45;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand-soft: rgba(255, 107, 44, 0.16);
+  --color-brand-border: rgba(255, 107, 44, 0.36);
+}

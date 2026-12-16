@@ -1,0 +1,525 @@
+/* 字节 Arco Design Pro 后台按需皮肤样式（默认首屏 antd 不加载） */
+
+/* ---------- B1. 字节 Arco Design Pro (Default) ---------- */
+html[data-admin-theme='arco'] .application.admin-mode,
+html[data-admin-theme='arco'] .merchant-shell {
+  --bg-canvas: #f2f3f5;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f7f8fa;
+  --bg-hover: #f2f3f5;
+  --ink-primary: #1d2129;
+  --ink-secondary: #4e5969;
+  --ink-muted: #86909c;
+  --border-subtle: rgba(29, 33, 41, 0.06);
+  --border-default: #e5e6eb;
+  --border-control: #c9cdd4;
+  --color-brand: #165dff;
+  --color-brand-hover: #0e42d2;
+  --color-brand-strong: #092fa8;
+  --color-brand-soft: #e8f3ff;
+  --color-brand-border: #bedaff;
+  --color-focus: #165dff;
+  --gradient-brand: linear-gradient(135deg, #2b6eff 0%, #165dff 100%);
+  --admin-radius: 8px;
+  --logo-from: #2b6eff;
+  --logo-to: #165dff;
+  --logo-accent: #7bc0ff;
+  --chart-1: #165dff;
+  --chart-2: #14c9c9;
+  --chart-3: #f7ba1e;
+  --chart-4: #722ed1;
+  --chart-5: #f53f3f;
+  --chart-6: #86909c;
+  --ink: var(--ink-primary);
+  --muted: var(--ink-muted);
+  --mint: var(--color-brand-soft);
+  --mintdark: var(--color-brand-strong);
+  --canvas: var(--bg-canvas);
+  --canvas-subtle: var(--bg-subtle);
+  --border: var(--border-default);
+  --white: var(--bg-surface);
+  --obsidian: var(--ink-primary);
+  --emerald-bright: var(--color-brand);
+  --emerald-wash: var(--color-brand-soft);
+  --color-surface: var(--bg-surface);
+  --color-surface-muted: var(--bg-subtle);
+  --color-text: var(--ink-primary);
+  --color-text-secondary: var(--ink-secondary);
+  --color-text-muted: var(--ink-muted);
+  --color-border: var(--border-default);
+  --color-accent: var(--color-brand);
+  --color-control-border: var(--border-control);
+  --color-control-text: var(--ink-secondary);
+}
+
+.shell-arco .merchant-topbar .theme-mode-toggle {
+  color: var(--ink-secondary);
+}
+
+.shell-arco .merchant-topbar .theme-mode-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+@media (min-width: 961px) {
+  html[data-admin-theme='arco'] .merchant-shell {
+    grid-template-areas:
+      'topbar topbar'
+      'sidebar main';
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: 60px minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 561px) and (max-width: 960px) {
+  html[data-admin-theme='arco'] .merchant-shell {
+    grid-template-areas:
+      'topbar topbar'
+      'sidebar main';
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}
+
+html[data-admin-theme='arco'] .merchant-nav button.active,
+html[data-admin-theme='arco'] .merchant-nav button.active:hover:not(:disabled) {
+  background: #e8f3ff;
+  color: #165dff;
+  font-weight: 600;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+html[data-admin-theme='arco'] .merchant-nav button.active svg {
+  color: #165dff;
+}
+
+/* ---------- 3A. 字节 Arco Design Pro Workplace (左主栏 + 右侧 300px 工具轨) ---------- */
+.arco-workplace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.arco-workplace-main,
+.arco-workplace-rail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.arco-welcome-card {
+  padding: 20px 24px;
+}
+
+.arco-welcome-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #f2f3f5;
+}
+
+.arco-welcome-greeting {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.arco-welcome-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #e8f3ff;
+  color: #165dff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.arco-welcome-avatar.is-admin {
+  background: #f5e8ff;
+  color: #722ed1;
+}
+
+.arco-welcome-greeting h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1d2129;
+  line-height: 1.35;
+}
+
+.arco-welcome-greeting p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #86909c;
+}
+
+.arco-hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+
+.arco-hero-metric {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+  border-right: 1px solid #f2f3f5;
+  min-width: 0;
+}
+
+.arco-hero-metric:first-child {
+  padding-left: 0;
+}
+
+.arco-hero-metric:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.arco-metric-medallion {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #f2f3f5;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.arco-metric-medallion.is-blue {
+  color: #165dff;
+}
+
+.arco-metric-medallion.is-cyan {
+  color: #0fc6c2;
+}
+
+.arco-metric-medallion.is-amber {
+  color: #ff7d00;
+}
+
+.arco-metric-medallion.is-purple {
+  color: #722ed1;
+}
+
+.arco-metric-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.arco-metric-copy span {
+  font-size: 12px;
+  color: #4e5969;
+  white-space: nowrap;
+}
+
+.arco-metric-copy strong {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1d2129;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.arco-metric-copy strong small {
+  font-size: 12px;
+  font-weight: 500;
+  color: #86909c;
+}
+
+.arco-charts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.arco-card-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.arco-peak-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f7f8fa;
+  border: 1px solid #e5e6eb;
+  color: #4e5969;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.arco-charts-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.arco-rail-card {
+  padding: 18px;
+}
+
+.arco-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.arco-shortcut-tile {
+  padding: 10px 4px;
+  border-radius: 8px;
+  background: transparent;
+  color: #4e5969;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.arco-shortcut-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: #1d2129;
+  display: grid;
+  place-items: center;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.arco-shortcut-tile:hover:not(:disabled) {
+  color: #165dff;
+}
+
+.arco-shortcut-tile:hover:not(:disabled) .arco-shortcut-ico {
+  background: #e8f3ff;
+  color: #165dff;
+}
+
+.arco-shortcut-tile:disabled {
+  opacity: 0.42;
+}
+
+.arco-todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arco-todo-row {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: #f7f8fa;
+  color: #1d2129;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.arco-todo-row:hover {
+  background: #e8f3ff;
+}
+
+.arco-todo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #165dff;
+  flex-shrink: 0;
+}
+
+.arco-todo-dot.is-warn {
+  background: #ff7d00;
+}
+
+.arco-todo-dot.is-danger {
+  background: #f53f3f;
+}
+
+.arco-todo-dot.is-ok {
+  background: #00b42a;
+}
+
+.arco-todo-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.arco-todo-pill {
+  font-style: normal;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #e8f3ff;
+  color: #165dff;
+}
+
+.arco-todo-pill.is-warn {
+  background: #fff7e8;
+  color: #ff7d00;
+}
+
+.arco-todo-pill.is-danger {
+  background: #ffece8;
+  color: #f53f3f;
+}
+
+.arco-todo-pill.is-ok {
+  background: #e8ffea;
+  color: #00b42a;
+}
+
+.arco-notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arco-notice-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #4e5969;
+  line-height: 1.45;
+}
+
+.arco-notice-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.arco-notice-tag.is-blue {
+  background: #e8f3ff;
+  color: #165dff;
+}
+
+.arco-notice-tag.is-green {
+  background: #e8ffea;
+  color: #00b42a;
+}
+
+.arco-notice-tag.is-amber {
+  background: #fff7e8;
+  color: #ff7d00;
+}
+
+@media (max-width: 1120px) {
+  .arco-workplace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .arco-hero-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .arco-hero-metric {
+    padding: 6px 8px;
+    border-right: 0;
+    background: #f7f8fa;
+    border-radius: 8px;
+  }
+
+  .arco-hero-metric:first-child,
+  .arco-hero-metric:last-child {
+    padding: 6px 8px;
+  }
+
+  .arco-charts-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .arco-crumb {
+    display: none;
+  }
+
+  .arco-hero-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 561px) and (max-width: 960px) {
+  .merchant-shell.shell-arco {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .merchant-shell.shell-arco {
+    display: block;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 暗黑模式覆盖（保持比 themes.css 与当前表浅色规则更高优先级） */
+html[data-color-mode='dark'][data-admin-theme='arco'] .application.admin-mode,
+html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-shell {
+  --bg-canvas: #0b101b;
+  --bg-sidebar: #111827;
+  --bg-surface: #141c2c;
+  --bg-subtle: #1a2437;
+  --bg-hover: #223047;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand: #3b82f6;
+  --color-brand-hover: #60a5fa;
+  --color-brand-strong: #93c5fd;
+  --color-brand-soft: rgba(59, 130, 246, 0.18);
+  --color-brand-border: rgba(59, 130, 246, 0.36);
+}
+
+html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-sidebar {
+  background: var(--bg-sidebar);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-nav button.active {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}

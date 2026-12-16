@@ -699,6 +699,29 @@ def extract_embedding_vectors(data: list[dict[str, Any]], expected_count: int) -
     return vectors
 
 
+def _safe_nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0
+    if isinstance(val, float) and not math.isfinite(val):
+        return 0
+    return max(0, int(val))
+
+
+def extract_usage_tokens(body_or_usage: Any) -> tuple[int, int, int]:
+    """从响应体或 usage 字典安全提取 (prompt_tokens, completion_tokens, total_tokens)。"""
+    usage = body_or_usage
+    if isinstance(body_or_usage, Mapping) and isinstance(body_or_usage.get("usage"), Mapping):
+        usage = body_or_usage.get("usage")
+    if not isinstance(usage, Mapping):
+        return (0, 0, 0)
+    pt = _safe_nonneg_int(usage.get("prompt_tokens") if "prompt_tokens" in usage else usage.get("input_tokens"))
+    ct = _safe_nonneg_int(usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens"))
+    tt = _safe_nonneg_int(usage.get("total_tokens"))
+    if tt == 0 and (pt > 0 or ct > 0):
+        tt = pt + ct
+    return (pt, ct, tt)
+
+
 def resolve_token_param_name(model: str, token_param: str = "AUTO") -> str:
     """按兼容选项与模型名解析 token 上限字段名（max_completion_tokens vs max_tokens）。"""
     mode = (token_param or "AUTO").strip().upper()

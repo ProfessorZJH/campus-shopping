@@ -86,8 +86,6 @@ public class FullStackBusinessFlowIntegrationTest {
     private static final Pattern PLAIN_KEY_ITEM_PATTERN = Pattern.compile("(?is)^\\s*KEY\\s+\\w+\\s*\\(.*\\)\\s*$");
 
     private static final List<String> CLEANUP_TABLES = List.of(
-        "ai_run_invocation",
-        "ai_run",
         "ai_proposal",
         "ai_message_citation",
         "ai_message",

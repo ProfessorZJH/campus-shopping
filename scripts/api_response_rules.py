@@ -6,33 +6,8 @@ import re
 FIELDS = {
     'AdmissionResponseDTO': ('applicationId merchantName status', 'category contactName contactPhone storeName location rejectionReason merchantId'),
     'AfterSaleResponseDTO': ('id orderId merchantId status reason decisionReason createdAt evidenceImageUrl', ''),
-    'AiDegradedHealthItemResponseDTO': ('capability providerId providerName keyId keyLabel keyMask state circuitState cooldownRemainingSec lastErrorCategory failureCount', 'lastHttpStatus'),
-    'AiErrorBreakdownItemResponseDTO': ('category count', ''),
-    'AiKeyRuntimeHealthResponseDTO': ('state cooldownRemainingSec lastErrorCategory successCount failureCount failoverCount circuitState failuresInWindow promptTokens completionTokens totalTokens', 'ewmaTtftMs lastHttpStatus lastSuccessAt lastFailureAt'),
-    'AiObservabilitySummaryResponseDTO': ('totalRequests successRequests failedRequests failoverSuccessCount successRate promptTokens completionTokens totalTokens activeCooldownCount circuitOpenCount exhaustedKeyCount', 'avgTtftMs p50TtftMs p95TtftMs'),
-    'AiPlaygroundHopResponseDTO': ('attempt tierCode providerId providerName keyMask model ok errorCategory safeMessage totalMs simulated', 'httpStatus ttftMs'),
-    'AiPlaygroundRerankItemResponseDTO': ('index score text', ''),
-    'AiProviderKeyMutationResponseDTO': ('key revision syncStatus', ''),
-    'AiProviderKeyResponseDTO': ('keyId providerId label keyMask hasKey weight status lastProbeError runtimeHealth createdAt updatedAt', 'lastProbeOk lastProbeHttpStatus lastProbeLatencyMs lastProbeAt'),
-    'AiProviderListResponseDTO': ('revision syncStatus pythonRevision items', ''),
-    'AiProviderModelCatalogResponseDTO': ('providerId enabledModelCount totalModelCount models', 'modelsSyncedAt'),
-    'AiProviderModelDiscoveryResponseDTO': ('ok totalMs errorCategory safeMessage persisted models', 'httpStatus modelsSyncedAt'),
-    'AiProviderModelResponseDTO': ('modelId displayName capabilities source manualOverride enabled', 'suggestedDimensions contextLength updatedAt'),
-    'AiProviderMutationResponseDTO': ('provider revision syncStatus', ''),
-    'AiProviderPresetResponseDTO': ('presetCode displayName protocol defaultBaseUrl suggestedChatModels suggestedEmbeddingModels suggestedVisionModels suggestedRerankerModels description', ''),
-    'AiProviderProbeResponseDTO': ('ok totalMs errorCategory safeMessage', 'httpStatus ttftMs detectedDimensions'),
-    'AiProviderResponseDTO': ('providerId name presetCode protocol baseUrl egressProxyUrl connectTimeoutMs readTimeoutMs status remark extraHeaders endpointPaths compatOptions enabledModelCount totalModelCount models createdAt updatedAt activeKeyCount keys', 'modelsSyncedAt'),
-    'AiRouteTargetResponseDTO': ('targetId capability providerId providerName providerStatus upstreamModel priority weight enabled activeKeyCount healthState failoverCount', 'dimensions ewmaTtftMs'),
-    'AiRoutingEventResponseDTO': ('eventId timestamp capability strategy outcome failoverOccurred totalMs promptTokens completionTokens winningProviderName winningKeyMask winningModel errorCategory attemptsCount hopsSummary', 'ttftMs'),
-    'AiRoutingMutationResponseDTO': ('policy revision syncStatus', ''),
-    'AiRoutingObservabilityResponseDTO': ('revision pythonRevision syncStatus windowSeconds summary errorBreakdown degradedItems recentEvents', ''),
-    'AiRoutingOverviewResponseDTO': ('revision pythonRevision syncStatus policies', ''),
-    'AiRoutingPlaygroundResponseDTO': ('ok capability strategy winningProviderId winningProviderName winningKeyMask winningModel usedEnvFallback totalMs promptTokens completionTokens totalTokens outputPreview rerankResults errorCategory safeMessage hops', 'ttftMs tokensPerSec detectedDimensions embeddingSimilarity'),
-    'AiRoutingPolicyResponseDTO': ('capability strategy maxAttempts firstTokenTimeoutMs fallbackToEnv cbFailureThreshold cbCooldownSeconds revision envFallbackAvailable targets', 'updatedAt'),
-    'AiSyncResultResponseDTO': ('revision syncStatus pythonRevision message', ''),
     'AuditLogPageResponseDTO': ('items size hasNext', 'nextCursor'),
     'AuditLogResponseDTO': ('id actorUserId action targetId detail createdAt', 'merchantId'),
-    'BatchCreateAiProviderKeysResponseDTO': ('createdCount skippedCount keys revision syncStatus', ''),
     'CartResponseDTO': ('merchantId merchantName skuId title specKey imageUrl priceCent quoteVersion quantity available sellable', ''),
     'CategoryResponseDTO': ('code name active', ''),
     'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal budgetMaxCent blocks'),
@@ -103,28 +78,6 @@ ENUM_FIELDS = {
     ('MembershipResponseDTO', 'status'): 'identity/model/valobj/MembershipStatusEnumVO',
     ('InvitationResponseDTO', 'status'): 'identity/model/valobj/InvitationStatusEnumVO',
     ('StockMovementResponseDTO', 'type'): 'inventory/model/valobj/StockMovementTypeEnumVO',
-    ('AiProviderPresetResponseDTO', 'protocol'): 'aiprovider/model/valobj/AiProtocol',
-    ('AiProviderResponseDTO', 'protocol'): 'aiprovider/model/valobj/AiProtocol',
-    ('AiProviderResponseDTO', 'status'): 'aiprovider/model/valobj/AiProviderStatus',
-    ('AiProviderKeyResponseDTO', 'status'): 'aiprovider/model/valobj/AiKeyStatus',
-    ('AiKeyRuntimeHealthResponseDTO', 'state'): 'aiprovider/model/valobj/AiHealthState',
-    ('AiProviderListResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiProviderMutationResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiProviderKeyMutationResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiSyncResultResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiRoutingOverviewResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiRoutingMutationResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiRoutingPolicyResponseDTO', 'capability'): 'aiprovider/model/valobj/AiCapability',
-    ('AiRoutingPolicyResponseDTO', 'strategy'): 'aiprovider/model/valobj/AiRoutingStrategy',
-    ('AiRouteTargetResponseDTO', 'capability'): 'aiprovider/model/valobj/AiCapability',
-    ('AiRouteTargetResponseDTO', 'providerStatus'): 'aiprovider/model/valobj/AiProviderStatus',
-    ('AiRouteTargetResponseDTO', 'healthState'): 'aiprovider/model/valobj/AiHealthState',
-    ('AiProviderModelResponseDTO', 'source'): 'aiprovider/model/valobj/AiModelSource',
-    ('BatchCreateAiProviderKeysResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
-    ('AiRoutingPlaygroundResponseDTO', 'capability'): 'aiprovider/model/valobj/AiCapability',
-    ('AiRoutingPlaygroundResponseDTO', 'strategy'): 'aiprovider/model/valobj/AiRoutingStrategy',
-    ('AiDegradedHealthItemResponseDTO', 'state'): 'aiprovider/model/valobj/AiHealthState',
-    ('AiRoutingObservabilityResponseDTO', 'syncStatus'): 'aiprovider/model/valobj/AiSyncStatus',
 }
 
 
@@ -167,8 +120,6 @@ def merge_response_rules(schemas, root):
     schemas['PlatformGovernanceOverviewResponseDTO']['properties']['healthLevel']['enum'] = ['HEALTHY', 'ATTENTION', 'CRITICAL']
     schemas['GovernanceRiskAlertResponseDTO']['properties']['severity']['enum'] = ['HIGH', 'MEDIUM', 'LOW']
     schemas['ImageSearchResponseDTO']['properties']['mode']['enum'] = ['VISION_LLM', 'LOCAL_FALLBACK']
-    schemas['AiProviderResponseDTO']['properties']['extraHeaders'] = {
-        'type': 'object', 'additionalProperties': {'type': 'string'}}
 
 
 def success_data(row, schema):

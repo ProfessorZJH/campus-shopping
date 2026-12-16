@@ -98,11 +98,6 @@
       "sha256": "2b786f17d419706dc3c28e4235bb95c78f26616a2b17e37d634d2a2e2b6c2813"
     },
     {
-      "version": "V20261109_01",
-      "file": "V20261109_01__agent_run_gateway.sql",
-      "sha256": "6cd21b5743ce1e8b1b8f5ba830bcb36c406767ca35e5e6d48a7f3fd7f230a3ac"
-    },
-    {
       "version": "V20261125_01",
       "file": "V20261125_01__stage2_query_and_lock_indexes.sql",
       "sha256": "1daa37ca27629dd1ed662abb1c6f3026fd0c9df90920eb02f4b6e1866d02659a"
@@ -126,16 +121,6 @@
       "version": "V20261211_01",
       "file": "V20261211_01__ai_message_blocks.sql",
       "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
-    },
-    {
-      "version": "V20261214_01",
-      "file": "V20261214_01__ai_provider_routing.sql",
-      "sha256": "1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8"
-    },
-    {
-      "version": "V20261214_02",
-      "file": "V20261214_02__ai_provider_catalog_and_compat.sql",
-      "sha256": "9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f"
     }
   ]
 }
