@@ -205,19 +205,29 @@ export default {
       heroToken.value = null;
       qrModalOpen.value = false;
       searchQuery.value = '';
+      silentRefreshing = false;
     }
 
-    async function load() {
+    let silentRefreshing = false;
+
+    async function load(options) {
+      const silent = Boolean(options && typeof options === 'object' && options.silent === true);
       const request = scope.begin(),
         stamp = ++loadEpoch,
         actor = store.user?.userId || '',
         target = id.value;
       const isValid = () =>
         request.current() && stamp === loadEpoch && (store.user?.userId || '') === actor;
-      error.value = '';
-      token.value = null;
-      offlineSnapshots.value = [];
-      offlineTokenFallback.value = null;
+      const keepMounted =
+        silent &&
+        !error.value &&
+        Boolean(target ? detail.value && detail.value.orderId === target : orders.value.length > 0);
+      if (!keepMounted) {
+        error.value = '';
+        token.value = null;
+        offlineSnapshots.value = [];
+        offlineTokenFallback.value = null;
+      }
       if (preview) {
         orders.value = DEMO_ORDERS.map((x) => ({ ...x }));
         pageInfo.value = { total: orders.value.length, hasNext: false };
@@ -234,13 +244,20 @@ export default {
         loading.value = false;
         return false;
       }
-      loading.value = true;
+      if (keepMounted) {
+        silentRefreshing = true;
+      } else {
+        loading.value = true;
+      }
       try {
         if (store.route.startsWith('/orders/') && !target) throw Error('无效订单地址');
         if (target) {
           const result = await api('/orders/' + pathId(target), { signal: request.signal });
           if (!isValid() || id.value !== target) return false;
           detail.value = result;
+          if (keepMounted && result?.pickup?.status !== 'READY') {
+            token.value = null;
+          }
           if (actor && result) {
             syncOrdersPickupCache(actor, [result], {
               resolveStoreName: (o) => merchantName(o.merchantId, o),
@@ -279,7 +296,7 @@ export default {
         }
         return true;
       } catch (e) {
-        if (isValid()) {
+        if (isValid() && !keepMounted) {
           error.value = e.message;
           if (!preview && actor && ['NETWORK', 'TIMEOUT'].includes(e?.code)) {
             if (target) {
@@ -294,7 +311,11 @@ export default {
         }
         return false;
       } finally {
-        if (isValid()) loading.value = false;
+        if (keepMounted) {
+          if (stamp === loadEpoch) silentRefreshing = false;
+        } else if (isValid()) {
+          loading.value = false;
+        }
       }
     }
 
@@ -324,7 +345,8 @@ export default {
         resyncJitterMaxMs: 400,
         resyncOnVisible: true,
         onRefresh: () => {
-          if (!busy.value && !loading.value) load();
+          // 实时推送采用静默刷新，原地更新订单状态而不卸载已挂载详情卡与用户退款/评价草稿。
+          if (!busy.value && !loading.value && !silentRefreshing) load({ silent: true });
         },
       });
       tickTimer = setInterval(() => (nowMs.value = Date.now()), 1000);
@@ -333,6 +355,7 @@ export default {
       ++loadEpoch;
       ++mutationEpoch;
       clearInterval(tickTimer);
+      silentRefreshing = false;
       realtimeSub?.unsubscribe();
       realtimeSub = null;
     });
