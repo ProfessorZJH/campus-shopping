@@ -1,5 +1,20 @@
 # 校园智能导购及商品交易平台 · 工程入口
 
+## v4 第一性原理重构分支（refactor/first-principles-v4）有效授权说明
+
+- 本分支受 **[ADR-025](docs/architecture/decisions.md#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted)** 授权，允许按波次执行以下收敛与升级（优先于下文历史约束中与之冲突的条目）：
+  - 移除 AI Provider 控制面（`/admin/ai-providers`、`domain/aiprovider`、`AdminAiProviderCaseImpl`、`provider_router.py`、`ai_provider*` / `ai_route_*` 等），回归标准 OpenAI 兼容环境变量配置；
+  - 合并双 Redis 为单 Redis 实例；
+  - 移除 Python 进程内 SQLite 知识存储、`async_outbox_task`、`ai_sync_checkpoint`、`ProductVectorSyncJob` 及残留僵尸表 `ai_run` / `ai_run_invocation`；
+  - 将前端构建产物移出 Git（主题皮肤改为按主题拆包懒加载）；
+  - 将 7 模块收口为单模块按业务包分层（保留 MyBatis + Spring Security），启用 `@RestControllerAdvice` 与规范 HTTP 4xx/5xx，引入 Flyway / `springdoc-openapi` + `openapi-typescript` / `vue-router` + `pinia`；
+  - 推进商品/SKU 结构化属性标签、Python AI 导购神经符号 v2 升级及首页新商品冷启动推荐对照实验。
+- **严禁破坏的不变量**：
+  - 交易强一致与确定性锁序（幂等下单、15 分钟超时关单、自提核销防重）；
+  - AI 零交易写权限与 100% Java/MySQL 实时复验、长 AI 调用不持有数据库事务与行锁、知识库按商户与可见性权限隔离；
+  - 明确保留多套前端皮肤、商户自定义 RBAC（`iam_merchant_role*` 与 `/merchant/roles`）、七牛云与本地双模式图片存储、轻量 Python FastAPI 辅助服务（形态 B）及可选极薄 Milvus 插件；
+  - Web 安全底线（HttpOnly Session / CSRF / BCrypt / 限流 / 禁 `v-html`）与诚实验证（禁止跳过测试、放宽断言或伪造通过）。
+
 ## 项目事实
 
 - Java 17 / Spring Boot 3.4.3 / MyBatis 3.0.4；MySQL 是交易事实库，Redis/Redisson 提供共享会话、限流、展示缓存与任务协调。

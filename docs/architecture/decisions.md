@@ -198,6 +198,28 @@
   3. **Apifox 单源中文 OpenAPI**：新增 `scripts/api_cn_docs.py` 维护 13 个 Java Controller 与 Apifox 中文一级目录（`tags` + `x-apifox-folder`）的 1:1 映射、全量 111 条路由中文摘要/说明及全量参数/77 个 DTO 字段中文注释，由 `scripts/generate-api-contract.py` 统一生成 `docs/api/openapi.json` 并强制覆盖率校验，配套 [Apifox 导入指南](../api/apifox-import.md)。
 - **不变量保持**：所有 22 份已发布 SQL 迁移及校验和、双 Redis、Agent v1.1、核心交易锁序与 AI 读写隔离均保持原样，不破坏历史迁移链与论文答辩口径。
 
+## ADR-025：第一性原理极简架构收敛与 v4 终态基线（2026-12-16，Accepted）
+
+- **状态**：Accepted（2026-12-16）
+- **背景**：为使项目在 v4 分支（`refactor/first-principles-v4`）回归“校园三端交易 + 轻量化智能导购”第一性原理，需要清理历史演进过程中叠加的自研控制面、双 Redis 拓扑、Python 进程内 SQLite 与冗余异步同步链路，并简化模块拆分与契约工程基础设施，同时保留核心交易与安全不变量。
+- **正式保留且不可妥协的不变量**：
+  1. 核心电商三端闭环（消费者/商户/平台）、MySQL 8.0 本地强一致事务与确定性锁序、幂等下单、15 分钟超时关单、自提核销防重；
+  2. AI 零交易写权限，价格/库存/经营资格/权限 100% 由 Java/MySQL 实时复验，长 AI 调用不持有数据库事务与行锁，知识库按商户与可见性权限隔离；
+  3. 明确保留：前端多套大厂皮肤（改为按主题拆包懒加载、构建产物不入 Git）、商户自定义 RBAC（`iam_merchant_role*` 与 `/merchant/roles`）、七牛云与本地双模式图片存储、轻量 Python FastAPI AI 辅助服务（形态 B）及可选极薄 Milvus 向量适配插件、Web 安全底线（HttpOnly Session / CSRF / BCrypt / 限流 / 禁 `v-html`）。
+- **正式废止 / 替代的历史约束（用户明确授权）**：
+  1. 移除自研多供应商 AI 网关控制面（`/admin/ai-providers`、`domain/aiprovider`、`AdminAiProviderCaseImpl`、`provider_router.py`、`ai_provider*` / `ai_route_*` 5 张表），回归标准 OpenAI 兼容环境变量配置（多模型路由按需外挂开源 LiteLLM/One-API）；
+  2. 合并双 Redis（`redis-security` + `redis-cache`）为单 Redis 实例；
+  3. 移除 Python 进程内 SQLite 知识存储（解除单 Python 实例限制）及沉重异步同步机制（`async_outbox_task`、`ai_sync_checkpoint`、545 行 `ProductVectorSyncJob`），改为 MySQL 同库存储知识切片与商品向量 + 内存精确余弦检索开箱即用，Milvus 仅保留极薄可选插件（~150 行）；
+  4. 清理已删除 Agent v1.1 残留僵尸表 `ai_run` / `ai_run_invocation`；
+  5. 替代 ADR-001 机械七模块拆分：后续收口为单模块按业务包分层（保留 MyBatis + Spring Security）；
+  6. 替代 ADR-012 禁止全局异常处理器与 HTTP 200 包装错误：后续启用 `@RestControllerAdvice` 与规范 RESTful HTTP 4xx/5xx；
+  7. 用 Flyway、`springdoc-openapi` + `openapi-typescript`、`vue-router` + `pinia` 替代自研迁移/契约/裸 `javac` 等重复脚本，前端构建产物不再提交进 Git。
+- **新增核心能力目标**：
+  1. 商品/SKU 结构化属性标签（品类特征、口味/无糖/规格参数/适用场景）；
+  2. Python AI 导购瘦身并升级为神经符号 v2（LLM Structured Output / Tool Calling + 混合 RRF 检索 + 权限感知 RAG + ~300 行确定性交易约束核验器，砍掉 5,000+ 行脆弱硬编码中文正则词表）；
+  3. 首页个性化推荐补齐“新商品冷启动（new-item cold-start）”对照实验分组与可解释推荐理由。
+- **后果**：正式替代 ADR-001（七模块机械拆分）、ADR-004（Outbox 机制）、ADR-012（禁 `@RestControllerAdvice` 与 HTTP 200 错误包装）及 ADR-024 中关于保留双 Redis、历史静态构建物入库与自研 OpenAPI 脚本的约束；所有替代变更按波次在 `refactor/first-principles-v4` 分支落地并配套全量回归验证。
+
 ## 决策维护要求
 
 新 ADR 追加唯一递增编号、日期、状态、背景、选项、结论、后果。若推翻已接受 ADR，不直接篡改历史，应新增替代 ADR 并说明迁移影响和测试证据。
