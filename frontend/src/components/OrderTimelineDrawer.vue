@@ -111,7 +111,7 @@ const allowToken = computed(
 
 const progressStep = computed(() => {
   const o = props.detail;
-  if (!o || o.status === 'CANCELED' || o.status === 'REFUNDED') return -1;
+  if (!o || o.status === 'CANCELED' || o.status === 'REFUNDED' || refundPending.value) return -1;
   if (o.status === 'PENDING_PAYMENT') return 0;
   if (o.status === 'COMPLETED') return 3;
   return o.pickup?.status === 'READY' ? 2 : 1;
@@ -199,7 +199,8 @@ async function copyOrderId(orderId?: string): Promise<void> {
       class="pickup-hero"
       :class="{
         complete: detail.status === 'COMPLETED',
-        ready: detail.status === 'PAID' && detail.pickup?.status === 'READY',
+        ready: detail.status === 'PAID' && detail.pickup?.status === 'READY' && !refundPending,
+        refunding: refundPending,
       }"
     >
       <div class="pickup-status-icon">
@@ -207,9 +208,11 @@ async function copyOrderId(orderId?: string): Promise<void> {
           :name="
             detail.status === 'COMPLETED'
               ? 'check'
-              : detail.pickup?.status === 'READY'
-                ? 'scan'
-                : 'clock'
+              : refundPending
+                ? 'alert'
+                : detail.pickup?.status === 'READY'
+                  ? 'scan'
+                  : 'clock'
           "
           :size="24"
         />
@@ -217,36 +220,49 @@ async function copyOrderId(orderId?: string): Promise<void> {
       <div class="pickup-hero-copy">
         <h1>
           {{
-            detail.status === 'PAID' && refundPending
-              ? '退款处理中'
-              : detail.status === 'PAID' && detail.pickup?.status === 'READY'
-                ? '待自提'
-                : orderStatusLabel(detail.status)
+            detail.afterSale?.status === 'DISPUTED'
+              ? '争议裁决中'
+              : detail.status === 'PAID' && refundPending
+                ? '退款处理中'
+                : detail.status === 'PAID' && detail.pickup?.status === 'READY'
+                  ? '待自提'
+                  : orderStatusLabel(detail.status)
           }}
         </h1>
         <p>
           {{
             detail.status === 'COMPLETED'
               ? '已取货完成，感谢惠顾'
-              : detail.status === 'PAID' && refundPending
-                ? '正在处理退款申请，请留意下方进度'
-                : detail.status === 'PAID' && detail.pickup?.status === 'READY'
-                  ? '商品已备好，请前往门店取货'
-                  : detail.status === 'PAID'
-                    ? '门店正在备货，备好后即可查看取件码'
-                    : detail.status === 'PENDING_PAYMENT'
-                      ? '请在倒计时内完成支付'
-                      : '查看订单记录'
+              : detail.afterSale?.status === 'DISPUTED'
+                ? '已提交平台争议裁决，取餐码已暂停使用'
+                : detail.status === 'PAID' && refundPending
+                  ? '正在处理退款申请，请留意下方进度'
+                  : detail.status === 'PAID' && detail.pickup?.status === 'READY'
+                    ? '商品已备好，请前往门店取货'
+                    : detail.status === 'PAID'
+                      ? '门店正在备货，备好后即可查看取件码'
+                      : detail.status === 'PENDING_PAYMENT'
+                        ? '请在倒计时内完成支付'
+                        : '查看订单记录'
           }}
         </p>
       </div>
-      <div v-if="detail.pickup?.pickupCode" class="hero-queue-ticket">
+      <div v-if="refundPending" class="hero-queue-ticket is-paused">
+        <small>自提状态</small>
+        <strong>取餐码已暂停</strong>
+      </div>
+      <div
+        v-else-if="
+          detail.pickup?.pickupCode && detail.status !== 'REFUNDED' && detail.status !== 'CANCELED'
+        "
+        class="hero-queue-ticket"
+      >
         <small>取餐号</small>
         <strong>{{ detail.pickup.pickupCode }}</strong>
       </div>
     </section>
 
-    <div v-if="progressStep >= 0" class="order-stepper" aria-label="订单进度">
+    <div v-if="progressStep >= 0 && !refundPending" class="order-stepper" aria-label="订单进度">
       <div
         v-for="(label, idx) in STEP_LABELS"
         :key="label"

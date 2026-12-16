@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#11192D" stop-opacity=".16"/><stop offset="100%" stop-color="#11192D" stop-opacity="0"/></radialGradient>
+    <linearGradient id="cup" x1="28" y1="36" x2="72" y2="104" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#5CE1D6"/><stop offset="55%" stop-color="#25B8AE"/><stop offset="100%" stop-color="#158D86"/></linearGradient>
+    <linearGradient id="lid" x1="22" y1="34" x2="76" y2="52" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFE6C2"/><stop offset="100%" stop-color="#F6C58D"/></linearGradient>
+    <linearGradient id="straw" x1="48" y1="12" x2="64" y2="38" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF784E"/><stop offset="100%" stop-color="#E5461E"/></linearGradient>
+    <linearGradient id="milk" x1="68" y1="54" x2="104" y2="102" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#DCE8F8"/></linearGradient>
+    <linearGradient id="milkTop" x1="68" y1="52" x2="98" y2="66" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7BB7FF"/><stop offset="100%" stop-color="#3C82F6"/></linearGradient>
+  </defs>
+  <ellipse cx="60" cy="105" rx="44" ry="8" fill="url(#sh)"/>
+  <!-- Straw -->
+  <path d="M51 39 L58 17 C59 14 62 13 65 14 L73 17" stroke="url(#straw)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Iced Coffee Cup -->
+  <path d="M27 46 L73 46 L67 96 C66.5 100 63 103 58.5 103 L41.5 103 C37 103 33.5 100 33 96 Z" fill="url(#cup)"/>
+  <!-- Cup sleeve highlight -->
+  <path d="M31 62 L69 62 L67 82 L33 82 Z" fill="#FFFFFF" fill-opacity=".22"/>
+  <ellipse cx="38" cy="68" rx="4" ry="18" fill="#FFFFFF" fill-opacity=".26" transform="rotate(-5 38 68)"/>
+  <!-- Dome Lid -->
+  <path d="M25 46 C25 34 36 28 50 28 C64 28 75 34 75 46 Z" fill="#FFFFFF" fill-opacity=".86"/>
+  <rect x="23" y="42" width="54" height="9" rx="4.5" fill="url(#lid)"/>
+  <!-- Coffee bean emblem -->
+  <circle cx="50" cy="72" r="8" fill="#FFFFFF" fill-opacity=".88"/>
+  <path d="M46 72 C48 68 52 68 54 72 C52 76 48 76 46 72 Z" fill="#1C9A92"/>
+  <!-- Mini Milk Carton -->
+  <path d="M72 64 L96 64 L100 72 L100 98 C100 101 97.5 103 94.5 103 L74.5 103 C71.5 103 69 101 69 98 L69 72 Z" fill="url(#milk)"/>
+  <path d="M72 64 L84 55 L96 64 L100 72 L69 72 Z" fill="url(#milkTop)"/>
+  <rect x="75" y="79" width="19" height="12" rx="3" fill="#3C82F6" fill-opacity=".18"/>
+  <path d="M78 86 Q84.5 81 91 86" stroke="#3C82F6" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

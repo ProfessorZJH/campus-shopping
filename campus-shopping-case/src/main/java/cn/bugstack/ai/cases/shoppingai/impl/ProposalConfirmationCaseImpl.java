@@ -19,7 +19,9 @@ import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.trading.service.ICartService;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.time.Clock;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -75,12 +77,21 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ProposalVO confirm(String actor, String id, List<String> selected) {
+        return confirm(actor, id, selected, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ProposalVO confirm(String actor, String id, List<String> selected, Map<String, Integer> itemQuantities) {
         String cleanActor = cleanRequired(actor, "用户编号", 64);
         accounts.requireActive(cleanActor);
         String cleanProposalId = cleanRequired(id, "提案编号", 64);
         List<String> ids = canonicalSkuIds(selected);
+        Map<String, Integer> cleanQuantities = canonicalItemQuantities(itemQuantities);
 
-        ProposalVO p = proposals.confirmSelection(cleanActor, cleanProposalId, ids);
+        ProposalVO p = cleanQuantities.isEmpty()
+            ? proposals.confirmSelection(cleanActor, cleanProposalId, ids)
+            : proposals.confirmSelection(cleanActor, cleanProposalId, ids, cleanQuantities);
         if (p == null) {
             // 并发重放必须通过 FOR UPDATE 当前读回读已提交行，避免 MySQL REPEATABLE READ MVCC 快照读返回并发前的 PENDING 状态。
             ProposalVO replayed = proposals.lockedProposal(cleanActor, cleanProposalId);
@@ -95,14 +106,22 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         require(p.expiresAt() != null && clock.instant().isBefore(p.expiresAt()), ResponseCode.PROPOSAL_EXPIRED);
 
         Map<String, ProposalItemVO> proposed = indexProposedItems(p.items());
+        Map<String, Integer> requestedQuantities = new HashMap<>(Math.max(4, ids.size() * 2));
         TreeSet<String> merchantIds = new TreeSet<>();
         for (String sku : ids) {
             ProposalItemVO item = proposed.get(sku);
             require(item != null, ResponseCode.ILLEGAL_PARAMETER);
+            int requestedQty = cleanQuantities.getOrDefault(sku, item.quantity());
             require(
-                item.quantity() >= 1 && item.quantity() <= MAX_SKU_QUANTITY && item.priceCent() > 0 && item.quoteVersion() >= 0,
+                requestedQty >= 1 &&
+                    requestedQty <= MAX_SKU_QUANTITY &&
+                    item.quantity() >= 1 &&
+                    item.quantity() <= MAX_SKU_QUANTITY &&
+                    item.priceCent() > 0 &&
+                    item.quoteVersion() >= 0,
                 ResponseCode.ILLEGAL_PARAMETER
             );
+            requestedQuantities.put(sku, requestedQty);
             String cleanMerchantId = cleanRequired(item.merchantId(), "商户编号", 64);
             require(cleanMerchantId.equals(item.merchantId()), ResponseCode.ILLEGAL_PARAMETER);
             merchantIds.add(cleanMerchantId);
@@ -119,6 +138,7 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         // 第一遍纯复验：所有选中 SKU 的实时上架状态、价格版本、归属商户和可售库存全部通过后才执行加购。
         for (String sku : ids) {
             ProposalItemVO item = proposed.get(sku);
+            int requestedQty = requestedQuantities.get(sku);
             SkuOfferVO offer = offers.get(sku);
             require(
                 offer != null && offer.productStatusEnum() == ProductStatusEnumVO.PUBLISHED && offer.skuStatusEnum() == SkuStatusEnumVO.ACTIVE,
@@ -135,16 +155,16 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
             require(stock != null, ResponseCode.STOCK_NOT_ENOUGH);
             require(offer.merchantId().equals(stock.merchantId()), ResponseCode.STOCK_STATE_INVALID);
             require(stock.onHand() >= 0 && stock.reserved() >= 0, ResponseCode.STOCK_STATE_INVALID);
-            require(stock.onHand() - stock.reserved() >= item.quantity(), ResponseCode.STOCK_NOT_ENOUGH);
+            require(stock.onHand() - stock.reserved() >= requestedQty, ResponseCode.STOCK_NOT_ENOUGH);
         }
 
         // 第二遍在购物车锁内累计并复核累计数量不超过实时可售库存；任何异常连同提案确认与前面各行整体回滚。
         for (String sku : ids) {
-            ProposalItemVO item = proposed.get(sku);
+            int requestedQty = requestedQuantities.get(sku);
             SkuOfferVO offer = offers.get(sku);
             StockVO stock = stocks.get(sku);
-            int total = trading.addCart(cleanActor, offer.merchantId(), sku, item.quantity());
-            require(total >= item.quantity() && total <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
+            int total = trading.addCart(cleanActor, offer.merchantId(), sku, requestedQty);
+            require(total >= requestedQty && total <= MAX_SKU_QUANTITY, ResponseCode.CART_QUANTITY_LIMIT);
             require(stock.onHand() - stock.reserved() >= total, ResponseCode.STOCK_NOT_ENOUGH);
         }
 
@@ -153,6 +173,20 @@ public class ProposalConfirmationCaseImpl implements IProposalConfirmationCase {
         require(cleanActor.equals(confirmed.userId()), ResponseCode.AUTH_FORBIDDEN);
         require(confirmed.state() == ProposalStatusEnumVO.CONFIRMED, ResponseCode.STATE_CONFLICT);
         return confirmed;
+    }
+
+    private static Map<String, Integer> canonicalItemQuantities(Map<String, Integer> raw) {
+        if (raw == null || raw.isEmpty()) return Map.of();
+        require(raw.size() <= MAX_SELECTED_SKUS, ResponseCode.ILLEGAL_PARAMETER);
+        Map<String, Integer> cleaned = new LinkedHashMap<>(Math.max(4, raw.size() * 2));
+        for (Map.Entry<String, Integer> entry : raw.entrySet()) {
+            require(entry != null, ResponseCode.ILLEGAL_PARAMETER);
+            String cleanSku = cleanRequired(entry.getKey(), "SKU", 64);
+            Integer qty = entry.getValue();
+            require(qty != null && qty >= 1 && qty <= MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
+            require(cleaned.putIfAbsent(cleanSku, qty) == null, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return Collections.unmodifiableMap(cleaned);
     }
 
     private static List<String> canonicalSkuIds(List<String> selected) {

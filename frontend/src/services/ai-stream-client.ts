@@ -4,20 +4,43 @@
  * - 复用底层 guide-conversation.js 传输引擎，对外提供 TypeScript 严格类型边界。
  */
 import type { ChatResponse, ProposalItem, Citation } from './api-types';
+import type { GenUiBlock } from '../components/genui/types';
 import {
   createGuideConversationTransport,
+  failedEventError,
   guideStageLabel,
+  normalizeMessageBlocks,
   normalizeProposalPreview,
+  normalizeStageEvent,
+  normalizeUiState,
   reconcileStreamedAnswer,
+  stripLeakedGenUiDirectives,
 } from './guide-conversation.js';
 
 export const AI_STREAM_SCHEMA_VERSION = 2 as const;
+
+export type AiCanvasTab = 'proposal' | 'compare' | 'bag' | 'detail';
+
+export interface AiUiState {
+  selectedSkuIds: string[];
+  itemQuantities: Record<string, number>;
+  activeCanvasTab: AiCanvasTab | null;
+}
+
+export interface AiStreamStageEvent {
+  stage: string;
+  label: string;
+  detail: string | null;
+  candidateCount: number | null;
+  merchantCount: number | null;
+}
 
 export interface AiStreamResetEvent {
   schemaVersion: 2;
   revision: number;
   clearPreview: boolean;
   replacementText: string;
+  replacementBlocks?: GenUiBlock[];
   streamedText: string;
   reason: string;
 }
@@ -35,33 +58,54 @@ export interface AiStreamPreviewEvent {
 export interface AiStreamTurnOptions {
   question: string;
   conversationId?: string | null;
+  uiState?: Partial<AiUiState> | null;
   signal?: AbortSignal;
   isCurrent?: () => boolean;
   recoverOnStreamError?: boolean;
   knownLastMessage?: { id?: string; role: string; content: string } | null;
   knownCount?: number | null;
   onConversationId?: (conversationId: string) => void;
-  onStage?: (stage: string, label: string) => void;
+  onStage?: (stage: string, label: string, meta?: AiStreamStageEvent) => void;
   onProgress?: (bytes: number) => void;
   onProposalPreview?: (preview: AiStreamPreviewEvent) => void;
   onDelta?: (chunk: string, accumulated: string) => void;
   onReset?: (event: AiStreamResetEvent) => void;
+  onBlocksChange?: (blocks: GenUiBlock[]) => void;
+  onBlockEvent?: (event: string, data: Record<string, unknown>, blocks: GenUiBlock[]) => void;
   onCompleted?: (
-    answerPayload: ChatResponse,
-    meta: { streamedText: string; overridden: boolean; preview: AiStreamPreviewEvent | null },
+    answerPayload: ChatResponse & { blocks?: GenUiBlock[] | null },
+    meta: {
+      streamedText: string;
+      overridden: boolean;
+      preview: AiStreamPreviewEvent | null;
+      blocks?: GenUiBlock[];
+    },
   ) => void | Promise<void>;
   onCancelled?: () => void;
 }
 
+export interface AiStreamRecoverOptions {
+  id: string;
+  signal?: AbortSignal;
+  isCurrent?: () => boolean;
+  expectedQuestion?: string | null;
+  knownLastMessage?: { id?: string; role: string; content: string } | null;
+  knownCount?: number | null;
+  onCancelRequested?: () => void;
+}
+
+export interface AiStreamTurnResult {
+  conversationId: string | null;
+  completed: boolean;
+  cancelled: boolean;
+  recoveredSnapshot?: unknown;
+}
+
 export interface AiStreamClient {
   readonly schemaVersion: 2;
-  streamTurn: (options: AiStreamTurnOptions) => Promise<{
-    conversationId: string | null;
-    completed: boolean;
-    cancelled: boolean;
-    recovered?: unknown;
-  }>;
+  streamTurn: (options: AiStreamTurnOptions) => Promise<AiStreamTurnResult>;
   cancelTurn: (conversationId: string) => Promise<unknown>;
+  recoverAfterDisconnect: (options: AiStreamRecoverOptions) => Promise<unknown>;
   loadHistory: (
     page: number,
     size?: number,
@@ -95,7 +139,7 @@ export function normalizeAiStreamReset(
       ? raw.revision
       : 2;
   const replacementText = String(raw?.replacementText ?? raw?.streamedText ?? '');
-  return {
+  const normalized: AiStreamResetEvent = {
     schemaVersion: AI_STREAM_SCHEMA_VERSION,
     revision,
     clearPreview: raw?.clearPreview !== false,
@@ -106,6 +150,10 @@ export function normalizeAiStreamReset(
         ? raw.reason.trim()
         : 'STREAM_RECONCILED',
   };
+  if (Array.isArray(raw?.replacementBlocks)) {
+    normalized.replacementBlocks = raw.replacementBlocks;
+  }
+  return normalized;
 }
 
 export function createAiStreamClient(deps: AiStreamClientDeps = {}): AiStreamClient {
@@ -121,15 +169,15 @@ export function createAiStreamClient(deps: AiStreamClientDeps = {}): AiStreamCli
               onReset(normalizeAiStreamReset(rawEvent));
             }
           : undefined,
-      } as unknown as Parameters<typeof transport.streamTurn>[0]) as Promise<{
-        conversationId: string | null;
-        completed: boolean;
-        cancelled: boolean;
-        recovered?: unknown;
-      }>;
+      } as unknown as Parameters<typeof transport.streamTurn>[0]) as Promise<AiStreamTurnResult>;
     },
     cancelTurn(conversationId: string) {
       return transport.cancelTurn(conversationId);
+    },
+    recoverAfterDisconnect(options: AiStreamRecoverOptions) {
+      return transport.recoverAfterDisconnect(
+        options as unknown as Parameters<typeof transport.recoverAfterDisconnect>[0],
+      );
     },
     loadHistory(page: number, size = 20, options?: { signal?: AbortSignal }) {
       return transport.loadHistory(page, size, options);
@@ -143,4 +191,13 @@ export function createAiStreamClient(deps: AiStreamClientDeps = {}): AiStreamCli
   };
 }
 
-export { guideStageLabel, normalizeProposalPreview, reconcileStreamedAnswer };
+export {
+  failedEventError,
+  guideStageLabel,
+  normalizeMessageBlocks,
+  normalizeProposalPreview,
+  normalizeStageEvent,
+  normalizeUiState,
+  reconcileStreamedAnswer,
+  stripLeakedGenUiDirectives,
+};

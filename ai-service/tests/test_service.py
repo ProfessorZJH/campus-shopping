@@ -340,69 +340,82 @@ def test_execution_capacity_configuration_rejects_invalid_value(tmp_path):
         Settings(api_key=KEY,db_path=str(tmp_path/'invalid.db'),max_concurrent_requests=0).validate()
 
 
-def test_knowledge_delete_ignores_qdrant_404_and_removes_sqlite_rows(tmp_path,monkeypatch):
-    import httpx
+def test_knowledge_delete_ignores_missing_milvus_collection_and_removes_sqlite_rows(tmp_path, monkeypatch):
     from app.retrieval import KnowledgeStore
-    settings=Settings(api_key=KEY,db_path=str(tmp_path/'q404.db'),qdrant_url='http://127.0.0.1:6333')
-    store=KnowledgeStore(settings)
+    settings = Settings(
+        api_key=KEY,
+        db_path=str(tmp_path / 'm404.db'),
+        milvus_uri='https://milvus.test',
+        milvus_token='milvus-tok',
+        embedding_url='https://emb.test/v1',
+        embedding_key='k',
+        embedding_model='m',
+    )
+    class _MissingColMilvus:
+        def has_collection(self, collection_name): return False
+        def delete(self, **kwargs): raise AssertionError('missing collection should skip delete')
+    store = KnowledgeStore(settings, milvus_client=_MissingColMilvus())
     try:
-        store.index('doc-404','测试','这是一段用于验证 Qdrant 404 删除容错的文档正文',version=1,external_allowed=False)
-        def fake_qdrant(method,path,body=None):
-            req=httpx.Request(method,'http://127.0.0.1:6333'+path)
-            raise httpx.HTTPStatusError('not found',request=req,response=httpx.Response(404,request=req))
-        monkeypatch.setattr(store,'_qdrant',fake_qdrant)
+        store.index('doc-404', '测试', '这是一段用于验证 Milvus 缺失集合删除容错的文档正文', version=1, external_allowed=False)
         store.delete('doc-404')
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?',('doc-404',)).fetchone()[0]==0
-        assert store.db.execute('SELECT COUNT(*) FROM chunks WHERE doc_id=?',('doc-404',)).fetchone()[0]==0
+        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-404',)).fetchone()[0] == 0
+        assert store.db.execute('SELECT COUNT(*) FROM chunks WHERE doc_id=?', ('doc-404',)).fetchone()[0] == 0
     finally:
         store.close()
 
 
-def test_knowledge_index_downgrade_cleans_stale_qdrant_and_blocks_delete_race(tmp_path,monkeypatch):
+def test_knowledge_index_downgrade_cleans_stale_milvus_and_blocks_delete_race(tmp_path, monkeypatch):
     from app.retrieval import KnowledgeStore
-    settings=Settings(api_key=KEY,db_path=str(tmp_path/'qrace.db'),qdrant_url='http://127.0.0.1:6333',embedding_url='https://emb.test/v1',embedding_key='k',embedding_model='m')
-    store=KnowledgeStore(settings)
-    qdrant_calls=[]
+    settings = Settings(
+        api_key=KEY,
+        db_path=str(tmp_path / 'mrace.db'),
+        milvus_uri='https://milvus.test',
+        milvus_token='milvus-tok',
+        embedding_url='https://emb.test/v1',
+        embedding_key='k',
+        embedding_model='m',
+    )
+    milvus_calls = []
+    class _SpyMilvus:
+        def has_collection(self, collection_name): return True
+        def describe_collection(self, collection_name): return {'fields': [{'name': 'vector', 'params': {'dim': 2}}]}
+        def upsert(self, collection_name, data): milvus_calls.append(('upsert', collection_name, data))
+        def delete(self, collection_name, filter): milvus_calls.append(('delete', collection_name, filter))
+    spy = _SpyMilvus()
+    store = KnowledgeStore(settings, milvus_client=spy)
     try:
-        monkeypatch.setattr(store.provider,'embed',lambda texts,input_type='passage':[[0.5,0.5] for _ in texts])
-        def fake_qdrant(method,path,body=None):
-            qdrant_calls.append((method,path,body))
-            if method=='GET':return {'config':{'params':{'vectors':{'size':2}}}}
-            return {'status':'ok'}
-        monkeypatch.setattr(store,'_qdrant',fake_qdrant)
-        store.index('doc-down','标题','内容用于测试外发降级清理远端向量点',version=1,external_allowed=True)
-        store.index('doc-down','标题','内容用于测试外发降级清理远端向量点',version=1,external_allowed=False)
-        assert any(method=='POST' and path.endswith('/points/delete?wait=true') for method,path,_ in qdrant_calls)
+        monkeypatch.setattr(store.provider, 'embed', lambda texts, input_type='passage': [[0.5, 0.5] for _ in texts])
+        store.index('doc-down', '标题', '内容用于测试外发降级清理远端 Milvus 向量点', version=1, external_allowed=True)
+        store.index('doc-down', '标题', '内容用于测试外发降级清理远端 Milvus 向量点', version=1, external_allowed=False)
+        assert any(op == 'delete' and 'doc-down' in flt for op, _, flt in milvus_calls)
 
-        def embed_while_deleted(texts,input_type='passage'):
+        def embed_while_deleted(texts, input_type='passage'):
             store.delete('doc-race')
-            return [[0.5,0.5] for _ in texts]
-        monkeypatch.setattr(store.provider,'embed',embed_while_deleted)
-        with pytest.raises(ValueError,match='已删除|已被删除'):
-            store.index('doc-race','竞态','在索引期间被删除后不得复活本地文档',version=1,external_allowed=True)
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?',('doc-race',)).fetchone()[0]==0
+            return [[0.5, 0.5] for _ in texts]
+        monkeypatch.setattr(store.provider, 'embed', embed_while_deleted)
+        with pytest.raises(ValueError, match='已删除|已被删除'):
+            store.index('doc-race', '竞态', '在索引期间被删除后不得复活本地文档', version=1, external_allowed=True)
+        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-race',)).fetchone()[0] == 0
 
         # Active delete in progress must block an overlapping index started mid-delete.
         import threading
         from concurrent.futures import ThreadPoolExecutor
-        entered,release=threading.Event(),threading.Event()
-        store.index('doc-overlap','重叠','验证删除进行中启动索引被拒绝',version=1,external_allowed=False)
-        def slow_qdrant(method,path,body=None):
-            if method=='POST' and path.endswith('/points/delete?wait=true'):
-                entered.set()
-                assert release.wait(5)
-            return {'status':'ok'}
-        monkeypatch.setattr(store,'_qdrant',slow_qdrant)
+        entered, release = threading.Event(), threading.Event()
+        store.index('doc-overlap', '重叠', '验证删除进行中启动索引被拒绝', version=1, external_allowed=False)
+        def slow_delete(collection_name, filter):
+            entered.set()
+            assert release.wait(5)
+        monkeypatch.setattr(spy, 'delete', slow_delete)
         with ThreadPoolExecutor(1) as pool:
-            fut=pool.submit(store.delete,'doc-overlap')
+            fut = pool.submit(store.delete, 'doc-overlap')
             try:
                 assert entered.wait(3)
-                with pytest.raises(ValueError,match='正在删除'):
-                    store.index('doc-overlap','重叠','验证删除进行中启动索引被拒绝',version=1,external_allowed=False)
+                with pytest.raises(ValueError, match='正在删除'):
+                    store.index('doc-overlap', '重叠', '验证删除进行中启动索引被拒绝', version=1, external_allowed=False)
             finally:
                 release.set()
             fut.result(timeout=5)
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?',('doc-overlap',)).fetchone()[0]==0
+        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-overlap',)).fetchone()[0] == 0
     finally:
         store.close()
 

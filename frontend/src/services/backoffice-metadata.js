@@ -20,6 +20,7 @@ export const adminNav = [
   ['shield', '争议处理', '/admin/disputes'],
   ['book', '知识库', '/admin/knowledge'],
   ['grid', '分类管理', '/admin/categories'],
+  ['bot', 'AI 供应商', '/admin/ai-providers'],
 ];
 
 export const merchantPermissions = Object.freeze({
@@ -64,4 +65,5 @@ export const backofficeTitles = Object.freeze({
   '/admin/knowledge': '知识库',
   '/admin/knowledge/debug': '问答检索测试',
   '/admin/categories': '分类管理',
+  '/admin/ai-providers': 'AI 供应商与路由',
 });

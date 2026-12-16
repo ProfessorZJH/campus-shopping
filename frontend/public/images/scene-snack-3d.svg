@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#11192D" stop-opacity=".16"/><stop offset="100%" stop-color="#11192D" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bag" x1="24" y1="22" x2="84" y2="98" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF7244"/><stop offset="55%" stop-color="#F24B24"/><stop offset="100%" stop-color="#C92E14"/></linearGradient>
+    <linearGradient id="chip1" x1="66" y1="68" x2="102" y2="100" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFE680"/><stop offset="100%" stop-color="#F4A825"/></linearGradient>
+    <linearGradient id="chip2" x1="48" y1="74" x2="82" y2="104" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFDE66"/><stop offset="100%" stop-color="#E89317"/></linearGradient>
+  </defs>
+  <ellipse cx="60" cy="105" rx="44" ry="8" fill="url(#sh)"/>
+  <!-- Snack Bag Body -->
+  <path d="M27 25 L79 25 L76 34 C81 48 82 72 77 92 L80 99 L26 99 L29 92 C24 72 25 48 30 34 Z" fill="url(#bag)"/>
+  <!-- Crimped Top & Bottom -->
+  <rect x="25" y="21" width="56" height="8" rx="3" fill="#FF8C5A"/>
+  <rect x="24" y="95" width="58" height="7" rx="3" fill="#B8260E"/>
+  <!-- Gloss highlight -->
+  <path d="M35 38 C33 54 33 70 35 84" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="5" stroke-linecap="round"/>
+  <!-- Center emblem -->
+  <ellipse cx="53" cy="61" rx="18" ry="15" fill="#FFF3D1"/>
+  <path d="M43 60 C46 53 60 53 63 60 C60 68 46 68 43 60 Z" fill="#FFA928"/>
+  <circle cx="49" cy="59" r="1.8" fill="#D97209"/>
+  <circle cx="56" cy="62" r="1.8" fill="#D97209"/>
+  <!-- Floating Potato Chips -->
+  <ellipse cx="86" cy="83" rx="16" ry="12" transform="rotate(-18 86 83)" fill="url(#chip1)"/>
+  <ellipse cx="85" cy="81" rx="10" ry="6" transform="rotate(-18 85 81)" fill="#FFF5C4" fill-opacity=".5"/>
+  <ellipse cx="72" cy="95" rx="15" ry="10" transform="rotate(14 72 95)" fill="url(#chip2)"/>
+  <ellipse cx="71" cy="93" rx="9" ry="4.5" transform="rotate(14 71 93)" fill="#FFF2B2" fill-opacity=".45"/>
+</svg>

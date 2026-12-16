@@ -6,7 +6,9 @@ import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiBlockHydrator;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -83,6 +85,7 @@ public final class EvidenceAssembler {
                     !message.accessFingerprint().isBlank() &&
                     !fingerprint.equals(message.accessFingerprint())
                 ) {
+                    // 知识权限/版本变化时同步清空 blocks，杜绝通过 blocks_json 绕过历史回答遮蔽。
                     return new MessageVO(
                         message.id(),
                         message.conversationId(),
@@ -92,7 +95,8 @@ public final class EvidenceAssembler {
                         fingerprint,
                         List.of(),
                         message.citationsRecorded(),
-                        false
+                        false,
+                        List.of()
                     );
                 }
                 if (!message.citationsRecorded() || message.citations().isEmpty()) return message;
@@ -101,6 +105,7 @@ public final class EvidenceAssembler {
                     .stream()
                     .filter(citation -> validCitation(citation, currentCitations, allowedIds))
                     .toList();
+                List<MessageBlockVO> safeBlocks = sanitizeCitationBlocks(message.blocks(), valid);
                 return new MessageVO(
                     message.id(),
                     message.conversationId(),
@@ -110,10 +115,32 @@ public final class EvidenceAssembler {
                     message.accessFingerprint(),
                     valid,
                     true,
-                    valid.size() == message.citations().size()
+                    valid.size() == message.citations().size(),
+                    safeBlocks
                 );
             })
             .toList();
+    }
+
+    private static List<MessageBlockVO> sanitizeCitationBlocks(List<MessageBlockVO> rawBlocks, List<AiCitationVO> validCitations) {
+        if (rawBlocks == null || rawBlocks.isEmpty()) return List.of();
+        List<MessageBlockVO> out = new ArrayList<>(rawBlocks.size());
+        for (MessageBlockVO block : rawBlocks) {
+            if (block == null) continue;
+            if (block.isUi() && GenUiBlockHydrator.COMP_CITATION_CARDS.equals(block.component())) {
+                if (validCitations.isEmpty()) continue;
+                List<Map<String, Object>> cards = validCitations
+                    .stream()
+                    .map(c -> Map.<String, Object>of("documentId", c.documentId(), "title", c.title(), "snippet", c.snippet()))
+                    .toList();
+                Map<String, Object> nextProps = new java.util.LinkedHashMap<>(block.props());
+                nextProps.put("citations", cards);
+                out.add(MessageBlockVO.ui(block.id(), GenUiBlockHydrator.COMP_CITATION_CARDS, nextProps));
+            } else {
+                out.add(block);
+            }
+        }
+        return List.copyOf(out);
     }
 
     private String chunkId(String document, int ordinal) {

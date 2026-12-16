@@ -165,13 +165,16 @@ def case_permission_correctness():
             f.products[0]['status']='UNPUBLISHED';f.products[0]['skus'][0]['status']='INACTIVE'
             page=browser_page(browser,'/merchant/products',f)
             page.get_by_role('button',name='基本信息',exact=True).click()
-            expect(page.get_by_role('button',name='上架商品',exact=False)).to_be_disabled()
+            publish_buttons=page.get_by_role('button',name='上架商品',exact=False)
+            assert publish_buttons.count()>=1
+            for idx in range(publish_buttons.count()):
+                expect(publish_buttons.nth(idx)).to_be_disabled()
             expect(page.get_by_text('请先启用至少一个规格再上架',exact=True)).to_be_visible()
             checks.append('product without active SKU cannot publish and explains why')
             close_page(page)
             f=Backend();f.logged=False;page=browser_page(browser,'/account',f)
-            page.get_by_role('button',name='登录 / 注册',exact=True).click()
-            page.get_by_role('button',name='没有账号？注册',exact=True).click()
+            page.get_by_role('button',name='立即登录 / 注册',exact=True).click()
+            page.locator('form.login-dialog .login-switch').click()
             page.get_by_label('账号',exact=True).fill('bad!name')
             page.get_by_label('密码',exact=True).fill('abcdefgh')
             page.get_by_role('button',name='注册',exact=True).click()
@@ -179,7 +182,7 @@ def case_permission_correctness():
             page.get_by_label('账号',exact=True).fill('valid_name')
             page.get_by_label('密码',exact=True).fill('密'*25)
             page.get_by_role('button',name='注册',exact=True).click()
-            expect(page.locator('.login-error')).to_contain_text('72字节')
+            expect(page.locator('.login-error')).to_contain_text('72 字节')
             checks.append('registration format and UTF-8 password limit are checked before API')
             close_page(page)
             assert not ERRORS,ERRORS
@@ -355,18 +358,18 @@ def case_rbac_regression():
             # AI history belongs to the authenticated user, not a cached merchant/account view.
             page=browser_page(browser,'/ai',f)
             page.locator('.ai-history-head').get_by_role('button', name='历史会话').click()
-            expect(page.locator('.ai-history-list button')).to_have_count(1,timeout=15000)
-            assert '只有u2可见的摘要' in page.locator('.ai-history-list').inner_text()
+            expect(page.locator('.ai-history-list .ai-history-item-main')).to_have_count(1,timeout=15000)
+            assert '只有u2的历史会话' in page.locator('.ai-history-list').inner_text()
             assert '只有u1' not in page.locator('.ai-history-list').inner_text()
-            page.locator('.ai-history-list button').first.click()
+            page.locator('.ai-history-list .ai-history-item-main').first.click()
             expect(page.locator('.chat-thread')).to_contain_text('u2 的私有 AI 回答')
             checks.append('AI 历史会话按登录主体读取，u2 不会获取 u1 的私有会话')
             close_page(page)
             f.user={'userId':'u1','username':'owner001','displayName':'经营者','status':'ACTIVE'}
             page=browser_page(browser,'/ai',f)
             page.locator('.ai-history-head').get_by_role('button', name='历史会话').click()
-            expect(page.locator('.ai-history-list')).to_contain_text('只有u1可见的摘要',timeout=15000)
-            page.locator('.ai-history-list button').first.click()
+            expect(page.locator('.ai-history-list')).to_contain_text('只有u1的历史会话',timeout=15000)
+            page.locator('.ai-history-list .ai-history-item-main').first.click()
             expect(page.locator('.chat-thread')).to_contain_text('u1 的私有 AI 回答')
             # Logout on the same Vue page must clear the local chat content immediately.
             page.locator('.account-pill').click()
@@ -400,7 +403,7 @@ def case_rbac_regression():
 
 
 def case_fix_regression():
-    from browser_transport import add_campus_styles, track_bindings, close_page, close_browser
+    from browser_transport import add_campus_bundle, add_campus_styles, track_bindings, close_page, close_browser
     #!/usr/bin/env python3
     import shutil
     """2026-10-28 修复回归：真实 Chromium + Vue 交付 JS + 明确的 API 契约替身。
@@ -486,7 +489,7 @@ def case_fix_regression():
         }''',{'race':race})
         if before_mount:
             page.evaluate(before_mount)
-        page.add_script_tag(path=str(UI/'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         return page
 
@@ -503,9 +506,9 @@ def case_fix_regression():
             page=browser_page(browser,'/',f,race=True)
             expect(page.locator('.home-product')).to_have_count(6)
             field=page.get_by_role('textbox',name='搜索校园商品')
-            field.fill('alpha');page.locator('.big-search button').click()
+            field.fill('alpha');page.locator('.big-search button:not(.big-search-clear)').click()
             page.wait_for_function("window.__pending.some(p=>p.url.includes('q=alpha'))")
-            field.fill('beta');page.locator('.big-search button').click()
+            field.fill('beta');page.locator('.big-search button:not(.big-search-clear)').click()
             page.wait_for_function("window.__pending.some(p=>p.url.includes('q=beta'))")
             beta={**f.products[0],'productId':'product-beta','title':'匹配beta'}
             alpha={**f.products[0],'productId':'product-alpha','title':'过期alpha'}
@@ -758,12 +761,12 @@ def case_r1_correctness():
             checks.append('malformed route escapes do not crash Vue')
 
             f=Backend();page=browser_page(browser,'/',f)
-            page.locator('.home-product-open').first.focus();page.keyboard.press('Enter')
+            page.locator('.big-search-camera-btn').first.focus();page.keyboard.press('Enter')
             expect(page.get_by_role('dialog')).to_be_visible()
             page.keyboard.press('Shift+Tab');assert page.evaluate("!!document.activeElement.closest('[role=dialog]')")
             page.keyboard.press('Escape');expect(page.get_by_role('dialog')).to_have_count(0)
-            assert page.evaluate("document.activeElement.classList.contains('home-product-open')")
-            checks.append('product modal keyboard entry, trap, escape and focus restoration')
+            assert page.evaluate("document.activeElement.classList.contains('big-search-camera-btn')")
+            checks.append('home modal keyboard entry, trap, escape and focus restoration')
             for width in [320,360,390,768]:
                 page.set_viewport_size({'width':width,'height':900});page.wait_for_timeout(50)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),width
@@ -851,6 +854,7 @@ def case_r1_correctness():
             expect(page.locator('.home-product')).to_have_count(6)
             hold(page,'/merchants/public/page')
             page.locator('.account-pill').click();pending(page)
+            page.get_by_role('textbox',name='搜索校园商品').click()
             page.locator('.popular-tags button').first.click()
             for _ in range(page.evaluate('window.__held.length')):
                 finish(page,{'items':f.shops,'page':1,'size':50,'total':2,'hasNext':False})
@@ -945,12 +949,11 @@ def case_remediation():
             f.products[0]['skus'] = [dict(skuId='a', specKey='规格A', status='ACTIVE', priceCent=1500, available=5), dict(skuId='b', specKey='规格B', status='ACTIVE', priceCent=800, available=2)]
             page = browser_page(browser, '/', f)
             card = page.locator('.home-product').first
-            expect(card).to_contain_text('¥8 起')
-            expect(card).to_contain_text('规格B')
+            expect(card).to_contain_text('¥8.00 起')
             card.click()
             expect(page.locator('.sku-picker button').first).to_have_attribute('aria-pressed', 'true')
             for _ in range(4):
-                page.get_by_role('button', name='增加数量', exact=True).click()
+                page.get_by_role('button', name='增加', exact=True).click()
             expect(page.locator('.quantity-picker b')).to_have_text('5')
             page.get_by_role('button', name='规格B', exact=True).click()
             expect(page.locator('.quantity-picker b')).to_have_text('1')
@@ -1146,7 +1149,7 @@ def case_review_regression():
             page.wait_for_function('window.initialPending.length === 3')
             search = page.get_by_role('textbox', name='搜索校园商品')
             search.fill(f.products[0]['title'])
-            page.locator('.big-search button').click()
+            page.locator('.big-search button:not(.big-search-clear)').click()
             expect(page.locator('.home-product')).to_have_count(1)
             assert page.evaluate('window.baseAborted') == []
             page.evaluate('window.releaseInitial()')

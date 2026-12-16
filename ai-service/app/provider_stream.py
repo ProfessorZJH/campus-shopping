@@ -50,6 +50,7 @@ class StreamDelta:
     usage: dict[str, Any] | None = None
     done: bool = False
     tool_calls: list[dict[str, Any]] | None = None
+    reasoning_content: str = ""
 
 
 def _contains_surrogate(obj: Any) -> bool:
@@ -427,6 +428,12 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         if strict:
             raise ValueError("模型流式内容无效")
         content = ""
+    raw_reasoning = delta_map.get("reasoning_content")
+    reasoning_content = "" if raw_reasoning is None else raw_reasoning
+    if not isinstance(reasoning_content, str):
+        if strict:
+            raise ValueError("模型流式内容无效")
+        reasoning_content = ""
     raw_tool_calls = delta_map.get("tool_calls")
     tool_calls = raw_tool_calls if isinstance(raw_tool_calls, list) else None
     return StreamDelta(
@@ -435,6 +442,7 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         usage=usage,
         done=False,
         tool_calls=tool_calls,
+        reasoning_content=reasoning_content,
     )
 
 
@@ -449,11 +457,13 @@ def iter_openai_chat_stream(
     max_total_bytes: int = MAX_STREAM_RESPONSE_BYTES,
     max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
     usage_sink: dict[str, Any] | None = None,
+    on_first_activity: Callable[[], None] | None = None,
 ) -> Iterator[str]:
     """消费 OpenAI 兼容 SSE 流，产出有界内容增量并强制校验 finish_reason=='stop' 与 [DONE]。"""
     total = 0
     finish_reason: str | None = None
     saw_done = False
+    saw_activity = False
 
     for line in iter_bounded_sse_lines(
         response,
@@ -483,7 +493,16 @@ def iter_openai_chat_stream(
             if delta.finish_reason != "stop":
                 raise ValueError("模型流式未正常结束")
             finish_reason = delta.finish_reason
+        if delta.reasoning_content:
+            if not saw_activity:
+                saw_activity = True
+                if on_first_activity is not None:
+                    on_first_activity()
         if delta.content:
+            if not saw_activity:
+                saw_activity = True
+                if on_first_activity is not None:
+                    on_first_activity()
             total += len(delta.content.encode("utf-8"))
             if total > max_content_bytes:
                 raise ValueError("模型输出无效或超限")

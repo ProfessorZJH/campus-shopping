@@ -449,10 +449,10 @@ onUnmounted(() => {
       <select
         v-if="mode === 'platform'"
         v-model="merchantFilter"
-        class="admin-input compact-select"
+        class="admin-input compact-select audit-scope-select"
         aria-label="按商户筛选审计日志"
       >
-        <option value="">全部作用域（含平台级）</option>
+        <option value="">全部作用域（含平台与商家）</option>
         <option v-for="m in merchants" :key="m.merchantId" :value="m.merchantId">
           {{ m.name || m.storeName || m.merchantId }}
         </option>

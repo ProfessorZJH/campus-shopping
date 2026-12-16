@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.slf4j.Logger;
@@ -157,8 +158,53 @@ public class AiGatewayService {
         Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
         Consumer<AiGatewayDTO.StreamReset> resetListener
     ) {
+        return queryStream(request, progress, deltaListener, proposalPreviewListener, resetListener, null);
+    }
+
+    /**
+     * 读取 Python 流式桥接的 SSE v2 协议；支持同时接收块级 GenUI 事件、delta、proposal_preview 与独立 reset 事件。
+     */
+    public AiGatewayDTO.Answer queryStream(
+        AiGatewayDTO.Query request,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener
+    ) {
+        return queryStream(request, progress, deltaListener, proposalPreviewListener, resetListener, blockEventListener, null);
+    }
+
+    /**
+     * 读取 Python 流式桥接的 SSE v2 协议；支持同时接收块级 GenUI 事件、事实阶段遥测 stage、delta、proposal_preview 与独立 reset 事件。
+     */
+    public AiGatewayDTO.Answer queryStream(
+        AiGatewayDTO.Query request,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener
+    ) {
+        return queryStream(request, progress, deltaListener, proposalPreviewListener, resetListener, blockEventListener, stageListener, null);
+    }
+
+    /**
+     * 读取 Python 流式桥接的 SSE v2 协议；支持透传客户端断连或轮次取消信号，在慢 TTFT 阶段亦能及时关闭上游流。
+     */
+    public AiGatewayDTO.Answer queryStream(
+        AiGatewayDTO.Query request,
+        LongConsumer progress,
+        Consumer<String> deltaListener,
+        Consumer<AiGatewayDTO.ProposalPreview> proposalPreviewListener,
+        Consumer<AiGatewayDTO.StreamReset> resetListener,
+        Consumer<AiGatewayDTO.StreamBlockEvent> blockEventListener,
+        Consumer<AiGatewayDTO.StreamStage> stageListener,
+        BooleanSupplier cancelled
+    ) {
         transport.requireServiceKey(key);
-        AiGatewayDTO.Query payload = ensureStreamTextFlag(request);
+        AiGatewayDTO.Query payload = ensureStreamFlags(request, blockEventListener != null);
         String requestId = transport.resolveRequestId();
         GatewayCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
         GatewayCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/query/stream", requestId);
@@ -174,8 +220,21 @@ public class AiGatewayService {
             requestId,
             "/v1/query/stream",
             payload,
+            cancelled,
             (stream, deadlineNanos) ->
-                sseParser.readSseAnswer(stream, deadlineNanos, mapper, limits, progress, deltaListener, proposalPreviewListener, resetListener)
+                sseParser.readSseAnswer(
+                    stream,
+                    deadlineNanos,
+                    mapper,
+                    limits,
+                    progress,
+                    deltaListener,
+                    proposalPreviewListener,
+                    resetListener,
+                    blockEventListener,
+                    stageListener,
+                    cancelled
+                )
         );
     }
 
@@ -243,8 +302,9 @@ public class AiGatewayService {
         return transport.postJson(url, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
     }
 
-    private static AiGatewayDTO.Query ensureStreamTextFlag(AiGatewayDTO.Query request) {
-        if (request.streamText()) return request;
+    private static AiGatewayDTO.Query ensureStreamFlags(AiGatewayDTO.Query request, boolean streamBlocks) {
+        boolean wantBlocks = request.streamBlocks() || streamBlocks;
+        if (request.streamText() && request.streamBlocks() == wantBlocks) return request;
         return new AiGatewayDTO.Query(
             request.question(),
             request.allowedDocumentIds(),
@@ -254,7 +314,11 @@ public class AiGatewayService {
             request.semanticSkuIds(),
             request.externalDocumentIds(),
             request.answerPreview(),
-            true
+            true,
+            wantBlocks,
+            request.priorProposal(),
+            request.excludeSkuIds(),
+            request.uiState()
         );
     }
 

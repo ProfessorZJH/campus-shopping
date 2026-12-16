@@ -11,6 +11,8 @@ interface ProductCounts {
   all: number;
   published: number;
   unpublished: number;
+  draft?: number;
+  offShelf?: number;
   low: number;
 }
 
@@ -121,14 +123,14 @@ function resetFilters() {
         }}</b>
       </button>
       <button type="button" :class="{ active: status === 'DRAFT' }" @click="selectStatus('DRAFT')">
-        草稿
+        草稿 <b v-if="preview && count.draft != null">{{ count.draft }}</b>
       </button>
       <button
         type="button"
         :class="{ active: status === 'UNPUBLISHED' }"
         @click="selectStatus('UNPUBLISHED')"
       >
-        已下架
+        已下架 <b v-if="preview && count.offShelf != null">{{ count.offShelf }}</b>
       </button>
       <button type="button" :class="{ active: status === 'low' }" @click="selectStatus('low')">
         低库存 <b>{{ count.low }}</b>

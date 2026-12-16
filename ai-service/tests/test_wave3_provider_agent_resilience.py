@@ -1,4 +1,4 @@
-"""Wave 3 Track 3G 韧性回归测试：覆盖 Provider、AgentProvider、MilvusREST 与 AgentRuntime。"""
+"""Wave 3 Track 3G 韧性回归测试：覆盖 Provider 与 MilvusREST 熔断、重试、追踪透传与脱敏。"""
 from __future__ import annotations
 
 import concurrent.futures
@@ -12,9 +12,6 @@ from typing import Any
 import httpx
 import pytest
 
-from app.agent_contract import AgentContractError, AgentScope, default_registry
-from app.agent_provider import OpenAICompatibleToolModel
-from app.agent_runtime import AgentModelError, AgentRuntime
 from app.config import Settings
 from app.milvus_rest import MilvusCircuitOpenError, MilvusRestClient, MilvusRestError
 from app.observability import (
@@ -35,16 +32,6 @@ SERVICE_KEY = "wave3-resilience-test-service-key-2026"
 VALID_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 VALID_SPAN_ID = "b7ad6b7169203331"
 VALID_TRACEPARENT = f"00-{VALID_TRACE_ID}-{VALID_SPAN_ID}-01"
-AGENT_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "search_products",
-            "description": "read-only product search",
-            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-        },
-    }
-]
 
 
 def _make_settings(tmp_path, **overrides: Any) -> Settings:
@@ -61,21 +48,6 @@ def _make_settings(tmp_path, **overrides: Any) -> Settings:
     }
     base.update(overrides)
     return Settings(**base)
-
-
-def _agent_scope(*, expires: float | None = None) -> AgentScope:
-    return AgentScope(
-        user_id="user-wave3",
-        identity_kind="consumer",
-        authorized_merchant_ids=frozenset(),
-        permissions=frozenset({"catalog.product.search"}),
-        authorization_source="test-java-scope",
-        turn_token="turn-wave3-token",
-        turn_expires_at=expires if expires is not None else time.time() + 300,
-        lease_checker=lambda token, _: token == "turn-wave3-token",
-    )
-
-
 
 # ---------------------------------------------------------------------------
 # 1. provider.py & agent_provider.py resilience
@@ -110,23 +82,17 @@ def test_provider_complete_retries_transient_503_within_budget_and_succeeds(tmp_
 
 
 @pytest.mark.parametrize("status_code", [400, 401, 403, 422, 429])
-def test_provider_and_agent_provider_never_retry_non_retryable_client_statuses(tmp_path, monkeypatch, status_code):
+def test_provider_never_retry_non_retryable_client_statuses(tmp_path, monkeypatch, status_code):
     provider_calls = {"n": 0}
-    agent_calls = {"n": 0}
 
     def provider_handler(request: httpx.Request) -> httpx.Response:
         provider_calls["n"] += 1
-        return httpx.Response(status_code, text="raw-downstream-secret-body")
-
-    def agent_handler(request: httpx.Request) -> httpx.Response:
-        agent_calls["n"] += 1
         return httpx.Response(status_code, text="raw-downstream-secret-body")
 
     original = httpx.Client
     cfg = _make_settings(tmp_path)
     provider = Provider(cfg)
     provider._core._RETRY_DELAY_SECONDS = 0.001
-    agent_model = OpenAICompatibleToolModel(cfg, retry_base_delay=0.001)
     try:
         monkeypatch.setattr(
             "app.provider.httpx.Client",
@@ -137,20 +103,8 @@ def test_provider_and_agent_provider_never_retry_non_retryable_client_statuses(t
         assert provider_calls["n"] == 1
         assert "raw-downstream-secret-body" not in str(p_err.value)
         assert cfg.llm_key not in str(p_err.value)
-
-        monkeypatch.setattr(
-            "app.agent_provider.httpx.Client",
-            lambda **kwargs: original(transport=httpx.MockTransport(agent_handler), **kwargs),
-        )
-        with pytest.raises(AgentModelError) as a_err:
-            agent_model.complete(messages=[{"role": "user", "content": "测试"}], tools=AGENT_TOOLS, metadata={})
-        assert agent_calls["n"] == 1
-        assert "raw-downstream-secret-body" not in str(a_err.value)
-        assert cfg.llm_key not in str(a_err.value)
-        assert a_err.value.code == ("UPSTREAM_429" if status_code == 429 else "UPSTREAM_HTTP_ERROR")
     finally:
         provider.close()
-        agent_model.close()
 
 
 def test_provider_stream_retries_before_body_only_and_never_retries_mid_stream(tmp_path, monkeypatch):
@@ -209,39 +163,6 @@ def test_provider_stream_retries_before_body_only_and_never_retries_mid_stream(t
         assert mid_calls["n"] == 1
     finally:
         provider2.close()
-
-
-def test_agent_provider_respects_deadline_budget_and_skips_retry_when_exhausted(tmp_path, monkeypatch):
-    calls = {"n": 0}
-    fake_now = {"t": 100.0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
-        fake_now["t"] += 0.20
-        return httpx.Response(503, text="slow-503")
-
-    original = httpx.Client
-    monkeypatch.setattr(
-        "app.agent_provider.httpx.Client",
-        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    model = OpenAICompatibleToolModel(
-        _make_settings(tmp_path),
-        max_retries=2,
-        retry_base_delay=0.1,
-        clock=lambda: fake_now["t"],
-    )
-    try:
-        with pytest.raises(AgentModelError, match="UPSTREAM_5XX"):
-            model.complete(
-                messages=[{"role": "user", "content": "预算耗尽测试"}],
-                tools=AGENT_TOOLS,
-                metadata={"remainingSeconds": 0.15},
-            )
-        # First attempt consumed 0.20s > 0.15s budget -> zero retries issued.
-        assert calls["n"] == 1
-    finally:
-        model.close()
 
 
 def test_circuit_breaker_open_half_open_reopen_and_close_lifecycle(tmp_path, monkeypatch):
@@ -313,40 +234,6 @@ def test_circuit_breaker_open_half_open_reopen_and_close_lifecycle(tmp_path, mon
         provider.close()
 
 
-def test_agent_provider_circuit_breaker_maps_to_upstream_circuit_open(tmp_path, monkeypatch):
-    clock = {"now": 500.0}
-    calls = {"n": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
-        return httpx.Response(503, text="secret-outage")
-
-    original = httpx.Client
-    monkeypatch.setattr(
-        "app.agent_provider.httpx.Client",
-        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    model = OpenAICompatibleToolModel(
-        _make_settings(tmp_path),
-        cb_threshold=2,
-        cb_open_seconds=15.0,
-        max_retries=0,
-        clock=lambda: clock["now"],
-    )
-    try:
-        for _ in range(2):
-            with pytest.raises(AgentModelError, match="UPSTREAM_5XX"):
-                model.complete(messages=[{"role": "user", "content": "hi"}], tools=AGENT_TOOLS, metadata={})
-        assert calls["n"] == 2
-        with pytest.raises(AgentModelError, match="UPSTREAM_CIRCUIT_OPEN"):
-            model.complete(messages=[{"role": "user", "content": "hi"}], tools=AGENT_TOOLS, metadata={})
-        assert calls["n"] == 2
-        model.reset_circuit_breaker()
-        assert model.circuit_breaker_snapshot()["state"] == "CLOSED"
-    finally:
-        model.close()
-
-
 def test_crlf_safe_traceparent_forwarding_and_header_sanitization(tmp_path, monkeypatch):
     assert sanitize_traceparent(VALID_TRACEPARENT) == VALID_TRACEPARENT
     assert sanitize_traceparent(VALID_TRACEPARENT + "\r\nX-Evil: injected") is None
@@ -368,43 +255,20 @@ def test_crlf_safe_traceparent_forwarding_and_header_sanitization(tmp_path, monk
         "app.provider.httpx.Client",
         lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
     )
-    monkeypatch.setattr(
-        "app.agent_provider.httpx.Client",
-        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
-    )
 
     cfg = _make_settings(tmp_path)
     provider = Provider(cfg)
-    agent_model = OpenAICompatibleToolModel(cfg)
     t1 = obs_trace_id.set(VALID_TRACE_ID)
     t2 = obs_span_id.set(VALID_SPAN_ID)
     t3 = obs_trace_flags.set("01")
     try:
         provider.complete("sys", {"question": "trace test"})
         assert captured_headers[-1].get("traceparent") == VALID_TRACEPARENT
-
-        # Malicious explicit CRLF traceparent in agent metadata MUST NOT be forwarded.
-        agent_model.complete(
-            messages=[{"role": "user", "content": "hi"}],
-            tools=AGENT_TOOLS,
-            metadata={"traceparent": VALID_TRACEPARENT + "\r\nX-Smuggled: true"},
-        )
-        assert "traceparent" not in captured_headers[-1]
-        assert "x-smuggled" not in captured_headers[-1]
-
-        # Valid explicit traceparent IS forwarded.
-        agent_model.complete(
-            messages=[{"role": "user", "content": "hi"}],
-            tools=AGENT_TOOLS,
-            metadata={"traceparent": VALID_TRACEPARENT},
-        )
-        assert captured_headers[-1].get("traceparent") == VALID_TRACEPARENT
     finally:
         obs_trace_id.reset(t1)
         obs_span_id.reset(t2)
         obs_trace_flags.reset(t3)
         provider.close()
-        agent_model.close()
 
 
 def test_provider_rejects_oversized_responses_and_leaks_zero_secrets_or_prompts(tmp_path, monkeypatch, caplog):
@@ -612,148 +476,6 @@ def test_milvus_rest_sanitization_bounded_response_malformed_json_and_token_reda
         http_client.close()
 
 
-# ---------------------------------------------------------------------------
-# 3. agent_runtime.py & runtime_bridge.py resilience
-# ---------------------------------------------------------------------------
-
-
-def _searcher(query: str, limit: int, merchant_id: str | None, current_scope: AgentScope):
-    return [
-        {
-            "productId": f"p-{query[:8]}",
-            "merchantId": merchant_id or "m-1",
-            "title": f"商品-{query[:10]}",
-            "source": "CATALOG_READ_MODEL",
-            "verified": True,
-        }
-    ][:limit]
-
-
-def _tool_turn(call_id: str, query: str = "茶") -> dict[str, Any]:
-    return {
-        "message": {
-            "role": "assistant",
-            "tool_calls": [
-                {
-                    "id": call_id,
-                    "type": "function",
-                    "function": {"name": "search_products", "arguments": json.dumps({"query": query}, ensure_ascii=False)},
-                }
-            ],
-        },
-        "finish_reason": "tool_calls",
-        "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
-    }
-
-
-def test_agent_runtime_enforces_max_tool_call_budget_across_infinite_loop():
-    class InfiniteLoopModel:
-        def __init__(self):
-            self.step = 0
-
-        def complete(self, *, messages, tools, metadata):
-            self.step += 1
-            return _tool_turn(f"call-loop-{self.step}", query=f"q-{self.step}")
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    model = InfiniteLoopModel()
-    runtime = AgentRuntime(model, default_registry(_searcher), max_tool_calls=2, evidence_status="STUB")
-    result = runtime.run("无限循环工具测试", _agent_scope())
-    assert result.status == "FAILED"
-    assert result.error_code == "TOOL_CALL_LIMIT"
-    assert len(result.tool_calls) == 2
-    assert model.step == 3  # 2 tool steps + 1 cutoff step
-
-
-def test_agent_runtime_enforces_deadline_even_when_upstream_or_tool_hangs():
-    release_hang = threading.Event()
-
-    class HungModel:
-        def complete(self, *, messages, tools, metadata):
-            assert metadata["remainingSeconds"] <= 0.25
-            release_hang.wait(timeout=3.0)
-            return {"message": {"role": "assistant", "content": "too late"}, "finish_reason": "stop"}
-
-        def stream(self, *, messages, tools, metadata):
-            release_hang.wait(timeout=3.0)
-            yield {"choices": [{"delta": {"content": "late"}, "finish_reason": "stop"}]}
-
-    runtime = AgentRuntime(HungModel(), default_registry(_searcher), max_run_seconds=0.15, evidence_status="STUB")
-    try:
-        started = time.perf_counter()
-        result = runtime.run("挂起超时测试", _agent_scope())
-        elapsed = time.perf_counter() - started
-        assert result.status == "FAILED"
-        assert result.error_code == "RUN_DEADLINE_EXCEEDED"
-        assert elapsed < 1.0
-        assert runtime.diagnostics()["deadlineExceeded"] >= 1
-    finally:
-        release_hang.set()
-
-    # Hung tool call also terminates promptly at run deadline.
-    release_tool = threading.Event()
-
-    class OneToolThenAnswer:
-        def complete(self, *, messages, tools, metadata):
-            return _tool_turn("call-hang")
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    def hung_searcher(query, limit, merchant_id, current_scope):
-        release_tool.wait(timeout=3.0)
-        return _searcher(query, limit, merchant_id, current_scope)
-
-    runtime_tool = AgentRuntime(OneToolThenAnswer(), default_registry(hung_searcher), max_run_seconds=0.15, evidence_status="STUB")
-    try:
-        started = time.perf_counter()
-        res2 = runtime_tool.run("工具挂起测试", _agent_scope())
-        elapsed2 = time.perf_counter() - started
-        assert res2.status == "FAILED"
-        assert res2.error_code == "RUN_DEADLINE_EXCEEDED"
-        assert elapsed2 < 1.0
-    finally:
-        release_tool.set()
-
-
-
-def test_multithreaded_concurrent_run_isolation_for_runtime(tmp_path):
-    class PerRunEchoModel:
-        def complete(self, *, messages, tools, metadata):
-            user_text = messages[0]["content"]
-            if len(messages) == 1:
-                return _tool_turn(f"call-{metadata['runId']}", query=user_text)
-            tool_payload = json.loads(messages[-1]["content"])
-            title = tool_payload["candidates"][0]["title"]
-            return {
-                "message": {"role": "assistant", "content": f"RESULT:{user_text}:{title}"},
-                "finish_reason": "stop",
-                "usage": {"prompt_tokens": 2, "completion_tokens": 2, "total_tokens": 4},
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    runtime = AgentRuntime(PerRunEchoModel(), default_registry(_searcher), evidence_status="STUB")
-
-    def run_one(idx: int):
-        q = f"item-{idx}"
-        res = runtime.run(q, _agent_scope())
-        assert res.status == "COMPLETED"
-        assert res.answer == f"RESULT:{q}:商品-{q}"
-        assert len(res.tool_calls) == 1
-        assert res.tool_calls[0].call_id == f"call-{res.run_id}"
-        return res.run_id
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        run_ids = list(pool.map(run_one, range(16)))
-    assert len(set(run_ids)) == 16
-    assert runtime.diagnostics()["completed"] == 16
-    assert runtime.diagnostics()["activeRuns"] == 0
-
-
 def test_circuit_breaker_allows_only_single_concurrent_half_open_probe():
     clock = {"now": 10.0}
     breaker = EndpointCircuitBreaker(threshold=2, window_seconds=30.0, open_seconds=5.0, clock=lambda: clock["now"])
@@ -777,59 +499,6 @@ def test_circuit_breaker_allows_only_single_concurrent_half_open_probe():
     assert breaker.acquire(lambda: LlmCircuitOpenError("open")) is True
     breaker.record_success()
     assert breaker.snapshot()["state"] == "CLOSED"
-
-
-def test_agent_provider_stream_retries_pre_body_only_and_closes_pooled_client(tmp_path):
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    state = {"calls": 0}
-
-    class LoopbackLlmHandler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            _ = self.rfile.read(length)
-            state["calls"] += 1
-            if state["calls"] == 1:
-                self.send_response(503)
-                self.send_header("Content-Type", "text/plain")
-                self.end_headers()
-                self.wfile.write(b"transient-loopback-503")
-                return
-            body = (
-                b'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}\n\n'
-                b"data: [DONE]\n\n"
-            )
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format, *args):
-            return
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), LoopbackLlmHandler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        cfg = _make_settings(tmp_path, llm_url=f"http://127.0.0.1:{port}/v1")
-        model = OpenAICompatibleToolModel(cfg, retry_base_delay=0.005)
-        try:
-            chunks = list(model.stream(messages=[{"role": "user", "content": "hi"}], tools=AGENT_TOOLS, metadata={"runId": "r-pool"}))
-            assert len(chunks) == 1
-            assert state["calls"] == 2
-            pooled = model._client
-            assert pooled is not None and not pooled.is_closed
-        finally:
-            model.close()
-        assert model._client is None
-        assert pooled.is_closed
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
 
 # ---------------------------------------------------------------------------
 # 4. Adversarial review regression tests (Track 3G)
@@ -884,7 +553,7 @@ def test_circuit_breaker_ignores_stale_generation_and_non_probe_release_under_co
     assert breaker.snapshot()["failuresInWindow"] == 0
 
 
-def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_agent_and_milvus(tmp_path, monkeypatch):
+def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_and_milvus(tmp_path, monkeypatch):
     statuses = [400, 401, 403, 404, 422]
     idx = {"i": 0}
 
@@ -898,7 +567,6 @@ def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_agent_and_
     provider = Provider(cfg)
     provider._core._CB_THRESHOLD = 2
     provider._core._MAX_RETRIES = 0
-    agent_model = OpenAICompatibleToolModel(cfg, cb_threshold=2, max_retries=0)
     milvus_http = httpx.Client(base_url="https://milvus.test", transport=httpx.MockTransport(client_err_handler))
     milvus = MilvusRestClient(
         "https://milvus.test",
@@ -912,22 +580,14 @@ def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_agent_and_
             "app.provider.httpx.Client",
             lambda **kwargs: original(transport=httpx.MockTransport(client_err_handler), **kwargs),
         )
-        monkeypatch.setattr(
-            "app.agent_provider.httpx.Client",
-            lambda **kwargs: original(transport=httpx.MockTransport(client_err_handler), **kwargs),
-        )
         for _ in range(5):
             with pytest.raises(httpx.HTTPStatusError):
                 provider.complete("sys", {"question": "q"})
-            with pytest.raises(AgentModelError, match="UPSTREAM_HTTP_ERROR"):
-                agent_model.complete(messages=[{"role": "user", "content": "q"}], tools=AGENT_TOOLS, metadata={})
             with pytest.raises(MilvusRestError):
                 milvus.search("campus_products_v1", [[0.1, 0.2]])
 
         assert provider.circuit_breaker_snapshot()["llm"]["state"] == "CLOSED"
         assert provider.circuit_breaker_snapshot()["llm"]["failuresInWindow"] == 0
-        assert agent_model.circuit_breaker_snapshot()["state"] == "CLOSED"
-        assert agent_model.circuit_breaker_snapshot()["failuresInWindow"] == 0
         assert milvus.circuit_breaker_snapshot()["state"] == "CLOSED"
         assert milvus.circuit_breaker_snapshot()["failuresInWindow"] == 0
 
@@ -951,7 +611,6 @@ def test_4xx_client_errors_never_trip_circuit_breaker_across_provider_agent_and_
         assert provider.embed(["isolated-embed"]) == [[0.5, 0.5]]
     finally:
         provider.close()
-        agent_model.close()
         milvus_http.close()
 
 
@@ -990,24 +649,6 @@ def test_sse_streams_abort_single_unbounded_line_without_buffering_entire_stream
         assert p_stream.closed
     finally:
         provider.close()
-
-    # 2) OpenAICompatibleToolModel.stream aborts after ~5 chunks and closes stream cleanly.
-    a_stream = EndlessNoNewlineStream()
-    monkeypatch.setattr(
-        "app.agent_provider.httpx.Client",
-        lambda **kwargs: original(
-            transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=a_stream)),
-            **kwargs,
-        ),
-    )
-    model = OpenAICompatibleToolModel(cfg, max_retries=0)
-    try:
-        with pytest.raises(AgentModelError, match="STREAM_LINE_TOO_LARGE"):
-            list(model.stream(messages=[{"role": "user", "content": "oom"}], tools=AGENT_TOOLS, metadata={}))
-        assert a_stream.chunks_read <= 6
-        assert a_stream.closed
-    finally:
-        model.close()
 
 
 def test_provider_outbound_headers_reject_spoofing_non_ascii_and_malformed_200_does_not_close_breaker(tmp_path, monkeypatch):
@@ -1065,41 +706,6 @@ def test_provider_outbound_headers_reject_spoofing_non_ascii_and_malformed_200_d
         provider.close()
 
 
-def test_agent_provider_preflight_expired_deadline_does_not_trip_circuit_breaker_and_sanitizes_list_content(tmp_path, monkeypatch):
-    from app.agent_provider import _sanitize_messages
-
-    calls = {"n": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
-        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
-
-    original = httpx.Client
-    monkeypatch.setattr(
-        "app.agent_provider.httpx.Client",
-        lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    model = OpenAICompatibleToolModel(_make_settings(tmp_path), cb_threshold=1, max_retries=0)
-    try:
-        with pytest.raises(AgentModelError, match="UPSTREAM_TIMEOUT"):
-            model.complete(messages=[{"role": "user", "content": "expired"}], tools=AGENT_TOOLS, metadata={"remainingSeconds": 0.0})
-        with pytest.raises(AgentModelError, match="UPSTREAM_TIMEOUT"):
-            list(model.stream(messages=[{"role": "user", "content": "expired"}], tools=AGENT_TOOLS, metadata={"remainingSeconds": 0.0}))
-        assert calls["n"] == 0
-        assert model.circuit_breaker_snapshot()["state"] == "CLOSED"
-        assert model.circuit_breaker_snapshot()["failuresInWindow"] == 0
-    finally:
-        model.close()
-
-    cleaned = _sanitize_messages(
-        [{"role": "user", "content": [{"type": "text", "text": "联系我 13812345678 或 user@campus.edu.cn"}]}]
-    )
-    serialized = json.dumps(cleaned, ensure_ascii=False)
-    assert "13812345678" not in serialized
-    assert "user@campus.edu.cn" not in serialized
-    assert "[已脱敏]" in serialized
-
-
 def test_milvus_rest_rejects_string_sequence_splitting_bad_uri_and_slow_drip_timeout():
     # Reject URI with embedded credentials or non-ASCII token without echoing secrets.
     with pytest.raises(ValueError) as cred_err:
@@ -1149,53 +755,4 @@ def test_milvus_rest_rejects_string_sequence_splitting_bad_uri_and_slow_drip_tim
             client.search("campus_products_v1", [[0.1, 0.2]])
     finally:
         http_client.close()
-
-
-def test_agent_runtime_enforces_lease_expiry_and_tool_call_cap():
-    # 3) run() aborts promptly on turn lease expiry even when max_run_seconds is large (60s).
-    unblock_lease = threading.Event()
-
-    class LongHungModel:
-        def complete(self, *, messages, tools, metadata):
-            unblock_lease.wait(timeout=5.0)
-            return {"message": {"role": "assistant", "content": "late"}, "finish_reason": "stop"}
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    runtime_lease = AgentRuntime(LongHungModel(), default_registry(_searcher), max_run_seconds=60.0, evidence_status="STUB")
-    try:
-        started = time.perf_counter()
-        res_lease = runtime_lease.run("租约过期测试", _agent_scope(expires=time.time() + 0.08))
-        elapsed = time.perf_counter() - started
-        assert res_lease.status == "FAILED"
-        assert res_lease.error_code == "TURN_LEASE_EXPIRED"
-        assert elapsed < 1.0
-    finally:
-        unblock_lease.set()
-
-    # 4) Non-streaming _tool_calls enforces call count cap and rejects control chars in call_id.
-    class TooManyCallsModel:
-        def complete(self, *, messages, tools, metadata):
-            return {
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "id": f"c-{i}",
-                            "type": "function",
-                            "function": {"name": "search_products", "arguments": '{"query":"茶"}'},
-                        }
-                        for i in range(20)
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-
-        def stream(self, *, messages, tools, metadata):
-            raise NotImplementedError
-
-    res_cap = AgentRuntime(TooManyCallsModel(), default_registry(_searcher), evidence_status="STUB").run("超限", _agent_scope())
-    assert res_cap.status == "FAILED" and res_cap.error_code == "TOOL_CALL_LIMIT"
-
 

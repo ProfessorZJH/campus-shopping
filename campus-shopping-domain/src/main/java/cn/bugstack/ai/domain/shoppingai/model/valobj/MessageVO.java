@@ -13,10 +13,11 @@ public record MessageVO(
     String accessFingerprint,
     List<AiCitationVO> citations,
     boolean citationsRecorded,
-    boolean citationsVisible
+    boolean citationsVisible,
+    List<MessageBlockVO> blocks
 ) {
     public MessageVO(String id, String conversationId, String role, String content, Instant createdAt, String accessFingerprint) {
-        this(id, conversationId, role, content, createdAt, accessFingerprint, List.of(), false, true);
+        this(id, conversationId, role, content, createdAt, accessFingerprint, List.of(), false, true, List.of());
     }
 
     public MessageVO(
@@ -29,12 +30,27 @@ public record MessageVO(
         List<AiCitationVO> citations,
         boolean citationsRecorded
     ) {
-        this(id, conversationId, role, content, createdAt, accessFingerprint, citations, citationsRecorded, true);
+        this(id, conversationId, role, content, createdAt, accessFingerprint, citations, citationsRecorded, true, List.of());
+    }
+
+    public MessageVO(
+        String id,
+        String conversationId,
+        String role,
+        String content,
+        Instant createdAt,
+        String accessFingerprint,
+        List<AiCitationVO> citations,
+        boolean citationsRecorded,
+        boolean citationsVisible
+    ) {
+        this(id, conversationId, role, content, createdAt, accessFingerprint, citations, citationsRecorded, citationsVisible, List.of());
     }
 
     public MessageVO {
         MessageRoleEnumVO.fromCode(role);
         citations = citations == null ? List.of() : List.copyOf(citations);
+        blocks = blocks == null ? List.of() : List.copyOf(blocks);
     }
 
     public MessageRoleEnumVO state() {

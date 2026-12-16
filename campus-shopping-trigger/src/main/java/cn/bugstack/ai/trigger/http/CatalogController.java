@@ -95,7 +95,7 @@ public class CatalogController implements ICatalogApi {
     ) {
         return execute(() -> {
             var result = catalogQuery.publicPage(merchantId, q, category, minPriceCent, maxPriceCent, page, size, sort);
-            if (redisHub != null && q != null && !q.isBlank()) {
+            if (redisHub != null && result.total() > 0 && q != null && !q.isBlank()) {
                 redisHub.recordSearchKeyword(q.strip());
             }
             return PageResponseDTO.of(products(result.items()), page, size, result.total());
@@ -123,11 +123,14 @@ public class CatalogController implements ICatalogApi {
     @GetMapping("/products/{productId}/reviews")
     public Response<ProductReviewSummaryResponseDTO> reviews(@PathVariable("productId") String productId, @RequestParam(defaultValue = "20") int limit) {
         return execute(() -> {
-            var rows = orderQuery == null ? List.<cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO>of() : orderQuery.productReviews(productId, limit);
+            int safeLimit = limit <= 0 ? 20 : Math.min(limit, 100);
+            var rows =
+                orderQuery == null ? List.<cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO>of() : orderQuery.productReviews(productId, safeLimit);
             List<ProductReviewResponseDTO> items = rows.stream().map(ApiViews::review).toList();
             double avg = items.isEmpty() ? 0.0 : Math.round(items.stream().mapToInt(ProductReviewResponseDTO::getRating).average().orElse(0.0) * 10.0) / 10.0;
+            String normalizedProductId = productId == null ? "" : productId.strip();
             return ProductReviewSummaryResponseDTO.builder()
-                .productId(productId)
+                .productId(normalizedProductId)
                 .averageRating(avg)
                 .totalCount((long) items.size())
                 .items(items)

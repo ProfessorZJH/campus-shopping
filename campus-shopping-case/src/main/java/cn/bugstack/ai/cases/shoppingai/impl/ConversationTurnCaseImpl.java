@@ -8,16 +8,20 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiBlockHydrator;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
+import cn.bugstack.ai.domain.shoppingai.service.RecommendationPolicy;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,7 +33,7 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
     private static final int MAX_QUESTION_LENGTH = 2000;
     private static final int MAX_ANSWER_LENGTH = 10000;
     private static final int MAX_FINGERPRINT_LENGTH = 128;
-    private static final int MAX_PROPOSAL_ITEMS = 3;
+    private static final int MAX_PROPOSAL_ITEMS = RecommendationPolicy.MAX_PROPOSAL_SKUS;
     private static final int MAX_ITEM_QUANTITY = 99;
 
     private final IConversationService conversations;
@@ -102,17 +106,52 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         Instant expiresAt,
         String fingerprint
     ) {
+        return complete(turn, question, answer, items, citations, List.of(), expiresAt, fingerprint);
+    }
+
+    @Override
+    public boolean supportsMessageBlocks() {
+        return true;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ProposalVO complete(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        List<ProposalItemVO> items,
+        List<AiCitationVO> citations,
+        List<MessageBlockVO> blocks,
+        Instant expiresAt,
+        String fingerprint
+    ) {
         ConversationTurnVO canonicalTurn = cleanTurn(turn);
         String cleanQuestion = cleanPrompt(question, "问题", MAX_QUESTION_LENGTH);
         String cleanAnswer = cleanPrompt(answer, "回答", MAX_ANSWER_LENGTH);
         List<AiCitationVO> safeCitations = cleanCitations(citations);
+        List<MessageBlockVO> safeBlocks = blocks == null ? List.of() : List.copyOf(blocks);
         String cleanFingerprint = cleanFingerprint(fingerprint);
         List<ProposalItemVO> safeItems = cleanProposalItems(items, expiresAt);
 
-        // appendTurn 内部先以 CAS 核对当前未过期 turn_token 并释放租约，再同事务写入用户/助手消息与引用；
-        // 若后续提案落库失败，整个短事务整体回滚，确保消息、提案与租约状态严格原子一致。
-        conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint);
-        return safeItems.isEmpty() ? null : proposals.create(canonicalTurn.userId(), canonicalTurn.conversationId(), safeItems, expiresAt);
+        // appendTurn 内部先以 CAS 核对当前未过期 turn_token 并释放租约，随后在同短事务内创建提案、
+        // 将已落库 proposalId/commitReady/expiresAt/COMMITTED 回填到 proposal_cards 块，再写入用户/助手消息与引用；
+        // 任一步骤失败触发 @Transactional 整体回滚，保证消息 blocks_json、提案与租约状态严格原子一致。
+        if (safeItems.isEmpty()) {
+            if (safeBlocks.isEmpty()) {
+                conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint);
+            } else {
+                conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, safeBlocks, cleanFingerprint);
+            }
+            return null;
+        }
+        AtomicReference<ProposalVO> createdProposal = new AtomicReference<>();
+        conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint, () -> {
+            ProposalVO proposal = proposals.create(canonicalTurn.userId(), canonicalTurn.conversationId(), safeItems, expiresAt);
+            createdProposal.set(proposal);
+            return GenUiBlockHydrator.bindCommittedProposal(safeBlocks, proposal);
+        });
+        return createdProposal.get();
     }
 
     private void requireConversationOwner(String cleanActor, String cleanConversationId, String actionLabel) {

@@ -6,7 +6,12 @@ import HomeDiscoveryBanner, {
 } from '../components/HomeDiscoveryBanner.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import HomePickupBag from '../components/HomePickupBag.vue';
-import HomeProductQuickModal, { splitPriceParts } from '../components/HomeProductQuickModal.vue';
+import {
+  formatCardPriceParts,
+  formatShortStoreLabel,
+  resolveCategoryPriceAdvantage,
+  splitPriceParts,
+} from '../components/HomeProductQuickModal.vue';
 import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { requestScope } from '../services/request-scope.js';
@@ -15,6 +20,8 @@ import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
 import { designTheme } from '../services/design-theme.js';
+import { countGuestBagQty, upsertGuestBagItem } from '../services/guest-bag';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import {
   store,
   go,
@@ -29,7 +36,14 @@ import {
   publicSearchCurrent,
 } from '../services/store.js';
 
-import { ref, computed, inject, onMounted, watch } from 'vue';
+import { ref, computed, inject, onMounted, onUnmounted, watch } from 'vue';
+
+const PRICE_PRESETS = [
+  { label: '10元内', min: '', max: '10' },
+  { label: '10-30元', min: '10', max: '30' },
+  { label: '30-100元', min: '30', max: '100' },
+  { label: '100元以上', min: '100', max: '' },
+];
 
 const DEFAULT_KEYWORDS = ['乌龙茶', '泡面', '纯牛奶', '果切', '中性笔', '抽纸'];
 const HISTORY_STORAGE_KEY = 'campus_search_history_v1';
@@ -52,6 +66,21 @@ function writeSearchHistory(list) {
   } catch {}
 }
 
+export function selectCardSku(p, { minPriceCent = null, maxPriceCent = null } = {}) {
+  const active = (p?.skus || []).filter((s) => s && s.status === 'ACTIVE');
+  const matched = active.filter(
+    (s) =>
+      (minPriceCent == null || Number(s.priceCent) >= minPriceCent) &&
+      (maxPriceCent == null || Number(s.priceCent) <= maxPriceCent),
+  );
+  const pool = matched.length ? matched : active;
+  const inStock = pool.filter((s) => Number(s.available || 0) > 0);
+  const candidates = inStock.length ? inStock : pool;
+  return (
+    [...candidates].sort((a, b) => Number(a.priceCent) - Number(b.priceCent))[0] || priceSku(p)
+  );
+}
+
 export default {
   name: 'Home',
   components: {
@@ -62,13 +91,12 @@ export default {
     HomeDiscoveryBanner,
     HomeImageSearchModal,
     HomePickupBag,
-    HomeProductQuickModal,
   },
   setup() {
     const scope = requestScope();
     const initialScope = requestScope();
     const discoveryScope = requestScope();
-    const openLogin = inject('openConsumerLogin', () => go('/account'));
+    const openLogin = (options) => openAuthModal(options);
     const discovery = ref(null);
     const searchHistory = ref(readSearchHistory());
     const search = ref('');
@@ -81,12 +109,19 @@ export default {
     const appliedMin = ref(null);
     const appliedMax = ref(null);
     const priceError = ref('');
-    const selected = ref(null);
     const quickAddingId = ref('');
-    const quickAddedMap = ref({});
+    const bagQtyBySku = ref({});
     const bagRefreshKey = ref(0);
     const imageSearchOpen = ref(false);
     const storeMenuOpen = ref(false);
+    const searchSuggestOpen = ref(false);
+    const pricePresetOpen = ref(false);
+    const storeSwitcherRef = ref(null);
+    const searchBundleRef = ref(null);
+    const priceFilterRef = ref(null);
+    const resultsSectionRef = ref(null);
+    const unscopedCatalogProducts = ref([]);
+    const inStockOnly = ref(false);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
     const activeMerchantObj = computed(
@@ -94,15 +129,27 @@ export default {
     );
 
     const searchPlaceholder = computed(() => {
-      if (consumerMode.value === 'jd') return '搜京东校园自营：乌龙茶、护眼灯、中性笔…';
+      if (consumerMode.value === 'jd') return '搜校园自营：乌龙茶、护眼灯…';
       if (consumerMode.value === 'youpin') return '搜有品严选好物…';
-      if (consumerMode.value === 'xiaohongshu') return '搜索校内口碑好物、夜宵、冰饮…';
-      return '搜索饮品、零食、水果、文具…';
+      if (consumerMode.value === 'xiaohongshu') return '搜校内口碑好物、夜宵…';
+      return '搜饮品、零食、文具…';
     });
 
     const keywords = computed(() =>
       discovery.value?.hotKeywords?.length ? discovery.value.hotKeywords : DEFAULT_KEYWORDS,
     );
+    const hotDropdownKeywords = computed(() => {
+      const merged = [];
+      const seen = new Set();
+      for (const word of [...keywords.value, ...DEFAULT_KEYWORDS]) {
+        const clean = String(word || '').trim();
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        merged.push(clean);
+        if (merged.length >= 6) break;
+      }
+      return merged;
+    });
     const categories = computed(() => store.categories.filter((c) => c.active));
     const shops = computed(() => store.merchants.filter((m) => m.status === 'ACTIVE').slice(0, 4));
     const shown = computed(() => {
@@ -113,6 +160,7 @@ export default {
       }
       if (category.value) arr = arr.filter((p) => p.categoryCode === category.value);
       if (merchant.value) arr = arr.filter((p) => p.merchantId === merchant.value);
+      if (inStockOnly.value) arr = arr.filter((p) => available(p) > 0);
       if (preview && (appliedMin.value != null || appliedMax.value != null))
         arr = arr.filter((p) =>
           (p.skus || []).some(
@@ -135,7 +183,27 @@ export default {
       return arr;
     });
 
-    const seckillProducts = computed(() => shown.value.slice(0, 4));
+    const bannerProducts = computed(() => {
+      const seen = new Set();
+      const merged = [];
+      const addList = (list) => {
+        for (const item of Array.isArray(list) ? list : []) {
+          if (!item?.productId || seen.has(item.productId)) continue;
+          seen.add(item.productId);
+          merged.push(item);
+        }
+      };
+      addList(unscopedCatalogProducts.value);
+      addList(discovery.value?.hotProducts);
+      addList(discovery.value?.recommendedProducts);
+      addList(discovery.value?.recentProducts);
+      if (!merged.length) addList(store.products.filter((p) => p.status === 'PUBLISHED'));
+      return merged;
+    });
+
+    const seckillProducts = computed(() =>
+      (bannerProducts.value.length ? bannerProducts.value : shown.value).slice(0, 4),
+    );
 
     const merchantMap = computed(() => {
       const map = new Map();
@@ -150,6 +218,80 @@ export default {
 
     function currentShopName(p) {
       return merchantMap.value.get(p?.merchantId)?.merchant?.name || p?.merchantName || '校内门店';
+    }
+
+    function storeInStockCount(merchantId) {
+      return store.products.filter(
+        (p) =>
+          p.status === 'PUBLISHED' &&
+          (!merchantId || p.merchantId === merchantId) &&
+          available(p) > 0,
+      ).length;
+    }
+
+    const searchMatches = computed(() => {
+      const q = String(search.value || '')
+        .trim()
+        .toLowerCase();
+      if (!q) return [];
+      const published = store.products.filter((p) => p.status === 'PUBLISHED');
+      const direct = published.filter((p) => {
+        const specs = (p.skus || []).map((s) => s.specKey || '').join(' ');
+        return (String(p.title || '') + ' ' + String(p.description || '') + ' ' + specs)
+          .toLowerCase()
+          .includes(q);
+      });
+      if (direct.length) return direct.slice(0, 5);
+      return published.filter((p) => currentShopName(p).toLowerCase().includes(q)).slice(0, 5);
+    });
+
+    const pageInfo = computed(() => store.publicPage);
+    const priceActive = computed(() => appliedMin.value != null || appliedMax.value != null);
+    const hasActiveSearch = computed(() =>
+      Boolean(
+        search.value.trim() ||
+        category.value ||
+        merchant.value ||
+        appliedMin.value != null ||
+        appliedMax.value != null ||
+        sort.value !== 'popular' ||
+        page.value > 1,
+      ),
+    );
+    const showDiscoveryFloors = computed(() =>
+      Boolean(
+        discovery.value &&
+        !search.value.trim() &&
+        !category.value &&
+        !merchant.value &&
+        !priceActive.value &&
+        page.value === 1 &&
+        sort.value === 'popular',
+      ),
+    );
+    const discoveryFloors = computed(() =>
+      showDiscoveryFloors.value ? normalizeDiscoveryFloors(discovery.value) : [],
+    );
+
+    function onDocClickPopovers(event) {
+      const t = event?.target;
+      if (storeMenuOpen.value && storeSwitcherRef.value && !storeSwitcherRef.value.contains(t)) {
+        storeMenuOpen.value = false;
+      }
+      if (searchSuggestOpen.value && searchBundleRef.value && !searchBundleRef.value.contains(t)) {
+        searchSuggestOpen.value = false;
+      }
+      if (pricePresetOpen.value && priceFilterRef.value && !priceFilterRef.value.contains(t)) {
+        pricePresetOpen.value = false;
+      }
+    }
+
+    function onDocKeyPopovers(event) {
+      if (event?.key === 'Escape') {
+        storeMenuOpen.value = false;
+        searchSuggestOpen.value = false;
+        pricePresetOpen.value = false;
+      }
     }
 
     function syncUrlQuery() {
@@ -220,6 +362,10 @@ export default {
         search.value = designTheme.searchDraft;
         designTheme.searchDraft = '';
       }
+      if (!preview && store.user && designTheme.openImageSearchAfterLogin) {
+        designTheme.openImageSearchAfterLogin = false;
+        imageSearchOpen.value = true;
+      }
       if (!preview && (search.value.trim() || category.value)) {
         // 携带初始搜索词或类目时直接并行拉取基础元数据与筛选商品，跳过无意义的未筛选商品页请求。
         loadPublic({ signal: initReq.signal, skipProducts: true });
@@ -227,35 +373,51 @@ export default {
       } else {
         loadPublic({ signal: initReq.signal });
       }
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('mousedown', onDocClickPopovers);
+        document.addEventListener('click', onDocClickPopovers);
+        document.addEventListener('keydown', onDocKeyPopovers);
+      }
     });
 
-    const pageInfo = computed(() => store.publicPage);
-    const priceActive = computed(() => appliedMin.value != null || appliedMax.value != null);
-    const hasActiveSearch = computed(() =>
-      Boolean(
-        search.value.trim() ||
-        category.value ||
-        merchant.value ||
-        appliedMin.value != null ||
-        appliedMax.value != null ||
-        sort.value !== 'popular' ||
-        page.value > 1,
-      ),
+    watch(
+      () => store.products,
+      (list) => {
+        if (!hasActiveSearch.value && Array.isArray(list) && list.length) {
+          unscopedCatalogProducts.value = list.filter((p) => p && p.status === 'PUBLISHED');
+        }
+      },
+      { immediate: true },
     );
-    const showDiscoveryFloors = computed(() =>
-      Boolean(
-        discovery.value &&
-        !search.value.trim() &&
-        !category.value &&
-        !merchant.value &&
-        !priceActive.value &&
-        page.value === 1 &&
-        sort.value === 'popular',
-      ),
+
+    watch(
+      () => store.homeResetVersion,
+      () => {
+        const hadFilter = Boolean(
+          search.value.trim() ||
+          category.value ||
+          merchant.value ||
+          inStockOnly.value ||
+          sort.value !== 'popular' ||
+          priceMin.value ||
+          priceMax.value ||
+          appliedMin.value != null ||
+          appliedMax.value != null ||
+          page.value > 1,
+        );
+        if (hadFilter) {
+          resetFilters();
+        }
+      },
     );
-    const discoveryFloors = computed(() =>
-      showDiscoveryFloors.value ? normalizeDiscoveryFloors(discovery.value) : [],
-    );
+
+    onUnmounted(() => {
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('mousedown', onDocClickPopovers);
+        document.removeEventListener('click', onDocClickPopovers);
+        document.removeEventListener('keydown', onDocKeyPopovers);
+      }
+    });
 
     function resolveSortEnum(value) {
       if (value === 'sales') return 'SALES_DESC';
@@ -359,6 +521,12 @@ export default {
       loadSearch({ syncUrl: true });
     }
 
+    function scrollToResults() {
+      const el = resultsSectionRef.value;
+      if (!el || typeof el.scrollIntoView !== 'function') return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
     function triggerBanner(b) {
       if (b?.categoryCode) {
         category.value = b.categoryCode;
@@ -369,6 +537,7 @@ export default {
       }
       page.value = 1;
       loadSearch({ syncUrl: true });
+      scrollToResults();
     }
 
     function triggerSeckillSort() {
@@ -379,28 +548,43 @@ export default {
 
     function applyKeyword(word) {
       search.value = word;
+      searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
+      scrollToResults();
     }
 
     function submitSearch() {
+      searchSuggestOpen.value = false;
+      page.value = 1;
+      loadSearch({ syncUrl: true });
+      scrollToResults();
+    }
+
+    function closeSearchSuggest() {
+      searchSuggestOpen.value = false;
+    }
+
+    function clearSearchInput() {
+      search.value = '';
+      searchSuggestOpen.value = false;
       page.value = 1;
       loadSearch({ syncUrl: true });
     }
 
-    /** 卡片在有价格筛选时展示命中区间的最低有效规格，不能把区间外的最低价当作结果。 */
+    function applyPricePreset(preset) {
+      priceMin.value = preset.min;
+      priceMax.value = preset.max;
+      pricePresetOpen.value = false;
+      applyPrice();
+    }
+
+    /** 卡片优先选择命中价格区间且有货的最低有效规格，无现货时再回退至缺货规格。 */
     function cardSku(p) {
-      const active = (p?.skus || []).filter((s) => s.status === 'ACTIVE');
-      const matched = active.filter(
-        (s) =>
-          (appliedMin.value == null || Number(s.priceCent) >= appliedMin.value) &&
-          (appliedMax.value == null || Number(s.priceCent) <= appliedMax.value),
-      );
-      return (
-        (matched.length ? matched : active).sort(
-          (a, b) => Number(a.priceCent) - Number(b.priceCent),
-        )[0] || priceSku(p)
-      );
+      return selectCardSku(p, {
+        minPriceCent: appliedMin.value,
+        maxPriceCent: appliedMax.value,
+      });
     }
 
     function cardPriceCent(p) {
@@ -409,6 +593,46 @@ export default {
 
     function hasMultipleActiveSkus(p) {
       return (p?.skus || []).filter((s) => s.status === 'ACTIVE').length > 1;
+    }
+
+    function activeSkuCount(p) {
+      return (p?.skus || []).filter((s) => s.status === 'ACTIVE').length;
+    }
+
+    function hasPriceSpread(p) {
+      const prices = (p?.skus || [])
+        .filter((s) => s.status === 'ACTIVE' && Number(s.priceCent) > 0)
+        .map((s) => Number(s.priceCent));
+      return prices.length > 1 && Math.max(...prices) > Math.min(...prices);
+    }
+
+    function shortStoreLabel(p) {
+      return formatShortStoreLabel(
+        p?.merchantStoreName || p?.merchantName || shopName(p?.merchantId),
+      );
+    }
+
+    function categoryAdvantage(p) {
+      return resolveCategoryPriceAdvantage(p, shown.value);
+    }
+
+    function cardQty(p) {
+      const skuId = cardSku(p)?.skuId;
+      if (!skuId) return 0;
+      return Number(bagQtyBySku.value[skuId] || 0);
+    }
+
+    function onBagChange(nextMap) {
+      bagQtyBySku.value = nextMap || {};
+    }
+
+    function askAiFromSearch() {
+      const q = String(search.value || '').trim();
+      if (q) {
+        designTheme.aiPromptDraft = q;
+        designTheme.aiAutoSubmit = true;
+      }
+      go('/ai');
     }
 
     function yuanToCent(raw) {
@@ -452,6 +676,7 @@ export default {
       search.value = '';
       category.value = '';
       merchant.value = '';
+      inStockOnly.value = false;
       sort.value = 'popular';
       priceMin.value = '';
       priceMax.value = '';
@@ -462,56 +687,164 @@ export default {
       loadSearch({ syncUrl: true });
     }
 
-    function showDetail(p) {
-      selected.value = p;
-    }
-
-    /** 单规格商品点击 + 号直接一键加购，多规格商品展开选规格抽屉。 */
-    async function quickAdd(p) {
-      if (preview || hasMultipleActiveSkus(p)) {
-        showDetail(p);
+    function openDetailInNewTab(p) {
+      if (!p?.productId) return;
+      const targetPath = '/detail/' + pathId(p.productId);
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.open === 'function' &&
+        window.location?.protocol !== 'about:'
+      ) {
+        const base = window.location.href.split('#')[0];
+        window.open(base + '#' + targetPath, '_blank', 'noopener,noreferrer');
         return;
       }
-      if (!store.user) {
-        notify('请先登录后再加购');
+      go(targetPath);
+    }
+
+    /** 即时零售标品一键加购：现货卡片点 + 直接加默认现货规格（未登录暂存本地购物袋，登录走服务端实时复验）。 */
+    async function stepCardQty(p, delta) {
+      if (preview) {
+        openDetailInNewTab(p);
         return;
       }
       if (quickAddingId.value) return;
       const targetSku = cardSku(p);
-      if (!targetSku?.skuId || Number(targetSku.available || 0) < 1) {
-        showDetail(p);
+      if (!targetSku?.skuId) {
+        openDetailInNewTab(p);
         return;
       }
+      const currentQty = Number(bagQtyBySku.value[targetSku.skuId] || 0);
+      const nextQty = currentQty + delta;
+      if (delta > 0 && Number(targetSku.available || 0) < Math.max(1, nextQty)) {
+        notify('已达当前可售库存上限');
+        return;
+      }
+
+      if (!store.user) {
+        const res = upsertGuestBagItem(
+          {
+            skuId: targetSku.skuId,
+            productId: p.productId,
+            title: p.title,
+            specKey: targetSku.specKey || '标准装',
+            imageUrl: p.imageUrl || '',
+            merchantId: p.merchantId || 'unknown',
+            merchantName: p.merchantStoreName || p.merchantName || shopName(p.merchantId),
+            priceCent: Number(targetSku.priceCent || 0),
+            available: Number(targetSku.available || 0),
+          },
+          delta,
+        );
+        store.cartCount = countGuestBagQty(res.items);
+        bagRefreshKey.value += 1;
+        if (delta > 0 && currentQty === 0) {
+          notify('已加入购物车（结算时登录同步）');
+        } else if (res.capped) {
+          notify('已达当前可售库存上限');
+        }
+        return;
+      }
+
       const valid = scope.capture();
       quickAddingId.value = p.productId;
       try {
-        const current = await api('/products/' + pathId(p.productId));
-        const real = current.skus?.find((s) => s.skuId === targetSku.skuId);
-        if (!real || real.status !== 'ACTIVE' || Number(real.available) < 1)
-          throw new Error('该商品暂时缺货');
-        if (!valid()) return;
-        await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: 1 } });
-        if (!valid()) return;
-        store.cartCount = Number(store.cartCount || 0) + 1;
-        bagRefreshKey.value += 1;
-        quickAddedMap.value = {
-          ...quickAddedMap.value,
-          [p.productId]: Number(quickAddedMap.value[p.productId] || 0) + 1,
-        };
-        notify('已加入购物车');
+        if (delta > 0 && currentQty === 0) {
+          const current = await api('/products/' + pathId(p.productId));
+          const real = current.skus?.find((s) => s.skuId === targetSku.skuId);
+          if (!real || real.status !== 'ACTIVE' || Number(real.available) < 1) {
+            throw new Error('该商品暂时缺货');
+          }
+          if (!valid()) return;
+          await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: 1 } });
+          if (!valid()) return;
+          store.cartCount = Number(store.cartCount || 0) + 1;
+          bagRefreshKey.value += 1;
+          notify('已加入购物车');
+        } else if (nextQty > 0) {
+          await api('/cart', {
+            method: 'PUT',
+            body: { skuId: targetSku.skuId, quantity: nextQty },
+          });
+          if (!valid()) return;
+          bagRefreshKey.value += 1;
+        } else {
+          await api('/cart/' + pathId(targetSku.skuId), { method: 'DELETE' });
+          if (!valid()) return;
+          bagRefreshKey.value += 1;
+        }
       } catch (err) {
-        if (valid()) notify(err.status === 401 ? '请先登录后再加购' : err.message);
+        if (valid()) {
+          if (err.status === 401) {
+            openLogin({ reason: AUTH_PROMPTS.addToCart });
+          } else {
+            notify(err.message);
+          }
+        }
       } finally {
         if (valid()) quickAddingId.value = '';
       }
     }
 
+    function openBagLogin() {
+      openLogin({
+        reason: AUTH_PROMPTS.checkoutSync,
+        onSuccess: () => {
+          go('/cart');
+        },
+      });
+    }
+
+    function openImageSearchLogin() {
+      imageSearchOpen.value = false;
+      openLogin({
+        reason: AUTH_PROMPTS.aiImageSearch,
+        onSuccess: () => {
+          designTheme.openImageSearchAfterLogin = true;
+        },
+      });
+    }
+
+    function goCheckoutFromFloating() {
+      if (preview || store.user) {
+        go('/cart');
+        return;
+      }
+      openBagLogin();
+    }
+
+    function productTagTone(tag) {
+      const label = String(tag || '').trim();
+      if (!label) return 'is-instock';
+      if (['0糖', '当季', '鲜切', '低糖', '鲜果'].some((k) => label.includes(k))) {
+        return 'is-fresh';
+      }
+      if (['精选', '严选', '冷萃', '自习', '常备', '刚需'].some((k) => label.includes(k))) {
+        return 'is-curated';
+      }
+      return 'is-promo';
+    }
+
+    async function quickAdd(p) {
+      await stepCardQty(p, 1);
+    }
+
+    function categoryName(code) {
+      return categories.value.find((c) => c.code === code)?.name || code || '校园好物推荐';
+    }
+
     return {
       store,
       go,
+      pathId,
       money,
+      categoryName,
       openLogin,
+      openBagLogin,
+      openImageSearchLogin,
+      goCheckoutFromFloating,
       splitPrice: splitPriceParts,
+      cardPriceParts: formatCardPriceParts,
       discoveryMinPriceCent,
       available,
       shopName,
@@ -522,11 +855,14 @@ export default {
       showDiscoveryFloors,
       discoveryFloors,
       keywords,
+      hotDropdownKeywords,
       searchHistory,
       clearSearchHistory,
+      closeSearchSuggest,
       search,
       category,
       merchant,
+      inStockOnly,
       sort,
       page,
       priceMin,
@@ -537,21 +873,39 @@ export default {
       categories,
       shops,
       shown,
+      bannerProducts,
       seckillProducts,
       storePhotoByMerchantId,
       currentShopName,
-      selected,
       quickAddingId,
-      quickAddedMap,
+      bagQtyBySku,
       bagRefreshKey,
       imageSearchOpen,
       storeMenuOpen,
+      searchSuggestOpen,
+      pricePresetOpen,
+      storeSwitcherRef,
+      searchBundleRef,
+      priceFilterRef,
+      resultsSectionRef,
+      PRICE_PRESETS,
+      searchMatches,
+      storeInStockCount,
+      applyPricePreset,
       activeMerchantObj,
       cardSku,
       cardPriceCent,
       hasMultipleActiveSkus,
+      activeSkuCount,
+      hasPriceSpread,
+      shortStoreLabel,
+      categoryAdvantage,
+      cardQty,
+      onBagChange,
+      askAiFromSearch,
       loadSearch,
       submitSearch,
+      clearSearchInput,
       retryLoad,
       setCategory,
       toggleMerchant,
@@ -564,8 +918,10 @@ export default {
       applyPrice,
       clearPrice,
       resetFilters,
-      showDetail,
+      openDetailInNewTab,
+      stepCardQty,
       quickAdd,
+      productTagTone,
     };
   },
 };
@@ -574,10 +930,11 @@ export default {
 <template>
   <ConsumerShell active="home">
     <template v-if="consumerMode === 'taobao'" #header-store>
-      <div class="header-store-switcher">
+      <div ref="storeSwitcherRef" class="header-store-switcher">
         <button
           type="button"
           class="header-store-trigger"
+          :class="{ 'is-open': storeMenuOpen }"
           :aria-expanded="storeMenuOpen"
           aria-label="切换校园自提门店"
           @click="storeMenuOpen = !storeMenuOpen"
@@ -585,39 +942,86 @@ export default {
           <Icon name="pin" :size="14" class="header-store-pin" />
           <div class="header-store-text">
             <strong>{{
-              activeMerchantObj
-                ? activeMerchantObj.name
-                : '全校 ' + (shops.length || 4) + ' 家自提门店'
+              activeMerchantObj ? activeMerchantObj.name : '全校 ' + (shops.length || 4) + ' 家门店'
             }}</strong>
-            <small>{{
-              activeMerchantObj?.location ||
-              activeMerchantObj?.storeName ||
-              '按门店查看校内实时现货'
+            <small v-if="activeMerchantObj?.location || activeMerchantObj?.storeName">{{
+              activeMerchantObj.location || activeMerchantObj.storeName
             }}</small>
           </div>
-          <Icon name="chevronDown" :size="13" />
+          <Icon
+            name="chevronDown"
+            :size="13"
+            class="header-store-chevron"
+            :class="{ rotated: storeMenuOpen }"
+          />
         </button>
-        <div v-if="storeMenuOpen" class="header-store-menu" role="menu" aria-label="选择自提门店">
+        <div
+          v-if="storeMenuOpen"
+          class="header-store-menu tb25-popover-panel"
+          role="menu"
+          aria-label="选择自提门店"
+        >
+          <div class="tb25-store-pop-head">
+            <strong>选择门店</strong>
+            <span>{{ shops.length || 4 }} 家营业中</span>
+          </div>
           <button
             type="button"
             role="menuitem"
+            class="tb25-store-pop-all"
             :class="{ active: !merchant }"
             @click="selectHeaderStore('')"
           >
-            <strong>全部校内门店</strong>
-            <small>汇总展示全校所有在售现货</small>
+            <span class="tb25-store-pop-icon"><Icon name="store" :size="16" /></span>
+            <div class="tb25-store-pop-copy">
+              <strong>全部校内门店</strong>
+              <small>共 {{ storeInStockCount('') }} 款在售</small>
+            </div>
+            <Icon v-if="!merchant" name="check" :size="15" class="tb25-pop-check" />
           </button>
-          <button
-            v-for="m in shops"
-            :key="'hs-' + m.merchantId"
-            type="button"
-            role="menuitem"
-            :class="{ active: merchant === m.merchantId }"
-            @click="selectHeaderStore(m.merchantId)"
-          >
-            <strong>{{ m.name }}</strong>
-            <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
-          </button>
+          <div class="tb25-store-pop-list">
+            <div
+              v-for="m in shops"
+              :key="'hs-' + m.merchantId"
+              class="tb25-store-pop-row"
+              :class="{ active: merchant === m.merchantId }"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="tb25-store-pop-main"
+                @click="selectHeaderStore(m.merchantId)"
+              >
+                <ProductImage
+                  class="tb25-store-pop-avatar"
+                  :src="storePhotoByMerchantId(m.merchantId)"
+                  :alt="m.name"
+                />
+                <div class="tb25-store-pop-copy">
+                  <strong>{{ m.name }}</strong>
+                  <small>{{ m.location || m.storeName || '校内门店' }}</small>
+                </div>
+                <span class="tb25-store-pop-count">{{ storeInStockCount(m.merchantId) }}款</span>
+                <Icon
+                  v-if="merchant === m.merchantId"
+                  name="check"
+                  :size="15"
+                  class="tb25-pop-check"
+                />
+              </button>
+              <button
+                type="button"
+                class="tb25-store-pop-enter"
+                :aria-label="'进入 ' + m.name"
+                @click.stop="
+                  storeMenuOpen = false;
+                  go('/shops/' + pathId(m.merchantId));
+                "
+              >
+                进店
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </template>
@@ -625,55 +1029,141 @@ export default {
     <template #header-search>
       <div class="header-search-bundle">
         <div class="header-search-row">
-          <div class="big-search">
-            <Icon name="search" :size="17" class="big-search-icon" />
-            <input
-              v-model="search"
-              :placeholder="searchPlaceholder"
-              aria-label="搜索校园商品"
-              @keydown.enter="submitSearch"
-            />
-            <button type="button" @click="submitSearch">搜索</button>
+          <div ref="searchBundleRef" class="header-search-box-wrap">
+            <div class="big-search" :class="{ 'is-focused': searchSuggestOpen }">
+              <Icon name="search" :size="17" class="big-search-icon" />
+              <input
+                v-model="search"
+                :placeholder="searchPlaceholder"
+                aria-label="搜索校园商品"
+                :aria-expanded="searchSuggestOpen"
+                aria-haspopup="listbox"
+                @focus="searchSuggestOpen = true"
+                @click="searchSuggestOpen = true"
+                @keydown.enter="submitSearch"
+                @keydown.escape="closeSearchSuggest"
+              />
+              <button
+                v-if="search"
+                type="button"
+                class="big-search-clear"
+                aria-label="清空搜索词"
+                @mousedown.prevent
+                @click="clearSearchInput"
+              >
+                <Icon name="x" :size="14" />
+              </button>
+              <button type="button" @click="submitSearch">搜索</button>
+            </div>
+
+            <!-- 聚焦弹出淘宝式热门搜索下拉浮层（严格锚定主搜索框本体，左右边缘 1:1 对齐，不延伸至以图找货下方） -->
+            <div
+              v-if="searchSuggestOpen"
+              class="tb25-search-suggest tb25-popover-panel"
+              role="region"
+              aria-label="热门搜索与联想推荐"
+            >
+              <div v-if="searchMatches.length" class="tb25-suggest-section">
+                <div class="tb25-suggest-head">
+                  <strong>相关商品</strong>
+                  <button
+                    type="button"
+                    class="tb25-suggest-all"
+                    @mousedown.prevent
+                    @click="submitSearch"
+                  >
+                    搜索「{{ search.trim() }}」全部结果 →
+                  </button>
+                </div>
+                <div class="tb25-suggest-products">
+                  <button
+                    v-for="item in searchMatches"
+                    :key="'sug-' + item.productId"
+                    type="button"
+                    class="tb25-suggest-product-row"
+                    @mousedown.prevent
+                    @click="
+                      searchSuggestOpen = false;
+                      openDetailInNewTab(item);
+                    "
+                  >
+                    <ProductImage
+                      class="tb25-suggest-thumb"
+                      :src="item.imageUrl"
+                      :alt="item.title"
+                    />
+                    <div class="tb25-suggest-copy">
+                      <strong>{{ item.title }}</strong>
+                      <small
+                        >{{ shortStoreLabel(item) }} ·
+                        {{ cardSku(item)?.specKey || '标准装' }}</small
+                      >
+                    </div>
+                    <b class="tb25-suggest-price"
+                      >¥{{ (Number(cardSku(item)?.priceCent || 0) / 100).toFixed(2) }}</b
+                    >
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="searchHistory.length" class="tb25-suggest-section">
+                <div class="tb25-suggest-head">
+                  <strong>最近搜索</strong>
+                  <button
+                    type="button"
+                    class="tb25-suggest-clear"
+                    @mousedown.prevent
+                    @click="clearSearchHistory"
+                  >
+                    清空
+                  </button>
+                </div>
+                <div class="tb25-suggest-chips">
+                  <button
+                    v-for="h in searchHistory"
+                    :key="'sh-' + h"
+                    type="button"
+                    class="tb25-suggest-chip"
+                    @mousedown.prevent
+                    @click="applyKeyword(h)"
+                  >
+                    <Icon name="clock" :size="13" /><span>{{ h }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="tb25-suggest-section">
+                <div class="tb25-suggest-head">
+                  <strong>热门搜索</strong>
+                </div>
+                <div class="tb25-hot-capsules popular-tags">
+                  <button
+                    v-for="(k, ki) in hotDropdownKeywords"
+                    :key="'hot-' + k"
+                    type="button"
+                    class="tb25-hot-capsule"
+                    :class="{ active: search === k, 'is-hot-lead': ki === 0 }"
+                    @mousedown.prevent
+                    @click="applyKeyword(k)"
+                  >
+                    <Icon v-if="ki === 0" name="flame" :size="13" class="hot-lead-icon" />
+                    <span>{{ k }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+
           <button
             type="button"
             class="big-search-camera-btn"
-            aria-label="以图搜商品"
-            title="上传图片搜校内同款"
+            aria-label="以图找货"
+            title="上传图片搜索校内相似商品"
             @click="imageSearchOpen = true"
           >
             <Icon name="camera" :size="16" />
-            <span class="camera-btn-label">识图</span>
+            <span class="camera-btn-label">以图找货</span>
           </button>
-        </div>
-        <div class="popular-tags">
-          <button
-            v-for="(k, ki) in keywords"
-            :key="k"
-            type="button"
-            :class="{ active: search === k, 'is-hot-lead': ki === 0 }"
-            @click="applyKeyword(k)"
-          >
-            <Icon v-if="ki === 0" name="flame" :size="11" class="hot-lead-icon" /><span>{{
-              k
-            }}</span>
-          </button>
-          <template v-if="searchHistory.length">
-            <span class="search-history-sep">·</span>
-            <span class="search-history-label">历史</span>
-            <button
-              v-for="h in searchHistory.slice(0, 3)"
-              :key="'h-' + h"
-              type="button"
-              class="search-history-chip"
-              @click="applyKeyword(h)"
-            >
-              {{ h }}
-            </button>
-            <button type="button" class="search-history-clear" @click="clearSearchHistory">
-              清空
-            </button>
-          </template>
         </div>
       </div>
     </template>
@@ -682,7 +1172,7 @@ export default {
       :consumer-mode="consumerMode"
       :categories="categories"
       :shops="shops"
-      :products="store.products"
+      :products="bannerProducts"
       :seckill-products="seckillProducts"
       :category="category"
       :merchant="merchant"
@@ -698,136 +1188,198 @@ export default {
       @reset-channel="resetChannel"
       @trigger-banner="triggerBanner"
       @trigger-seckill-sort="triggerSeckillSort"
-      @open-quick-detail="showDetail"
+      @open-quick-detail="openDetailInNewTab"
       @open-login="openLogin"
     />
 
-    <div :class="consumerMode === 'taobao' ? 'home-instant-layout' : 'home-classic-layout'">
-      <section class="reco-section">
-        <div v-if="consumerMode === 'taobao'" class="campus-cat-bar-wrap" aria-label="商品分类">
-          <div class="campus-cat-strip">
-            <button
-              type="button"
-              class="campus-cat-tab"
-              :class="{ active: !category }"
-              @click="resetChannel"
-            >
-              <span>全部商品</span>
-            </button>
-            <button
-              v-for="c in categories"
-              :key="'cat-tab-' + c.code"
-              type="button"
-              class="campus-cat-tab category-item"
-              :class="{ categoryActive: category === c.code }"
-              @click="setCategory(c.code)"
-            >
-              <span>{{ c.name }}</span>
-            </button>
+    <div
+      :class="
+        consumerMode === 'taobao' ? 'home-instant-layout is-full-feed' : 'home-classic-layout'
+      "
+    >
+      <section ref="resultsSectionRef" class="reco-section">
+        <div :class="{ 'home-decision-sticky': consumerMode === 'taobao' }">
+          <div v-if="consumerMode === 'taobao'" class="campus-cat-bar-wrap" aria-label="商品分类">
+            <div class="campus-cat-strip">
+              <button
+                type="button"
+                class="campus-cat-tab"
+                :class="{ active: !category }"
+                @click="resetChannel"
+              >
+                <span>全部商品</span>
+              </button>
+              <button
+                v-for="c in categories"
+                :key="'cat-tab-' + c.code"
+                type="button"
+                class="campus-cat-tab category-item"
+                :class="{ categoryActive: category === c.code }"
+                @click="setCategory(c.code)"
+              >
+                <span>{{ c.name }}</span>
+              </button>
+            </div>
           </div>
-        </div>
-        <div v-else-if="consumerMode === 'jd'" class="jd-floor-heading">
-          <span class="jd-floor-deco" aria-hidden="true"></span>
-          <h2>全部商品</h2>
-          <span class="jd-floor-deco" aria-hidden="true"></span>
-        </div>
-        <div v-else-if="consumerMode === 'youpin'" class="yp-floor-heading">
-          <h2>全部商品</h2>
-          <span>严选校园品质好物 · 到店凭码即取</span>
-        </div>
+          <div v-else-if="consumerMode === 'jd'" class="jd-floor-heading">
+            <span class="jd-floor-deco" aria-hidden="true"></span>
+            <h2>全部商品</h2>
+            <span class="jd-floor-deco" aria-hidden="true"></span>
+          </div>
+          <div v-else-if="consumerMode === 'youpin'" class="yp-floor-heading">
+            <h2>全部商品</h2>
+            <span>严选校园品质好物 · 到店凭码即取</span>
+          </div>
 
-        <div class="feed-sticky-bar">
-          <div class="feed-bar-left">
-            <div v-if="consumerMode === 'taobao'" class="tb-feed-title">
-              <h2>{{ activeMerchantObj ? activeMerchantObj.name : '校内现货' }}</h2>
+          <div class="feed-sticky-bar">
+            <div class="feed-bar-left">
+              <div v-if="consumerMode === 'taobao'" class="tb-feed-title">
+                <h2>
+                  {{
+                    activeMerchantObj
+                      ? shortStoreLabel(activeMerchantObj)
+                      : category
+                        ? categoryName(category)
+                        : '校园好物推荐'
+                  }}
+                </h2>
+                <button
+                  v-if="category || merchant"
+                  type="button"
+                  class="tb-feed-clear-pill"
+                  @click="resetFilters"
+                >
+                  全部
+                </button>
+              </div>
+              <div class="sort-tabs">
+                <button
+                  type="button"
+                  :class="{ active: sort === 'popular' }"
+                  @click="
+                    sort = 'popular';
+                    page = 1;
+                    loadSearch();
+                  "
+                >
+                  最新
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: sort === 'sales' }"
+                  @click="
+                    sort = 'sales';
+                    page = 1;
+                    loadSearch();
+                  "
+                >
+                  热销
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: sort === 'price' }"
+                  @click="
+                    sort = 'price';
+                    page = 1;
+                    loadSearch();
+                  "
+                >
+                  价格
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: sort === 'priceDesc' }"
+                  @click="
+                    sort = 'priceDesc';
+                    page = 1;
+                    loadSearch();
+                  "
+                >
+                  价格降序
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: sort === 'stock' }"
+                  @click="
+                    sort = 'stock';
+                    page = 1;
+                    loadSearch();
+                  "
+                >
+                  库存
+                </button>
+              </div>
+              <button
+                v-if="consumerMode === 'taobao'"
+                type="button"
+                class="instock-toggle-pill"
+                :class="{ active: inStockOnly }"
+                :aria-pressed="inStockOnly"
+                @click="inStockOnly = !inStockOnly"
+              >
+                <span class="instock-dot" aria-hidden="true"></span>
+                <span>仅看现货</span>
+              </button>
             </div>
-            <div class="sort-tabs">
-              <button
-                type="button"
-                :class="{ active: sort === 'popular' }"
-                @click="
-                  sort = 'popular';
-                  page = 1;
-                  loadSearch();
-                "
-              >
-                最新
+            <div ref="priceFilterRef" class="price-filter" aria-label="价格筛选">
+              <span class="price-filter-label">价格</span>
+              <input
+                v-model="priceMin"
+                inputmode="decimal"
+                placeholder="¥最低"
+                aria-label="最低价（元）"
+                @focus="pricePresetOpen = true"
+                @keydown.enter="applyPrice"
+              />
+              <span>—</span>
+              <input
+                v-model="priceMax"
+                inputmode="decimal"
+                placeholder="¥最高"
+                aria-label="最高价（元）"
+                @focus="pricePresetOpen = true"
+                @keydown.enter="applyPrice"
+              />
+              <button type="button" class="outline-button" @click="applyPrice">应用</button>
+              <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">
+                清除价格
               </button>
-              <button
-                type="button"
-                :class="{ active: sort === 'sales' }"
-                @click="
-                  sort = 'sales';
-                  page = 1;
-                  loadSearch();
-                "
-              >
-                热销
+              <button type="button" class="price-filter-reset" @click="resetFilters">
+                重置筛选
               </button>
-              <button
-                type="button"
-                :class="{ active: sort === 'price' }"
-                @click="
-                  sort = 'price';
-                  page = 1;
-                  loadSearch();
-                "
+              <div
+                v-if="consumerMode === 'taobao' && pricePresetOpen"
+                class="tb25-price-presets tb25-popover-panel"
+                aria-label="快捷预算区间"
               >
-                价格
-              </button>
-              <button
-                type="button"
-                :class="{ active: sort === 'priceDesc' }"
-                @click="
-                  sort = 'priceDesc';
-                  page = 1;
-                  loadSearch();
-                "
-              >
-                价格降序
-              </button>
-              <button
-                type="button"
-                :class="{ active: sort === 'stock' }"
-                @click="
-                  sort = 'stock';
-                  page = 1;
-                  loadSearch();
-                "
-              >
-                库存
-              </button>
+                <span class="tb25-preset-title">快捷预算</span>
+                <div class="tb25-preset-list">
+                  <button
+                    v-for="preset in PRICE_PRESETS"
+                    :key="preset.label"
+                    type="button"
+                    class="tb25-preset-pill"
+                    @click="applyPricePreset(preset)"
+                  >
+                    {{ preset.label }}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="price-filter" aria-label="价格筛选">
-            <span class="price-filter-label">价格</span>
-            <input
-              v-model="priceMin"
-              inputmode="decimal"
-              placeholder="¥最低"
-              aria-label="最低价（元）"
-              @keydown.enter="applyPrice"
-            />
-            <span>—</span>
-            <input
-              v-model="priceMax"
-              inputmode="decimal"
-              placeholder="¥最高"
-              aria-label="最高价（元）"
-              @keydown.enter="applyPrice"
-            />
-            <button type="button" class="outline-button" @click="applyPrice">应用</button>
-            <button v-if="priceActive" type="button" class="outline-button" @click="clearPrice">
-              清除价格
-            </button>
-            <button type="button" class="price-filter-reset" @click="resetFilters">重置筛选</button>
           </div>
         </div>
 
         <div v-if="priceError" class="inline-error price-filter-error" role="alert">
           <Icon name="alert" :size="16" />{{ priceError }}
         </div>
-        <StatusPanel v-if="store.loading" state="loading" message="正在加载商品…" />
+        <div v-if="store.loading" class="ui-skeleton-grid" role="status" aria-label="正在加载商品">
+          <div v-for="n in 10" :key="'sk-' + n" class="ui-skeleton-card">
+            <span class="ui-skeleton ui-skeleton-media"></span>
+            <span class="ui-skeleton ui-skeleton-line"></span>
+            <span class="ui-skeleton ui-skeleton-line is-short"></span>
+            <span class="ui-skeleton ui-skeleton-price"></span>
+          </div>
+        </div>
         <div v-if="store.error" class="inline-error">
           <Icon name="alert" :size="18" />{{ store.error }}
           <button v-if="!preview" type="button" class="outline-button small" @click="retryLoad()">
@@ -851,12 +1403,31 @@ export default {
               'card-' + consumerMode,
               { 'is-soldout-card': available(p) <= 0 },
             ]"
-            @click="showDetail(p)"
+            @click="openDetailInNewTab(p)"
           >
             <div class="home-product-photo">
               <ProductImage :src="p.imageUrl" :alt="p.title" />
               <span
-                v-if="consumerMode !== 'youpin' && (p.tag || available(p) <= 10)"
+                v-if="consumerMode === 'taobao' && (available(p) <= 10 || p.tag)"
+                class="product-photo-badge"
+                :class="[
+                  available(p) <= 0
+                    ? 'is-soldout'
+                    : available(p) <= 10
+                      ? 'is-scarce'
+                      : productTagTone(p.tag),
+                ]"
+              >
+                {{
+                  available(p) <= 0
+                    ? '已售罄'
+                    : available(p) <= 10
+                      ? '仅剩 ' + available(p) + ' 件'
+                      : p.tag
+                }}
+              </span>
+              <span
+                v-else-if="consumerMode !== 'youpin' && (p.tag || available(p) <= 10)"
                 class="product-photo-badge"
                 :class="{
                   'is-soldout': available(p) <= 0,
@@ -875,21 +1446,18 @@ export default {
 
             <div class="home-product-info">
               <div class="home-product-title-line">
-                <span
-                  v-if="consumerMode === 'taobao'"
-                  class="rtl-inline-tag is-taobao"
-                  aria-hidden="true"
-                  >现货</span
-                >
-                <span
-                  v-else-if="consumerMode === 'jd'"
-                  class="rtl-inline-tag is-jd"
-                  aria-hidden="true"
+                <span v-if="consumerMode === 'jd'" class="rtl-inline-tag is-jd" aria-hidden="true"
                   >自营</span
                 >
-                <button type="button" class="home-product-open" @click.stop="showDetail(p)">
+                <a
+                  class="home-product-title-link"
+                  :href="'#/detail/' + pathId(p.productId)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  @click.prevent.stop="openDetailInNewTab(p)"
+                >
                   {{ p.title }}
-                </button>
+                </a>
               </div>
 
               <div v-if="consumerMode === 'youpin'" class="yp-card-subtitle">
@@ -904,6 +1472,21 @@ export default {
                 <span v-if="available(p) > 0 && available(p) <= 10" class="xhs-scarce-text"
                   >剩 {{ available(p) }}</span
                 >
+              </div>
+              <div v-else-if="consumerMode === 'taobao'" class="product-store-chip-row">
+                <span class="product-store-chip">
+                  <Icon name="pin" :size="12" />
+                  <span>{{ shortStoreLabel(p) }}</span>
+                </span>
+                <span
+                  v-if="available(p) > 0 && categoryAdvantage(p)"
+                  class="product-value-inline-tag"
+                >
+                  {{ categoryAdvantage(p) }}
+                </span>
+                <span v-else-if="available(p) > 0" class="product-stock-hint">
+                  余{{ available(p) }}件
+                </span>
               </div>
               <div v-else class="product-store-meta">
                 <span class="product-store-name">{{
@@ -925,36 +1508,22 @@ export default {
                 <div class="xhs-note-price-act">
                   <span class="price-main rtl-price">
                     <em class="yen">¥</em
-                    ><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
-                    ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
-                      splitPrice(cardSku(p)?.priceCent).dec
-                    }}</i
-                    ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
+                    ><b class="int">{{ cardPriceParts(cardSku(p)?.priceCent).int }}</b
+                    ><i class="dec">{{ cardPriceParts(cardSku(p)?.priceCent).dec }}</i
+                    ><small v-if="hasPriceSpread(p)" class="qi"> 起</small>
                   </span>
                   <button
                     type="button"
                     class="rtl-plus-btn"
-                    :class="{
-                      'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
-                      'is-soldout-btn': available(p) <= 0,
-                    }"
+                    :class="{ 'is-soldout-btn': available(p) <= 0 }"
                     :disabled="quickAddingId === p.productId || available(p) <= 0"
-                    :aria-label="
-                      available(p) <= 0
-                        ? '已售罄 ' + p.title
-                        : hasMultipleActiveSkus(p)
-                          ? '选规格 ' + p.title
-                          : '加购 ' + p.title
-                    "
+                    :aria-label="available(p) <= 0 ? '已售罄 ' + p.title : '加购 ' + p.title"
                     @click.stop="quickAdd(p)"
                   >
                     <template v-if="available(p) <= 0">已售罄</template>
-                    <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
                     <template v-else>
                       <Icon name="plus" :size="14" />
-                      <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
-                        quickAddedMap[p.productId]
-                      }}</em>
+                      <em v-if="cardQty(p)" class="rtl-plus-badge">{{ cardQty(p) }}</em>
                     </template>
                   </button>
                 </div>
@@ -963,37 +1532,57 @@ export default {
               <div v-else class="product-price-row">
                 <span class="price-main rtl-price">
                   <em class="yen">¥</em
-                  ><b class="int">{{ splitPrice(cardSku(p)?.priceCent).int }}</b
-                  ><i v-if="splitPrice(cardSku(p)?.priceCent).dec" class="dec">{{
-                    splitPrice(cardSku(p)?.priceCent).dec
-                  }}</i
-                  ><small v-if="p.skus?.length > 1" class="qi"> 起</small>
+                  ><b class="int">{{ cardPriceParts(cardSku(p)?.priceCent).int }}</b
+                  ><i class="dec">{{ cardPriceParts(cardSku(p)?.priceCent).dec }}</i
+                  ><small v-if="hasPriceSpread(p)" class="qi"> 起</small>
                 </span>
                 <button
+                  v-if="available(p) <= 0"
                   type="button"
-                  class="rtl-plus-btn"
-                  :class="{
-                    'is-spec': available(p) > 0 && hasMultipleActiveSkus(p),
-                    'is-soldout-btn': available(p) <= 0,
-                  }"
-                  :disabled="quickAddingId === p.productId || available(p) <= 0"
-                  :aria-label="
-                    available(p) <= 0
-                      ? '已售罄 ' + p.title
-                      : hasMultipleActiveSkus(p)
-                        ? '选规格 ' + p.title
-                        : '加购 ' + p.title
-                  "
+                  class="rtl-plus-btn is-soldout-btn"
+                  disabled
+                  :aria-label="'已售罄 ' + p.title"
+                >
+                  已售罄
+                </button>
+                <div
+                  v-else-if="consumerMode === 'taobao' && cardQty(p) > 0"
+                  class="card-inline-stepper"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    class="card-step-btn"
+                    :aria-label="'减少 ' + p.title"
+                    :disabled="quickAddingId === p.productId"
+                    @click="stepCardQty(p, -1)"
+                  >
+                    <Icon name="minus" :size="12" />
+                  </button>
+                  <span class="card-step-qty">{{ cardQty(p) }}</span>
+                  <button
+                    type="button"
+                    class="card-step-btn is-plus"
+                    :aria-label="'增加 ' + p.title"
+                    :disabled="
+                      quickAddingId === p.productId ||
+                      cardQty(p) >= Number(cardSku(p)?.available || 0)
+                    "
+                    @click="stepCardQty(p, 1)"
+                  >
+                    <Icon name="plus" :size="12" />
+                  </button>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="rtl-plus-btn is-instant-add"
+                  :disabled="quickAddingId === p.productId"
+                  :aria-label="'加购 ' + p.title"
                   @click.stop="quickAdd(p)"
                 >
-                  <template v-if="available(p) <= 0">已售罄</template>
-                  <template v-else-if="hasMultipleActiveSkus(p)">选规格</template>
-                  <template v-else>
-                    <Icon name="plus" :size="15" />
-                    <em v-if="quickAddedMap[p.productId]" class="rtl-plus-badge">{{
-                      quickAddedMap[p.productId]
-                    }}</em>
-                  </template>
+                  <Icon name="cart" :size="17" />
+                  <em v-if="cardQty(p)" class="rtl-plus-badge">{{ cardQty(p) }}</em>
                 </button>
               </div>
             </div>
@@ -1025,9 +1614,41 @@ export default {
         :active-store-location="activeMerchantObj?.location || activeMerchantObj?.storeName || ''"
         :refresh-key="bagRefreshKey"
         :preview="preview"
-        @open-login="openLogin"
+        @open-login="openBagLogin"
+        @bag-change="onBagChange"
       />
     </div>
+
+    <!-- 校内自提门店横栏（不挤占首屏商品曝光，兼顾全端 1 键按门店筛选） -->
+    <section
+      v-if="consumerMode === 'taobao' && shops.length"
+      class="reco-section campus-stores-strip"
+      aria-label="校内自提门店"
+    >
+      <div class="campus-stores-head">
+        <h2>校内自提门店</h2>
+        <button v-if="merchant" type="button" class="tb-feed-clear-pill" @click="clearMerchant">
+          查看全部门店
+        </button>
+      </div>
+      <div class="campus-stores-grid">
+        <button
+          v-for="m in shops"
+          :key="'store-strip-' + m.merchantId"
+          type="button"
+          class="campus-store-card merchant-card"
+          :class="{ active: merchant === m.merchantId }"
+          @click="toggleMerchant(m.merchantId)"
+        >
+          <span class="campus-store-icon"><Icon name="store" :size="16" /></span>
+          <div class="campus-store-copy">
+            <strong>{{ m.name }}</strong>
+            <small>{{ m.location || m.storeName || '校内自提点' }}</small>
+          </div>
+          <Icon name="chevronRight" :size="14" class="campus-store-arrow" />
+        </button>
+      </div>
+    </section>
 
     <!-- 个性化推荐与热销榜置于主货架下方，确保首屏优先呈现可筛选、可一键加购的现货目录 -->
     <template v-if="discoveryFloors.length">
@@ -1044,7 +1665,7 @@ export default {
             :key="p.productId"
             type="button"
             class="discovery-product"
-            @click="go('/product/' + pathId(p.productId))"
+            @click="openDetailInNewTab(p)"
           >
             <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
             <div class="home-product-info">
@@ -1057,25 +1678,45 @@ export default {
     </template>
 
     <div
-      v-if="store.cartCount > 0 && !selected && !preview"
+      v-if="store.cartCount > 0 && !preview"
       class="floating-cart-pill"
       :class="{ 'hide-on-desktop-bag': consumerMode === 'taobao' }"
     >
       <span>已选 {{ store.cartCount }} 件商品</span>
-      <button type="button" aria-label="去结算" @click="go('/cart')">
+      <button type="button" aria-label="去结算" @click="goCheckoutFromFloating">
         去结算 <Icon name="chevronRight" :size="14" />
       </button>
     </div>
 
-    <HomeProductQuickModal
-      v-if="selected"
-      :product="selected"
-      :shop-title="currentShopName(selected)"
-      :preview="preview"
-      @close="selected = null"
-      @added="bagRefreshKey += 1"
-      @switch-product="(alt) => (selected = alt)"
-    />
+    <footer class="campus-footer" aria-label="平台服务保障">
+      <div class="campus-footer-pillars">
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="shield" :size="16" /></span>
+          <div>
+            <strong>校内严选现货</strong>
+            <small>门店实时库存直连，拒绝虚标缺货</small>
+          </div>
+        </div>
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="clock" :size="16" /></span>
+          <div>
+            <strong>下课 5 分钟秒取</strong>
+            <small>线上下单凭 6 位自提码或二维码核销</small>
+          </div>
+        </div>
+        <div class="campus-footer-pillar">
+          <span class="campus-footer-icon"><Icon name="sparkles" :size="16" /></span>
+          <div>
+            <strong>AI 预算智能搭配</strong>
+            <small>实时核验全校在售商品与组合总价</small>
+          </div>
+        </div>
+      </div>
+      <div class="campus-footer-bottom">
+        <span>青柠校园 · Campus Market</span>
+        <span>校园即时零售与智能导购平台</span>
+      </div>
+    </footer>
 
     <HomeImageSearchModal
       v-if="imageSearchOpen"
@@ -1086,13 +1727,10 @@ export default {
       @open-detail="
         (prod) => {
           imageSearchOpen = false;
-          showDetail(prod);
+          openDetailInNewTab(prod);
         }
       "
-      @open-login="
-        imageSearchOpen = false;
-        openLogin();
-      "
+      @open-login="openImageSearchLogin"
       @cart-added="bagRefreshKey += 1"
     />
   </ConsumerShell>

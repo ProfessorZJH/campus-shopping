@@ -15,6 +15,7 @@ public class MessagePO {
     private String conversationId;
     private String role;
     private String content;
+    private String blocksJson;
     private Instant createdAt;
     private String accessFingerprint;
     private boolean citationsRecorded;

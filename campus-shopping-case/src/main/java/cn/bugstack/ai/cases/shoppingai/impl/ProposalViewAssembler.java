@@ -4,8 +4,10 @@ import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
+import cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,8 +25,13 @@ public final class ProposalViewAssembler {
     private ProposalViewAssembler() {}
 
     public static List<ProposalView> assemble(List<ProposalVO> proposals, ICatalogService catalog) {
+        return assemble(proposals, catalog, Instant.now());
+    }
+
+    public static List<ProposalView> assemble(List<ProposalVO> proposals, ICatalogService catalog, Instant now) {
         if (proposals == null || proposals.isEmpty()) return List.of();
         Objects.requireNonNull(catalog);
+        Instant effectiveNow = now == null ? Instant.now() : now;
 
         List<ProposalItemVO> items = proposals
             .stream()
@@ -34,7 +41,7 @@ public final class ProposalViewAssembler {
         Set<String> publicProducts = publicProducts(items, offers, catalog);
         return proposals
             .stream()
-            .map(p -> view(p, offers, publicProducts))
+            .map(p -> view(p, offers, publicProducts, effectiveNow))
             .toList();
     }
 
@@ -70,9 +77,10 @@ public final class ProposalViewAssembler {
         return result;
     }
 
-    private static ProposalView view(ProposalVO proposal, Map<String, SkuOfferVO> offers, Set<String> publicProducts) {
+    private static ProposalView view(ProposalVO proposal, Map<String, SkuOfferVO> offers, Set<String> publicProducts, Instant now) {
+        List<ProposalItemVO> displayItems = ProposalAggregate.resolveConfirmedItems(proposal).orElse(proposal.items());
         List<ProposalView.ProposalItemView> items = new ArrayList<>();
-        for (ProposalItemVO item : proposal.items()) {
+        for (ProposalItemVO item : displayItems) {
             Resolution resolution = candidate(item, offers.get(item.skuId()));
             if (resolution.productId() == null) {
                 items.add(new ProposalView.ProposalItemView(item, null, false, resolution.reason()));
@@ -82,7 +90,11 @@ public final class ProposalViewAssembler {
                 items.add(new ProposalView.ProposalItemView(item, resolution.productId(), true, null));
             }
         }
-        return new ProposalView(proposal.id(), proposal.status(), items, proposal.expiresAt());
+        String effectiveStatus = proposal.status();
+        if ("PENDING".equals(effectiveStatus) && proposal.expiresAt() != null && !now.isBefore(proposal.expiresAt())) {
+            effectiveStatus = "EXPIRED";
+        }
+        return new ProposalView(proposal.id(), effectiveStatus, items, proposal.expiresAt());
     }
 
     private static Resolution candidate(ProposalItemVO item, SkuOfferVO offer) {

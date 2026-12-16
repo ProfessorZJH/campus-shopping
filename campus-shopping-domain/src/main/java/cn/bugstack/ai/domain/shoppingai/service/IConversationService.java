@@ -24,7 +24,42 @@ public interface IConversationService {
         java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO> citations,
         String accessFingerprint
     );
+
+    default void appendTurn(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO> citations,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO> blocks,
+        String accessFingerprint
+    ) {
+        appendTurn(turn, question, answer, citations, accessFingerprint);
+    }
+
+    /** 在同一事务内先完成租约 CAS 校验再通过回调生成最终绑定了提案元数据的 blocks[]，确保过期/取消令牌零脏写。 */
+    default void appendTurn(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO> citations,
+        String accessFingerprint,
+        java.util.function.Supplier<java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO>> blocksAfterTurnClaimed
+    ) {
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO> resolved =
+            blocksAfterTurnClaimed == null ? java.util.List.of() : blocksAfterTurnClaimed.get();
+        if (resolved == null || resolved.isEmpty()) {
+            appendTurn(turn, question, answer, citations, accessFingerprint);
+        } else {
+            appendTurn(turn, question, answer, citations, resolved, accessFingerprint);
+        }
+    }
+
     void releaseTurn(ConversationTurnVO turn);
     ConversationTurnStatusVO turnStatus(String actor, String conversation);
     ConversationTurnStatusVO requestTurnCancel(String actor, String conversation);
+
+    /** 重命名本人导购会话标题；校验 1..60 字且禁止控制字符，仅会话归属人可操作。 */
+    default ConversationVO renameConversation(String actor, String conversation, String title) {
+        throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.UN_ERROR);
+    }
 }

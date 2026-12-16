@@ -102,40 +102,40 @@ export interface CampusSceneCard {
 
 export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
   {
-    code: 'morning-coffee',
-    title: '早八咖啡提神',
-    subtitle: '冰拿铁与低糖茶饮现货',
-    categoryCode: 'drink',
-    tone: 'amber',
-    img: './images/category-drinks.webp',
-    aiPrompt: '预算20元以内，帮我搭一份早课提神饮品，要校内有货的',
-  },
-  {
-    code: 'night-snack',
-    title: '深夜食堂夜宵',
-    subtitle: '熬夜充能 · 泡面速食自提',
-    categoryCode: 'food',
-    tone: 'lavender',
-    img: './images/category-snacks.webp',
-    aiPrompt: '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶',
+    code: 'dorm-daily',
+    title: '宿舍必备',
+    subtitle: '宿舍日用好物',
+    categoryCode: 'daily',
+    tone: 'sky',
+    img: './images/prod-desk-lamp.jpg',
+    aiPrompt: '预算30元以内，帮我推荐校内有货的宿舍必备好物清单',
   },
   {
     code: 'exam-kit',
-    title: '考试急救文具',
-    subtitle: '考场必备 · 中性笔活页本',
+    title: '考试文具',
+    subtitle: '备考一站购齐',
     categoryCode: 'stationery',
-    tone: 'sky',
-    img: './images/category-stationery.webp',
+    tone: 'lavender',
+    img: './images/prod-gel-pens.jpg',
     aiPrompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
   },
   {
-    code: 'fresh-fruit',
-    title: '鲜切水果VC',
-    subtitle: '当日现切 · 课间鲜果杯',
-    categoryCode: 'fruit',
+    code: 'night-snack',
+    title: '零食补给',
+    subtitle: '夜宵囤货充能',
+    categoryCode: 'food',
+    tone: 'amber',
+    img: './images/prod-campus-snacks.jpg',
+    aiPrompt: '预算25元以内，帮我搭配一份宿舍夜宵零食和饮品',
+  },
+  {
+    code: 'morning-coffee',
+    title: '茶饮冲调',
+    subtitle: '咖啡茶饮即取',
+    categoryCode: 'drink',
     tone: 'peach',
-    img: './images/category-fruit.webp',
-    aiPrompt: '推荐一份校内当日现切鲜果杯，预算20元以内',
+    img: './images/prod-iced-latte.jpg',
+    aiPrompt: '预算20元以内，帮我搭一份早八提神咖啡或无糖茶饮',
   },
 ];
 
@@ -159,22 +159,39 @@ export function resolveSceneMinPriceCent(
   return min;
 }
 
+export function resolveSceneInStockCount(
+  products: Array<{ categoryCode?: string; skus?: DiscoverySkuItem[] }> | null | undefined,
+  categoryCode: string,
+): number {
+  if (!Array.isArray(products) || !categoryCode) return 0;
+  return products.filter(
+    (p) =>
+      p?.categoryCode === categoryCode &&
+      Array.isArray(p?.skus) &&
+      p.skus.some((s) => s?.status === 'ACTIVE' && Number(s?.available) > 0),
+  ).length;
+}
+
 export const CAMPUS_AI_QUICK_PROMPTS: Array<{ label: string; prompt: string }> = [
   {
-    label: '25元夜宵组合',
-    prompt: '预算25元以内，帮我搭配一份夜宵，要泡面和无糖乌龙茶',
+    label: '30元内宿舍好物',
+    prompt: '预算30元以内，帮我推荐校内有货的宿舍日用好物清单',
   },
   {
-    label: '35元考试文具',
-    prompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
+    label: '考试文具搭配',
+    prompt: '预算35元以内，帮我配齐考试要用的中性笔和笔记本，要校内现货',
   },
   {
-    label: '100元内降噪耳机',
-    prompt: '100元以内推荐一款自习室用的蓝牙耳机，要最划算有货的',
+    label: '早八早餐推荐',
+    prompt: '预算20元以内，帮我搭一份早课提神咖啡和纯奶早餐',
   },
   {
-    label: '自提与未取退款',
-    prompt: '到店自提怎么取货？如果临时去不了怎么退款？',
+    label: '深夜零食推荐',
+    prompt: '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶',
+  },
+  {
+    label: '校内现货查找',
+    prompt: '帮我找校内当前有现货且高性价比的日常补给组合',
   },
 ];
 
@@ -315,6 +332,7 @@ import ProductImage from './ProductImage.vue';
 import { pathId } from '../services/page-utils.js';
 import { go } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 
 const props = withDefaults(
   defineProps<{
@@ -340,6 +358,19 @@ const props = withDefaults(
   },
 );
 
+function navigateProtected(path: string, reason: string) {
+  if (props.preview || props.user) {
+    go(path);
+    return;
+  }
+  openAuthModal({
+    reason,
+    onSuccess: () => {
+      go(path);
+    },
+  });
+}
+
 const emit = defineEmits<{
   'select-category': [code: string];
   'toggle-merchant': [merchantId: string];
@@ -351,6 +382,7 @@ const emit = defineEmits<{
   'open-login': [];
 }>();
 
+const HERO_CAMPUS_BG = './images/hero-campus-ai-banner.jpg';
 const banners = HERO_BANNERS;
 const bannerIdx = ref(0);
 const aiDraft = ref('');
@@ -360,18 +392,24 @@ let bannerTimer: ReturnType<typeof setInterval> | null = null;
 const sceneCards = CAMPUS_SCENE_CARDS;
 const daypart = computed(() => resolveCampusDaypart());
 
-const daypartAiPrompt = computed(() => {
-  const code = daypart.value.code;
-  if (code === 'MORNING') return '预算20元以内，帮我搭一份早课提神咖啡和鲜奶早餐';
-  if (code === 'NOON') return '预算25元以内，帮我搭一份午间冰饮和鲜切水果';
-  if (code === 'AFTERNOON') return '预算35元以内，帮我配齐图书馆自习文具和无糖茶饮';
-  return '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶';
-});
-
-function scenePriceText(categoryCode: string): string {
-  const cent = resolveSceneMinPriceCent(props.products, categoryCode);
-  return cent > 0 ? '现货 ' + money(cent) + ' 起' : '校内现货自提';
+function categoryIconName(code: string): string {
+  const key = String(code || '').toLowerCase();
+  if (key.includes('daily')) return 'home';
+  if (key.includes('digital')) return 'sparkles';
+  if (key.includes('drink')) return 'clock';
+  if (key.includes('food') || key.includes('snack')) return 'package';
+  if (key.includes('fruit')) return 'flame';
+  if (key.includes('stationery') || key.includes('book')) return 'book';
+  return 'box';
 }
+
+const greetingTitle = computed(() => {
+  const code = daypart.value.code;
+  if (code === 'MORNING') return '上午好';
+  if (code === 'NOON') return '中午好';
+  if (code === 'AFTERNOON') return '下午好';
+  return '晚上好';
+});
 
 const userGreeting = computed(() => props.user?.displayName || props.user?.username || '同学你好');
 
@@ -420,101 +458,151 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- ==================== 默认校园即时零售 2.0 首屏（4大校园场景搭配卡 + 实时AI导购直达 + 完整校内自提门店） ==================== -->
+  <!-- ==================== 青柠校园消费级首屏（左紧凑分类 + 中 AI 导购旗舰卡&4场景 + 右精简用户服务） ==================== -->
   <section
     v-if="consumerMode === 'taobao'"
-    class="campus-command-bar campus-scene-stage"
-    aria-label="校园即时零售导览"
+    class="tb25-bento-stage campus-command-bar"
+    aria-label="校园智能导购与快捷分类"
   >
-    <div class="campus-scene-top hero-shopping">
-      <div class="campus-scene-top-left">
-        <strong class="campus-scene-heading">校园场景搭配 · 极速自提</strong>
-        <span class="campus-ai-badge hero-title">AI 导购</span>
-        <span class="campus-daypart-pill">
-          <Icon name="clock" :size="11" />{{ daypart.label }}
-        </span>
+    <!-- 左栏：清晰舒展的商品分类导航（仅展示真实接口分类，消除与下方重复分类条） -->
+    <aside class="tb25-cat-rail" aria-label="商品分类导航">
+      <button
+        type="button"
+        class="tb25-cat-promo"
+        :class="{ active: !category }"
+        @click="emit('reset-channel')"
+      >
+        <Icon name="grid" :size="17" />
+        <span>全部分类</span>
+      </button>
+      <div class="tb25-cat-list">
+        <button
+          v-for="c in categories"
+          :key="'rail-cat-' + c.code"
+          type="button"
+          class="tb25-cat-row"
+          :class="{ active: category === c.code }"
+          @click="emit('select-category', c.code)"
+        >
+          <span class="tb25-cat-row-left">
+            <Icon :name="categoryIconName(c.code)" :size="17" class="tb25-cat-icon" />
+            <span class="tb25-cat-name">{{ c.name }}</span>
+          </span>
+          <Icon name="chevronRight" :size="15" class="tb25-cat-arrow" />
+        </button>
       </div>
-      <div class="campus-scene-top-right">
-        <form class="campus-ai-form is-inline-head" @submit.prevent="launchAiGuide()">
-          <Icon name="sparkles" :size="14" class="campus-ai-input-icon" />
+    </aside>
+
+    <!-- 中栏：旗舰 AI 智能导购英雄区 + 4 校园真实消费场景卡 -->
+    <div class="tb25-center-bento">
+      <div class="tb25-ai-hero hero-shopping">
+        <img class="tb25-ai-hero-bg" :src="HERO_CAMPUS_BG" alt="" aria-hidden="true" />
+        <div class="tb25-ai-hero-copy">
+          <div class="tb25-ai-hero-head">
+            <h2 class="hero-title">校园智能导购</h2>
+          </div>
+          <p class="tb25-ai-hero-sub">一句话帮你挑好校园好物</p>
+          <div class="tb25-ai-chips" aria-label="快捷导购场景">
+            <button
+              v-for="item in quickPrompts"
+              :key="item.label"
+              type="button"
+              class="tb25-ai-chip"
+              @click="launchAiGuide(item.prompt)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
+        <form class="tb25-ai-hero-form" @submit.prevent="launchAiGuide()">
+          <Icon name="sparkles" :size="19" class="tb25-ai-input-icon" />
           <input
             v-model="aiDraft"
             type="text"
-            placeholder="试试：25元搭夜宵 / 35元考试文具"
+            placeholder="试试说：30 元内的宿舍必备好物清单"
             aria-label="向 AI 导购描述预算和需求"
           />
-          <button type="submit" class="campus-ai-submit">问 AI 导购</button>
+          <button
+            type="submit"
+            class="tb25-ai-send-btn"
+            aria-label="发送给 AI 导购"
+            title="发送给 AI 导购"
+          >
+            <Icon name="send" :size="18" />
+          </button>
         </form>
       </div>
-    </div>
 
-    <div class="campus-scene-grid" aria-label="校园场景推荐">
-      <article
-        v-for="scene in sceneCards"
-        :key="scene.code"
-        class="campus-scene-card"
-        :class="['tone-' + scene.tone, { active: category === scene.categoryCode }]"
-        @click="emit('select-category', scene.categoryCode)"
-      >
-        <div class="campus-scene-copy">
-          <h3>{{ scene.title }}</h3>
-          <b class="campus-scene-price">{{ scenePriceText(scene.categoryCode) }}</b>
-          <small>{{ scene.subtitle }}</small>
-          <button
-            type="button"
-            class="campus-scene-ai-mini"
-            @click.stop="launchAiGuide(scene.aiPrompt)"
-          >
-            <Icon name="sparkles" :size="10" />AI 帮搭
-          </button>
-        </div>
-        <img class="campus-scene-art" :src="scene.img" :alt="scene.title" />
-      </article>
-    </div>
-
-    <div v-if="shops.length" class="campus-store-bar" aria-label="校内自提门店">
-      <div class="campus-store-bar-head">
-        <span class="campus-store-title"><Icon name="store" :size="13" />校内自提门店</span>
-        <div class="tb-store-strip-actions">
-          <button
-            v-if="merchant"
-            type="button"
-            class="tb-store-reset"
-            @click="emit('clear-merchant')"
-          >
-            查看全部门店
-          </button>
-          <button
-            v-if="merchant"
-            type="button"
-            class="store-enter-inline"
-            @click="go('/shops/' + pathId(merchant))"
-          >
-            进店主页 <Icon name="chevronRight" :size="11" />
-          </button>
-        </div>
-      </div>
-      <div class="campus-store-grid">
+      <div class="tb25-center-bottom" aria-label="校园消费场景推荐">
         <button
-          v-for="(m, idx) in shops"
-          :key="m.merchantId"
+          v-for="scene in sceneCards"
+          :key="scene.code"
           type="button"
-          class="campus-store-item merchant-card"
-          :class="{ active: merchant === m.merchantId }"
-          @click="emit('toggle-merchant', m.merchantId)"
+          class="tb25-scene-tile"
+          :class="{ active: category === scene.categoryCode }"
+          @click="emit('select-category', scene.categoryCode)"
         >
-          <ProductImage
-            class="campus-store-avatar"
-            :src="resolveStorePhoto(m, idx)"
-            :alt="m.name"
-          />
-          <div class="campus-store-copy">
-            <strong>{{ m.name }}</strong>
-            <small>{{ m.location || m.storeName || '校内门店到店自提' }}</small>
+          <div class="tb25-scene-thumb">
+            <ProductImage :src="scene.img" :alt="scene.title" />
           </div>
+          <div class="tb25-scene-meta">
+            <div class="tb25-scene-head">
+              <strong>{{ scene.title }}</strong>
+            </div>
+            <small>{{ scene.subtitle }}</small>
+          </div>
+          <Icon name="chevronRight" :size="15" class="tb25-scene-arrow" />
         </button>
       </div>
     </div>
+
+    <!-- 右栏：舒适清晰的用户服务卡（零虚假等级、零重复 AI 入口、零无效大留白） -->
+    <aside class="tb25-user-card" aria-label="用户服务">
+      <div class="tb25-user-top">
+        <span class="tb25-user-avatar">{{ userInitial }}</span>
+        <div class="tb25-user-copy">
+          <strong>{{
+            user ? greetingTitle + '，' + userGreeting : greetingTitle + '，同学'
+          }}</strong>
+          <small>{{ user ? '校内现货 · 凭码自提' : '登录后同步购物车与自提码' }}</small>
+        </div>
+      </div>
+
+      <div class="tb25-user-shortcuts">
+        <button type="button" @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)">
+          <span class="tb25-shortcut-icon is-blue"><Icon name="order" :size="21" /></span>
+          <span>我的订单</span>
+        </button>
+        <button type="button" @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)">
+          <span class="tb25-shortcut-icon is-coral"><Icon name="heart" :size="21" /></span>
+          <span>收藏</span>
+        </button>
+        <button type="button" @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)">
+          <span class="tb25-shortcut-icon is-amber"><Icon name="shield" :size="21" /></span>
+          <span>售后/退款</span>
+        </button>
+      </div>
+
+      <div class="tb25-user-footer">
+        <button
+          v-if="!user && !preview"
+          type="button"
+          class="tb25-user-cta"
+          @click="emit('open-login')"
+        >
+          登录 / 注册
+        </button>
+        <button
+          v-else
+          type="button"
+          class="tb25-user-cta"
+          @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
+        >
+          <Icon name="qrCode" :size="16" />
+          <span>查看自提码</span>
+        </button>
+      </div>
+    </aside>
   </section>
 
   <!-- ==================== REPLICA 2：京东 PC 版 ==================== -->

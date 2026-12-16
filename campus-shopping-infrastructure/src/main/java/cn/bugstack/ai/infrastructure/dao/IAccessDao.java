@@ -39,7 +39,8 @@ public interface IAccessDao {
         @Param("action") String action,
         @Param("target") String target,
         @Param("merchantId") String merchantId,
-        @Param("detail") String detail
+        @Param("detail") String detail,
+        @Param("createdAt") Instant createdAt
     );
     List<AuditLogPO> auditLogs(
         @Param("merchantId") String merchantId,

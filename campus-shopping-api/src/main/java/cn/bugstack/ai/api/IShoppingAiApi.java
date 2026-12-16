@@ -13,6 +13,8 @@ public interface IShoppingAiApi {
     Response<KnowledgeDebugResponseDTO> debugRetrieval(KnowledgeDebugRequestDTO request, Principal principal);
     /** 本人会话列表。 */
     Response<List<ConversationResponseDTO>> conversations(int page, int size, Principal principal);
+    /** 重命名本人导购会话标题。 */
+    Response<ConversationResponseDTO> renameConversation(String conversationId, RenameConversationRequestDTO request, Principal principal);
     /** 加载已重新核验知识权限的历史回答。 */
     Response<List<MessageResponseDTO>> history(String conversationId, Principal principal);
     /** 查询本人当前会话轮次状态，不返回内部租约令牌。 */

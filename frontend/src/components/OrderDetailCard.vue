@@ -68,26 +68,48 @@ export function shortOrderId(raw?: string | null): string {
   return raw.length > 12 ? raw.slice(0, 8).toUpperCase() : raw;
 }
 
-export function resolveOrderStatusTone(status?: string | null): 'ok' | 'muted' | 'warn' {
+export function resolveOrderStatusTone(
+  status?: string | null,
+  afterSaleStatus?: string | null,
+): 'ok' | 'muted' | 'warn' {
+  if (
+    afterSaleStatus === 'REQUESTED' ||
+    afterSaleStatus === 'DISPUTED' ||
+    afterSaleStatus === 'REJECTED'
+  ) {
+    return 'warn';
+  }
+  if (afterSaleStatus === 'APPROVED' || afterSaleStatus === 'REFUNDED') {
+    return 'muted';
+  }
   if (status === 'PAID' || status === 'COMPLETED') return 'ok';
   if (status === 'CANCELED' || status === 'REFUNDED') return 'muted';
   return 'warn';
 }
 
 export function resolveOrderCardStatusText(
-  order: Pick<OrderCardView, 'status' | 'pickup'> | null | undefined,
+  order: Pick<OrderCardView, 'status' | 'pickup' | 'afterSale'> | null | undefined,
   fallbackLabel: (status: string) => string,
 ): string {
   if (!order) return '—';
+  const asStatus = order.afterSale?.status;
+  if (asStatus === 'REQUESTED') return '退款处理中';
+  if (asStatus === 'DISPUTED') return '争议裁决中';
+  if (asStatus === 'APPROVED' || asStatus === 'REFUNDED') return '已退款';
+  if (asStatus === 'REJECTED') return '退款已驳回（可申诉）';
   if (order.status === 'PAID' && order.pickup?.status === 'READY') return '待自提';
   if (order.status === 'PAID' && order.pickup?.status === 'PREPARING') return '备餐中';
   return fallbackLabel(order.status);
 }
 
 export function resolveOrderCardActionText(
-  order: Pick<OrderCardView, 'status' | 'pickup' | 'reviewed'> | null | undefined,
+  order: Pick<OrderCardView, 'status' | 'pickup' | 'reviewed' | 'afterSale'> | null | undefined,
 ): string {
   if (!order) return '查看详情';
+  const asStatus = order.afterSale?.status;
+  if (asStatus && ['REQUESTED', 'DISPUTED', 'APPROVED', 'REFUNDED'].includes(asStatus)) {
+    return '查看详情';
+  }
   if (order.status === 'PENDING_PAYMENT') return '去付款';
   if (order.status === 'PAID' && order.pickup?.status === 'READY') return '看取件码';
   if (order.status === 'PAID') return '看进度';
@@ -96,9 +118,13 @@ export function resolveOrderCardActionText(
 }
 
 export function isOrderCtaUrgent(
-  order: Pick<OrderCardView, 'status' | 'pickup'> | null | undefined,
+  order: Pick<OrderCardView, 'status' | 'pickup' | 'afterSale'> | null | undefined,
 ): boolean {
   if (!order) return false;
+  const asStatus = order.afterSale?.status;
+  if (asStatus && ['REQUESTED', 'DISPUTED', 'APPROVED', 'REFUNDED'].includes(asStatus)) {
+    return false;
+  }
   return (
     order.status === 'PENDING_PAYMENT' ||
     (order.status === 'PAID' && order.pickup?.status === 'READY')
@@ -363,14 +389,39 @@ function onEscapeReview() {
         <Icon name="store" :size="15" />{{ merchantTitle }}
         <Icon name="chevronRight" :size="13" />
       </span>
-      <b :class="resolveOrderStatusTone(order.status)">
+      <b :class="resolveOrderStatusTone(order.status, order.afterSale?.status)">
         {{ resolveOrderCardStatusText(order, orderStatusLabel) }}
       </b>
     </div>
 
     <div v-if="hasRitualBadges" class="order-ritual-badges">
-      <span v-if="order.pickup?.pickupCode" class="pickup-queue-badge">
-        取餐号 {{ order.pickup.pickupCode }}
+      <span
+        v-if="
+          order.pickup?.pickupCode &&
+          ['READY', 'CONSUMED'].includes(order.pickup?.status || '') &&
+          !['REQUESTED', 'DISPUTED', 'APPROVED', 'REFUNDED'].includes(order.afterSale?.status || '')
+        "
+        class="pickup-queue-badge"
+      >
+        取件码 {{ order.pickup.pickupCode }}
+      </span>
+      <span
+        v-else-if="
+          order.pickup?.pickupCode &&
+          ['REQUESTED', 'DISPUTED'].includes(order.afterSale?.status || '')
+        "
+        class="pickup-queue-badge is-paused"
+      >
+        取件码已暂停
+      </span>
+      <span
+        v-else-if="
+          order.pickup?.pickupCode &&
+          !['APPROVED', 'REFUNDED'].includes(order.afterSale?.status || '')
+        "
+        class="slot-chip"
+      >
+        备货中 · 排队号 {{ order.pickup.pickupCode }}
       </span>
       <span v-if="order.pickupSlot && order.pickupSlot !== 'IMMEDIATE'" class="slot-chip">
         {{ order.pickupSlot }}

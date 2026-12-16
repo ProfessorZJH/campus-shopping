@@ -20,6 +20,7 @@ public class ProductionSecurityGuard {
 
     private static final String DEFAULT_LOCAL_AI_URL = "http://127.0.0.1:8100";
     private static final int MIN_AI_SERVICE_KEY_LENGTH = 24;
+    private static final int MIN_AI_SECRET_MASTER_KEY_LENGTH = 32;
     private static final int MIN_ADMIN_PASSWORD_LENGTH = 12;
     private static final int MIN_DISTINCT_SECRET_CHARS = 6;
 
@@ -132,10 +133,7 @@ public class ProductionSecurityGuard {
         String aiUrl = firstDefined(environment, "campus.ai.url", "AI_SERVICE_URL").trim();
         String aiKey = firstDefined(environment, "campus.ai.service-key", "AI_SERVICE_KEY");
         boolean requireTlsAi = boolProperty(environment, "campus.security.require-tls-ai", "CAMPUS_SECURITY_REQUIRE_TLS_AI", false);
-        boolean aiFeaturesEnabled =
-            boolProperty(environment, "campus.ai.agent-runtime.enabled", "AI_AGENT_RUNTIME_ENABLED", false) ||
-            boolProperty(environment, "campus.ai.agent-consumer-readonly.enabled", "AI_AGENT_CONSUMER_READONLY_ENABLED", false) ||
-            boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
+        boolean aiFeaturesEnabled = boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
 
         if (requireTlsAi && aiUrl.isEmpty()) {
             throw new IllegalStateException("启用严格 AI TLS 校验时必须配置合法的 AI_SERVICE_URL");
@@ -148,6 +146,11 @@ public class ProductionSecurityGuard {
         boolean aiConfigured = !aiKey.isEmpty() || explicitAiUrl || requireTlsAi || aiFeaturesEnabled;
         if (aiConfigured && !isStrongAiServiceKey(aiKey)) {
             throw new IllegalStateException("生产环境配置 AI 服务时必须提供至少 24 位非占位的高强度 AI_SERVICE_KEY");
+        }
+
+        String secretMasterKey = firstDefined(environment, "campus.ai.secret.master-key", "AI_SECRET_MASTER_KEY");
+        if (!isStrongAiSecretMasterKey(secretMasterKey)) {
+            throw new IllegalStateException("生产环境必须配置至少 32 位非占位的高强度 AI_SECRET_MASTER_KEY 用于加密存储供应商密钥");
         }
     }
 
@@ -214,7 +217,15 @@ public class ProductionSecurityGuard {
     }
 
     private static boolean isStrongAiServiceKey(String key) {
-        if (key == null || key.length() < MIN_AI_SERVICE_KEY_LENGTH || !key.equals(key.trim())) {
+        return isStrongSecret(key, MIN_AI_SERVICE_KEY_LENGTH);
+    }
+
+    private static boolean isStrongAiSecretMasterKey(String key) {
+        return isStrongSecret(key, MIN_AI_SECRET_MASTER_KEY_LENGTH);
+    }
+
+    private static boolean isStrongSecret(String key, int minLength) {
+        if (key == null || key.length() < minLength || !key.equals(key.trim())) {
             return false;
         }
         for (int i = 0; i < key.length(); i++) {

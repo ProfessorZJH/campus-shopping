@@ -160,7 +160,6 @@ async function runImageSearch() {
     return;
   }
   if (!props.preview && !store.user) {
-    notify('请先登录后使用以图搜商品');
     emit('open-login');
     return;
   }

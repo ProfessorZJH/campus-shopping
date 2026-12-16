@@ -1,23 +1,31 @@
 <script>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue';
+import { ref, onMounted, onUnmounted, watch, computed, defineAsyncComponent } from 'vue';
 import { api } from './services/api.js';
 import Home from './pages/Home.vue';
-import Guide from './pages/Guide.vue';
-import Merchant from './pages/Merchant.vue';
-import ProductDetail from './pages/ProductDetail.vue';
-import Shop from './pages/Shop.vue';
-import Cart from './pages/Cart.vue';
-import Orders from './pages/Orders.vue';
-import Account from './pages/Account.vue';
-import MerchantOps from './pages/MerchantOps.vue';
-import Knowledge from './pages/Knowledge.vue';
-import KnowledgeDebug from './pages/KnowledgeDebug.vue';
-import Platform from './pages/Platform.vue';
-import RoleManager from './pages/RoleManager.vue';
 import AuthDialog from './components/AuthDialog.vue';
 import NotFound from './components/NotFound.vue';
 import QuickCommandBar from './components/QuickCommandBar.vue';
+
+const Guide = defineAsyncComponent(() => import('./pages/Guide.vue'));
+const ProductDetail = defineAsyncComponent(() => import('./pages/ProductDetail.vue'));
+const Shop = defineAsyncComponent(() => import('./pages/Shop.vue'));
+const Cart = defineAsyncComponent(() => import('./pages/Cart.vue'));
+const Orders = defineAsyncComponent(() => import('./pages/Orders.vue'));
+const Account = defineAsyncComponent(() => import('./pages/Account.vue'));
+const Merchant = defineAsyncComponent(() => import('./pages/Merchant.vue'));
+const MerchantOps = defineAsyncComponent(() => import('./pages/MerchantOps.vue'));
+const Knowledge = defineAsyncComponent(() => import('./pages/Knowledge.vue'));
+const KnowledgeDebug = defineAsyncComponent(() => import('./pages/KnowledgeDebug.vue'));
+const Platform = defineAsyncComponent(() => import('./pages/Platform.vue'));
+const RoleManager = defineAsyncComponent(() => import('./pages/RoleManager.vue'));
+const AiProviders = defineAsyncComponent(() => import('./pages/AiProviders.vue'));
 import { backofficeRoutes } from './services/backoffice-metadata.js';
+import {
+  AUTH_PROMPTS,
+  authModalState,
+  closeAuthModal,
+  openAuthModal,
+} from './services/auth-prompt';
 import {
   store,
   setRoute,
@@ -46,6 +54,7 @@ export default {
     KnowledgeDebug,
     Platform,
     RoleManager,
+    AiProviders,
   },
   setup() {
     const current = computed(() => {
@@ -55,9 +64,10 @@ export default {
       if (r === '/merchant/knowledge' || r === '/admin/knowledge') return 'Knowledge';
       if (r === '/merchant/knowledge/debug' || r === '/admin/knowledge/debug')
         return 'KnowledgeDebug';
+      if (r === '/admin/ai-providers') return 'AiProviders';
       if (backofficeRoutes.includes(r) && r.startsWith('/merchant')) return 'MerchantOps';
       if (backofficeRoutes.includes(r) && r.startsWith('/admin')) return 'Platform';
-      if (r.startsWith('/product/')) return 'ProductDetail';
+      if (r.startsWith('/product/') || r.startsWith('/detail/')) return 'ProductDetail';
       if (r.startsWith('/shops/')) return 'Shop';
       if (r === '/cart') return 'Cart';
       if (r === '/orders' || r.startsWith('/orders/')) return 'Orders';
@@ -77,6 +87,7 @@ export default {
         'Knowledge',
         'KnowledgeDebug',
         'RoleManager',
+        'AiProviders',
       ].includes(current.value),
     );
     let version = 0,
@@ -91,7 +102,8 @@ export default {
         (backoffice.value &&
           (restoredIdentity !== identity ||
             (store.route.startsWith('/admin') && !store.workspace) ||
-            (store.route.startsWith('/merchant') && !store.merchants.length)));
+            (store.route.startsWith('/merchant') &&
+              (!store.merchants.length || !store.merchantId))));
       if (needsBlockingGate) ready.value = false;
       contextError.value = '';
       authRequired.value = false;
@@ -146,7 +158,20 @@ export default {
       window.removeEventListener('hashchange', setRoute);
     });
     watch([() => store.route, () => store.identityVersion], refresh);
-    return { store, current, ready, contextError, authRequired, loginOpen, refresh };
+    function openBackofficeLogin() {
+      openAuthModal({ reason: AUTH_PROMPTS.backoffice });
+    }
+    return {
+      store,
+      current,
+      ready,
+      contextError,
+      authRequired,
+      authModalState,
+      openBackofficeLogin,
+      closeAuthModal,
+      refresh,
+    };
   },
 };
 </script>
@@ -155,20 +180,22 @@ export default {
   <div
     class="application"
     :class="{
+      'ai-guide-mode': current === 'Guide',
       'admin-mode':
         current === 'Merchant' ||
         current === 'MerchantOps' ||
         current === 'Platform' ||
         current === 'Knowledge' ||
         current === 'KnowledgeDebug' ||
-        current === 'RoleManager',
+        current === 'RoleManager' ||
+        current === 'AiProviders',
     }"
   >
     <div v-if="!ready" class="inline-loading" role="status">正在恢复身份与权限…</div>
     <div v-else-if="authRequired" class="mobile-empty">
       <h1>请先登录</h1>
       <p>登录后继续访问当前后台页面</p>
-      <button class="teal-button" @click="loginOpen = true">登录</button>
+      <button class="teal-button" @click="openBackofficeLogin">登录</button>
     </div>
     <div v-else-if="contextError" class="inline-error">
       {{ contextError }} <button @click="refresh">重试</button>
@@ -178,7 +205,11 @@ export default {
       :is="current"
       :key="store.route + ':' + store.identityVersion + ':' + store.merchantId"
     />
-    <AuthDialog v-if="loginOpen" @close="loginOpen = false" />
+    <AuthDialog
+      v-if="authModalState.open"
+      :prompt-text="authModalState.promptText"
+      @close="closeAuthModal(false)"
+    />
     <QuickCommandBar />
     <div v-if="store.toast" class="toast" role="status">{{ store.toast }}</div>
   </div>

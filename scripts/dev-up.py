@@ -21,8 +21,7 @@ def read_env(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--vector', action='store_true', help='同时启动 Qdrant；需配置 QDRANT_URL')
-    args = parser.parse_args()
+    parser.parse_args()
     if not shutil.which('docker'):
         parser.exit(2, '未找到 Docker。没有执行构建或启动。\n')
     subprocess.run(['docker', 'compose', 'version'], check=True, cwd=ROOT)
@@ -31,9 +30,7 @@ def main():
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         module.generate(ROOT / '.env')
     env = read_env(ROOT / '.env')
-    if args.vector and not env.get('QDRANT_URL'):
-        parser.exit(2, '启用 --vector 前请在 .env 设置 QDRANT_URL=http://qdrant:6333。\n')
-    command = ['docker', 'compose', '-f', 'compose.yml', '-f', 'compose.local.yml'] + (['--profile', 'vector'] if args.vector else [])
+    command = ['docker', 'compose', '-f', 'compose.yml', '-f', 'compose.local.yml']
     subprocess.run(command + ['config', '--quiet'], check=True, cwd=ROOT)
     subprocess.run(command + ['up', '--build', '-d'], check=True, cwd=ROOT)
     base = 'http://127.0.0.1:' + env.get('APP_PORT', '8091')

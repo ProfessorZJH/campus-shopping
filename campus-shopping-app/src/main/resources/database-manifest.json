@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "fd9df3d82b874ddb4c23317ec8ee2c41e974317ad03a7b685982ba7f63f622a4",
+  "schemaFingerprint": "b1ca28104ab1d44f41a0d2daab0c4f76234f0a2c41d25cb58e0af99799e78c68",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -121,6 +121,21 @@
       "version": "V20261208_01",
       "file": "V20261208_01__async_outbox_task.sql",
       "sha256": "c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb"
+    },
+    {
+      "version": "V20261211_01",
+      "file": "V20261211_01__ai_message_blocks.sql",
+      "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
+    },
+    {
+      "version": "V20261214_01",
+      "file": "V20261214_01__ai_provider_routing.sql",
+      "sha256": "1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8"
+    },
+    {
+      "version": "V20261214_02",
+      "file": "V20261214_02__ai_provider_catalog_and_compat.sql",
+      "sha256": "9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f"
     }
   ]
 }

@@ -15,8 +15,9 @@ import StatusPanel from '../components/StatusPanel.vue';
 import { api, idempotency } from '../services/api.js';
 import { store, go, money, preview, notify } from '../services/store.js';
 import { DEMO_CART } from '../services/pages-demo.js';
-import { pathId, positiveInt } from '../services/page-utils.js';
-import { ref, computed, onMounted } from 'vue';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
+import { pathId, pickupSlotLabel, positiveInt } from '../services/page-utils.js';
+import { ref, computed, onMounted, watch } from 'vue';
 
 const PICKUP_SLOTS = [
   { value: 'IMMEDIATE', label: '立即取餐' },
@@ -25,18 +26,59 @@ const PICKUP_SLOTS = [
   { value: '18:00-18:30 晚课前', label: '18:00 晚课' },
   { value: '21:30-22:15 夜宵时段', label: '21:30 夜宵' },
 ];
-const REMARK_CHIPS = ['少冰', '去冰', '三分糖', '餐具', '放自提架'];
+const BASE_REMARK_CHIPS = ['需要餐具', '无需塑料袋', '放自提架', '尽快备货'];
+const DRINK_REMARK_CHIPS = ['少冰', '三分糖'];
+const formatCartMoney = (cent) => '¥' + (Number(cent || 0) / 100).toFixed(2);
+const CART_DRAFT_STORAGE_PREFIX = 'campus_cart_draft_v1:';
+
+function readCartDraft(actorId) {
+  try {
+    const raw = window.sessionStorage?.getItem(CART_DRAFT_STORAGE_PREFIX + (actorId || 'guest'));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCartDraft(actorId, payload) {
+  try {
+    window.sessionStorage?.setItem(
+      CART_DRAFT_STORAGE_PREFIX + (actorId || 'guest'),
+      JSON.stringify(payload),
+    );
+  } catch {}
+}
+
+function clearCartDraft(actorId) {
+  try {
+    window.sessionStorage?.removeItem(CART_DRAFT_STORAGE_PREFIX + (actorId || 'guest'));
+  } catch {}
+}
 
 export default {
   name: 'Cart',
   components: { CartMerchantGroupCard, ConsumerShell, StatusPanel },
   setup() {
     const scope = requestScope();
+    const initialDraft = readCartDraft(store.user?.userId || 'guest');
     const items = ref([]),
-      merchantId = ref(''),
-      checkedSkus = ref([]),
-      pickupSlot = ref('IMMEDIATE'),
-      buyerRemark = ref(''),
+      merchantId = ref(typeof initialDraft?.merchantId === 'string' ? initialDraft.merchantId : ''),
+      checkedSkus = ref(
+        Array.isArray(initialDraft?.checkedSkus) ? [...initialDraft.checkedSkus] : [],
+      ),
+      knownSkuIds = ref(
+        Array.isArray(initialDraft?.knownSkuIds) ? [...initialDraft.knownSkuIds] : [],
+      ),
+      pickupSlot = ref(
+        typeof initialDraft?.pickupSlot === 'string' && initialDraft.pickupSlot
+          ? initialDraft.pickupSlot
+          : 'IMMEDIATE',
+      ),
+      buyerRemark = ref(
+        typeof initialDraft?.buyerRemark === 'string' ? initialDraft.buyerRemark : '',
+      ),
       busy = ref(false),
       loading = ref(true),
       error = ref(''),
@@ -50,6 +92,24 @@ export default {
       confirmMerchant = ref({}),
       confirmTotal = ref(0);
     let confirmVersion = 0;
+
+    const needsLogin = computed(() => !preview && !store.user);
+    const openLogin = () => openAuthModal({ reason: AUTH_PROMPTS.navCart });
+
+    function persistDraft() {
+      if (preview || !store.user) return;
+      writeCartDraft(store.user?.userId || 'guest', {
+        merchantId: merchantId.value,
+        checkedSkus: checkedSkus.value,
+        knownSkuIds: knownSkuIds.value,
+        pickupSlot: pickupSlot.value,
+        buyerRemark: buyerRemark.value,
+      });
+    }
+
+    watch([merchantId, checkedSkus, knownSkuIds, pickupSlot, buyerRemark], persistDraft, {
+      deep: true,
+    });
 
     const groups = computed(() =>
       buildCartMerchantGroups(items.value, merchantId.value, checkedSkus.value),
@@ -73,6 +133,12 @@ export default {
         selectedCount: selected.value.length,
       }),
     );
+    const activeRemarkChips = computed(() => {
+      const hasDrink = selected.value.some((row) =>
+        /茶|咖啡|拿铁|美式|果汁|饮|奶茶|冷萃/.test(String(row?.title || '')),
+      );
+      return hasDrink ? [...DRINK_REMARK_CHIPS, ...BASE_REMARK_CHIPS] : BASE_REMARK_CHIPS;
+    });
     const merchantName = (id) =>
       items.value.find((i) => i.merchantId === id)?.merchantName ||
       store.merchants.find((m) => m.merchantId === id)?.name ||
@@ -99,11 +165,16 @@ export default {
 
     async function load() {
       const request = scope.begin();
-      loading.value = true;
       error.value = '';
       if (preview) {
+        loading.value = true;
         items.value = DEMO_CART.map((i) => ({ ...i }));
+      } else if (!store.user) {
+        items.value = [];
+        loading.value = false;
+        return;
       } else {
+        loading.value = true;
         try {
           const result = await api('/cart', { signal: request.signal });
           if (!request.current()) return;
@@ -117,9 +188,15 @@ export default {
       if (!request.current()) return;
       loading.value = false;
       store.cartCount = items.value.reduce((n, i) => n + Number(i.quantity || 0), 0);
-      const reconciled = reconcileCartSelection(items.value, merchantId.value, checkedSkus.value);
+      const reconciled = reconcileCartSelection(
+        items.value,
+        merchantId.value,
+        checkedSkus.value,
+        knownSkuIds.value,
+      );
       merchantId.value = reconciled.merchantId;
       checkedSkus.value = reconciled.checkedSkus;
+      knownSkuIds.value = items.value.map((i) => i.skuId);
     }
 
     onMounted(load);
@@ -248,12 +325,23 @@ export default {
       try {
         const created = await api('/orders', { method: 'POST', body, key: orderKey.value });
         if (!current()) return;
+        const orderedSkuSet = new Set(confirmItems.value.map((i) => i.skuId));
+        items.value = items.value.filter((i) => !orderedSkuSet.has(i.skuId));
+        store.cartCount = items.value.reduce((n, i) => n + Number(i.quantity || 0), 0);
+        clearCartDraft(store.user?.userId || 'guest');
         orderKey.value = '';
         fingerprint.value = '';
         buyerRemark.value = '';
         pickupSlot.value = 'IMMEDIATE';
         confirmRetryable.value = false;
         confirmOpen.value = false;
+        api('/cart')
+          .then((latest) => {
+            if (Array.isArray(latest)) {
+              store.cartCount = latest.reduce((n, i) => n + Number(i.quantity || 0), 0);
+            }
+          })
+          .catch(() => {});
         notify('订单已创建');
         go('/orders/' + pathId(created.orderId));
       } catch (e) {
@@ -272,12 +360,16 @@ export default {
     return {
       items,
       loading,
+      needsLogin,
+      openLogin,
       merchantId,
       checkedSkus,
       pickupSlot,
       buyerRemark,
       PICKUP_SLOTS,
-      REMARK_CHIPS,
+      activeRemarkChips,
+      formatCartMoney,
+      pickupSlotLabel,
       busy,
       error,
       groups,
@@ -323,7 +415,7 @@ export default {
 
     <div class="mall-cart-head desktop-only-head">
       <h1>
-        购物车 <span>全部商品 {{ items.length }}</span>
+        购物车 <span>共 {{ items.length }} 款商品</span>
       </h1>
       <button type="button" class="outline-button small" :disabled="busy || loading" @click="load">
         <Icon name="refresh" :size="14" />刷新
@@ -331,8 +423,14 @@ export default {
     </div>
 
     <StatusPanel v-if="loading" state="loading" message="正在加载购物车…" />
+    <div v-else-if="needsLogin" class="mobile-empty cart-empty-box auth-gate-card">
+      <Icon name="cart" :size="38" />
+      <strong>请先登录查看购物车</strong>
+      <p>登录后即可同步校内门店商品并一键提交自提订单</p>
+      <button type="button" class="teal-button" @click="openLogin">立即登录</button>
+    </div>
     <StatusPanel
-      v-if="error"
+      v-else-if="error"
       state="error"
       :message="error"
       action-label="重新加载"
@@ -340,7 +438,10 @@ export default {
       @retry="load"
     />
 
-    <div v-if="!loading && !items.length && !error" class="mobile-empty cart-empty-box">
+    <div
+      v-if="!loading && !needsLogin && !items.length && !error"
+      class="mobile-empty cart-empty-box"
+    >
       <Icon name="cart" :size="38" />
       <strong>购物车空空的</strong>
       <p>去校内门店挑点现货好物吧</p>
@@ -411,7 +512,7 @@ export default {
               <label class="checkout-ritual-label" for="cart-remark-input">备注</label>
               <div class="quick-chip-row">
                 <button
-                  v-for="chip in REMARK_CHIPS"
+                  v-for="chip in activeRemarkChips"
                   :key="chip"
                   type="button"
                   class="quick-chip"
@@ -425,13 +526,13 @@ export default {
                 v-model="buyerRemark"
                 maxlength="200"
                 class="admin-input checkout-remark-input"
-                placeholder="选填：如少冰、三分糖…"
+                placeholder="选填：如需要餐具、放自提架…"
               />
             </div>
           </div>
 
           <div class="mobile-summary-total">
-            <span>合计</span><b>{{ money(total) }}</b>
+            <span>合计</span><b>{{ formatCartMoney(total) }}</b>
           </div>
           <button
             class="teal-button checkout-submit-btn"
@@ -478,6 +579,16 @@ export default {
               >
             </div>
           </section>
+          <div class="checkout-ritual-summary">
+            <div class="checkout-ritual-row">
+              <span>取货时间</span>
+              <strong>{{ pickupSlotLabel(pickupSlot) }}</strong>
+            </div>
+            <div class="checkout-ritual-row">
+              <span>买家备注</span>
+              <strong>{{ buyerRemark.trim() || '无备注' }}</strong>
+            </div>
+          </div>
           <div class="checkout-lines">
             <div v-for="i in confirmItems" :key="i.skuId" class="checkout-line">
               <div>
@@ -499,7 +610,7 @@ export default {
           <div class="checkout-actions">
             <button class="outline-button" :disabled="busy" @click="closeConfirm">返回调整</button>
             <button
-              class="teal-button"
+              class="teal-button checkout-confirm-submit"
               :disabled="busy || confirmLoading || !!confirmError"
               @click="confirmCheckout"
             >

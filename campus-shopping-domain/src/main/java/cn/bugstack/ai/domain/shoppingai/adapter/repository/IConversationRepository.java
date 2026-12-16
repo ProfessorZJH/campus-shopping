@@ -20,4 +20,9 @@ public interface IConversationRepository {
     void releaseTurn(ConversationTurnVO turn);
     ConversationTurnStatusVO turnStatus(String id, String actor);
     boolean requestTurnCancel(String id, String actor);
+
+    /** 仅按归属人条件更新会话标题，不修改摘要或租约字段。 */
+    default boolean renameConversation(String id, String actor, String title) {
+        return false;
+    }
 }

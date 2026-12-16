@@ -282,7 +282,7 @@ def case_status_panel():
 
     from playwright.sync_api import sync_playwright, expect
 
-    from browser_transport import add_campus_styles, track_bindings, close_page, close_browser
+    from browser_transport import add_campus_bundle, add_campus_styles, track_bindings, close_page, close_browser
     from ui_harness import BackendContractDouble, DEADLINE, NOW
     from ui_harness import UI, fixture_call
 
@@ -427,7 +427,7 @@ def case_status_panel():
         page.expose_binding('__contractApi', fixture_call(fixture))
         track_bindings(page)
         page.evaluate(FETCH_DOUBLE, {'holdOrder': hold_order, 'holdChat': hold_chat})
-        page.add_script_tag(path=str(UI / 'ui.bundle.js'))
+        add_campus_bundle(page, UI)
         expect(page.locator('.application')).to_have_count(1)
         return page
 
@@ -530,9 +530,12 @@ def case_status_panel():
             page = render(browser, fixture, '/ai', hold_chat=True)
             page.get_by_label('输入问题').fill('导购提交中')
             page.get_by_label('发送问题').click()
-            expect(page.get_by_role('button', name='停止', exact=True)).to_be_visible()
-            expect(page.get_by_role('button', name='停止', exact=True)).to_be_disabled()
-            expect(page.get_by_label('输入问题')).to_be_disabled()
+            expect(page.get_by_role('button', name='停止生成', exact=True)).to_be_visible()
+            expect(page.get_by_role('button', name='停止生成', exact=True)).to_be_enabled()
+            expect(page.get_by_label('发送问题')).to_have_count(0)
+            page.get_by_label('输入问题').fill('生成期间回车不得重复提交')
+            page.get_by_label('输入问题').press('Enter')
+            assert page.evaluate('window.__pendingChats.length') == 1
             page.evaluate(
                 """window.__releaseChat({code:'0000',info:'成功',data:{
                   conversationId:'conv-status',

@@ -16,6 +16,15 @@ export type {
   ProposalPreviewEvent,
   RetrievalMode,
 } from '../services/api-types';
+export { createTypedApiClient, resolveTypedApiPath, typedApi } from './typed-client';
+export type {
+  ApiPath,
+  ApiRequestOf,
+  ApiResponseOf,
+  HttpMethodFor,
+  PathParamsOf,
+  TypedRequestOptions,
+} from './typed-client';
 export {
   api,
   query,

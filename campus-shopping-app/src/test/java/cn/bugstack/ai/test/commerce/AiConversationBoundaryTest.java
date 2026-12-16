@@ -3,6 +3,7 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import cn.bugstack.ai.api.dto.RenameConversationRequestDTO;
 import cn.bugstack.ai.cases.shoppingai.*;
 import cn.bugstack.ai.cases.shoppingai.impl.ShoppingAiCaseImpl;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
@@ -14,18 +15,27 @@ import cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.*;
 import cn.bugstack.ai.domain.shoppingai.service.*;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ConversationServiceImpl;
+import cn.bugstack.ai.trigger.http.ShoppingAiController;
 import cn.bugstack.ai.types.common.Fingerprints;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.Principal;
 import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** 测试规则和能力边界；数据库 CAS/原子提交另由真实 MySQL 测试覆盖。 */
 class AiConversationBoundaryTest {
@@ -448,5 +458,253 @@ class AiConversationBoundaryTest {
         var expired = new ProposalAggregate(ProposalAggregate.create("buyer", "conversation", List.of(first), now.plusSeconds(1), now));
         var error = assertThrows(AppException.class, () -> expired.confirm("buyer", List.of("sku-1"), now.plusSeconds(1)));
         assertEquals(ResponseCode.PROPOSAL_EXPIRED.getCode(), error.getCode());
+    }
+
+    @Test
+    void deriveConciseTitleStripsNoiseAndFollowUpNeverOverwritesTitle() {
+        assertEquals("", ConversationServiceImpl.deriveConciseTitle(null));
+        assertEquals("", ConversationServiceImpl.deriveConciseTitle("   \t\n  "));
+        assertEquals(
+            "低糖清爽健康早餐搭配",
+            ConversationServiceImpl.deriveConciseTitle("请帮我低糖清爽健康早餐搭配（预算30元以内，优先同一家校内自提点现货）")
+        );
+        assertEquals("15元以内无糖茶", ConversationServiceImpl.deriveConciseTitle("请问 15元以内无糖茶？(预算15元以内)"));
+        assertEquals("宿舍聚餐50元清单", ConversationServiceImpl.deriveConciseTitle("麻烦帮我宿舍聚餐50元清单！（同店自提）"));
+        assertEquals("无糖乌龙茶", ConversationServiceImpl.deriveConciseTitle("我想买无糖乌龙茶。"));
+
+        String onlyConstraints = ConversationServiceImpl.deriveConciseTitle("（预算30元以内，优先同一家校内自提点现货）");
+        assertFalse(onlyConstraints.isBlank(), "全约束回退后标题不应为空");
+        assertTrue(onlyConstraints.length() <= 22, "回退标题长度不得超过 22 字");
+
+        String longPrompt = "请你帮我搭配一套包含无糖饮品、低脂全麦面包、酸奶和新鲜水果的校内宿舍健康早餐方案（预算30元以内，优先同一家校内自提点现货）";
+        String condensed = ConversationServiceImpl.deriveConciseTitle(longPrompt);
+        assertFalse(condensed.contains("预算30元以内"));
+        assertFalse(condensed.contains("优先同一家"));
+        assertTrue(condensed.length() <= 22, "紧凑标题必须 <= 22 字，实际=" + condensed);
+
+        // 验证新建会话自动采用紧凑标题，且后续轮次更新 summary 时剥离约束后缀、不超过 120 字且绝不覆盖已有 title。
+        Map<String, ConversationVO> store = new LinkedHashMap<>();
+        IConversationRepository repo = new IConversationRepository() {
+            @Override
+            public void createConversation(ConversationVO c) {
+                store.put(c.id(), c);
+            }
+
+            @Override
+            public ConversationVO conversation(String id) {
+                return store.get(id);
+            }
+
+            @Override
+            public List<ConversationVO> conversations(String user, int offset, int size) {
+                return store
+                    .values()
+                    .stream()
+                    .filter(c -> user.equals(c.userId()))
+                    .toList();
+            }
+
+            @Override
+            public List<MessageVO> messages(String conversation, int limit) {
+                return List.of();
+            }
+
+            @Override
+            public void append(MessageVO message) {}
+
+            @Override
+            public boolean updateActivity(String id, String actor, Instant lastActiveAt, String summary) {
+                ConversationVO cur = store.get(id);
+                if (cur == null || !actor.equals(cur.userId())) return false;
+                store.put(id, new ConversationVO(cur.id(), cur.userId(), cur.title(), cur.createdAt(), lastActiveAt, summary));
+                return true;
+            }
+
+            @Override
+            public boolean claimTurn(String id, String actor, String token) {
+                return true;
+            }
+
+            @Override
+            public boolean finishTurn(ConversationTurnVO turn) {
+                return true;
+            }
+
+            @Override
+            public void releaseTurn(ConversationTurnVO turn) {}
+
+            @Override
+            public ConversationTurnStatusVO turnStatus(String id, String actor) {
+                return new ConversationTurnStatusVO(id, "IDLE", null);
+            }
+
+            @Override
+            public boolean requestTurnCancel(String id, String actor) {
+                return false;
+            }
+
+            @Override
+            public boolean renameConversation(String id, String actor, String title) {
+                ConversationVO cur = store.get(id);
+                if (cur == null || !actor.equals(cur.userId())) return false;
+                store.put(id, new ConversationVO(cur.id(), cur.userId(), title, cur.createdAt(), cur.lastActiveAt(), cur.summary()));
+                return true;
+            }
+        };
+        ConversationServiceImpl service = new ConversationServiceImpl(repo, clock);
+        ConversationTurnVO turn1 = service.beginTurn("buyer-1", null, "请帮我低糖清爽健康早餐搭配（预算30元以内，优先同一家校内自提点现货）");
+        assertEquals("低糖清爽健康早餐搭配", store.get(turn1.conversationId()).title());
+
+        String followUp = "换成无糖拿铁并加一盒蓝莓（预算30元以内，优先同一家校内自提点现货）" + "补充偏好说明".repeat(30);
+        service.appendTurn(turn1, followUp, "已按偏好调整方案", "fp-1");
+        ConversationVO afterTurn1 = store.get(turn1.conversationId());
+        assertEquals("低糖清爽健康早餐搭配", afterTurn1.title(), "后续轮次绝不得覆盖已有会话标题");
+        assertFalse(afterTurn1.summary().contains("优先同一家"), "summary 应剥离注入约束后缀");
+        assertTrue(afterTurn1.summary().length() <= 120, "summary 长度必须 <= 120 字");
+    }
+
+    @Test
+    void patchRenameConversationEnforcesOwnershipValidationAndPreservesTitleOnFollowUp() throws Exception {
+        Map<String, ConversationVO> store = new LinkedHashMap<>();
+        IConversationRepository repo = new IConversationRepository() {
+            @Override
+            public void createConversation(ConversationVO c) {
+                store.put(c.id(), c);
+            }
+
+            @Override
+            public ConversationVO conversation(String id) {
+                return store.get(id);
+            }
+
+            @Override
+            public List<ConversationVO> conversations(String user, int offset, int size) {
+                return store
+                    .values()
+                    .stream()
+                    .filter(c -> user.equals(c.userId()))
+                    .toList();
+            }
+
+            @Override
+            public List<MessageVO> messages(String conversation, int limit) {
+                return List.of();
+            }
+
+            @Override
+            public void append(MessageVO message) {}
+
+            @Override
+            public boolean updateActivity(String id, String actor, Instant lastActiveAt, String summary) {
+                ConversationVO cur = store.get(id);
+                if (cur == null || !actor.equals(cur.userId())) return false;
+                store.put(id, new ConversationVO(cur.id(), cur.userId(), cur.title(), cur.createdAt(), lastActiveAt, summary));
+                return true;
+            }
+
+            @Override
+            public boolean claimTurn(String id, String actor, String token) {
+                return true;
+            }
+
+            @Override
+            public boolean finishTurn(ConversationTurnVO turn) {
+                return true;
+            }
+
+            @Override
+            public void releaseTurn(ConversationTurnVO turn) {}
+
+            @Override
+            public ConversationTurnStatusVO turnStatus(String id, String actor) {
+                return new ConversationTurnStatusVO(id, "IDLE", null);
+            }
+
+            @Override
+            public boolean requestTurnCancel(String id, String actor) {
+                return false;
+            }
+
+            @Override
+            public boolean renameConversation(String id, String actor, String title) {
+                ConversationVO cur = store.get(id);
+                if (cur == null || !actor.equals(cur.userId())) return false;
+                store.put(id, new ConversationVO(cur.id(), cur.userId(), title, cur.createdAt(), cur.lastActiveAt(), cur.summary()));
+                return true;
+            }
+        };
+        ConversationServiceImpl service = new ConversationServiceImpl(repo, clock);
+        ConversationVO created = service.conversation("buyer-owner", null, "帮我配早餐（预算20元以内）");
+        String convId = created.id();
+
+        IUserAccountService accounts = mock(IUserAccountService.class);
+        ShoppingAiCaseImpl aiCase = new ShoppingAiCaseImpl(
+            service,
+            mock(IProposalService.class),
+            mock(IAiEnginePort.class),
+            mock(IKnowledgeCase.class),
+            mock(ICatalogService.class),
+            mock(IInventoryService.class),
+            accounts,
+            clock,
+            mock(IConversationTurnCase.class),
+            mock(IProposalConfirmationCase.class),
+            new KnowledgeEgressPolicy("", "")
+        );
+        ShoppingAiController controller = new ShoppingAiController();
+        ReflectionTestUtils.setField(controller, "shopping", aiCase);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        ObjectMapper mapper = new ObjectMapper();
+        Principal owner = () -> "buyer-owner";
+        Principal intruder = () -> "buyer-other";
+
+        // 1. 本人重命名成功并返回更新后的 ConversationResponseDTO（自动清理首尾空白）
+        mvc.perform(
+            MockMvcRequestBuilders.patch("/api/v1/ai/conversations/{conversationId}", convId)
+                .principal(owner)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(new RenameConversationRequestDTO("  我的考试周早餐方案  ")))
+        )
+            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.SUCCESS.getCode()))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.data.id").value(convId))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.data.title").value("我的考试周早餐方案"));
+
+        // 2. 非归属人或不存在会话被拒绝（NOT_FOUND / G0001），未登录被拒绝（AUTH_UNAUTHENTICATED / A0004）
+        mvc.perform(
+            MockMvcRequestBuilders.patch("/api/v1/ai/conversations/{conversationId}", convId)
+                .principal(intruder)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(new RenameConversationRequestDTO("越权修改标题")))
+        )
+            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.NOT_FOUND.getCode()));
+        assertEquals("我的考试周早餐方案", store.get(convId).title());
+
+        mvc.perform(
+            MockMvcRequestBuilders.patch("/api/v1/ai/conversations/{conversationId}", convId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(new RenameConversationRequestDTO("匿名请求")))
+        )
+            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+
+        // 3. 空白、控制字符、超长（> 60 字）标题被拒绝（ILLEGAL_PARAMETER / 0002）
+        for (String badTitle : List.of("   ", "含换行\n标题", "标".repeat(61))) {
+            mvc.perform(
+                MockMvcRequestBuilders.patch("/api/v1/ai/conversations/{conversationId}", convId)
+                    .principal(owner)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(new RenameConversationRequestDTO(badTitle)))
+            )
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
+        }
+
+        // 4. 后续轮次提交绝不覆盖用户手动重命名后的标题
+        ConversationTurnVO nextTurn = service.beginTurn("buyer-owner", convId, "再来一瓶无糖乌龙茶（同店自提）");
+        service.appendTurn(nextTurn, "再来一瓶无糖乌龙茶（同店自提）", "已为你推荐无糖乌龙茶。", "fp-2");
+        assertEquals("我的考试周早餐方案", store.get(convId).title(), "后续提问不得覆盖用户重命名的标题");
+        assertEquals("再来一瓶无糖乌龙茶", store.get(convId).summary());
     }
 }

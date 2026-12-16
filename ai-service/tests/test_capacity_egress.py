@@ -149,13 +149,13 @@ def test_query_redacts_documents_outside_the_server_egress_allowlist(tmp_path):
     assert denied['citations'] and all(c['snippet'] == INTERNAL_SNIPPET for c in denied['citations'])
 
 
-def test_unapproved_index_skips_configured_qdrant_and_embedding(tmp_path, monkeypatch):
-    app = create_app(Settings(KEY, str(tmp_path / 'no-egress.db'), qdrant_url='https://qdrant.test', qdrant_key='test',
+def test_unapproved_index_skips_configured_milvus_and_embedding(tmp_path, monkeypatch):
+    app = create_app(Settings(KEY, str(tmp_path / 'no-egress.db'), milvus_uri='https://milvus.test', milvus_token='test',
                               embedding_url='https://embed.test', embedding_key='test', embedding_model='remote-v1'))
     def forbidden(*args, **kwargs):
         raise AssertionError('private content reached external dependency')
     monkeypatch.setattr(app.state.store.provider, 'embed', forbidden)
-    monkeypatch.setattr(app.state.store, '_qdrant', forbidden)
+    monkeypatch.setattr(app.state.store, '_milvus_connect', forbidden)
     with TestClient(app, headers={'X-Service-Key': KEY}) as client:
         assert client.post('/v1/index', json={'documentId': 'private', 'title': '内部', 'content': '内部退款政策'}).status_code == 200
         result = client.post('/v1/query', json={'question': '退款政策', 'allowedDocumentIds': ['private'], 'offers': []})

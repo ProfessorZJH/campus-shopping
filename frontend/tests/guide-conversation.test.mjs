@@ -4,6 +4,7 @@ import {
   GUIDE_STAGE_LABELS,
   createGuideConversationTransport,
   guideStageLabel,
+  selectActiveConversationProposal,
 } from '../src/services/guide-conversation.js';
 
 test('stream transport normalizes conversation ids, progress, completion and cancellation', async () => {
@@ -261,4 +262,110 @@ test('completed event reconciles guardrail override and falls back to streamed t
   });
   assert.equal(fallbackAnswer.answer, '流式累积全文');
   assert.equal(fallbackMeta.overridden, false);
+});
+
+test('selectActiveConversationProposal and loadSnapshot select chronologically latest proposal and never revive superseded Turn-1 PENDING', async () => {
+  const messagesTurn1PendingTurn2Confirmed = [
+    { id: 'u1', role: 'user', content: '第一轮推荐' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: '第一轮方案',
+      blocks: [
+        {
+          id: 'blk-p1',
+          kind: 'ui',
+          component: 'proposal_cards',
+          status: 'hydrated',
+          props: { proposalId: 'proposal-1', proposalStatus: 'PENDING', items: [] },
+        },
+      ],
+    },
+    { id: 'u2', role: 'user', content: '换成咖啡吧' },
+    {
+      id: 'a2',
+      role: 'assistant',
+      content: '第二轮方案',
+      blocks: [
+        {
+          id: 'blk-p2',
+          kind: 'ui',
+          component: 'proposal_cards',
+          status: 'hydrated',
+          props: { proposalId: 'proposal-2', proposalStatus: 'CONFIRMED', items: [] },
+        },
+      ],
+    },
+  ];
+
+  // 1) Turn 1 PENDING (旧) + Turn 2 CONFIRMED (新) -> 必须返回 Turn 2 CONFIRMED，绝不复活 Turn 1 PENDING
+  const newestFirstList = [
+    { id: 'proposal-2', status: 'CONFIRMED', items: [{ skuId: 'sku-2' }] },
+    { id: 'proposal-1', status: 'PENDING', items: [{ skuId: 'sku-1' }] },
+  ];
+  const selectedConfirmed = selectActiveConversationProposal(
+    newestFirstList,
+    messagesTurn1PendingTurn2Confirmed,
+  );
+  assert.equal(selectedConfirmed?.id, 'proposal-2');
+  assert.equal(selectedConfirmed?.status, 'CONFIRMED');
+
+  // 即使 proposalList 顺序为旧在前、新在后，也应按 messages / createdAt 选中最新提案
+  const oldestFirstWithTimes = [
+    {
+      id: 'proposal-1',
+      status: 'PENDING',
+      createdAt: '2026-12-13T10:00:00Z',
+      items: [{ skuId: 'sku-1' }],
+    },
+    {
+      id: 'proposal-2',
+      status: 'CONFIRMED',
+      createdAt: '2026-12-13T10:05:00Z',
+      items: [{ skuId: 'sku-2' }],
+    },
+  ];
+  assert.equal(selectActiveConversationProposal(oldestFirstWithTimes, [])?.id, 'proposal-2');
+
+  // 2) Turn 1 PENDING + Turn 2 EXPIRED -> 返回 Turn 2 EXPIRED，不复活 Turn 1 PENDING
+  const expiredTurn2 = selectActiveConversationProposal(
+    [
+      { id: 'proposal-2', status: 'EXPIRED', items: [{ skuId: 'sku-2' }] },
+      { id: 'proposal-1', status: 'PENDING', items: [{ skuId: 'sku-1' }] },
+    ],
+    messagesTurn1PendingTurn2Confirmed,
+  );
+  assert.equal(expiredTurn2?.id, 'proposal-2');
+  assert.equal(expiredTurn2?.status, 'EXPIRED');
+
+  // 3) Turn 1 PENDING + Turn 2 PENDING -> 返回最新的 Turn 2 PENDING
+  const pendingTurn2 = selectActiveConversationProposal(
+    [
+      { id: 'proposal-2', status: 'PENDING', items: [{ skuId: 'sku-2' }] },
+      { id: 'proposal-1', status: 'PENDING', items: [{ skuId: 'sku-1' }] },
+    ],
+    messagesTurn1PendingTurn2Confirmed,
+  );
+  assert.equal(pendingTurn2?.id, 'proposal-2');
+  assert.equal(pendingTurn2?.status, 'PENDING');
+
+  // 4) 单轮 PENDING -> 返回 Turn 1 PENDING
+  const singleTurnPending = selectActiveConversationProposal(
+    [{ id: 'proposal-1', status: 'PENDING', items: [{ skuId: 'sku-1' }] }],
+    messagesTurn1PendingTurn2Confirmed.slice(0, 2),
+  );
+  assert.equal(singleTurnPending?.id, 'proposal-1');
+  assert.equal(singleTurnPending?.status, 'PENDING');
+
+  // 5) 端到端验证 transport.loadSnapshot 重开会话时不再复活旧 PENDING
+  const transport = createGuideConversationTransport({
+    request: async (path) => {
+      if (path.endsWith('/messages')) return messagesTurn1PendingTurn2Confirmed;
+      if (path.endsWith('/proposals')) return newestFirstList;
+      return [];
+    },
+  });
+  const snapshot = await transport.loadSnapshot('conv-reload-1');
+  assert.equal(snapshot.proposal?.id, 'proposal-2');
+  assert.equal(snapshot.proposal?.status, 'CONFIRMED');
 });

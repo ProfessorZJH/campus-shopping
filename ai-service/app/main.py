@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 import uuid
 
 import anyio
@@ -23,6 +23,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 
 from .config import Settings
 from .engine import StreamCancelled, answer, iter_answer_chunks, recall_terms
@@ -158,6 +159,16 @@ def _accepts_wait_kwarg(fn: Any) -> bool:
         ):
             return True
     return False
+
+
+async def _safe_is_disconnected(http_request: Request) -> bool:
+    """安全探测客户端是否已断开，避免在 ASGI 断开态抛出 ClientDisconnect/通道异常干扰清理。"""
+    try:
+        return bool(await http_request.is_disconnected())
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        return True
 
 
 async def _safe_close(name: str, resource: Any, *, timeout: float | None = None) -> None:
@@ -331,6 +342,29 @@ class Offer(StrictModel):
     available: int = Field(ge=0)
 
 
+class PriorProposalItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    skuId: str = Field(default="", max_length=64)
+    title: str = Field(default="", max_length=120)
+    specKey: str = Field(default="", max_length=120)
+    priceCent: int = Field(default=0, ge=0, le=100000000)
+    merchantId: str = Field(default="", max_length=64)
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
+class PriorProposal(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    totalPriceCent: int | None = Field(default=None, ge=0, le=100000000)
+    items: list[PriorProposalItem] = Field(default_factory=list, max_length=20)
+
+
+class UiState(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    selectedSkuIds: list[str] = Field(default_factory=list, max_length=20)
+    itemQuantities: dict[str, int] = Field(default_factory=dict, max_length=20)
+    activeCanvasTab: Optional[str] = None
+
+
 class QueryRequest(StrictModel):
     externalDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
     question: str = Field(min_length=1, max_length=2000)
@@ -339,13 +373,20 @@ class QueryRequest(StrictModel):
     retrievalQuery: str = Field(default="", max_length=2000)
     history: list[HistoryItem] = Field(default_factory=list, max_length=12)
     semanticSkuIds: list[str] = Field(default_factory=list, max_length=300)
+    priorProposal: PriorProposal | None = None
+    excludeSkuIds: list[str] = Field(default_factory=list, max_length=100)
+    uiState: Optional[UiState] = None
     answerPreview: bool = True
     streamText: bool = False
+    streamBlocks: bool = False
 
 
 class RecallRequest(StrictModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[HistoryItem] = Field(default_factory=list, max_length=12)
+    priorProposal: PriorProposal | None = None
+    excludeSkuIds: list[str] = Field(default_factory=list, max_length=100)
+    uiState: Optional[UiState] = None
 
 
 class ProductRecord(StrictModel):
@@ -395,6 +436,98 @@ class ImageSearchRequest(StrictModel):
     offers: list[ImageSearchOffer] = Field(default_factory=list, max_length=200)
 
 
+class ProviderKeySnapshotModel(StrictModel):
+    keyId: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=64)
+    apiKey: str = Field(default="", max_length=1024)
+    keyMask: str = Field(default="****", max_length=32)
+    weight: int = Field(default=100, ge=1, le=10000)
+    status: str = Field(default="ACTIVE", max_length=24)
+
+
+class ProviderSnapshotItemModel(StrictModel):
+    providerId: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    protocol: str = Field(default="OPENAI_COMPAT", max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    connectTimeoutMs: int = Field(default=8000, ge=500, le=60000)
+    readTimeoutMs: int = Field(default=60000, ge=1000, le=300000)
+    enabled: bool = True
+    keys: list[ProviderKeySnapshotModel] = Field(default_factory=list, max_length=64)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    compatOptions: dict[str, Any] = Field(default_factory=dict)
+
+
+class RouteTargetSnapshotModel(StrictModel):
+    targetId: str = Field(default="", max_length=64)
+    providerId: str = Field(min_length=1, max_length=64)
+    upstreamModel: str = Field(min_length=1, max_length=128)
+    priority: int = Field(default=10, ge=0, le=10000)
+    weight: int = Field(default=100, ge=1, le=10000)
+    dimensions: Optional[int] = Field(default=None)
+    enabled: bool = True
+
+
+class RoutingPolicySnapshotModel(StrictModel):
+    capability: str = Field(min_length=1, max_length=32)
+    strategy: str = Field(default="PRIORITY_FAILOVER", max_length=32)
+    maxAttempts: int = Field(default=3, ge=1, le=10)
+    firstTokenTimeoutMs: int = Field(default=15000, ge=1000, le=120000)
+    fallbackToEnv: bool = True
+    cbFailureThreshold: int = Field(default=3, ge=1, le=20)
+    cbCooldownSeconds: int = Field(default=20, ge=5, le=3600)
+    targets: list[RouteTargetSnapshotModel] = Field(default_factory=list, max_length=64)
+
+
+class ProviderSnapshotRequest(StrictModel):
+    revision: int = Field(ge=0)
+    providers: list[ProviderSnapshotItemModel] = Field(default_factory=list, max_length=128)
+    policies: list[RoutingPolicySnapshotModel] = Field(default_factory=list, max_length=16)
+
+
+class ProviderProbeRequest(StrictModel):
+    capability: str = Field(default="CHAT_MAIN", min_length=1, max_length=32)
+    protocol: str = Field(default="OPENAI_COMPAT", min_length=1, max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    apiKey: str = Field(min_length=1, max_length=1024)
+    model: str = Field(min_length=1, max_length=128)
+    timeoutMs: int = Field(default=10000, ge=1000, le=30000)
+    dimensions: Optional[int] = Field(default=None)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    compatOptions: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProviderDiscoverModelsRequest(StrictModel):
+    protocol: str = Field(default="OPENAI_COMPAT", min_length=1, max_length=32)
+    baseUrl: str = Field(min_length=1, max_length=512)
+    egressProxyUrl: str = Field(default="", max_length=512)
+    apiKey: str = Field(min_length=1, max_length=1024)
+    extraHeaders: dict[str, str] = Field(default_factory=dict)
+    endpointPaths: dict[str, str] = Field(default_factory=dict)
+    timeoutMs: int = Field(default=12000, ge=1000, le=30000)
+
+
+class ProviderPlaygroundRequest(StrictModel):
+    capability: str = Field(default="CHAT_MAIN", min_length=1, max_length=32)
+    prompt: str = Field(default="", max_length=2000)
+    secondText: str = Field(default="", max_length=2000)
+    documents: list[str] = Field(default_factory=list, max_length=20)
+    imageBase64: str = Field(default="", max_length=2800000)
+    simulatePrimaryFailure: bool = False
+    maxTokens: int = Field(default=256, ge=16, le=2048)
+    timeoutMs: int = Field(default=20000, ge=1000, le=120000)
+
+
+class ProviderResetHealthRequest(StrictModel):
+    capability: str = Field(default="", max_length=32)
+    providerId: str = Field(default="", max_length=64)
+    keyId: str = Field(default="", max_length=64)
+
+
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     settings.validate()
@@ -429,6 +562,7 @@ def create_app(settings: Settings | None = None):
     app.state.store = store
     app.state.products = products
     app.state.gate = gate
+    app.state.provider_router = store.provider.router
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_request: Request, exc: RequestValidationError):
@@ -497,17 +631,38 @@ def create_app(settings: Settings | None = None):
     app.add_middleware(RequestBodyLimit, limit=_DEFAULT_BODY_LIMIT_BYTES)
     app.add_middleware(RequestContext)
 
+    def _chat_configured() -> bool:
+        p = store.provider
+        router = getattr(p, "router", None)
+        if router is not None:
+            if router.has_db_routes("CHAT_MAIN"):
+                return True
+            if not router.is_fallback_to_env_enabled("CHAT_MAIN"):
+                return False
+        return bool(getattr(store.settings, "llm_key", ""))
+
+    def _embedding_configured() -> bool:
+        p = store.provider
+        router = getattr(p, "router", None)
+        if router is not None:
+            if router.has_db_routes("EMBEDDING"):
+                return True
+            if not router.is_fallback_to_env_enabled("EMBEDDING"):
+                return False
+        return bool(getattr(store.settings, "embedding_key", ""))
+
     @app.get("/health")
     def health():
         return JSONResponse(
             content={
                 "status": "UP",
-                "llmConfigured": bool(settings.llm_key),
+                "llmConfigured": _chat_configured(),
                 "retrievalMode": store.provider.vector_mode,
-                "vectorStore": "QDRANT" if settings.qdrant_url else "LOCAL_SQLITE",
+                "vectorStore": "MILVUS" if store.vector_backend == "milvus" else "LOCAL_SQLITE",
                 "productIndex": "MILVUS" if products.enabled else "DISABLED",
                 "redisConnected": store.provider.redis_connected,
                 "embeddingCacheHits": embedding_cache_hits(),
+                "providerRevision": app.state.provider_router.current_revision,
             },
             headers=_NO_STORE_HEADERS,
         )
@@ -527,11 +682,10 @@ def create_app(settings: Settings | None = None):
         values = diagnostics()
         dependencies = {}
         for name, configured in [
-            ("llm", bool(settings.llm_key)),
-            ("embedding", bool(settings.embedding_key)),
+            ("llm", _chat_configured()),
+            ("embedding", _embedding_configured()),
             ("product.search", products.enabled),
             ("milvus.knowledge", store.vector_backend == "milvus"),
-            ("qdrant", store.vector_backend == "qdrant"),
             ("knowledge.index", True),
         ]:
             success = values.get(name + ".last_success_at", 0)
@@ -596,7 +750,17 @@ def create_app(settings: Settings | None = None):
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
         try:
-            return recall_terms(store, request.question, [h.model_dump() for h in request.history])
+            hist = [h.model_dump() for h in request.history]
+            recall_kwargs: dict[str, Any] = {}
+            if request.priorProposal is not None:
+                recall_kwargs["prior_proposal"] = request.priorProposal.model_dump()
+            if request.excludeSkuIds:
+                recall_kwargs["exclude_sku_ids"] = request.excludeSkuIds
+            if request.uiState is not None:
+                recall_kwargs["ui_state"] = request.uiState.model_dump()
+            if recall_kwargs:
+                return recall_terms(store, request.question, hist, **recall_kwargs)
+            return recall_terms(store, request.question, hist)
         except Exception as error:
             failure("recall", error)
             raise HTTPException(503, "检索意图暂不可用") from None
@@ -611,6 +775,9 @@ def create_app(settings: Settings | None = None):
         deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
             constraints_meta: dict[str, Any] = {}
+            query_kwargs: dict[str, Any] = {}
+            if request.uiState is not None:
+                query_kwargs["ui_state"] = request.uiState.model_dump()
             result = answer(
                 store,
                 request.question,
@@ -622,6 +789,9 @@ def create_app(settings: Settings | None = None):
                 _constraints=constraints_meta,
                 external_document_ids=request.externalDocumentIds,
                 answer_preview=request.answerPreview,
+                prior_proposal=request.priorProposal.model_dump() if request.priorProposal is not None else None,
+                exclude_sku_ids=request.excludeSkuIds or None,
+                **query_kwargs,
             )
             return {
                 **result,
@@ -717,7 +887,7 @@ def create_app(settings: Settings | None = None):
                     if stopped.is_set():
                         done.set()
                         return
-                    if item[0] in ("delta", "reset"):
+                    if item[0] in ("delta", "reset", "block_start", "block_delta", "ui_block", "block_end"):
                         loop_seen_delta = True
                     if queue.qsize() < max_buffered:
                         queue.put_nowait(item)
@@ -798,22 +968,22 @@ def create_app(settings: Settings | None = None):
 
             revision = 1
 
-            def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True):
+            def emit_reset(replacement_text, reason="STREAM_RECONCILED", clear_preview=True, replacement_blocks=None):
                 nonlocal emitted_delta, revision
                 if stopped.is_set():
                     return True
                 emitted_delta = True
                 revision += 1
-                publish(
-                    "reset",
-                    {
-                        "schemaVersion": 2,
-                        "revision": revision,
-                        "reason": reason or "STREAM_RECONCILED",
-                        "clearPreview": bool(clear_preview),
-                        "replacementText": replacement_text or "",
-                    },
-                )
+                reset_payload: dict[str, Any] = {
+                    "schemaVersion": 2,
+                    "revision": revision,
+                    "reason": reason or "STREAM_RECONCILED",
+                    "clearPreview": bool(clear_preview),
+                    "replacementText": replacement_text or "",
+                }
+                if isinstance(replacement_blocks, list) and replacement_blocks:
+                    reset_payload["replacementBlocks"] = replacement_blocks
+                publish("reset", reset_payload)
                 return stopped.is_set()
 
             def emit_delta(chunk, reset=False):
@@ -828,17 +998,51 @@ def create_app(settings: Settings | None = None):
                 publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
                 return stopped.is_set()
 
+            def emit_block(event_name, block_payload):
+                nonlocal emitted_delta
+                if stopped.is_set():
+                    return True
+                if event_name not in ("block_start", "block_delta", "ui_block", "block_end"):
+                    return False
+                emitted_delta = True
+                body = {"schemaVersion": 2, "revision": revision}
+                if isinstance(block_payload, dict):
+                    body.update(block_payload)
+                publish(event_name, body)
+                return stopped.is_set()
+
+            def emit_stage(stage_payload):
+                if stopped.is_set():
+                    return True
+                if not isinstance(stage_payload, dict):
+                    return False
+                stage_name = stage_payload.get("stage")
+                if stage_name not in ("recall", "verifying", "generating"):
+                    return False
+                if emitted_delta:
+                    return False
+                publish("stage", stage_payload)
+                return stopped.is_set()
+
             def work():
                 deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
                 try:
-                    enable_preview = bool(request.streamText or settings.llm_key)
-                    enable_delta = bool(request.streamText)
-                    extra_kwargs = {}
+                    chat_configured = _chat_configured()
+                    enable_preview = bool(request.streamText or request.streamBlocks or chat_configured)
+                    enable_delta = bool(request.streamText or request.streamBlocks)
+                    enable_blocks = bool(request.streamBlocks)
+                    extra_kwargs: dict[str, Any] = {}
                     if enable_preview:
                         extra_kwargs["_stream_preview"] = preview
                     if enable_delta:
                         extra_kwargs["_stream_delta"] = emit_delta
                         extra_kwargs["_stream_reset"] = emit_reset
+                    if enable_blocks:
+                        extra_kwargs["_stream_block"] = emit_block
+                        extra_kwargs["_stream_stage"] = emit_stage
+                        extra_kwargs["stream_blocks"] = True
+                    if request.uiState is not None:
+                        extra_kwargs["ui_state"] = request.uiState.model_dump()
                     constraints_meta: dict[str, Any] = {}
                     result = answer(
                         store,
@@ -850,17 +1054,26 @@ def create_app(settings: Settings | None = None):
                         request.semanticSkuIds,
                         _constraints=constraints_meta,
                         external_document_ids=request.externalDocumentIds,
-                        _stream_progress=progress if settings.llm_key else None,
+                        _stream_progress=progress if chat_configured else None,
                         answer_preview=request.answerPreview,
+                        prior_proposal=request.priorProposal.model_dump() if request.priorProposal is not None else None,
+                        exclude_sku_ids=request.excludeSkuIds or None,
+                        cancel_event=stopped,
                         **extra_kwargs,
                     )
-                    if request.streamText and not emitted_delta and isinstance(result, dict):
+                    if (request.streamText or request.streamBlocks) and not emitted_delta and isinstance(result, dict):
                         final_answer = result.get("answer") or ""
                         if isinstance(final_answer, str) and final_answer:
+                            if enable_blocks:
+                                emit_block("block_start", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "streaming"})
                             for chunk in iter_answer_chunks(final_answer):
                                 if stopped.is_set():
                                     raise StreamCancelled()
+                                if enable_blocks:
+                                    emit_block("block_delta", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "streaming", "text": chunk})
                                 publish("delta", {"schemaVersion": 2, "revision": revision, "text": chunk})
+                            if enable_blocks:
+                                emit_block("block_end", {"blockId": "blk-md-0", "index": 0, "kind": "markdown", "status": "done"})
                     completed_payload = (
                         {
                             **result,
@@ -885,20 +1098,20 @@ def create_app(settings: Settings | None = None):
                     _signal_done()
 
             try:
-                if await http_request.is_disconnected():
+                if await _safe_is_disconnected(http_request):
                     stopped.set()
                     return
                 ctx = contextvars.copy_context()
                 thread = threading.Thread(target=ctx.run, args=(work,), name="ai-query-stream", daemon=True)
                 thread.start()
                 started = True
-                yield event("started", {"mode": "FULL_RESPONSE" if not settings.llm_key else "UPSTREAM_STREAMING_JSON"})
+                yield event("started", {"mode": "FULL_RESPONSE" if not _chat_configured() else "UPSTREAM_STREAMING_JSON"})
                 while True:
-                    if await http_request.is_disconnected():
+                    if await _safe_is_disconnected(http_request):
                         stopped.set()
                         break
                     try:
-                        item = await asyncio.wait_for(queue.get(), timeout=0.25)
+                        item = await asyncio.wait_for(queue.get(), timeout=0.1)
                     except asyncio.TimeoutError:
                         continue
                     if queue.qsize() < max_buffered:
@@ -906,11 +1119,11 @@ def create_app(settings: Settings | None = None):
                     if item is None:
                         break
                     name, payload = item
-                    if await http_request.is_disconnected():
+                    if await _safe_is_disconnected(http_request):
                         stopped.set()
                         break
                     yield event(name, payload)
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, ClientDisconnect):
                 stopped.set()
                 raise
             except Exception as error:
@@ -1002,6 +1215,58 @@ def create_app(settings: Settings | None = None):
         finally:
             gate.release()
 
+    @app.put("/v1/internal/providers/snapshot", dependencies=[Depends(authorized)])
+    def apply_provider_snapshot(request: ProviderSnapshotRequest):
+        try:
+            result = app.state.provider_router.apply_snapshot(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="供应商路由快照无效")) from None
+
+    @app.post("/v1/internal/providers/probe", dependencies=[Depends(authorized)])
+    def probe_provider_endpoint(request: ProviderProbeRequest):
+        try:
+            result = app.state.provider_router.probe_endpoint(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="供应商探测参数或地址无效")) from None
+
+    @app.post("/v1/internal/providers/discover-models", dependencies=[Depends(authorized)])
+    def discover_provider_models(request: ProviderDiscoverModelsRequest):
+        try:
+            result = app.state.provider_router.discover_models(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="模型发现参数或地址无效")) from None
+
+    @app.post("/v1/internal/providers/playground", dependencies=[Depends(authorized)])
+    def run_provider_playground(request: ProviderPlaygroundRequest):
+        try:
+            result = app.state.provider_router.run_playground(request.model_dump())
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="路由演练参数无效")) from None
+
+    @app.get("/v1/internal/providers/health", dependencies=[Depends(authorized)])
+    def provider_router_health():
+        return JSONResponse(content=app.state.provider_router.health_snapshot(), headers=_NO_STORE_HEADERS)
+
+    @app.get("/v1/internal/providers/observability", dependencies=[Depends(authorized)])
+    def provider_router_observability():
+        return JSONResponse(content=app.state.provider_router.observability_snapshot(), headers=_NO_STORE_HEADERS)
+
+    @app.post("/v1/internal/providers/reset-health", dependencies=[Depends(authorized)])
+    def reset_provider_router_health(request: ProviderResetHealthRequest):
+        try:
+            result = app.state.provider_router.reset_health(
+                capability=request.capability,
+                provider_id=request.providerId,
+                key_id=request.keyId,
+            )
+            return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+        except ValueError as error:
+            raise HTTPException(400, _sanitize_client_message(str(error), fallback="复位参数无效")) from None
+
     @app.get("/v1/diagnostics", dependencies=[Depends(authorized)])
     def dependency_diagnostics():
         return JSONResponse(content=diagnostics(), headers=_NO_STORE_HEADERS)
@@ -1009,7 +1274,10 @@ def create_app(settings: Settings | None = None):
     @app.get("/metrics", dependencies=[Depends(authorized)])
     def prometheus_metrics():
         return PlainTextResponse(
-            render_prometheus_metrics(gate.snapshot()),
+            render_prometheus_metrics(
+                gate.snapshot(),
+                provider_metrics=app.state.provider_router.prometheus_snapshot(),
+            ),
             media_type="text/plain; version=0.0.4; charset=utf-8",
             headers=_NO_STORE_HEADERS,
         )

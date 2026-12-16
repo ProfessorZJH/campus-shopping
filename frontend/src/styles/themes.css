@@ -5,33 +5,33 @@
    - 内嵌顶栏/侧栏触发器与纯白下拉浮层 (.variant-switcher-inline / .variant-switcher-panel)
    ========================================================================== */
 
-/* ---------- 1. 淘宝 2025 PC 版 (Default) ---------- */
+/* ---------- 1. 默认消费端青柠校园克制中性零售画布 + 暖橙主色 (Default) ---------- */
 html[data-consumer-theme='taobao'] {
-  --bg-canvas: #f4f5f7;
-  --bg-canvas-end: #f0f2f5;
+  --bg-canvas: #f6f7f9;
+  --bg-canvas-end: #f1f3f7;
   --bg-surface: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
-  --ink-primary: #1f1f1f;
-  --ink-secondary: #50607a;
-  --ink-muted: #86909c;
-  --border-subtle: rgba(31, 31, 31, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
-  --color-brand: #ff5000;
-  --color-brand-hover: #e64500;
-  --color-brand-strong: #cc3d00;
-  --color-brand-soft: #fff2e8;
-  --color-brand-border: #ffd8bf;
-  --color-focus: #ff5000;
-  --gradient-brand: linear-gradient(135deg, #ff6a00 0%, #ff4500 100%);
-  --gradient-buy: linear-gradient(135deg, #ff9900 0%, #ff6a00 100%);
-  --color-price: #ff5000;
+  --bg-subtle: #f4f6f9;
+  --bg-hover: #eceff4;
+  --ink-primary: #111827;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-default: #e6eaf0;
+  --border-control: #cfd6e1;
+  --color-brand: #f2541b;
+  --color-brand-hover: #dc4510;
+  --color-brand-strong: #c23a0b;
+  --color-brand-soft: #fff4ee;
+  --color-brand-border: #fed7c3;
+  --color-focus: #f2541b;
+  --gradient-brand: linear-gradient(90deg, #ff6d2d 0%, #f2541b 100%);
+  --gradient-buy: linear-gradient(90deg, #ff8534 0%, #f2541b 100%);
+  --color-price: #ea4c15;
   --radius-card: 12px;
-  --radius-btn: 999px;
-  --search-border: #ff5000;
-  --logo-from: #ff6e00;
-  --logo-to: #ff4000;
+  --radius-btn: 10px;
+  --search-border: #f2541b;
+  --logo-from: #ff7a29;
+  --logo-to: #ea4c15;
   --logo-accent: #ffe066;
 }
 
@@ -702,4 +702,828 @@ html[data-admin-theme='meituan'] .merchant-shell {
     padding: 0 8px 0 7px;
     font-size: 11.5px;
   }
+}
+
+/* ==========================================================================
+   校园夜间护眼暗黑模式全端覆盖 (data-color-mode="dark")
+   themes.css 在业务样式后加载，无需 !important 即可无死角接管消费端 / AI / 后台 / 登录态
+   ========================================================================== */
+html[data-color-mode='dark'][data-consumer-theme='taobao'],
+html[data-color-mode='dark'][data-consumer-theme='jd'],
+html[data-color-mode='dark'][data-consumer-theme='youpin'],
+html[data-color-mode='dark'][data-consumer-theme='xiaohongshu'] {
+  --bg-canvas: #0b101b;
+  --bg-canvas-end: #0f1624;
+  --bg-surface: #131b2b;
+  --bg-elevated: #1a2438;
+  --bg-subtle: #182234;
+  --bg-hover: #212e45;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand-soft: rgba(255, 107, 44, 0.16);
+  --color-brand-border: rgba(255, 107, 44, 0.36);
+}
+
+html[data-color-mode='dark'] .application.admin-mode,
+html[data-color-mode='dark'] .merchant-shell,
+html[data-color-mode='dark'][data-admin-theme='antd'] .application.admin-mode,
+html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-shell,
+html[data-color-mode='dark'][data-admin-theme='arco'] .application.admin-mode,
+html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-shell,
+html[data-color-mode='dark'][data-admin-theme='meituan'] .application.admin-mode,
+html[data-color-mode='dark'][data-admin-theme='meituan'] .merchant-shell {
+  --bg-canvas: #0b101b;
+  --bg-sidebar: #111827;
+  --bg-surface: #141c2c;
+  --bg-subtle: #1a2437;
+  --bg-hover: #223047;
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+  --color-brand: #3b82f6;
+  --color-brand-hover: #60a5fa;
+  --color-brand-strong: #93c5fd;
+  --color-brand-soft: rgba(59, 130, 246, 0.18);
+  --color-brand-border: rgba(59, 130, 246, 0.36);
+}
+
+/* 1. 消费端画布、顶栏、搜索与首页 Bento */
+html[data-color-mode='dark'] body,
+html[data-color-mode='dark'] .consumer-shell,
+html[data-color-mode='dark'] .consumer-shell.consumer-mode-taobao {
+  background: linear-gradient(180deg, var(--bg-canvas) 0%, var(--bg-canvas-end) 100%);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .bt-utility-bar,
+html[data-color-mode='dark'] .bt-utility-taobao,
+html[data-color-mode='dark'] .consumer-header,
+html[data-color-mode='dark'] .consumer-mode-taobao .consumer-header,
+html[data-color-mode='dark'] .mobile-tabbar,
+html[data-color-mode='dark'] .xhs-left-sidebar,
+html[data-color-mode='dark'] .pdp-mobile-sticky-bar {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .header-store-trigger,
+html[data-color-mode='dark'] .consumer-mode-taobao .big-search-camera-btn,
+html[data-color-mode='dark'] .consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured,
+html[data-color-mode='dark'] .sort-tabs,
+html[data-color-mode='dark'] .tb25-edge-rail,
+html[data-color-mode='dark'] .pickup-bag-dock .tb25-edge-rail,
+html[data-color-mode='dark'] .pickup-bag-capsule {
+  background: var(--bg-surface);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+html[data-color-mode='dark'] .header-store-trigger strong,
+html[data-color-mode='dark'] .tb25-edge-btn,
+html[data-color-mode='dark'] .tb25-edge-btn span,
+html[data-color-mode='dark'] .pickup-bag-capsule-meta strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-edge-btn:hover,
+html[data-color-mode='dark'] .tb25-edge-btn.active {
+  background: rgba(255, 107, 44, 0.16);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb25-edge-btn:hover span,
+html[data-color-mode='dark'] .tb25-edge-btn.active span {
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .pickup-bag-panel.pickup-bag-drawer {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .pickup-bag-store-box {
+  background: rgba(255, 107, 44, 0.12);
+  border-color: rgba(255, 107, 44, 0.3);
+}
+
+html[data-color-mode='dark'] .header-store-trigger small,
+html[data-color-mode='dark'] .pickup-bag-capsule-meta small {
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark']
+  .consumer-mode-taobao
+  .desktop-consumer-nav
+  button.selected:not(.nav-ai-featured) {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+html[data-color-mode='dark'] .tb25-bento-stage {
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-color-mode='dark'] .tb25-cat-rail,
+html[data-color-mode='dark'] .tb25-value-card,
+html[data-color-mode='dark'] .tb25-scene-tile,
+html[data-color-mode='dark'] .tb25-user-card,
+html[data-color-mode='dark'] .home-product,
+html[data-color-mode='dark'] .home-product.card-taobao,
+html[data-color-mode='dark'] .detail-card,
+html[data-color-mode='dark'] .detail-cabin-card,
+html[data-color-mode='dark'] .pdp-v2-hero-card,
+html[data-color-mode='dark'] .pdp-v2-lower-main,
+html[data-color-mode='dark'] .pdp-v2-side-card,
+html[data-color-mode='dark'] .pdp-v2-store-card,
+html[data-color-mode='dark'] .pdp-v2-hot-box,
+html[data-color-mode='dark'] .cart-store,
+html[data-color-mode='dark'] .cart-table-head,
+html[data-color-mode='dark'] .mobile-summary,
+html[data-color-mode='dark'] .tmall-cart-summary,
+html[data-color-mode='dark'] .order-card,
+html[data-color-mode='dark'] .consumer-order-card,
+html[data-color-mode='dark'] .account-profile,
+html[data-color-mode='dark'] .account-quick,
+html[data-color-mode='dark'] .shop-hero,
+html[data-color-mode='dark'] .shop-hero.is-unified,
+html[data-color-mode='dark'] .shop-product-card,
+html[data-color-mode='dark'] .campus-footer,
+html[data-color-mode='dark'] .product-sheet,
+html[data-color-mode='dark'] .user-menu-popover,
+html[data-color-mode='dark'] .tb25-popover-panel {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero {
+  background: linear-gradient(128deg, #171f33 0%, #141c2e 55%, #192238 100%) !important;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-bg {
+  opacity: 0.34;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero::after {
+  background: linear-gradient(
+    94deg,
+    rgba(15, 23, 42, 0.92) 0%,
+    rgba(15, 23, 42, 0.8) 56%,
+    rgba(15, 23, 42, 0.42) 100%
+  );
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero h2 {
+  color: #f8fafc !important;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-sub {
+  color: #cbd5e1 !important;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-badge {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .tb25-ai-chip {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+html[data-color-mode='dark'] .tb25-ai-chip:hover {
+  border-color: var(--color-brand);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb25-cat-promo {
+  background: var(--gradient-brand);
+  color: #ffffff;
+}
+
+html[data-color-mode='dark'] .tb25-cat-row {
+  background: transparent;
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-cat-row:hover,
+html[data-color-mode='dark'] .tb25-cat-row.active {
+  background: rgba(242, 84, 27, 0.16);
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-blue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-coral {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-amber {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+}
+
+html[data-color-mode='dark'] .tb25-user-cta {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb25-rail-store-btn,
+html[data-color-mode='dark'] .tb25-user-shortcuts button,
+html[data-color-mode='dark'] .pdp-v2-hot-item,
+html[data-color-mode='dark'] .pdp-v2-similar-item,
+html[data-color-mode='dark'] .shop-hero-stat,
+html[data-color-mode='dark'] .shop-sla-pill,
+html[data-color-mode='dark'] .shop-cat-pill,
+html[data-color-mode='dark'] .filter-pill,
+html[data-color-mode='dark'] .order-tabs button,
+html[data-color-mode='dark'] .orders-pill-tabs button,
+html[data-color-mode='dark'] .slot-pill,
+html[data-color-mode='dark'] .quick-chip,
+html[data-color-mode='dark'] .sku-picker button,
+html[data-color-mode='dark'] .pdp-v2-sku-picker button,
+html[data-color-mode='dark'] .pdp-v2-social-btn,
+html[data-color-mode='dark'] .pdp-v2-store-enter-btn,
+html[data-color-mode='dark'] .orders-pickup-detail-btn {
+  background: var(--bg-elevated);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-cat-name,
+html[data-color-mode='dark'] .tb25-value-head strong,
+html[data-color-mode='dark'] .tb25-scene-head strong,
+html[data-color-mode='dark'] .tb25-user-copy strong,
+html[data-color-mode='dark'] .home-product-title-link,
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-title-link,
+html[data-color-mode='dark'] .tb-feed-title h2,
+html[data-color-mode='dark'] .campus-stores-head h2,
+html[data-color-mode='dark'] .campus-cat-tab,
+html[data-color-mode='dark'] .campus-store-copy strong,
+html[data-color-mode='dark'] .pdp-v2-title-box h1,
+html[data-color-mode='dark'] .pdp-v2-meta-val,
+html[data-color-mode='dark'] .pdp-v2-store-link,
+html[data-color-mode='dark'] .pdp-v2-stepper b,
+html[data-color-mode='dark'] .pdp-v2-side-head h3,
+html[data-color-mode='dark'] .pdp-v2-store-info strong,
+html[data-color-mode='dark'] .pdp-v2-hot-copy strong,
+html[data-color-mode='dark'] .pdp-v2-similar-copy strong,
+html[data-color-mode='dark'] .mall-orders-head h1,
+html[data-color-mode='dark'] .mall-cart-head h1,
+html[data-color-mode='dark'] .consumer-order-card strong,
+html[data-color-mode='dark'] .order-card-head strong,
+html[data-color-mode='dark'] .account-profile h1,
+html[data-color-mode='dark'] .account-product-meta strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-breadcrumb,
+html[data-color-mode='dark'] .mall-breadcrumb,
+html[data-color-mode='dark'] .pdp-v2-meta-label,
+html[data-color-mode='dark'] .pdp-v2-meta-muted,
+html[data-color-mode='dark'] .pdp-v2-store-loc,
+html[data-color-mode='dark'] .pdp-v2-assurance-row,
+html[data-color-mode='dark'] .orders-pickup-code-col small,
+html[data-color-mode='dark'] .orders-pickup-code-col span,
+html[data-color-mode='dark'] .order-card-head small,
+html[data-color-mode='dark'] .price-filter-label,
+html[data-color-mode='dark'] .price-filter-reset {
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-breadcrumb strong,
+html[data-color-mode='dark'] .mall-breadcrumb strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-user-tip-box.is-assurance {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+html[data-color-mode='dark'] .tb25-user-tip-box.is-assurance strong {
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .tb25-user-tip-box.is-assurance small {
+  color: #a7f3d0;
+}
+
+html[data-color-mode='dark'] .home-decision-sticky,
+html[data-color-mode='dark'] .consumer-mode-taobao .home-decision-sticky,
+html[data-color-mode='dark'] .campus-cat-bar-wrap,
+html[data-color-mode='dark'] .consumer-mode-taobao .campus-cat-bar-wrap,
+html[data-color-mode='dark'] .feed-sticky-bar {
+  background: transparent;
+  border-color: var(--border-default);
+}
+
+html[data-color-mode='dark'] .sort-tabs button,
+html[data-color-mode='dark'] .instock-toggle-pill,
+html[data-color-mode='dark'] .consumer-mode-taobao .instock-toggle-pill,
+html[data-color-mode='dark'] .price-filter input,
+html[data-color-mode='dark'] .orders-search-box,
+html[data-color-mode='dark'] .big-search,
+html[data-color-mode='dark'] .consumer-mode-taobao .big-search,
+html[data-color-mode='dark'] .tb25-ai-hero-form,
+html[data-color-mode='dark'] .mini-qty,
+html[data-color-mode='dark'] .pdp-v2-stepper,
+html[data-color-mode='dark'] .pdp-v2-stepper button {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .sort-tabs button.active {
+  background: var(--gradient-brand);
+  color: #ffffff;
+}
+
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn) {
+  background: var(--bg-elevated);
+  border-color: #ff7a33;
+  color: #ff9461;
+}
+
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn):hover:not(:disabled) {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+/* 暗黑模式补齐：顶栏用户胶囊、退出钮、门店芯片、步进器及门店横栏卡片，彻底零白块泄漏 */
+html[data-color-mode='dark'] .user-menu-btn,
+html[data-color-mode='dark'] .account-pill,
+html[data-color-mode='dark'] .campus-store-card {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-scene-tile:hover,
+html[data-color-mode='dark'] .tb25-scene-tile.active,
+html[data-color-mode='dark'] .campus-store-card:hover,
+html[data-color-mode='dark'] .campus-store-card.active,
+html[data-color-mode='dark'] .tb25-user-shortcuts button:hover {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb-feed-clear-pill {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .user-menu-name,
+html[data-color-mode='dark'] .bt-campus-tagline,
+html[data-color-mode='dark'] .theme-mode-toggle {
+  color: #cbd5e1;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-form input::placeholder,
+html[data-color-mode='dark'] .price-filter input::placeholder,
+html[data-color-mode='dark'] .big-search input::placeholder {
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-photo,
+html[data-color-mode='dark'] .tb25-scene-thumb {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule,
+html[data-color-mode='dark'] .tb25-suggest-chip {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule.is-hot-lead,
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule:hover,
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule.active,
+html[data-color-mode='dark'] .tb25-suggest-chip:hover {
+  background: rgba(242, 84, 27, 0.18);
+  border-color: rgba(242, 84, 27, 0.5);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb25-suggest-product-row:hover {
+  background: var(--bg-hover);
+}
+
+html[data-color-mode='dark'] .tb25-suggest-copy strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .product-store-chip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .card-inline-stepper {
+  background: rgba(242, 84, 27, 0.16);
+  border: 1px solid rgba(242, 84, 27, 0.36);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .card-inline-stepper button,
+html[data-color-mode='dark'] .consumer-mode-taobao .card-step-qty {
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-title-link:hover {
+  color: #ff8c5a;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-form input,
+html[data-color-mode='dark'] .orders-search-box input,
+html[data-color-mode='dark'] .big-search input {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-tabs {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+}
+
+html[data-color-mode='dark'] .pdp-v2-tabs button {
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-tabs button.active {
+  color: var(--color-brand);
+}
+
+html[data-color-mode='dark'] .pdp-v2-tab-panel {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-btn-cart,
+html[data-color-mode='dark'] .pdp-mobile-btn-cart {
+  background: rgba(255, 107, 44, 0.16);
+  border-color: rgba(255, 107, 44, 0.55);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .pdp-v2-btn-ai {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .pdp-v2-side-card .pdp-v2-similar-item,
+html[data-color-mode='dark'] .pdp-v2-similar-item,
+html[data-color-mode='dark'] .order-cta-pill {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .order-cta-pill:not(.urgent) {
+  border-color: rgba(255, 107, 44, 0.45);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .consumer-order-card b,
+html[data-color-mode='dark'] .order-card b {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .pdp-v2-btn-cart:disabled,
+html[data-color-mode='dark'] .pdp-v2-btn-buy:disabled,
+html[data-color-mode='dark'] .pdp-mobile-btn-cart:disabled,
+html[data-color-mode='dark'] .pdp-mobile-btn-buy:disabled {
+  background: #1a2437;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .pdp-v2-short-pill {
+  background: rgba(255, 107, 44, 0.15);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .pdp-v2-short-pill.is-ai {
+  background: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+}
+
+html[data-color-mode='dark'] .product-value-inline-tag,
+html[data-color-mode='dark'] .tb25-scene-tag {
+  background: rgba(255, 107, 44, 0.18);
+  border-color: rgba(255, 107, 44, 0.36);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .orders-pickup-hero {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.14) 0%, var(--bg-surface) 48%);
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+html[data-color-mode='dark'] .orders-pickup-hero-bar {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.24);
+}
+
+html[data-color-mode='dark'] .orders-pickup-live-sub,
+html[data-color-mode='dark'] .orders-pickup-store-line {
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .orders-pickup-item-copy strong {
+  color: var(--ink-primary);
+}
+
+/* 2. AI 导购全屏工作区暗黑模式 */
+html[data-color-mode='dark'] .guide-chatgpt-shell {
+  --ai-bg-canvas: #0b101b;
+  --ai-bg-sidebar: #101726;
+  --ai-bg-surface: #141c2c;
+  --ai-bg-subtle: #1a2437;
+  --ai-bg-hover: #212e45;
+  --ai-ink-primary: #f1f5f9;
+  --ai-ink-secondary: #a8b7cc;
+  --ai-ink-muted: #7b8da6;
+  --ai-border: rgba(148, 163, 184, 0.2);
+  --ai-border-soft: rgba(148, 163, 184, 0.12);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-canvas,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-topbar,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-composer-dock {
+  background: var(--bg-canvas);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-sidebar,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-canvas-pane {
+  background: var(--bg-sidebar);
+  border-color: var(--border-default);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .chat-row.is-user .chat-bubble {
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #f8fafc;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .chat-composer,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-composer-box {
+  background: #141c2c;
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #f1f5f9;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .composer-attach-btn,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-constraint-chip,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-followup-chip,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-suggestion-pill,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-canvas-toggle,
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-view-toggle,
+html[data-color-mode='dark'] .guide-chatgpt-shell .genui-canvas-expand-btn,
+html[data-color-mode='dark'] .guide-chatgpt-shell kbd {
+  background: #1a2437;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-view-btn.is-active {
+  background: #27344d;
+  color: #ffffff;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-topbar-title,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-sidebar-brand-name,
+html[data-color-mode='dark'] .guide-chatgpt-shell .guide-new-chat-btn,
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item-title,
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-price,
+html[data-color-mode='dark'] .guide-chatgpt-shell .proposal-total strong {
+  color: #f1f5f9;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .proposal-budget-track {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-detail-link {
+  color: #34d399;
+}
+
+/* 3. 登录弹窗暗黑模式 */
+html[data-color-mode='dark'] .auth-modal-overlay form.login-dialog,
+html[data-color-mode='dark'] .auth-modal-overlay form.login-dialog.is-taobao-split {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .auth-brand-wordmark,
+html[data-color-mode='dark'] .auth-qr-title,
+html[data-color-mode='dark'] .auth-modal-overlay form.login-dialog h2,
+html[data-color-mode='dark'] .auth-modal-overlay form.login-dialog .auth-input-wrap input {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .auth-input-wrap,
+html[data-color-mode='dark'] .auth-input-wrap.is-taobao-flat,
+html[data-color-mode='dark'] .auth-modal-overlay form.login-dialog .auth-close-btn {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .auth-split-divider {
+  background: var(--border-default);
+}
+
+/* 4. 商家与平台后台暗黑模式（覆盖 AntD / Arco / Meituan 三套壳层） */
+html[data-color-mode='dark'] .merchant-sidebar,
+html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-sidebar,
+html[data-color-mode='dark'][data-admin-theme='arco'] .merchant-sidebar,
+html[data-color-mode='dark'] .merchant-sidebar-bottom,
+html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-sidebar-bottom,
+html[data-color-mode='dark'] .antd-page-header {
+  background: var(--bg-sidebar);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .merchant-nav button,
+html[data-color-mode='dark'] .sidebar-back,
+html[data-color-mode='dark'] .antd-crumb-link {
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .merchant-nav button.active,
+html[data-color-mode='dark'][data-admin-theme='antd'] .merchant-nav button.active {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+
+html[data-color-mode='dark'] .merchant-page-heading h1,
+html[data-color-mode='dark'] .antd-crumb-current,
+html[data-color-mode='dark'] .summary-piece div strong,
+html[data-color-mode='dark'] .summary-stockbar strong,
+html[data-color-mode='dark'] .inspector-title,
+html[data-color-mode='dark'] .inspector-product strong,
+html[data-color-mode='dark'] .stock-metrics strong,
+html[data-color-mode='dark'] .field-heading,
+html[data-color-mode='dark'] .ops-card-header h2,
+html[data-color-mode='dark'] .order-detail-line strong,
+html[data-color-mode='dark'] .antd-cc-value {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .summary-piece,
+html[data-color-mode='dark'] .summary-stockbar,
+html[data-color-mode='dark'] .ops-card,
+html[data-color-mode='dark'] .kpi-card,
+html[data-color-mode='dark'] .antd-chart-card,
+html[data-color-mode='dark'] .product-list-panel,
+html[data-color-mode='dark'] .product-inspector,
+html[data-color-mode='dark'] .order-inspector {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .product-table th,
+html[data-color-mode='dark'][data-admin-theme='antd'] .product-table th,
+html[data-color-mode='dark'] .ops-table th,
+html[data-color-mode='dark'] .inspector-tabs,
+html[data-color-mode='dark'] .stock-metrics > div,
+html[data-color-mode='dark'] .stock-progress,
+html[data-color-mode='dark'] .verify-form {
+  background: var(--bg-subtle);
+  border-color: var(--border-default);
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .product-table td,
+html[data-color-mode='dark'] .ops-table td,
+html[data-color-mode='dark'] .product-table tbody tr,
+html[data-color-mode='dark'] .product-table tbody tr:nth-child(even),
+html[data-color-mode='dark'] .ops-table tbody tr {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .product-table tbody tr:hover td,
+html[data-color-mode='dark'] .product-table tbody tr.row-selected td,
+html[data-color-mode='dark'] .ops-table tbody tr:hover td,
+html[data-color-mode='dark'] .ops-table tbody tr.active td {
+  background: var(--bg-hover);
+}
+
+html[data-color-mode='dark'] .table-search,
+html[data-color-mode='dark'] .table-select,
+html[data-color-mode='dark'] .ops-search,
+html[data-color-mode='dark'] .number-input,
+html[data-color-mode='dark'] .number-input button,
+html[data-color-mode='dark'] .filter-pills button,
+html[data-color-mode='dark'] .product-tabs button,
+html[data-color-mode='dark'] .row-action-pill,
+html[data-color-mode='dark'] .row-action-pill:disabled {
+  background: var(--bg-subtle);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .inspector-tabs button.active {
+  background: var(--bg-elevated);
+  color: #60a5fa;
+}
+
+html[data-color-mode='dark'] .summary-icon.blue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+html[data-color-mode='dark'] .summary-icon.green {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+html[data-color-mode='dark'] .summary-icon.orange {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+html[data-color-mode='dark'] .summary-icon.red {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+html[data-color-mode='dark'] .summary-icon.purple {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+}
+
+html[data-color-mode='dark'] .table-search input,
+html[data-color-mode='dark'] .table-select select,
+html[data-color-mode='dark'] .ops-search input,
+html[data-color-mode='dark'] .number-input input,
+html[data-color-mode='dark'] .row-link,
+html[data-color-mode='dark'] .category-label {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .status-tag.published,
+html[data-color-mode='dark'] .status-tag.tone-ok {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.34);
+  color: #4ade80;
+}
+
+html[data-color-mode='dark'] .status-tag.draft,
+html[data-color-mode='dark'] .status-tag.tone-warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: #fbbf24;
+}
+
+html[data-color-mode='dark'] .status-tag.unpublished,
+html[data-color-mode='dark'] .status-tag.tone-muted {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .toast,
+html[data-color-mode='dark'] .toast-banner,
+html[data-color-mode='dark'] .app-toast {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.12);
 }

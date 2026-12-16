@@ -8,9 +8,13 @@ import { registerSfcTestHooks } from './sfc-loader.mjs';
 registerSfcTestHooks();
 
 const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
+const STATIC_SRC_ROOT = fileURLToPath(
+  new URL('../../campus-shopping-app/src/main/resources/static/src', import.meta.url),
+);
 
 const { AI_STREAM_SCHEMA_VERSION, createAiStreamClient, normalizeAiStreamReset } =
   await import('../src/services/ai-stream-client.ts');
+const { createTypedApiClient, resolveTypedApiPath } = await import('../src/api/typed-client.ts');
 
 function walkFiles(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -51,7 +55,10 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
   // 品牌统一与顶部导航去重门禁：禁止 TAOBAO CAMPUS 残余与顶部工具条重复主导航入口。
   const shellSrc = readFileSync(join(srcRoot, 'components', 'ConsumerShell.vue'), 'utf8');
   assert.ok(shellSrc.includes('LIME CAMPUS'), 'ConsumerShell must use unified LIME CAMPUS brand');
-  assert.ok(!shellSrc.includes('TAOBAO CAMPUS'), 'ConsumerShell must not contain legacy TAOBAO CAMPUS');
+  assert.ok(
+    !shellSrc.includes('TAOBAO CAMPUS'),
+    'ConsumerShell must not contain legacy TAOBAO CAMPUS',
+  );
   const utilRightBlock = shellSrc.split('class="bt-utility-right"')[1]?.split('</header>')[0] || '';
   assert.ok(
     !utilRightBlock.includes('href="#/orders"') && !utilRightBlock.includes('href="#/ai"'),
@@ -60,7 +67,9 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
 
   // 首屏即时零售门禁：压缩 AI 场景直达条与无省略门店条，商品目录优先进入首屏。
   const bannerSrc = readFileSync(join(srcRoot, 'components', 'HomeDiscoveryBanner.vue'), 'utf8');
-  assert.ok(bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'));
+  assert.ok(
+    bannerSrc.includes('CAMPUS_AI_QUICK_PROMPTS') && bannerSrc.includes('campus-command-bar'),
+  );
   const homeSrc = readFileSync(join(srcRoot, 'pages', 'Home.vue'), 'utf8');
   assert.ok(homeSrc.includes('is-soldout-card') && homeSrc.includes('已售罄'));
   const guideSrc = readFileSync(join(srcRoot, 'pages', 'Guide.vue'), 'utf8');
@@ -71,6 +80,15 @@ test('Phase 4B permanent gate: zero Vue pages/components instantiate raw createR
   assert.ok(
     guideSrc.includes('if (!store.user)'),
     'Guide.vue must retain pending homepage prompt draft across guest login remount',
+  );
+  // 交付态静态目录安全门禁：static/src 仅允许保留压缩样式模块，严禁残留 .vue/.ts/.js 原始源码。
+  const leakedStaticSources = walkFiles(STATIC_SRC_ROOT).filter((f) =>
+    /\.(?:vue|ts|js|mjs|cjs)$/i.test(f),
+  );
+  assert.deepEqual(
+    leakedStaticSources,
+    [],
+    'A3 安全门禁: campus-shopping-app/src/main/resources/static/src 不得包含原始 .vue/.ts/.js 前端源码',
   );
 });
 
@@ -171,4 +189,52 @@ test('AiStreamClient v2 enforces schemaVersion=2, monotonic revision, atomic res
 
   assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).schemaVersion, 2);
   assert.equal(normalizeAiStreamReset({ reason: 'TEST' }).clearPreview, true);
+});
+
+test('Phase C3 permanent gate: lazy route code-splitting caps entry bundle and typedApi enforces OpenAPI paths', async () => {
+  const entryBundle = fileURLToPath(new URL('../ui.bundle.js', import.meta.url));
+  const entryBytes = statSync(entryBundle).size;
+  assert.ok(
+    entryBytes < 420 * 1024,
+    `C3-A 拆包门禁: 首屏 ui.bundle.js 不得重新膨胀回 750KB 单体，当前=${entryBytes} bytes`,
+  );
+  const chunksDir = fileURLToPath(
+    new URL('../../campus-shopping-app/src/main/resources/static/chunks', import.meta.url),
+  );
+  const chunkFiles = readdirSync(chunksDir);
+  assert.ok(chunkFiles.includes('Platform.js'), '后台 Platform 页必须拆分独立懒加载 chunk');
+  assert.ok(chunkFiles.includes('MerchantOps.js'), '后台 MerchantOps 页必须拆分独立懒加载 chunk');
+  assert.ok(chunkFiles.includes('Guide.js'), 'AI 导购页必须拆分独立懒加载 chunk');
+
+  // C3-C: OpenAPI 强类型客户端路径参数编码、必填参数拒绝与传输透传验证。
+  assert.equal(
+    resolveTypedApiPath('/api/v1/products/{productId}/favorite', { productId: 'p/1 2' }),
+    '/products/p%2F1%202/favorite',
+  );
+  assert.throws(
+    () => resolveTypedApiPath('/api/v1/products/{productId}/favorite', { productId: '' }),
+    /缺少必填路径参数/,
+  );
+  const captured = [];
+  const client = createTypedApiClient(async (path, opts) => {
+    captured.push({ path, opts });
+    return { favorited: true };
+  });
+  const res = await client.post('/api/v1/products/{productId}/favorite', {
+    params: { productId: 'prod-1' },
+  });
+  assert.deepEqual(res, { favorited: true });
+  assert.deepEqual(captured, [{ path: '/products/prod-1/favorite', opts: { method: 'POST' } }]);
+
+  // 路由懒加载竞态回归：首页 loadPublic() 会向 store.merchants 写入公开商户，进入 /merchant/** 时
+  // 若 store.merchantId 仍为空，App.vue 必须在阻塞门禁内等待 /workspace，避免异步页面提前挂载并抢占 merchantEpoch。
+  const appVueSource = readFileSync(
+    fileURLToPath(new URL('../src/App.vue', import.meta.url)),
+    'utf-8',
+  );
+  assert.match(
+    appVueSource,
+    /needsBlockingGate\s*=[\s\S]*store\.route\.startsWith\('\/merchant'\)\s*&&\s*\(!store\.merchants\.length\s*\|\|\s*!store\.merchantId\)/,
+    'App.vue 进入 /merchant/** 且 merchantId 为空时必须阻塞挂载，防止与异步 Merchant chunk 竞态丢弃 /workspace',
+  );
 });

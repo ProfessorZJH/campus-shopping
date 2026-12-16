@@ -51,16 +51,39 @@ export function reconcileCartSelection(
   items: CartLineItem[],
   prevMerchantId: string,
   prevCheckedSkus: string[],
+  knownSkuIds?: readonly string[],
 ): { merchantId: string; checkedSkus: string[] } {
   const merchantId = items.some((i) => i.merchantId === prevMerchantId)
     ? prevMerchantId
     : items[0]?.merchantId || '';
+  if (!merchantId) {
+    return { merchantId: '', checkedSkus: [] };
+  }
   const validIds = new Set(items.map((i) => i.skuId));
-  const kept = prevCheckedSkus.filter((id) => validIds.has(id));
+  const kept = [...new Set(prevCheckedSkus.filter((id) => validIds.has(id)))];
   const activeStoreSkus = items.filter((i) => i.merchantId === merchantId).map((i) => i.skuId);
-  const checkedSkus = kept.some((id) => activeStoreSkus.includes(id))
-    ? [...new Set([...kept, ...activeStoreSkus.filter((id) => !kept.includes(id))])]
-    : [...activeStoreSkus];
+  const sameMerchant = Boolean(prevMerchantId && prevMerchantId === merchantId);
+  const hasKnownHistory = Array.isArray(knownSkuIds) && knownSkuIds.length > 0;
+
+  if (sameMerchant) {
+    if (hasKnownHistory) {
+      const knownSet = new Set(knownSkuIds);
+      const newlyAddedActiveSkus = activeStoreSkus.filter((id) => !knownSet.has(id));
+      return {
+        merchantId,
+        checkedSkus: [...new Set([...kept, ...newlyAddedActiveSkus])],
+      };
+    }
+    if (kept.some((id) => activeStoreSkus.includes(id))) {
+      return { merchantId, checkedSkus: kept };
+    }
+    if (prevCheckedSkus.length === 0) {
+      return { merchantId, checkedSkus: [...activeStoreSkus] };
+    }
+    return { merchantId, checkedSkus: [...activeStoreSkus] };
+  }
+
+  const checkedSkus = kept.some((id) => activeStoreSkus.includes(id)) ? kept : [...activeStoreSkus];
   return { merchantId, checkedSkus };
 }
 
@@ -81,11 +104,13 @@ export function toggleCartSkuSelection(
   currentMerchantId: string,
   currentCheckedSkus: string[],
 ): { merchantId: string; checkedSkus: string[] } {
-  const merchantId = item.merchantId !== currentMerchantId ? item.merchantId : currentMerchantId;
+  if (item.merchantId !== currentMerchantId) {
+    return { merchantId: item.merchantId, checkedSkus: [item.skuId] };
+  }
   const checkedSkus = currentCheckedSkus.includes(item.skuId)
     ? currentCheckedSkus.filter((id) => id !== item.skuId)
     : [...currentCheckedSkus, item.skuId];
-  return { merchantId, checkedSkus };
+  return { merchantId: currentMerchantId, checkedSkus };
 }
 
 export function canMutateCartQuantity(
@@ -133,7 +158,10 @@ export function resolveOrderIdempotencyState(
 <script setup lang="ts">
 import { computed } from 'vue';
 import ProductImage from './ProductImage.vue';
-import { money } from '../services/store.js';
+
+function formatFixedMoney(cent: number): string {
+  return '¥' + (Number(cent || 0) / 100).toFixed(2);
+}
 
 const props = withDefaults(
   defineProps<{
@@ -189,7 +217,7 @@ function canIncrease(item: CartLineItem): boolean {
       <Icon name="store" :size="15" class="cart-store-icon" />
       <strong>{{ merchantTitle }}</strong>
       <span class="cart-store-tag">到店自提免运费</span>
-      <span class="cart-store-total">{{ money(group.total) }}</span>
+      <span class="cart-store-total">{{ formatFixedMoney(group.total) }}</span>
     </button>
 
     <div v-for="i in group.rows" :key="i.skuId" class="cart-line">
@@ -219,7 +247,7 @@ function canIncrease(item: CartLineItem): boolean {
       </div>
 
       <div class="cart-col-price">
-        <b class="cart-unit-price">{{ money(i.priceCent) }}</b>
+        <b class="cart-unit-price">{{ formatFixedMoney(i.priceCent) }}</b>
       </div>
 
       <div class="cart-col-qty">
@@ -245,7 +273,7 @@ function canIncrease(item: CartLineItem): boolean {
       </div>
 
       <div class="cart-col-sub">
-        <b class="cart-line-subtotal">{{ money(calcCartLineSubtotalCent(i)) }}</b>
+        <b class="cart-line-subtotal">{{ formatFixedMoney(calcCartLineSubtotalCent(i)) }}</b>
       </div>
 
       <div class="cart-col-act">

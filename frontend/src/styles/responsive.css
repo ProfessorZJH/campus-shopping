@@ -65,7 +65,7 @@
 
   .bt-utility-inner {
     padding: 4px 12px;
-    min-height: 32px;
+    min-height: 44px;
   }
 
   .consumer-header-inner {
@@ -96,18 +96,27 @@
     padding-top: 10px;
   }
 
-  .big-search {
-    height: 38px;
+  .big-search,
+  .big-search.is-subpage {
+    min-height: 44px;
+    height: 44px;
     padding: 0 3px 0 12px;
   }
 
-  .big-search button {
-    height: 30px;
+  .big-search input {
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .big-search button,
+  .big-search.is-subpage button {
+    min-height: 36px;
+    height: 36px;
     padding: 0 15px;
     font-size: 12.5px;
   }
 
-  .popular-tags {
+  .popular-tags:not(.tb25-hot-capsules) {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -116,11 +125,11 @@
     mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
   }
 
-  .popular-tags::-webkit-scrollbar {
+  .popular-tags:not(.tb25-hot-capsules)::-webkit-scrollbar {
     display: none;
   }
 
-  .popular-tags button,
+  .popular-tags:not(.tb25-hot-capsules) button,
   .search-history-chip {
     flex-shrink: 0;
   }
@@ -154,13 +163,23 @@
   }
 
   .sort-tabs button {
-    height: 26px;
-    padding: 0 8px;
-    font-size: 12px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
+  .instock-toggle-pill,
+  .campus-cat-tab,
+  .popular-tags button,
+  .search-history-chip {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
   }
 
   .price-filter {
-    gap: 4px;
+    gap: 6px;
     flex-wrap: nowrap;
     overflow-x: auto;
     max-width: 100%;
@@ -172,19 +191,155 @@
   }
 
   .price-filter input {
-    width: 54px;
-    height: 28px;
-    padding: 0 6px;
-    font-size: 11.5px;
+    width: 60px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 12px;
     flex-shrink: 0;
   }
 
   .price-filter button {
-    height: 28px;
-    padding: 0 8px;
-    font-size: 11.5px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 11px;
+    font-size: 12px;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  .home-product .rtl-plus-btn,
+  .home-product.card-taobao .rtl-plus-btn.is-instant-add,
+  .card-step-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .mobile-page-top button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .pdp-v2-stepper button {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .pdp-v2-social-btn {
+    min-height: 36px;
+  }
+
+  .cart-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px 10px;
+  }
+
+  .cart-col-goods {
+    grid-column: 1 / -1;
+  }
+
+  .cart-col-spec {
+    grid-column: 1 / -1;
+    padding-left: 46px;
+  }
+
+  .cart-col-price {
+    margin-left: 0;
+    padding-left: 46px;
+  }
+
+  .cart-col-qty,
+  .cart-col-act {
+    justify-self: end;
+  }
+
+  .sku-check-btn {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .mini-qty button {
+    min-width: 36px;
+    width: 36px;
+    min-height: 36px;
+    height: 36px;
+  }
+
+  .cart-remove {
+    min-height: 36px;
+    padding: 0 10px;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .slot-pill,
+  .quick-chip {
+    min-height: 36px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .order-tabs button,
+  .orders-pill-tabs button {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+
+  .order-reorder-pill,
+  .order-cta-pill,
+  .orders-pickup-detail-btn,
+  .orders-pickup-qr-btn {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sdd-pager button {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 0 12px;
+  }
+
+  .account-shelf-tabs button,
+  .account-fav-remove,
+  .account-section-head button {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 移动端悬浮自提袋胶囊停靠于底栏正上方，并预留底部滚动留白防止遮挡右列商品标题 */
+  .consumer-shell {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pickup-bag-dock {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    z-index: 48;
+  }
+
+  .pickup-bag-capsule.is-mobile-only {
+    min-height: 44px;
+    padding: 6px 12px;
+    gap: 8px;
+    border-radius: 999px;
+  }
+
+  .pickup-bag-capsule.is-mobile-only .pickup-bag-capsule-meta small {
+    display: none;
   }
 
   .cashier-channels {
@@ -274,8 +429,8 @@
   .consumer-shell .mobile-tabbar-inner {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    height: 36px;
+    gap: 4px;
+    height: 40px;
     padding: 0;
     margin: 0;
   }
@@ -286,14 +441,14 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    height: 34px;
-    padding: 0 11px;
+    gap: 6px;
+    height: 38px;
+    padding: 0 13px;
     border-radius: var(--radius-btn, 999px);
     background: transparent;
     color: var(--ink-secondary);
-    font-size: 13px;
-    font-weight: 550;
+    font-size: 15px;
+    font-weight: 600;
     white-space: nowrap;
     transition:
       background-color 0.16s ease,
@@ -301,8 +456,8 @@
   }
 
   .consumer-shell .desktop-consumer-nav.mobile-tabbar button svg {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
   }
 
   .consumer-shell .desktop-consumer-nav.mobile-tabbar button:hover {
@@ -711,6 +866,13 @@
 
   .bt-utility-left {
     gap: 5px;
+    min-width: 0;
+  }
+
+  .bt-campus-tagline {
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .bt-zone-trigger span {
@@ -729,16 +891,6 @@
   .cashier-card,
   .token-card {
     padding: 14px;
-  }
-
-  .tmall-action-bar {
-    gap: 8px;
-  }
-
-  .tmall-action-bar .teal-button,
-  .buy-now-button {
-    padding: 0 10px;
-    font-size: 13.5px;
   }
 
   .order-stepper {
@@ -769,16 +921,17 @@
     padding: 6px 2px;
   }
 
-  .ai-wenwen-topbar {
-    padding: 12px 14px;
-  }
-
   .chat-welcome.wenwen-welcome {
     padding: 16px;
   }
 
   .chat-body {
     max-width: 90%;
+  }
+
+  .guide-chatgpt-shell .chat-row.is-assistant .chat-body {
+    width: 100%;
+    max-width: 100%;
   }
 
   .rec-photo {
@@ -811,6 +964,442 @@
   .product-image-preview {
     width: 84px;
     height: 84px;
+  }
+}
+
+@media (max-width: 360px) {
+  .bt-campus-tagline {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   V9 响应式全视口断层（1366 / 1024 / 768 / 390）：消除分类重复与场景卡挤压
+   ========================================================================== */
+@media (max-width: 1260px) and (min-width: 769px) {
+  .consumer-shell .desktop-consumer-nav.mobile-tabbar button {
+    padding: 0 9px;
+    font-size: 14px;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 1220px) {
+  .tb25-bento-stage {
+    grid-template-columns: 196px minmax(0, 1fr) 236px;
+    gap: 12px;
+  }
+
+  .tb25-center-bottom {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .tb25-bento-stage {
+    grid-template-columns: minmax(0, 1fr) 232px !important;
+  }
+
+  .tb25-cat-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 819px) {
+  .tb25-bento-stage {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .tb25-user-card {
+    display: none;
+  }
+
+  .tb25-center-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tb25-scene-head {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 768px) {
+  /* 移动端二级页面（订单/购物车/个人中心/店铺/商详）隐藏冗长桌面搜索顶栏，保留底部固定主导航（商详页由专属吸底购买栏替代） */
+  .consumer-shell.is-subpage-view .bt-utility-bar,
+  .consumer-shell.is-subpage-view .consumer-header .header-brand-group,
+  .consumer-shell.is-subpage-view .consumer-header .header-search-col,
+  .consumer-shell.is-subpage-view .consumer-header .jd-cart-box,
+  .consumer-shell:has(.pdp-v2-shell) .bt-utility-bar,
+  .consumer-shell:has(.pdp-v2-shell) .consumer-header,
+  .consumer-shell:has(.pdp-v2-shell) .pdp-v2-breadcrumb {
+    display: none;
+  }
+
+  .consumer-shell.is-subpage-view:not(:has(.pdp-v2-shell)) .consumer-header {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .consumer-shell.is-subpage-view:not(:has(.pdp-v2-shell)) .consumer-header-inner {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .consumer-shell.is-subpage-view .consumer-main,
+  .consumer-shell:has(.pdp-v2-shell) .consumer-main {
+    padding-top: 6px;
+  }
+
+  /* 移动端首页：收紧顶栏 + 搜同款仅图标 + 场景卡横向滑动无裁切 + 筛选栏清爽紧凑 */
+  .camera-btn-label {
+    display: none;
+  }
+
+  .big-search-camera-btn,
+  .consumer-mode-taobao .big-search-camera-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 10px;
+  }
+
+  .consumer-mode-taobao .tb25-bento-stage {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px;
+    padding: 0 !important;
+    margin: 8px 0 10px !important;
+  }
+
+  .consumer-mode-taobao .tb25-cat-rail,
+  .consumer-mode-taobao .tb25-user-card {
+    display: none;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero {
+    min-height: 0 !important;
+    padding: 14px 14px 13px !important;
+    gap: 10px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero h2 {
+    font-size: 23px !important;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero p.tb25-ai-hero-sub {
+    display: block;
+    font-size: 14.5px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+    padding-right: 0;
+    gap: 6px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .consumer-mode-taobao .tb25-ai-chip {
+    height: 29px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form {
+    height: 44px;
+    padding: 4px 5px 4px 14px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form input {
+    font-size: 14px;
+    text-overflow: ellipsis;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form button.tb25-ai-send-btn {
+    width: 36px;
+    height: 34px;
+  }
+
+  .consumer-mode-taobao .campus-cat-strip {
+    padding-right: 28px;
+  }
+
+  .price-filter {
+    padding: 2px 4px;
+  }
+
+  .consumer-mode-taobao .desktop-consumer-nav.mobile-tabbar button.nav-ai-featured {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .big-search button {
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .tb25-center-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tb25-scene-tile {
+    min-height: 64px;
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .tb25-scene-thumb {
+    width: 40px;
+    height: 40px;
+  }
+
+  .tb25-scene-head strong {
+    font-size: 14px;
+  }
+
+  .tb25-scene-meta small {
+    font-size: 12px;
+  }
+
+  .tb25-scene-arrow {
+    display: none;
+  }
+
+  .home-product.card-taobao {
+    padding: 8px;
+  }
+
+  .home-product.card-taobao .home-product-title-line {
+    height: 41px;
+    min-height: 41px;
+    max-height: 41px;
+  }
+
+  .home-product.card-taobao .home-product-title-link,
+  .home-product.card-taobao .home-product-open {
+    font-size: 14.5px;
+    line-height: 20.5px;
+  }
+
+  .home-product.card-taobao .rtl-price .int {
+    font-size: 19px;
+  }
+
+  /* 移动端与 768px 平板端底部已有带角标的 5-Tab 购物车，隐藏重复的悬浮购物车胶囊防止遮挡首排商品 */
+  .pickup-bag-capsule.is-mobile-only,
+  .floating-cart-pill {
+    display: none !important;
+  }
+
+  .feed-bar-left {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    gap: 6px;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-right: 24px;
+    padding-bottom: 2px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  }
+
+  .sort-tabs button {
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  .instock-toggle-pill {
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  .feed-bar-left::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tb-feed-title {
+    display: none;
+  }
+
+  .sort-tabs {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .instock-toggle-pill {
+    flex-shrink: 0;
+  }
+
+  /* 移动端自提袋悬浮胶囊贴靠右侧上方避让筛选区，底部预留充足滚动留白 */
+  .pickup-bag-dock {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    z-index: 48;
+  }
+
+  /* 移动端订单页：状态标签单行横向滑动 + 渐隐右缘，紧凑取件码横排节省 110px 垂直空间 */
+  .order-tabs,
+  .orders-pill-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    padding-right: 20px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  }
+
+  .order-tabs::-webkit-scrollbar,
+  .orders-pill-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .order-tabs button,
+  .orders-pill-tabs button {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .orders-pickup-hero-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px 14px;
+  }
+
+  .orders-pickup-meta-col,
+  .orders-pickup-actions-col {
+    grid-column: 1 / -1;
+  }
+
+  .orders-pickup-actions-col {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  /* 移动端商详页价格条左对齐，隐藏通用 5-Tab 导航，启用专业电商吸底购买栏 */
+  .pdp-v2-price-banner.is-compact {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .consumer-shell:has(.pdp-v2-shell) .desktop-consumer-nav.mobile-tabbar,
+  .consumer-shell:has(.pdp-v2-shell) .pdp-v2-action-bar {
+    display: none;
+  }
+
+  .consumer-shell:has(.pdp-v2-shell) {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pdp-mobile-sticky-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border-default);
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
+  }
+
+  .pdp-mobile-bar-icon {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 44px;
+    height: 44px;
+    color: var(--ink-secondary);
+    font-size: 10.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .pdp-mobile-cart-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--color-brand);
+    color: #ffffff;
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .pdp-mobile-bar-ctas {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pdp-mobile-btn-cart,
+  .pdp-mobile-btn-buy {
+    height: 42px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .pdp-mobile-btn-cart {
+    background: #fff4ed;
+    border: 1.5px solid #ff7a33;
+    color: #c83700;
+  }
+
+  .pdp-mobile-btn-buy {
+    background: linear-gradient(135deg, #ff6a00 0%, #e83e00 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(232, 62, 0, 0.24);
+  }
+
+  .pdp-mobile-btn-cart:disabled,
+  .pdp-mobile-btn-buy:disabled {
+    background: #e2e8f0;
+    border: 1px solid #cbd5e1;
+    color: #475569;
+    opacity: 1;
+    box-shadow: none;
+    cursor: not-allowed;
   }
 }
 

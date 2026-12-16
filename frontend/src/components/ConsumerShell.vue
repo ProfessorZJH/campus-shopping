@@ -1,11 +1,9 @@
 <script>
 import { go, store, preview, notify, replaceSession } from '../services/store.js';
 import { api } from '../services/api.js';
-import { designTheme } from '../services/design-theme.js';
-import AuthDialog from './AuthDialog.vue';
+import { designTheme, toggleColorMode } from '../services/design-theme.js';
+import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, provide, watch, onMounted, onUnmounted } from 'vue';
-
-const CAMPUS_ZONES = ['全校门店', '学一食堂', '图书馆南门', '北苑宿舍区', '南区活动中心'];
 
 export function isConsumerNavActive(active, targetKey) {
   return String(active || 'home') === String(targetKey || '');
@@ -17,18 +15,30 @@ export function consumerNavAriaCurrent(active, targetKey) {
 
 export default {
   name: 'ConsumerShell',
-  components: { AuthDialog },
   props: { active: { type: String, default: 'home' } },
   setup() {
-    const loginOpen = ref(false);
     const menuOpen = ref(false);
-    const zoneIndex = ref(0);
     const menuWrap = ref(null);
     const isDesktopXhs = ref(typeof window !== 'undefined' ? window.innerWidth >= 960 : true);
 
-    provide('openConsumerLogin', () => {
-      loginOpen.value = true;
-    });
+    function openConsumerLogin(options) {
+      openAuthModal(options);
+    }
+
+    function navigateProtected(path, reason) {
+      if (preview || store.user) {
+        go(path);
+        return;
+      }
+      openConsumerLogin({
+        reason,
+        onSuccess: () => {
+          go(path);
+        },
+      });
+    }
+
+    provide('openConsumerLogin', openConsumerLogin);
 
     const consumerMode = computed(() => designTheme.consumer || 'taobao');
 
@@ -47,20 +57,24 @@ export default {
       go('/');
     }
 
-    function cycleZone() {
-      zoneIndex.value = (zoneIndex.value + 1) % CAMPUS_ZONES.length;
-      notify('已切换取货范围：' + CAMPUS_ZONES[zoneIndex.value]);
-    }
-
     function navigateFromMenu(path) {
       menuOpen.value = false;
       go(path);
+    }
+
+    function goHome() {
+      designTheme.searchDraft = '';
+      go('/');
     }
 
     function submitQuickSearch() {
       const q = String(designTheme.searchDraft || '').trim();
       designTheme.searchDraft = q;
       go(q ? '/?q=' + encodeURIComponent(q) : '/');
+    }
+
+    function clearQuickSearch() {
+      designTheme.searchDraft = '';
     }
 
     function onDocClick(event) {
@@ -142,7 +156,6 @@ export default {
     const workbenchLabel = computed(() =>
       store.workspace?.merchants?.length ? '商家后台' : '管理后台',
     );
-    const currentZone = computed(() => CAMPUS_ZONES[zoneIndex.value]);
     const userInitial = computed(() =>
       (store.user?.displayName || store.user?.username || '同').slice(0, 1).toUpperCase(),
     );
@@ -153,15 +166,18 @@ export default {
       store,
       preview,
       designTheme,
+      toggleColorMode,
       consumerMode,
-      loginOpen,
+      AUTH_PROMPTS,
+      openConsumerLogin,
+      navigateProtected,
       menuOpen,
       menuWrap,
-      currentZone,
-      cycleZone,
       logout,
       navigateFromMenu,
+      goHome,
       submitQuickSearch,
+      clearQuickSearch,
       hasWorkbench,
       workbenchPath,
       workbenchLabel,
@@ -174,12 +190,23 @@ export default {
 </script>
 
 <template>
-  <div :class="['consumer-shell', 'consumer-mode-' + consumerMode]">
+  <div
+    :class="[
+      'consumer-shell',
+      'consumer-mode-' + consumerMode,
+      { 'consumer-page-ai': active === 'ai', 'is-subpage-view': active !== 'home' },
+    ]"
+  >
+    <!-- ==================== AI 导购全屏模式：100dvh × 100vw ChatGPT Web + Shopping Canvas 沉浸画布 ==================== -->
+    <main v-if="active === 'ai'" class="consumer-ai-fullbleed">
+      <slot />
+    </main>
+
     <!-- ==================== 模式 4：小红书 Web 双栏骨架 (左侧固定白底竖向导航 + 右侧纯白吸顶搜索流) ==================== -->
-    <div v-if="consumerMode === 'xiaohongshu'" class="xhs-app-frame">
+    <div v-else-if="consumerMode === 'xiaohongshu'" class="xhs-app-frame">
       <aside class="xhs-left-sidebar" aria-label="小红书侧边栏">
         <div class="xhs-sidebar-top">
-          <button type="button" class="campus-location xhs-logo-btn" @click="go('/')">
+          <button type="button" class="campus-location xhs-logo-btn" @click="goHome">
             <BrandLogo :size="34" />
             <div class="brand-wordmark-col">
               <span class="location-name">青柠校园</span>
@@ -193,7 +220,7 @@ export default {
               v-else-if="!store.user"
               type="button"
               class="header-login xhs-login-pill"
-              @click="loginOpen = true"
+              @click="openConsumerLogin()"
             >
               登录
             </button>
@@ -257,7 +284,7 @@ export default {
               :class="{ selected: active === 'home' }"
               :aria-current="consumerNavAriaCurrent(active, 'home')"
               aria-label="首页"
-              @click="go('/')"
+              @click="goHome"
             >
               <Icon name="home" :size="19" /><span>首页</span>
             </button>
@@ -274,7 +301,7 @@ export default {
               :class="{ selected: active === 'cart' }"
               :aria-current="consumerNavAriaCurrent(active, 'cart')"
               aria-label="购物车"
-              @click="go('/cart')"
+              @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
             >
               <Icon name="cart" :size="19" /><span>购物车</span>
               <span v-if="store.cartCount > 0" class="nav-cart-badge">{{ store.cartCount }}</span>
@@ -284,7 +311,7 @@ export default {
               :class="{ selected: active === 'orders' }"
               :aria-current="consumerNavAriaCurrent(active, 'orders')"
               aria-label="订单"
-              @click="go('/orders')"
+              @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
             >
               <Icon name="order" :size="19" /><span>订单</span>
             </button>
@@ -293,7 +320,7 @@ export default {
               :class="{ selected: active === 'account' }"
               :aria-current="consumerNavAriaCurrent(active, 'account')"
               aria-label="我的"
-              @click="go('/account')"
+              @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
             >
               <Icon name="user" :size="19" /><span>我的</span>
             </button>
@@ -314,20 +341,24 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
             </div>
             <div class="xhs-header-right">
-              <button
-                type="button"
-                class="header-zone-pill xhs-zone-pill"
-                aria-label="切换取货区域"
-                @click="cycleZone"
-              >
+              <span class="bt-campus-tagline">
                 <Icon name="pin" :size="13" class="zone-pin-icon" />
-                <span>{{ currentZone }}</span>
-              </button>
+                <span>校内自提</span>
+              </span>
               <a
                 v-if="hasWorkbench && !store.preview"
                 :href="'#' + workbenchPath"
@@ -346,21 +377,15 @@ export default {
       </div>
     </div>
 
-    <!-- ==================== 模式 1 / 2 / 3：淘宝 2025 PC · 京东 PC · 小米有品 PC 经典双层顶栏骨架 ==================== -->
+    <!-- ==================== 模式 1 / 2 / 3：青柠校园统一消费端双层顶栏骨架 ==================== -->
     <template v-else>
       <div :class="['bt-utility-bar', 'bt-utility-' + consumerMode]">
         <div class="bt-utility-inner">
           <div class="bt-utility-left">
-            <button
-              type="button"
-              class="bt-zone-trigger"
-              aria-label="切换取货区域"
-              @click="cycleZone"
-            >
+            <span class="bt-campus-tagline">
               <Icon name="pin" :size="12" class="zone-pin-icon" />
-              <span>{{ currentZone }}</span>
-              <Icon name="chevronDown" :size="11" class="zone-chevron-icon" />
-            </button>
+              <span>青柠校园 · 校内现货自提</span>
+            </span>
 
             <!-- 淘宝 2025 经典左置亲切登录位 -->
             <template v-if="consumerMode === 'taobao'">
@@ -369,7 +394,7 @@ export default {
                 v-else-if="!store.user"
                 type="button"
                 class="header-login bt-taobao-login"
-                @click="loginOpen = true"
+                @click="openConsumerLogin()"
               >
                 登录
               </button>
@@ -420,12 +445,7 @@ export default {
                   </button>
                 </div>
               </div>
-              <span class="bt-util-slogan">校内现货 · 凭 6 位核销码到店自提 · 未取随时退</span>
             </template>
-            <span v-else-if="consumerMode === 'youpin'" class="bt-util-slogan">
-              青柠校园品质好物 · 下课顺路即取
-            </span>
-            <span v-else class="bt-util-slogan">校内自提 · 免配送费 · 未取自动退</span>
           </div>
 
           <div class="bt-utility-right">
@@ -436,7 +456,7 @@ export default {
                 v-else-if="!store.user"
                 type="button"
                 :class="['header-login', 'bt-' + consumerMode + '-login']"
-                @click="loginOpen = true"
+                @click="openConsumerLogin()"
               >
                 登录
               </button>
@@ -490,9 +510,6 @@ export default {
               <span class="bt-util-sep" aria-hidden="true"></span>
             </template>
 
-            <span class="bt-util-pickup-note bt-util-desktop">
-              <Icon name="shield" :size="12" /><span>校内门店直取 · 下单锁库存</span>
-            </span>
             <a
               v-if="hasWorkbench && !store.preview"
               :href="'#' + workbenchPath"
@@ -501,6 +518,18 @@ export default {
             >
               <Icon name="store" :size="12" /><span>{{ workbenchLabel }}</span>
             </a>
+            <button
+              type="button"
+              class="theme-mode-toggle"
+              :aria-label="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+              :title="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换夜间模式'"
+              @click="toggleColorMode"
+            >
+              <Icon :name="designTheme.colorMode === 'dark' ? 'sun' : 'moon'" :size="13" />
+              <span class="bt-util-desktop">{{
+                designTheme.colorMode === 'dark' ? '浅色' : '夜间'
+              }}</span>
+            </button>
             <DesignVariantSwitcher />
           </div>
         </div>
@@ -509,8 +538,8 @@ export default {
       <header :class="['consumer-header', 'header-' + consumerMode]">
         <div :class="['consumer-header-inner', consumerMode + '-header-inner']">
           <div class="header-brand-group">
-            <button type="button" class="campus-location" @click="go('/')">
-              <BrandLogo :size="consumerMode === 'youpin' ? 32 : 34" />
+            <button type="button" class="campus-location" @click="goHome">
+              <BrandLogo :size="consumerMode === 'youpin' ? 32 : 40" />
               <div class="brand-wordmark-col">
                 <span class="location-name">{{
                   consumerMode === 'jd'
@@ -540,7 +569,7 @@ export default {
                   :class="{ selected: active === 'home' }"
                   :aria-current="consumerNavAriaCurrent(active, 'home')"
                   aria-label="首页"
-                  @click="go('/')"
+                  @click="goHome"
                 >
                   <Icon name="home" :size="18" /><span>首页</span>
                 </button>
@@ -557,7 +586,7 @@ export default {
                   :class="{ selected: active === 'cart' }"
                   :aria-current="consumerNavAriaCurrent(active, 'cart')"
                   aria-label="购物车"
-                  @click="go('/cart')"
+                  @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
                 >
                   <Icon name="cart" :size="18" /><span>购物车</span>
                   <span v-if="store.cartCount > 0" class="nav-cart-badge">{{
@@ -569,7 +598,7 @@ export default {
                   :class="{ selected: active === 'orders' }"
                   :aria-current="consumerNavAriaCurrent(active, 'orders')"
                   aria-label="订单"
-                  @click="go('/orders')"
+                  @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
                 >
                   <Icon name="order" :size="18" /><span>订单</span>
                 </button>
@@ -578,7 +607,7 @@ export default {
                   :class="{ selected: active === 'account' }"
                   :aria-current="consumerNavAriaCurrent(active, 'account')"
                   aria-label="我的"
-                  @click="go('/account')"
+                  @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
                 >
                   <Icon name="user" :size="18" /><span>我的</span>
                 </button>
@@ -595,6 +624,15 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
@@ -613,6 +651,15 @@ export default {
                     aria-label="搜索校园商品"
                     @keydown.enter="submitQuickSearch"
                   />
+                  <button
+                    v-if="designTheme.searchDraft"
+                    type="button"
+                    class="big-search-clear"
+                    aria-label="清空搜索词"
+                    @click="clearQuickSearch"
+                  >
+                    <Icon name="x" :size="14" />
+                  </button>
                   <button type="button" @click="submitQuickSearch">搜索</button>
                 </div>
               </slot>
@@ -624,7 +671,7 @@ export default {
                 href="#/cart"
                 class="jd-cart-box"
                 :aria-current="consumerNavAriaCurrent(active, 'cart')"
-                @click.prevent="go('/cart')"
+                @click.prevent="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
               >
                 <Icon name="cart" :size="16" />
                 <span>我的购物车</span>
@@ -638,24 +685,25 @@ export default {
                     :class="{ selected: active === 'home' }"
                     :aria-current="consumerNavAriaCurrent(active, 'home')"
                     aria-label="首页"
-                    @click="go('/')"
+                    @click="goHome"
                   >
                     <Icon name="home" :size="18" /><span>首页</span>
                   </button>
                   <button
                     type="button"
+                    class="nav-ai-featured"
                     :class="{ selected: active === 'ai' }"
                     :aria-current="consumerNavAriaCurrent(active, 'ai')"
                     @click="go('/ai')"
                   >
-                    <Icon name="sparkles" :size="18" /><span>AI 导购</span>
+                    <Icon name="sparkles" :size="17" /><span>AI 导购</span>
                   </button>
                   <button
                     type="button"
                     :class="{ selected: active === 'cart' }"
                     :aria-current="consumerNavAriaCurrent(active, 'cart')"
                     aria-label="购物车"
-                    @click="go('/cart')"
+                    @click="navigateProtected('/cart', AUTH_PROMPTS.navCart)"
                   >
                     <Icon name="cart" :size="18" /><span>购物车</span>
                     <span v-if="store.cartCount > 0" class="nav-cart-badge">{{
@@ -667,7 +715,7 @@ export default {
                     :class="{ selected: active === 'orders' }"
                     :aria-current="consumerNavAriaCurrent(active, 'orders')"
                     aria-label="订单"
-                    @click="go('/orders')"
+                    @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
                   >
                     <Icon name="order" :size="18" /><span>订单</span>
                   </button>
@@ -676,7 +724,7 @@ export default {
                     :class="{ selected: active === 'account' }"
                     :aria-current="consumerNavAriaCurrent(active, 'account')"
                     aria-label="我的"
-                    @click="go('/account')"
+                    @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
                   >
                     <Icon name="user" :size="18" /><span>我的</span>
                   </button>
@@ -691,7 +739,5 @@ export default {
         <main class="consumer-main"><slot /></main>
       </div>
     </template>
-
-    <AuthDialog v-if="loginOpen" @close="loginOpen = false" />
   </div>
 </template>

@@ -6,12 +6,18 @@ import static cn.bugstack.ai.trigger.http.RequestInputs.required;
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
 import cn.bugstack.ai.api.dto.ChatResponseDTO;
 import cn.bugstack.ai.api.dto.CitationResponseDTO;
+import cn.bugstack.ai.api.dto.MessageBlockResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalItemResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalResponseDTO;
+import cn.bugstack.ai.api.dto.UiStateDTO;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.types.common.Checks;
@@ -33,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
@@ -65,6 +72,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
     private static final int STATE_CLOSED = 2;
     private static final Pattern SAFE_CONVERSATION_ID = Pattern.compile("^[A-Za-z0-9_-]{1,128}$");
     private static final Set<String> SAFE_ERROR_CODES = buildSafeErrorCodes();
+    private static final Map<String, String> SAFE_ERROR_MESSAGES = buildSafeErrorMessages();
 
     @Resource
     private IShoppingAiCase shopping;
@@ -115,6 +123,20 @@ public class AiStreamEndpoint implements SmartLifecycle {
         codes.add("CANCELLED");
         codes.add("UN_ERROR");
         return Set.copyOf(codes);
+    }
+
+    /** 受控静态买家友好文案映射：仅按白名单错误码查表，绝不透传底层异常消息。 */
+    private static Map<String, String> buildSafeErrorMessages() {
+        Map<String, String> messages = new LinkedHashMap<>();
+        for (ResponseCode code : ResponseCode.values()) {
+            messages.put(code.getCode(), code.getInfo());
+        }
+        messages.put(ResponseCode.STATE_CONFLICT.getCode(), "当前会话正在生成回复，请等待本轮完成或停止后再提问");
+        messages.put(ResponseCode.REQUEST_CONFLICT.getCode(), "该推荐方案已确认加入购物车，不能更改所选商品");
+        messages.put("AI_STREAM_BUSY", "当前导购请求较多，请稍后再试");
+        messages.put("CANCELLED", "本轮导购已停止");
+        messages.put("UN_ERROR", ResponseCode.UN_ERROR.getInfo());
+        return Map.copyOf(messages);
     }
 
     @Override
@@ -385,7 +407,8 @@ public class AiStreamEndpoint implements SmartLifecycle {
                 activeConversationId.set(conversationId);
                 sendEvent(active, "started", conversationId, "FULL_RESPONSE", null, null, false);
             };
-            Consumer<String> stageCb = stage -> sendEvent(active, "stage", activeConversationId.get(), "FULL_RESPONSE", Map.of("stage", stage), null, false);
+            Consumer<String> stageCb = stage -> sendStageEvent(active, activeConversationId.get(), AiStreamStageVO.of(stage));
+            Consumer<AiStreamStageVO> stageEventCb = stageEvent -> sendStageEvent(active, activeConversationId.get(), stageEvent);
             Consumer<String> deltaCb = delta -> sendEvent(active, "delta", activeConversationId.get(), "STREAMING", Map.of("text", delta), null, false);
             Consumer<List<ProposalItemVO>> previewCb = previewItems -> {
                 if (previewItems != null && !previewItems.isEmpty()) {
@@ -403,13 +426,90 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     resetData.put("reason", reset.reason());
                     resetData.put("clearPreview", reset.clearPreview());
                     resetData.put("replacementText", reset.replacementText());
+                    if (reset.replacementBlocks() != null && !reset.replacementBlocks().isEmpty()) {
+                        resetData.put("replacementBlocks", messageBlocks(reset.replacementBlocks()));
+                    }
                     sendEvent(active, "reset", activeConversationId.get(), "STREAMING", resetData, null, true);
                 }
             };
+            Consumer<AiStreamBlockEventVO> blockEventCb = blockEvent -> {
+                if (blockEvent == null) return;
+                LinkedHashMap<String, Object> blockData = new LinkedHashMap<>();
+                blockData.put("blockId", blockEvent.blockId());
+                blockData.put("index", blockEvent.index());
+                blockData.put("kind", blockEvent.kind());
+                blockData.put("status", blockEvent.status());
+                if (blockEvent.component() != null) {
+                    blockData.put("component", blockEvent.component());
+                }
+                if (AiStreamBlockEventVO.EVENT_BLOCK_DELTA.equals(blockEvent.eventType())) {
+                    blockData.put("text", blockEvent.text());
+                } else if (AiStreamBlockEventVO.EVENT_UI_BLOCK.equals(blockEvent.eventType())) {
+                    blockData.put("props", blockEvent.props());
+                    blockData.put("commitReady", blockEvent.commitReady());
+                } else if (!blockEvent.props().isEmpty()) {
+                    blockData.put("props", blockEvent.props());
+                }
+                sendEvent(active, blockEvent.eventType(), activeConversationId.get(), "STREAMING", blockData, null, false);
+            };
             LongConsumer progressCb = bytes -> sendEvent(active, "progress", activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null, false);
-            ChatResult result = shopping.supportsStreamReset()
-                ? shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, resetCb, progressCb)
-                : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
+            AiUiStateVO uiState = toUiState(request.getUiState());
+            BooleanSupplier clientCancelled = active.clientGone::get;
+            ChatResult result = shopping.supportsStreamCancellation()
+                ? shopping.chatStream(
+                      actor,
+                      request.getConversationId(),
+                      request.getQuestion(),
+                      uiState,
+                      readyCb,
+                      stageEventCb,
+                      deltaCb,
+                      previewCb,
+                      resetCb,
+                      blockEventCb,
+                      progressCb,
+                      clientCancelled
+                  )
+                : shopping.supportsStreamStageTelemetry()
+                  ? shopping.chatStream(
+                        actor,
+                        request.getConversationId(),
+                        request.getQuestion(),
+                        uiState,
+                        readyCb,
+                        stageEventCb,
+                        deltaCb,
+                        previewCb,
+                        resetCb,
+                        blockEventCb,
+                        progressCb
+                    )
+                  : shopping.supportsStreamBlocks()
+                    ? shopping.chatStream(
+                          actor,
+                          request.getConversationId(),
+                          request.getQuestion(),
+                          readyCb,
+                          stageCb,
+                          deltaCb,
+                          previewCb,
+                          resetCb,
+                          blockEventCb,
+                          progressCb
+                      )
+                    : shopping.supportsStreamReset()
+                      ? shopping.chatStream(
+                            actor,
+                            request.getConversationId(),
+                            request.getQuestion(),
+                            readyCb,
+                            stageCb,
+                            deltaCb,
+                            previewCb,
+                            resetCb,
+                            progressCb
+                        )
+                      : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
             sendEvent(active, "completed", result.conversationId(), "FULL_RESPONSE", response(result), null, false);
         } catch (AiTurnCancelledException cancelled) {
             sendError(active, "cancelled", activeConversationId.get(), "CANCELLED");
@@ -448,6 +548,30 @@ public class AiStreamEndpoint implements SmartLifecycle {
         }
     }
 
+    /** 发送白名单化的事实阶段遥测事件，省略 null 可选字段，绝不透出原始提问、SQL、URL 或内部文档标题。 */
+    private void sendStageEvent(ActiveStream active, String conversationId, AiStreamStageVO rawStage) {
+        if (rawStage == null) return;
+        AiStreamStageVO safe = AiStreamStageVO.of(rawStage.stage(), rawStage.detail(), rawStage.candidateCount(), rawStage.merchantCount());
+        if (safe == null) return;
+        LinkedHashMap<String, Object> stageData = new LinkedHashMap<>();
+        stageData.put("stage", safe.stage());
+        if (safe.detail() != null) {
+            stageData.put("detail", safe.detail());
+        }
+        if (safe.candidateCount() != null) {
+            stageData.put("candidateCount", safe.candidateCount());
+        }
+        if (safe.merchantCount() != null) {
+            stageData.put("merchantCount", safe.merchantCount());
+        }
+        sendEvent(active, "stage", conversationId, "FULL_RESPONSE", stageData, null, false);
+    }
+
+    private static AiUiStateVO toUiState(UiStateDTO raw) {
+        if (raw == null) return null;
+        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab());
+    }
+
     /** 构造受控错误/取消 SSE v2 信封：仅白名单错误码与安全会话 ID，绝不透出异常消息、堆栈、SQL、URL 或凭据。 */
     private void sendError(ActiveStream active, String event, String conversationId, String rawErrorCode) {
         sendEvent(active, event, sanitizeConversationId(conversationId), "FULL_RESPONSE", null, sanitizeErrorCode(rawErrorCode), false);
@@ -471,6 +595,9 @@ public class AiStreamEndpoint implements SmartLifecycle {
         payload.put("mode", mode);
         payload.put("data", data);
         payload.put("errorCode", errorCode);
+        if (errorCode != null) {
+            payload.put("errorMessage", SAFE_ERROR_MESSAGES.getOrDefault(errorCode, ResponseCode.UN_ERROR.getInfo()));
+        }
         return payload;
     }
 
@@ -491,7 +618,27 @@ public class AiStreamEndpoint implements SmartLifecycle {
             )
             .proposal(proposal(result.proposal()))
             .latencyMs(answer.latencyMs())
+            .budgetMaxCent(answer.budgetMaxCent())
+            .blocks(messageBlocks(answer.blocks()))
             .build();
+    }
+
+    private List<MessageBlockResponseDTO> messageBlocks(List<MessageBlockVO> blocks) {
+        if (blocks == null || blocks.isEmpty()) return List.of();
+        return blocks
+            .stream()
+            .filter(b -> b != null)
+            .map(b ->
+                MessageBlockResponseDTO.builder()
+                    .id(b.id())
+                    .kind(b.kind())
+                    .text(b.isMarkdown() ? b.text() : null)
+                    .component(b.isUi() ? b.component() : null)
+                    .status(b.status())
+                    .props(b.isUi() ? b.props() : null)
+                    .build()
+            )
+            .toList();
     }
 
     private ProposalResponseDTO proposal(ProposalVO proposal) {
@@ -520,6 +667,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
                     .quantity(item.quantity())
                     .detailAvailable(true)
                     .reason(item.reason() == null ? "" : item.reason())
+                    .available(item.available())
                     .build()
             )
             .toList();

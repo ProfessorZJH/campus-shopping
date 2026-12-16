@@ -57,12 +57,19 @@ def register_and_login(client, base, prefix):
     return username, password
 
 
-def open_product(page, base, title):
+def add_to_cart_from_new_detail_tab(page, base, title):
     page.goto(base + '/#/', wait_until='domcontentloaded')
     card = page.locator('.home-product').filter(has_text=title)
     expect(card).to_be_visible(timeout=15000)
-    card.click()
-    expect(page.get_by_role('button', name='加入购物车', exact=True)).to_be_visible()
+    with page.context.expect_page(timeout=15000) as detail_info:
+        card.click()
+    detail_page = detail_info.value
+    try:
+        expect(detail_page.get_by_role('button', name='加入购物车', exact=True)).to_be_visible(timeout=15000)
+        detail_page.get_by_role('button', name='加入购物车', exact=True).click()
+        expect(detail_page.locator('.toast')).to_contain_text('已加入购物车')
+    finally:
+        detail_page.close()
 
 
 def stock_of(client, base, mid, sku):
@@ -77,9 +84,7 @@ def pay(page):
 
 
 def checkout(page, base, title):
-    open_product(page, base, title)
-    page.get_by_role('button', name='加入购物车', exact=True).click()
-    expect(page.locator('.toast')).to_contain_text('已加入购物车')
+    add_to_cart_from_new_detail_tab(page, base, title)
     page.goto(base + '/#/cart', wait_until='domcontentloaded')
     expect(page.locator('.cart-line')).to_contain_text(title)
     page.get_by_role('button', name='提交订单').click()

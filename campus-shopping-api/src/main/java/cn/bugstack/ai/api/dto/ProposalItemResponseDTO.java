@@ -23,4 +23,5 @@ public class ProposalItemResponseDTO {
     private Boolean detailAvailable;
     private String detailUnavailableReason;
     private String reason;
+    private Long available;
 }

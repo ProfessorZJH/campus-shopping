@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 
 const STORAGE_KEY = 'campus_ui_theme_v8';
+const COLOR_MODE_KEY = 'campus_color_mode_v1';
 
 export const CONSUMER_THEMES = [
   {
@@ -75,10 +76,12 @@ const VALID_ADMIN = new Set(ADMIN_THEMES.map((item) => item.id));
 export const designTheme = reactive({
   consumer: DEFAULTS.consumer,
   admin: DEFAULTS.admin,
+  colorMode: 'light',
   showcase: false,
   searchDraft: '',
   aiPromptDraft: '',
   aiAutoSubmit: false,
+  openImageSearchAfterLogin: false,
 });
 
 function detectShowcaseMode(searchParams, hashParams) {
@@ -101,6 +104,27 @@ function normalizeConsumer(id) {
 
 function normalizeAdmin(id) {
   return VALID_ADMIN.has(id) ? id : DEFAULTS.admin;
+}
+
+function normalizeColorMode(mode) {
+  return mode === 'dark' ? 'dark' : 'light';
+}
+
+function readStoredColorMode() {
+  try {
+    const raw = window.localStorage.getItem(COLOR_MODE_KEY);
+    return raw === 'dark' || raw === 'light' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistColorMode() {
+  try {
+    window.localStorage.setItem(COLOR_MODE_KEY, designTheme.colorMode);
+  } catch {
+    // 隐私模式或受限沙箱下忽略本地存储写入异常。
+  }
 }
 
 function readStoredTheme() {
@@ -139,6 +163,7 @@ function applyDataset() {
   const root = document.documentElement;
   root.dataset.consumerTheme = designTheme.consumer;
   root.dataset.adminTheme = designTheme.admin;
+  root.dataset.colorMode = designTheme.colorMode;
 }
 
 let hashListenerInstalled = false;
@@ -163,6 +188,14 @@ function syncFromHashQuery() {
     const nextAdmin = normalizeAdmin(hashParams.get('at'));
     if (designTheme.admin !== nextAdmin) {
       designTheme.admin = nextAdmin;
+      changed = true;
+    }
+  }
+
+  if (hashParams.has('cm')) {
+    const nextMode = normalizeColorMode(hashParams.get('cm'));
+    if (designTheme.colorMode !== nextMode) {
+      designTheme.colorMode = nextMode;
       changed = true;
     }
   }
@@ -195,6 +228,9 @@ export function initDesignTheme() {
 
   designTheme.consumer = normalizeConsumer(rawConsumer);
   designTheme.admin = normalizeAdmin(rawAdmin);
+  const rawColorMode =
+    hashParams.get('cm') ?? searchParams.get('cm') ?? readStoredColorMode() ?? 'light';
+  designTheme.colorMode = normalizeColorMode(rawColorMode);
 
   applyDataset();
 
@@ -226,9 +262,21 @@ export function setAdminTheme(id) {
   persistTheme();
 }
 
+export function setColorMode(mode) {
+  designTheme.colorMode = normalizeColorMode(mode);
+  applyDataset();
+  persistColorMode();
+}
+
+export function toggleColorMode() {
+  setColorMode(designTheme.colorMode === 'dark' ? 'light' : 'dark');
+}
+
 export function resetDesignTheme() {
   designTheme.consumer = DEFAULTS.consumer;
   designTheme.admin = DEFAULTS.admin;
+  designTheme.colorMode = 'light';
   applyDataset();
   persistTheme();
+  persistColorMode();
 }

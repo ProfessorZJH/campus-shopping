@@ -396,6 +396,26 @@ async function request(
   if (!r.ok || j.code !== '0000') throw fail(j.info || '请求失败', j.code || 'HTTP', r.status);
   return j.data;
 }
+/** 重命名当前用户的 AI 导购会话标题（复用 CSRF 安全 PATCH 通道）。 */
+export function renameConversation(conversationId, title) {
+  const cleanId = String(conversationId || '').trim();
+  const cleanTitle = String(title || '').trim();
+  return api(`/ai/conversations/${encodeURIComponent(cleanId)}`, {
+    method: 'PATCH',
+    body: { title: cleanTitle },
+  });
+}
+api.renameConversation = renameConversation;
+/** 查询当前用户 AI 导购会话的当前轮次执行状态（IDLE / RUNNING / CANCEL_REQUESTED）。 */
+export function turnStatus(conversationId, { signal } = {}) {
+  const cleanId = String(conversationId || '').trim();
+  return api(`/ai/conversations/${encodeURIComponent(cleanId)}/turn/status`, {
+    method: 'GET',
+    signal,
+  });
+}
+api.turnStatus = turnStatus;
+
 export const resetCsrf = () => {
   ++generation;
   csrf = null;

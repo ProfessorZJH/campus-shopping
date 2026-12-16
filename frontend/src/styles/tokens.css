@@ -14,46 +14,56 @@
     'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo,
     monospace;
 
-  /* 默认画布色阶（淘宝 2025 PC 白昼基底） */
-  --bg-canvas: #f4f5f7;
-  --bg-canvas-end: #f0f2f5;
+  /* 消费级电商人类舒适阅读字号体系（正文基准 14.5px，辅助信息 >= 12.5px，视觉层级清晰拉开） */
+  --text-xs: 12.5px;
+  --text-sm: 13.5px;
+  --text-base: 14.5px;
+  --text-md: 15.5px;
+  --text-lg: 17.5px;
+  --text-xl: 21px;
+  --text-2xl: 24px;
+  --text-hero: 36px;
+
+  /* 默认画布色阶（克制柔和中性零售基底 + 纯白浮层卡片，消除高饱和与过度装饰） */
+  --bg-canvas: #f6f7f9;
+  --bg-canvas-end: #f1f3f7;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #f7f8fa;
-  --bg-hover: #f2f3f5;
+  --bg-subtle: #f4f6f9;
+  --bg-hover: #eceff4;
   --bg-sidebar: #ffffff;
 
-  /* 清晰层级正文与描边色阶 */
-  --ink-primary: #1f1f1f;
-  --ink-secondary: #50607a;
-  --ink-muted: #86909c;
+  /* 清晰层级正文与描边色阶（满足 WCAG AA 对比度） */
+  --ink-primary: #111827;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
 
-  --border-subtle: rgba(31, 31, 31, 0.06);
-  --border-default: #e5e6eb;
-  --border-control: #c9cdd4;
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-default: #e6eaf0;
+  --border-control: #cfd6e1;
 
-  /* 默认消费端主品牌（淘宝 2025 PC） */
-  --color-brand: #ff5000;
-  --color-brand-hover: #e64500;
-  --color-brand-strong: #cc3d00;
-  --color-brand-soft: #fff2e8;
-  --color-brand-border: #ffd8bf;
-  --color-focus: #ff5000;
+  /* 默认消费端主品牌（青柠校园克制暖橙，聚焦核心 CTA、价格与激活态） */
+  --color-brand: #f2541b;
+  --color-brand-hover: #dc4510;
+  --color-brand-strong: #c23a0b;
+  --color-brand-soft: #fff4ee;
+  --color-brand-border: #fed7c3;
+  --color-focus: #f2541b;
 
-  --gradient-brand: linear-gradient(135deg, #ff6a00 0%, #ff4500 100%);
-  --gradient-buy: linear-gradient(135deg, #ff9900 0%, #ff6a00 100%);
-  --gradient-copilot: linear-gradient(145deg, #fff7f0 0%, #ffffff 56%, #f7f8fa 100%);
+  --gradient-brand: linear-gradient(90deg, #ff6d2d 0%, #f2541b 100%);
+  --gradient-buy: linear-gradient(90deg, #ff8534 0%, #f2541b 100%);
+  --gradient-copilot: linear-gradient(135deg, #fff7ed 0%, #fffbf5 48%, #eef2ff 100%);
 
   /* 零售价格色、卡片/按钮形态与搜索框特征色 */
-  --color-price: #ff5000;
+  --color-price: #ea4c15;
   --radius-card: 12px;
-  --radius-btn: 999px;
-  --search-border: #ff5000;
+  --radius-btn: 10px;
+  --search-border: #f2541b;
   --admin-radius: 8px;
 
   /* 品牌图形标志动态色槽 */
-  --logo-from: #ff6e00;
-  --logo-to: #ff4000;
+  --logo-from: #ff7a29;
+  --logo-to: #ea4c15;
   --logo-accent: #ffe066;
 
   /* 数据可视化标准色板 */
@@ -87,12 +97,16 @@
   --color-admin-border: #bedaff;
 
   /* 纯净多层环境阴影与缓动曲线 */
-  --shadow-card: 0 1px 3px rgba(29, 33, 41, 0.04), 0 4px 12px rgba(29, 33, 41, 0.03);
-  --shadow-panel: 0 8px 24px -4px rgba(29, 33, 41, 0.08), 0 2px 6px rgba(29, 33, 41, 0.04);
-  --shadow-elevated: 0 18px 42px -8px rgba(29, 33, 41, 0.14), 0 4px 12px rgba(29, 33, 41, 0.06);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px -2px rgba(15, 23, 42, 0.05);
+  --shadow-card-hover: 0 8px 24px -6px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-panel: 0 10px 28px -6px rgba(15, 23, 42, 0.09), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --shadow-elevated: 0 20px 48px -10px rgba(15, 23, 42, 0.18), 0 6px 16px rgba(15, 23, 42, 0.08);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
 
   /* 间距标尺 */
   --space-1: 4px;
@@ -152,4 +166,53 @@
 
   --shadow: var(--shadow-card);
   --shadow-hover: var(--shadow-panel);
+}
+
+/* ---------- 校园夜间护眼暗黑模式变量基座 (data-color-mode="dark") ---------- */
+html[data-color-mode='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #0b101b;
+  --bg-canvas-end: #0f1624;
+  --bg-surface: #131b2b;
+  --bg-elevated: #1a2438;
+  --bg-subtle: #182234;
+  --bg-hover: #212e45;
+  --bg-sidebar: #111827;
+
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #a8b7cc;
+  --ink-muted: #7b8da6;
+
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-control: rgba(148, 163, 184, 0.28);
+
+  --color-brand: #ff6b2c;
+  --color-brand-hover: #ff7f47;
+  --color-brand-strong: #ff8e5c;
+  --color-brand-soft: rgba(255, 107, 44, 0.15);
+  --color-brand-border: rgba(255, 107, 44, 0.36);
+  --color-price: #ff7840;
+
+  --color-success: #22c55e;
+  --color-success-bg: rgba(34, 197, 94, 0.14);
+  --color-success-border: rgba(34, 197, 94, 0.34);
+
+  --color-warning: #f59e0b;
+  --color-warning-bg: rgba(245, 158, 11, 0.15);
+  --color-warning-border: rgba(245, 158, 11, 0.35);
+
+  --color-danger: #f87171;
+  --color-danger-strong: #fca5a5;
+  --color-danger-bg: rgba(248, 113, 113, 0.14);
+  --color-danger-border: rgba(248, 113, 113, 0.35);
+
+  --color-info: #60a5fa;
+  --color-info-bg: rgba(96, 165, 250, 0.14);
+  --color-info-border: rgba(96, 165, 250, 0.34);
+
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-card-hover: 0 10px 28px -6px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-panel: 0 12px 32px -6px rgba(0, 0, 0, 0.45);
+  --shadow-elevated: 0 24px 56px -12px rgba(0, 0, 0, 0.62);
 }

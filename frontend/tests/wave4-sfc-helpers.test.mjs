@@ -24,6 +24,7 @@ const {
 
 const {
   clampDetailQuantity,
+  computeMagnifierState,
   formatMinPriceLabel,
   normalizeGalleryImages,
   resolveDefaultDetailSku,
@@ -263,6 +264,20 @@ test('ProductGalleryAndSpecs preserves minimum price SKU, SKU-switch quantity re
 
   assert.deepEqual(normalizeGalleryImages(product), [{ url: '/media/fallback.png' }]);
   assert.equal(stepGalleryIndex(0, 3, -1), 2);
+
+  // 局部放大镜（Hover Loupe）边界与 1:1 比例映射验证
+  const topLeft = computeMagnifierState(0, 0, 400, 400, 2.5);
+  assert.equal(topLeft.lensX, 0);
+  assert.equal(topLeft.lensY, 0);
+  assert.equal(topLeft.lensW, 160);
+  assert.equal(topLeft.txPercent, 0);
+  assert.equal(topLeft.scalePercent, 250);
+
+  const bottomRight = computeMagnifierState(999, 999, 400, 400, 2.5);
+  assert.equal(bottomRight.lensX, 240);
+  assert.equal(bottomRight.lensY, 240);
+  assert.equal(Number(bottomRight.txPercent.toFixed(1)), -60);
+  assert.equal(Number(bottomRight.tyPercent.toFixed(1)), -60);
   assert.equal(stepGalleryIndex(2, 3, 1), 0);
   assert.equal(stepGalleryIndex(0, 1, 1), 0);
   assert.equal(resolveGallerySwipeStep(200, 150, 3), 1);

@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS ai_conversation (
 
 CREATE TABLE IF NOT EXISTS ai_message (
  seq_no BIGINT NOT NULL AUTO_INCREMENT UNIQUE,
- id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, role VARCHAR(16) NOT NULL, content TEXT NOT NULL, access_fingerprint CHAR(64), citation_recorded TINYINT(1) NOT NULL DEFAULT 0,
+ id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, role VARCHAR(16) NOT NULL, content TEXT NOT NULL, blocks_json JSON NULL, access_fingerprint CHAR(64), citation_recorded TINYINT(1) NOT NULL DEFAULT 0,
  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), KEY ix_message_conversation(conversation_id,created_at), KEY ix_message_sequence(conversation_id,seq_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -290,6 +290,101 @@ CREATE TABLE IF NOT EXISTS async_outbox_task (
  CONSTRAINT chk_async_outbox_attempts CHECK (attempt_count >= 0 AND max_attempts >= 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 平台级多 AI 供应商、多加密 API Key 池与按能力槽位路由降级表；明文 API Key 永不落库。
+CREATE TABLE IF NOT EXISTS ai_provider (
+ id VARCHAR(36) PRIMARY KEY,
+ name VARCHAR(80) NOT NULL,
+ preset_code VARCHAR(32) NOT NULL DEFAULT 'custom',
+ protocol VARCHAR(32) NOT NULL DEFAULT 'OPENAI_COMPAT',
+ base_url VARCHAR(512) NOT NULL,
+ egress_proxy_url VARCHAR(512) NULL,
+ connect_timeout_ms INT NOT NULL DEFAULT 8000,
+ read_timeout_ms INT NOT NULL DEFAULT 60000,
+ status VARCHAR(24) NOT NULL DEFAULT 'ENABLED',
+ remark VARCHAR(255) NOT NULL DEFAULT '',
+ extra_headers_json VARCHAR(2048) NOT NULL DEFAULT '{}',
+ endpoint_paths_json VARCHAR(1024) NOT NULL DEFAULT '{}',
+ compat_options_json VARCHAR(1024) NOT NULL DEFAULT '{}',
+ models_synced_at DATETIME(3) NULL,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ UNIQUE KEY uk_ai_provider_name(name),
+ CONSTRAINT chk_ai_provider_status CHECK (status IN ('ENABLED','DISABLED')),
+ CONSTRAINT chk_ai_provider_protocol CHECK (protocol IN ('OPENAI_COMPAT')),
+ CONSTRAINT chk_ai_provider_timeouts CHECK (connect_timeout_ms >= 500 AND connect_timeout_ms <= 60000 AND read_timeout_ms >= 1000 AND read_timeout_ms <= 300000)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS ai_provider_key (
+ id VARCHAR(36) PRIMARY KEY,
+ provider_id VARCHAR(36) NOT NULL,
+ label VARCHAR(64) NOT NULL DEFAULT '主密钥',
+ api_key_ciphertext VARCHAR(1024) NOT NULL,
+ key_mask VARCHAR(32) NOT NULL,
+ weight INT NOT NULL DEFAULT 100,
+ status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+ last_probe_ok TINYINT(1) NULL,
+ last_probe_http_status INT NULL,
+ last_probe_latency_ms INT NULL,
+ last_probe_error VARCHAR(160) NULL,
+ last_probe_at DATETIME(3) NULL,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ KEY idx_ai_provider_key_provider(provider_id,status),
+ CONSTRAINT chk_ai_provider_key_status CHECK (status IN ('ACTIVE','DISABLED','EXHAUSTED')),
+ CONSTRAINT chk_ai_provider_key_weight CHECK (weight >= 1 AND weight <= 1000)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS ai_routing_policy (
+ capability VARCHAR(32) PRIMARY KEY,
+ strategy VARCHAR(32) NOT NULL DEFAULT 'PRIORITY_FAILOVER',
+ max_attempts INT NOT NULL DEFAULT 3,
+ first_token_timeout_ms INT NOT NULL DEFAULT 15000,
+ fallback_to_env TINYINT(1) NOT NULL DEFAULT 1,
+ cb_failure_threshold INT NOT NULL DEFAULT 3,
+ cb_cooldown_seconds INT NOT NULL DEFAULT 20,
+ revision BIGINT NOT NULL DEFAULT 1,
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ CONSTRAINT chk_ai_routing_capability CHECK (capability IN ('CHAT_MAIN','CHAT_FAST','EMBEDDING','VISION','RERANKER')),
+ CONSTRAINT chk_ai_routing_strategy CHECK (strategy IN ('PRIORITY_FAILOVER','WEIGHTED_ROUND_ROBIN','LOWEST_LATENCY','DRAIN_QUOTA')),
+ CONSTRAINT chk_ai_routing_params CHECK (max_attempts >= 1 AND max_attempts <= 10 AND first_token_timeout_ms >= 1000 AND first_token_timeout_ms <= 120000 AND cb_failure_threshold >= 1 AND cb_failure_threshold <= 20 AND cb_cooldown_seconds >= 5 AND cb_cooldown_seconds <= 3600 AND revision >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS ai_route_target (
+ id VARCHAR(36) PRIMARY KEY,
+ capability VARCHAR(32) NOT NULL,
+ provider_id VARCHAR(36) NOT NULL,
+ upstream_model VARCHAR(128) NOT NULL,
+ priority INT NOT NULL DEFAULT 10,
+ weight INT NOT NULL DEFAULT 100,
+ dimensions INT NULL,
+ enabled TINYINT(1) NOT NULL DEFAULT 1,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ KEY idx_ai_route_target_cap(capability,enabled,priority),
+ KEY idx_ai_route_target_provider(provider_id),
+ CONSTRAINT chk_ai_route_target_capability CHECK (capability IN ('CHAT_MAIN','CHAT_FAST','EMBEDDING','VISION','RERANKER')),
+ CONSTRAINT chk_ai_route_target_params CHECK (priority >= 1 AND priority <= 1000 AND weight >= 1 AND weight <= 1000 AND (dimensions IS NULL OR dimensions = 0 OR (dimensions >= 64 AND dimensions <= 4096)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS ai_provider_model (
+ id VARCHAR(36) PRIMARY KEY,
+ provider_id VARCHAR(36) NOT NULL,
+ model_id VARCHAR(128) NOT NULL,
+ display_name VARCHAR(128) NOT NULL DEFAULT '',
+ capabilities_json VARCHAR(256) NOT NULL DEFAULT '["CHAT_MAIN"]',
+ suggested_dimensions INT NULL,
+ context_length INT NULL,
+ source VARCHAR(16) NOT NULL DEFAULT 'DISCOVERED',
+ manual_override TINYINT(1) NOT NULL DEFAULT 0,
+ enabled TINYINT(1) NOT NULL DEFAULT 1,
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ UNIQUE KEY uk_ai_provider_model(provider_id,model_id),
+ KEY idx_ai_provider_model_provider(provider_id,enabled),
+ CONSTRAINT chk_ai_provider_model_source CHECK (source IN ('DISCOVERED','MANUAL')),
+ CONSTRAINT chk_ai_provider_model_dims CHECK (suggested_dimensions IS NULL OR suggested_dimensions = 0 OR (suggested_dimensions >= 64 AND suggested_dimensions <= 4096))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- BEGIN GENERATED SCHEMA HISTORY
 CREATE TABLE IF NOT EXISTS sys_schema_migration (
  version VARCHAR(32) PRIMARY KEY, checksum CHAR(64) NOT NULL,
@@ -334,3 +429,6 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261125_01','1daa37
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261126_01','5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261207_01','3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261208_01','c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261211_01','3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261214_01','1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261214_02','9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;

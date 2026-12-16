@@ -28,6 +28,7 @@ export const store = reactive({
   proposal: null,
   photo: null,
   reloadId: 0,
+  homeResetVersion: 0,
   favoriteIds: null,
   publicPage: { page: 1, size: 20, total: 0, hasNext: false },
   merchantPage: { page: 1, size: 9, total: 0, hasNext: false },
@@ -191,7 +192,11 @@ export function notify(message) {
   toastTimer = setTimeout(() => (store.toast = ''), 3200);
 }
 export function go(path) {
-  location.hash = path;
+  const target = path || '/';
+  if (target === '/' && (store.route.split('?')[0] === '/' || location.hash.startsWith('#/?'))) {
+    store.homeResetVersion = (store.homeResetVersion || 0) + 1;
+  }
+  location.hash = target;
 }
 export function setRoute() {
   const next = location.hash.replace(/^#/, '') || '/';
@@ -199,6 +204,9 @@ export function setRoute() {
     ++publicEpoch;
     ++merchantEpoch;
     store.loading = false;
+  }
+  if (next === '/' && store.route.split('?')[0] === '/') {
+    store.homeResetVersion = (store.homeResetVersion || 0) + 1;
   }
   store.route = next;
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });

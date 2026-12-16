@@ -9,7 +9,6 @@
 }
 
 html {
-  scrollbar-gutter: stable;
   scroll-behavior: smooth;
   background: var(--bg-canvas);
   color: var(--ink-primary);
@@ -19,12 +18,18 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html:has(.ai-guide-mode),
+html:has(.consumer-page-ai) {
+  scrollbar-gutter: auto;
+}
+
 body {
   margin: 0;
   min-width: 320px;
   background: var(--bg-canvas);
   color: var(--ink-primary);
-  line-height: 1.5;
+  font-size: var(--text-base, 14.5px);
+  line-height: 1.55;
 }
 
 #app,
@@ -112,6 +117,55 @@ button:disabled {
   }
 }
 
+@keyframes csViewFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes csOverlayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes csDialogPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes csToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes csShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 /* ---------- 公共按钮体系（严守 .teal-button 与 .primary-wide 同源品牌渐变契约） ---------- */
 .teal-button,
 .primary-wide {
@@ -162,10 +216,22 @@ button:disabled {
 
 .teal-button:disabled,
 .primary-wide:disabled {
-  opacity: 0.48;
+  background-color: #e2e8f0;
+  background-image: none;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  opacity: 1;
   box-shadow: none;
   filter: none;
   transform: none;
+}
+
+html[data-color-mode='dark'] .teal-button:disabled,
+html[data-color-mode='dark'] .primary-wide:disabled {
+  background-color: #1e293b;
+  background-image: none;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #94a3b8;
 }
 
 .outline-button {
@@ -368,34 +434,70 @@ textarea.admin-input {
   justify-content: center;
   padding: 16px;
   overflow-y: auto;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: csOverlayFadeIn var(--dur-fast, 150ms) var(--ease-out-expo) both;
+}
+
+.ui-overlay > * {
+  animation: csDialogPopIn var(--dur-base, 220ms) var(--ease-out-expo) both;
 }
 
 .toast,
 .toast-banner,
 .app-toast {
   position: fixed;
-  z-index: 900;
-  bottom: 88px;
+  z-index: 1250;
+  top: 104px;
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(90vw, 460px);
   padding: 10px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-pill);
-  background: #1d2129;
+  background: rgba(17, 24, 39, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: #ffffff;
   box-shadow:
-    0 12px 32px -4px rgba(29, 33, 41, 0.28),
-    0 2px 8px rgba(29, 33, 41, 0.12);
+    0 14px 36px -6px rgba(15, 23, 42, 0.34),
+    0 2px 10px rgba(15, 23, 42, 0.14);
   font-size: 13.5px;
   font-weight: 500;
   line-height: 1.4;
   text-align: center;
   white-space: normal;
   pointer-events: none;
+  animation: csToastSlideIn var(--dur-base, 220ms) var(--ease-out-expo) both;
+}
+
+/* AI 导购页提示条避让顶部消费端头栏与 .guide-topbar 分隔线 */
+.application.ai-guide-mode > .toast,
+.application:has(.consumer-page-ai) > .toast,
+.consumer-page-ai .toast {
+  top: 158px;
+}
+
+@media (max-width: 768px) {
+  .application.ai-guide-mode > .toast,
+  .application:has(.consumer-page-ai) > .toast,
+  .consumer-page-ai .toast {
+    top: 174px;
+  }
+}
+
+img.is-placeholder {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  object-fit: contain !important;
+  padding: 10px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  box-sizing: border-box;
 }
 
 /* ---------- 公共状态面板 StatusPanel.vue 与全局空态/加载/报错 ---------- */
@@ -583,13 +685,19 @@ textarea.admin-input {
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   overflow: hidden;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .product-image-preview > img {
+  display: block;
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: cover;
 }
 
@@ -967,4 +1075,137 @@ select:disabled {
   text-align: center;
   font-size: 12.5px;
   color: var(--ink-muted);
+}
+
+/* ---------- 全局统一微光骨架屏体系与暗黑模式切换控件 ---------- */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-skeleton {
+  display: block;
+  border-radius: var(--radius-sm, 8px);
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    var(--bg-hover) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: csShimmer 1.35s ease-in-out infinite;
+}
+
+.ui-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.ui-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.ui-skeleton-media {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9px;
+}
+
+.ui-skeleton-line {
+  height: 13px;
+  width: 88%;
+}
+
+.ui-skeleton-line.is-short {
+  width: 56%;
+  height: 11px;
+}
+
+.ui-skeleton-price {
+  height: 18px;
+  width: 42%;
+  margin-top: 2px;
+}
+
+.theme-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast, 150ms) ease,
+    color var(--dur-fast, 150ms) ease,
+    border-color var(--dur-fast, 150ms) ease;
+}
+
+.theme-mode-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.merchant-topbar .theme-mode-toggle {
+  color: rgba(255, 255, 255, 0.84);
+  height: 30px;
+  min-width: 30px;
+}
+
+.merchant-topbar .theme-mode-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.shell-arco .merchant-topbar .theme-mode-toggle {
+  color: var(--ink-secondary);
+}
+
+.shell-arco .merchant-topbar .theme-mode-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+@media (max-width: 1180px) {
+  .ui-skeleton-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .ui-skeleton-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ui-skeleton-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

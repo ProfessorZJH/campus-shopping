@@ -12,4 +12,9 @@ import lombok.*;
 public class ConfirmProposalRequestDTO {
 
     private List<String> selectedSkuIds;
+    private Map<String, Integer> itemQuantities;
+
+    public ConfirmProposalRequestDTO(List<String> selectedSkuIds) {
+        this(selectedSkuIds, null);
+    }
 }

@@ -5,15 +5,19 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.infrastructure.dao.IAiDao;
 import cn.bugstack.ai.infrastructure.dao.po.ConversationPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessageCitationPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessagePO;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -22,6 +26,8 @@ import org.springframework.stereotype.Repository;
 /** 本地持久化适配器；业务规则由对应领域服务维护。 */
 @Repository
 public class ConversationRepository implements IConversationRepository {
+
+    private static final ObjectMapper BLOCKS_MAPPER = new ObjectMapper();
 
     @Resource
     private IAiDao dao;
@@ -67,7 +73,9 @@ public class ConversationRepository implements IConversationRepository {
                     p.getCreatedAt(),
                     p.getAccessFingerprint(),
                     citations.getOrDefault(p.getId(), List.of()),
-                    p.isCitationsRecorded()
+                    p.isCitationsRecorded(),
+                    true,
+                    deserializeBlocks(p.getBlocksJson())
                 )
             )
             .toList();
@@ -80,6 +88,7 @@ public class ConversationRepository implements IConversationRepository {
                 .conversationId(m.conversationId())
                 .role(m.role())
                 .content(m.content())
+                .blocksJson(serializeBlocks(m.blocks()))
                 .createdAt(m.createdAt())
                 .accessFingerprint(m.accessFingerprint())
                 .citationsRecorded(m.citationsRecorded())
@@ -131,7 +140,66 @@ public class ConversationRepository implements IConversationRepository {
         return dao.requestTurnCancel(id, actor) == 1;
     }
 
+    @Override
+    public boolean renameConversation(String id, String actor, String title) {
+        return dao.conversationRename(id, actor, title) == 1;
+    }
+
     private ConversationVO conversation(ConversationPO p) {
         return p == null ? null : new ConversationVO(p.getId(), p.getUserId(), p.getTitle(), p.getCreatedAt(), p.getLastActiveAt(), p.getSummary());
+    }
+
+    private static String serializeBlocks(List<MessageBlockVO> blocks) {
+        if (blocks == null || blocks.isEmpty()) return null;
+        try {
+            List<Map<String, Object>> serialized = new ArrayList<>(blocks.size());
+            for (MessageBlockVO block : blocks) {
+                if (block == null) continue;
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", block.id());
+                item.put("kind", block.kind());
+                item.put("status", block.status());
+                if (block.isMarkdown()) {
+                    item.put("text", block.text());
+                } else {
+                    item.put("component", block.component());
+                    item.put("props", block.props());
+                }
+                serialized.add(item);
+            }
+            if (serialized.isEmpty()) return null;
+            return BLOCKS_MAPPER.writeValueAsString(Map.of("v", 1, "blocks", serialized));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<MessageBlockVO> deserializeBlocks(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) return List.of();
+        try {
+            JsonNode root = BLOCKS_MAPPER.readTree(rawJson);
+            JsonNode array = root != null && root.isObject() ? root.get("blocks") : root;
+            if (array == null || !array.isArray()) return List.of();
+            List<MessageBlockVO> blocks = new ArrayList<>();
+            for (JsonNode item : array) {
+                if (blocks.size() >= 16) break;
+                if (item == null || !item.isObject()) continue;
+                String id = item.path("id").asText("blk-" + blocks.size());
+                String kind = "ui".equals(item.path("kind").asText("")) ? MessageBlockVO.KIND_UI : MessageBlockVO.KIND_MARKDOWN;
+                String text = item.has("text") ? item.path("text").asText("") : "";
+                String component = item.has("component") && !item.get("component").isNull() ? item.path("component").asText(null) : null;
+                String status = item.path("status").asText(MessageBlockVO.KIND_UI.equals(kind) ? MessageBlockVO.STATUS_HYDRATED : MessageBlockVO.STATUS_DONE);
+                Map<String, Object> props = Map.of();
+                JsonNode propsNode = item.get("props");
+                if (propsNode != null && propsNode.isObject()) {
+                    props = BLOCKS_MAPPER.convertValue(propsNode, Map.class);
+                }
+                blocks.add(new MessageBlockVO(id, kind, text, component, status, props));
+            }
+            return List.copyOf(blocks);
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 }

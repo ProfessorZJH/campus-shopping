@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect
 
-from browser_transport import add_campus_styles, close_browser, close_page, evidence_dir, evidence_path, track_bindings
+from browser_transport import add_campus_bundle, add_campus_styles, close_browser, close_page, evidence_dir, evidence_path, track_bindings
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / 'frontend'
@@ -281,7 +281,7 @@ def render(browser,route='/',demo=True,size=(430,932),fixture=None,routes=None,b
             return new Response(reply.body,{status:reply.status,headers:{'Content-Type':'application/json'}});
           };
         }''')
-    page.add_script_tag(path=str(UI/'ui.bundle.js'))
+    add_campus_bundle(page, UI)
     expect(page.locator('.application')).to_have_count(1)
     images(page)
     return page
@@ -360,7 +360,7 @@ def browser_page(browser, route, fixture, *, race=False, before_mount=None):
     }''',{'race':race})
     if before_mount:
         page.evaluate(before_mount)
-    page.add_script_tag(path=str(UI/'ui.bundle.js'))
+    add_campus_bundle(page, UI)
     expect(page.locator('.application')).to_have_count(1)
     return page
 

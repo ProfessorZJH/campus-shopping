@@ -15,13 +15,22 @@ public final class ShoppingAnswerPolicy {
     private static final Pattern SERVICE_INQUIRY = Pattern.compile(
         "几点|时间|怎么|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|在哪|地址|位置|能否|是否|能不能"
     );
-    private static final Pattern PERSONAL_ORDER_INQUIRY = Pattern.compile("我的订单|订单进度|做好了吗|备好没|取餐码|取餐号|自提进度");
+    private static final Pattern PERSONAL_ORDER_INQUIRY = Pattern.compile(
+        "(?:查|看|问).{0,8}订单|订单(?:状态|进度|情况|怎么样|到哪|好了吗|备好了吗)|刚下.{0,4}订单|最近.{0,4}订单|我的订单|做好了吗|备好没|取餐[码号]|自提进度"
+    );
+    private static final Pattern ORDER_POLICY_PRECEDENCE = Pattern.compile(
+        "(?:退款|退货|售后|发票|保修|规则|政策|流程|说明|须知|怎么(?!样)|如何|怎样|能否|是否|能不能).{0,12}(?:退款|退货|售后|发票|保修|规则|政策|流程|说明|须知)" +
+            "|(?:退款|退货|售后|发票|保修|营业|配送|支付|付款|自提|取货).{0,8}(?:怎么(?!样)|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|能否|是否|能不能)"
+    );
     private static final Pattern FAKE_EXECUTION = Pattern.compile("已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|已自动加购|已帮你下单");
 
     private ShoppingAnswerPolicy() {}
 
+    /** 识别查询个人订单/自提进度的自然表达；涉及售后/退款/流程规则的咨询优先走知识问答。 */
     public static boolean personalOrderInquiry(String question) {
-        return question != null && PERSONAL_ORDER_INQUIRY.matcher(question).find();
+        if (question == null || question.isBlank()) return false;
+        if (ORDER_POLICY_PRECEDENCE.matcher(question).find()) return false;
+        return PERSONAL_ORDER_INQUIRY.matcher(question).find();
     }
 
     public static boolean isSafeNaturalAnswer(String text) {
@@ -30,9 +39,9 @@ public final class ShoppingAnswerPolicy {
     }
 
     public static boolean knowledgeQuestion(String question) {
-        if (!TOPIC.matcher(question).find() || !QUESTION.matcher(question).find()) return false;
-        for (String clause : question.split("[，,。；;！？!?]|顺便|另外|同时")) {
-            if (SHOPPING_CLAUSE.matcher(clause).lookingAt() && !TOPIC.matcher(clause).find()) return false;
+        if (question == null || !TOPIC.matcher(question).find() || !QUESTION.matcher(question).find()) return false;
+        for (String clause : question.split("[，,。；;！？!?]|顺便|另外|同时|并且|并")) {
+            if (SHOPPING_CLAUSE.matcher(clause).find() && !TOPIC.matcher(clause).find()) return false;
         }
         return true;
     }

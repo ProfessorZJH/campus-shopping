@@ -16,10 +16,6 @@ WRITERS = [
     "frontend/tests/suite_permissions_and_regressions.py",
     "frontend/tests/suite_shell_and_contracts.py",
     "scripts/accept-local-shopping.py",
-    "scripts/smoke-agent-v1-1-m1-e2e.py",
-    "scripts/smoke-agent-v1-1-m1-milvus-java-fact.py",
-    "scripts/smoke-agent-v1-1-m2-http.py",
-    "scripts/smoke-agent-v1-1.py",
     "scripts/smoke-ai-live.py",
     "scripts/smoke-ai-local.py",
     "scripts/smoke-full.py",
@@ -55,8 +51,7 @@ class EvidencePathsTest(unittest.TestCase):
     def test_evidence_writers_do_not_hardcode_tracked_outputs(self):
         for relative in WRITERS:
             source = (ROOT / relative).read_text(encoding="utf-8")
-            if relative != "scripts/smoke-agent-v1-1-m1-e2e.py":
-                self.assertNotIn("docs/testing/evidence", source, relative)
+            self.assertNotIn("docs/testing/evidence", source, relative)
             self.assertTrue("evidence_dir" in source or "evidence_path" in source, relative)
 
 

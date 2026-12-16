@@ -99,15 +99,25 @@ def controlled_response(request):
         return httpx.Response(200, json={'data': [{'index': i, 'embedding': local_vector(t)}
                                                 for i, t in enumerate(body['input'])]})
     payload = json.loads(body['messages'][-1]['content'])
-    if 'candidates' in payload:
+    if payload.get('intentParsing') is True:
+        result = {
+            'purchaseMode': None,
+            'budgetCent': None,
+            'quantity': None,
+            'requiredGroups': [],
+            'sameStoreOnly': False,
+            'searchQuery': '',
+        }
+    elif 'candidates' in payload or 'solvedRecommendations' in payload:
+        cands = payload.get('candidates') or payload.get('solvedRecommendations') or []
         result = {'answer': '受控模型回答，未执行交易。', 'mode': 'LLM',
-                  'recommendations': [{'skuId': c['skuId'], 'quantity': 1} for c in payload['candidates'][:3]]}
+                  'recommendations': [{'skuId': c['skuId'], 'quantity': 1} for c in cands[:3] if isinstance(c, dict) and 'skuId' in c]}
     elif 'recentUserQuestions' in payload:
         result = {'query': payload['question'], 'terms': ['校园', '商品']}
     else:
         result = {'query': payload['question']}
     if body.get('stream') is True:
-        serialized = json.dumps(result, ensure_ascii=False)
+        serialized = str(result.get('answer') or '') if 'response_format' not in body else json.dumps(result, ensure_ascii=False)
         mid = max(1, len(serialized) // 2)
         first = json.dumps({'choices': [{'delta': {'content': serialized[:mid]}, 'finish_reason': None}]}, ensure_ascii=False)
         second = json.dumps({'choices': [{'delta': {'content': serialized[mid:]}, 'finish_reason': 'stop'}]}, ensure_ascii=False)
@@ -205,8 +215,11 @@ class RecordedProvider:
         self.recorder.models['llm'] = {'model': self.inner.settings.llm_model}
         return result
 
-    def stream_complete(self, system, payload):
-        yield from self.inner.stream_complete(system, payload)
+    def stream_complete(self, system, payload, *, json_mode: bool = True):
+        if json_mode:
+            yield from self.inner.stream_complete(system, payload)
+        else:
+            yield from self.inner.stream_complete(system, payload, json_mode=False)
         self.recorder.models['llm'] = {'model': self.inner.settings.llm_model}
 
 
