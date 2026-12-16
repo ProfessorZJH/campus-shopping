@@ -220,6 +220,40 @@
   3. 首页个性化推荐补齐“新商品冷启动（new-item cold-start）”对照实验分组与可解释推荐理由。
 - **后果**：正式替代 ADR-001（七模块机械拆分）、ADR-004（Outbox 机制）、ADR-012（禁 `@RestControllerAdvice` 与 HTTP 200 错误包装）及 ADR-024 中关于保留双 Redis、历史静态构建物入库与自研 OpenAPI 脚本的约束；所有替代变更按波次在 `refactor/first-principles-v4` 分支落地并配套全量回归验证。
 
+## ADR-026：Wave 2 双运行模式向量架构（Exact + Milvus）、轻量版本补偿一致性与单 Redis 安全收敛（2026-12-16，Accepted）
+
+- **状态**：Accepted（2026-12-16；对 ADR-025 第 2、3 项的正式深化与可施工细则冻结，详细施工规格见 [WAVE2-VECTOR-AND-REDIS-PLAN.md](WAVE2-VECTOR-AND-REDIS-PLAN.md)）
+- **背景**：当前仓库在商品向量同步与知识库检索上存在四重结构性复杂度：(1) 商品向量链路叠加了 545 行 `ProductVectorSyncJob` + 内存脏队列 + `async_outbox_task` + `AsyncOutboxWorker` + `AsyncOutboxCaseImpl` + `ai_sync_checkpoint` 多层状态，难以定位旧版本覆盖与模型维度漂移问题；(2) Python 侧依赖进程内 SQLite（`/app/var/knowledge.sqlite3`）持久化知识切片与本地向量，锁死单 Python 实例与持久卷并造成跨库双写；(3) 历史配置在无 Milvus 环境下商品语义检索直接 `DISABLED`，且缺少与 Milvus 平等共享契约的精确检索基线及可复现对照实验框架；(4) 生产与 Compose 维护双 Redis（`redis-security` + `redis-cache`）两套连接池、密码与实例隔离校验，运维成本高但原 `redis-cache` 中部分热榜/共购键缺少 TTL 与基数上限，简单合并会带来安全会话被驱逐风险。
+- **评估选项**：
+  - **选项 A（删除 Milvus，仅保留 MySQL + 内存检索）**：虽然部署最简，但在 10 万～100 万级商品规模下内存与线性扫描延迟不可扩展，且丧失 ANN 检索、元数据下推过滤及论文对照实验能力——**否决**。
+  - **选项 B（继续保留双 Redis + Outbox + SQLite + 重型插件框架）**：违背 ADR-025 第一性原理收敛目标，保留多份冗余同步状态与单 Python 进程状态瓶——**否决**。
+  - **选项 C（双运行模式平等共存 + MySQL 单一权威事实源 + 轻量版本补偿状态机 + 单 Redis 抗驱逐防护）**：通过简单配置 `VECTOR_BACKEND=exact|milvus` 在精确检索与 Milvus 原生检索间切换，移除 SQLite、Outbox、Checkpoint 与 `ProductVectorSyncJob`，并合并为带严格内存/TTL 防护的单 Redis——**采用**。
+- **核心决定**：
+  1. **双运行模式向量检索（强化而非弱化 Milvus）**：
+     - 通过简单环境变量 `VECTOR_BACKEND=exact|milvus`（默认 `exact`）切换，不建设复杂插件框架、动态注册中心或自研控制面：
+       - **Exact 模式**：MySQL 持久化 float32 L2 归一化向量（`ai_product_vector`、`ai_knowledge_chunk`）+ Python 无状态内存精确余弦相似度检索（NumPy 矩阵内积）；完全独立运行，零 Milvus 依赖，面向本地开发、低资源部署、小规模数据与快速答辩演示。
+       - **Milvus 模式**：完整保留并发挥 Milvus 原生 HNSW / IVF 向量检索与元数据过滤能力（独立 `campus_products_*` 与 `campus_knowledge_*` 集合）；面向完整部署、规模化检索与论文对照实验。
+     - 两种模式**强制共用 6 大不变量**：(1) MySQL 商品与知识库唯一权威事实源；(2) 同一 Embedding 模型与向量维度；(3) 同一套 Java↔Python 检索请求与响应 JSON 契约；(4) 同一套商品状态、商户资格、知识可见性与属性过滤语义；(5) 同一套 BM25+RRF 混合融合与 RAG 上下文构建逻辑；(6) 同一套评估数据集与 11 类评价指标。
+  2. **去 SQLite 与 MySQL 只读投影边界**：
+     - 移除 Python 进程内 SQLite（`ai-service/app/sqlite_migration.py` 与 `AI_DB_PATH`），解除单 Python 实例与本地持久卷约束。
+     - MySQL 所有写操作（含 `ai_product_vector`、`ai_knowledge_chunk`、`ai_vector_index_meta` 与 `ai_document` 状态更新）**100% 由 Java 独占执行**；Python 严禁获得任何 MySQL 写权限（严格守住 ADR-003“绝不直接连接交易数据库执行写 SQL”）。Python 侧读取持久化的向量与切片文本采用专用只读 MySQL 账号（`campus_ai_ro`，仅授予 `ai_product_vector`、`ai_knowledge_chunk`、`ai_vector_index_meta` 的 `SELECT` 权限，会话强制 `SET SESSION TRANSACTION READ ONLY`，严禁访问 `iam_*`/`trd_*`/`inv_*`/`ful_*`/`mer_*`/`cat_*`），支持多副本增量拉取与冷启动恢复。
+  3. **轻量版本状态机 + 定时补偿替代 Outbox / Checkpoint / `ProductVectorSyncJob`**：
+     - 在删除 `async_outbox_task`、`ai_sync_checkpoint`、`AsyncOutboxWorker`/`Case`/`Repository` 与 545 行 `ProductVectorSyncJob` 之前，落地基于 **单调版本号（`source_version`）+ 规范内容摘要（`content_hash`）+ 同步状态机（`PENDING`/`EMBEDDED`/`SYNCED`/`FAILED`/`PENDING_DELETE`/`DELETED`、`retry_count`、`next_retry_at`、`last_error_code`）+ 轻量定时补偿器（`VectorSyncCompensator`）** 的统一同步协议。
+     - 完整覆盖并证明 7 大一致性场景：(1) 商品新增向量生成与写入；(2) 名称/描述/规格/结构化属性修改更新；(3) 下架/停业/删除立即失效（同事务置 `is_active=0` + 提交后即时驱逐 + Java/MySQL 实时复验兜底）；(4) Embedding API 失败指数退避重试与恢复；(5) Milvus 不可用/网络异常/服务重启后数据恢复（利用 `EMBEDDED` 中间态复用 MySQL 已有向量，恢复时无需重调 Embedding）；(6) 并发与乱序更新防旧覆盖（严格条件乐观锁 `WHERE product_id = ? AND source_version = ? AND content_hash = ?`）；(7) Embedding 模型或维度变更后的全量重建（通过 `ai_vector_index_meta` 自动检测漂移、Milvus 版本化集合隔离防混维、Exact 严格按 `(embedding_model, embedding_dim)` 过滤并批量重置重算）。
+     - 任何向量检索返回的商品与知识引用均须经 Java/MySQL 实时复验，严禁已下架、已删除、已停业或无权访问数据进入最终响应；内部知识文档（`external_allowed=0`）继续物理零外发，绝不发送至外部 Embedding 或 Milvus。
+  4. **显式降级与故障透明化**：
+     - Exact 模式零 Milvus 依赖。
+     - Milvus 模式通过 `VECTOR_MILVUS_FAILURE_POLICY=fail_fast|fallback_to_exact`（默认 `fail_fast`）显式声明故障策略：`fail_fast` 直接返回显式错误（HTTP 503 + 错误码），由上游 Java 显式记录与降级至词面召回；`fallback_to_exact` 必须在切换前强校验 MySQL 向量完整性（存在活跃向量且与当前 `embedding_model`/`embedding_dim` 一致）、过滤语义一致及内存预算上限（`EXACT_MAX_MEMORY_MB`），校验失败仍 `fail_fast`，校验通过后在响应元数据（`configuredBackend`、`effectiveBackend`、`degraded`、`degradeReason`）、结构化日志与 Prometheus 指标中显式标注降级状态。
+     - **红线**：严禁静默返回空结果掩盖后端故障；严禁将未同步状态（`PENDING`/`EMBEDDED`/`FAILED`）伪装为 `SYNCED`。
+  5. **可复现 Exact vs Milvus 对照实验体系**：
+     - 在 `ai-service/evaluation/vector_bench/` 落地独立可复现基准测试套件，支持 `1,000 / 10,000 / 100,000 /（资源允许时）1,000,000` 梯度规模，强制隔离 **真实业务数据轨道（`real_business`）** 与 **合成压测数据轨道（`synthetic_scale`）**，覆盖 Recall@K、MRR、NDCG@K、ANN Recall@K（以 Exact 为真值）、P50/P95/P99 延迟、QPS、内存/CPU、索引构建时间、更新可检索延迟、冷启动恢复时间与 RAGAS 端到端回答质量共 11 类指标；严禁编造数据，缺依赖或内存不足显式标记 `NOT_RUN` / `SKIPPED_INSUFFICIENT_MEMORY`。
+  6. **单 Redis 安全收敛**：
+     - 合并 `redis-security` 与 `redis-cache` 为单 Redis 7.4 实例（`REDIS_ADDRESS` / `REDIS_PASSWORD` / `REDIS_NAMESPACE`），废止 `campus.redis.require-separate-instances: true` 与双密码强制校验。
+     - 防驱逐硬约束：单实例采用 `maxmemory 256mb` + `maxmemory-policy volatile-lfu`（配合 AOF `everysec`），所有非安全缓存/榜单键强制设置 TTL 与基数上限（`rank:hotwords`/`rank:sales:*` 上限 2,000 且 90d TTL；`rec:copurchase:*` 单品上限 64 且 30d TTL；`ai:emb:v1:*` TTL 缩至 2h 且单条 <= 64 KB；`display:v1:*` 单条 <= 256 KB），并增加 **75% 内存水位缓存写熔断（Memory Watermark Shedding）**——当 `used_memory / maxmemory >= 0.75` 时非关键缓存自动 fail-open 跳过写入，保护会话（`session:*`）、限流（`rl:*`）、AI 准入（`ai:admission:*`）、分布式锁（`lock:*`）与防爆破/封禁键零驱逐。
+- **后果与替代关系**：
+  - 正式替代 ADR-004（Outbox 异步集成）、ADR-021（`ai_sync_checkpoint` 与单 Python/SQLite 持久卷约束）、SDD-12 与 ADR-024 中关于物理双 Redis 实例隔离的约束；细化并落实 ADR-025 的 Wave 2 目标。
+  - 代价：需维护一张新增正向 SQL 迁移与 `campus_ai_ro` 最小只读权限配置；单 Redis 合并后必须依赖键基数上限、TTL 与 75% 水位缓存写熔断保障安全状态不被挤占，相关防护纳入 Wave 2 强制回归与混沌验收。
+
 ## 决策维护要求
 
 新 ADR 追加唯一递增编号、日期、状态、背景、选项、结论、后果。若推翻已接受 ADR，不直接篡改历史，应新增替代 ADR 并说明迁移影响和测试证据。
