@@ -2305,6 +2305,7 @@ export default {
       }
       replaceSession(null);
       notify('已退出登录');
+      go('/');
     }
 
     function navigateProtected(path, reason) {
@@ -2885,7 +2886,7 @@ export default {
             <GuideComposer
               ref="composerRef"
               v-model="input"
-              :prompts="isEmptyThread ? prompts : []"
+              :prompts="isEmptyThread || preview ? prompts : []"
               :thinking="thinking"
               :opening-conversation="openingConversation"
               :proposal-busy="proposalBusy"

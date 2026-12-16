@@ -172,7 +172,7 @@ import UiPagination from './UiPagination.vue';
 import { api } from '../services/api.js';
 import { invitationStatusLabel, pathId, priceSku } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
-import { go, money, notify, skuOf, store, updateFavoriteId } from '../services/store.js';
+import { go, notify, skuOf, store, updateFavoriteId } from '../services/store.js';
 
 interface MerchantLookupItem {
   merchantId: string;
@@ -304,7 +304,8 @@ async function acceptInvitation(invitation: AccountInvitationView) {
 
 function resolveShelfPrice(product: AccountShelfProductView): string {
   const best = (priceSku(product) || skuOf(product)) as { priceCent?: number } | null;
-  return money(best?.priceCent);
+  const cent = Number(best?.priceCent || 0);
+  return '¥' + (Number.isFinite(cent) ? cent / 100 : 0).toFixed(2);
 }
 
 function resolveInvitationMerchantName(invitation: AccountInvitationView): string {
@@ -319,11 +320,13 @@ function resolveInvitationMerchantName(invitation: AccountInvitationView): strin
     <div class="account-overview-grid">
       <div class="account-overview-rail">
         <section class="account-profile">
-          <div class="profile-avatar"><Icon name="user" :size="26" /></div>
+          <div class="profile-avatar" :class="{ 'is-initial': Boolean(user) }">
+            <span v-if="user">{{
+              (user.displayName || user.username || '同').slice(0, 1).toUpperCase()
+            }}</span>
+            <Icon v-else name="user" :size="26" />
+          </div>
           <div>
-            <span class="account-member-pill">
-              <Icon name="sparkles" :size="12" />校园自提通行证
-            </span>
             <h1>{{ profile.heading }}</h1>
             <p>{{ profile.subtitle }}</p>
           </div>
@@ -341,21 +344,6 @@ function resolveInvitationMerchantName(invitation: AccountInvitationView): strin
           >
             <Icon name="shield" :size="13" />{{ profile.statusLabel }}
           </span>
-        </section>
-
-        <section
-          v-if="profile.authenticated && !preview"
-          class="detail-card account-security-status"
-          aria-label="账号安全状态"
-        >
-          <div class="account-security-status-head">
-            <span class="account-security-badge">
-              <Icon name="shield" :size="14" />
-              {{ profile.statusLabel || '账号正常' }}
-            </span>
-            <strong>密码与登录安全</strong>
-          </div>
-          <p class="muted-short">密码自助修改暂未开放，如需重置请联系校园平台管理员。</p>
         </section>
 
         <div class="account-quick">

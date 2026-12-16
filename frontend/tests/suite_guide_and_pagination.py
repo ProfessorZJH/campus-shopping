@@ -144,6 +144,13 @@ def case_guide_conversation():
         page.get_by_label('发送问题').click()
 
 
+    def open_sidebar(page):
+        expect(page.locator('.guide-shell')).to_be_visible()
+        toggle = page.get_by_role('button', name='打开侧栏', exact=True)
+        if toggle.is_visible() and toggle.get_attribute('aria-expanded') != 'true':
+            toggle.click()
+
+
     def main():
         checks = []
         launch = {'headless': True, 'args': ['--no-sandbox']}
@@ -158,6 +165,7 @@ def case_guide_conversation():
             page = open_guide(browser, fixture, hold_chat=True)
             ask(page, '旧会话问题')
             expect(page.locator('.typing-bubble')).to_be_visible()
+            open_sidebar(page)
             page.get_by_role('button', name='新对话', exact=False).click()
             expect(page.locator('.typing-bubble')).to_have_count(0)
             expect(page.locator('.chat-row.is-user')).to_have_count(0)
@@ -191,6 +199,7 @@ def case_guide_conversation():
             expect(page.locator('.recommendation-panel')).to_be_visible()
             page.evaluate('window.__holdConfirm = true')
             page.get_by_role('button', name='确认加购', exact=True).click()
+            open_sidebar(page)
             new_chat = page.get_by_role('button', name='新对话')
             expect(new_chat).to_be_disabled()
             page.evaluate('window.__releaseConfirm()')
@@ -223,6 +232,7 @@ def case_guide_conversation():
             fixture.confirm_failure = None
             page.get_by_role('button', name='放弃', exact=True).click()
             expect(page.locator('.recommendation-panel')).to_have_count(0)
+            open_sidebar(page)
             expect(page.get_by_role('button', name='新对话', exact=False)).to_be_enabled()
             checks.append('放弃提案后清理处理中状态并恢复新对话')
             close_page(page)
@@ -243,7 +253,8 @@ def case_guide_conversation():
             fixture.messages = [{'id': 'm1', 'role': 'assistant', 'content': '旧会话回答', 'citations': [], 'citationStatus': 'MISSING'}]
             fixture.proposals = []
             page = open_guide(browser, fixture)
-            history = page.get_by_role('button', name='历史会话', exact=False)
+            open_sidebar(page)
+            history = page.locator('.ai-history-toggle')
             expect(history).to_have_attribute('aria-expanded', 'false')
             history.click()
             expect(history).to_have_attribute('aria-expanded', 'true')
@@ -264,11 +275,13 @@ def case_guide_conversation():
             expect(page.locator('.recommendation-panel')).to_be_visible()
             page.get_by_label('输入问题').fill('账号A未发送的草稿')
             fixture.auth_expired = True
-            page.get_by_role('button', name='历史会话', exact=False).click()
-            expect(page.locator('.header-login')).to_be_visible()
+            open_sidebar(page)
+            page.locator('.ai-history-toggle').click()
             expect(page.locator('.chat-row')).to_have_count(0)
             expect(page.locator('.recommendation-panel')).to_have_count(0)
             expect(page.get_by_label('输入问题')).to_have_value('')
+            open_sidebar(page)
+            expect(page.locator('.header-login')).to_be_visible()
             fixture.auth_expired = False
             fixture.user = {
                 'userId': 'u2',
@@ -280,6 +293,7 @@ def case_guide_conversation():
             page.locator('#login-name').fill('student002')
             page.locator('#login-password').fill('safe-test-password')
             page.locator('.login-dialog').get_by_role('button', name='登录', exact=True).click()
+            open_sidebar(page)
             expect(page.locator('.account-pill')).to_be_visible()
             expect(page.locator('.chat-row')).to_have_count(0)
             expect(page.locator('.recommendation-panel')).to_have_count(0)
@@ -331,13 +345,15 @@ def case_list_pagination():
             browser = p.chromium.launch(headless=True, executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'), args=['--no-sandbox'])
             fixture = PagedBackend()
             page = render(browser, '/ai', False, fixture=fixture)
-            page.get_by_role('button', name='历史会话').click()
-            expect(page.locator('.ai-history-list button').filter(has_text='最近问题')).to_have_count(20)
-            expect(page.locator('.ai-history-list button').first).to_contain_text('最近问题 0')
-            expect(page.locator('.ai-history-list button').first).to_contain_text('10/30')
+            expect(page.locator('.guide-shell')).to_be_visible()
+            page.get_by_role('button', name='打开侧栏', exact=True).click()
+            page.locator('.ai-history-toggle').click()
+            expect(page.locator('.ai-history-list .ai-history-item-main').filter(has_text='历史会话')).to_have_count(20)
+            expect(page.locator('.ai-history-list .ai-history-item-main').first).to_contain_text('历史会话 0')
+            expect(page.locator('.ai-history-list .ai-history-item-main').first).to_contain_text('10/30')
             for expected in (40, 60, 80, 100, 101):
                 page.get_by_role('button', name='加载更多会话').click()
-                expect(page.locator('.ai-history-list button').filter(has_text='最近问题')).to_have_count(expected)
+                expect(page.locator('.ai-history-list .ai-history-item-main').filter(has_text='历史会话')).to_have_count(expected)
             expect(page.get_by_role('button', name='加载更多会话')).to_have_count(0)
             checks.append('会话加载至第 101 条，末页隐藏继续加载')
             close_page(page)

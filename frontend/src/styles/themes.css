@@ -5,33 +5,33 @@
    - 内嵌顶栏/侧栏触发器与纯白下拉浮层 (.variant-switcher-inline / .variant-switcher-panel)
    ========================================================================== */
 
-/* ---------- 1. 默认消费端柔和浅灰零售画布 + 质感橙主色 (Default) ---------- */
+/* ---------- 1. 默认消费端青柠校园克制中性零售画布 + 暖橙主色 (Default) ---------- */
 html[data-consumer-theme='taobao'] {
-  --bg-canvas: #f5f7fa;
-  --bg-canvas-end: #eff2f7;
+  --bg-canvas: #f6f7f9;
+  --bg-canvas-end: #f1f3f7;
   --bg-surface: #ffffff;
-  --bg-subtle: #f3f5f8;
-  --bg-hover: #eaedf2;
+  --bg-subtle: #f4f6f9;
+  --bg-hover: #eceff4;
   --ink-primary: #111827;
   --ink-secondary: #475569;
-  --ink-muted: #6b7280;
+  --ink-muted: #64748b;
   --border-subtle: rgba(15, 23, 42, 0.06);
-  --border-default: #e5e8ef;
-  --border-control: #d0d7e2;
-  --color-brand: #ff5000;
-  --color-brand-hover: #e84600;
-  --color-brand-strong: #d13d00;
-  --color-brand-soft: #fff3eb;
-  --color-brand-border: #ffd9c2;
-  --color-focus: #ff5000;
-  --gradient-brand: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
-  --gradient-buy: linear-gradient(90deg, #ff9000 0%, #ff5000 100%);
-  --color-price: #ff5000;
+  --border-default: #e6eaf0;
+  --border-control: #cfd6e1;
+  --color-brand: #f2541b;
+  --color-brand-hover: #dc4510;
+  --color-brand-strong: #c23a0b;
+  --color-brand-soft: #fff4ee;
+  --color-brand-border: #fed7c3;
+  --color-focus: #f2541b;
+  --gradient-brand: linear-gradient(90deg, #ff6d2d 0%, #f2541b 100%);
+  --gradient-buy: linear-gradient(90deg, #ff8534 0%, #f2541b 100%);
+  --color-price: #ea4c15;
   --radius-card: 12px;
-  --radius-btn: 999px;
-  --search-border: #ff5000;
-  --logo-from: #ff7a00;
-  --logo-to: #ff4500;
+  --radius-btn: 10px;
+  --search-border: #f2541b;
+  --logo-from: #ff7a29;
+  --logo-to: #ea4c15;
   --logo-accent: #ffe066;
 }
 
@@ -829,7 +829,11 @@ html[data-color-mode='dark']
   color: var(--color-brand);
 }
 
-html[data-color-mode='dark'] .tb25-bento-stage,
+html[data-color-mode='dark'] .tb25-bento-stage {
+  background: transparent;
+  border-color: transparent;
+}
+
 html[data-color-mode='dark'] .tb25-cat-rail,
 html[data-color-mode='dark'] .tb25-value-card,
 html[data-color-mode='dark'] .tb25-scene-tile,
@@ -863,19 +867,86 @@ html[data-color-mode='dark'] .tb25-popover-panel {
   color: var(--ink-primary);
 }
 
-html[data-color-mode='dark'] .tb25-cat-rail,
-html[data-color-mode='dark'] .tb25-value-card,
-html[data-color-mode='dark'] .tb25-scene-tile,
-html[data-color-mode='dark'] .tb25-user-card {
-  background: var(--bg-subtle);
+html[data-color-mode='dark'] .tb25-ai-hero {
+  background: linear-gradient(128deg, #171f33 0%, #141c2e 55%, #192238 100%) !important;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-bg {
+  opacity: 0.34;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero::after {
+  background: linear-gradient(
+    94deg,
+    rgba(15, 23, 42, 0.92) 0%,
+    rgba(15, 23, 42, 0.8) 56%,
+    rgba(15, 23, 42, 0.42) 100%
+  );
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero h2 {
+  color: #f8fafc !important;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-sub {
+  color: #cbd5e1 !important;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-badge {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .tb25-ai-chip {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+html[data-color-mode='dark'] .tb25-ai-chip:hover {
+  border-color: var(--color-brand);
+  color: #ffb08a;
 }
 
 html[data-color-mode='dark'] .tb25-cat-promo {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
+  background: var(--gradient-brand);
+  color: #ffffff;
 }
 
-html[data-color-mode='dark'] .tb25-cat-row,
+html[data-color-mode='dark'] .tb25-cat-row {
+  background: transparent;
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-cat-row:hover,
+html[data-color-mode='dark'] .tb25-cat-row.active {
+  background: rgba(242, 84, 27, 0.16);
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-blue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-coral {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+}
+
+html[data-color-mode='dark'] .tb25-shortcut-icon.is-amber {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+}
+
+html[data-color-mode='dark'] .tb25-user-cta {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
 html[data-color-mode='dark'] .tb25-rail-store-btn,
 html[data-color-mode='dark'] .tb25-user-shortcuts button,
 html[data-color-mode='dark'] .pdp-v2-hot-item,
@@ -903,8 +974,11 @@ html[data-color-mode='dark'] .tb25-value-head strong,
 html[data-color-mode='dark'] .tb25-scene-head strong,
 html[data-color-mode='dark'] .tb25-user-copy strong,
 html[data-color-mode='dark'] .home-product-title-link,
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-title-link,
 html[data-color-mode='dark'] .tb-feed-title h2,
+html[data-color-mode='dark'] .campus-stores-head h2,
 html[data-color-mode='dark'] .campus-cat-tab,
+html[data-color-mode='dark'] .campus-store-copy strong,
 html[data-color-mode='dark'] .pdp-v2-title-box h1,
 html[data-color-mode='dark'] .pdp-v2-meta-val,
 html[data-color-mode='dark'] .pdp-v2-store-link,
@@ -980,8 +1054,111 @@ html[data-color-mode='dark'] .pdp-v2-stepper button {
 }
 
 html[data-color-mode='dark'] .consumer-mode-taobao .sort-tabs button.active {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
+  background: var(--gradient-brand);
+  color: #ffffff;
+}
+
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn) {
+  background: var(--bg-elevated);
+  border-color: #ff7a33;
+  color: #ff9461;
+}
+
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn):hover:not(:disabled) {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+/* 暗黑模式补齐：顶栏用户胶囊、退出钮、门店芯片、步进器及门店横栏卡片，彻底零白块泄漏 */
+html[data-color-mode='dark'] .user-menu-btn,
+html[data-color-mode='dark'] .account-pill,
+html[data-color-mode='dark'] .campus-store-card {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-scene-tile:hover,
+html[data-color-mode='dark'] .tb25-scene-tile.active,
+html[data-color-mode='dark'] .campus-store-card:hover,
+html[data-color-mode='dark'] .campus-store-card.active,
+html[data-color-mode='dark'] .tb25-user-shortcuts button:hover {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb-feed-clear-pill {
+  background: rgba(242, 84, 27, 0.16);
+  border-color: rgba(242, 84, 27, 0.42);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .user-menu-name,
+html[data-color-mode='dark'] .bt-campus-tagline,
+html[data-color-mode='dark'] .theme-mode-toggle {
+  color: #cbd5e1;
+}
+
+html[data-color-mode='dark'] .tb25-ai-hero-form input::placeholder,
+html[data-color-mode='dark'] .price-filter input::placeholder,
+html[data-color-mode='dark'] .big-search input::placeholder {
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-photo,
+html[data-color-mode='dark'] .tb25-scene-thumb {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule,
+html[data-color-mode='dark'] .tb25-suggest-chip {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule.is-hot-lead,
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule:hover,
+html[data-color-mode='dark'] .tb25-hot-capsules .tb25-hot-capsule.active,
+html[data-color-mode='dark'] .tb25-suggest-chip:hover {
+  background: rgba(242, 84, 27, 0.18);
+  border-color: rgba(242, 84, 27, 0.5);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .tb25-suggest-product-row:hover {
+  background: var(--bg-hover);
+}
+
+html[data-color-mode='dark'] .tb25-suggest-copy strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .product-store-chip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .card-inline-stepper {
+  background: rgba(242, 84, 27, 0.16);
+  border: 1px solid rgba(242, 84, 27, 0.36);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .card-inline-stepper button,
+html[data-color-mode='dark'] .consumer-mode-taobao .card-step-qty {
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-title-link:hover {
+  color: #ff8c5a;
 }
 
 html[data-color-mode='dark'] .tb25-ai-hero-form input,

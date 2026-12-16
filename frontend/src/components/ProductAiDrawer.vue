@@ -17,6 +17,8 @@ interface DrawerSuggestedItem {
   specKey?: string;
   priceCent?: number;
   quantity?: number;
+  available?: number;
+  merchantId?: string;
   merchantName?: string;
   imageUrl?: string;
 }
@@ -268,6 +270,17 @@ async function addSuggestedItem(item: DrawerSuggestedItem) {
   addingSkuId.value = item.skuId;
   try {
     if (!store.user) {
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const realAvail =
+        item.available != null
+          ? Number(item.available)
+          : item.skuId === props.sku?.skuId
+            ? Number(props.sku?.available || 0)
+            : qty;
+      if (realAvail <= 0) {
+        notify('该规格暂时缺货');
+        return;
+      }
       const res = upsertGuestBagItem(
         {
           productId: item.productId || '',
@@ -275,12 +288,12 @@ async function addSuggestedItem(item: DrawerSuggestedItem) {
           title: item.title || '推荐商品',
           specKey: item.specKey || '标准装',
           priceCent: Number(item.priceCent || 0),
-          available: 99,
-          merchantId: '',
-          merchantName: item.merchantName || '校内门店',
+          available: realAvail,
+          merchantId: item.merchantId || props.product?.merchantId || '',
+          merchantName: item.merchantName || props.merchant?.name || '校内门店',
           imageUrl: item.imageUrl || '',
         },
-        Math.max(1, Number(item.quantity || 1)),
+        qty,
       );
       store.cartCount = countGuestBagQty(res.items);
       notify('已加入购物车（结算时登录同步）');

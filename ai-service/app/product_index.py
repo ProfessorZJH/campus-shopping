@@ -90,6 +90,7 @@ class ProductIndex:
         *,
         upsert_batch_size: int = UPSERT_BATCH_SIZE,
         delete_batch_size: int = DELETE_BATCH_SIZE,
+        search_cache_ttl: float = 120.0,
     ):
         self.settings = settings
         self.provider = provider
@@ -107,9 +108,13 @@ class ProductIndex:
         self._meta_lock = threading.Lock()
         # 仅缓存已确认存在且维度已核验的 (client_id, collection)，异常或切换 client 自动失效。
         self._verified_collections: dict[tuple[int, str], int | None] = {}
-        # 有界只读语义召回缓存（TTL 120s，任何 upsert/delete/error 自动全量失效，不替代 Java/MySQL 实时核验）。
+        # 有界只读语义召回缓存（TTL 120s，任何 upsert/delete/error 自动全量失效，不替代 Java/MySQL 实时核验；评测可传 0 关闭缓存以独立采集每实验来源证据）。
         self._search_cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
-        self._search_cache_ttl = 120.0
+        self._search_cache_ttl = (
+            0.0
+            if isinstance(search_cache_ttl, bool) or not isinstance(search_cache_ttl, (int, float))
+            else max(0.0, float(search_cache_ttl))
+        )
         self._search_cache_max = 256
 
     @property
@@ -318,15 +323,16 @@ class ProductIndex:
         model_tag = _normalize_text(getattr(self.provider, "model_tag", ""), max_len=128) or "unknown-model"
         cache_key = (collection, model_tag, int(limit), query)
         now = time.monotonic()
-        with self._meta_lock:
-            cached = self._search_cache.get(cache_key)
-            if cached is not None and now - cached[0] < self._search_cache_ttl:
-                payload = cached[1]
-                return {
-                    "productIds": list(payload["productIds"]),
-                    "productRanks": dict(payload["productRanks"]),
-                    "mode": payload["mode"],
-                }
+        if self._search_cache_ttl > 0:
+            with self._meta_lock:
+                cached = self._search_cache.get(cache_key)
+                if cached is not None and now - cached[0] < self._search_cache_ttl:
+                    payload = cached[1]
+                    return {
+                        "productIds": list(payload["productIds"]),
+                        "productRanks": dict(payload["productRanks"]),
+                        "mode": payload["mode"],
+                    }
         try:
             client = self._connect()
             if not self._has_collection_cached(client, collection):
@@ -356,7 +362,7 @@ class ProductIndex:
                 "productRanks": {value: index + 1 for index, value in enumerate(ids)},
                 "mode": "MILVUS",
             }
-            if ids:
+            if ids and self._search_cache_ttl > 0:
                 with self._meta_lock:
                     if len(self._search_cache) >= self._search_cache_max:
                         self._search_cache.clear()

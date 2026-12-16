@@ -351,3 +351,20 @@ def test_runner_does_not_truncate_tail_gold_skus_and_isolates_internal_knowledge
     followup_row = next(r for r in rows if r['caseId'] == 'case-101' and r['experiment'] == 'R-RULE')
     assert followup_row['scores']['requestSuccess']['value'] == 1
 
+
+def test_java_prepare_records_semantic_provenance_for_every_experiment(tmp_path):
+    """同一用例连续执行 P-D/P-H/P-H-R/P-TERMS 时，评测索引不得命中读缓存而丢失语义来源证据。"""
+    from evaluation.java_adapter import prepare
+    data = load()
+    exps = ('P-L', 'P-D', 'P-H', 'P-H-R', 'P-TERMS')
+    plan = prepare(tmp_path / 'java-input.json', data, split='smoke', profile='controlled', experiments=exps)
+    assert len(plan['records']) == len(data['splits']['smoke']) * len(exps)
+    for rec in plan['records']:
+        assert rec['status'] == 'EXECUTED'
+        if rec['experiment'] != 'P-L':
+            for comp in ('embedding', 'productVector'):
+                proof = rec['provenance'][comp]
+                assert proof['source'] == ['STUB'], f"{rec['caseId']}/{rec['experiment']} missing {comp} provenance"
+                assert proof['success'] >= 1 and proof['failure'] == 0
+
+

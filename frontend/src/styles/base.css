@@ -28,7 +28,8 @@ body {
   min-width: 320px;
   background: var(--bg-canvas);
   color: var(--ink-primary);
-  line-height: 1.5;
+  font-size: var(--text-base, 14.5px);
+  line-height: 1.55;
 }
 
 #app,

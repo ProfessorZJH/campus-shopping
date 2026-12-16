@@ -166,11 +166,11 @@ export default {
 
       <div class="auth-taobao-body">
         <div class="auth-qr-col" aria-hidden="true">
-          <div class="auth-qr-title">手机逛青柠校园</div>
+          <div class="auth-qr-title">手机浏览器直达</div>
           <div class="auth-qr-frame">
             <QrCodeSvg :value="qrUrl" :size="158" />
           </div>
-          <p class="auth-qr-caption">手机扫一扫打开 <b>青柠校园</b></p>
+          <p class="auth-qr-caption">扫码在手机浏览器打开 <b>青柠校园</b></p>
         </div>
 
         <div class="auth-split-divider" aria-hidden="true"></div>

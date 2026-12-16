@@ -508,12 +508,8 @@ watch(
       </template>
     </aside>
 
-    <!-- 桌面端：淘宝 2025 最右侧极细悬浮竖条（绝不遮挡 5 列商品流） -->
-    <div v-if="props.variant !== 'docked'" class="tb25-edge-rail" aria-label="右侧快捷工具条">
-      <button type="button" class="tb25-edge-btn" @click="go('/ai')">
-        <Icon name="sparkles" :size="18" />
-        <span>AI导购</span>
-      </button>
+    <!-- 桌面端：仅保留右下角极简「自提袋 + 返回顶部」（彻底移除与顶栏重复的 AI 导购/订单入口） -->
+    <div v-if="props.variant !== 'docked'" class="tb25-edge-rail" aria-label="右下角快捷工具">
       <button
         type="button"
         class="tb25-edge-btn is-cart"
@@ -523,17 +519,13 @@ watch(
         @click="toggleDrawer"
       >
         <span class="tb25-edge-icon-wrap">
-          <Icon name="cart" :size="18" />
+          <Icon name="cart" :size="17" />
           <em v-if="totalBagQty > 0" class="tb25-edge-badge">{{ totalBagQty }}</em>
         </span>
         <span>自提袋</span>
       </button>
-      <button type="button" class="tb25-edge-btn" @click="openOrdersProtected">
-        <Icon name="order" :size="18" />
-        <span>订单</span>
-      </button>
-      <button type="button" class="tb25-edge-btn" @click="scrollTopPage">
-        <Icon name="chevronUp" :size="18" />
+      <button type="button" class="tb25-edge-btn" aria-label="返回顶部" @click="scrollTopPage">
+        <Icon name="chevronUp" :size="17" />
         <span>顶部</span>
       </button>
     </div>

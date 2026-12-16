@@ -710,9 +710,22 @@ export default {
                 <div class="pdp-v2-store-rating">
                   <template v-if="reviewSummary?.totalCount">
                     <b>{{ reviewSummary.averageRating.toFixed(1) }}</b>
-                    <span class="pdp-v2-stars">★★★★★</span>
+                    <span
+                      class="pdp-v2-stars"
+                      role="img"
+                      :aria-label="reviewSummary.averageRating.toFixed(1) + '星'"
+                      >{{
+                        '★'.repeat(
+                          Math.max(1, Math.min(5, Math.round(reviewSummary.averageRating || 0))),
+                        ) +
+                        '☆'.repeat(
+                          5 -
+                            Math.max(1, Math.min(5, Math.round(reviewSummary.averageRating || 0))),
+                        )
+                      }}</span
+                    >
                   </template>
-                  <span v-else class="pdp-v2-store-cert-pill">校内自提认证</span>
+                  <span v-else class="pdp-v2-store-cert-pill">校内自提门店</span>
                 </div>
               </div>
             </div>

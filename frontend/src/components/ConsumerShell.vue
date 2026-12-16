@@ -5,8 +5,6 @@ import { designTheme, toggleColorMode } from '../services/design-theme.js';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, provide, watch, onMounted, onUnmounted } from 'vue';
 
-const CAMPUS_ZONES = ['全校门店', '学一食堂', '图书馆南门', '北苑宿舍区', '南区活动中心'];
-
 export function isConsumerNavActive(active, targetKey) {
   return String(active || 'home') === String(targetKey || '');
 }
@@ -20,7 +18,6 @@ export default {
   props: { active: { type: String, default: 'home' } },
   setup() {
     const menuOpen = ref(false);
-    const zoneIndex = ref(0);
     const menuWrap = ref(null);
     const isDesktopXhs = ref(typeof window !== 'undefined' ? window.innerWidth >= 960 : true);
 
@@ -58,11 +55,6 @@ export default {
       replaceSession(null);
       notify('已退出登录');
       go('/');
-    }
-
-    function cycleZone() {
-      zoneIndex.value = (zoneIndex.value + 1) % CAMPUS_ZONES.length;
-      notify('已切换取货范围：' + CAMPUS_ZONES[zoneIndex.value]);
     }
 
     function navigateFromMenu(path) {
@@ -164,7 +156,6 @@ export default {
     const workbenchLabel = computed(() =>
       store.workspace?.merchants?.length ? '商家后台' : '管理后台',
     );
-    const currentZone = computed(() => CAMPUS_ZONES[zoneIndex.value]);
     const userInitial = computed(() =>
       (store.user?.displayName || store.user?.username || '同').slice(0, 1).toUpperCase(),
     );
@@ -182,8 +173,6 @@ export default {
       navigateProtected,
       menuOpen,
       menuWrap,
-      currentZone,
-      cycleZone,
       logout,
       navigateFromMenu,
       goHome,
@@ -366,15 +355,10 @@ export default {
               </slot>
             </div>
             <div class="xhs-header-right">
-              <button
-                type="button"
-                class="header-zone-pill xhs-zone-pill"
-                aria-label="切换取货区域"
-                @click="cycleZone"
-              >
+              <span class="bt-campus-tagline">
                 <Icon name="pin" :size="13" class="zone-pin-icon" />
-                <span>{{ currentZone }}</span>
-              </button>
+                <span>校内自提</span>
+              </span>
               <a
                 v-if="hasWorkbench && !store.preview"
                 :href="'#' + workbenchPath"
@@ -393,21 +377,15 @@ export default {
       </div>
     </div>
 
-    <!-- ==================== 模式 1 / 2 / 3：淘宝 2025 PC · 京东 PC · 小米有品 PC 经典双层顶栏骨架 ==================== -->
+    <!-- ==================== 模式 1 / 2 / 3：青柠校园统一消费端双层顶栏骨架 ==================== -->
     <template v-else>
       <div :class="['bt-utility-bar', 'bt-utility-' + consumerMode]">
         <div class="bt-utility-inner">
           <div class="bt-utility-left">
-            <button
-              type="button"
-              class="bt-zone-trigger"
-              aria-label="切换取货区域"
-              @click="cycleZone"
-            >
+            <span class="bt-campus-tagline">
               <Icon name="pin" :size="12" class="zone-pin-icon" />
-              <span>{{ currentZone }}</span>
-              <Icon name="chevronDown" :size="11" class="zone-chevron-icon" />
-            </button>
+              <span>青柠校园 · 校内现货自提</span>
+            </span>
 
             <!-- 淘宝 2025 经典左置亲切登录位 -->
             <template v-if="consumerMode === 'taobao'">
@@ -561,7 +539,7 @@ export default {
         <div :class="['consumer-header-inner', consumerMode + '-header-inner']">
           <div class="header-brand-group">
             <button type="button" class="campus-location" @click="goHome">
-              <BrandLogo :size="consumerMode === 'youpin' ? 32 : 34" />
+              <BrandLogo :size="consumerMode === 'youpin' ? 32 : 40" />
               <div class="brand-wordmark-col">
                 <span class="location-name">{{
                   consumerMode === 'jd'

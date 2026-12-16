@@ -372,7 +372,7 @@ const storeLabelShort = computed(
     '校内门店',
 );
 
-const businessHoursShort = computed(() => props.merchant?.businessHours || '08:30-22:00');
+const businessHoursShort = computed(() => String(props.merchant?.businessHours || '').trim());
 
 const photoBadgeText = computed(() => {
   if (totalAvailable.value <= 0) return '已售罄';
@@ -598,13 +598,13 @@ function closeLightbox() {
               </span>
             </div>
             <div class="pdp-v2-price-badges">
-              <span class="pdp-v2-price-pill">学生特惠</span>
+              <span class="pdp-v2-price-pill">校内自提</span>
               <span class="pdp-v2-price-pill">到店免运费</span>
             </div>
           </div>
           <div class="pdp-v2-price-sla" aria-hidden="true">
-            <strong>5分钟备好</strong>
-            <small>凭6位码直取 · 未取可退</small>
+            <strong>实时库存复核</strong>
+            <small>下单生成自提码 · 未取可申请退款</small>
           </div>
         </div>
 
@@ -615,7 +615,9 @@ function closeLightbox() {
               <button type="button" class="pdp-v2-store-link" @click="$emit('visit-store')">
                 {{ storeLabelShort }}
               </button>
-              <span class="pdp-v2-meta-muted">（{{ businessHoursShort }}）</span>
+              <span v-if="businessHoursShort" class="pdp-v2-meta-muted"
+                >（{{ businessHoursShort }}）</span
+              >
             </div>
           </div>
           <div class="pdp-v2-meta-row">

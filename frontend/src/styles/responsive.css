@@ -116,7 +116,7 @@
     font-size: 12.5px;
   }
 
-  .popular-tags {
+  .popular-tags:not(.tb25-hot-capsules) {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -125,11 +125,11 @@
     mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
   }
 
-  .popular-tags::-webkit-scrollbar {
+  .popular-tags:not(.tb25-hot-capsules)::-webkit-scrollbar {
     display: none;
   }
 
-  .popular-tags button,
+  .popular-tags:not(.tb25-hot-capsules) button,
   .search-history-chip {
     flex-shrink: 0;
   }
@@ -429,8 +429,8 @@
   .consumer-shell .mobile-tabbar-inner {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    height: 36px;
+    gap: 4px;
+    height: 40px;
     padding: 0;
     margin: 0;
   }
@@ -441,14 +441,14 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    height: 34px;
-    padding: 0 11px;
+    gap: 6px;
+    height: 38px;
+    padding: 0 13px;
     border-radius: var(--radius-btn, 999px);
     background: transparent;
     color: var(--ink-secondary);
-    font-size: 13px;
-    font-weight: 550;
+    font-size: 15px;
+    font-weight: 600;
     white-space: nowrap;
     transition:
       background-color 0.16s ease,
@@ -456,8 +456,8 @@
   }
 
   .consumer-shell .desktop-consumer-nav.mobile-tabbar button svg {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
   }
 
   .consumer-shell .desktop-consumer-nav.mobile-tabbar button:hover {
@@ -866,6 +866,13 @@
 
   .bt-utility-left {
     gap: 5px;
+    min-width: 0;
+  }
+
+  .bt-campus-tagline {
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .bt-zone-trigger span {
@@ -960,9 +967,64 @@
   }
 }
 
+@media (max-width: 360px) {
+  .bt-campus-tagline {
+    display: none;
+  }
+}
+
 /* ==========================================================================
-   V9 移动端商业级体验升级：紧凑首屏、零遮挡、子页去重头栏、商详吸底购买栏
+   V9 响应式全视口断层（1366 / 1024 / 768 / 390）：消除分类重复与场景卡挤压
    ========================================================================== */
+@media (max-width: 1260px) and (min-width: 769px) {
+  .consumer-shell .desktop-consumer-nav.mobile-tabbar button {
+    padding: 0 9px;
+    font-size: 14px;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 1220px) {
+  .tb25-bento-stage {
+    grid-template-columns: 196px minmax(0, 1fr) 236px;
+    gap: 12px;
+  }
+
+  .tb25-center-bottom {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .tb25-bento-stage {
+    grid-template-columns: minmax(0, 1fr) 232px !important;
+  }
+
+  .tb25-cat-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 819px) {
+  .tb25-bento-stage {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .tb25-user-card {
+    display: none;
+  }
+
+  .tb25-center-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tb25-scene-head {
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 768px) {
   /* 移动端二级页面（订单/购物车/个人中心/店铺/商详）隐藏冗长桌面搜索顶栏，保留底部固定主导航（商详页由专属吸底购买栏替代） */
   .consumer-shell.is-subpage-view .bt-utility-bar,
@@ -1002,24 +1064,79 @@
     display: none;
   }
 
-  .big-search-camera-btn {
-    padding: 0 10px;
-    min-width: 40px;
+  .big-search-camera-btn,
+  .consumer-mode-taobao .big-search-camera-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 10px;
   }
 
   .consumer-mode-taobao .tb25-bento-stage {
-    padding: 10px;
-    border-radius: 14px;
-    margin-bottom: 10px;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px;
+    padding: 0 !important;
+    margin: 8px 0 10px !important;
+  }
+
+  .consumer-mode-taobao .tb25-cat-rail,
+  .consumer-mode-taobao .tb25-user-card {
+    display: none;
   }
 
   .consumer-mode-taobao .tb25-ai-hero {
-    min-height: 118px;
-    padding: 12px 14px;
+    min-height: 0 !important;
+    padding: 14px 14px 13px !important;
+    gap: 10px;
   }
 
   .consumer-mode-taobao .tb25-ai-hero h2 {
-    font-size: 16px;
+    font-size: 23px !important;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero p.tb25-ai-hero-sub {
+    display: block;
+    font-size: 14.5px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+    padding-right: 0;
+    gap: 6px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .consumer-mode-taobao .tb25-ai-chip {
+    height: 29px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form {
+    height: 44px;
+    padding: 4px 5px 4px 14px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form input {
+    font-size: 14px;
+    text-overflow: ellipsis;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-form button.tb25-ai-send-btn {
+    width: 36px;
+    height: 34px;
+  }
+
+  .consumer-mode-taobao .campus-cat-strip {
+    padding-right: 28px;
+  }
+
+  .price-filter {
+    padding: 2px 4px;
   }
 
   .consumer-mode-taobao .desktop-consumer-nav.mobile-tabbar button.nav-ai-featured {
@@ -1029,33 +1146,63 @@
   }
 
   .big-search button {
-    padding: 0 12px;
-    font-size: 12.5px;
+    padding: 0 14px;
+    font-size: 14px;
   }
 
   .tb25-center-bottom {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    scrollbar-width: none;
-    padding-right: 18px;
-    scroll-padding-right: 18px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
-  }
-
-  .tb25-center-bottom::-webkit-scrollbar {
-    display: none;
   }
 
   .tb25-scene-tile {
-    flex: 0 0 142px;
-    min-width: 142px;
+    min-height: 64px;
+    padding: 9px 10px;
+    gap: 8px;
   }
 
   .tb25-scene-thumb {
-    height: 62px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .tb25-scene-head strong {
+    font-size: 14px;
+  }
+
+  .tb25-scene-meta small {
+    font-size: 12px;
+  }
+
+  .tb25-scene-arrow {
+    display: none;
+  }
+
+  .home-product.card-taobao {
+    padding: 8px;
+  }
+
+  .home-product.card-taobao .home-product-title-line {
+    height: 41px;
+    min-height: 41px;
+    max-height: 41px;
+  }
+
+  .home-product.card-taobao .home-product-title-link,
+  .home-product.card-taobao .home-product-open {
+    font-size: 14.5px;
+    line-height: 20.5px;
+  }
+
+  .home-product.card-taobao .rtl-price .int {
+    font-size: 19px;
+  }
+
+  /* 移动端与 768px 平板端底部已有带角标的 5-Tab 购物车，隐藏重复的悬浮购物车胶囊防止遮挡首排商品 */
+  .pickup-bag-capsule.is-mobile-only,
+  .floating-cart-pill {
+    display: none !important;
   }
 
   .feed-bar-left {
@@ -1063,7 +1210,7 @@
     flex-wrap: nowrap;
     align-items: center;
     overflow-x: auto;
-    gap: 5px;
+    gap: 6px;
     scrollbar-width: none;
     max-width: 100%;
     padding-right: 24px;
@@ -1073,13 +1220,13 @@
   }
 
   .sort-tabs button {
-    padding: 0 9px;
-    font-size: 12px;
+    padding: 0 12px;
+    font-size: 13.5px;
   }
 
   .instock-toggle-pill {
-    padding: 0 10px;
-    font-size: 12px;
+    padding: 0 12px;
+    font-size: 13.5px;
   }
 
   .feed-bar-left::-webkit-scrollbar {

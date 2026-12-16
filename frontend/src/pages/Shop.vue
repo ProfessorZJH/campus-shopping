@@ -183,7 +183,6 @@ export default {
                 merchant.businessHours || '营业时间未填写'
               }}</span
             >
-            <span class="shop-sla-pill is-green">5 分钟即取</span>
           </div>
           <h1>{{ merchant.name }}</h1>
           <p v-if="shopAddressLine" class="shop-hero-loc">

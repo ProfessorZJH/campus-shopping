@@ -1573,8 +1573,11 @@ watch(
         </div>
       </div>
 
-      <div v-if="error" class="inline-error"><Icon name="alert" :size="16" />{{ error }}</div>
       <div ref="scrollAnchorRef" class="chat-scroll-anchor" aria-hidden="true"></div>
+    </div>
+
+    <div v-if="error" class="inline-error" role="alert">
+      <Icon name="alert" :size="16" />{{ error }}
     </div>
   </section>
 </template>

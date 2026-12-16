@@ -14,46 +14,56 @@
     'JetBrains Mono', 'SFMono-Regular', 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo,
     monospace;
 
-  /* 默认画布色阶（柔和浅灰商业零售基底 + 纯白浮层卡片，增强层级与呼吸感） */
-  --bg-canvas: #f5f7fa;
-  --bg-canvas-end: #eff2f7;
+  /* 消费级电商人类舒适阅读字号体系（正文基准 14.5px，辅助信息 >= 12.5px，视觉层级清晰拉开） */
+  --text-xs: 12.5px;
+  --text-sm: 13.5px;
+  --text-base: 14.5px;
+  --text-md: 15.5px;
+  --text-lg: 17.5px;
+  --text-xl: 21px;
+  --text-2xl: 24px;
+  --text-hero: 36px;
+
+  /* 默认画布色阶（克制柔和中性零售基底 + 纯白浮层卡片，消除高饱和与过度装饰） */
+  --bg-canvas: #f6f7f9;
+  --bg-canvas-end: #f1f3f7;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #f3f5f8;
-  --bg-hover: #eaedf2;
+  --bg-subtle: #f4f6f9;
+  --bg-hover: #eceff4;
   --bg-sidebar: #ffffff;
 
   /* 清晰层级正文与描边色阶（满足 WCAG AA 对比度） */
   --ink-primary: #111827;
   --ink-secondary: #475569;
-  --ink-muted: #6b7280;
+  --ink-muted: #64748b;
 
   --border-subtle: rgba(15, 23, 42, 0.06);
-  --border-default: #e5e8ef;
-  --border-control: #d0d7e2;
+  --border-default: #e6eaf0;
+  --border-control: #cfd6e1;
 
-  /* 默认消费端主品牌（淘宝 2025 PC 质感橙 #FF5000 + 纯白大留白） */
-  --color-brand: #ff5000;
-  --color-brand-hover: #e84600;
-  --color-brand-strong: #d13d00;
-  --color-brand-soft: #fff3eb;
-  --color-brand-border: #ffd9c2;
-  --color-focus: #ff5000;
+  /* 默认消费端主品牌（青柠校园克制暖橙，聚焦核心 CTA、价格与激活态） */
+  --color-brand: #f2541b;
+  --color-brand-hover: #dc4510;
+  --color-brand-strong: #c23a0b;
+  --color-brand-soft: #fff4ee;
+  --color-brand-border: #fed7c3;
+  --color-focus: #f2541b;
 
-  --gradient-brand: linear-gradient(90deg, #ff6a00 0%, #ff5000 100%);
-  --gradient-buy: linear-gradient(90deg, #ff9000 0%, #ff5000 100%);
-  --gradient-copilot: linear-gradient(145deg, #fff7f2 0%, #ffffff 60%, #f6f7f9 100%);
+  --gradient-brand: linear-gradient(90deg, #ff6d2d 0%, #f2541b 100%);
+  --gradient-buy: linear-gradient(90deg, #ff8534 0%, #f2541b 100%);
+  --gradient-copilot: linear-gradient(135deg, #fff7ed 0%, #fffbf5 48%, #eef2ff 100%);
 
   /* 零售价格色、卡片/按钮形态与搜索框特征色 */
-  --color-price: #ff5000;
+  --color-price: #ea4c15;
   --radius-card: 12px;
-  --radius-btn: 999px;
-  --search-border: #ff5000;
+  --radius-btn: 10px;
+  --search-border: #f2541b;
   --admin-radius: 8px;
 
   /* 品牌图形标志动态色槽 */
-  --logo-from: #ff7a00;
-  --logo-to: #ff4500;
+  --logo-from: #ff7a29;
+  --logo-to: #ea4c15;
   --logo-accent: #ffe066;
 
   /* 数据可视化标准色板 */

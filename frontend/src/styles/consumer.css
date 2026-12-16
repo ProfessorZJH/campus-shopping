@@ -491,12 +491,15 @@
   flex: 1;
   min-width: 0;
   max-width: 620px;
+  display: flex;
+  align-items: center;
 }
 
 .header-search-bundle {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 0;
   width: 100%;
 }
 
@@ -548,7 +551,8 @@
   color: var(--ink-muted);
 }
 
-.big-search input:focus:not(:focus-visible) {
+.big-search input:focus,
+.big-search input:focus-visible {
   outline: none;
 }
 
@@ -2044,6 +2048,8 @@
   font-size: 12px;
   color: var(--ink-muted);
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .price-filter input {
@@ -5319,7 +5325,7 @@
 
   .cart-table-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 116px 88px 112px 92px 60px;
+    grid-template-columns: minmax(0, 1fr) 144px 86px 116px 96px 64px;
     align-items: center;
     gap: 10px;
     padding: 11px 18px;
@@ -5327,7 +5333,7 @@
     border: 1px solid var(--border-default);
     border-radius: var(--radius-card, 12px);
     color: var(--ink-muted);
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 600;
   }
 
@@ -5350,7 +5356,7 @@
 
   .cart-line {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 116px 88px 112px 92px 60px;
+    grid-template-columns: minmax(0, 1fr) 144px 86px 116px 96px 64px;
     align-items: center;
     gap: 10px;
   }
@@ -6229,8 +6235,14 @@
   min-width: 0;
 }
 
-.header-search-row .big-search {
+.header-search-box-wrap {
+  position: relative;
   flex: 1;
+  min-width: 0;
+}
+
+.header-search-row .big-search {
+  width: 100%;
   min-width: 0;
 }
 
@@ -9433,31 +9445,36 @@ html[data-consumer-theme='taobao'] body,
   color: #ffffff;
 }
 
-/* 2. 淘宝风格搜索智能联想下拉面板 */
-.header-search-bundle {
-  position: relative;
-}
-
-.big-search.is-focused {
-  box-shadow: 0 0 0 3px rgba(255, 80, 0, 0.12);
+/* 2. 淘宝风格聚焦弹出热门搜索下拉浮层（严格锚定主搜索框内层容器，绝不超出右边界或挤压 Header） */
+.big-search.is-focused,
+.big-search:focus-within {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px rgba(242, 84, 27, 0.16);
 }
 
 .tb25-search-suggest {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   left: 0;
-  right: 0;
-  z-index: 65;
-  padding: 14px 16px 12px;
+  width: 100%;
+  box-sizing: border-box;
+  z-index: 100;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow:
+    0 14px 36px rgba(15, 23, 42, 0.12),
+    0 2px 8px rgba(15, 23, 42, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .tb25-suggest-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .tb25-suggest-head {
@@ -9468,9 +9485,60 @@ html[data-consumer-theme='taobao'] body,
 }
 
 .tb25-suggest-head strong {
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: #50607a;
+  color: var(--ink-secondary);
+}
+
+.tb25-hot-capsules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tb25-hot-capsules.popular-tags {
+  margin-top: 0;
+  flex-wrap: wrap;
+  overflow: visible;
+  padding-right: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.tb25-hot-capsules .tb25-hot-capsule {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tb25-hot-capsules .tb25-hot-capsule.is-hot-lead {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-border);
+  color: var(--color-brand-strong);
+  font-weight: 600;
+}
+
+.tb25-hot-capsules .tb25-hot-capsule:hover,
+.tb25-hot-capsules .tb25-hot-capsule.active {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  font-weight: 600;
 }
 
 .tb25-suggest-all,
@@ -9717,106 +9785,487 @@ html[data-consumer-theme='taobao'] body,
 }
 
 /* ==========================================================================
-   V4.3 淘宝 2025 旗舰精修：
-   - 首屏垂距收紧 ~90px，1920x1080 首屏完整露出第 1 排 6 张卡价格与 + 按钮 + 第 2 排自然探头
-   - 左侧分类栏干净粗体无副词干扰
-   - 4 张校园场景卡无缝融入 3D 质感图标（去掉方框白底）
-   - 顶栏选中胶囊（柔和浅橙）与 AI 导购轻描边白胶囊平衡克制
+   V10 青柠校园 · 人类舒适可读字号与消费级电商视觉比例体系
+   - 顶栏品牌 / 搜索框 / 以图找货 / 主导航单行舒展、字号清晰
+   - 首屏三栏自然对齐（左分类 44px 行高 + 中阳光校园 AI 旗舰英雄区 36px 大标题 + 右舒展用户服务卡）
+   - 商品推荐区 22px 标题 + 橙色实心当前排序胶囊 + 15.5px 双行标题 + 22px 零售价 + 36px 橙框圆形购物车钮
    ========================================================================== */
+
+.bt-utility-bar {
+  min-height: 28px;
+}
 
 .consumer-mode-taobao .consumer-main {
   padding-top: 10px;
 }
 
-.consumer-mode-taobao .consumer-header-inner {
-  padding-top: 6px;
-  padding-bottom: 6px;
+.bt-campus-tagline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
 }
 
-.consumer-mode-taobao .desktop-consumer-nav button.selected:not(.nav-ai-featured) {
-  background: #fff3eb;
-  color: #ff5000;
-  border-radius: 999px;
-  padding: 6px 12px;
+.consumer-mode-taobao .consumer-width,
+.consumer-mode-taobao .consumer-header-inner,
+.consumer-mode-taobao .bt-utility-inner {
+  max-width: 1340px;
+}
+
+.consumer-mode-taobao .consumer-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  gap: 16px;
+}
+
+.consumer-mode-taobao .campus-location {
+  padding: 0;
+}
+
+.consumer-mode-taobao .location-name {
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-brand);
+}
+
+.consumer-mode-taobao .brand-sub-en {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.consumer-mode-taobao .header-store-trigger {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+}
+
+.consumer-mode-taobao .header-store-text strong {
+  font-size: 13.5px;
+}
+
+.consumer-mode-taobao .header-store-text small {
+  font-size: 12px;
+}
+
+@media (max-width: 1480px) {
+  .consumer-mode-taobao .header-store-text small {
+    display: none;
+  }
+}
+
+.consumer-mode-taobao .big-search {
+  height: 44px;
+  padding: 0 4px 0 15px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-brand);
+}
+
+.consumer-mode-taobao .big-search input {
+  font-size: 15px;
+}
+
+.consumer-mode-taobao .big-search button {
+  height: 36px;
+  padding: 0 22px;
+  border-radius: 8px;
+  font-size: 15px;
   font-weight: 700;
 }
 
+.consumer-mode-taobao .big-search-camera-btn {
+  height: 44px;
+  padding: 0 15px;
+  border-radius: 10px;
+  border: 1px solid #ffd5ba;
+  background: #fff5ee;
+  color: #d9480f;
+  font-size: 14.5px;
+  font-weight: 700;
+  gap: 6px;
+}
+
+.consumer-mode-taobao .big-search-camera-btn:hover {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+.consumer-mode-taobao .desktop-consumer-nav button.selected:not(.nav-ai-featured) {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  border-radius: 9px;
+  padding: 0 13px;
+  font-weight: 700;
+}
+
+/* AI 导购导航收敛为与首页/购物车同级的克制频道入口，消除与搜索/首屏按钮的视觉竞争 */
 .consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured {
-  background: #ffffff;
-  border: 1px solid #e6e8ec;
-  color: #11192d;
-  box-shadow: 0 1px 3px rgba(17, 25, 45, 0.04);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-primary);
+  box-shadow: none;
+  border-radius: 9px;
+  padding: 0 13px;
+  font-weight: 600;
 }
 
 .consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured:hover,
 .consumer-mode-taobao .desktop-consumer-nav button.nav-ai-featured.selected {
-  background: #fff3eb;
-  border-color: #ffd5ba;
-  color: #ff5000;
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-border);
+  color: var(--color-brand);
   box-shadow: none;
 }
 
-/* 左侧分类栏：清爽粗体单列，高留白呼吸感 */
+/* ---------- 青柠校园产品化首屏三栏（舒展字号 + 1440x900 首屏完整露出第 1 排商品价格与加购钮） ---------- */
+.tb25-bento-stage {
+  display: grid !important;
+  grid-template-columns: 216px minmax(0, 1fr) 268px;
+  gap: 15px;
+  align-items: stretch;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  margin: 10px 0 14px !important;
+}
+
+/* 左栏：全宽橙顶分类卡，行高 39px、15.5px 清晰易读 */
 .tb25-cat-rail {
-  padding: 10px 12px;
-  gap: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  box-shadow: var(--shadow-card);
+}
+
+.tb25-cat-promo {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 0;
+  background: var(--gradient-brand);
+  color: #ffffff;
+  font-size: 16.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+
+.tb25-cat-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 6px 10px 8px;
+  flex: 1;
 }
 
 .tb25-cat-row {
-  padding: 6px 10px;
+  width: 100%;
+  height: 39px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-primary);
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.tb25-cat-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tb25-cat-icon {
+  color: #475569;
+  flex-shrink: 0;
 }
 
 .tb25-cat-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: #11192d;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #18243d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-cat-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+  transition:
+    transform 0.14s ease,
+    color 0.14s ease;
+}
+
+.tb25-cat-row:hover,
+.tb25-cat-row.active {
+  background: var(--color-brand-soft);
 }
 
 .tb25-cat-row:hover .tb25-cat-name,
-.tb25-cat-row.active .tb25-cat-name {
-  color: #ff5000;
+.tb25-cat-row.active .tb25-cat-name,
+.tb25-cat-row:hover .tb25-cat-icon,
+.tb25-cat-row.active .tb25-cat-icon,
+.tb25-cat-row:hover .tb25-cat-arrow,
+.tb25-cat-row.active .tb25-cat-arrow {
+  color: var(--color-brand);
 }
 
-/* 首屏 Bento 精紧高度：确保 1080p 首屏完整展示整排 6 张商品卡片的价格与 + 按钮 */
-.tb25-bento-stage {
-  margin-bottom: 14px !important;
+.tb25-cat-row:hover .tb25-cat-arrow {
+  transform: translateX(2px);
 }
 
+/* 中栏：阳光校园 AI 智能导购旗舰横幅 + 4 横向场景卡 */
 .tb25-center-bento {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .tb25-ai-hero {
-  min-height: 162px !important;
-  padding: 16px 20px !important;
-  gap: 7px;
+  position: relative;
+  flex: 1;
+  min-height: 206px !important;
+  padding: 18px 26px 16px !important;
+  border-radius: 16px;
+  background: linear-gradient(128deg, #fff6eb 0%, #fffaf4 52%, #e8f1ff 100%) !important;
+  border: 1px solid #f0dfd1;
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
 }
 
-.tb25-ai-hero h2 {
-  font-size: 20px !important;
+.tb25-ai-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+  pointer-events: none;
+  z-index: 0;
 }
 
-.tb25-value-card {
-  padding: 12px 14px;
-  gap: 8px;
+.tb25-ai-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    96deg,
+    rgba(255, 250, 242, 0.68) 0%,
+    rgba(255, 248, 238, 0.42) 48%,
+    rgba(255, 250, 244, 0.06) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
 }
 
-.tb25-scene-tile {
-  padding: 10px 10px 9px;
+.tb25-ai-hero-copy,
+.tb25-ai-hero-form {
+  position: relative;
+  z-index: 2;
+}
+
+.tb25-ai-hero-copy {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
-/* 校园场景卡片高清实拍圆角缩略图（替代静态矢量占位） */
-.tb25-scene-thumb {
-  width: 100%;
-  height: 76px;
+.tb25-ai-hero-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tb25-ai-hero h2 {
+  margin: 0;
+  font-size: 35px !important;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.16;
+  color: #16213e !important;
+}
+
+.tb25-ai-hero p.tb25-ai-hero-sub {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1e293b !important;
+  line-height: 1.38;
+}
+
+.tb25-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tb25-ai-chip {
+  height: 31px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #1e293b;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  transition:
+    border-color 0.14s ease,
+    color 0.14s ease,
+    background-color 0.14s ease,
+    transform 0.14s ease;
+}
+
+.tb25-ai-chip:hover {
+  background: #ffffff;
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  transform: translateY(-1px);
+}
+
+.tb25-ai-hero-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 5px 6px 5px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1.5px solid rgba(242, 84, 27, 0.24);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.tb25-ai-hero-form:focus-within {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.tb25-ai-input-icon {
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+
+.tb25-ai-hero-form input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15.5px;
+  color: var(--ink-primary);
+  outline: none;
+}
+
+.tb25-ai-hero-form input::placeholder {
+  color: #64748b;
+}
+
+.tb25-ai-hero-form button.tb25-ai-send-btn {
+  width: 38px;
+  height: 36px;
+  padding: 0 !important;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(242, 84, 27, 0.28);
+  transition:
+    transform 0.14s ease,
+    filter 0.14s ease;
+}
+
+.tb25-ai-hero-form button.tb25-ai-send-btn:hover {
+  filter: brightness(0.95);
+  transform: translateY(-0.5px);
+}
+
+/* 中栏下方 4 张横向场景卡（舒展可读、15.5px 粗体标题 + 12.5px 副标题，零截断） */
+.tb25-center-bottom {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tb25-scene-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 9px 11px;
+  border-radius: 14px;
   background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.tb25-scene-tile:hover,
+.tb25-scene-tile.active {
+  border-color: var(--color-brand-border);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+.tb25-scene-tile.active {
+  background: var(--color-brand-soft);
+}
+
+.tb25-scene-thumb {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
   border-radius: 10px;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 .tb25-scene-thumb img {
@@ -9828,75 +10277,589 @@ html[data-consumer-theme='taobao'] body,
 }
 
 .tb25-scene-tile:hover .tb25-scene-thumb img {
-  transform: scale(1.05);
+  transform: scale(1.06);
 }
 
+.tb25-scene-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tb25-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tb25-scene-head strong {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #18243d;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tb25-scene-meta small {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-scene-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1460px) {
+  .tb25-scene-arrow {
+    display: none;
+  }
+}
+
+/* 1366px 笔记本舒适断点：保持清晰大字号与完整副标题，绝不压缩成小号字 */
+@media (max-width: 1420px) and (min-width: 1024px) {
+  .tb25-bento-stage {
+    grid-template-columns: 204px minmax(0, 1fr) 256px;
+    gap: 13px;
+    margin: 8px 0 12px !important;
+  }
+
+  .tb25-ai-hero {
+    min-height: 196px !important;
+    padding: 16px 22px 14px !important;
+  }
+
+  .tb25-ai-hero h2 {
+    font-size: 31px !important;
+  }
+
+  .tb25-ai-hero p.tb25-ai-hero-sub {
+    font-size: 16.5px;
+  }
+
+  .tb25-scene-tile {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .tb25-scene-thumb {
+    width: 40px;
+    height: 40px;
+  }
+
+  .tb25-scene-head strong {
+    font-size: 14.5px;
+  }
+
+  .tb25-user-shortcuts button {
+    font-size: 13px;
+    padding: 9px 2px 8px;
+  }
+}
+
+/* 宽屏 1920px 桌面（>= 1600px）：6 列商品网格 + 舒展三栏比例 */
+@media (min-width: 1600px) {
+  .consumer-mode-taobao .consumer-width,
+  .consumer-mode-taobao .consumer-header-inner,
+  .consumer-mode-taobao .bt-utility-inner {
+    max-width: 1440px;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  .tb25-bento-stage {
+    grid-template-columns: 228px minmax(0, 1fr) 278px;
+    gap: 18px;
+    margin: 16px 0 24px !important;
+  }
+
+  .home-instant-layout.is-full-feed .home-product-grid.grid-taobao {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* 校内自提门店横栏（位于主货架下方，兼顾全端一键门店筛选） */
+.campus-stores-strip {
+  margin-top: 24px;
+}
+
+.campus-stores-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.campus-stores-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #16213e;
+}
+
+.campus-stores-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 14px;
+}
+
+.campus-store-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  text-align: left;
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.campus-store-card:hover,
+.campus-store-card.active {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  transform: translateY(-1px);
+}
+
+.campus-store-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.campus-store-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.campus-store-copy strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.campus-store-copy small {
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.campus-store-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+/* 右栏：舒展清晰的用户服务卡（零虚假等级、零重复入口，自然对齐三栏高度） */
 .tb25-user-card {
-  padding: 14px 16px 12px;
-  gap: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  padding: 16px 15px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
 }
 
-.tb25-user-cta {
-  height: 38px;
+.tb25-user-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tb25-user-avatar {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(242, 84, 27, 0.22);
+}
+
+.tb25-user-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tb25-user-copy strong {
+  font-size: 17px;
+  font-weight: 700;
+  color: #16213e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-user-copy small {
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb25-user-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .tb25-user-shortcuts button {
-  padding: 5px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 2px 9px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+  color: #1e293b;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.15s ease;
 }
 
-/* 极简分类底线 Tab + 柔和浅橙排序胶囊 */
+.tb25-user-shortcuts button:hover {
+  background: var(--bg-surface);
+  border-color: var(--color-brand-border);
+  color: var(--color-brand);
+  transform: translateY(-1px);
+}
+
+.tb25-shortcut-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tb25-shortcut-icon.is-blue {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.tb25-shortcut-icon.is-coral {
+  background: #fff1f2;
+  color: #e11d48;
+}
+
+.tb25-shortcut-icon.is-amber {
+  background: #fff7ed;
+  color: #ea580c;
+}
+
+.tb25-shortcut-arrow {
+  color: #94a3b8;
+}
+
+.tb25-user-footer {
+  margin-top: auto;
+}
+
+.tb25-user-cta {
+  width: 100%;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-brand-border);
+  color: var(--color-brand-strong);
+  font-size: 14.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tb25-user-cta:hover {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+/* 桌面端隐藏下方重复分类条（左侧分类栏已承接全部真实分类）；平板/手机端自动显现 */
+@media (min-width: 1024px) {
+  .consumer-mode-taobao .campus-cat-bar-wrap {
+    display: none !important;
+  }
+}
+
+.tb-feed-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tb-feed-title h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #16213e;
+  letter-spacing: -0.01em;
+}
+
+.tb-feed-clear-pill {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-brand-border);
+  color: var(--color-brand-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 右下角悬浮自提袋仅在有外侧留白槽的宽屏 (>= 1580px) 显示，彻底杜绝 1366/1440 遮挡第 5 列商品卡 */
+@media (min-width: 1100px) and (max-width: 1579px) {
+  .tb25-edge-rail {
+    display: none !important;
+  }
+}
+
+@media (min-width: 1580px) {
+  .pickup-bag-dock {
+    top: auto;
+    bottom: 24px;
+    right: 20px;
+    transform: none;
+  }
+
+  .tb25-edge-rail {
+    width: 48px;
+    padding: 6px 4px;
+    border-radius: 12px;
+  }
+}
+
 .consumer-mode-taobao .home-decision-sticky {
-  padding: 2px 0 8px;
+  padding: 4px 0 10px;
   margin-bottom: 12px;
 }
 
 .consumer-mode-taobao .campus-cat-bar-wrap {
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 .consumer-mode-taobao .campus-cat-tab {
-  padding: 7px 4px;
-  font-size: 14px;
+  padding: 8px 6px;
+  font-size: 15px;
+}
+
+.consumer-mode-taobao .sort-tabs {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 6px;
+}
+
+.consumer-mode-taobao .sort-tabs button {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.consumer-mode-taobao .sort-tabs button:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
 }
 
 .consumer-mode-taobao .sort-tabs button.active {
-  background: #fff3eb;
-  color: #ff5000;
-  border-radius: 8px;
+  background: var(--gradient-brand);
+  color: #ffffff;
+  border-radius: 999px;
   font-weight: 700;
+  box-shadow: 0 4px 12px rgba(242, 84, 27, 0.24);
 }
 
-/* 商品卡片精紧垂距，在保持 2 行定高基线对齐的同时让整排卡片更利落 */
+.consumer-mode-taobao .instock-toggle-pill {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.consumer-mode-taobao .price-filter {
+  font-size: 13.5px;
+  gap: 7px;
+}
+
+.consumer-mode-taobao .price-filter-label {
+  font-size: 13.5px;
+}
+
+.consumer-mode-taobao .price-filter input {
+  width: 78px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13.5px;
+}
+
+.consumer-mode-taobao .price-filter button {
+  height: 36px;
+  padding: 0 13px;
+  font-size: 13.5px;
+}
+
+/* 商品流列宽：1280-1599px 5 列大卡片，>=1600px 6 列饱满展示 */
+@media (min-width: 1280px) {
+  .home-instant-layout.is-full-feed .home-product-grid.grid-taobao {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* 商品卡片舒展零售排版（15.5px 双行标题 + 22px 零售价 + 36px 橙框圆形购物车按钮） */
 .home-product.card-taobao {
-  padding: 4px;
+  padding: 10px;
 }
 
 .home-product.card-taobao .home-product-info {
-  padding: 8px 4px 4px;
-  gap: 4px;
+  padding: 12px 4px 4px;
+  gap: 7px;
 }
 
 .home-product.card-taobao .home-product-title-line {
-  height: 36px;
-  min-height: 36px;
-  max-height: 36px;
+  height: 45px;
+  min-height: 45px;
+  max-height: 45px;
 }
 
 .home-product.card-taobao .home-product-open {
-  font-size: 13.5px;
-  line-height: 18px;
+  font-size: 15.5px;
+  line-height: 22.5px;
+}
+
+.home-product.card-taobao .product-store-chip-row {
+  height: 24px;
+  min-height: 24px;
+}
+
+.home-product.card-taobao .product-store-chip {
+  font-size: 12.5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.home-product.card-taobao .product-stock-hint {
+  font-size: 12.5px;
 }
 
 .home-product.card-taobao .product-price-row {
-  padding-top: 4px;
-  min-height: 32px;
+  padding-top: 6px;
+  min-height: 38px;
+}
+
+.home-product.card-taobao .rtl-price .yen {
+  font-size: 15px;
+}
+
+.home-product.card-taobao .rtl-price .int {
+  font-size: 22px;
+}
+
+.home-product.card-taobao .rtl-price .dec {
+  font-size: 15px;
+}
+
+.home-product.card-taobao .rtl-price .qi {
+  font-size: 12px;
+}
+
+.home-product.card-taobao .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn) {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #ff6b2b;
+  color: var(--color-brand);
+  box-shadow: none;
+}
+
+.home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn):hover:not(:disabled) {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(242, 84, 27, 0.28);
+}
+
+.home-product.card-taobao .card-inline-stepper {
+  height: 34px;
+  padding: 2px 3px;
+  gap: 4px;
+}
+
+.home-product.card-taobao .card-step-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.home-product.card-taobao .card-step-qty {
+  font-size: 14px;
+  min-width: 22px;
+}
+
+.home-product.card-taobao .product-photo-badge {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
 }
 
 .home-product.card-taobao .product-photo-badge.is-instock {
-  background: #ff5000;
+  background: rgba(15, 23, 42, 0.72);
   border-radius: 6px;
-  font-size: 11px;
-  padding: 2px 8px;
+  font-size: 12px;
+  padding: 3px 9px;
 }
 
 /* ==========================================================================
@@ -9913,10 +10876,10 @@ html[data-consumer-theme='taobao'] body,
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13.5px;
+  font-size: 15.5px;
   font-weight: 600;
-  line-height: 18px;
-  color: #11192d;
+  line-height: 22.5px;
+  color: #18243d;
   text-decoration: none;
   word-break: break-word;
   transition: color 0.16s ease;
@@ -12191,20 +13154,20 @@ html[data-consumer-theme='taobao'] body,
 .product-value-inline-tag {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border-radius: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
   background: #fff3eb;
   border: 1px solid #ffd8bf;
   color: #c83700;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   flex-shrink: 0;
 }
 
 .home-product.card-taobao .home-product-title-line {
-  height: 38px;
-  min-height: 38px;
-  max-height: 38px;
+  height: 45px;
+  min-height: 45px;
+  max-height: 45px;
   overflow: hidden;
 }
 
@@ -12213,7 +13176,9 @@ html[data-consumer-theme='taobao'] body,
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.35;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 22.5px;
 }
 
 /* 商业零售页脚（收口底部留白与信任背书） */
@@ -12254,24 +13219,24 @@ html[data-consumer-theme='taobao'] body,
 
 .campus-footer-pillar strong {
   display: block;
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink-primary);
 }
 
 .campus-footer-pillar small {
   display: block;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ink-muted);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .campus-footer-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 12px;
-  font-size: 12px;
+  padding-top: 14px;
+  font-size: 13px;
   color: var(--ink-muted);
 }
 
@@ -12649,6 +13614,7 @@ html[data-consumer-theme='taobao'] body,
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(176px, 210px));
     gap: 14px;
+    align-items: stretch;
   }
 
   .account-apps-card .account-application {
@@ -12657,7 +13623,28 @@ html[data-consumer-theme='taobao'] body,
 
   .account-overview-main .account-product-card {
     width: auto;
+    height: 100%;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .account-overview-main .account-product-open {
+    width: 100%;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+  }
+
+  .account-overview-main .account-product-meta {
+    width: 100%;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
   }
 
   .account-overview-main .account-product-meta strong {
@@ -12666,6 +13653,9 @@ html[data-consumer-theme='taobao'] body,
     -webkit-box-orient: vertical;
     overflow: hidden;
     white-space: normal;
+    height: 2.7em;
+    min-height: 2.7em;
+    line-height: 1.35;
   }
 }
 
@@ -12700,4 +13690,291 @@ html[data-consumer-theme='taobao'] body,
   .pdp-v2-price-sla {
     display: none;
   }
+}
+
+/* ==========================================================================
+   V10 全站二级页面（商详 / 购物车 / 订单 / 门店 / 个人中心）人类舒适字号基线
+   ========================================================================== */
+.pdp-v2-breadcrumb,
+.pdp-v2-breadcrumb button,
+.mall-breadcrumb,
+.mall-breadcrumb button {
+  font-size: 13.5px;
+}
+
+.pdp-v2-title-box h1 {
+  font-size: 26px;
+  line-height: 1.32;
+}
+
+.pdp-v2-price-caption,
+.pdp-v2-price-range {
+  font-size: 14px;
+}
+
+.pdp-v2-price-num .int {
+  font-size: 36px;
+}
+
+.pdp-v2-price-num .yen,
+.pdp-v2-price-num .dec {
+  font-size: 20px;
+}
+
+.pdp-v2-meta-row,
+.pdp-v2-sku-row,
+.pdp-v2-meta-label,
+.pdp-v2-meta-val,
+.pdp-v2-meta-muted,
+.pdp-v2-store-link,
+.pdp-v2-sku-picker button,
+.pdp-v2-social-btn {
+  font-size: 14.5px;
+}
+
+.pdp-v2-sku-picker button {
+  padding: 9px 16px;
+}
+
+.pdp-v2-sku-price,
+.pdp-v2-assurance-row {
+  font-size: 13px;
+}
+
+.pdp-v2-stepper button {
+  width: 36px;
+  height: 36px;
+}
+
+.pdp-v2-stepper b {
+  font-size: 15.5px;
+}
+
+.pdp-v2-btn-cart,
+.pdp-v2-btn-buy,
+.pdp-v2-btn-ai {
+  height: 48px;
+  font-size: 15.5px;
+}
+
+.pdp-v2-tabs button {
+  font-size: 15px;
+}
+
+.pdp-v2-tab-panel {
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.pdp-v2-store-info strong,
+.pdp-v2-side-head h3 {
+  font-size: 15.5px;
+}
+
+.pdp-v2-hot-copy strong,
+.pdp-v2-similar-copy strong {
+  font-size: 14px;
+}
+
+.mall-cart-head h1,
+.mall-orders-head h1 {
+  font-size: 24px;
+}
+
+.mall-cart-head h1 span {
+  font-size: 14px;
+}
+
+.cart-store-head strong {
+  font-size: 16.5px;
+}
+
+.cart-store-total {
+  font-size: 17.5px;
+}
+
+.cart-goods-copy strong {
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+
+.cart-spec-pill,
+.cart-stock-warn,
+.cart-remove {
+  font-size: 13.5px;
+}
+
+.cart-spec-pill {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdp-v2-price-sla small {
+  font-size: 12.5px;
+  opacity: 0.98;
+}
+
+.pdp-v2-hot-copy strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.pdp-v2-similar-copy small {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.profile-avatar.is-initial {
+  background: var(--gradient-brand);
+  border-color: transparent;
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 800;
+  border-radius: 50%;
+}
+
+@media (min-width: 1200px) {
+  .account-overview-main .account-product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.cart-unit-price,
+.cart-line-subtotal {
+  font-size: 17px;
+}
+
+.mini-qty span {
+  font-size: 14.5px;
+}
+
+.tmall-cart-summary h3 {
+  font-size: 18.5px;
+}
+
+.summary-row,
+.checkout-ritual-label,
+.field-label {
+  font-size: 14.5px;
+}
+
+.order-tabs button,
+.orders-pill-tabs button {
+  font-size: 14.5px;
+}
+
+.order-store-title {
+  font-size: 16px;
+}
+
+.order-card-head b.ok,
+.order-card-head b.warn,
+.order-card-head b.muted,
+.order-short-no,
+.order-cta-pill,
+.pickup-queue-badge,
+.slot-chip,
+.remark-chip {
+  font-size: 13.5px;
+}
+
+.order-goods strong,
+.order-detail-line strong {
+  font-size: 15.5px;
+}
+
+.order-goods small,
+.order-detail-line small {
+  font-size: 13.5px;
+}
+
+.order-price-col b {
+  font-size: 18px;
+}
+
+.pickup-hero-copy h1 {
+  font-size: 21px;
+}
+
+.pickup-hero-copy p,
+.order-metadata > div {
+  font-size: 14.5px;
+}
+
+.shop-hero h1 {
+  font-size: 24px;
+}
+
+.shop-hero-loc,
+.shop-hero-desc {
+  font-size: 14.5px;
+}
+
+.shop-hero-stat strong {
+  font-size: 20px;
+}
+
+.shop-hero-stat span,
+.shop-card-stock,
+.shop-sla-pill {
+  font-size: 13px;
+}
+
+.shop-cat-pill {
+  height: 36px;
+  padding: 0 15px;
+  font-size: 14px;
+}
+
+.shop-product-card strong {
+  font-size: 15px;
+  min-height: 44px;
+  line-height: 1.45;
+}
+
+.shop-product-card .rtl-price .int {
+  font-size: 21px;
+}
+
+.shop-product-card .rtl-price .yen,
+.shop-product-card .rtl-price .dec {
+  font-size: 14px;
+}
+
+.shop-card-plus {
+  font-size: 13px;
+  padding: 5px 12px;
+}
+
+.account-profile h1 {
+  font-size: 23px;
+}
+
+.account-profile p {
+  font-size: 14px;
+}
+
+.account-quick button {
+  font-size: 14px;
+}
+
+.account-shelf-tabs button {
+  height: 38px;
+  font-size: 14.5px;
+}
+
+.account-overview-main .account-product-meta strong {
+  font-size: 14.5px;
+  height: 2.9em;
+  min-height: 2.9em;
+  line-height: 1.45;
+}
+
+.account-overview-main .account-product-meta b {
+  font-size: 17px;
 }

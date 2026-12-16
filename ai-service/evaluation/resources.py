@@ -15,7 +15,8 @@ class OwnedIndex:
         self.source = source
         self.created = False
         self.cleanup = 'NOT_CREATED'
-        self.index = ProductIndex(settings, provider)
+        # 评测场景每组实验须独立触发嵌入与向量检索，以采集真实耗时及来源证明，禁用进程内搜索缓存。
+        self.index = ProductIndex(settings, provider, search_cache_ttl=0.0)
 
     def open(self, products):
         if self.raw is None:

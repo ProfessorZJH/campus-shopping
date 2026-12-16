@@ -685,7 +685,7 @@ def case_three_pages():
           # 1. 首页视觉与真实 Vue 交互（演示数据）
           page=render(browser,'/',True)
           expect(page.locator('.home-product')).to_have_count(12)
-          check(page.locator('.hero-title').inner_text()=='AI 导购','首页视觉内容与商品卡渲染')
+          check(page.locator('.hero-title').inner_text()=='校园智能导购','首页视觉内容与商品卡渲染')
           check(page.evaluate('document.documentElement.scrollWidth')<=430,'移动首页没有横向溢出')
           page.screenshot(path=str(EVIDENCE/'01-home.png'),full_page=True)
           page.screenshot(path=str(EVIDENCE/'01-home-viewport.png'),full_page=False)

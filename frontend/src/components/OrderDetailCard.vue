@@ -398,6 +398,7 @@ function onEscapeReview() {
       <span
         v-if="
           order.pickup?.pickupCode &&
+          ['READY', 'CONSUMED'].includes(order.pickup?.status || '') &&
           !['REQUESTED', 'DISPUTED', 'APPROVED', 'REFUNDED'].includes(order.afterSale?.status || '')
         "
         class="pickup-queue-badge"
@@ -412,6 +413,15 @@ function onEscapeReview() {
         class="pickup-queue-badge is-paused"
       >
         取件码已暂停
+      </span>
+      <span
+        v-else-if="
+          order.pickup?.pickupCode &&
+          !['APPROVED', 'REFUNDED'].includes(order.afterSale?.status || '')
+        "
+        class="slot-chip"
+      >
+        备货中 · 排队号 {{ order.pickup.pickupCode }}
       </span>
       <span v-if="order.pickupSlot && order.pickupSlot !== 'IMMEDIATE'" class="slot-chip">
         {{ order.pickupSlot }}
