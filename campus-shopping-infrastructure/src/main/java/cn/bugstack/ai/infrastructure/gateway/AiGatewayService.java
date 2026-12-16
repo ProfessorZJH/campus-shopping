@@ -1,6 +1,7 @@
 package cn.bugstack.ai.infrastructure.gateway;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -37,6 +38,8 @@ public class AiGatewayService {
     private static final int MAX_KNOWLEDGE_CHUNKS = 162;
     private static final int MAX_EXTRACTED_TEXT_LENGTH = 100_000;
     private static final Set<String> ALLOWED_KNOWLEDGE_INDEX_MODES = Set.of("REMOTE_EMBEDDING", "LOCAL_CHAR_NGRAM_DEMO");
+    private static final Set<String> ALLOWED_PRODUCT_INDEX_MODES = Set.of("EXACT", "MILVUS", "MILVUS_FALLBACK_EXACT");
+    private static final Set<String> ALLOWED_PRODUCT_DELETE_MODES = Set.of("EXACT", "MILVUS", "MILVUS_FALLBACK_EXACT", "EMPTY_INDEX");
 
     @Value("${campus.ai.url:http://127.0.0.1:8100}")
     private String url;
@@ -250,7 +253,7 @@ public class AiGatewayService {
         AiGatewayDTO.ProductIndexResult result = post("/v1/products/index", request, AiGatewayDTO.ProductIndexResult.class, CAPABILITY_INDEX);
         if (
             result == null ||
-            !"MILVUS".equals(result.mode()) ||
+            !ALLOWED_PRODUCT_INDEX_MODES.contains(Objects.toString(result.mode(), "")) ||
             result.indexed() < 0 ||
             result.unchanged() < 0 ||
             (long) result.indexed() + result.unchanged() != request.products().size()
@@ -263,7 +266,7 @@ public class AiGatewayService {
         AiGatewayDTO.ProductDeleteResult result = post("/v1/products/delete", request, AiGatewayDTO.ProductDeleteResult.class, CAPABILITY_INDEX);
         if (
             result == null ||
-            !("MILVUS".equals(result.mode()) || "EMPTY_INDEX".equals(result.mode())) ||
+            !ALLOWED_PRODUCT_DELETE_MODES.contains(Objects.toString(result.mode(), "")) ||
             result.deleted() == null ||
             result.deleted() < 0 ||
             result.deleted() > request.productIds().size() ||
@@ -271,6 +274,83 @@ public class AiGatewayService {
         ) {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
+    }
+
+    public AiGatewayDTO.VectorRuntimeResponse vectorRuntime() {
+        return get("/v1/vectors/runtime", AiGatewayDTO.VectorRuntimeResponse.class, CAPABILITY_INDEX);
+    }
+
+    public AiGatewayDTO.VectorEmbedResponse embedVectors(AiGatewayDTO.VectorEmbedRequest request) {
+        return post("/v1/vectors/embed", request, AiGatewayDTO.VectorEmbedResponse.class, CAPABILITY_INDEX);
+    }
+
+    public AiGatewayDTO.KnowledgeChunkEmbedResponse chunkEmbedKnowledge(AiGatewayDTO.KnowledgeChunkEmbedRequest request) {
+        return post("/v1/vectors/knowledge/chunk-embed", request, AiGatewayDTO.KnowledgeChunkEmbedResponse.class, CAPABILITY_INDEX);
+    }
+
+    public AiGatewayDTO.ProductVectorUpsertResponse upsertProductVectors(AiGatewayDTO.ProductVectorUpsertRequest request) {
+        AiGatewayDTO.ProductVectorUpsertResponse res = post(
+            "/v1/vectors/products/upsert",
+            request,
+            AiGatewayDTO.ProductVectorUpsertResponse.class,
+            CAPABILITY_INDEX
+        );
+        if (res == null || res.upserted() < 0) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return res;
+    }
+
+    public AiGatewayDTO.ProductVectorDeleteResponse deleteProductVectors(AiGatewayDTO.ProductVectorDeleteRequest request) {
+        AiGatewayDTO.ProductVectorDeleteResponse res = post(
+            "/v1/vectors/products/delete",
+            request,
+            AiGatewayDTO.ProductVectorDeleteResponse.class,
+            CAPABILITY_INDEX
+        );
+        if (res == null) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return res;
+    }
+
+    public AiGatewayDTO.ProductVectorDeleteResponse invalidateProductVectors(AiGatewayDTO.ProductVectorDeleteRequest request) {
+        AiGatewayDTO.ProductVectorDeleteResponse res = post(
+            "/v1/vectors/products/invalidate",
+            request,
+            AiGatewayDTO.ProductVectorDeleteResponse.class,
+            CAPABILITY_INDEX
+        );
+        if (res == null) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return res;
+    }
+
+    public AiGatewayDTO.KnowledgeVectorUpsertResponse upsertKnowledgeVectors(AiGatewayDTO.KnowledgeVectorUpsertRequest request) {
+        AiGatewayDTO.KnowledgeVectorUpsertResponse res = post(
+            "/v1/vectors/knowledge/upsert",
+            request,
+            AiGatewayDTO.KnowledgeVectorUpsertResponse.class,
+            CAPABILITY_INDEX
+        );
+        if (res == null || res.upserted() < 0) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return res;
+    }
+
+    public AiGatewayDTO.KnowledgeVectorDeleteResponse deleteKnowledgeVectors(AiGatewayDTO.KnowledgeVectorDeleteRequest request) {
+        AiGatewayDTO.KnowledgeVectorDeleteResponse res = post(
+            "/v1/vectors/knowledge/delete",
+            request,
+            AiGatewayDTO.KnowledgeVectorDeleteResponse.class,
+            CAPABILITY_INDEX
+        );
+        if (res == null) {
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        return res;
     }
 
     public void index(AiGatewayDTO.Index request) {
@@ -292,6 +372,14 @@ public class AiGatewayService {
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         return text;
+    }
+
+    private <T> T get(String path, Class<T> type, String capability) {
+        transport.requireServiceKey(key);
+        String requestId = transport.resolveRequestId();
+        GatewayCircuitBreaker breaker = breakerFor(capability);
+        GatewayCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, path, requestId);
+        return transport.getJson(url, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, type);
     }
 
     private <T> T post(String path, Object payload, Class<T> type, String capability) {
@@ -345,6 +433,9 @@ public class AiGatewayService {
         GatewayCircuitBreaker.Permit permit = breaker.tryAcquire();
         if (permit == null) {
             log.warn("ai_circuit_open operation={} capability={} request_id={}", path, breaker.name(), requestId);
+            if (path != null && (path.startsWith("/v1/vectors/") || "/v1/products/search".equals(path))) {
+                throw new VectorSyncModels.VectorUnavailableException("MILVUS_CIRCUIT_OPEN", true);
+            }
             throw new AppException(ResponseCode.AI_UNAVAILABLE);
         }
         return permit;

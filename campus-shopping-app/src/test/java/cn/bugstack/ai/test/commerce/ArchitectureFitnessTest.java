@@ -672,91 +672,76 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void dualRedisIsolationEnforcesCacheVsSecurityBoundary() throws Exception {
+    void singleRedisConvergenceEnforcesUnifiedClientAndEvictionProtection() throws Exception {
         List<String> violations = new ArrayList<>();
-        Set<String> observedAllowedCacheCallers = new LinkedHashSet<>();
 
         for (ParsedCompilationUnit unit : productionUnits) {
-            List<String> cacheCalls = findRedisCacheClientInvocations(unit);
-            if (cacheCalls.isEmpty()) {
+            if (unit.relativePath().endsWith("/RedisClients.java")) {
                 continue;
             }
-            List<String> fqns = unit.classes().stream().map(ParsedSourceClass::fqn).toList();
-            boolean allAllowed =
-                !fqns.isEmpty() &&
-                fqns.stream().allMatch(fqn -> ALLOWED_CACHE_REDIS_CLASSES.contains(fqn) || PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST.contains(fqn));
-            if (allAllowed) {
-                for (String fqn : fqns) {
-                    if (ALLOWED_CACHE_REDIS_CLASSES.contains(fqn)) {
-                        observedAllowedCacheCallers.add(fqn);
-                    }
-                }
-            } else {
-                violations.add(unit.relativePath() + " 越界访问缓存 Redis（redis.cache()/RedisClients::cache）: " + cacheCalls);
+            List<String> legacyDualCalls = findLegacyDualRedisClientInvocations(unit);
+            if (!legacyDualCalls.isEmpty()) {
+                violations.add(unit.relativePath() + " 仍残留旧双 Redis 客户端方法调用（应统一使用 RedisClients#client）: " + legacyDualCalls);
             }
         }
-        assertTrue(
-            observedAllowedCacheCallers.contains("cn.bugstack.ai.infrastructure.redis.DisplayCache") && observedAllowedCacheCallers.size() >= 3,
-            "redis.cache() AST 扫描未命中预期展示缓存/热榜/实时广播类: " + observedAllowedCacheCallers
-        );
 
-        // 校验 ADR-03 方案 Y：ai-service/app 与 compose.yml 中 Python 服务严禁引用 redis-security 或 AI_REDIS_SECURITY_URL
         List<Path> pythonAppFiles = listPythonAppFiles();
         assertTrue(pythonAppFiles.size() >= 20, "ai-service/app Python 源码文件数异常偏低: " + pythonAppFiles.size());
         for (Path pyFile : pythonAppFiles) {
             String content = Files.readString(pyFile, StandardCharsets.UTF_8);
             if (PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(content).find()) {
                 String rel = repoRoot.relativize(pyFile).toString().replace('\\', '/');
-                violations.add(rel + " 违反 ADR-03 方案 Y 隔离红线：引用了 redis-security 或 AI_REDIS_SECURITY_URL");
+                violations.add(rel + " 违反 ADR-026 单 Redis 收敛红线：仍残留 redis-security 或 AI_REDIS_SECURITY_URL");
             }
         }
 
         Path composeFile = repoRoot.resolve("compose.yml");
         assertTrue(Files.isRegularFile(composeFile), "缺少 compose.yml: " + composeFile);
-        violations.addAll(findComposeAiRedisSecurityViolations(Files.readString(composeFile, StandardCharsets.UTF_8)));
+        violations.addAll(findComposeSingleRedisViolations(Files.readString(composeFile, StandardCharsets.UTF_8)));
 
-        assertTrue(violations.isEmpty(), () -> "双 Redis 物理隔离门禁失败:\n" + String.join("\n", violations));
+        assertTrue(violations.isEmpty(), () -> "ADR-026 单 Redis 收敛与防驱逐门禁失败:\n" + String.join("\n", violations));
 
-        // 反向与抗误报自检：拦截安全组件访问 redis.cache()、RedisClients::cache 与 ai 服务绑定 redis-security
-        ParsedCompilationUnit badCacheCaller = parseInlineJava(
-            "cn/bugstack/ai/infrastructure/redis/SyntheticBadSecuritySupport.java",
+        // 反向与抗误报自检：拦截生产代码残留 redis.cache()/redis.security()，放行 redis.client()；拦截 compose 缺少 volatile-lfu 或残留双实例/ai-data
+        ParsedCompilationUnit badLegacyCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticLegacyDualCaller.java",
             """
             package cn.bugstack.ai.infrastructure.redis;
             import java.util.function.Function;
-            class SyntheticBadSecuritySupport {
-                void leak(RedisClients redis) {
+            class SyntheticLegacyDualCaller {
+                void legacy(RedisClients redis) {
                     redis.cache();
+                    redis.security();
                     Function<RedisClients, Object> ref = RedisClients::cache;
                 }
             }
             """
         );
-        assertEquals(2, findRedisCacheClientInvocations(badCacheCaller).size(), "应准确拦截安全组件中 redis.cache() 与 RedisClients::cache 调用");
+        assertEquals(3, findLegacyDualRedisClientInvocations(badLegacyCaller).size(), "应准确拦截旧双 Redis 方法调用与方法引用");
 
-        ParsedCompilationUnit cleanSecurityCaller = parseInlineJava(
-            "cn/bugstack/ai/infrastructure/redis/SyntheticCleanSecuritySupport.java",
+        ParsedCompilationUnit cleanSingleCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticCleanSingleCaller.java",
             """
             package cn.bugstack.ai.infrastructure.redis;
-            class SyntheticCleanSecuritySupport {
-                void safe(RedisClients redis) {
-                    redis.security();
+            class SyntheticCleanSingleCaller {
+                void unified(RedisClients redis) {
+                    redis.client();
                 }
             }
             """
         );
-        assertTrue(findRedisCacheClientInvocations(cleanSecurityCaller).isEmpty(), "仅访问 redis.security() 不应误报");
+        assertTrue(findLegacyDualRedisClientInvocations(cleanSingleCaller).isEmpty(), "调用统一 redis.client() 不应误报");
 
         String dirtyCompose = """
         services:
+          redis-security:
+            image: redis:7.4.2-alpine
           ai:
+            volumes:
+              - ai-data:/app/var
             environment:
               AI_REDIS_URL: redis://redis-security:6379
-              AI_REDIS_SECURITY_URL: redis://redis-security:6379
-          app:
-            environment:
-              REDIS_SECURITY_ADDRESS: redis://redis-security:6379
         """;
-        assertFalse(findComposeAiRedisSecurityViolations(dirtyCompose).isEmpty(), "compose.yml 中 ai 服务引用 redis-security 必须被拦截");
+        assertFalse(findComposeSingleRedisViolations(dirtyCompose).isEmpty(), "compose.yml 残留双 Redis 或 ai-data 卷必须被拦截");
     }
 
     @Test
@@ -1009,16 +994,21 @@ class ArchitectureFitnessTest {
         }
     }
 
-    private static List<String> findRedisCacheClientInvocations(ParsedCompilationUnit unit) {
+    private static List<String> findLegacyDualRedisClientInvocations(ParsedCompilationUnit unit) {
         List<String> hits = new ArrayList<>();
+        Set<String> legacyMethods = Set.of("cache", "security");
+        Set<String> redisReceivers = Set.of("redis", "clients", "redisClients");
         new TreeScanner<Void, Void>() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
                 ExpressionTree select = node.getMethodSelect();
                 if (
-                    select instanceof MemberSelectTree memberSelect && "cache".equals(memberSelect.getIdentifier().toString()) && node.getArguments().isEmpty()
+                    select instanceof MemberSelectTree memberSelect &&
+                    legacyMethods.contains(memberSelect.getIdentifier().toString()) &&
+                    node.getArguments().isEmpty() &&
+                    redisReceivers.contains(memberSelect.getExpression().toString())
                 ) {
-                    hits.add(memberSelect.getExpression() + ".cache()");
+                    hits.add(memberSelect.getExpression() + "." + memberSelect.getIdentifier() + "()");
                 }
                 return super.visitMethodInvocation(node, unused);
             }
@@ -1027,10 +1017,10 @@ class ArchitectureFitnessTest {
             public Void visitMemberReference(MemberReferenceTree node, Void unused) {
                 String qualifier = node.getQualifierExpression().toString();
                 if (
-                    "cache".equals(node.getName().toString()) &&
+                    legacyMethods.contains(node.getName().toString()) &&
                     ("RedisClients".equals(qualifier) || "cn.bugstack.ai.infrastructure.redis.RedisClients".equals(qualifier))
                 ) {
-                    hits.add(qualifier + "::cache");
+                    hits.add(qualifier + "::" + node.getName());
                 }
                 return super.visitMemberReference(node, unused);
             }
@@ -1038,21 +1028,28 @@ class ArchitectureFitnessTest {
         return hits;
     }
 
-    private static List<String> findComposeAiRedisSecurityViolations(String composeContent) {
+    private static List<String> findComposeSingleRedisViolations(String composeContent) {
         List<String> violations = new ArrayList<>();
-        if (Pattern.compile("(?i)\\bAI_REDIS_SECURITY_URL\\b").matcher(composeContent).find()) {
-            violations.add("compose.yml 严禁声明或传递 AI_REDIS_SECURITY_URL");
+        if (
+            Pattern.compile("(?i)\\b(?:redis-security|redis-cache|AI_REDIS_SECURITY_URL|REDIS_SECURITY_ADDRESS|REDIS_CACHE_ADDRESS|ai-data)\\b")
+                .matcher(composeContent)
+                .find()
+        ) {
+            violations.add("compose.yml 严禁残留旧双 Redis 服务/变量（redis-security/redis-cache）或 SQLite 卷（ai-data）");
         }
-        String aiBlock = extractComposeServiceBlock(composeContent, "ai");
-        if (aiBlock.isBlank()) {
-            violations.add("compose.yml 缺少 services.ai 定义，无法验证 ADR-03 方案 Y 隔离");
+        String redisBlock = extractComposeServiceBlock(composeContent, "redis");
+        if (redisBlock.isBlank()) {
+            violations.add("compose.yml 缺少统一单实例 services.redis 定义");
             return violations;
         }
-        if (!aiBlock.contains("redis-cache")) {
-            violations.add("compose.yml services.ai 必须绑定 redis-cache 实例（ADR-03 方案 Y）");
+        for (String requiredFlag : List.of("--maxmemory 256mb", "--maxmemory-policy volatile-lfu", "--appendonly yes", "--appendfsync everysec")) {
+            if (!redisBlock.contains(requiredFlag)) {
+                violations.add("compose.yml services.redis 缺少 ADR-026 防驱逐安全参数: " + requiredFlag);
+            }
         }
-        if (COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(aiBlock).find()) {
-            violations.add("compose.yml services.ai 严禁引用 redis-security / AI_REDIS_SECURITY_URL / REDIS_SECURITY_PASSWORD");
+        String aiBlock = extractComposeServiceBlock(composeContent, "ai");
+        if (aiBlock.isBlank() || !aiBlock.contains("redis://redis:6379")) {
+            violations.add("compose.yml services.ai 必须指向单一 redis://redis:6379 实例");
         }
         return violations;
     }

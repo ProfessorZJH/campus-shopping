@@ -15,6 +15,7 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import java.util.Comparator;
@@ -40,6 +41,7 @@ public class CatalogCaseImpl implements ICatalogCase {
     private final IAccessService access;
     private final IProductImageRepository images;
     private final ApplicationEventPublisher eventPublisher;
+    private final IVectorSyncRepository vectorSync;
 
     public CatalogCaseImpl(
         ICatalogService catalog,
@@ -48,7 +50,18 @@ public class CatalogCaseImpl implements ICatalogCase {
         IAccessService access,
         IProductImageRepository images
     ) {
-        this(catalog, inventory, merchants, access, images, null);
+        this(catalog, inventory, merchants, access, images, null, null);
+    }
+
+    public CatalogCaseImpl(
+        ICatalogService catalog,
+        IInventoryService inventory,
+        IMerchantService merchants,
+        IAccessService access,
+        IProductImageRepository images,
+        @Nullable ApplicationEventPublisher eventPublisher
+    ) {
+        this(catalog, inventory, merchants, access, images, eventPublisher, null);
     }
 
     @Autowired
@@ -58,7 +71,8 @@ public class CatalogCaseImpl implements ICatalogCase {
         IMerchantService merchants,
         IAccessService access,
         IProductImageRepository images,
-        @Nullable ApplicationEventPublisher eventPublisher
+        @Nullable ApplicationEventPublisher eventPublisher,
+        @Nullable IVectorSyncRepository vectorSync
     ) {
         this.catalog = catalog;
         this.inventory = inventory;
@@ -66,6 +80,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         this.access = access;
         this.images = images;
         this.eventPublisher = eventPublisher;
+        this.vectorSync = vectorSync;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -88,6 +103,7 @@ public class CatalogCaseImpl implements ICatalogCase {
             .stream()
             .collect(java.util.stream.Collectors.toMap(sku -> sku.id(), sku -> new StockVO(product.getMerchantId(), owner.storeId(), sku.id(), 0, 0, 0)));
         ProductReadModel readModel = ProductReadModel.from(product, owner.name(), owner.storeName(), owner.location(), stocks, images.findAll(product.getId()));
+        syncProductVectorInTransaction(product, owner);
         publishCatalogChanged(product.getId(), "PRODUCT_CREATED");
         return readModel;
     }
@@ -118,6 +134,7 @@ public class CatalogCaseImpl implements ICatalogCase {
             stocks,
             images.findAllForUpdate(product.getId())
         );
+        syncProductVectorInTransaction(product, owner);
         publishCatalogChanged(product.getId(), "SKU_CREATED");
         return readModel;
     }
@@ -128,6 +145,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requirePermission(actor, merchant, "product.write");
         if (active) merchants.requireActiveForNewTrade(merchant);
         catalog.changeSkuStatus(merchant, product, sku, active, version);
+        syncProductVectorById(product, merchant);
         publishCatalogChanged(product, "SKU_STATUS_CHANGED");
     }
 
@@ -135,8 +153,9 @@ public class CatalogCaseImpl implements ICatalogCase {
     @Override
     public void changeSkuPrice(String actor, String merchant, String product, String sku, long price, long version) {
         access.requirePermission(actor, merchant, "product.write");
-        merchants.requireActiveForNewTrade(merchant);
+        MerchantVO owner = merchants.requireActiveForNewTrade(merchant);
         catalog.changePrice(merchant, product, sku, price, version);
+        syncProductVectorInTransaction(catalog.find(product), owner);
         publishCatalogChanged(product, "SKU_PRICE_CHANGED");
     }
 
@@ -154,8 +173,9 @@ public class CatalogCaseImpl implements ICatalogCase {
         long version
     ) {
         access.requirePermission(actor, merchant, "product.write");
-        merchants.requireActiveForNewTrade(merchant);
+        MerchantVO owner = merchants.requireActiveForNewTrade(merchant);
         catalog.edit(merchant, product, title, desc, category, image, imageUrls, version);
+        syncProductVectorInTransaction(catalog.find(product), owner);
         publishCatalogChanged(product, "PRODUCT_UPDATED");
     }
 
@@ -163,8 +183,9 @@ public class CatalogCaseImpl implements ICatalogCase {
     @Override
     public void setProductPublished(String actor, String merchant, String product, boolean published) {
         access.requirePermission(actor, merchant, "product.write");
-        if (published) merchants.requireActiveForNewTrade(merchant);
+        MerchantVO owner = published ? merchants.requireActiveForNewTrade(merchant) : merchants.find(merchant);
         catalog.publish(merchant, product, published);
+        syncProductVectorInTransaction(catalog.find(product), owner);
         publishCatalogChanged(product, published ? "PRODUCT_PUBLISHED" : "PRODUCT_UNPUBLISHED");
     }
 
@@ -175,6 +196,7 @@ public class CatalogCaseImpl implements ICatalogCase {
         catalog.forceUnpublish(product);
         String cleanProductId = product == null ? "" : product.strip();
         access.audit(actor, "PRODUCT_FORCE_UNPUBLISH", cleanProductId, null, "平台下架商品");
+        syncProductVectorById(cleanProductId, null);
         publishCatalogChanged(cleanProductId, "PRODUCT_FORCE_UNPUBLISHED");
     }
 
@@ -205,6 +227,21 @@ public class CatalogCaseImpl implements ICatalogCase {
         access.requireAdmin(actor);
         catalog.category(code, name, active);
         access.audit(actor, "CATEGORY_CHANGED", code == null ? "" : code.strip(), null, "维护平台商品类目");
+    }
+
+    private void syncProductVectorById(String productId, @Nullable String fallbackMerchantId) {
+        if (vectorSync == null || productId == null || productId.isBlank()) return;
+        ProductAggregate loaded = catalog.find(productId.strip());
+        if (loaded == null) return;
+        String merchantId = loaded.getMerchantId() != null ? loaded.getMerchantId() : fallbackMerchantId;
+        MerchantVO owner = merchantId == null || merchantId.isBlank() ? null : merchants.find(merchantId);
+        syncProductVectorInTransaction(loaded, owner);
+    }
+
+    private void syncProductVectorInTransaction(@Nullable ProductAggregate product, @Nullable MerchantVO owner) {
+        if (vectorSync == null || product == null) return;
+        boolean merchantActive = owner != null && "ACTIVE".equals(owner.status());
+        ProductVectorMutationSupport.recordProductMutation(vectorSync, eventPublisher, product, merchantActive);
     }
 
     /** 写操作完成后在事务内发布变更事件；监听端仅在提交后处理，且任何通知异常不得回滚主交易事务。 */

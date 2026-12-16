@@ -562,6 +562,7 @@ class ProposalAndTurnLeaseHardeningTest {
     @Test
     void candidateResolverFullCatalogRecallAvoids100TruncationAndFiltersUnsellableSkus() {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -645,6 +646,7 @@ class ProposalAndTurnLeaseHardeningTest {
     @Test
     void candidateResolverGracefullyFallsBackOnVectorRuntimeErrorsAndSupportsDisposableBeanShutdown() throws Exception {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 

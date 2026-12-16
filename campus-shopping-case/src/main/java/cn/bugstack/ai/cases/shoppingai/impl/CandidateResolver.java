@@ -8,12 +8,15 @@ import cn.bugstack.ai.domain.catalog.service.ICatalogCandidateQuery;
 import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiOfferVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.SemanticProductRankVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorMetaVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.domain.shoppingai.service.RecommendationPolicy;
 import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
@@ -234,6 +237,8 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
     private volatile long semanticTimeoutMs;
     private volatile int shutdownTimeoutSeconds;
     private volatile boolean closed;
+    private volatile IVectorTelemetryPort vectorTelemetry;
+    private volatile String configuredVectorBackend = "exact";
 
     public CandidateResolver(IAiEnginePort engine, ICatalogCandidateQuery catalog, IInventoryService inventory) {
         this(engine, catalog, inventory, null, DEFAULT_SEMANTIC_TIMEOUT_MS);
@@ -253,6 +258,11 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         this.recallExecutor = externalExecutor;
         this.semanticTimeoutMs = clampTimeoutMs(semanticTimeoutMs);
         this.shutdownTimeoutSeconds = DEFAULT_SHUTDOWN_TIMEOUT_SECONDS;
+    }
+
+    public void configureVectorTelemetry(IVectorTelemetryPort vectorTelemetry, String configuredVectorBackend) {
+        this.vectorTelemetry = vectorTelemetry;
+        this.configuredVectorBackend = "milvus".equalsIgnoreCase(configuredVectorBackend == null ? "" : configuredVectorBackend.strip()) ? "milvus" : "exact";
     }
 
     /** 由 Spring 生命周期按配置启动独立有界守护线程池，支持优雅停机。 */
@@ -362,7 +372,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         long timeoutMs = this.semanticTimeoutMs;
         long semanticDeadlineNanos = startedNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 
-        Future<List<SemanticProductRankVO>> semanticFuture = submitSemanticRecall(recall.query());
+        Future<VectorSyncModels.SemanticSearchResult> semanticFuture = submitSemanticRecall(recall.query());
         List<ProductCandidateSnapshot> lexical;
         try {
             lexical = sanitizeSnapshots(catalog.candidateRecall(recallPlan.effectiveTerms(), LEXICAL_RECALL_LIMIT));
@@ -371,7 +381,8 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             throw failure;
         }
 
-        List<SemanticProductRankVO> semanticRanks = sanitizeSemanticRanks(awaitSemanticRecall(semanticFuture, semanticDeadlineNanos, timeoutMs));
+        SemanticRecallOutcome semanticOutcome = awaitSemanticRecall(recall.query(), semanticFuture, semanticDeadlineNanos, timeoutMs);
+        List<SemanticProductRankVO> semanticRanks = sanitizeSemanticRanks(semanticOutcome.ranks());
 
         Map<String, ProductCandidateSnapshot> byProduct = new HashMap<>();
         lexical.forEach(p -> byProduct.putIfAbsent(p.productId(), p));
@@ -461,7 +472,17 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 categoryCodeBySku.putIfAbsent(offer.skuId(), offer.categoryCode().strip());
             }
         }
-        return new CandidateSnapshot(candidates, quotes, available, semanticSkuIds, List.copyOf(excludedSkuIds), categoryCodeBySku);
+        return new CandidateSnapshot(
+            candidates,
+            quotes,
+            available,
+            semanticSkuIds,
+            List.copyOf(excludedSkuIds),
+            categoryCodeBySku,
+            semanticOutcome.degraded(),
+            semanticOutcome.degradeReason(),
+            semanticOutcome.vectorMeta()
+        );
     }
 
     /** 供协调器在调用 /v1/recall 前预判本轮明确排除的上一轮 SKU 列表。 */
@@ -1232,18 +1253,18 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         return stocks;
     }
 
-    private Future<List<SemanticProductRankVO>> submitSemanticRecall(String query) {
+    private Future<VectorSyncModels.SemanticSearchResult> submitSemanticRecall(String query) {
         if (query == null || query.isBlank()) return null;
         ExecutorService executor = activeExecutor();
         if (executor == null || executor.isShutdown()) return null;
         Map<String, String> parentMdc = MDC.getCopyOfContextMap();
-        Callable<List<SemanticProductRankVO>> task = () -> {
+        Callable<VectorSyncModels.SemanticSearchResult> task = () -> {
             Map<String, String> previousMdc = MDC.getCopyOfContextMap();
             try {
                 if (parentMdc == null || parentMdc.isEmpty()) MDC.clear();
                 else MDC.setContextMap(parentMdc);
-                List<SemanticProductRankVO> ranks = engine.semanticProductRanks(query, SEMANTIC_RECALL_LIMIT);
-                return ranks == null ? List.of() : ranks;
+                VectorSyncModels.SemanticSearchResult res = engine.semanticProductSearch(query, SEMANTIC_RECALL_LIMIT);
+                return res == null ? new VectorSyncModels.SemanticSearchResult(List.of(), "EXACT", null) : res;
             } finally {
                 if (previousMdc == null || previousMdc.isEmpty()) MDC.clear();
                 else MDC.setContextMap(previousMdc);
@@ -1252,51 +1273,102 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         try {
             return executor.submit(task);
         } catch (RejectedExecutionException rejected) {
-            log.warn("商品语义召回线程池繁忙降级 diagnostic={}", FailureDiagnostics.describe(rejected));
+            recordProductSemanticDegradation("AI_UNAVAILABLE", FailureDiagnostics.describe(rejected), "pool_rejected");
             return null;
         }
     }
 
-    private List<SemanticProductRankVO> awaitSemanticRecall(Future<List<SemanticProductRankVO>> future, long deadlineNanos, long timeoutMs) {
-        if (future == null) return List.of();
+    private SemanticRecallOutcome awaitSemanticRecall(String query, Future<VectorSyncModels.SemanticSearchResult> future, long deadlineNanos, long timeoutMs) {
+        if (query == null || query.isBlank()) {
+            return new SemanticRecallOutcome(List.of(), null, false, null);
+        }
+        if (future == null) {
+            return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
+        }
         try {
+            final VectorSyncModels.SemanticSearchResult result;
             if (future.isDone()) {
-                List<SemanticProductRankVO> ranks = future.get();
-                return ranks == null ? List.of() : ranks;
+                result = future.get();
+            } else {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    future.cancel(true);
+                    String reason = "milvus".equalsIgnoreCase(configuredVectorBackend) ? "MILVUS_TIMEOUT" : "AI_UNAVAILABLE";
+                    recordProductSemanticDegradation(reason, "TimeoutBudgetExceeded", "timeout_budget");
+                    return new SemanticRecallOutcome(List.of(), null, true, reason);
+                }
+                result = future.get(remainingNanos, TimeUnit.NANOSECONDS);
             }
-            long remainingNanos = deadlineNanos - System.nanoTime();
-            if (remainingNanos <= 0L) {
-                future.cancel(true);
-                log.warn("商品语义召回超时降级 timeoutMs={} diagnostic=TimeoutBudgetExceeded", timeoutMs);
-                return List.of();
+            if (result == null) {
+                return new SemanticRecallOutcome(List.of(), null, false, null);
             }
-            List<SemanticProductRankVO> ranks = future.get(remainingNanos, TimeUnit.NANOSECONDS);
-            return ranks == null ? List.of() : ranks;
+            VectorMetaVO meta = result.vectorMeta();
+            boolean degraded = meta != null && meta.degraded();
+            String reason = meta != null ? meta.degradeReason() : null;
+            IVectorTelemetryPort telemetry = this.vectorTelemetry;
+            if (telemetry != null) {
+                String cfg = meta != null ? meta.configuredBackend() : configuredVectorBackend;
+                String eff = meta != null ? meta.effectiveBackend() : cfg;
+                telemetry.recordVectorSearch("product", cfg, eff, degraded, "ok");
+                if (degraded && reason != null && !reason.isBlank()) {
+                    telemetry.recordVectorFallback("product", reason);
+                }
+            }
+            if (degraded) {
+                log.warn(
+                    "product_semantic_recall_degraded semantic_degraded=true configured_backend={} effective_backend={} degrade_reason={} fallback_validated={}",
+                    meta.configuredBackend(),
+                    meta.effectiveBackend(),
+                    reason,
+                    meta.fallbackValidated()
+                );
+            }
+            return new SemanticRecallOutcome(result.ranks(), meta, degraded, reason);
         } catch (TimeoutException timeout) {
             future.cancel(true);
-            log.warn("商品语义召回超时降级 timeoutMs={} diagnostic={}", timeoutMs, FailureDiagnostics.describe(timeout));
-            return List.of();
+            String reason = "milvus".equalsIgnoreCase(configuredVectorBackend) ? "MILVUS_TIMEOUT" : "AI_UNAVAILABLE";
+            recordProductSemanticDegradation(reason, FailureDiagnostics.describe(timeout), "timeout");
+            return new SemanticRecallOutcome(List.of(), null, true, reason);
         } catch (CancellationException cancelled) {
-            log.warn("商品语义召回已取消降级 diagnostic={}", FailureDiagnostics.describe(cancelled));
-            return List.of();
+            recordProductSemanticDegradation("AI_UNAVAILABLE", FailureDiagnostics.describe(cancelled), "cancelled");
+            return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
         } catch (InterruptedException interrupted) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            log.warn("商品语义召回被中断降级 diagnostic={}", FailureDiagnostics.describe(interrupted));
-            return List.of();
+            recordProductSemanticDegradation("AI_UNAVAILABLE", FailureDiagnostics.describe(interrupted), "interrupted");
+            return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
         } catch (ExecutionException execution) {
             Throwable cause = execution.getCause();
             if (cause instanceof AppException appEx) {
                 if (!appEx.isOperationalFailure()) throw appEx;
-                log.warn("商品语义召回降级 diagnostic={}", FailureDiagnostics.describe(appEx));
-                return List.of();
+                String reason = appEx instanceof VectorSyncModels.VectorUnavailableException vecEx ? vecEx.vectorErrorCode() : "AI_UNAVAILABLE";
+                recordProductSemanticDegradation(reason, FailureDiagnostics.describe(appEx), "http_503_or_unavailable");
+                return new SemanticRecallOutcome(List.of(), null, true, reason);
             }
             if (cause instanceof Error error) throw error;
-            // 向量检索依赖的运行期异常统一安全降级为纯词面召回，不中断导购轮次。
-            log.warn("商品语义召回运行期故障降级 diagnostic={}", FailureDiagnostics.describe(cause));
-            return List.of();
+            // 向量检索依赖的运行期异常统一显式记录降级并回退词面召回，绝不静默伪装为 0 命中。
+            recordProductSemanticDegradation("AI_UNAVAILABLE", FailureDiagnostics.describe(cause), "runtime_error");
+            return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
         }
     }
+
+    private void recordProductSemanticDegradation(String rawReason, String diagnostic, String stage) {
+        String safeReason = VectorSyncModels.sanitizeErrorCode(rawReason);
+        IVectorTelemetryPort telemetry = this.vectorTelemetry;
+        if (telemetry != null) {
+            telemetry.recordVectorSearch("product", configuredVectorBackend, "lexical_only", true, "error");
+            telemetry.recordVectorFallback("product", safeReason);
+        }
+        log.warn(
+            "商品语义召回显式降级 semantic_degraded=true configured_backend={} degrade_reason={} stage={} diagnostic={}",
+            configuredVectorBackend,
+            safeReason,
+            stage,
+            diagnostic
+        );
+    }
+
+    private record SemanticRecallOutcome(List<SemanticProductRankVO> ranks, VectorMetaVO vectorMeta, boolean degraded, String degradeReason) {}
 
     /** 语义候选按商品轮询，避免单个商品的多个 SKU 挤占前 12 个候选。 */
     private List<String> semanticSkuOrder(List<SkuOfferVO> offers, List<SemanticProductRankVO> ranks, Set<String> semanticProductIds) {
@@ -1331,7 +1403,10 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         Map<String, Long> available,
         List<String> semanticSkuIds,
         List<String> excludeSkuIds,
-        Map<String, String> categoryCodeBySku
+        Map<String, String> categoryCodeBySku,
+        boolean semanticDegraded,
+        String semanticDegradeReason,
+        VectorMetaVO productVectorMeta
     ) {
         public CandidateSnapshot {
             candidates = List.copyOf(candidates);
@@ -1340,6 +1415,23 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             semanticSkuIds = List.copyOf(semanticSkuIds);
             excludeSkuIds = excludeSkuIds == null ? List.of() : List.copyOf(excludeSkuIds);
             categoryCodeBySku = categoryCodeBySku == null ? Map.of() : Map.copyOf(categoryCodeBySku);
+            if (productVectorMeta != null && productVectorMeta.degraded()) {
+                semanticDegraded = true;
+                if (semanticDegradeReason == null || semanticDegradeReason.isBlank()) {
+                    semanticDegradeReason = productVectorMeta.degradeReason();
+                }
+            }
+        }
+
+        public CandidateSnapshot(
+            List<AiOfferVO> candidates,
+            List<ProposalItemVO> quotes,
+            Map<String, Long> available,
+            List<String> semanticSkuIds,
+            List<String> excludeSkuIds,
+            Map<String, String> categoryCodeBySku
+        ) {
+            this(candidates, quotes, available, semanticSkuIds, excludeSkuIds, categoryCodeBySku, false, null, null);
         }
 
         public CandidateSnapshot(
@@ -1349,11 +1441,11 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             List<String> semanticSkuIds,
             List<String> excludeSkuIds
         ) {
-            this(candidates, quotes, available, semanticSkuIds, excludeSkuIds, Map.of());
+            this(candidates, quotes, available, semanticSkuIds, excludeSkuIds, Map.of(), false, null, null);
         }
 
         public CandidateSnapshot(List<AiOfferVO> candidates, List<ProposalItemVO> quotes, Map<String, Long> available, List<String> semanticSkuIds) {
-            this(candidates, quotes, available, semanticSkuIds, List.of(), Map.of());
+            this(candidates, quotes, available, semanticSkuIds, List.of(), Map.of(), false, null, null);
         }
     }
 }

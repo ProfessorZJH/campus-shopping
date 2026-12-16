@@ -7,6 +7,7 @@ import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantApplicationStatusEnumVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantApplicationService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexStatusEnumVO;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.domain.trading.model.valobj.AfterSaleStatusEnumVO;
@@ -19,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +47,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
     public static final String ALERT_PENDING_APPLICATIONS = "PENDING_APPLICATIONS";
     public static final String ALERT_OPEN_AFTER_SALES = "OPEN_AFTER_SALES";
     public static final String ALERT_STALE_INDEXING_DOCS = "STALE_INDEXING_DOCS";
+    public static final String ALERT_VECTOR_SYNC_FAILURES = "VECTOR_SYNC_FAILURES";
 
     public static final String ROUTE_ADMIN_DISPUTES = "/admin/disputes";
     public static final String ROUTE_ADMIN_KNOWLEDGE = "/admin/knowledge";
@@ -64,6 +68,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
     private final IAfterSaleQueryService afterSales;
     private final IKnowledgeService knowledge;
     private final Clock clock;
+    private final IVectorTelemetryPort vectorTelemetry;
 
     public PlatformGovernanceCaseImpl(
         IAccessService access,
@@ -74,6 +79,20 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         IKnowledgeService knowledge,
         Clock clock
     ) {
+        this(access, merchants, applications, catalog, afterSales, knowledge, clock, null);
+    }
+
+    @Autowired
+    public PlatformGovernanceCaseImpl(
+        IAccessService access,
+        IMerchantService merchants,
+        IMerchantApplicationService applications,
+        ICatalogReadService catalog,
+        IAfterSaleQueryService afterSales,
+        IKnowledgeService knowledge,
+        Clock clock,
+        @Nullable IVectorTelemetryPort vectorTelemetry
+    ) {
         this.access = access;
         this.merchants = merchants;
         this.applications = applications;
@@ -81,6 +100,7 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         this.afterSales = afterSales;
         this.knowledge = knowledge;
         this.clock = clock;
+        this.vectorTelemetry = vectorTelemetry;
     }
 
     @Override
@@ -110,13 +130,26 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         KnowledgeDocStats knowledgeStats = countKnowledgeDocuments();
         long failedKnowledgeDocs = knowledgeStats.failedDocs();
         long indexingKnowledgeDocs = knowledgeStats.indexingDocs();
+        long vectorSyncFailures = vectorTelemetry == null ? 0L : nonNegative(vectorTelemetry.alertingVectorSyncFailureCount());
 
         // 5. 确定性健康等级判定（使用无溢出的整数差值比较，避免浮点舍入、除零与长整型乘法溢出）。
         boolean majorityMerchantsSuspended = totalMerchants > 0L && suspendedMerchants >= totalMerchants - suspendedMerchants;
         String healthLevel;
-        if (platformReviewAfterSales > 0L || failedKnowledgeDocs >= CRITICAL_FAILED_DOCS_THRESHOLD || majorityMerchantsSuspended) {
+        if (
+            platformReviewAfterSales > 0L ||
+            failedKnowledgeDocs >= CRITICAL_FAILED_DOCS_THRESHOLD ||
+            vectorSyncFailures >= CRITICAL_FAILED_DOCS_THRESHOLD ||
+            majorityMerchantsSuspended
+        ) {
             healthLevel = HEALTH_CRITICAL;
-        } else if (pendingApplications > 0L || openAfterSales > 0L || failedKnowledgeDocs > 0L || suspendedMerchants > 0L || indexingKnowledgeDocs > 0L) {
+        } else if (
+            pendingApplications > 0L ||
+            openAfterSales > 0L ||
+            failedKnowledgeDocs > 0L ||
+            vectorSyncFailures > 0L ||
+            suspendedMerchants > 0L ||
+            indexingKnowledgeDocs > 0L
+        ) {
             healthLevel = HEALTH_ATTENTION;
         } else {
             healthLevel = HEALTH_HEALTHY;
@@ -131,7 +164,8 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
             requestedAfterSales,
             platformReviewAfterSales,
             failedKnowledgeDocs,
-            indexingKnowledgeDocs
+            indexingKnowledgeDocs,
+            vectorSyncFailures
         );
 
         // 7. 生成确定性中文治理建议（最多 6 条）。
@@ -144,7 +178,8 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
             requestedAfterSales,
             platformReviewAfterSales,
             failedKnowledgeDocs,
-            indexingKnowledgeDocs
+            indexingKnowledgeDocs,
+            vectorSyncFailures
         );
 
         return new PlatformGovernanceSnapshot(
@@ -186,7 +221,8 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         long requestedAfterSales,
         long platformReviewAfterSales,
         long failedKnowledgeDocs,
-        long indexingKnowledgeDocs
+        long indexingKnowledgeDocs,
+        long vectorSyncFailures
     ) {
         List<PlatformGovernanceSnapshot.RiskAlert> alerts = new ArrayList<>();
         if (platformReviewAfterSales > 0L) {
@@ -209,6 +245,18 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
                     "知识库索引构建失败",
                     failedKnowledgeDocs,
                     "共有 " + failedKnowledgeDocs + " 份知识文档索引处于失败状态，可能影响 AI 导购检索覆盖率，请及时排查并重试索引",
+                    ROUTE_ADMIN_KNOWLEDGE
+                )
+            );
+        }
+        if (vectorSyncFailures > 0L) {
+            alerts.add(
+                new PlatformGovernanceSnapshot.RiskAlert(
+                    ALERT_VECTOR_SYNC_FAILURES,
+                    vectorSyncFailures >= CRITICAL_FAILED_DOCS_THRESHOLD ? SEVERITY_HIGH : SEVERITY_MEDIUM,
+                    "商品向量同步连续失败告警",
+                    vectorSyncFailures,
+                    "共有 " + vectorSyncFailures + " 件商品向量同步重试达到告警阈值，补偿器正在慢周期自动探测恢复，请排查 Embedding 或向量后端连通性",
                     ROUTE_ADMIN_KNOWLEDGE
                 )
             );
@@ -281,7 +329,8 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         long requestedAfterSales,
         long platformReviewAfterSales,
         long failedKnowledgeDocs,
-        long indexingKnowledgeDocs
+        long indexingKnowledgeDocs,
+        long vectorSyncFailures
     ) {
         List<String> hints = new ArrayList<>();
         if (platformReviewAfterSales > 0L) {
@@ -289,6 +338,9 @@ public class PlatformGovernanceCaseImpl implements IPlatformGovernanceCase {
         }
         if (failedKnowledgeDocs > 0L) {
             hints.add("排查 " + failedKnowledgeDocs + " 份索引失败的知识文档并重新触发向量索引");
+        }
+        if (vectorSyncFailures > 0L) {
+            hints.add("排查 " + vectorSyncFailures + " 件向量同步连续失败商品，核验 Embedding 与向量服务连通状态");
         }
         if (suspendedMerchants > 0L) {
             hints.add("复核 " + suspendedMerchants + " 家暂停经营商户的合规整改状态与在途自提履约");

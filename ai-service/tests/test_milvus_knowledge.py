@@ -12,6 +12,7 @@ import pytest
 from app.config import Settings
 from app.milvus_rest import MilvusCircuitOpenError, MilvusRestClient, MilvusRestError
 from app.retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore
+from app.vector_backend import VectorBackendUnavailableError, versioned_collection_name
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -123,10 +124,10 @@ def _deterministic_embed(texts: list[str], input_type: str = "passage") -> list[
     return out
 
 
-def _milvus_settings(tmp_path, **overrides: Any) -> Settings:
-    base = dict(
+def _milvus_settings(tmp_path=None, **overrides: Any) -> Settings:
+    del tmp_path
+    base: dict[str, Any] = dict(
         api_key="milvus-knowledge-test-key-0123456789",
-        db_path=str(tmp_path / "knowledge.db"),
         milvus_uri="https://milvus.example.test",
         milvus_token="milvus-test-token",
         embedding_url="https://embed.example.test/v1",
@@ -135,6 +136,8 @@ def _milvus_settings(tmp_path, **overrides: Any) -> Settings:
         product_collection="campus_products_v1",
         knowledge_collection="campus_knowledge_v1",
     )
+    if "vector_backend" not in overrides and "knowledge_vector_backend" not in overrides:
+        base["vector_backend"] = "milvus"
     base.update(overrides)
     s = Settings(**base)
     s.validate()
@@ -142,17 +145,21 @@ def _milvus_settings(tmp_path, **overrides: Any) -> Settings:
 
 
 def test_settings_backend_resolution_and_collection_isolation(tmp_path):
-    # 1) 仅配置 Milvus + Embedding 且未配置 Qdrant 时，auto 默认收敛至 Milvus 统一知识后端。
-    s_auto = _milvus_settings(tmp_path)
-    assert s_auto.resolved_knowledge_backend == "milvus"
-    assert s_auto.resolved_knowledge_collection == "campus_knowledge_v1"
+    # 1) 默认 VECTOR_BACKEND=exact 零 Milvus 依赖；显式 VECTOR_BACKEND=milvus 切换至 Milvus。
+    s_default_exact = Settings(api_key="milvus-knowledge-test-key-0123456789")
+    s_default_exact.validate()
+    assert s_default_exact.vector_backend == "exact"
 
-    # 2) 支持显式切换本地后端或自定义 Milvus 知识集合名（Qdrant 冗余支路已统一收敛至 Milvus）。
+    s_milvus = _milvus_settings(tmp_path)
+    assert s_milvus.resolved_knowledge_backend == "milvus"
+    assert s_milvus.resolved_knowledge_collection == "campus_knowledge_v1"
+
+    # 2) 兼容过渡期旧参数映射（local -> exact, milvus -> milvus）与自定义集合名前缀。
     s_local = _milvus_settings(tmp_path, knowledge_vector_backend="local")
-    assert s_local.resolved_knowledge_backend == "local"
+    assert s_local.resolved_knowledge_backend == "exact"
     s_custom = _milvus_settings(
         tmp_path,
-        knowledge_vector_backend="milvus",
+        vector_backend="milvus",
         knowledge_collection="campus_knowledge_v2",
     )
     assert s_custom.resolved_knowledge_backend == "milvus"
@@ -163,11 +170,10 @@ def test_settings_backend_resolution_and_collection_isolation(tmp_path):
         _milvus_settings(tmp_path, knowledge_collection="campus_products_v1")
 
     # 4) 显式要求 milvus 后端但缺少 MILVUS_URI 时 fail-closed。
-    with pytest.raises(ValueError, match="KNOWLEDGE_VECTOR_BACKEND=milvus"):
+    with pytest.raises(ValueError, match="VECTOR_BACKEND=milvus"):
         Settings(
             api_key="milvus-knowledge-test-key-0123456789",
-            db_path=str(tmp_path / "bad.db"),
-            knowledge_vector_backend="milvus",
+            vector_backend="milvus",
         ).validate()
 
 
@@ -188,17 +194,19 @@ def test_milvus_public_knowledge_lifecycle_and_physical_zero_egress_for_internal
         assert n_int == 1
         assert embed_calls == [], "内部文档严禁发送至远端 Embedding 服务"
         assert double.upsert_calls == [], "内部文档严禁写入 Milvus 远端向量库"
-        assert "campus_knowledge_v1" not in double.collections
+        assert double.collections == {}
 
-        # 2) 公开文档（external_allowed=True）：写入独立 campus_knowledge_v1 Collection，幂等重索引不产生重复分片。
+        # 2) 公开文档（external_allowed=True）：写入版本化物理 Collection（<prefix>__<model8>_<dim>d），幂等重索引不产生重复分片。
         n_pub1 = store.index("doc-pub-refund", "校园退款售后说明", "订单未核销前可在订单详情页提交退款与售后申诉。", version=1, external_allowed=True)
         n_pub2 = store.index("doc-pub-pickup", "西门自提点营业时间", "西门三楼文具店每日九点至二十一点支持到店自提取货。", version=1, external_allowed=True)
         assert n_pub1 == 1 and n_pub2 == 1
-        assert len(double.rows["campus_knowledge_v1"]) == 2
-        assert "campus_products_v1" not in double.collections
+        phys_col = versioned_collection_name("campus_knowledge_v1", store.provider.model_tag, 4)
+        assert phys_col in double.collections and phys_col.endswith("_4d")
+        assert len(double.rows[phys_col]) == 2
+        assert not any(c.startswith("campus_products_v1") for c in double.collections)
         # 相同不可变版本重复索引幂等覆盖同一稳定 UUIDv5 chunk ID。
         store.index("doc-pub-refund", "校园退款售后说明", "订单未核销前可在订单详情页提交退款与售后申诉。", version=1, external_allowed=True)
-        assert len(double.rows["campus_knowledge_v1"]) == 2
+        assert len(double.rows[phys_col]) == 2
 
         # 3) 仅搜索内部文档范围：仍不触发 Milvus 查询或远端 Embedding，且标题/正文脱敏为内部摘要。
         prev_embed_len = len(embed_calls)
@@ -229,10 +237,10 @@ def test_milvus_public_knowledge_lifecycle_and_physical_zero_egress_for_internal
             if h["documentId"] == "doc-internal-1":
                 assert h["title"] == INTERNAL_TITLE and "TOP_SECRET_INTERNAL_9981" not in h["snippet"]
 
-        # 5) 删除公开文档同步删除 Milvus 投影。
+        # 5) 删除公开文档同步删除版本化 Milvus 投影。
         store.delete("doc-pub-refund")
-        assert len(double.rows["campus_knowledge_v1"]) == 1
-        assert all(r["document_id"] != "doc-pub-refund" for r in double.rows["campus_knowledge_v1"].values())
+        assert len(double.rows[phys_col]) == 1
+        assert all(r["document_id"] != "doc-pub-refund" for r in double.rows[phys_col].values())
     finally:
         store.close()
     assert double.closed is True
@@ -247,25 +255,31 @@ def test_milvus_acl_post_verification_degradation_and_parity_with_local_cosine(t
     ]
     double = InMemoryMilvusDouble()
     milvus_store = KnowledgeStore(_milvus_settings(tmp_path / "m"), milvus_client=double)
+    fallback_double = InMemoryMilvusDouble()
+    fallback_store = KnowledgeStore(
+        _milvus_settings(tmp_path / "fb", vector_milvus_failure_policy="fallback_to_exact"),
+        milvus_client=fallback_double,
+    )
     local_settings = Settings(
         api_key="milvus-knowledge-test-key-0123456789",
-        db_path=str(tmp_path / "l" / "knowledge.db"),
         embedding_url="https://embed.example.test/v1",
         embedding_key="embed-test-key",
         embedding_model="test-embed-v1",
-        knowledge_vector_backend="local",
+        vector_backend="exact",
     )
     local_settings.validate()
     local_store = KnowledgeStore(local_settings)
     monkeypatch.setattr(milvus_store.provider, "embed", _deterministic_embed)
+    monkeypatch.setattr(fallback_store.provider, "embed", _deterministic_embed)
     monkeypatch.setattr(local_store.provider, "embed", _deterministic_embed)
     try:
         for doc_id, title, body in corpus:
             milvus_store.index(doc_id, title, body, version=1, external_allowed=True)
+            fallback_store.index(doc_id, title, body, version=1, external_allowed=True)
             local_store.index(doc_id, title, body, version=1, external_allowed=True)
 
         allowed = [d[0] for d in corpus]
-        # 1) 检索对齐（Parity）：相同公开语料与相同 Embedding 下，Milvus 后端与本地 SQLite 余弦检索返回完全一致的排序。
+        # 1) 检索对齐（Parity）：相同公开语料与相同 Embedding 下，Milvus 后端与 Exact 余弦检索返回完全一致的排序。
         for q in ("如何申请退款售后？", "西门自提几点营业？", "有没有无糖燕麦早餐？", "校园卡怎么开发票？"):
             m_hits, m_mode = milvus_store.search(q, allowed, top_k=4, external_document_ids=allowed)
             l_hits, l_mode = local_store.search(q, allowed, top_k=4, external_document_ids=allowed)
@@ -279,15 +293,32 @@ def test_milvus_acl_post_verification_degradation_and_parity_with_local_cosine(t
         assert all(h["documentId"] in set(scoped) for h in acl_hits)
         double.inject_unauthorized_hit = None
 
-        # 3) Milvus 故障/熔断器断开时，优雅降级至 BM25_DEGRADED，绝不 500 崩溃。
-        for exc in (MilvusRestError("milvus unavailable"), MilvusCircuitOpenError("circuit open")):
+        # 3) ADR-026 显式故障策略：默认 fail_fast 显式抛出受控 503 异常（绝不静默掩盖），fallback_to_exact 经前置校验后显式降级至 Exact。
+        for exc, expected_code in (
+            (MilvusRestError("milvus unavailable"), "MILVUS_UNAVAILABLE"),
+            (MilvusCircuitOpenError("circuit open"), "MILVUS_CIRCUIT_OPEN"),
+        ):
             double.fail_search = exc
-            deg_hits, deg_mode = milvus_store.search("西门自提营业时间", allowed, top_k=3, _trace={}, external_document_ids=allowed)
-            assert deg_mode == "BM25_DEGRADED"
+            with pytest.raises(VectorBackendUnavailableError) as caught:
+                milvus_store.search("西门自提营业时间", allowed, top_k=3, _trace={}, external_document_ids=allowed)
+            assert caught.value.error_code == expected_code
+
+            fallback_double.fail_search = exc
+            deg_hits, deg_mode, deg_meta = fallback_store.search_with_meta(
+                "西门自提营业时间", allowed, top_k=3, _trace={}, external_document_ids=allowed
+            )
+            assert deg_mode == "REMOTE_EMBEDDING"
             assert deg_hits and deg_hits[0]["documentId"] == "doc-2"
+            assert deg_meta["configuredBackend"] == "milvus"
+            assert deg_meta["effectiveBackend"] == "exact"
+            assert deg_meta["degraded"] is True
+            assert deg_meta["degradeReason"] == expected_code
+            assert deg_meta["fallbackValidated"] is True
         double.fail_search = None
+        fallback_double.fail_search = None
     finally:
         milvus_store.close()
+        fallback_store.close()
         local_store.close()
 
 

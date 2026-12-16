@@ -253,22 +253,19 @@ def test_non_public_citation_forbids_live_passthrough_until_full_verification(tm
 
 
 def test_cr08_retrieval_upsert_updates_fingerprint_and_index_route_records_failure(tmp_path, monkeypatch):
-    # 1. retrieval.py:563 ON CONFLICT(id) DO UPDATE 必须同步写入 fingerprint=excluded.fingerprint
-    settings = Settings(KEY, str(tmp_path / "fp.db"))
+    # 1. 无状态向量投影源重索引必须同步更新 (fingerprint, model, version)
+    settings = Settings(KEY)
     store = KnowledgeStore(settings)
     try:
         store.index("doc-fp-1", "校园自提须知", "营业时间每日 8:00 至 22:00", version=1, external_allowed=False)
-        row_v1 = store.db.execute("SELECT fingerprint, version FROM docs WHERE id=?", ("doc-fp-1",)).fetchone()
-        assert row_v1["fingerprint"]
-        # 模拟历史空/旧指纹行（内容不可变校验仍通过同一指纹覆盖或升级），重索引成功后 fingerprint 字段应保持最新值
-        expected_fp = row_v1["fingerprint"]
+        fp_v1 = store.vector_source.get_doc_fingerprint("doc-fp-1")
+        assert fp_v1 is not None and fp_v1[0] and fp_v1[2] == 1
+        expected_fp = fp_v1[0]
         store.index("doc-fp-1", "校园自提须知", "营业时间每日 8:00 至 22:00", version=2, external_allowed=False)
-        row_v2 = store.db.execute("SELECT fingerprint, version FROM docs WHERE id=?", ("doc-fp-1",)).fetchone()
-        assert row_v2["fingerprint"] == expected_fp
-        assert row_v2["version"] == 2
-        # 验证 SQL 语句明确包含 fingerprint=excluded.fingerprint
-        src = (tmp_path.parent if False else __import__("inspect").getsource(KnowledgeStore.index))
-        assert "fingerprint=excluded.fingerprint" in src
+        fp_v2 = store.vector_source.get_doc_fingerprint("doc-fp-1")
+        assert fp_v2 is not None
+        assert fp_v2[0] == expected_fp
+        assert fp_v2[2] == 2
     finally:
         store.close()
 

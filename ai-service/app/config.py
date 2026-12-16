@@ -1,9 +1,17 @@
-"""配置只从服务端环境读取，不接受前端指定模型服务地址或密钥。"""
-from dataclasses import dataclass
-import os
-from pathlib import Path
+"""配置只从服务端环境读取，不接受前端指定模型服务地址、向量后端或数据库密钥。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
 from ipaddress import ip_address
+import logging
+import os
+import re
+from typing import Any
 from urllib.parse import urlsplit
+
+_logger = logging.getLogger("uvicorn.error")
+_COLLECTION_PREFIX_RE = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
+_ALLOWED_SSL_MODES = frozenset({"DISABLED", "PREFERRED", "REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY"})
 
 
 def validate_service_url(url: str, label: str, trusted_http_hosts: tuple[str, ...], *, root_only: bool = False):
@@ -13,27 +21,62 @@ def validate_service_url(url: str, label: str, trusted_http_hosts: tuple[str, ..
     try:
         parsed = urlsplit(url)
         host = parsed.hostname
-        port = parsed.port
+        _ = parsed.port
     except ValueError:
-        raise ValueError(label + ' 连接地址无效') from None
-    if (parsed.scheme not in ('https', 'http') or not host or parsed.username is not None
-            or parsed.password is not None or parsed.query or parsed.fragment or '\\' in url
-            or any(c.isspace() or ord(c) < 32 for c in url)
-            or (root_only and parsed.path not in ('', '/'))):
-        raise ValueError(label + ' 连接地址无效，不允许内嵌凭据、查询或片段')
-    if parsed.scheme == 'http':
+        raise ValueError(label + " 连接地址无效") from None
+    if (
+        parsed.scheme not in ("https", "http")
+        or not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or "\\" in url
+        or any(c.isspace() or ord(c) < 32 for c in url)
+        or (root_only and parsed.path not in ("", "/"))
+    ):
+        raise ValueError(label + " 连接地址无效，不允许内嵌凭据、查询或片段")
+    if parsed.scheme == "http":
         try:
             loopback = ip_address(host).is_loopback
         except ValueError:
-            loopback = host == 'localhost'
+            loopback = host == "localhost"
         if not loopback and host not in trusted_http_hosts:
-            raise ValueError('公网 ' + label + ' 必须使用 TLS；内网 HTTP 须加入 AI_TRUSTED_HTTP_HOSTS')
+            raise ValueError("公网 " + label + " 必须使用 TLS；内网 HTTP 须加入 AI_TRUSTED_HTTP_HOSTS")
 
-@dataclass(frozen=True)
+
+def _parse_bool_env(raw: str | None, *, default: bool = True) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    norm = raw.strip().lower()
+    if norm in ("1", "true", "yes", "on"):
+        return True
+    if norm in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def _map_legacy_knowledge_backend(raw_legacy: str, *, milvus_uri: str, embedding_key: str) -> str:
+    norm = (raw_legacy or "").strip().lower()
+    if norm == "milvus":
+        return "milvus"
+    if norm == "local":
+        return "exact"
+    if norm in ("", "auto"):
+        return "milvus" if (milvus_uri and embedding_key) else "exact"
+    return norm
+
+
+@dataclass(frozen=True, init=False)
 class Settings:
-    api_key: str
-    db_path: str
-    knowledge_collection: str = "campus_knowledge_v1"
+    api_key: str = ""
+    vector_backend: str = "exact"
+    vector_milvus_failure_policy: str = "fail_fast"
+    exact_max_memory_mb: int = 512
+    exact_delta_poll_seconds: int = 3
+    milvus_index_type: str = "HNSW"
+    knowledge_collection: str = "campus_knowledge"
+    product_collection: str = "campus_products"
     embedding_url: str = ""
     embedding_key: str = ""
     embedding_model: str = ""
@@ -45,21 +88,68 @@ class Settings:
     llm_model: str = ""
     milvus_uri: str = ""
     milvus_token: str = ""
-    product_collection: str = "campus_products_v1"
-    knowledge_vector_backend: str = "auto"
+    milvus_transport: str = "auto"
     max_concurrent_requests: int = 4
     llm_timeout_seconds: int = 60
-    trusted_http_hosts: tuple[str, ...] = ('milvus',)
-    milvus_transport: str = "auto"
+    trusted_http_hosts: tuple[str, ...] = ("milvus",)
+    redis_enabled: bool = True
     redis_url: str = ""
+    redis_username: str = ""
     redis_password: str = ""
     redis_namespace: str = "cs:dev"
+    mysql_ro_host: str = ""
+    mysql_ro_port: int = 3306
+    mysql_ro_db: str = ""
+    mysql_ro_user: str = ""
+    mysql_ro_password: str = ""
+    mysql_ro_ssl_mode: str = "DISABLED"
     reranker_url: str = ""
     reranker_key: str = ""
     reranker_model: str = ""
     vision_url: str = ""
     vision_key: str = ""
     vision_model: str = ""
+
+    def __init__(self, api_key: str = "", _legacy_storage_arg: str | None = None, **kwargs: Any):
+        del _legacy_storage_arg
+        # 兼容评测套件旧参数签名（不落盘也不读取任何本地文件）。
+        kwargs.pop("db_path", None)
+        legacy_kb = kwargs.pop("knowledge_vector_backend", None)
+
+        declared = {f.name: f.default for f in fields(self)}
+        if "api_key" in kwargs:
+            api_key = kwargs.pop("api_key")
+
+        explicit_vb = "vector_backend" in kwargs
+        unknown = set(kwargs) - set(declared)
+        if unknown:
+            bad = sorted(unknown)[0]
+            raise TypeError(f"Settings.__init__() got an unexpected keyword argument {bad!r}")
+
+        merged = dict(declared)
+        merged.update(kwargs)
+        merged["api_key"] = api_key
+
+        if not explicit_vb and legacy_kb is not None:
+            merged["vector_backend"] = _map_legacy_knowledge_backend(
+                str(legacy_kb),
+                milvus_uri=str(merged.get("milvus_uri") or ""),
+                embedding_key=str(merged.get("embedding_key") or ""),
+            )
+
+        merged["vector_backend"] = str(merged["vector_backend"] or "exact").strip().lower() or "exact"
+        merged["vector_milvus_failure_policy"] = (
+            str(merged["vector_milvus_failure_policy"] or "fail_fast").strip().lower() or "fail_fast"
+        )
+        merged["milvus_index_type"] = str(merged["milvus_index_type"] or "HNSW").strip().upper() or "HNSW"
+        merged["mysql_ro_ssl_mode"] = str(merged["mysql_ro_ssl_mode"] or "DISABLED").strip().upper() or "DISABLED"
+
+        for name, val in merged.items():
+            object.__setattr__(self, name, val)
+
+    @property
+    def mysql_ro_configured(self) -> bool:
+        return bool(self.mysql_ro_host and self.mysql_ro_db and self.mysql_ro_user)
 
     @property
     def resolved_vision_config(self) -> tuple[str, str, str]:
@@ -68,59 +158,143 @@ class Settings:
         if self.embedding_url and self.embedding_key and "generativelanguage.googleapis.com" in self.embedding_url.lower():
             return (self.embedding_url, self.embedding_key, "gemini-flash-lite-latest")
         low_llm = self.llm_model.lower()
-        if self.llm_url and self.llm_key and any(tag in low_llm for tag in ("gemini", "gpt-4o", "gpt-4.1", "claude-3", "qwen-vl", "qwen2.5-vl", "vision", "-vl")):
+        if self.llm_url and self.llm_key and any(
+            tag in low_llm for tag in ("gemini", "gpt-4o", "gpt-4.1", "claude-3", "qwen-vl", "qwen2.5-vl", "vision", "-vl")
+        ):
             return (self.llm_url, self.llm_key, self.llm_model)
         return ("", "", "")
 
     @property
     def resolved_knowledge_collection(self) -> str:
-        return self.knowledge_collection or "campus_knowledge_v1"
+        return self.knowledge_collection or "campus_knowledge"
+
+    @property
+    def resolved_product_collection(self) -> str:
+        return self.product_collection or "campus_products"
 
     def resolve_knowledge_backend(self, *, embedding_configured: bool | None = None) -> str:
-        if self.knowledge_vector_backend != "auto":
-            return self.knowledge_vector_backend
-        has_emb = bool(self.embedding_key) if embedding_configured is None else bool(embedding_configured)
-        if self.milvus_uri and has_emb:
-            return "milvus"
-        return "local"
+        del embedding_configured
+        return self.vector_backend
 
     @property
     def resolved_knowledge_backend(self) -> str:
-        return self.resolve_knowledge_backend()
+        return self.vector_backend
 
     @classmethod
-    def from_env(cls):
-        return cls(api_key=os.getenv("AI_SERVICE_KEY", ""),db_path=os.getenv("AI_DB_PATH", "./var/knowledge.sqlite3"),
-            embedding_url=os.getenv("EMBEDDING_BASE_URL", "").rstrip("/"),embedding_key=os.getenv("EMBEDDING_API_KEY", ""),embedding_model=os.getenv("EMBEDDING_MODEL", ""),embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
-            llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),llm_key=os.getenv("LLM_API_KEY", ""),llm_model=os.getenv("LLM_MODEL", ""),
-            milvus_uri=os.getenv("MILVUS_URI", "").rstrip("/"),milvus_token=os.getenv("MILVUS_TOKEN", ""),
+    def from_env(cls) -> Settings:
+        embedding_url = os.getenv("EMBEDDING_BASE_URL", "").rstrip("/")
+        embedding_key = os.getenv("EMBEDDING_API_KEY", "")
+        embedding_model = os.getenv("EMBEDDING_MODEL", "")
+        milvus_uri = os.getenv("MILVUS_URI", "").rstrip("/")
+        milvus_token = os.getenv("MILVUS_TOKEN", "")
+
+        raw_vb = os.getenv("VECTOR_BACKEND", "").strip().lower()
+        if not raw_vb:
+            legacy_kb = os.getenv("KNOWLEDGE_VECTOR_BACKEND", "").strip()
+            if legacy_kb:
+                _logger.warning("config_deprecated env=KNOWLEDGE_VECTOR_BACKEND replacement=VECTOR_BACKEND")
+                raw_vb = _map_legacy_knowledge_backend(
+                    legacy_kb, milvus_uri=milvus_uri, embedding_key=embedding_key
+                )
+            else:
+                raw_vb = "exact"
+
+        redis_enabled = _parse_bool_env(os.getenv("REDIS_ENABLED"), default=True)
+        redis_addr = (os.getenv("REDIS_ADDRESS") or "").strip()
+        if not redis_addr:
+            legacy_redis = (
+                os.getenv("AI_REDIS_URL")
+                or os.getenv("REDIS_CACHE_ADDRESS")
+                or os.getenv("REDIS_SECURITY_ADDRESS")
+                or ""
+            ).strip()
+            if legacy_redis:
+                _logger.warning("config_deprecated env=AI_REDIS_URL replacement=REDIS_ADDRESS")
+                redis_addr = legacy_redis
+        if not redis_enabled:
+            redis_addr = ""
+        redis_pwd = (
+            os.getenv("REDIS_PASSWORD")
+            or os.getenv("AI_REDIS_PASSWORD")
+            or os.getenv("REDIS_CACHE_PASSWORD")
+            or os.getenv("REDIS_SECURITY_PASSWORD")
+            or ""
+        ).strip()
+
+        return cls(
+            api_key=os.getenv("AI_SERVICE_KEY", ""),
+            vector_backend=raw_vb,
+            vector_milvus_failure_policy=(os.getenv("VECTOR_MILVUS_FAILURE_POLICY", "fail_fast").strip().lower() or "fail_fast"),
+            exact_max_memory_mb=int(os.getenv("EXACT_MAX_MEMORY_MB", "512") or "512"),
+            exact_delta_poll_seconds=int(os.getenv("EXACT_DELTA_POLL_SECONDS", "3") or "3"),
+            milvus_index_type=(os.getenv("MILVUS_INDEX_TYPE", "HNSW").strip().upper() or "HNSW"),
+            embedding_url=embedding_url,
+            embedding_key=embedding_key,
+            embedding_model=embedding_model,
+            embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),
+            embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),
+            embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
+            llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),
+            llm_key=os.getenv("LLM_API_KEY", ""),
+            llm_model=os.getenv("LLM_MODEL", ""),
+            milvus_uri=milvus_uri,
+            milvus_token=milvus_token,
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
-            product_collection=os.getenv("MILVUS_PRODUCT_COLLECTION", "campus_products_v1"),
-            knowledge_collection=(os.getenv("MILVUS_KNOWLEDGE_COLLECTION", "").strip() or "campus_knowledge_v1"),
-            knowledge_vector_backend=(os.getenv("KNOWLEDGE_VECTOR_BACKEND", "auto").strip().lower() or "auto"),
+            product_collection=(os.getenv("MILVUS_PRODUCT_COLLECTION", "").strip() or "campus_products"),
+            knowledge_collection=(os.getenv("MILVUS_KNOWLEDGE_COLLECTION", "").strip() or "campus_knowledge"),
             max_concurrent_requests=int(os.getenv("AI_MAX_CONCURRENT_REQUESTS", "4")),
             llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
-            trusted_http_hosts=tuple(x.strip().lower() for x in os.getenv('AI_TRUSTED_HTTP_HOSTS', 'milvus').split(',') if x.strip()),
-            redis_url=(os.getenv("AI_REDIS_URL") or os.getenv("REDIS_CACHE_ADDRESS") or "").strip(),
-            redis_password=(os.getenv("AI_REDIS_PASSWORD") or os.getenv("REDIS_CACHE_PASSWORD") or "").strip(),
+            trusted_http_hosts=tuple(
+                x.strip().lower() for x in os.getenv("AI_TRUSTED_HTTP_HOSTS", "milvus").split(",") if x.strip()
+            ),
+            redis_enabled=redis_enabled,
+            redis_url=redis_addr,
+            redis_username=(os.getenv("REDIS_USERNAME") or "").strip(),
+            redis_password=redis_pwd,
             redis_namespace=(os.getenv("REDIS_NAMESPACE") or "cs:dev").strip() or "cs:dev",
-            reranker_url=(os.getenv("RERANK_BASE_URL") or os.getenv("RERANKER_BASE_URL") or os.getenv("AI_RERANKER_URL") or "").rstrip("/"),
-            reranker_key=os.getenv("RERANK_API_KEY") or os.getenv("RERANKER_API_KEY") or os.getenv("AI_RERANKER_KEY") or "",
-            reranker_model=os.getenv("RERANK_MODEL") or os.getenv("RERANKER_MODEL") or os.getenv("AI_RERANKER_MODEL") or "",
+            mysql_ro_host=os.getenv("AI_MYSQL_RO_HOST", "").strip(),
+            mysql_ro_port=int(os.getenv("AI_MYSQL_RO_PORT", "3306") or "3306"),
+            mysql_ro_db=os.getenv("AI_MYSQL_RO_DB", "").strip(),
+            mysql_ro_user=os.getenv("AI_MYSQL_RO_USER", "").strip(),
+            mysql_ro_password=os.getenv("AI_MYSQL_RO_PASSWORD", ""),
+            mysql_ro_ssl_mode=(os.getenv("AI_MYSQL_RO_SSL_MODE", "DISABLED").strip().upper() or "DISABLED"),
+            reranker_url=(
+                os.getenv("RERANK_BASE_URL") or os.getenv("RERANKER_BASE_URL") or os.getenv("AI_RERANKER_URL") or ""
+            ).rstrip("/"),
+            reranker_key=(
+                os.getenv("RERANK_API_KEY") or os.getenv("RERANKER_API_KEY") or os.getenv("AI_RERANKER_KEY") or ""
+            ),
+            reranker_model=(
+                os.getenv("RERANK_MODEL") or os.getenv("RERANKER_MODEL") or os.getenv("AI_RERANKER_MODEL") or ""
+            ),
             vision_url=os.getenv("VISION_BASE_URL", "").rstrip("/"),
             vision_key=os.getenv("VISION_API_KEY", ""),
-            vision_model=os.getenv("VISION_MODEL", ""))
-    def validate(self):
-        if not 1<=self.max_concurrent_requests<=32:raise ValueError("AI_MAX_CONCURRENT_REQUESTS 必须为1至32")
-        if len(self.api_key)<24:
+            vision_model=os.getenv("VISION_MODEL", ""),
+        )
+
+    def validate(self) -> None:
+        if isinstance(self.max_concurrent_requests, bool) or not 1 <= self.max_concurrent_requests <= 32:
+            raise ValueError("AI_MAX_CONCURRENT_REQUESTS 必须为1至32")
+        if len(self.api_key) < 24:
             raise ValueError("必须设置至少24位 AI_SERVICE_KEY，且与 Java 端一致")
-        if not 5<=self.llm_timeout_seconds<=60:
+        if isinstance(self.llm_timeout_seconds, bool) or not 5 <= self.llm_timeout_seconds <= 60:
             raise ValueError("LLM_TIMEOUT_SECONDS 必须为5至60秒，保留 Java 网关的检索超时余量")
-        import re
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.resolved_knowledge_collection):
-            raise ValueError("非法 Milvus 知识集合名")
-        if self.knowledge_vector_backend not in ("auto", "milvus", "local"):
-            raise ValueError("KNOWLEDGE_VECTOR_BACKEND 必须是 auto、milvus 或 local")
+        if self.vector_backend not in ("exact", "milvus"):
+            raise ValueError("VECTOR_BACKEND 必须是 exact 或 milvus")
+        if self.vector_milvus_failure_policy not in ("fail_fast", "fallback_to_exact"):
+            raise ValueError("VECTOR_MILVUS_FAILURE_POLICY 必须是 fail_fast 或 fallback_to_exact")
+        if isinstance(self.exact_max_memory_mb, bool) or not 32 <= self.exact_max_memory_mb <= 8192:
+            raise ValueError("EXACT_MAX_MEMORY_MB 必须为32至8192")
+        if isinstance(self.exact_delta_poll_seconds, bool) or not 1 <= self.exact_delta_poll_seconds <= 60:
+            raise ValueError("EXACT_DELTA_POLL_SECONDS 必须为1至60秒")
+        if self.milvus_index_type not in ("HNSW", "IVF_FLAT"):
+            raise ValueError("MILVUS_INDEX_TYPE 必须是 HNSW 或 IVF_FLAT")
+        if not _COLLECTION_PREFIX_RE.fullmatch(self.resolved_knowledge_collection):
+            raise ValueError("非法 Milvus 知识集合名前缀")
+        if not _COLLECTION_PREFIX_RE.fullmatch(self.resolved_product_collection):
+            raise ValueError("非法 Milvus 商品集合名前缀")
+        if self.resolved_knowledge_collection == self.resolved_product_collection:
+            raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
         if self.embedding_dimensions != 0 and not (64 <= self.embedding_dimensions <= 4096):
             raise ValueError("EMBEDDING_DIMENSIONS 必须为 0（使用模型默认维度）或 64 至 4096")
         if self.embedding_fallback_model:
@@ -137,21 +311,29 @@ class Settings:
             if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
                 raise ValueError("明文 HTTP EMBEDDING_PROXY 仅允许本机回环地址")
         for prefix in ("embedding", "llm", "reranker", "vision"):
-            values=[getattr(self,prefix+"_"+x) for x in ("url","key","model")]
+            values = [getattr(self, prefix + "_" + x) for x in ("url", "key", "model")]
             if any(values) and not all(values):
-                raise ValueError(prefix+" 的地址、密钥、模型名称必须同时配置")
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", self.product_collection):
-            raise ValueError("非法 Milvus 商品集合名")
+                raise ValueError(prefix + " 的地址、密钥、模型名称必须同时配置")
         if self.milvus_transport not in ("auto", "grpc", "rest"):
             raise ValueError("MILVUS_TRANSPORT 必须是 auto、grpc 或 rest")
-        if bool(self.milvus_uri)!=bool(self.milvus_token):
+        if bool(self.milvus_uri) != bool(self.milvus_token):
             raise ValueError("Milvus 的地址与凭据必须一起配置")
-        if self.knowledge_vector_backend == "milvus" and not self.milvus_uri:
-            raise ValueError("KNOWLEDGE_VECTOR_BACKEND=milvus 必须配置 MILVUS_URI 与 MILVUS_TOKEN")
-        if self.milvus_uri and self.knowledge_vector_backend != "local" and self.resolved_knowledge_collection == self.product_collection:
-            raise ValueError("知识库与商品必须使用独立的 Milvus Collection")
-        for url, label, root_only in ((self.llm_url, 'LLM', False), (self.embedding_url, 'Embedding', False),
-                                      (self.reranker_url, 'Reranker', False), (self.vision_url, 'Vision', False),
-                                      (self.milvus_uri, 'Milvus', True)):
+        if self.vector_backend == "milvus" and not self.milvus_uri:
+            raise ValueError("VECTOR_BACKEND=milvus 必须配置 MILVUS_URI 与 MILVUS_TOKEN")
+        if any((self.mysql_ro_host, self.mysql_ro_db, self.mysql_ro_user, self.mysql_ro_password)):
+            if not (self.mysql_ro_host and self.mysql_ro_db and self.mysql_ro_user):
+                raise ValueError("AI_MYSQL_RO_HOST、AI_MYSQL_RO_DB 与 AI_MYSQL_RO_USER 必须同时配置")
+            if any(ch.isspace() or ord(ch) < 32 for ch in self.mysql_ro_host):
+                raise ValueError("AI_MYSQL_RO_HOST 格式非法")
+            if isinstance(self.mysql_ro_port, bool) or not 1 <= self.mysql_ro_port <= 65535:
+                raise ValueError("AI_MYSQL_RO_PORT 必须为 1 至 65535")
+            if self.mysql_ro_ssl_mode not in _ALLOWED_SSL_MODES:
+                raise ValueError("AI_MYSQL_RO_SSL_MODE 配置无效")
+        for url, label, root_only in (
+            (self.llm_url, "LLM", False),
+            (self.embedding_url, "Embedding", False),
+            (self.reranker_url, "Reranker", False),
+            (self.vision_url, "Vision", False),
+            (self.milvus_uri, "Milvus", True),
+        ):
             validate_service_url(url, label, self.trusted_http_hosts, root_only=root_only)
-        Path(self.db_path).parent.mkdir(parents=True,exist_ok=True)

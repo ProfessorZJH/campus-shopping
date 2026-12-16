@@ -73,6 +73,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "campus.redis.enabled=false",
         "campus.security.rate-limit-enabled=false",
         "campus.ai.product-sync.enabled=false",
+        "campus.ai.vector.sync-enabled=false",
         "server.servlet.session.cookie.secure=false",
     }
 )
@@ -93,7 +94,8 @@ public class FullStackBusinessFlowIntegrationTest {
         "ai_document",
         "ai_document_root",
         "ai_knowledge_usage",
-        "ai_sync_checkpoint",
+        "ai_product_vector",
+        "ai_knowledge_chunk",
         "ai_knowledge_base",
         "ful_pickup_verification",
         "ful_pickup_task",
@@ -203,8 +205,8 @@ public class FullStackBusinessFlowIntegrationTest {
 
         String mysqlUrl = System.getenv("MYSQL_TEST_URL");
         if (mysqlUrl != null && !mysqlUrl.isBlank()) {
-            if (!mysqlUrl.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?")) {
-                throw new IllegalStateException("真实 MySQL 集成测试仅允许连接专用隔离库 campus_shopping_it");
+            if (!mysqlUrl.matches("jdbc:mysql://[^/]+/(?:campus_shopping_it|campus_v4_it_[a-z0-9]{4,16})(?:\\?.*)?")) {
+                throw new IllegalStateException("真实 MySQL 集成测试仅允许连接专用隔离库 campus_shopping_it 或 campus_v4_it_<rand>");
             }
             String mysqlUser = System.getenv("MYSQL_TEST_USERNAME");
             String mysqlPass = System.getenv("MYSQL_TEST_PASSWORD");
@@ -395,7 +397,9 @@ public class FullStackBusinessFlowIntegrationTest {
     void isolateTestDatabaseState() throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
             String url = conn.getMetaData().getURL();
-            boolean safeTestDb = url != null && (url.startsWith("jdbc:h2:mem:") || url.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?"));
+            boolean safeTestDb =
+                url != null &&
+                (url.startsWith("jdbc:h2:mem:") || url.matches("jdbc:mysql://[^/]+/(?:campus_shopping_it|campus_v4_it_[a-z0-9]{4,16})(?:\\?.*)?"));
             if (!safeTestDb) {
                 throw new IllegalStateException("拒绝在非专用测试数据库上执行清理: " + url);
             }

@@ -2,20 +2,19 @@ package cn.bugstack.ai.cases.shoppingai.impl;
 
 import static cn.bugstack.ai.types.common.Checks.*;
 
-import cn.bugstack.ai.cases.shoppingai.IAsyncOutboxCase;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
-import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAsyncOutboxRepository;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxPayload;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskVO;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeChunkVectorVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexAttemptVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeUploadPayloadVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
@@ -31,12 +30,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 知识发布指针是权限事实，Qdrant 里的旧向量不决定可见性。 */
+/** 知识发布指针与 MySQL ai_knowledge_chunk 为唯一权限与持久化事实源（ADR-026），向量索引不决定可见性。 */
 @Service
 public class KnowledgeCaseImpl implements IKnowledgeCase {
 
@@ -45,9 +46,10 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     private static final int MAX_BASE_NAME_LENGTH = 100;
     private static final int MAX_TITLE_LENGTH = 120;
     private static final int MAX_CITATION_IDS = 20;
+    private static final String SAFE_INDEX_FAIL_MSG = "索引构建失败，可检查服务配置后重试";
+    private static final String SAFE_INDEX_ABORT_MSG = "索引构建中断，请重试";
 
     private final cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy egress;
-
     private final IKnowledgeService state;
     private final IAiEnginePort engine;
     private final IAccessService access;
@@ -55,16 +57,19 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     private final IMerchantService merchants;
 
     @Autowired(required = false)
-    private IAsyncOutboxRepository outbox;
-
-    @Autowired(required = false)
-    private IAsyncOutboxCase outboxCase;
+    private IVectorSyncRepository vectorSync;
 
     @Autowired(required = false)
     private PlatformTransactionManager transactionManager;
 
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
     @Value("${campus.ai.knowledge-index.async-only:false}")
     private boolean asyncIndexOnly;
+
+    @Value("${campus.ai.vector.backend:exact}")
+    private String configuredVectorBackend = "exact";
 
     public KnowledgeCaseImpl(
         IKnowledgeService state,
@@ -181,8 +186,8 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         return loadAuthorizedDocument(actor, id, "knowledge.read");
     }
 
-    /** 提取和建索引发生在数据库短事务之外，不持锁等待模型/向量库；文档落库与 Outbox 建索引任务在同一短事务原子提交。 */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
+    /** 提取和建索引发生在数据库短事务之外，不持锁等待模型/向量库；文档以 PENDING 落库，可即时建索引并由 VectorSyncCompensator 兜底重试。 */
+    @Transactional(propagation = Propagation.NEVER)
     public KnowledgeDocumentVO upload(String actor, String base, String root, String title, String filename, String mime, byte[] bytes) {
         KnowledgeBaseVO authorized = manage(actor, base, "knowledge.manage");
         String normalizedTitle = requireSingleLineText(title, "文档标题", MAX_TITLE_LENGTH);
@@ -192,66 +197,56 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         String extracted = engine.extract(payload.filename(), payload.contentType(), bytes);
         String content = KnowledgeUploadPayloadVO.requireValidExtractedContent(extracted);
         manage(actor, authorized.id(), "knowledge.manage");
-        if (outbox == null) {
-            var d = state.createDocument(normalizedRoot, authorized.id(), normalizedTitle, content);
-            return index(actor, d.id());
+        KnowledgeDocumentVO created = createDocumentInShortTx(normalizedRoot, authorized.id(), normalizedTitle, content);
+        if (asyncIndexOnly) {
+            return created;
         }
-        CreatedWithOutbox created = createDocumentAndEnqueueOutbox(actor, normalizedRoot, authorized.id(), normalizedTitle, content);
-        if (asyncIndexOnly || outboxCase == null) {
-            return created.document();
-        }
-        outboxCase.executeNow(created.task().id());
-        return state.document(created.document().id());
+        return index(actor, created.id());
     }
 
-    private CreatedWithOutbox createDocumentAndEnqueueOutbox(String actor, String root, String baseId, String title, String content) {
+    private KnowledgeDocumentVO createDocumentInShortTx(String root, String baseId, String title, String content) {
         if (transactionManager == null) {
-            KnowledgeDocumentVO doc = state.createDocument(root, baseId, title, content);
-            AsyncOutboxTaskVO task = enqueueKnowledgeIndexTask(actor, doc);
-            return new CreatedWithOutbox(doc, task);
+            return state.createDocument(root, baseId, title, content);
         }
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        CreatedWithOutbox created = tx.execute(status -> {
-            KnowledgeDocumentVO doc = state.createDocument(root, baseId, title, content);
-            AsyncOutboxTaskVO task = enqueueKnowledgeIndexTask(actor, doc);
-            return new CreatedWithOutbox(doc, task);
-        });
+        KnowledgeDocumentVO created = tx.execute(status -> state.createDocument(root, baseId, title, content));
         require(created != null, ResponseCode.STATE_CONFLICT);
         return created;
     }
 
-    private AsyncOutboxTaskVO enqueueKnowledgeIndexTask(String actor, KnowledgeDocumentVO doc) {
-        String payloadJson = AsyncOutboxPayload.encode(Map.of("documentId", doc.id(), "actor", actor == null ? "" : actor));
-        // 12 次退避重试（单次租约冲突退避 >=60s）足以越过崩溃遗留的 600s 文档索引租约并自动恢复。
-        return outbox.enqueueIfAbsentActive(AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(), doc.id() + ":" + doc.version(), doc.id(), payloadJson, 12);
-    }
-
-    private record CreatedWithOutbox(KnowledgeDocumentVO document, AsyncOutboxTaskVO task) {}
-
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
+    @Transactional(propagation = Propagation.NEVER)
     public KnowledgeDocumentVO index(String actor, String id) {
         var d = loadAuthorizedDocument(actor, id, "knowledge.manage");
         var attempt = state.beginIndex(d.id());
         require(attempt != null && d.id().equals(attempt.documentId()), ResponseCode.STATE_CONFLICT);
+        boolean external = egress.allows(d.visibility(), d.baseId(), d.merchantId());
+        if (external) {
+            access.audit(actor, "AI_EXTERNAL_INDEX_REQUESTED", d.id(), d.merchantId(), "知识嵌入范围：已批准知识版本；不记录正文");
+        }
+        if (vectorSync == null) {
+            return indexLegacyWithoutVectorRepo(d, attempt, external);
+        }
+        return indexWithAuthoritativeChunks(d, attempt, external);
+    }
+
+    private KnowledgeDocumentVO indexLegacyWithoutVectorRepo(KnowledgeDocumentVO d, KnowledgeIndexAttemptVO attempt, boolean external) {
         boolean indexed = false;
         try {
-            boolean external = egress.allows(d.visibility(), d.baseId(), d.merchantId());
-            if (external) access.audit(actor, "AI_EXTERNAL_INDEX_REQUESTED", d.id(), d.merchantId(), "知识嵌入范围：已批准知识版本；不记录正文");
             engine.index(d.id(), d.title(), d.content(), d.version(), external);
             indexed = true;
         } catch (AppException e) {
             if (!ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
                 log.warn("知识索引构建中断 documentId={} code={} diagnostic={}", d.id(), e.getCode(), FailureDiagnostics.describe(e));
-                state.completeIndex(attempt, false, "索引构建中断，请重试");
+                state.completeIndex(attempt, false, SAFE_INDEX_ABORT_MSG);
                 throw e;
             }
             String diagnostic = FailureDiagnostics.describe(e);
             log.error("知识索引构建失败 documentId={} diagnostic={}", d.id(), diagnostic);
-            require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
+            require(state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG), ResponseCode.STATE_CONFLICT);
         } catch (RuntimeException e) {
             String diagnostic = FailureDiagnostics.describe(e);
             log.error("知识索引构建异常 documentId={} diagnostic={}", d.id(), diagnostic);
-            require(state.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试"), ResponseCode.STATE_CONFLICT);
+            require(state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG), ResponseCode.STATE_CONFLICT);
             throw e;
         }
         if (indexed) {
@@ -260,10 +255,151 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
         return state.document(d.id());
     }
 
+    private KnowledgeDocumentVO indexWithAuthoritativeChunks(KnowledgeDocumentVO d, KnowledgeIndexAttemptVO attempt, boolean external) {
+        VectorSyncModels.KnowledgeChunkEmbedResult embedResult;
+        try {
+            embedResult = engine.chunkEmbedKnowledge(d.id(), d.version(), d.title(), d.content(), external);
+        } catch (UnsupportedOperationException legacyMock) {
+            return indexLegacyWithoutVectorRepo(d, attempt, external);
+        } catch (AppException e) {
+            if (!ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
+                log.warn("知识切片索引中断 documentId={} code={} diagnostic={}", d.id(), e.getCode(), FailureDiagnostics.describe(e));
+                state.completeIndex(attempt, false, SAFE_INDEX_ABORT_MSG);
+                throw e;
+            }
+            log.error("知识切片向量化失败 documentId={} diagnostic={}", d.id(), FailureDiagnostics.describe(e));
+            require(state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG), ResponseCode.STATE_CONFLICT);
+            vectorSync.markKnowledgeSyncFailed(d.id(), d.version(), false, 5, extractVectorErrorCode(e));
+            return state.document(d.id());
+        } catch (RuntimeException e) {
+            log.error("知识切片向量化异常 documentId={} diagnostic={}", d.id(), FailureDiagnostics.describe(e));
+            require(state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG), ResponseCode.STATE_CONFLICT);
+            vectorSync.markKnowledgeSyncFailed(d.id(), d.version(), false, 5, "AI_UNAVAILABLE");
+            throw e;
+        }
+
+        boolean docActive = "PUBLISHED".equals(d.status());
+        boolean needExternalUpsert = external && !VectorSyncModels.LOCAL_INTERNAL_MODEL.equals(embedResult.embeddingModel());
+        boolean milvusMode = "milvus".equalsIgnoreCase(configuredVectorBackend) && needExternalUpsert;
+        String milvusSyncStatus = milvusMode ? "PENDING" : "NOT_REQUIRED";
+        String chunkSyncStatus = milvusMode ? "EMBEDDED" : "SYNCED";
+        boolean markReadyImmediately = !milvusMode;
+
+        List<KnowledgeChunkVectorVO> chunkVOs = embedResult
+            .chunks()
+            .stream()
+            .map(c ->
+                new KnowledgeChunkVectorVO(
+                    c.chunkId(),
+                    d.id(),
+                    d.rootId(),
+                    d.baseId(),
+                    d.merchantId(),
+                    d.visibility(),
+                    d.version(),
+                    d.version(),
+                    c.ordinal(),
+                    c.title(),
+                    c.body(),
+                    c.contentHash(),
+                    external,
+                    docActive,
+                    embedResult.embeddingModel(),
+                    embedResult.embeddingDim(),
+                    c.vectorBlob(),
+                    c.vectorNorm(),
+                    chunkSyncStatus,
+                    0,
+                    null,
+                    "",
+                    null
+                )
+            )
+            .toList();
+
+        boolean saved = vectorSync.saveKnowledgeChunksAtomically(
+            d,
+            attempt.token(),
+            VectorSyncModels.sha256Hex(d.content()),
+            docActive,
+            external,
+            embedResult.embeddingModel(),
+            embedResult.embeddingDim(),
+            chunkVOs,
+            milvusSyncStatus,
+            chunkSyncStatus,
+            markReadyImmediately
+        );
+        require(saved, ResponseCode.STATE_CONFLICT);
+
+        if (needExternalUpsert) {
+            List<VectorSyncModels.KnowledgeUpsertItem> upsertItems = embedResult
+                .chunks()
+                .stream()
+                .map(c ->
+                    new VectorSyncModels.KnowledgeUpsertItem(
+                        c.chunkId(),
+                        d.id(),
+                        d.rootId(),
+                        d.baseId(),
+                        d.merchantId(),
+                        d.visibility(),
+                        d.version(),
+                        d.version(),
+                        c.ordinal(),
+                        c.title(),
+                        c.body(),
+                        c.contentHash(),
+                        true,
+                        docActive,
+                        c.vectorBase64() != null && !c.vectorBase64().isBlank() ? c.vectorBase64() : VectorSyncModels.encodeBase64(c.vectorBlob()),
+                        c.vectorNorm()
+                    )
+                )
+                .toList();
+            if (milvusMode) {
+                try {
+                    engine.upsertKnowledgeVectors(embedResult.embeddingModel(), embedResult.embeddingDim(), upsertItems);
+                    vectorSync.markKnowledgeMilvusSynced(d.id(), d.version());
+                } catch (AppException e) {
+                    if (!ResponseCode.AI_UNAVAILABLE.getCode().equals(e.getCode())) {
+                        state.completeIndex(attempt, false, SAFE_INDEX_ABORT_MSG);
+                        throw e;
+                    }
+                    log.error("知识切片 Milvus 同步失败（已持久化向量待补偿） documentId={} diagnostic={}", d.id(), FailureDiagnostics.describe(e));
+                    state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG);
+                    vectorSync.markKnowledgeSyncFailed(d.id(), d.version(), true, 5, extractVectorErrorCode(e));
+                } catch (RuntimeException e) {
+                    log.error("知识切片 Milvus 同步异常 documentId={} diagnostic={}", d.id(), FailureDiagnostics.describe(e));
+                    state.completeIndex(attempt, false, SAFE_INDEX_FAIL_MSG);
+                    vectorSync.markKnowledgeSyncFailed(d.id(), d.version(), true, 5, "MILVUS_UNAVAILABLE");
+                    throw e;
+                }
+            } else {
+                try {
+                    engine.upsertKnowledgeVectors(embedResult.embeddingModel(), embedResult.embeddingDim(), upsertItems);
+                } catch (RuntimeException ignored) {
+                    // Exact 模式下 MySQL ai_knowledge_chunk 已为权威持久源，热刷新通知失败不影响 READY。
+                }
+            }
+        }
+        return state.document(d.id());
+    }
+
+    private static String extractVectorErrorCode(AppException error) {
+        if (error instanceof VectorSyncModels.VectorUnavailableException vecEx) {
+            return vecEx.vectorErrorCode();
+        }
+        return "AI_UNAVAILABLE";
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void publish(String actor, String id) {
         var d = loadAuthorizedDocument(actor, id, "knowledge.manage");
         state.publish(d.id());
+        if (vectorSync != null) {
+            vectorSync.activatePublishedDocumentChunks(d.rootId(), d.id());
+        }
         access.audit(actor, "KNOWLEDGE_PUBLISHED", d.id(), d.merchantId(), "发布生效知识版本");
     }
 
@@ -271,12 +407,23 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     public void withdraw(String actor, String id) {
         var d = loadAuthorizedDocument(actor, id, "knowledge.manage");
         state.withdraw(d.id());
+        if (vectorSync != null) {
+            vectorSync.deactivateDocumentChunks(d.id());
+        }
+        if (eventPublisher != null) {
+            boolean external = egress.allows(d.visibility(), d.baseId(), d.merchantId());
+            try {
+                eventPublisher.publishEvent(new VectorSyncModels.KnowledgeVectorInvalidationEvent(d.id(), external));
+            } catch (RuntimeException error) {
+                log.warn("knowledge_withdraw_invalidation_event_failed diagnostic={}", FailureDiagnostics.describe(error));
+            }
+        }
         access.audit(actor, "KNOWLEDGE_WITHDRAWN", d.id(), d.merchantId(), "撤回知识版本，后续检索立即排除");
     }
 
     // NEVER长调用可能保留MyBatis会话缓存；每次复权用独立短只读事务重载数据库事实。
     // 返回scope后立即结束事务，远程模型调用仍不持有数据库事务。
-    @Transactional(readOnly = true, propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<KnowledgeScopeVO> readableScope(String actor) {
         accounts.requireActive(actor);
         boolean admin = access.isAdmin(actor);
@@ -307,7 +454,7 @@ public class KnowledgeCaseImpl implements IKnowledgeCase {
     }
 
     /** 原文仅按模型实际引用批量加载，调用者不能借此越过当前授权。 */
-    @Transactional(readOnly = true, propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<KnowledgeDocumentVO> citationDocuments(String actor, List<String> ids) {
         accounts.requireActive(actor);
         require(ids != null && ids.size() <= MAX_CITATION_IDS, ResponseCode.ILLEGAL_PARAMETER);

@@ -33,8 +33,10 @@ from .observability import (
     diagnostics,
     embedding_cache_hits,
     failure,
+    observed,
     parse_or_create_traceparent,
     redact_sensitive_text,
+    redis_cache_shed_total,
     render_prometheus_metrics,
     request_id as obs_request_id,
     span_id as obs_span_id,
@@ -44,7 +46,14 @@ from .observability import (
 from .image_search import search_products_by_image
 from .product_index import ProductIndex
 from .provider_http import request_deadline_mono
-from .retrieval import KnowledgeStore
+from .retrieval import KnowledgeStore, current_knowledge_vector_meta
+from .vector_backend import (
+    VectorBackendUnavailableError,
+    VectorFilterSpec,
+    VectorValidationError,
+    classify_embedding_error,
+    normalize_and_encode_f32,
+)
 
 _DEFAULT_BODY_LIMIT_BYTES = 4_000_000
 _MAX_DEADLINE_HEADER_SECONDS = 180.0
@@ -73,6 +82,7 @@ _FORBIDDEN_HTTP_EXC_HEADERS = frozenset(
         "x-request-id",
         "traceparent",
         "x-service-key",
+        "x-ai-service-key",
         "authorization",
         "set-cookie",
     }
@@ -120,9 +130,13 @@ def _extract_single_header(request: Request, header_name: str, fallback: str | N
 
 
 def _parse_deadline_seconds(request: Request) -> float | None:
-    """解析上游透传的 X-Deadline-Ms 剩余预算（单位毫秒），仅接受纯 ASCII 十进制数字，非法值静默忽略并钳制在 [50ms, 180s]。"""
-    ok, raw = _extract_single_header(request, "x-deadline-ms", None)
-    if not ok or not isinstance(raw, str) or not raw or len(raw) > 9 or not _ASCII_DIGITS_RE.fullmatch(raw):
+    """解析上游透传的 X-Deadline-Ms / X-AI-Deadline-Ms 剩余预算（单位毫秒），仅接受纯 ASCII 十进制数字，非法值静默忽略并钳制在 [50ms, 180s]。"""
+    ok_legacy, raw_legacy = _extract_single_header(request, "x-deadline-ms", None)
+    ok_w2, raw_w2 = _extract_single_header(request, "x-ai-deadline-ms", None)
+    if not ok_legacy or not ok_w2:
+        return None
+    raw = raw_legacy if raw_legacy is not None else raw_w2
+    if not isinstance(raw, str) or not raw or len(raw) > 9 or not _ASCII_DIGITS_RE.fullmatch(raw):
         return None
     try:
         ms = int(raw)
@@ -396,19 +410,154 @@ class ProductRecord(StrictModel):
     description: str = Field(default="", max_length=5000)
     categoryCode: str = Field(min_length=1, max_length=32)
     specs: list[str] = Field(min_length=1, max_length=20)
+    minPriceCent: int = Field(default=0, ge=0, le=100000000)
+    attributes: dict[str, str] = Field(default_factory=dict, max_length=32)
 
 
 class ProductIndexRequest(StrictModel):
     products: list[ProductRecord] = Field(min_length=1, max_length=100)
 
 
+class ProductSearchFilters(StrictModel):
+    merchantIds: list[str] = Field(default_factory=list, max_length=100)
+    categoryCodes: list[str] = Field(default_factory=list, max_length=64)
+    attributes: dict[str, str] = Field(default_factory=dict, max_length=32)
+    minPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
+    maxPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
+    onlyActive: bool = True
+
+
 class ProductSearchRequest(StrictModel):
     query: str = Field(min_length=1, max_length=2000)
     limit: int = Field(default=80, ge=1, le=100)
+    filters: Optional[ProductSearchFilters] = None
 
 
 class ProductDeleteRequest(StrictModel):
     productIds: list[str] = Field(min_length=1, max_length=100)
+
+
+class VectorEmbedItem(StrictModel):
+    id: str = Field(min_length=1, max_length=64)
+    sourceVersion: int = Field(default=1, ge=1, le=1000000000)
+    contentHash: str = Field(default="", max_length=64)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class VectorEmbedRequest(StrictModel):
+    inputType: str = Field(default="passage", pattern="^(passage|query)$")
+    items: list[VectorEmbedItem] = Field(min_length=1, max_length=100)
+
+
+class KnowledgeChunkEmbedRequest(StrictModel):
+    documentId: str = Field(min_length=1, max_length=64)
+    documentVersion: int = Field(default=1, ge=1, le=1000000)
+    title: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=1, max_length=100000)
+    externalAllowed: bool = False
+
+
+class ProductFilterMeta(StrictModel):
+    minPriceCent: int = Field(default=0, ge=0, le=100000000)
+    attributes: dict[str, str] = Field(default_factory=dict, max_length=32)
+
+
+class ProductVectorUpsertItem(StrictModel):
+    productId: str = Field(min_length=1, max_length=64)
+    merchantId: str = Field(default="unknown", min_length=1, max_length=64)
+    categoryCode: str = Field(default="", max_length=32)
+    isActive: bool = True
+    sourceVersion: int = Field(default=1, ge=1, le=1000000000)
+    contentHash: str = Field(default="", max_length=64)
+    filterMeta: Optional[ProductFilterMeta] = None
+    vectorBase64: str = Field(min_length=4, max_length=120000)
+    vectorNorm: float = Field(default=1.0, gt=0.0, le=1000000.0)
+    indexText: str = Field(default="", max_length=2000)
+
+
+class ProductVectorUpsertRequest(StrictModel):
+    embeddingModel: str = Field(min_length=1, max_length=128)
+    embeddingDim: int = Field(ge=1, le=8192)
+    items: list[ProductVectorUpsertItem] = Field(min_length=1, max_length=100)
+
+
+class ProductEmbedUpsertItem(StrictModel):
+    productId: str = Field(min_length=1, max_length=64)
+    merchantId: str = Field(default="unknown", min_length=1, max_length=64)
+    categoryCode: str = Field(default="", max_length=32)
+    isActive: bool = True
+    sourceVersion: int = Field(default=1, ge=1, le=1000000000)
+    contentHash: str = Field(default="", max_length=64)
+    text: str = Field(default="", max_length=2000)
+    title: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=5000)
+    specs: list[str] = Field(default_factory=list, max_length=20)
+    filterMeta: Optional[ProductFilterMeta] = None
+
+
+class ProductEmbedUpsertRequest(StrictModel):
+    items: list[ProductEmbedUpsertItem] = Field(min_length=1, max_length=100)
+
+
+class ProductVectorDeleteItem(StrictModel):
+    productId: str = Field(min_length=1, max_length=64)
+    sourceVersion: Optional[int] = Field(default=None, ge=0, le=1000000000)
+
+
+class ProductVectorDeleteRequest(StrictModel):
+    items: list[ProductVectorDeleteItem] = Field(default_factory=list, max_length=100)
+    productIds: list[str] = Field(default_factory=list, max_length=100)
+
+
+class KnowledgeChunkUpsertItem(StrictModel):
+    chunkId: str = Field(default="", max_length=64)
+    documentId: str = Field(min_length=1, max_length=64)
+    rootId: str = Field(default="", max_length=64)
+    baseId: str = Field(default="", max_length=64)
+    merchantId: Optional[str] = Field(default=None, max_length=64)
+    visibility: str = Field(default="PUBLIC", max_length=32)
+    documentVersion: int = Field(default=1, ge=1, le=1000000)
+    sourceVersion: int = Field(default=1, ge=1, le=1000000000)
+    ordinal: int = Field(default=0, ge=0, le=100000)
+    title: str = Field(default="", max_length=120)
+    body: str = Field(default="", max_length=100000)
+    contentHash: str = Field(default="", max_length=64)
+    externalAllowed: bool = True
+    isActive: bool = True
+    vectorBase64: str = Field(min_length=4, max_length=120000)
+    vectorNorm: float = Field(default=1.0, gt=0.0, le=1000000.0)
+
+
+class KnowledgeVectorUpsertRequest(StrictModel):
+    embeddingModel: str = Field(min_length=1, max_length=128)
+    embeddingDim: int = Field(ge=1, le=8192)
+    items: list[KnowledgeChunkUpsertItem] = Field(min_length=1, max_length=100)
+
+
+class KnowledgeVectorDeleteRequest(StrictModel):
+    documentId: str = Field(min_length=1, max_length=64)
+
+
+class UnifiedVectorSearchFilters(StrictModel):
+    merchantIds: list[str] = Field(default_factory=list, max_length=100)
+    categoryCodes: list[str] = Field(default_factory=list, max_length=64)
+    attributes: dict[str, str] = Field(default_factory=dict, max_length=32)
+    minPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
+    maxPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
+    allowedDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
+    externalDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
+    visibilities: list[str] = Field(default_factory=list, max_length=16)
+    baseIds: list[str] = Field(default_factory=list, max_length=200)
+    onlyActive: bool = True
+
+
+class UnifiedVectorSearchRequest(StrictModel):
+    scope: str = Field(default="product", pattern="^(product|knowledge)$")
+    query: str = Field(min_length=1, max_length=2000)
+    limit: int = Field(default=20, ge=1, le=100)
+    filters: Optional[UnifiedVectorSearchFilters] = None
+    allowedDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
+    externalDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
 
 
 class ExtractRequest(StrictModel):
@@ -440,7 +589,7 @@ def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     settings.validate()
     store = KnowledgeStore(settings)
-    products = ProductIndex(settings, store.provider)
+    products = ProductIndex(settings, store.provider, runtime=store.runtime)
     gate = ExecutionGate(settings.max_concurrent_requests)
 
     @asynccontextmanager
@@ -450,12 +599,14 @@ def create_app(settings: Settings | None = None):
         finally:
             with anyio.CancelScope(shield=True):
                 products_ref = getattr(app.state, "products", None)
-                has_products_closer = products_ref is not None and (
-                    callable(getattr(products_ref, "aclose", None)) or callable(getattr(products_ref, "close", None))
-                )
+                products_client = getattr(products_ref, "_client", None) if products_ref is not None else None
+                if products_client is not None:
+                    await _safe_close("products.client", products_client)
+                    try:
+                        products_ref._client = None
+                    except Exception:
+                        pass
                 await _safe_close("products", products_ref)
-                if products_ref is not None and not has_products_closer:
-                    await _safe_close("products.client", getattr(products_ref, "_client", None))
                 await _safe_close("executor", getattr(app.state, "executor", None))
                 await _safe_close("store", getattr(app.state, "store", None))
 
@@ -530,10 +681,30 @@ def create_app(settings: Settings | None = None):
         headers["traceparent"] = outbound_tp
         return JSONResponse(status_code=500, content={"detail": "服务内部错误"}, headers=headers)
 
-    def authorized(request: Request, x_service_key: Annotated[str | None, Header()] = None):
-        single, raw_key = _extract_single_header(request, "x-service-key", x_service_key)
-        if not single or not _verify_service_key(raw_key, settings.api_key):
+    def authorized(
+        request: Request,
+        x_service_key: Annotated[str | None, Header()] = None,
+        x_ai_service_key: Annotated[str | None, Header()] = None,
+    ):
+        single_legacy, raw_legacy = _extract_single_header(request, "x-service-key", x_service_key)
+        single_w2, raw_w2 = _extract_single_header(request, "x-ai-service-key", x_ai_service_key)
+        if not single_legacy or not single_w2:
             raise HTTPException(401, "服务身份无效")
+        if raw_legacy is not None and raw_w2 is not None and not hmac.compare_digest(
+            raw_legacy.encode("utf-8", errors="replace"),
+            raw_w2.encode("utf-8", errors="replace"),
+        ):
+            raise HTTPException(401, "服务身份无效")
+        raw_key = raw_legacy if raw_legacy is not None else raw_w2
+        if not _verify_service_key(raw_key, settings.api_key):
+            raise HTTPException(401, "服务身份无效")
+
+    def _vector_unavailable_response(err: VectorBackendUnavailableError, *, fallback_detail: str) -> JSONResponse:
+        safe_detail = _sanitize_client_message(str(err), fallback=fallback_detail)
+        payload = err.to_payload(detail=safe_detail)
+        if "reason" in payload:
+            payload["reason"] = _sanitize_client_message(str(payload["reason"]), fallback="PRECHECK_FAILED", max_len=96)
+        return JSONResponse(status_code=err.status_code, content=payload, headers=_NO_STORE_HEADERS)
 
     app.add_middleware(RequestBodyLimit, limit=_DEFAULT_BODY_LIMIT_BYTES)
     app.add_middleware(RequestContext)
@@ -544,16 +715,52 @@ def create_app(settings: Settings | None = None):
     def _embedding_configured() -> bool:
         return bool(getattr(store.settings, "embedding_key", ""))
 
+    def _compute_milvus_status(values: dict[str, Any]) -> str:
+        if store.vector_backend != "milvus":
+            return "DISABLED"
+        milvus_ops = (
+            "milvus.knowledge",
+            "product.search",
+            "product.index",
+            "product.delete",
+            "vector.product.upsert",
+            "vector.product.delete",
+            "vector.knowledge.upsert",
+            "vector.knowledge.delete",
+        )
+        max_success = max((float(values.get(f"{op}.last_success_at", 0) or 0) for op in milvus_ops), default=0.0)
+        max_failed = max((float(values.get(f"{op}.last_failure_at", 0) or 0) for op in milvus_ops), default=0.0)
+        if max_failed > max_success:
+            return "DEGRADED"
+        if max_success > 0:
+            return "UP"
+        return "UNVERIFIED"
+
     @app.get("/health")
     def health():
+        values = diagnostics()
+        milvus_status = _compute_milvus_status(values)
+        vec_store_label = "MILVUS" if store.vector_backend == "milvus" else "EXACT"
+        is_degraded = bool(
+            milvus_status == "DEGRADED"
+            or int(values.get("vector.search.product.degraded", 0) or 0) > 0
+            or int(values.get("vector.search.knowledge.degraded", 0) or 0) > 0
+        )
         return JSONResponse(
             content={
                 "status": "UP",
                 "llmConfigured": _chat_configured(),
+                "embeddingConfigured": _embedding_configured(),
                 "retrievalMode": store.provider.vector_mode,
-                "vectorStore": "MILVUS" if store.vector_backend == "milvus" else "LOCAL_SQLITE",
-                "productIndex": "MILVUS" if products.enabled else "DISABLED",
+                "vectorBackend": store.vector_backend,
+                "vectorStore": vec_store_label,
+                "productIndex": vec_store_label,
+                "storage": store.runtime.source.storage_kind,
+                "milvusStatus": milvus_status,
+                "failurePolicy": store.settings.vector_milvus_failure_policy,
+                "degraded": is_degraded,
                 "redisConnected": store.provider.redis_connected,
+                "redisCacheShedTotal": redis_cache_shed_total(),
                 "embeddingCacheHits": embedding_cache_hits(),
             },
             headers=_NO_STORE_HEADERS,
@@ -561,17 +768,21 @@ def create_app(settings: Settings | None = None):
 
     @app.get("/ready", dependencies=[Depends(authorized)])
     def readiness():
-        # 本地事实可读决定就绪；外部依赖只报告最近实际调用，不为探针额外发送数据。
-        try:
-            with store.lock:
-                store.db.execute("SELECT 1").fetchone()
-        except Exception:
+        # 只读向量事实投影源可读决定就绪；外部依赖只报告最近实际调用，不为探针额外发送数据。
+        values = diagnostics()
+        milvus_status = _compute_milvus_status(values)
+        if not store.ping_storage():
             return JSONResponse(
                 status_code=503,
-                content={"status": "DOWN", "storage": "UNAVAILABLE", "execution": gate.snapshot()},
+                content={
+                    "status": "DOWN",
+                    "vectorBackend": store.vector_backend,
+                    "storage": "UNAVAILABLE",
+                    "milvusStatus": milvus_status,
+                    "execution": gate.snapshot(),
+                },
                 headers=_NO_STORE_HEADERS,
             )
-        values = diagnostics()
         dependencies = {}
         for name, configured in [
             ("llm", _chat_configured()),
@@ -592,7 +803,9 @@ def create_app(settings: Settings | None = None):
         return JSONResponse(
             content={
                 "status": "DEGRADED" if degraded else "UP",
-                "storage": "UP",
+                "vectorBackend": store.vector_backend,
+                "storage": store.runtime.source.storage_kind,
+                "milvusStatus": milvus_status,
                 "execution": gate.snapshot(),
                 "dependencies": dependencies,
             },
@@ -689,7 +902,12 @@ def create_app(settings: Settings | None = None):
                 **result,
                 "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
                 "specConstrained": bool(constraints_meta.get("specConstrained")),
+                "vectorMeta": constraints_meta.get("vectorMeta") or current_knowledge_vector_meta(store),
             }
+        except VectorBackendUnavailableError as err:
+            if not getattr(err, "_observed_recorded", False):
+                failure("query", err)
+            return _vector_unavailable_response(err, fallback_detail="检索暂不可用")
         except Exception as error:
             failure("query", error)
             raise HTTPException(503, "检索暂不可用") from None
@@ -971,6 +1189,7 @@ def create_app(settings: Settings | None = None):
                             **result,
                             "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
                             "specConstrained": bool(constraints_meta.get("specConstrained")),
+                            "vectorMeta": constraints_meta.get("vectorMeta") or current_knowledge_vector_meta(store),
                         }
                         if isinstance(result, dict)
                         else result
@@ -979,6 +1198,10 @@ def create_app(settings: Settings | None = None):
                 except StreamCancelled:
                     if not stopped.is_set():
                         publish("failed", {"errorCode": "CANCELLED"})
+                except VectorBackendUnavailableError as err:
+                    if not getattr(err, "_observed_recorded", False):
+                        failure("query.stream", err)
+                    publish("failed", {"errorCode": err.error_code, "retryable": err.retryable})
                 except Exception as error:
                     failure("query.stream", error)
                     publish("failed", {"errorCode": "AI_UNAVAILABLE"})
@@ -1039,6 +1262,280 @@ def create_app(settings: Settings | None = None):
             release_gate()
             raise
 
+    @app.get("/v1/vectors/runtime", dependencies=[Depends(authorized)])
+    def vectors_runtime():
+        emb_cfg = _embedding_configured()
+        model_tag = store._provider_model_tag()
+        dim = store.runtime.resolve_active_dim(embedding_configured=emb_cfg, model_tag=model_tag)
+        values = diagnostics()
+        milvus_status = _compute_milvus_status(values)
+        milvus_healthy: bool | None = None
+        if store.vector_backend == "milvus":
+            if milvus_status == "UP":
+                milvus_healthy = True
+            elif milvus_status == "DEGRADED":
+                milvus_healthy = False
+        return JSONResponse(
+            content={
+                "configuredBackend": store.vector_backend,
+                "failurePolicy": store.settings.vector_milvus_failure_policy,
+                "embeddingConfigured": emb_cfg,
+                "embeddingModel": model_tag,
+                "embeddingDim": dim,
+                "productCollection": products.resolved_physical_product_collection(),
+                "knowledgeCollection": store.resolved_physical_knowledge_collection(),
+                "exactMaxMemoryMb": store.settings.exact_max_memory_mb,
+                "exactProductCount": store.runtime.exact.product_count(active_model=model_tag, active_dim=dim),
+                "exactKnowledgeChunkCount": store.runtime.exact.knowledge_chunk_count(),
+                "milvusHealthy": milvus_healthy,
+            },
+            headers=_NO_STORE_HEADERS,
+        )
+
+    @observed("vector.embed")
+    def _run_batch_embed(texts: list[str], input_type: str) -> list[list[float]]:
+        return store.provider.embed(texts, input_type=input_type)
+
+    @app.post("/v1/vectors/embed", dependencies=[Depends(authorized)])
+    def vectors_embed(request: VectorEmbedRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "向量嵌入服务繁忙")
+        try:
+            texts = [item.text for item in request.items]
+            try:
+                raw_vectors = _run_batch_embed(texts, request.inputType)
+            except VectorValidationError as val_err:
+                raise HTTPException(400, _sanitize_client_message(str(val_err), fallback="向量嵌入参数无效")) from None
+            except Exception as err:
+                err_code = classify_embedding_error(err)
+                return _vector_unavailable_response(
+                    VectorBackendUnavailableError(err_code, "向量嵌入服务暂不可用", retryable=True),
+                    fallback_detail="向量嵌入服务暂不可用",
+                )
+            if len(raw_vectors) != len(request.items) or not raw_vectors:
+                return _vector_unavailable_response(
+                    VectorBackendUnavailableError("EMBEDDING_UPSTREAM_ERROR", "向量嵌入返回数量不匹配", retryable=True),
+                    fallback_detail="向量嵌入服务暂不可用",
+                )
+            model_tag = store._provider_model_tag()
+            dim = len(raw_vectors[0])
+            store.runtime.record_observed_dim(model_tag, dim)
+            out_vectors: list[dict[str, Any]] = []
+            for item, vec in zip(request.items, raw_vectors):
+                if len(vec) != dim:
+                    return _vector_unavailable_response(
+                        VectorBackendUnavailableError("EMBEDDING_UPSTREAM_ERROR", "向量嵌入返回维度不一致", retryable=True),
+                        fallback_detail="向量嵌入服务暂不可用",
+                    )
+                _, b64, raw_norm, _ = normalize_and_encode_f32(vec)
+                out_vectors.append(
+                    {
+                        "id": item.id,
+                        "sourceVersion": item.sourceVersion,
+                        "contentHash": item.contentHash,
+                        "vectorBase64": b64,
+                        "vectorNorm": raw_norm,
+                    }
+                )
+            return {
+                "embeddingModel": model_tag,
+                "embeddingDim": dim,
+                "encoding": "float32_le_l2norm_base64",
+                "vectors": out_vectors,
+            }
+        except HTTPException:
+            raise
+        except VectorValidationError as val_err:
+            raise HTTPException(400, _sanitize_client_message(str(val_err), fallback="向量格式无效")) from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/knowledge/chunk-embed", dependencies=[Depends(authorized)])
+    def vectors_knowledge_chunk_embed(request: KnowledgeChunkEmbedRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "知识切片向量化繁忙")
+        try:
+            return store.chunk_embed(
+                request.documentId,
+                request.title,
+                request.content,
+                version=request.documentVersion,
+                external_allowed=request.externalAllowed,
+            )
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="知识切片参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="知识切片向量嵌入不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.knowledge.chunk_embed", error)
+            raise HTTPException(503, "知识切片向量化不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/knowledge/upsert", dependencies=[Depends(authorized)])
+    def vectors_knowledge_upsert(request: KnowledgeVectorUpsertRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "知识向量索引繁忙")
+        try:
+            return store.upsert_knowledge_vectors(
+                embedding_model=request.embeddingModel,
+                embedding_dim=request.embeddingDim,
+                items=[item.model_dump() for item in request.items],
+            )
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="知识向量参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="知识向量写入不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.knowledge.upsert", error)
+            raise HTTPException(503, "知识向量写入不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/knowledge/delete", dependencies=[Depends(authorized)])
+    def vectors_knowledge_delete(request: KnowledgeVectorDeleteRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "知识向量索引繁忙")
+        try:
+            return store.delete_knowledge_vectors(request.documentId)
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="知识文档编号无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="知识向量删除不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.knowledge.delete", error)
+            raise HTTPException(503, "知识向量删除不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/products/upsert", dependencies=[Depends(authorized)])
+    def vectors_products_upsert(request: ProductVectorUpsertRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "商品向量索引繁忙")
+        try:
+            return products.upsert_vectors(
+                embedding_model=request.embeddingModel,
+                embedding_dim=request.embeddingDim,
+                items=[item.model_dump() for item in request.items],
+            )
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="商品向量参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="商品向量写入不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.product.upsert", error)
+            raise HTTPException(503, "商品向量写入不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/products/embed-upsert", dependencies=[Depends(authorized)])
+    def vectors_products_embed_upsert(request: ProductEmbedUpsertRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "商品向量索引繁忙")
+        try:
+            return products.embed_and_upsert([item.model_dump() for item in request.items])
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="商品向量参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="商品向量嵌入写入不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.product.upsert", error)
+            raise HTTPException(503, "商品向量嵌入写入不可用") from None
+        finally:
+            gate.release()
+
+    def _extract_delete_pairs(request: ProductVectorDeleteRequest) -> list[tuple[str, int | None]]:
+        pairs: list[tuple[str, int | None]] = [(it.productId, it.sourceVersion) for it in request.items]
+        for pid in request.productIds:
+            pairs.append((pid, None))
+        if not pairs:
+            raise VectorValidationError("必须提供 items 或 productIds")
+        return pairs
+
+    @app.post("/v1/vectors/products/delete", dependencies=[Depends(authorized)])
+    def vectors_products_delete(request: ProductVectorDeleteRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "商品向量索引繁忙")
+        try:
+            pairs = _extract_delete_pairs(request)
+            return products.invalidate_or_delete(pairs, require_milvus_confirm=True)
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="商品编号无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="商品向量删除不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.product.delete", error)
+            raise HTTPException(503, "商品向量删除不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/products/invalidate", dependencies=[Depends(authorized)])
+    @app.post("/v1/vectors/products/evict", dependencies=[Depends(authorized)])
+    def vectors_products_invalidate(request: ProductVectorDeleteRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "商品向量索引繁忙")
+        try:
+            pairs = _extract_delete_pairs(request)
+            return products.invalidate_or_delete(pairs, require_milvus_confirm=False)
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="商品编号无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="商品向量驱逐不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.product.delete", error)
+            raise HTTPException(503, "商品向量驱逐不可用") from None
+        finally:
+            gate.release()
+
+    @app.post("/v1/vectors/search", dependencies=[Depends(authorized)])
+    def vectors_unified_search(request: UnifiedVectorSearchRequest):
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "向量检索繁忙")
+        try:
+            raw_filters = request.filters.model_dump(exclude_none=True) if request.filters is not None else None
+            if request.scope == "product":
+                spec = VectorFilterSpec.from_dict(raw_filters, scope="product")
+                res = products.search(request.query, request.limit, filters=spec)
+                hits = [
+                    {"id": pid, "rank": res["productRanks"][pid], "score": res["scores"][pid]}
+                    for pid in res["productIds"]
+                ]
+                return {**res, "hits": hits}
+            allowed_docs = list(
+                request.allowedDocumentIds
+                or (request.filters.allowedDocumentIds if request.filters is not None else [])
+            )
+            ext_docs = list(
+                request.externalDocumentIds
+                or (request.filters.externalDocumentIds if request.filters is not None else [])
+            )
+            kb_spec = VectorFilterSpec.from_dict(raw_filters, scope="knowledge") if raw_filters else None
+            citations, mode, vmeta = store.search_with_meta(
+                request.query,
+                allowed_docs,
+                top_k=request.limit,
+                external_document_ids=ext_docs,
+                filter_spec=kb_spec,
+            )
+            return {"citations": citations, "mode": mode, "vectorMeta": vmeta}
+        except (ValueError, VectorValidationError) as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="向量检索参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            return _vector_unavailable_response(err, fallback_detail="向量检索不可用")
+        except Exception as error:
+            if not getattr(error, "_observed_recorded", False):
+                failure("vector.search", error)
+            raise HTTPException(503, "向量检索不可用") from None
+        finally:
+            gate.release()
+
     @app.post("/v1/products/index", dependencies=[Depends(authorized)])
     def index_products(request: ProductIndexRequest):
         if not gate.acquire(blocking=False):
@@ -1047,6 +1544,10 @@ def create_app(settings: Settings | None = None):
             return products.upsert([p.model_dump() for p in request.products])
         except ValueError as e:
             raise HTTPException(400, _sanitize_client_message(str(e), fallback="商品参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            if not getattr(err, "_observed_recorded", False):
+                failure("product.index", err)
+            return _vector_unavailable_response(err, fallback_detail="商品向量索引不可用")
         except Exception as error:
             if not getattr(error, "_observed_recorded", False):
                 failure("product.index", error)
@@ -1059,7 +1560,14 @@ def create_app(settings: Settings | None = None):
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "向量检索繁忙")
         try:
-            return products.search(request.query, request.limit)
+            raw_filters = request.filters.model_dump(exclude_none=True) if request.filters is not None else None
+            return products.search(request.query, request.limit, filters=raw_filters)
+        except ValueError as err:
+            raise HTTPException(400, _sanitize_client_message(str(err), fallback="商品检索参数无效")) from None
+        except VectorBackendUnavailableError as err:
+            if not getattr(err, "_observed_recorded", False):
+                failure("product.search", err)
+            return _vector_unavailable_response(err, fallback_detail="商品向量检索不可用")
         except Exception as error:
             if not getattr(error, "_observed_recorded", False):
                 failure("product.search", error)
@@ -1075,6 +1583,10 @@ def create_app(settings: Settings | None = None):
             return products.delete(request.productIds)
         except ValueError as error:
             raise HTTPException(400, _sanitize_client_message(str(error), fallback="商品编号无效")) from None
+        except VectorBackendUnavailableError as err:
+            if not getattr(err, "_observed_recorded", False):
+                failure("product.delete", err)
+            return _vector_unavailable_response(err, fallback_detail="商品向量清理不可用")
         except Exception as error:
             if not getattr(error, "_observed_recorded", False):
                 failure("product.delete", error)
@@ -1114,7 +1626,7 @@ def create_app(settings: Settings | None = None):
     @app.get("/metrics", dependencies=[Depends(authorized)])
     def prometheus_metrics():
         return PlainTextResponse(
-            render_prometheus_metrics(gate.snapshot()),
+            render_prometheus_metrics(gate.snapshot(), vector_backlog=store.runtime.source.get_sync_backlog()),
             media_type="text/plain; version=0.0.4; charset=utf-8",
             headers=_NO_STORE_HEADERS,
         )

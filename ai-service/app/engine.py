@@ -33,7 +33,14 @@ from .observability import record_stage_timings, redact_sensitive_text
 from .provider import IncrementalAnswerExtractor
 from .ranking import reciprocal_rank_contribution, reciprocal_rank_fusion, stable_top_k
 from .reranker import CrossEncoderReranker, LocalCrossFeatureReranker, RerankCandidate, RerankResult
-from .retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore, bm25
+from .retrieval import (
+    INTERNAL_SNIPPET,
+    INTERNAL_TITLE,
+    KnowledgeStore,
+    _last_knowledge_vector_meta,
+    bm25,
+    current_knowledge_vector_meta,
+)
 from .slot_tracker import (
     BUDGET_KEEP,
     CAMPUS_CATEGORY_SYNONYMS,
@@ -1359,30 +1366,40 @@ def answer(
 
     evidence: list[dict[str, Any]] = []
     retrieval_mode = getattr(getattr(store, 'provider', None), 'vector_mode', 'LOCAL_CHAR_NGRAM_DEMO')
-    knowledge_future: Future[tuple[list[dict[str, Any]], str, float]] | None = None
+    knowledge_vector_meta: dict[str, Any] = (
+        store.default_vector_meta(index_type='NONE')
+        if hasattr(store, 'default_vector_meta')
+        else current_knowledge_vector_meta(store)
+    )
+    _last_knowledge_vector_meta.set(knowledge_vector_meta)
+    knowledge_future: Future[tuple[list[dict[str, Any]], str, float, dict[str, Any]]] | None = None
     knowledge_executor: ThreadPoolExecutor | None = None
     knowledge_done = False
 
-    def _run_knowledge_search() -> tuple[list[dict[str, Any]], str, float]:
+    def _run_knowledge_search() -> tuple[list[dict[str, Any]], str, float, dict[str, Any]]:
         t0 = time.perf_counter()
         raw_ev, r_mode = store.search(query, allowed_list, 6, **search_kwargs)
+        kb_meta = current_knowledge_vector_meta(store)
         reconciled_ev = _reconcile_citations(raw_ev, allowed_ids=allowed_set, egress_ids=egress)
-        return reconciled_ev, r_mode, (time.perf_counter() - t0) * 1000.0
+        return reconciled_ev, r_mode, (time.perf_counter() - t0) * 1000.0, kb_meta
 
     def _ensure_knowledge() -> None:
-        nonlocal evidence, retrieval_mode, retrieval_ms, knowledge_done, knowledge_future, knowledge_executor
+        nonlocal evidence, retrieval_mode, retrieval_ms, knowledge_done, knowledge_future, knowledge_executor, knowledge_vector_meta
         if knowledge_done:
             return
         if knowledge_future is not None:
             try:
-                evidence, retrieval_mode, retrieval_ms = knowledge_future.result()
+                evidence, retrieval_mode, retrieval_ms, knowledge_vector_meta = knowledge_future.result()
             finally:
                 knowledge_future = None
                 if knowledge_executor is not None:
                     knowledge_executor.shutdown(wait=False)
                     knowledge_executor = None
         else:
-            evidence, retrieval_mode, retrieval_ms = _run_knowledge_search()
+            evidence, retrieval_mode, retrieval_ms, knowledge_vector_meta = _run_knowledge_search()
+        _last_knowledge_vector_meta.set(knowledge_vector_meta)
+        if _constraints is not None:
+            _constraints['vectorMeta'] = dict(knowledge_vector_meta)
         knowledge_done = True
 
     def _early_return(
@@ -1396,6 +1413,8 @@ def answer(
     ) -> dict:
         if not skip_knowledge:
             _ensure_knowledge()
+        elif _constraints is not None:
+            _constraints['vectorMeta'] = dict(knowledge_vector_meta)
         eff_budget = None if clear_budget_meta else (
             budget_max_cent_override if budget_max_cent_override is not None else model.budget_cent
         )
@@ -2081,6 +2100,8 @@ def answer(
         _timings.update(rec_timings)
     if _trace is not None:
         _trace['selected'] = [r['skuId'] for r in recommendations]
+    if _constraints is not None:
+        _constraints['vectorMeta'] = dict(knowledge_vector_meta)
     response_payload = {
         'answer': text,
         'mode': mode,

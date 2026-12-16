@@ -1215,7 +1215,6 @@ def test_env_only_provider_baseline_and_migrated_lightweight_helpers(tmp_path, m
     ]
 
     monkeypatch.setenv("AI_SERVICE_KEY", SERVICE_KEY)
-    monkeypatch.setenv("AI_DB_PATH", str(tmp_path / "env-only.db"))
     monkeypatch.setenv("RERANK_BASE_URL", "https://rerank.example.com/v1/")
     monkeypatch.setenv("RERANK_API_KEY", "sk-rerank-test")
     monkeypatch.setenv("RERANK_MODEL", "bge-reranker-v2-m3")

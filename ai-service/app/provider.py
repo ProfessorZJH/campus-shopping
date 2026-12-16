@@ -38,7 +38,7 @@ from .provider_stream import (
     StreamDelta, StreamEvent, _DEFAULT_FAKE_EXEC_RE, _LONE_SURROGATE_RE, _contains_surrogate,
     extract_openai_chat_delta, iter_bounded_sse_lines, iter_openai_chat_stream, parse_json_content,
 )
-from .redis_cache import RedisCache
+from .redis_cache import RedisCache, _DEFAULT_EMBED_TTL_SECONDS, _encode_embedding_f32_safe
 
 
 def _is_real_httpx_client() -> bool:
@@ -65,6 +65,7 @@ class _ProviderCore:
         self._clock = clock or time.monotonic
         self.redis_cache = RedisCache(
             url=settings.redis_url,
+            username=getattr(settings, "redis_username", ""),
             password=settings.redis_password,
             namespace=settings.redis_namespace,
         )
@@ -208,7 +209,7 @@ class _ProviderCore:
         cache_hits = 0
         if real_http:
             cache_keys = [self._embed_cache_key(m_text, input_type) for m_text in prepared]
-            cached_map = self.redis_cache.get_json_many(cache_keys)
+            cached_map = self.redis_cache.get_embedding_many(cache_keys)
             for idx, (m_text, cache_key) in enumerate(zip(prepared, cache_keys)):
                 cached = cached_map.get(cache_key)
                 if _valid_vector(cached):
@@ -288,10 +289,14 @@ class _ProviderCore:
                         used_fallback = True
                         vectors = _fetch_batch(fallback_model)
                     for (_, cache_key, orig_indices), vector in zip(slice_items, vectors):
-                        for orig_idx in orig_indices:
-                            resolved[orig_idx] = vector
+                        out_vec = vector
                         if real_http and cache_key and not used_fallback:
-                            to_cache.append((cache_key, vector))
+                            _, quantized = _encode_embedding_f32_safe(vector)
+                            if quantized is not None:
+                                out_vec = quantized
+                                to_cache.append((cache_key, quantized))
+                        for orig_idx in orig_indices:
+                            resolved[orig_idx] = out_vec
             self._embed_breaker.record_success(is_probe=embed_is_probe, generation=embed_gen)
             recorded_outcome = True
         except httpx.HTTPError as error:
@@ -303,7 +308,7 @@ class _ProviderCore:
             if not recorded_outcome:
                 self._embed_breaker.release_probe(is_probe=embed_is_probe, generation=embed_gen)
         if to_cache:
-            self.redis_cache.set_json_many(to_cache, ttl_seconds=86400)
+            self.redis_cache.set_embedding_many(to_cache, ttl_seconds=_DEFAULT_EMBED_TTL_SECONDS)
 
         result = [v for v in resolved if v is not None]
         if len(result) != len(texts) or len({len(v) for v in result}) != 1:

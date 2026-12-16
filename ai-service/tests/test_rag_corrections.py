@@ -1,13 +1,11 @@
 import copy
 import hashlib
 import json
-import sqlite3
 import uuid
 
 from app.engine import FOLLOWUP
 from app.config import Settings
 from app.retrieval import KnowledgeStore
-from app.sqlite_migration import migrate
 from app.slot_tracker import spec_constraints
 from evaluation.dataset import load
 from evaluation.metrics import evidence_metrics
@@ -140,21 +138,12 @@ def test_chunks_strip_unicode_space_and_preserve_emoji():
     assert pieces == ['😀 退款规则']
 
 
-def test_legacy_sqlite_rows_are_not_claimed_as_version_one(tmp_path):
-    path = tmp_path / 'legacy.db'
-    db = sqlite3.connect(path)
-    db.execute('CREATE TABLE docs(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,model TEXT NOT NULL,updated REAL NOT NULL,version INTEGER NOT NULL DEFAULT 1)')
-    db.execute('CREATE TABLE chunks(id TEXT PRIMARY KEY,doc_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,ordinal INTEGER NOT NULL,embedding TEXT NOT NULL,model TEXT NOT NULL)')
-    body = '旧版本知识'
-    db.execute('INSERT INTO docs VALUES(?,?,?,?,?)', ('legacy', hashlib.sha256(('标题\0' + body).encode()).hexdigest(), 'local-char-ngram-v1', 0, 1))
-    db.execute('INSERT INTO chunks VALUES(?,?,?,?,?,?,?)', ('chunk', 'legacy', '标题', body, 0, json.dumps([1.0]), 'local-char-ngram-v1'))
-    db.commit(); db.close()
-    migrate(str(path))
-    store = KnowledgeStore(Settings('test-only-service-key-123456', str(path)))
+def test_stateless_knowledge_rows_do_not_invent_unindexed_docs_and_preserve_version():
+    store = KnowledgeStore(Settings('test-only-service-key-123456'))
     try:
         citations, _ = store.search('旧版本', ['legacy'])
         assert citations == []
-        store.index('legacy', '标题', body, version=7)
+        store.index('legacy', '标题', '旧版本知识', version=7)
         citations, _ = store.search('旧版本', ['legacy'])
         assert citations and citations[0]['documentVersion'] == 7
     finally:

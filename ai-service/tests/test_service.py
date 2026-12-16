@@ -1,5 +1,5 @@
 import json
-"""真实 FastAPI 应用与本地 SQLite 检索测试；不伪装外部模型/Qdrant 已验收。"""
+"""真实 FastAPI 应用与内存向量检索测试；不伪装外部模型/Milvus 已验收。"""
 import base64,json
 import pytest
 from fastapi.testclient import TestClient
@@ -61,7 +61,7 @@ def test_index_retry_is_idempotent(app_client):
     first=index(client,'a','商品资料','水果商品资料'*200).json()['chunks']
     second=index(client,'a','商品资料','水果商品资料'*200).json()['chunks']
     assert first==second
-    assert app.state.store.db.execute('SELECT COUNT(*) FROM chunks').fetchone()[0]==first
+    assert app.state.store.runtime.exact.knowledge_chunk_count()==first
 
 def test_document_version_content_is_immutable(app_client):
     _,client=app_client
@@ -124,10 +124,17 @@ def test_sql_injection_like_query_cannot_read_other_documents(app_client):
     assert not data['citations'] and 'ABCD' not in data['answer']
 
 def test_persistence_survives_restart(tmp_path):
-    s=Settings(KEY,str(tmp_path/'persist.db'));store=KnowledgeStore(s);store.index('d','退款政策','未提货商品可以申请退款');store.close()
-    store=KnowledgeStore(s)
-    assert store.search('未提货退款',['d'])[0][0]['documentId']=='d'
-    store.close()
+    from app.mysql_vector_source import MemoryVectorSource
+    shared_source=MemoryVectorSource()
+    s=Settings(KEY)
+    store=KnowledgeStore(s,vector_source=shared_source)
+    store.index('d','退款政策','未提货商品可以申请退款')
+    store.runtime.exact.close()
+    restarted=KnowledgeStore(s,vector_source=shared_source)
+    try:
+        assert restarted.search('未提货退款',['d'])[0][0]['documentId']=='d'
+    finally:
+        restarted.close()
 
 def test_remote_model_failure_is_explicit_degradation(app_client,monkeypatch):
     app,client=app_client
@@ -340,11 +347,11 @@ def test_execution_capacity_configuration_rejects_invalid_value(tmp_path):
         Settings(api_key=KEY,db_path=str(tmp_path/'invalid.db'),max_concurrent_requests=0).validate()
 
 
-def test_knowledge_delete_ignores_missing_milvus_collection_and_removes_sqlite_rows(tmp_path, monkeypatch):
+def test_knowledge_delete_ignores_missing_milvus_collection_and_removes_chunks(tmp_path, monkeypatch):
     from app.retrieval import KnowledgeStore
     settings = Settings(
         api_key=KEY,
-        db_path=str(tmp_path / 'm404.db'),
+        vector_backend='milvus',
         milvus_uri='https://milvus.test',
         milvus_token='milvus-tok',
         embedding_url='https://emb.test/v1',
@@ -358,8 +365,8 @@ def test_knowledge_delete_ignores_missing_milvus_collection_and_removes_sqlite_r
     try:
         store.index('doc-404', '测试', '这是一段用于验证 Milvus 缺失集合删除容错的文档正文', version=1, external_allowed=False)
         store.delete('doc-404')
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-404',)).fetchone()[0] == 0
-        assert store.db.execute('SELECT COUNT(*) FROM chunks WHERE doc_id=?', ('doc-404',)).fetchone()[0] == 0
+        assert store.vector_source.get_doc_fingerprint('doc-404') is None
+        assert store.vector_source.load_active_knowledge_chunks(allowed_doc_ids=['doc-404']) == []
     finally:
         store.close()
 
@@ -368,7 +375,7 @@ def test_knowledge_index_downgrade_cleans_stale_milvus_and_blocks_delete_race(tm
     from app.retrieval import KnowledgeStore
     settings = Settings(
         api_key=KEY,
-        db_path=str(tmp_path / 'mrace.db'),
+        vector_backend='milvus',
         milvus_uri='https://milvus.test',
         milvus_token='milvus-tok',
         embedding_url='https://emb.test/v1',
@@ -395,7 +402,7 @@ def test_knowledge_index_downgrade_cleans_stale_milvus_and_blocks_delete_race(tm
         monkeypatch.setattr(store.provider, 'embed', embed_while_deleted)
         with pytest.raises(ValueError, match='已删除|已被删除'):
             store.index('doc-race', '竞态', '在索引期间被删除后不得复活本地文档', version=1, external_allowed=True)
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-race',)).fetchone()[0] == 0
+        assert store.vector_source.get_doc_fingerprint('doc-race') is None
 
         # Active delete in progress must block an overlapping index started mid-delete.
         import threading
@@ -415,7 +422,7 @@ def test_knowledge_index_downgrade_cleans_stale_milvus_and_blocks_delete_race(tm
             finally:
                 release.set()
             fut.result(timeout=5)
-        assert store.db.execute('SELECT COUNT(*) FROM docs WHERE id=?', ('doc-overlap',)).fetchone()[0] == 0
+        assert store.vector_source.get_doc_fingerprint('doc-overlap') is None
     finally:
         store.close()
 

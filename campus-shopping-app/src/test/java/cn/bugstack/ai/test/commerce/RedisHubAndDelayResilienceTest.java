@@ -140,7 +140,7 @@ class RedisHubAndDelayResilienceTest {
             throw new IllegalStateException("redis-cache-outage");
         });
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(brokenSecurity, brokenCache, "cs:test:outage"));
+        beans.registerSingleton("redisClients", new RedisClients(brokenSecurity, "cs:test:outage"));
 
         CampusRedisHub outageHub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), mapper, null, outageClock);
         List<Map<String, Object>> localEvents = new CopyOnWriteArrayList<>();
@@ -219,7 +219,7 @@ class RedisHubAndDelayResilienceTest {
         });
 
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test:rt"));
+        beans.registerSingleton("redisClients", new RedisClients(cache, "cs:test:rt"));
         CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), mapper, null, new MutableClock(BASE_TIME));
 
         List<Map<String, Object>> received = new CopyOnWriteArrayList<>();
@@ -424,7 +424,7 @@ class RedisHubAndDelayResilienceTest {
         when(legacyWords.valueRangeReversed(0, 4)).thenReturn(null);
 
         DefaultListableBeanFactory redisBeans = new DefaultListableBeanFactory();
-        redisBeans.registerSingleton("redisClients", new RedisClients(sec, cache, "cs:test:fb"));
+        redisBeans.registerSingleton("redisClients", new RedisClients(cache, "cs:test:fb"));
         CampusRedisHub fallbackHub = new CampusRedisHub(redisBeans.getBeanProvider(RedisClients.class), mapper, null, clock);
         try {
             assertEquals(List.of(), fallbackHub.topDecayedHotKeywords(5, 7), "Redis 返回 null 集合时应安全返回空列表");
@@ -701,7 +701,7 @@ class RedisHubAndDelayResilienceTest {
         });
 
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(security, cache, "cs:test:heal"));
+        beans.registerSingleton("redisClients", new RedisClients(cache, "cs:test:heal"));
         MutableClock clock = new MutableClock(BASE_TIME);
         CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), mapper, null, clock);
 

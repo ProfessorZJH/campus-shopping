@@ -113,10 +113,9 @@ public class ProductionSecurityGuard {
         }
 
         if (!environment.getProperty("campus.redis.enabled", Boolean.class, false)) throw new IllegalStateException("生产会话必须启用安全 Redis");
-        for (String type : new String[] { "security", "cache" }) {
-            if (environment.getProperty("campus.redis." + type + "-password", "").isBlank()) {
-                throw new IllegalStateException("生产 Redis 必须配置认证");
-            }
+        String redisPassword = firstDefined(environment, "campus.redis.password", "REDIS_PASSWORD");
+        if (redisPassword.isBlank()) {
+            throw new IllegalStateException("生产 Redis 必须配置认证");
         }
         String namespace = environment.getProperty("campus.redis.namespace", "");
         if (namespace.isBlank() || "cs:dev".equals(namespace)) throw new IllegalStateException("生产 Redis 必须配置独立命名空间");
@@ -132,7 +131,9 @@ public class ProductionSecurityGuard {
         String aiUrl = firstDefined(environment, "campus.ai.url", "AI_SERVICE_URL").trim();
         String aiKey = firstDefined(environment, "campus.ai.service-key", "AI_SERVICE_KEY");
         boolean requireTlsAi = boolProperty(environment, "campus.security.require-tls-ai", "CAMPUS_SECURITY_REQUIRE_TLS_AI", false);
-        boolean aiFeaturesEnabled = boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
+        boolean aiFeaturesEnabled =
+            boolProperty(environment, "campus.ai.vector.sync-enabled", "VECTOR_SYNC_ENABLED", false) ||
+            boolProperty(environment, "campus.ai.product-sync.enabled", "AI_PRODUCT_VECTOR_SYNC_ENABLED", false);
 
         if (requireTlsAi && aiUrl.isEmpty()) {
             throw new IllegalStateException("启用严格 AI TLS 校验时必须配置合法的 AI_SERVICE_URL");

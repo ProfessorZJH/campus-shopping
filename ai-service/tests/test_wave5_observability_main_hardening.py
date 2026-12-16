@@ -612,11 +612,12 @@ def test_metrics_and_readiness_headers_and_lifespan_graceful_shutdown(tmp_path, 
             assert "\r" not in m.text
             assert KEY not in m.text
 
-            # /ready enforces auth and returns no-store.
+            # /ready enforces auth, returns no-store, and reports stateless storage (no LOCAL_SQLITE).
             rd = client.get("/ready")
             assert rd.status_code == 200
             assert rd.headers["cache-control"] == "no-store"
-            assert rd.json()["storage"] == "UP"
+            assert rd.json()["storage"] in ("MEMORY", "MYSQL_RO")
+            assert rd.json()["vectorBackend"] == "exact"
 
     # Even though products.client.close raised, ALL remaining resources were still cleanly closed and zero secret logged.
     assert closed == ["products.client", "executor:wait=False", "store"]

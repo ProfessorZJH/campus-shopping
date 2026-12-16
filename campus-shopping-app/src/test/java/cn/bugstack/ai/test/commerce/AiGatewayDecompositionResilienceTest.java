@@ -969,14 +969,6 @@ class AiGatewayDecompositionResilienceTest {
         }
 
         @Override
-        public String productSyncCursor() {
-            return null;
-        }
-
-        @Override
-        public void saveProductSyncCursor(String cursor) {}
-
-        @Override
         public boolean coordinateProductSync(Runnable task) {
             task.run();
             return true;

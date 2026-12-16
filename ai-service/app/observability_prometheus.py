@@ -34,6 +34,14 @@ _CORE_OPERATIONS = frozenset(
         "product.index",
         "product.search",
         "product.delete",
+        "vector.embed",
+        "vector.search",
+        "vector.product.upsert",
+        "vector.product.delete",
+        "vector.knowledge.chunk_embed",
+        "vector.knowledge.upsert",
+        "vector.knowledge.delete",
+        "mysql.vector_load",
         "execution_gate.redis",
         "execution_gate.redis_release",
         "stage.retrievalMs",
@@ -57,6 +65,17 @@ _KNOWN_STATIC_ROUTES = frozenset(
         "/v1/products/search",
         "/v1/products/delete",
         "/v1/products/image-search",
+        "/v1/vectors/runtime",
+        "/v1/vectors/embed",
+        "/v1/vectors/search",
+        "/v1/vectors/products/upsert",
+        "/v1/vectors/products/embed-upsert",
+        "/v1/vectors/products/delete",
+        "/v1/vectors/products/invalidate",
+        "/v1/vectors/products/evict",
+        "/v1/vectors/knowledge/chunk-embed",
+        "/v1/vectors/knowledge/upsert",
+        "/v1/vectors/knowledge/delete",
         "/v1/diagnostics",
         "/v1/extract",
     }
@@ -91,7 +110,7 @@ _QUERY_CREDENTIAL_RE = re.compile(
 _SK_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9._-]{4,}")
 _SECRET_ASSIGN_RE = re.compile(
     r"""(?i)(?:["']?([A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|authorization|credential|cookie|prompt))["']?\s*([=:])\s*(?:(?:bearer|basic|token|apikey|api-key|digest)\s+)?(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|[^\s,;}\]]+)"""
-    r"""|\b(password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|x-service-key|authorization|bearer|credential|cookie|prompt)\s+(?:(?:bearer|basic|token|apikey|api-key|digest)\s+)?(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|\S+))"""
+    r"""|\b(password|passwd|pwd|secret|token|api[_-]?key|service[_-]?key|x-ai-service-key|x-service-key|authorization|bearer|credential|cookie|prompt)\s+(?:(?:bearer|basic|token|apikey|api-key|digest)\s+)?(?:"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|\S+))"""
 )
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+\S+")
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,64}$")
@@ -669,6 +688,9 @@ def render_prometheus_exposition(
     route_lat_copy: Mapping[str, list[float]],
     err_reasons_copy: Mapping[tuple[str, str], int],
     gate_snapshot: dict[str, Any] | None = None,
+    vector_search_copy: Mapping[tuple[str, str, str, str, str], int] | None = None,
+    vector_fallback_copy: Mapping[tuple[str, str], int] | None = None,
+    vector_backlog_copy: Mapping[tuple[str, str], int] | None = None,
 ) -> str:
     """将已快照的可公开运维指标经由官方 prometheus_client 渲染为标准 Prometheus 0.0.4 文本（零原始 CR、零 NaN/Inf、零凭据）。"""
     calls_ops: dict[str, int] = {}
@@ -761,8 +783,45 @@ def render_prometheus_exposition(
         ("campus_ai_embedding_cache_misses", "Total embedding cache misses.", "embedding.cache_misses"),
         ("campus_ai_retrieval_cache_hits", "Total retrieval cache hits.", "retrieval.cache_hits"),
         ("campus_ai_retrieval_cache_misses", "Total retrieval cache misses.", "retrieval.cache_misses"),
+        ("campus_redis_cache_shed", "Total non-critical Redis cache writes shed due to 75% memory watermark.", "redis.cache_shed"),
     ):
         families.append(CounterMetricFamily(base_name, help_text, value=float(_safe_nonneg_int(raw_counts.get(count_key, 0)))))
+
+    vec_search_family = CounterMetricFamily(
+        "campus_vector_search",
+        "Total vector search executions by scope, configured/effective backend, degradation flag, and status.",
+        labels=["scope", "configured_backend", "effective_backend", "degraded", "status"],
+    )
+    for labels_tuple in sorted(vector_search_copy or {}):
+        vec_search_family.add_metric(
+            [_sanitize_label_for_client(x) for x in labels_tuple],
+            float(_safe_nonneg_int((vector_search_copy or {})[labels_tuple])),
+        )
+    families.append(vec_search_family)
+
+    vec_fallback_family = CounterMetricFamily(
+        "campus_vector_fallback",
+        "Total vector backend fallback and precheck events by scope and reason.",
+        labels=["scope", "reason"],
+    )
+    for labels_tuple in sorted(vector_fallback_copy or {}):
+        vec_fallback_family.add_metric(
+            [_sanitize_label_for_client(x) for x in labels_tuple],
+            float(_safe_nonneg_int((vector_fallback_copy or {})[labels_tuple])),
+        )
+    families.append(vec_fallback_family)
+
+    vec_backlog_family = GaugeMetricFamily(
+        "campus_vector_sync_backlog",
+        "Unsynced vector projection rows by scope and sync_status (never counts unsynced states as SYNCED).",
+        labels=["scope", "sync_status"],
+    )
+    for scope_lbl, status_lbl in sorted(vector_backlog_copy or {}):
+        vec_backlog_family.add_metric(
+            [_sanitize_label_for_client(scope_lbl), _sanitize_label_for_client(status_lbl)],
+            float(_safe_nonneg_int((vector_backlog_copy or {})[(scope_lbl, status_lbl)])),
+        )
+    families.append(vec_backlog_family)
 
     families.append(
         _build_histogram_metric_family(

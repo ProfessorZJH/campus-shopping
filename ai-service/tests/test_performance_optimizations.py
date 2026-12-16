@@ -105,7 +105,7 @@ def test_product_index_caches_collection_check_and_invalidates_on_client_swap_or
     db.has_collection = counted_has
     s = Settings(
         api_key="perf-unit-test-key-at-least-24",
-        db_path=str(tmp_path / "prod.db"),
+        vector_backend="milvus",
         milvus_uri="http://milvus:19530",
         milvus_token="test:fake",
         embedding_url="https://integrate.api.nvidia.com/v1",

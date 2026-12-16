@@ -48,7 +48,8 @@ SAMPLE_OFFERS = [
 
 
 def _make_settings(tmp_path: Path, **overrides) -> Settings:
-    kwargs = dict(api_key=SERVICE_KEY, db_path=str(tmp_path / "knowledge.sqlite3"))
+    del tmp_path
+    kwargs = dict(api_key=SERVICE_KEY)
     kwargs.update(overrides)
     return Settings(**kwargs)
 

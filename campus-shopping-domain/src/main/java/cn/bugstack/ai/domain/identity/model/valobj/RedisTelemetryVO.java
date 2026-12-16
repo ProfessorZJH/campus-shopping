@@ -2,7 +2,7 @@ package cn.bugstack.ai.domain.identity.model.valobj;
 
 import java.util.List;
 
-/** 双 Redis 运行态遥测快照（仅平台管理员可见，不含任何凭据或用户隐私）。 */
+/** 单 Redis 7.4 运行态遥测快照（ADR-026，保留 securityConnected/cacheConnected 兼容字段；仅平台管理员可见，不含任何凭据或用户隐私）。 */
 public record RedisTelemetryVO(
     boolean redisEnabled,
     boolean securityConnected,

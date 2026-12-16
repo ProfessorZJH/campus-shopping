@@ -265,7 +265,7 @@ class InsightsRetryAndFavoriteConsistencyTest {
         });
 
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("redisClients", new RedisClients(secClient, cacheClient, "cs:test:cr05"));
+        beans.registerSingleton("redisClients", new RedisClients(cacheClient, "cs:test:cr05"));
 
         CampusRedisHub hub = new CampusRedisHub(beans.getBeanProvider(RedisClients.class), new ObjectMapper(), null, FIXED_CLOCK);
         try {

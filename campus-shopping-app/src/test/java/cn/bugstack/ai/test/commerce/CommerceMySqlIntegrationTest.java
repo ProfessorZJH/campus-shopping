@@ -161,6 +161,9 @@ class CommerceMySqlIntegrationTest {
     cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository syncResources;
 
     @Autowired
+    cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository vectorSyncRepo;
+
+    @Autowired
     cn.bugstack.ai.domain.trading.service.IOrderQueryService expiryQuery;
 
     @Autowired
@@ -182,8 +185,8 @@ class CommerceMySqlIntegrationTest {
     @DynamicPropertySource
     static void db(DynamicPropertyRegistry r) {
         String url = System.getenv("MYSQL_TEST_URL");
-        if (url == null || !url.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?")) throw new IllegalStateException(
-            "必须使用专用测试库 campus_shopping_it"
+        if (url == null || !url.matches("jdbc:mysql://[^/]+/(?:campus_shopping_it|campus_v4_it_[a-z0-9]{4,16})(?:\\?.*)?")) throw new IllegalStateException(
+            "必须使用专用测试库 campus_shopping_it 或 campus_v4_it_<rand>"
         );
         String user = System.getenv("MYSQL_TEST_USERNAME"),
             pass = System.getenv("MYSQL_TEST_PASSWORD");
@@ -201,7 +204,8 @@ class CommerceMySqlIntegrationTest {
 
     @BeforeEach
     void fixture() {
-        assertEquals("campus_shopping_it", jdbc.queryForObject("SELECT DATABASE()", String.class));
+        String activeDb = jdbc.queryForObject("SELECT DATABASE()", String.class);
+        assertTrue(activeDb != null && activeDb.matches("campus_shopping_it|campus_v4_it_[a-z0-9]{4,16}"));
         // 固定表清单，绝不拼接用户输入。JUnit 默认顺序执行，CI 不启用并行测试类。
         for (String table : List.of(
             "ai_proposal",
@@ -210,7 +214,8 @@ class CommerceMySqlIntegrationTest {
             "ai_document",
             "ai_document_root",
             "ai_knowledge_usage",
-            "ai_sync_checkpoint",
+            "ai_product_vector",
+            "ai_knowledge_chunk",
             "ai_knowledge_base",
             "ful_pickup_verification",
             "ful_pickup_task",
@@ -262,7 +267,7 @@ class CommerceMySqlIntegrationTest {
     org.mybatis.spring.SqlSessionTemplate sqlSession;
 
     @Test
-    @EnabledIfEnvironmentVariable(named = "REDIS_TEST_CACHE_ADDRESS", matches = ".+")
+    @EnabledIfEnvironmentVariable(named = "REDIS_TEST_ADDRESS", matches = ".+")
     void merchantCacheLateFillUsesDatabaseVersionAndRollbackPreservesDisplay() throws Exception {
         String id = merchant.id();
         var read = new CountDownLatch(1);
@@ -1104,13 +1109,13 @@ class CommerceMySqlIntegrationTest {
 
     @Test
     void durableCursorAndExpiryKeysetUseCurrentDatabaseFacts() {
-        var resources = syncResources;
-        assertEquals("", resources.productSyncCursor());
-        resources.saveProductSyncCursor("p-cursor");
-        assertEquals("p-cursor", jdbc.queryForObject("SELECT last_id FROM ai_sync_checkpoint WHERE id='product-vector'", String.class));
-        assertEquals("p-cursor", resources.productSyncCursor());
         var first = product(1);
         var second = product(1);
+        var firstVec = vectorSyncRepo.findProductVector(first.getId());
+        assertNotNull(firstVec, "新建已发布商品必须在同一事务内持久化 ai_product_vector 状态行");
+        assertEquals("PENDING", firstVec.syncStatus());
+        assertEquals(2L, firstVec.sourceVersion(), "新建草稿(v1)后立即发布(v2)，source_version 应单调推进至 2");
+        assertTrue(syncResources.coordinateVectorSync(() -> {}));
         var ids = catalogSearch.scanIdsAfter("", 1);
         assertEquals(1, ids.size());
         assertEquals(1, catalogSearch.scanIdsAfter(ids.get(0), 1).size());
@@ -2782,14 +2787,81 @@ class CommerceMySqlIntegrationTest {
         doReturn("内部采购口令_fresh_ready").when(aiEngine).extract("rules.md", "text/markdown", firstPayload);
         doReturn("内部采购口令_fail_then_recover").when(aiEngine).extract("retry.md", "text/markdown", secondPayload);
         doReturn("平台内部规则_fresh_ready").when(aiEngine).extract("platform.md", "text/markdown", platformPayload);
-        doNothing().when(aiEngine).index(anyString(), eq("商户内部资料"), anyString(), eq(1), eq(false));
-        doNothing().when(aiEngine).index(anyString(), eq("平台内部资料"), anyString(), eq(1), eq(false));
+        byte[] unitVecBlob = java.nio.ByteBuffer.allocate(16)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(1.0f)
+            .putFloat(0.0f)
+            .putFloat(0.0f)
+            .putFloat(0.0f)
+            .array();
+        String unitVecB64 = VectorSyncModels.encodeBase64(unitVecBlob);
+        doAnswer(inv -> {
+            String docId = inv.getArgument(0);
+            int ver = inv.getArgument(1);
+            String title = inv.getArgument(2);
+            String content = inv.getArgument(3);
+            return new VectorSyncModels.KnowledgeChunkEmbedResult(
+                docId,
+                ver,
+                VectorSyncModels.LOCAL_INTERNAL_MODEL,
+                4,
+                List.of(
+                    new VectorSyncModels.EmbeddedKnowledgeChunk(
+                        VectorSyncModels.knowledgeChunkId(docId, 0),
+                        0,
+                        title,
+                        content,
+                        VectorSyncModels.sha256Hex(content),
+                        unitVecBlob,
+                        unitVecB64,
+                        1.0d
+                    )
+                )
+            );
+        })
+            .when(aiEngine)
+            .chunkEmbedKnowledge(anyString(), eq(1), eq("商户内部资料"), anyString(), eq(false));
+        doAnswer(inv -> {
+            String docId = inv.getArgument(0);
+            int ver = inv.getArgument(1);
+            String title = inv.getArgument(2);
+            String content = inv.getArgument(3);
+            return new VectorSyncModels.KnowledgeChunkEmbedResult(
+                docId,
+                ver,
+                VectorSyncModels.LOCAL_INTERNAL_MODEL,
+                4,
+                List.of(
+                    new VectorSyncModels.EmbeddedKnowledgeChunk(
+                        VectorSyncModels.knowledgeChunkId(docId, 0),
+                        0,
+                        title,
+                        content,
+                        VectorSyncModels.sha256Hex(content),
+                        unitVecBlob,
+                        unitVecB64,
+                        1.0d
+                    )
+                )
+            );
+        })
+            .when(aiEngine)
+            .chunkEmbedKnowledge(anyString(), eq(1), eq("平台内部资料"), anyString(), eq(false));
 
-        // CR-08 回归：MERCHANT_INTERNAL / PLATFORM_INTERNAL 不触发外部审计写入，
-        // 在 Propagation.NEVER 外层同步下，completeIndex 内层事务提交后必须立即读到最新 READY，绝不能命中陈旧 L1 缓存返回 PENDING。
+        // CR-08 & Wave 2 回归：MERCHANT_INTERNAL / PLATFORM_INTERNAL 走本地模型零外发切片落库，
+        // 在 Propagation.NEVER 外层同步下，内层事务提交后必须立即读到最新 READY，绝不能命中陈旧 L1 缓存返回 PENDING。
         KnowledgeDocumentVO uploaded = knowledge.upload(owner, merchantInternalBase.id(), null, "商户内部资料", "rules.md", "text/markdown", firstPayload);
         assertEquals("READY", uploaded.indexStatus());
         assertEquals("", uploaded.error());
+        assertEquals(
+            1,
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_knowledge_chunk WHERE document_id=? AND external_allowed=0 AND embedding_model=?",
+                Integer.class,
+                uploaded.id(),
+                VectorSyncModels.LOCAL_INTERNAL_MODEL
+            )
+        );
         knowledge.publish(owner, uploaded.id());
         assertEquals("PUBLISHED", aiState.document(uploaded.id()).status());
 
@@ -2805,12 +2877,39 @@ class CommerceMySqlIntegrationTest {
         assertEquals("READY", platformUploaded.indexStatus());
 
         // 索引依赖失败时同样必须立即读到最新 FAILED（而非陈旧 PENDING），并在恢复重试后立即读到 READY。
-        doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(aiEngine).index(anyString(), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        doThrow(new AppException(ResponseCode.AI_UNAVAILABLE))
+            .when(aiEngine)
+            .chunkEmbedKnowledge(anyString(), eq(1), eq("失败恢复资料"), anyString(), eq(false));
         KnowledgeDocumentVO failed = knowledge.upload(owner, merchantInternalBase.id(), null, "失败恢复资料", "retry.md", "text/markdown", secondPayload);
         assertEquals("FAILED", failed.indexStatus());
         assertFalse(failed.error().isBlank());
 
-        doNothing().when(aiEngine).index(eq(failed.id()), eq("失败恢复资料"), anyString(), eq(1), eq(false));
+        doAnswer(inv -> {
+            String docId = inv.getArgument(0);
+            int ver = inv.getArgument(1);
+            String title = inv.getArgument(2);
+            String content = inv.getArgument(3);
+            return new VectorSyncModels.KnowledgeChunkEmbedResult(
+                docId,
+                ver,
+                VectorSyncModels.LOCAL_INTERNAL_MODEL,
+                4,
+                List.of(
+                    new VectorSyncModels.EmbeddedKnowledgeChunk(
+                        VectorSyncModels.knowledgeChunkId(docId, 0),
+                        0,
+                        title,
+                        content,
+                        VectorSyncModels.sha256Hex(content),
+                        unitVecBlob,
+                        unitVecB64,
+                        1.0d
+                    )
+                )
+            );
+        })
+            .when(aiEngine)
+            .chunkEmbedKnowledge(eq(failed.id()), eq(1), eq("失败恢复资料"), anyString(), eq(false));
         KnowledgeDocumentVO recovered = knowledge.index(owner, failed.id());
         assertEquals("READY", recovered.indexStatus());
         assertEquals("", recovered.error());

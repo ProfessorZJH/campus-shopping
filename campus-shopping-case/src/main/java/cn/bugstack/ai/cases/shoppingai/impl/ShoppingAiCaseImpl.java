@@ -15,6 +15,7 @@ import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
@@ -86,6 +87,12 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
 
     @Value("${campus.ai.recall.shutdown-timeout-seconds:5}")
     private int recallShutdownTimeoutSeconds = 5;
+
+    @Value("${campus.ai.vector.backend:exact}")
+    private String configuredVectorBackend = "exact";
+
+    @Autowired(required = false)
+    private IVectorTelemetryPort vectorTelemetry;
 
     public ShoppingAiCaseImpl(
         IConversationService conversations,
@@ -184,6 +191,7 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
 
     @Override
     public void start() {
+        candidateResolver.configureVectorTelemetry(vectorTelemetry, configuredVectorBackend);
         if (recallLifecycleRunning.compareAndSet(false, true)) {
             candidateResolver.configureManagedExecutor(
                 recallCorePoolSize,

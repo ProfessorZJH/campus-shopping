@@ -29,7 +29,7 @@ import org.redisson.client.codec.StringCodec;
 import org.redisson.client.protocol.ScoredEntry;
 
 /**
- * 热搜榜、热销榜（UTC 日分桶指数半衰期衰减）、ItemCF 共购关联与用户足迹协作者（redis-cache）：
+ * 热搜榜、热销榜（UTC 日分桶指数半衰期衰减）、ItemCF 共购关联与用户足迹协作者（单 Redis 7.4，ADR-026）：
  * Redis 写入采用单次 RBatch 管线零额外 RTT，非幂等 ZINCRBY 仅在 afterCommit 后做单次 best-effort 写入、严禁异步重试翻倍；
  * 无 Redis 或 Redis 异常时回落严格有界的本地内存结构并记录降级与回落诊断计数。
  */
@@ -37,8 +37,13 @@ import org.redisson.client.protocol.ScoredEntry;
 final class RedisHotRankingSupport {
 
     private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.BASIC_ISO_DATE;
+    static final int MAX_RANK_ZSET_CARDINALITY = 2000;
+    static final int MAX_COPURCHASE_ZSET_CARDINALITY = 64;
     private static final int MAX_FOOTPRINTS = 30;
     private static final Duration DAILY_BUCKET_TTL = Duration.ofDays(14);
+    private static final Duration CUMULATIVE_RANK_TTL = Duration.ofDays(90);
+    private static final Duration COPURCHASE_TTL = Duration.ofDays(30);
+    private static final Duration FOOTPRINT_TTL = Duration.ofDays(30);
     static final int MAX_DAILY_WINDOW_DAYS = 14;
     static final int DEFAULT_WINDOW_DAYS = 7;
     static final double DEFAULT_HALF_LIFE_DAYS = 3.0d;
@@ -54,6 +59,7 @@ final class RedisHotRankingSupport {
     private final IntSupplier rankingWindowDaysSupplier;
     private final DoubleSupplier rankingHalfLifeDaysSupplier;
     private final AtomicLong degradedRedisFallbacks;
+    private final RedisMemoryWatermarkProbe watermarkProbe;
     private final AtomicLong hotRankingFallbackHits = new AtomicLong();
 
     private final Object hotwordsLock = new Object();
@@ -80,7 +86,8 @@ final class RedisHotRankingSupport {
         Clock clock,
         IntSupplier rankingWindowDaysSupplier,
         DoubleSupplier rankingHalfLifeDaysSupplier,
-        AtomicLong degradedRedisFallbacks
+        AtomicLong degradedRedisFallbacks,
+        RedisMemoryWatermarkProbe watermarkProbe
     ) {
         this.redisSupplier = redisSupplier;
         this.afterCommitRunner = afterCommitRunner;
@@ -88,6 +95,7 @@ final class RedisHotRankingSupport {
         this.rankingWindowDaysSupplier = rankingWindowDaysSupplier;
         this.rankingHalfLifeDaysSupplier = rankingHalfLifeDaysSupplier;
         this.degradedRedisFallbacks = degradedRedisFallbacks;
+        this.watermarkProbe = watermarkProbe != null ? watermarkProbe : new RedisMemoryWatermarkProbe(clock);
     }
 
     long fallbackHits() {
@@ -113,17 +121,20 @@ final class RedisHotRankingSupport {
         if (clean.length() < 2 || clean.length() > 30) return;
         String utcDay = todayUtcKey();
         RedisClients redis = redisSupplier.get();
-        if (redis != null) {
+        if (redis != null && redis.client() != null && !watermarkProbe.shouldShedWrite(redis.client(), "hotwords")) {
             try {
-                // 单次 RBatch 同时写入累计热搜与 UTC 日分桶热搜（14 天 TTL），零额外 RTT。
-                RBatch batch = redis.cache().createBatch();
+                // 单次 RBatch 同时写入累计热搜（上限 2,000 + 90 天 TTL）与 UTC 日分桶热搜（上限 2,000 + 14 天 TTL），零额外 RTT。
+                RBatch batch = redis.client().createBatch();
                 RScoredSortedSetAsync<String> hotwords = batch.getScoredSortedSet(redis.namespace() + ":rank:hotwords", StringCodec.INSTANCE);
                 RScoredSortedSetAsync<String> dailyHotwords = batch.getScoredSortedSet(
                     redis.namespace() + ":rank:hotwords:day:" + utcDay,
                     StringCodec.INSTANCE
                 );
                 hotwords.addScoreAsync(clean, 1.0);
+                hotwords.removeRangeByRankAsync(0, -(MAX_RANK_ZSET_CARDINALITY + 1));
+                hotwords.expireAsync(CUMULATIVE_RANK_TTL);
                 dailyHotwords.addScoreAsync(clean, 1.0);
+                dailyHotwords.removeRangeByRankAsync(0, -(MAX_RANK_ZSET_CARDINALITY + 1));
                 dailyHotwords.expireAsync(DAILY_BUCKET_TTL);
                 batch.execute();
                 return;
@@ -142,14 +153,14 @@ final class RedisHotRankingSupport {
         if (userId == null || userId.isBlank() || productId == null || productId.isBlank()) return;
         long now = clock.millis();
         RedisClients redis = redisSupplier.get();
-        if (redis != null) {
+        if (redis != null && redis.client() != null && !watermarkProbe.shouldShedWrite(redis.client(), "footprint")) {
             try {
                 // 单次管线完成足迹写入、按排名裁剪至最新 30 条与续期，避免每次商品详情页产生 4 次串行 RTT。
-                RBatch batch = redis.cache().createBatch();
+                RBatch batch = redis.client().createBatch();
                 RScoredSortedSetAsync<String> set = batch.getScoredSortedSet(redis.namespace() + ":footprint:" + userId, StringCodec.INSTANCE);
                 set.addAsync((double) now, productId);
                 set.removeRangeByRankAsync(0, -(MAX_FOOTPRINTS + 1));
-                set.expireAsync(Duration.ofDays(30));
+                set.expireAsync(FOOTPRINT_TTL);
                 batch.execute();
                 return;
             } catch (RuntimeException error) {
@@ -182,7 +193,7 @@ final class RedisHotRankingSupport {
                 List<String> decayed = readDecayedRankFromRedis(redis, ":rank:hotwords:day:", cap, windowDays);
                 if (!decayed.isEmpty()) return decayed;
                 hotRankingFallbackHits.incrementAndGet();
-                RScoredSortedSet<String> legacy = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:hotwords", StringCodec.INSTANCE);
+                RScoredSortedSet<String> legacy = redis.client().getScoredSortedSet(redis.namespace() + ":rank:hotwords", StringCodec.INSTANCE);
                 return safeCopyStrings(legacy.valueRangeReversed(0, cap - 1));
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -208,7 +219,7 @@ final class RedisHotRankingSupport {
                 List<String> decayed = readDecayedRankFromRedis(redis, ":rank:sales:campus:day:", cap, windowDays);
                 if (!decayed.isEmpty()) return decayed;
                 hotRankingFallbackHits.incrementAndGet();
-                RScoredSortedSet<String> legacy = redis.cache().getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
+                RScoredSortedSet<String> legacy = redis.client().getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
                 return safeCopyStrings(legacy.valueRangeReversed(0, cap - 1));
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -226,7 +237,7 @@ final class RedisHotRankingSupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RScoredSortedSet<String> set = redis.cache().getScoredSortedSet(redis.namespace() + ":rec:copurchase:" + productId, StringCodec.INSTANCE);
+                RScoredSortedSet<String> set = redis.client().getScoredSortedSet(redis.namespace() + ":rec:copurchase:" + productId, StringCodec.INSTANCE);
                 return safeCopyStrings(set.valueRangeReversed(0, cap - 1));
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -243,7 +254,7 @@ final class RedisHotRankingSupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RScoredSortedSet<String> set = redis.cache().getScoredSortedSet(redis.namespace() + ":footprint:" + userId, StringCodec.INSTANCE);
+                RScoredSortedSet<String> set = redis.client().getScoredSortedSet(redis.namespace() + ":footprint:" + userId, StringCodec.INSTANCE);
                 return safeCopyStrings(set.valueRangeReversed(0, cap - 1));
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -263,7 +274,7 @@ final class RedisHotRankingSupport {
     private void updateSalesRank(List<String> distinct, Map<String, String> categories, Map<String, Integer> quantities) {
         String utcDay = todayUtcKey();
         RedisClients redis = redisSupplier.get();
-        if (redis != null) {
+        if (redis != null && redis.client() != null && !watermarkProbe.shouldShedWrite(redis.client(), "sales_rank")) {
             try {
                 writeSalesRankToRedis(redis, distinct, categories, quantities, utcDay);
                 return;
@@ -287,10 +298,11 @@ final class RedisHotRankingSupport {
         Map<String, Integer> quantities,
         String utcDay
     ) {
-        // 使用单次 Redis 管线批量更新累计热销榜、按 UTC 日分桶热销榜（14 天 TTL）与共购矩阵，不增加额外 RTT。
-        RBatch batch = redis.cache().createBatch();
+        // 使用单次 Redis 管线批量更新累计热销榜（2,000 封顶 + 90d TTL）、日分桶热销榜（2,000 封顶 + 14d TTL）与共购矩阵（64 封顶 + 30d TTL）。
+        RBatch batch = redis.client().createBatch();
         RScoredSortedSetAsync<String> campusRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:campus", StringCodec.INSTANCE);
         RScoredSortedSetAsync<String> dailySalesRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:campus:day:" + utcDay, StringCodec.INSTANCE);
+        Map<String, RScoredSortedSetAsync<String>> touchedCategories = new LinkedHashMap<>();
         for (String pid : distinct) {
             Integer rawQty = quantities.get(pid);
             int qty = rawQty == null ? 1 : Math.max(1, rawQty);
@@ -298,11 +310,20 @@ final class RedisHotRankingSupport {
             dailySalesRank.addScoreAsync(pid, qty);
             String cat = categories.get(pid);
             if (cat != null && !cat.isBlank()) {
-                RScoredSortedSetAsync<String> catRank = batch.getScoredSortedSet(redis.namespace() + ":rank:sales:cat:" + cat, StringCodec.INSTANCE);
+                RScoredSortedSetAsync<String> catRank = touchedCategories.computeIfAbsent(cat, c ->
+                    batch.getScoredSortedSet(redis.namespace() + ":rank:sales:cat:" + c, StringCodec.INSTANCE)
+                );
                 catRank.addScoreAsync(pid, qty);
             }
         }
+        campusRank.removeRangeByRankAsync(0, -(MAX_RANK_ZSET_CARDINALITY + 1));
+        campusRank.expireAsync(CUMULATIVE_RANK_TTL);
+        dailySalesRank.removeRangeByRankAsync(0, -(MAX_RANK_ZSET_CARDINALITY + 1));
         dailySalesRank.expireAsync(DAILY_BUCKET_TTL);
+        for (RScoredSortedSetAsync<String> catRank : touchedCategories.values()) {
+            catRank.removeRangeByRankAsync(0, -(MAX_RANK_ZSET_CARDINALITY + 1));
+            catRank.expireAsync(CUMULATIVE_RANK_TTL);
+        }
         int pairLimit = Math.min(distinct.size(), MAX_COPURCHASE_PAIR_ITEMS);
         if (pairLimit >= 2) {
             for (int i = 0; i < pairLimit; i++) {
@@ -311,6 +332,8 @@ final class RedisHotRankingSupport {
                 for (int j = 0; j < pairLimit; j++) {
                     if (i != j) coSet.addScoreAsync(distinct.get(j), 1.0);
                 }
+                coSet.removeRangeByRankAsync(0, -(MAX_COPURCHASE_ZSET_CARDINALITY + 1));
+                coSet.expireAsync(COPURCHASE_TTL);
             }
         }
         batch.execute();
@@ -359,7 +382,7 @@ final class RedisHotRankingSupport {
     private List<String> readDecayedRankFromRedis(RedisClients redis, String dailyKeyPrefix, int cap, int windowDays) {
         LocalDate today = todayUtcDate();
         int fetchLimit = Math.min(200, Math.max(cap * 4, 50));
-        RBatch batch = redis.cache().createBatch();
+        RBatch batch = redis.client().createBatch();
         List<RFuture<Collection<ScoredEntry<String>>>> futures = new ArrayList<>(windowDays);
         for (int age = 0; age < windowDays; age++) {
             String dayKey = redis.namespace() + dailyKeyPrefix + today.minusDays(age).format(DAY_FMT);

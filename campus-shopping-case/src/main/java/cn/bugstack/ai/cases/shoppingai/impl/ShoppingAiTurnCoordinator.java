@@ -640,10 +640,26 @@ final class ShoppingAiTurnCoordinator {
                   safe.latencyMs(),
                   safe.budgetMaxCent(),
                   safe.specConstrained(),
-                  committedBlocks
+                  committedBlocks,
+                  safe.vectorMeta()
               );
         reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
-        return new ChatResult(conversation, finalAnswer, proposal);
+        boolean productDegraded = context.candidateSnapshot().semanticDegraded();
+        boolean knowledgeDegraded = finalAnswer.vectorMeta() != null && finalAnswer.vectorMeta().degraded();
+        String degradeReason =
+            context.candidateSnapshot().semanticDegradeReason() != null
+                ? context.candidateSnapshot().semanticDegradeReason()
+                : finalAnswer.vectorMeta() != null
+                  ? finalAnswer.vectorMeta().degradeReason()
+                  : null;
+        return new ChatResult(
+            conversation,
+            finalAnswer,
+            proposal,
+            productDegraded || knowledgeDegraded,
+            degradeReason,
+            context.candidateSnapshot().productVectorMeta()
+        );
     }
 
     private static void emitStage(
@@ -1382,7 +1398,8 @@ final class ShoppingAiTurnCoordinator {
             answer.latencyMs(),
             answer.budgetMaxCent(),
             specConstrained,
-            authorityBlocks
+            authorityBlocks,
+            answer.vectorMeta()
         );
     }
 

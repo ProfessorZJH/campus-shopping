@@ -114,6 +114,7 @@ class DeepOptimizationJavaCoreTest {
     @Test
     void candidateResolverFansOutConcurrentlyPropagatesMdcAndPreservesDeterministicFusion() {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -164,6 +165,7 @@ class DeepOptimizationJavaCoreTest {
     @Test
     void candidateResolverDegradesSlowSemanticBranchWithinBudgetAndPreservesExceptionSemantics() {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -675,7 +677,7 @@ class DeepOptimizationJavaCoreTest {
         // 4B. Redis RBatch 零额外 RTT 写入日分桶（非幂等 ZINCRBY 失败绝不异步重试翻倍） + 智能回落累计榜 + realtime publish 异步补偿恢复
         RedissonClient secClient = mock(RedissonClient.class);
         RedissonClient cacheClient = mock(RedissonClient.class);
-        RedisClients redisClients = new RedisClients(secClient, cacheClient, "cs:test:opt");
+        RedisClients redisClients = new RedisClients(cacheClient, "cs:test:opt");
         DefaultListableBeanFactory redisBeans = new DefaultListableBeanFactory();
         redisBeans.registerSingleton("redisClients", redisClients);
 
@@ -811,6 +813,7 @@ class DeepOptimizationJavaCoreTest {
     @Test
     void candidateResolverDoesNotResurrectPoolAfterShutdownAndRestoresWorkerMdc() throws Exception {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -1008,7 +1011,7 @@ class DeepOptimizationJavaCoreTest {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-06T10:00:00Z"));
         RedissonClient secClient = mock(RedissonClient.class);
         RedissonClient cacheClient = mock(RedissonClient.class);
-        RedisClients redisClients = new RedisClients(secClient, cacheClient, "cs:test:edge");
+        RedisClients redisClients = new RedisClients(cacheClient, "cs:test:edge");
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         beans.registerSingleton("redisClients", redisClients);
 

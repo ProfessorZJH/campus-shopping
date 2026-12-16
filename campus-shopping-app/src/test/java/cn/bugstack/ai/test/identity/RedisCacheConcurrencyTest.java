@@ -20,7 +20,6 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @EnabledIfEnvironmentVariable(named = "REDIS_TEST_ADDRESS", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "REDIS_TEST_CACHE_ADDRESS", matches = ".+")
 class RedisCacheConcurrencyTest {
 
     private RedisClients clients;
@@ -28,15 +27,9 @@ class RedisCacheConcurrencyTest {
 
     @BeforeEach
     void setup() {
-        String security = System.getenv("REDIS_TEST_ADDRESS"),
-            display = System.getenv("REDIS_TEST_CACHE_ADDRESS");
-        RedisInfrastructureConfig.validateSeparateInstances(security, display);
+        String address = System.getenv("REDIS_TEST_ADDRESS");
         String password = System.getenv().getOrDefault("REDIS_TEST_PASSWORD", "");
-        clients = new RedisClients(
-            RedisInfrastructureConfig.client(security, "", password),
-            RedisInfrastructureConfig.client(display, "", password),
-            "cs:test:cache:" + UUID.randomUUID()
-        );
+        clients = new RedisClients(RedisInfrastructureConfig.client(address, "", password), "cs:test:cache:" + UUID.randomUUID());
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("clients", clients);
         cache = new DisplayCache(beans.getBeanProvider(RedisClients.class), new ObjectMapper());
@@ -164,7 +157,7 @@ class RedisCacheConcurrencyTest {
     }
 
     @Test
-    void categoriesAlwaysReadDatabaseAndSecurityFailureLeavesCacheUsable() {
+    void categoriesAlwaysReadDatabaseAndSingleRedisOutageFailsClosedForQuotaWhileCacheFailsOpen() {
         var dao = mock(ICatalogDao.class);
         var repository = new CatalogRepository();
         ReflectionTestUtils.setField(repository, "dao", dao);
@@ -174,8 +167,20 @@ class RedisCacheConcurrencyTest {
         );
         assertEquals("old", repository.displayCategories().get(0).name());
         assertEquals("new", repository.displayCategories().get(0).name());
-        clients.security().shutdown();
         assertEquals("cached", cache.read("isolated", 10, new TypeReference<String>() {}, () -> "cached"));
-        assertEquals("cached", cache.read("isolated", 10, new TypeReference<String>() {}, () -> "fallback"));
+        assertEquals(
+            "cached",
+            cache.read("isolated", 10, new TypeReference<String>() {}, () -> {
+                throw new AssertionError("单 Redis 正常时应命中展示缓存");
+            })
+        );
+        // ADR-026 单 Redis：关闭共享客户端后，安全限流必须 fail-closed，而展示缓存必须 fail-open 回源数据库。
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("clients", clients);
+        var quota = new RequestQuotaRepository(beans.getBeanProvider(RedisClients.class));
+        clients.client().shutdown();
+        assertThrows(RuntimeException.class, () -> quota.acquire("outage", "subject", 2, 60));
+        assertEquals("fallback", cache.read("isolated", 10, new TypeReference<String>() {}, () -> "fallback"));
+        assertTrue(cache.failures() > 0);
     }
 }

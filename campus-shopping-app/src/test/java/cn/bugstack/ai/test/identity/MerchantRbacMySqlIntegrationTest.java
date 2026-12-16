@@ -42,8 +42,8 @@ class MerchantRbacMySqlIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         String url = System.getenv("MYSQL_TEST_URL");
-        if (url == null || !url.matches("jdbc:mysql://[^/]+/campus_shopping_it(?:\\?.*)?")) throw new IllegalStateException(
-            "RBAC 测试只允许使用 campus_shopping_it"
+        if (url == null || !url.matches("jdbc:mysql://[^/]+/(?:campus_shopping_it|campus_v4_it_[a-z0-9]{4,16})(?:\\?.*)?")) throw new IllegalStateException(
+            "RBAC 测试只允许使用 campus_shopping_it 或 campus_v4_it_<rand>"
         );
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> System.getenv("MYSQL_TEST_USERNAME"));

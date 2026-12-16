@@ -13,29 +13,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
-/** 本类独占启动的 Redis 子进程；绝不对外部配置地址发送关闭命令。 */
+/** 本类独占启动的单 Redis 子进程（ADR-026）；验证单实例故障时限流失败关闭而展示缓存 fail-open 回源。 */
 @EnabledIfEnvironmentVariable(named = "REDIS_TEST_SERVER_COMMAND", matches = ".+")
 class RedisServerFaultIsolationTest {
 
     @Test
-    void cacheServerOutageDoesNotBreakSecurityQuota() throws Exception {
-        outage(true);
-    }
-
-    @Test
-    void securityServerOutageDoesNotBreakDisplayCache() throws Exception {
-        outage(false);
-    }
-
-    private void outage(boolean stopCache) throws Exception {
+    void singleRedisOutageFailsClosedForSecurityQuotaWhileDisplayCacheFailsOpen() throws Exception {
         try (
-            var security = new TestServer();
-            var display = new TestServer();
-            var clients = new RedisClients(
-                RedisInfrastructureConfig.client(security.address(), "", ""),
-                RedisInfrastructureConfig.client(display.address(), "", ""),
-                "cs:test:fault:" + UUID.randomUUID()
-            )
+            var server = new TestServer();
+            var clients = new RedisClients(RedisInfrastructureConfig.client(server.address(), "", ""), "cs:test:fault:" + UUID.randomUUID())
         ) {
             var beans = new DefaultListableBeanFactory();
             beans.registerSingleton("clients", clients);
@@ -45,16 +31,10 @@ class RedisServerFaultIsolationTest {
             var type = new TypeReference<String>() {};
             assertEquals(0, quota.acquire("isolation", "source", 2, 60));
             assertEquals("cached", cache.read("item", 10, type, () -> "cached"));
-            (stopCache ? display : security).close();
-            if (stopCache) {
-                assertEquals("database", cache.read("item", 10, type, () -> "database"));
-                assertTrue(cache.failures() > 0);
-                assertEquals(0, quota.acquire("isolation", "source", 2, 60));
-                assertTrue(quota.acquire("isolation", "source", 2, 60) > 0);
-            } else {
-                assertThrows(RuntimeException.class, () -> quota.acquire("isolation", "source", 2, 60));
-                assertEquals("cached", cache.read("item", 10, type, () -> "database"));
-            }
+            server.close();
+            assertEquals("database", cache.read("item", 10, type, () -> "database"));
+            assertTrue(cache.failures() > 0);
+            assertThrows(RuntimeException.class, () -> quota.acquire("isolation", "source", 2, 60));
         }
     }
 
@@ -71,7 +51,22 @@ class RedisServerFaultIsolationTest {
             List<String> command = new ArrayList<>(
                 new ObjectMapper().readValue(System.getenv("REDIS_TEST_SERVER_COMMAND"), new TypeReference<List<String>>() {})
             );
-            command.addAll(List.of("--bind", "127.0.0.1", "--port", Integer.toString(port), "--save", "", "--appendonly", "no"));
+            command.addAll(
+                List.of(
+                    "--bind",
+                    "127.0.0.1",
+                    "--port",
+                    Integer.toString(port),
+                    "--save",
+                    "",
+                    "--appendonly",
+                    "no",
+                    "--maxmemory",
+                    "256mb",
+                    "--maxmemory-policy",
+                    "volatile-lfu"
+                )
+            );
             process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             try {
                 boolean ready = false;
@@ -101,8 +96,6 @@ class RedisServerFaultIsolationTest {
             try (var socket = new Socket("127.0.0.1", port)) {
                 socket.getOutputStream().write("*2\r\n$8\r\nSHUTDOWN\r\n$6\r\nNOSAVE\r\n".getBytes(StandardCharsets.US_ASCII));
                 socket.setSoTimeout(3000);
-                // Linux 下 SHUTDOWN 后是干净 EOF；Windows 可能直接 RST。两者都表示服务已停止，
-                // 下面仍要求子进程在 5 秒内真实退出，避免把“没关掉”误判为成功。
                 try {
                     assertEquals(-1, socket.getInputStream().read());
                 } catch (java.net.SocketException reset) {

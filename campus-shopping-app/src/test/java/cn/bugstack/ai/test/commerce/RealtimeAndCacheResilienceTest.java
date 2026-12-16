@@ -226,7 +226,7 @@ class RealtimeAndCacheResilienceTest {
             return b;
         });
 
-        RedisClients clients = new RedisClients(mock(RedissonClient.class), cacheClient, "cs:test:l2");
+        RedisClients clients = new RedisClients(cacheClient, "cs:test:l2");
         DisplayCache cache = new DisplayCache(providerOf(clients), mapper, Clock.fixed(BASE_TIME, ZoneOffset.UTC));
         TypeReference<String> strType = new TypeReference<>() {};
 

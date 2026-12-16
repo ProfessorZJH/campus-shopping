@@ -3,7 +3,7 @@ package cn.bugstack.ai.api.dto;
 import java.util.List;
 import lombok.*;
 
-/** 双 Redis 7 支柱运行态遥测（仅平台管理员可见）。 */
+/** 单 Redis 7.4 运行态遥测（ADR-026，保留 securityConnected/cacheConnected 兼容字段；仅平台管理员可见）。 */
 @Data
 @Builder
 @NoArgsConstructor

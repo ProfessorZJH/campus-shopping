@@ -13,20 +13,20 @@ class ProductionSecurityGuardTest {
             .withProperty("server.servlet.session.cookie.secure", "true")
             .withProperty("spring.datasource.url", "jdbc:mysql://mysql:3306/campus?sslMode=VERIFY_IDENTITY")
             .withProperty("campus.redis.enabled", "true")
-            .withProperty("campus.redis.security-password", "test-only-security")
-            .withProperty("campus.redis.cache-password", "test-only-cache")
+            .withProperty("campus.redis.password", "test-only-single-redis-secret")
             .withProperty("campus.redis.namespace", "cs:production");
     }
 
     @Test
-    void productionRequiresTlsSecureCookieAndAuthenticatedRedis() {
+    void productionRequiresTlsSecureCookieSingleAuthenticatedRedisAndIsolatedNamespace() {
         assertDoesNotThrow(() -> ProductionSecurityGuard.validate(safe()));
         for (String property : new String[] { "server.servlet.session.cookie.secure", "campus.redis.enabled" }) {
             assertThrows(IllegalStateException.class, () -> ProductionSecurityGuard.validate(safe().withProperty(property, "false")));
         }
-        for (String property : new String[] { "campus.redis.security-password", "campus.redis.cache-password", "campus.redis.namespace" }) {
+        for (String property : new String[] { "campus.redis.password", "campus.redis.namespace" }) {
             assertThrows(IllegalStateException.class, () -> ProductionSecurityGuard.validate(safe().withProperty(property, "")));
         }
+        assertThrows(IllegalStateException.class, () -> ProductionSecurityGuard.validate(safe().withProperty("campus.redis.namespace", "cs:dev")));
     }
 
     @Test

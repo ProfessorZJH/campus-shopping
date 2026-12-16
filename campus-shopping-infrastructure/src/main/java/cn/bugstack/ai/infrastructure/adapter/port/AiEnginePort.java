@@ -3,6 +3,7 @@ package cn.bugstack.ai.infrastructure.adapter.port;
 import static cn.bugstack.ai.types.common.Checks.require;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
@@ -16,24 +17,36 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorMetaVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorRuntimeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** 远程协议防腐适配，不访问 MySQL 或业务 DAO。 */
 @Component
 public class AiEnginePort implements IAiEnginePort {
 
+    private static final Logger log = LoggerFactory.getLogger(AiEnginePort.class);
+
     @Resource
     private AiGatewayService gateway;
+
+    @Autowired(required = false)
+    private IVectorTelemetryPort vectorTelemetry;
 
     public AiRecallVO recall(String question, List<MessageVO> history) {
         return recall(question, history, null, List.of());
@@ -468,6 +481,24 @@ public class AiEnginePort implements IAiEnginePort {
                 .allMatch(r -> r != null && text(r.skuId(), 64) && r.quantity() >= 1 && r.quantity() <= 99 && optional(r.reason(), 1000)),
             ResponseCode.AI_UNAVAILABLE
         );
+        VectorMetaVO vectorMeta = toVectorMeta(response.vectorMeta());
+        if (vectorMeta != null) {
+            if (vectorMeta.degraded()) {
+                log.warn(
+                    "knowledge_vector_search_degraded vector_degraded=true configured_backend={} effective_backend={} degrade_reason={} fallback_validated={}",
+                    vectorMeta.configuredBackend(),
+                    vectorMeta.effectiveBackend(),
+                    vectorMeta.degradeReason(),
+                    vectorMeta.fallbackValidated()
+                );
+            }
+            if (vectorTelemetry != null) {
+                vectorTelemetry.recordVectorSearch("knowledge", vectorMeta.configuredBackend(), vectorMeta.effectiveBackend(), vectorMeta.degraded(), "ok");
+                if (vectorMeta.degraded()) {
+                    vectorTelemetry.recordVectorFallback("knowledge", vectorMeta.degradeReason() != null ? vectorMeta.degradeReason() : "BACKEND_DOWNGRADE");
+                }
+            }
+        }
         return new AiAnswerVO(
             response.answer(),
             response.mode(),
@@ -487,7 +518,8 @@ public class AiEnginePort implements IAiEnginePort {
             response.latencyMs(),
             response.budgetMaxCent(),
             Boolean.TRUE.equals(response.specConstrained()),
-            toMessageBlocks(response.blocks())
+            toMessageBlocks(response.blocks()),
+            vectorMeta
         );
     }
 
@@ -507,9 +539,16 @@ public class AiEnginePort implements IAiEnginePort {
 
     @Override
     public List<cn.bugstack.ai.domain.shoppingai.model.valobj.SemanticProductRankVO> semanticProductRanks(String query, int limit) {
+        return semanticProductSearch(query, limit).ranks();
+    }
+
+    @Override
+    public VectorSyncModels.SemanticSearchResult semanticProductSearch(String query, int limit) {
         require(query != null && !query.isBlank() && query.length() <= 2000 && limit >= 1 && limit <= 100, ResponseCode.ILLEGAL_PARAMETER);
         var result = gateway.semanticProducts(new AiGatewayDTO.ProductSearch(query, limit));
         require(result != null && result.productIds() != null && result.productIds().size() <= limit, ResponseCode.AI_UNAVAILABLE);
+        String mode = result.mode() == null || result.mode().isBlank() ? "EXACT" : result.mode().strip();
+        require(!"DISABLED".equalsIgnoreCase(mode), ResponseCode.AI_UNAVAILABLE);
         require(
             result
                 .productIds()
@@ -530,7 +569,255 @@ public class AiEnginePort implements IAiEnginePort {
                 cn.bugstack.ai.domain.shoppingai.model.valobj.SemanticProductRankVO::productId
             )
         );
-        return List.copyOf(output);
+        VectorMetaVO vectorMeta = toVectorMeta(result.vectorMeta());
+        return new VectorSyncModels.SemanticSearchResult(List.copyOf(output), mode, vectorMeta);
+    }
+
+    @Override
+    public VectorRuntimeVO vectorRuntime() {
+        AiGatewayDTO.VectorRuntimeResponse res = gateway.vectorRuntime();
+        require(res != null && text(res.configuredBackend(), 32), ResponseCode.AI_UNAVAILABLE);
+        return new VectorRuntimeVO(
+            res.configuredBackend(),
+            res.failurePolicy(),
+            res.embeddingConfigured(),
+            res.embeddingModel(),
+            res.embeddingDim(),
+            res.productCollection(),
+            res.knowledgeCollection(),
+            res.exactMaxMemoryMb(),
+            res.exactProductCount(),
+            res.exactKnowledgeChunkCount(),
+            res.milvusHealthy()
+        );
+    }
+
+    @Override
+    public VectorSyncModels.EmbedBatchResult embedVectors(String inputType, List<VectorSyncModels.EmbedItem> items) {
+        String safeType = "query".equals(inputType) ? "query" : "passage";
+        require(items != null && !items.isEmpty() && items.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        AiGatewayDTO.VectorEmbedResponse res = gateway.embedVectors(
+            new AiGatewayDTO.VectorEmbedRequest(
+                safeType,
+                items
+                    .stream()
+                    .map(it -> new AiGatewayDTO.VectorEmbedItem(it.id(), it.sourceVersion(), it.contentHash(), it.text()))
+                    .toList()
+            )
+        );
+        require(
+            res != null &&
+                text(res.embeddingModel(), 128) &&
+                res.embeddingDim() >= 1 &&
+                res.embeddingDim() <= 8192 &&
+                VectorSyncModels.ENCODING_F32_LE_L2NORM_B64.equals(res.encoding()) &&
+                res.vectors() != null &&
+                res.vectors().size() == items.size(),
+            ResponseCode.AI_UNAVAILABLE
+        );
+        List<VectorSyncModels.EmbeddedVector> decoded = new ArrayList<>(res.vectors().size());
+        for (AiGatewayDTO.VectorEmbeddedItem v : res.vectors()) {
+            require(v != null && text(v.id(), 64) && Double.isFinite(v.vectorNorm()) && v.vectorNorm() > 0.0d, ResponseCode.AI_UNAVAILABLE);
+            byte[] blob = VectorSyncModels.decodeAndValidateFloat32Base64(v.vectorBase64(), res.embeddingDim());
+            decoded.add(
+                new VectorSyncModels.EmbeddedVector(
+                    v.id(),
+                    v.sourceVersion(),
+                    v.contentHash() == null ? "" : v.contentHash(),
+                    blob,
+                    v.vectorBase64(),
+                    v.vectorNorm()
+                )
+            );
+        }
+        return new VectorSyncModels.EmbedBatchResult(res.embeddingModel().strip(), res.embeddingDim(), decoded);
+    }
+
+    @Override
+    public VectorSyncModels.KnowledgeChunkEmbedResult chunkEmbedKnowledge(
+        String documentId,
+        int documentVersion,
+        String title,
+        String content,
+        boolean externalAllowed
+    ) {
+        require(text(documentId, 64) && documentVersion >= 1 && text(title, 120) && text(content, 100_000), ResponseCode.ILLEGAL_PARAMETER);
+        AiGatewayDTO.KnowledgeChunkEmbedResponse res = gateway.chunkEmbedKnowledge(
+            new AiGatewayDTO.KnowledgeChunkEmbedRequest(documentId, documentVersion, title, content, externalAllowed)
+        );
+        require(
+            res != null &&
+                documentId.equals(res.documentId()) &&
+                text(res.embeddingModel(), 128) &&
+                res.embeddingDim() >= 1 &&
+                res.embeddingDim() <= 8192 &&
+                VectorSyncModels.ENCODING_F32_LE_L2NORM_B64.equals(res.encoding()) &&
+                res.chunks() != null &&
+                !res.chunks().isEmpty() &&
+                res.chunks().size() <= 162,
+            ResponseCode.AI_UNAVAILABLE
+        );
+        if (!externalAllowed) {
+            require(VectorSyncModels.LOCAL_INTERNAL_MODEL.equals(res.embeddingModel().strip()), ResponseCode.AI_UNAVAILABLE);
+        }
+        List<VectorSyncModels.EmbeddedKnowledgeChunk> chunks = new ArrayList<>(res.chunks().size());
+        for (AiGatewayDTO.EmbeddedChunkItem c : res.chunks()) {
+            require(
+                c != null &&
+                    text(c.chunkId(), 64) &&
+                    c.ordinal() >= 0 &&
+                    text(c.title(), 120) &&
+                    text(c.body(), 100_000) &&
+                    text(c.contentHash(), 64) &&
+                    Double.isFinite(c.vectorNorm()) &&
+                    c.vectorNorm() > 0.0d,
+                ResponseCode.AI_UNAVAILABLE
+            );
+            byte[] blob = VectorSyncModels.decodeAndValidateFloat32Base64(c.vectorBase64(), res.embeddingDim());
+            chunks.add(
+                new VectorSyncModels.EmbeddedKnowledgeChunk(
+                    c.chunkId(),
+                    c.ordinal(),
+                    c.title(),
+                    c.body(),
+                    c.contentHash(),
+                    blob,
+                    c.vectorBase64(),
+                    c.vectorNorm()
+                )
+            );
+        }
+        return new VectorSyncModels.KnowledgeChunkEmbedResult(
+            res.documentId(),
+            res.documentVersion(),
+            res.embeddingModel().strip(),
+            res.embeddingDim(),
+            chunks
+        );
+    }
+
+    @Override
+    public void upsertProductVectors(String embeddingModel, int embeddingDim, List<VectorSyncModels.ProductUpsertItem> items) {
+        require(
+            text(embeddingModel, 128) && embeddingDim >= 1 && embeddingDim <= 8192 && items != null && !items.isEmpty() && items.size() <= 100,
+            ResponseCode.ILLEGAL_PARAMETER
+        );
+        gateway.upsertProductVectors(
+            new AiGatewayDTO.ProductVectorUpsertRequest(
+                embeddingModel.strip(),
+                embeddingDim,
+                items
+                    .stream()
+                    .map(it ->
+                        new AiGatewayDTO.ProductVectorUpsertItem(
+                            it.productId(),
+                            it.merchantId(),
+                            it.categoryCode() == null ? "" : it.categoryCode(),
+                            it.active(),
+                            it.sourceVersion(),
+                            it.contentHash() == null ? "" : it.contentHash(),
+                            new AiGatewayDTO.ProductFilterMeta(Math.max(0L, it.minPriceCent()), it.attributes()),
+                            it.vectorBase64(),
+                            it.vectorNorm() > 0.0d ? it.vectorNorm() : 1.0d,
+                            it.indexText() == null ? "" : it.indexText()
+                        )
+                    )
+                    .toList()
+            )
+        );
+    }
+
+    @Override
+    public void deleteProductVectors(List<VectorSyncModels.ProductDeleteItem> items) {
+        require(items != null && !items.isEmpty() && items.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        gateway.deleteProductVectors(
+            new AiGatewayDTO.ProductVectorDeleteRequest(
+                items
+                    .stream()
+                    .map(it -> new AiGatewayDTO.ProductVectorDeleteItem(it.productId(), it.sourceVersion()))
+                    .toList()
+            )
+        );
+    }
+
+    @Override
+    public void invalidateProductVectors(List<VectorSyncModels.ProductDeleteItem> items) {
+        require(items != null && !items.isEmpty() && items.size() <= 100, ResponseCode.ILLEGAL_PARAMETER);
+        gateway.invalidateProductVectors(
+            new AiGatewayDTO.ProductVectorDeleteRequest(
+                items
+                    .stream()
+                    .map(it -> new AiGatewayDTO.ProductVectorDeleteItem(it.productId(), it.sourceVersion()))
+                    .toList()
+            )
+        );
+    }
+
+    @Override
+    public void upsertKnowledgeVectors(String embeddingModel, int embeddingDim, List<VectorSyncModels.KnowledgeUpsertItem> items) {
+        require(
+            text(embeddingModel, 128) &&
+                !VectorSyncModels.LOCAL_INTERNAL_MODEL.equals(embeddingModel.strip()) &&
+                embeddingDim >= 1 &&
+                embeddingDim <= 8192 &&
+                items != null &&
+                !items.isEmpty() &&
+                items.size() <= 100,
+            ResponseCode.ILLEGAL_PARAMETER
+        );
+        // 物理零外发红线：内部文档切片严禁通过本接口外发至 Milvus。
+        require(items.stream().allMatch(VectorSyncModels.KnowledgeUpsertItem::externalAllowed), ResponseCode.AUTH_FORBIDDEN);
+        gateway.upsertKnowledgeVectors(
+            new AiGatewayDTO.KnowledgeVectorUpsertRequest(
+                embeddingModel.strip(),
+                embeddingDim,
+                items
+                    .stream()
+                    .map(it ->
+                        new AiGatewayDTO.KnowledgeChunkUpsertItem(
+                            it.chunkId(),
+                            it.documentId(),
+                            it.rootId() == null ? "" : it.rootId(),
+                            it.baseId() == null ? "" : it.baseId(),
+                            it.merchantId(),
+                            it.visibility() == null ? "PUBLIC" : it.visibility(),
+                            it.documentVersion(),
+                            it.sourceVersion(),
+                            it.ordinal(),
+                            it.title() == null ? "" : it.title(),
+                            it.body() == null ? "" : it.body(),
+                            it.contentHash() == null ? "" : it.contentHash(),
+                            true,
+                            it.active(),
+                            it.vectorBase64(),
+                            it.vectorNorm() > 0.0d ? it.vectorNorm() : 1.0d
+                        )
+                    )
+                    .toList()
+            )
+        );
+    }
+
+    @Override
+    public void deleteKnowledgeVectors(String documentId) {
+        require(text(documentId, 64), ResponseCode.ILLEGAL_PARAMETER);
+        gateway.deleteKnowledgeVectors(new AiGatewayDTO.KnowledgeVectorDeleteRequest(documentId.strip()));
+    }
+
+    private static VectorMetaVO toVectorMeta(AiGatewayDTO.VectorMeta raw) {
+        if (raw == null) return null;
+        return new VectorMetaVO(
+            raw.configuredBackend(),
+            raw.effectiveBackend(),
+            raw.indexType(),
+            raw.embeddingModel(),
+            raw.embeddingDim(),
+            raw.degraded(),
+            raw.degradeReason(),
+            raw.fallbackValidated(),
+            raw.vectorCountScanned(),
+            raw.latencyMs()
+        );
     }
 
     public void indexProducts(List<ProductIndexVO> products) {

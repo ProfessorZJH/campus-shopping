@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "b1ca28104ab1d44f41a0d2daab0c4f76234f0a2c41d25cb58e0af99799e78c68",
+  "schemaFingerprint": "5b7615f36ef6266486db707ae6fd37ec92ebb4a5f1e6e0fa4f519db18defbb42",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -121,6 +121,16 @@
       "version": "V20261211_01",
       "file": "V20261211_01__ai_message_blocks.sql",
       "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
+    },
+    {
+      "version": "V20261216_01",
+      "file": "V20261216_01__wave2_vector_tables_and_sync_state.sql",
+      "sha256": "7d531e15116e136ddb77820e9a453231e76b36d51771ab501279ba9c343bdaaa"
+    },
+    {
+      "version": "V20261216_02",
+      "file": "V20261216_02__drop_legacy_outbox_and_checkpoint.sql",
+      "sha256": "82e3bc074b5acc1343ac0c7c4619e280fee37e7042802117cd294db0727fe003"
     }
   ]
 }

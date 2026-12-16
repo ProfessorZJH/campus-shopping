@@ -23,7 +23,7 @@ import org.redisson.api.RScript;
 import org.redisson.client.codec.StringCodec;
 
 /**
- * 安全与履约防线支柱（redis-security）协作者：
+ * 安全与履约防线支柱协作者（单 Redis 7.4 抗驱逐保护域，ADR-026）：
  * 负责门店取餐叫号、6 位核销码 Lua 原子消费、防爆破锁定、IP 限流封禁及安全指标，
  * 在无 Redis 或 Redis 故障时自动切换至严格有界的本地内存窗口，杜绝高基数洪泛导致内存泄漏。
  */
@@ -82,7 +82,7 @@ final class RedisSecuritySupport {
         long seq;
         if (redis != null) {
             try {
-                RAtomicLong counter = redis.security().getAtomicLong(redis.namespace() + ":pickup:seq:" + normalizedStore + ":" + day);
+                RAtomicLong counter = redis.client().getAtomicLong(redis.namespace() + ":pickup:seq:" + normalizedStore + ":" + day);
                 seq = counter.incrementAndGet();
                 if (seq == 1L) counter.expire(Duration.ofHours(36));
                 return formatQueueCode(seq);
@@ -119,7 +119,7 @@ final class RedisSecuritySupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RBucket<String> bucket = redis.security().getBucket(redis.namespace() + ":pickup:pin:" + merchantId + ":" + pinHash, StringCodec.INSTANCE);
+                RBucket<String> bucket = redis.client().getBucket(redis.namespace() + ":pickup:pin:" + merchantId + ":" + pinHash, StringCodec.INSTANCE);
                 bucket.set(payload, Duration.ofSeconds(effectiveTtl));
                 return;
             } catch (RuntimeException error) {
@@ -140,11 +140,11 @@ final class RedisSecuritySupport {
             String key = redis.namespace() + ":pickup:pin:" + merchantId + ":" + pinHash;
             try {
                 if (consume) {
-                    RScript script = redis.security().getScript(StringCodec.INSTANCE);
+                    RScript script = redis.client().getScript(StringCodec.INSTANCE);
                     Object result = script.eval(RScript.Mode.READ_WRITE, LUA_GET_AND_DEL, RScript.ReturnType.VALUE, List.of(key));
                     return result == null ? null : result.toString();
                 }
-                RBucket<String> bucket = redis.security().getBucket(key, StringCodec.INSTANCE);
+                RBucket<String> bucket = redis.client().getBucket(key, StringCodec.INSTANCE);
                 return bucket.get();
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -170,7 +170,7 @@ final class RedisSecuritySupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RBucket<String> lock = redis.security().getBucket(redis.namespace() + ":sec:pin:lock:" + subject, StringCodec.INSTANCE);
+                RBucket<String> lock = redis.client().getBucket(redis.namespace() + ":sec:pin:lock:" + subject, StringCodec.INSTANCE);
                 if (lock.get() != null) {
                     throw new AppException(ResponseCode.AUTH_RATE_LIMITED.getCode(), "核销码连续错误次数过多，请3分钟后再试");
                 }
@@ -194,11 +194,11 @@ final class RedisSecuritySupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RAtomicLong fails = redis.security().getAtomicLong(redis.namespace() + ":sec:pin:fail:" + subject);
+                RAtomicLong fails = redis.client().getAtomicLong(redis.namespace() + ":sec:pin:fail:" + subject);
                 long count = fails.incrementAndGet();
                 if (count == 1L) fails.expire(Duration.ofSeconds(PIN_WINDOW_SECONDS));
                 if (count >= PIN_MAX_FAILURES) {
-                    RBucket<String> lock = redis.security().getBucket(redis.namespace() + ":sec:pin:lock:" + subject, StringCodec.INSTANCE);
+                    RBucket<String> lock = redis.client().getBucket(redis.namespace() + ":sec:pin:lock:" + subject, StringCodec.INSTANCE);
                     lock.set("1", Duration.ofSeconds(PIN_LOCKOUT_SECONDS));
                     incrementSecurityMetric(redis, "pinLockoutCount", localPinLockout);
                 }
@@ -222,7 +222,7 @@ final class RedisSecuritySupport {
         RedisClients redis = redisSupplier.get();
         if (redis != null) {
             try {
-                RBucket<String> ban = redis.security().getBucket(redis.namespace() + ":sec:ban:ip:" + subject, StringCodec.INSTANCE);
+                RBucket<String> ban = redis.client().getBucket(redis.namespace() + ":sec:ban:ip:" + subject, StringCodec.INSTANCE);
                 return ban.get() != null;
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -243,11 +243,11 @@ final class RedisSecuritySupport {
             try {
                 incrementSecurityMetric(redis, "rateLimitedCount", localRateLimited);
                 localMetricRecorded = true;
-                RAtomicLong violations = redis.security().getAtomicLong(redis.namespace() + ":sec:rl:viol:" + subject);
+                RAtomicLong violations = redis.client().getAtomicLong(redis.namespace() + ":sec:rl:viol:" + subject);
                 long count = violations.incrementAndGet();
                 if (count == 1L) violations.expire(Duration.ofSeconds(BAN_WINDOW_SECONDS));
                 if (count >= BAN_VIOLATION_THRESHOLD) {
-                    RBucket<String> ban = redis.security().getBucket(redis.namespace() + ":sec:ban:ip:" + subject, StringCodec.INSTANCE);
+                    RBucket<String> ban = redis.client().getBucket(redis.namespace() + ":sec:ban:ip:" + subject, StringCodec.INSTANCE);
                     ban.set("1", Duration.ofSeconds(BAN_DURATION_SECONDS));
                     return BAN_DURATION_SECONDS;
                 }
@@ -325,7 +325,7 @@ final class RedisSecuritySupport {
     /** 先写 Redis 再累本地兜底计数，避免 Redis 写入失败触发降级路径时重复计数。 */
     private void incrementSecurityMetric(RedisClients redis, String name, AtomicLong fallback) {
         redis
-            .security()
+            .client()
             .getAtomicLong(redis.namespace() + ":sec:metric:" + name)
             .incrementAndGet();
         fallback.incrementAndGet();
@@ -335,7 +335,7 @@ final class RedisSecuritySupport {
         if (redis != null) {
             try {
                 return redis
-                    .security()
+                    .client()
                     .getAtomicLong(redis.namespace() + ":sec:metric:" + name)
                     .get();
             } catch (RuntimeException error) {

@@ -1,10 +1,12 @@
 package cn.bugstack.ai.infrastructure.gateway;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
@@ -41,6 +43,7 @@ final class AiGatewayHttpTransport {
     static final int MAX_TIMEOUT_SECONDS = 120;
     static final int MAX_JSON_RESPONSE_BYTES = 1_000_000;
     static final int MAX_ERROR_DRAIN_BYTES = 65_536;
+    private static final int MAX_VECTOR_ERROR_CODE_BYTES = 4_096;
     static final String DEADLINE_HEADER = "X-Deadline-Ms";
 
     private static final int TRACEPARENT_LENGTH = 55;
@@ -210,9 +213,18 @@ final class AiGatewayHttpTransport {
                 releaseBreakerNeutral(breaker, breakerPermit);
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
+            boolean captureVectorErrorCode = isVectorErrorCodePath(path);
             pending = client.sendAsync(request, responseInfo -> {
-                if (responseInfo.statusCode() / 100 == 2) {
+                int rc = responseInfo.statusCode();
+                if (rc / 100 == 2) {
                     BoundedHttpBodySubscriber sub = new BoundedHttpBodySubscriber(MAX_JSON_RESPONSE_BYTES);
+                    Runnable prev = activeBodyCancel.getAndSet(sub::cancel);
+                    if (prev != null) prev.run();
+                    if (aborted.get()) sub.cancel();
+                    return sub;
+                }
+                if (captureVectorErrorCode && (rc == 429 || rc == 503)) {
+                    BoundedHttpBodySubscriber sub = new BoundedHttpBodySubscriber(MAX_VECTOR_ERROR_CODE_BYTES);
                     Runnable prev = activeBodyCancel.getAndSet(sub::cancel);
                     if (prev != null) prev.run();
                     if (aborted.get()) sub.cancel();
@@ -237,6 +249,9 @@ final class AiGatewayHttpTransport {
                     throw new AppException(ResponseCode.UPLOAD_INVALID);
                 }
                 classifyNon2xxBreaker(status, breaker, breakerPermit);
+                if (captureVectorErrorCode) {
+                    throw parseWhitelistedVectorUnavailable(status, response.body(), mapper);
+                }
                 throw new AppException(ResponseCode.AI_UNAVAILABLE);
             }
             T result;
@@ -269,6 +284,10 @@ final class AiGatewayHttpTransport {
         } catch (IOException | TimeoutException e) {
             failureType = e.getClass().getSimpleName();
             recordBreakerFailure(breaker, breakerPermit);
+            if (e instanceof TimeoutException && isVectorErrorCodePath(path)) {
+                String timeoutCode = path != null && path.contains("embed") ? "EMBEDDING_TIMEOUT" : "MILVUS_TIMEOUT";
+                throw new VectorSyncModels.VectorUnavailableException(timeoutCode, true);
+            }
             throw unavailable(e);
         } catch (IllegalArgumentException e) {
             failureType = e.getClass().getSimpleName();
@@ -644,6 +663,33 @@ final class AiGatewayHttpTransport {
             if (value.charAt(i) != '0') return false;
         }
         return true;
+    }
+
+    private static boolean isVectorErrorCodePath(String path) {
+        return path != null && (path.startsWith("/v1/vectors/") || "/v1/products/search".equals(path));
+    }
+
+    /** 仅提取白名单静态枚举 errorCode 与布尔 retryable，绝不保留 detail/reason 或任何原始错误字节。 */
+    private static VectorSyncModels.VectorUnavailableException parseWhitelistedVectorUnavailable(int status, byte[] body, ObjectMapper mapper) {
+        String defaultCode = status == 429 ? "EMBEDDING_RATE_LIMITED" : "AI_UNAVAILABLE";
+        boolean retryable = status == 429 || status >= 500;
+        if (body != null && body.length > 0 && body.length <= MAX_VECTOR_ERROR_CODE_BYTES && mapper != null) {
+            try {
+                JsonNode root = mapper.readTree(body);
+                if (root != null && root.isObject()) {
+                    String rawCode = root.path("errorCode").asText("");
+                    if (!rawCode.isBlank()) {
+                        defaultCode = VectorSyncModels.sanitizeErrorCode(rawCode);
+                    }
+                    if (root.has("retryable") && root.get("retryable").isBoolean()) {
+                        retryable = root.get("retryable").asBoolean();
+                    }
+                }
+            } catch (Exception ignored) {
+                // 忽略格式异常，统一回退至静态白名单默认故障码。
+            }
+        }
+        return new VectorSyncModels.VectorUnavailableException(defaultCode, retryable);
     }
 
     private static AppException unavailable(Exception cause) {

@@ -1,9 +1,11 @@
 package cn.bugstack.ai.infrastructure.gateway.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.Map;
 
 /** Java 与 Python 的明确 JSON 协议，不包含凭证或数据库连接信息。 */
 public final class AiGatewayDTO {
@@ -252,11 +254,51 @@ public final class AiGatewayDTO {
 
     public record ProductDeleteRequest(List<String> productIds) {}
 
-    public record ProductSearch(String query, int limit) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record VectorMeta(
+        String configuredBackend,
+        String effectiveBackend,
+        String indexType,
+        String embeddingModel,
+        int embeddingDim,
+        boolean degraded,
+        String degradeReason,
+        boolean fallbackValidated,
+        int vectorCountScanned,
+        long latencyMs
+    ) {}
 
-    public record ProductSearchResult(List<String> productIds, String mode, java.util.Map<String, Integer> productRanks) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProductSearchFilters(
+        List<String> merchantIds,
+        List<String> categoryCodes,
+        Map<String, String> attributes,
+        Long minPriceCent,
+        Long maxPriceCent,
+        Boolean onlyActive
+    ) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProductSearch(String query, int limit, ProductSearchFilters filters) {
+        public ProductSearch(String query, int limit) {
+            this(query, limit, null);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ProductSearchResult(
+        List<String> productIds,
+        String mode,
+        Map<String, Integer> productRanks,
+        Map<String, Double> scores,
+        VectorMeta vectorMeta
+    ) {
+        public ProductSearchResult(List<String> productIds, String mode, Map<String, Integer> productRanks) {
+            this(productIds, mode, productRanks, Map.of(), null);
+        }
+
         public ProductSearchResult(List<String> productIds, String mode) {
-            this(productIds, mode, java.util.Map.of());
+            this(productIds, mode, Map.of(), Map.of(), null);
         }
     }
 
@@ -366,6 +408,7 @@ public final class AiGatewayDTO {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record Answer(
         String answer,
         String mode,
@@ -377,7 +420,8 @@ public final class AiGatewayDTO {
         long latencyMs,
         Long budgetMaxCent,
         Boolean specConstrained,
-        List<MessageBlock> blocks
+        List<MessageBlock> blocks,
+        VectorMeta vectorMeta
     ) {
         public Answer {
             blocks = blocks == null ? List.of() : List.copyOf(blocks);
@@ -393,9 +437,25 @@ public final class AiGatewayDTO {
             List<Recommendation> recommendations,
             long latencyMs,
             Long budgetMaxCent,
+            Boolean specConstrained,
+            List<MessageBlock> blocks
+        ) {
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, blocks, null);
+        }
+
+        public Answer(
+            String answer,
+            String mode,
+            String retrievalMode,
+            String rewrittenQuery,
+            String warning,
+            List<Citation> citations,
+            List<Recommendation> recommendations,
+            long latencyMs,
+            Long budgetMaxCent,
             Boolean specConstrained
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, List.of());
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, List.of(), null);
         }
 
         public Answer(
@@ -408,7 +468,7 @@ public final class AiGatewayDTO {
             List<Recommendation> recommendations,
             long latencyMs
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null, List.of());
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null, List.of(), null);
         }
     }
 
@@ -453,4 +513,101 @@ public final class AiGatewayDTO {
         List<String> productIds,
         String warning
     ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record VectorRuntimeResponse(
+        String configuredBackend,
+        String failurePolicy,
+        boolean embeddingConfigured,
+        String embeddingModel,
+        int embeddingDim,
+        String productCollection,
+        String knowledgeCollection,
+        int exactMaxMemoryMb,
+        int exactProductCount,
+        int exactKnowledgeChunkCount,
+        Boolean milvusHealthy
+    ) {}
+
+    public record VectorEmbedItem(String id, long sourceVersion, String contentHash, String text) {}
+
+    public record VectorEmbedRequest(String inputType, List<VectorEmbedItem> items) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record VectorEmbeddedItem(String id, long sourceVersion, String contentHash, String vectorBase64, double vectorNorm) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record VectorEmbedResponse(String embeddingModel, int embeddingDim, String encoding, List<VectorEmbeddedItem> vectors) {}
+
+    public record KnowledgeChunkEmbedRequest(String documentId, int documentVersion, String title, String content, boolean externalAllowed) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record EmbeddedChunkItem(String chunkId, int ordinal, String title, String body, String contentHash, String vectorBase64, double vectorNorm) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record KnowledgeChunkEmbedResponse(
+        String documentId,
+        int documentVersion,
+        String embeddingModel,
+        int embeddingDim,
+        String encoding,
+        List<EmbeddedChunkItem> chunks
+    ) {}
+
+    public record ProductFilterMeta(long minPriceCent, Map<String, String> attributes) {}
+
+    public record ProductVectorUpsertItem(
+        String productId,
+        String merchantId,
+        String categoryCode,
+        @JsonProperty("isActive") boolean isActive,
+        long sourceVersion,
+        String contentHash,
+        ProductFilterMeta filterMeta,
+        String vectorBase64,
+        double vectorNorm,
+        String indexText
+    ) {}
+
+    public record ProductVectorUpsertRequest(String embeddingModel, int embeddingDim, List<ProductVectorUpsertItem> items) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ProductVectorUpsertResponse(int upserted, Integer skippedStale, String backend, String collection) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProductVectorDeleteItem(String productId, Long sourceVersion) {}
+
+    public record ProductVectorDeleteRequest(List<ProductVectorDeleteItem> items) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ProductVectorDeleteResponse(Integer deleted, Integer evicted, String backend, String collection, Boolean degraded) {}
+
+    public record KnowledgeChunkUpsertItem(
+        String chunkId,
+        String documentId,
+        String rootId,
+        String baseId,
+        String merchantId,
+        String visibility,
+        int documentVersion,
+        long sourceVersion,
+        int ordinal,
+        String title,
+        String body,
+        String contentHash,
+        boolean externalAllowed,
+        @JsonProperty("isActive") boolean isActive,
+        String vectorBase64,
+        double vectorNorm
+    ) {}
+
+    public record KnowledgeVectorUpsertRequest(String embeddingModel, int embeddingDim, List<KnowledgeChunkUpsertItem> items) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record KnowledgeVectorUpsertResponse(int upserted, String backend, String collection) {}
+
+    public record KnowledgeVectorDeleteRequest(String documentId) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record KnowledgeVectorDeleteResponse(Boolean deleted, Integer evicted, String backend, String collection) {}
 }

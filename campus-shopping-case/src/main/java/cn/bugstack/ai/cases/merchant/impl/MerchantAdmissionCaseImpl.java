@@ -1,11 +1,23 @@
 package cn.bugstack.ai.cases.merchant.impl;
 
+import cn.bugstack.ai.cases.catalog.impl.ProductVectorMutationSupport;
+import cn.bugstack.ai.cases.catalog.model.ProductCatalogChangedEvent;
 import cn.bugstack.ai.cases.merchant.IMerchantAdmissionCase;
+import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
+import cn.bugstack.ai.domain.catalog.service.ICatalogReadService;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.*;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
 import cn.bugstack.ai.types.common.Checks;
+import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,14 +25,36 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MerchantAdmissionCaseImpl implements IMerchantAdmissionCase {
 
+    private static final Logger log = LoggerFactory.getLogger(MerchantAdmissionCaseImpl.class);
+    private static final int RESUME_SYNC_PAGE_SIZE = 100;
+    private static final int RESUME_SYNC_MAX_PAGES = 100;
+
     private final IMerchantApplicationService applications;
     private final IMerchantService merchants;
     private final IAccessService access;
+    private final IVectorSyncRepository vectorSync;
+    private final ICatalogReadService catalogRead;
+    private final ApplicationEventPublisher eventPublisher;
 
     public MerchantAdmissionCaseImpl(IMerchantApplicationService applications, IMerchantService merchants, IAccessService access) {
+        this(applications, merchants, access, null, null, null);
+    }
+
+    @Autowired
+    public MerchantAdmissionCaseImpl(
+        IMerchantApplicationService applications,
+        IMerchantService merchants,
+        IAccessService access,
+        @Nullable IVectorSyncRepository vectorSync,
+        @Nullable ICatalogReadService catalogRead,
+        @Nullable ApplicationEventPublisher eventPublisher
+    ) {
         this.applications = applications;
         this.merchants = merchants;
         this.access = access;
+        this.vectorSync = vectorSync;
+        this.catalogRead = catalogRead;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -55,6 +89,30 @@ public class MerchantAdmissionCaseImpl implements IMerchantAdmissionCase {
         String cleanReason = cleanText(reason, "状态变更原因", 500);
         if (merchants.changeStatus(merchantId, active)) {
             access.audit(normalizedActor, active ? "MERCHANT_RESUMED" : "MERCHANT_SUSPENDED", merchantId, merchantId, cleanReason);
+            if (!active) {
+                ProductVectorMutationSupport.recordMerchantDeactivated(vectorSync, eventPublisher, merchantId);
+            } else {
+                reactivateMerchantProductVectors(merchantId);
+            }
+        }
+    }
+
+    private void reactivateMerchantProductVectors(String merchantId) {
+        if (vectorSync == null || catalogRead == null) return;
+        for (int page = 1; page <= RESUME_SYNC_MAX_PAGES; page++) {
+            List<ProductAggregate> published = catalogRead.searchManaged(merchantId, "", null, "PUBLISHED", page, RESUME_SYNC_PAGE_SIZE);
+            if (published == null || published.isEmpty()) break;
+            for (ProductAggregate product : published) {
+                ProductVectorMutationSupport.recordProductMutation(vectorSync, eventPublisher, product, true);
+                if (eventPublisher != null) {
+                    try {
+                        eventPublisher.publishEvent(new ProductCatalogChangedEvent(product.getId(), "MERCHANT_RESUMED"));
+                    } catch (RuntimeException error) {
+                        log.warn("merchant_resume_vector_event_failed diagnostic={}", FailureDiagnostics.describe(error));
+                    }
+                }
+            }
+            if (published.size() < RESUME_SYNC_PAGE_SIZE) break;
         }
     }
 

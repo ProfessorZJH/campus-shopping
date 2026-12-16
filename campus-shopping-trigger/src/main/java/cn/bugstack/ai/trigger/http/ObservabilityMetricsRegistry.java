@@ -1,5 +1,7 @@
 package cn.bugstack.ai.trigger.http;
 
+import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -143,17 +145,37 @@ public class ObservabilityMetricsRegistry {
     private final AtomicInteger normalRouteCount = new AtomicInteger();
     private final ConcurrentHashMap<String, LongAdder> customCounters = new ConcurrentHashMap<>();
     private final AtomicInteger customCounterCount = new AtomicInteger();
+    private final ObjectProvider<ICampusRedisPort> redisPortProvider;
+    private final ObjectProvider<IVectorTelemetryPort> vectorTelemetryProvider;
 
     public ObservabilityMetricsRegistry() {
-        this((MeterRegistry) null);
+        this((MeterRegistry) null, null, null);
+    }
+
+    public ObservabilityMetricsRegistry(ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable(), null, null);
     }
 
     @Autowired
-    public ObservabilityMetricsRegistry(ObjectProvider<MeterRegistry> meterRegistryProvider) {
-        this(meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable());
+    public ObservabilityMetricsRegistry(
+        ObjectProvider<MeterRegistry> meterRegistryProvider,
+        ObjectProvider<ICampusRedisPort> redisPortProvider,
+        ObjectProvider<IVectorTelemetryPort> vectorTelemetryProvider
+    ) {
+        this(meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable(), redisPortProvider, vectorTelemetryProvider);
     }
 
     ObservabilityMetricsRegistry(MeterRegistry meterRegistry) {
+        this(meterRegistry, null, null);
+    }
+
+    ObservabilityMetricsRegistry(
+        MeterRegistry meterRegistry,
+        ObjectProvider<ICampusRedisPort> redisPortProvider,
+        ObjectProvider<IVectorTelemetryPort> vectorTelemetryProvider
+    ) {
+        this.redisPortProvider = redisPortProvider;
+        this.vectorTelemetryProvider = vectorTelemetryProvider;
         if (meterRegistry != null) {
             Gauge.builder("campus_http_inflight_requests", inFlight, AtomicLong::get)
                 .description("Current number of in-flight HTTP requests.")
@@ -355,9 +377,70 @@ public class ObservabilityMetricsRegistry {
                     .tag("name", entry.getKey())
                     .register(scrapeRegistry);
             }
+
+            ICampusRedisPort redisPort = resolveProvider(redisPortProvider);
+            if (redisPort != null) {
+                FunctionCounter.builder("campus_redis_cache_shed", redisPort, port -> Math.max(0L, port.cacheWritesShed()))
+                    .description("Total discardable Redis cache writes shed due to 75% memory watermark.")
+                    .register(scrapeRegistry);
+            }
+
+            IVectorTelemetryPort vectorTelemetry = resolveProvider(vectorTelemetryProvider);
+            if (vectorTelemetry != null) {
+                for (Map.Entry<IVectorTelemetryPort.SearchCounterKey, Long> entry : vectorTelemetry.vectorSearchCounts().entrySet()) {
+                    IVectorTelemetryPort.SearchCounterKey k = entry.getKey();
+                    FunctionCounter.builder("campus_vector_search", entry, Map.Entry::getValue)
+                        .description("Total vector search invocations partitioned by scope, backend, and degradation status.")
+                        .tags(
+                            "scope",
+                            k.scope(),
+                            "configured_backend",
+                            k.configuredBackend(),
+                            "effective_backend",
+                            k.effectiveBackend(),
+                            "degraded",
+                            Boolean.toString(k.degraded()),
+                            "status",
+                            k.status()
+                        )
+                        .register(scrapeRegistry);
+                }
+                for (Map.Entry<IVectorTelemetryPort.FallbackCounterKey, Long> entry : vectorTelemetry.vectorFallbackCounts().entrySet()) {
+                    IVectorTelemetryPort.FallbackCounterKey k = entry.getKey();
+                    FunctionCounter.builder("campus_vector_fallback", entry, Map.Entry::getValue)
+                        .description("Total explicit vector backend fallbacks partitioned by scope and reason.")
+                        .tags("scope", k.scope(), "reason", k.reason())
+                        .register(scrapeRegistry);
+                }
+                Map<String, Long> productBacklog = vectorTelemetry.productSyncBacklogByStatus();
+                for (String st : List.of("PENDING", "EMBEDDED", "FAILED", "PENDING_DELETE")) {
+                    double count = Math.max(0L, productBacklog.getOrDefault(st, 0L));
+                    Gauge.builder("campus_vector_sync_backlog", () -> count)
+                        .description("Authoritative unsynced vector backlog in MySQL (never includes SYNCED).")
+                        .tags("scope", "product", "sync_status", st)
+                        .register(scrapeRegistry);
+                }
+                Map<String, Long> knowledgeBacklog = vectorTelemetry.knowledgeSyncBacklogByStatus();
+                for (String st : List.of("PENDING", "EMBEDDED", "FAILED")) {
+                    double count = Math.max(0L, knowledgeBacklog.getOrDefault(st, 0L));
+                    Gauge.builder("campus_vector_sync_backlog", () -> count)
+                        .description("Authoritative unsynced vector backlog in MySQL (never includes SYNCED).")
+                        .tags("scope", "knowledge", "sync_status", st)
+                        .register(scrapeRegistry);
+                }
+            }
             return scrapeRegistry.scrape();
         } finally {
             scrapeRegistry.close();
+        }
+    }
+
+    private static <T> T resolveProvider(ObjectProvider<T> provider) {
+        if (provider == null) return null;
+        try {
+            return provider.getIfAvailable();
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 

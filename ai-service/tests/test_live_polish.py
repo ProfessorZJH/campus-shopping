@@ -16,7 +16,8 @@ from app.retrieval import KnowledgeStore
 
 
 def _settings(tmp_path: Path) -> Settings:
-    return Settings(api_key="test-key", db_path=str(tmp_path / "polish.sqlite3"))
+    del tmp_path
+    return Settings(api_key="test-key")
 
 
 def test_parse_json_content_extracts_wrapped_object_and_rejects_malformed():

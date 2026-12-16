@@ -33,7 +33,7 @@ public class RedisSessionConfig {
 
     @Bean
     public RedisConnectionFactory redisConnectionFactory(RedisClients clients) {
-        return new RedissonConnectionFactory(clients.security());
+        return new RedissonConnectionFactory(clients.client());
     }
 
     @Bean

@@ -24,9 +24,14 @@ import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductVectorStateVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
 import cn.bugstack.ai.trigger.job.OrderExpiryJob;
-import cn.bugstack.ai.trigger.job.ProductVectorSyncJob;
+import cn.bugstack.ai.trigger.job.VectorSyncCompensator;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -75,19 +80,49 @@ class EventDrivenSyncAndExpiryTest {
 
     private static IAiResourceRepository mockResources() {
         var resources = mock(IAiResourceRepository.class);
-        var cursor = new AtomicReference<>("");
-        when(resources.productSyncCursor()).thenAnswer(call -> cursor.get());
-        doAnswer(call -> {
-            cursor.set(call.getArgument(0));
-            return null;
-        })
-            .when(resources)
-            .saveProductSyncCursor(anyString());
+        when(resources.coordinateVectorSync(any())).thenAnswer(call -> {
+            ((Runnable) call.getArgument(0)).run();
+            return true;
+        });
         when(resources.coordinateProductSync(any())).thenAnswer(call -> {
             ((Runnable) call.getArgument(0)).run();
             return true;
         });
         return resources;
+    }
+
+    private static byte[] unitVec4() {
+        ByteBuffer buf = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putFloat(1.0f).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+        return buf.array();
+    }
+
+    private static ProductVectorStateVO pendingRow(String id, boolean active) {
+        String text = "商品 测试商品-" + id;
+        return new ProductVectorStateVO(
+            id,
+            "m-1",
+            "daily",
+            active,
+            1L,
+            0L,
+            0L,
+            VectorSyncModels.sha256Hex(text),
+            "",
+            text,
+            "{\"minPriceCent\":100,\"attributes\":{}}",
+            "",
+            0,
+            null,
+            0.0d,
+            active ? ProductVectorStateVO.STATUS_PENDING : ProductVectorStateVO.STATUS_PENDING_DELETE,
+            "lease-1",
+            null,
+            0,
+            null,
+            "",
+            null
+        );
     }
 
     @Test
@@ -151,13 +186,13 @@ class EventDrivenSyncAndExpiryTest {
 
     @Test
     void transactionalEventListenerEnqueuesOnlyAfterCommitAndIgnoresRollback() throws Exception {
-        var method = ProductVectorSyncJob.class.getMethod("onProductCatalogChanged", ProductCatalogChangedEvent.class);
+        var method = VectorSyncCompensator.class.getMethod("onProductCatalogChanged", ProductCatalogChangedEvent.class);
         var listener = method.getAnnotation(TransactionalEventListener.class);
         assertNotNull(listener);
         assertEquals(TransactionPhase.AFTER_COMMIT, listener.phase());
         assertTrue(listener.fallbackExecution());
 
-        var catalog = mock(ICatalogService.class);
+        var vectorSync = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
         var txManager = new InMemoryTransactionManager();
 
@@ -165,95 +200,118 @@ class EventDrivenSyncAndExpiryTest {
             context
                 .getEnvironment()
                 .getPropertySources()
-                .addFirst(new MapPropertySource("test", Map.of("campus.ai.product-sync.enabled", "true")));
+                .addFirst(new MapPropertySource("test", Map.of("campus.ai.vector.sync-enabled", "true", "campus.jobs.enabled", "false")));
             context.register(TransactionalEventListenerFactory.class);
-            context.registerBean(ICatalogService.class, () -> catalog);
+            context.registerBean(IVectorSyncRepository.class, () -> vectorSync);
             context.registerBean(IAiEnginePort.class, () -> ai);
             context.registerBean(IAiResourceRepository.class, EventDrivenSyncAndExpiryTest::mockResources);
-            context.registerBean(ProductVectorSyncJob.class, () -> new ProductVectorSyncJob(catalog, ai));
+            context.registerBean(VectorSyncCompensator.class, () -> new VectorSyncCompensator(vectorSync, ai));
             context.refresh();
 
-            var job = context.getBean(ProductVectorSyncJob.class);
+            var comp = context.getBean(VectorSyncCompensator.class);
             var txTemplate = new TransactionTemplate(txManager);
 
-            // 1. 回滚事务不得将未提交的商品写入脏队列。
+            // 1. 回滚事务绝不触发提交后补偿唤醒或即时驱逐。
             txTemplate.executeWithoutResult(status -> {
                 context.publishEvent(new ProductCatalogChangedEvent("p-rollback", "PRODUCT_CREATED"));
-                assertEquals(0, job.pendingDirtyCount());
+                context.publishEvent(new VectorSyncModels.ProductVectorInvalidationEvent(List.of(new VectorSyncModels.ProductDeleteItem("p-rollback", 1L))));
+                assertEquals(0L, comp.afterCommitTriggers());
                 status.setRollbackOnly();
             });
-            assertEquals(0, job.pendingDirtyCount());
+            assertEquals(0L, comp.afterCommitTriggers());
+            verify(ai, never()).invalidateProductVectors(anyList());
 
-            // 2. 提交事务期间尚未提交前不入队，提交完成后才进入脏队列。
+            // 2. 提交事务期间尚未提交前不触发，提交完成后才触发唤醒与即时驱逐。
             txTemplate.executeWithoutResult(status -> {
                 context.publishEvent(new ProductCatalogChangedEvent("p-commit", "PRODUCT_PUBLISHED"));
-                assertEquals(0, job.pendingDirtyCount());
+                context.publishEvent(new VectorSyncModels.ProductVectorInvalidationEvent(List.of(new VectorSyncModels.ProductDeleteItem("p-unpub", 2L))));
+                assertEquals(0L, comp.afterCommitTriggers());
             });
-            assertEquals(1, job.pendingDirtyCount());
+            assertEquals(1L, comp.afterCommitTriggers());
+            assertTrue(comp.hasPendingWakeup());
+            verify(ai).invalidateProductVectors(argThat(items -> items.size() == 1 && "p-unpub".equals(items.get(0).productId())));
         }
     }
 
     @Test
-    void incrementalDrainDeduplicatesUpsertsActiveAndDeletesStaleProducts() {
-        var catalog = mock(ICatalogService.class);
+    void compensatorSyncsActiveProductsAndInvalidatesPendingDeleteProducts() {
+        var vectorSync = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
-        var job = new ProductVectorSyncJob(catalog, ai);
+        var comp = new VectorSyncCompensator(vectorSync, ai);
+        comp.setJitterEnabled(false);
 
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-live", "PRODUCT_PUBLISHED"));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-live", "SKU_PRICE_CHANGED"));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-stale", "PRODUCT_UNPUBLISHED"));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-live", "PRODUCT_UPDATED"));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent(" ", "IGNORED"));
-        job.onProductCatalogChanged(null);
+        comp.onProductCatalogChanged(new ProductCatalogChangedEvent("p-live", "PRODUCT_PUBLISHED"));
+        comp.onProductCatalogChanged(new ProductCatalogChangedEvent(" ", "IGNORED"));
+        comp.onProductCatalogChanged(null);
+        assertEquals(1L, comp.afterCommitTriggers());
 
-        assertEquals(2, job.pendingDirtyCount());
-        when(catalog.recallByIds(List.of("p-live", "p-stale"))).thenReturn(List.of(product("p-live", "PUBLISHED")));
+        ProductVectorStateVO live = pendingRow("p-live", true);
+        ProductVectorStateVO stale = pendingRow("p-stale", false);
+        byte[] vec = unitVec4();
 
-        job.drainDirty();
-
-        verify(ai).indexProducts(
-            argThat(items -> items.size() == 1 && "p-live".equals(items.get(0).productId()) && List.of("默认").equals(items.get(0).specs()))
+        when(vectorSync.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(live, stale))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p-live", 1L, live.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
         );
-        verify(ai).deleteProducts(List.of("p-stale"));
-        assertEquals(0, job.pendingDirtyCount());
-        assertEquals(2, job.incrementalSynced());
-        assertEquals(0, job.failures());
-        assertNotNull(job.lastSuccess());
-        assertNull(job.lastFailure());
+        when(
+            vectorSync.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
+        when(vectorSync.completeProductDeleteCas(eq("p-stale"), eq(1L), anyString(), eq(false))).thenReturn(true);
+
+        assertTrue(comp.compensateOnce());
+        verify(ai).embedVectors(eq("passage"), argThat(items -> items.size() == 1 && "p-live".equals(items.get(0).id())));
+        verify(ai).invalidateProductVectors(argThat(items -> items.size() == 1 && "p-stale".equals(items.get(0).productId())));
+        assertEquals(1L, comp.syncedProducts());
+        assertEquals(1L, comp.deletedProducts());
+        assertEquals(0L, comp.failures());
+        assertNotNull(comp.lastSuccess());
+        assertNull(comp.lastFailure());
     }
 
     @Test
-    void incrementalDrainFailureNeverUpdatesLastSuccessAndStopsRetryingAfterThreeRetries() {
-        var catalog = mock(ICatalogService.class);
+    void compensatorFailureNeverUpdatesLastSuccessNeverLeaksSecretsAndUsesExponentialBackoff() {
+        var vectorSync = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
-        var job = new ProductVectorSyncJob(catalog, ai);
+        var comp = new VectorSyncCompensator(vectorSync, ai);
+        comp.setJitterEnabled(false);
 
-        when(catalog.recallByIds(List.of("p-fail"))).thenReturn(List.of(product("p-fail", "PUBLISHED")));
-        doThrow(new IllegalStateException("PRIVATE secret_token=abc")).when(ai).indexProducts(anyList());
+        ProductVectorStateVO failRow = pendingRow("p-fail", true);
+        when(vectorSync.claimDueProductVectors(anyInt(), anyString(), anyInt())).thenReturn(List.of(failRow));
+        when(ai.embedVectors(eq("passage"), anyList())).thenThrow(new IllegalStateException("PRIVATE secret_token=abc"));
 
-        var logger = (Logger) LoggerFactory.getLogger(ProductVectorSyncJob.class);
+        var logger = (Logger) LoggerFactory.getLogger(VectorSyncCompensator.class);
         var capture = new ListAppender<ILoggingEvent>();
         capture.start();
         logger.addAppender(capture);
         try {
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-fail", "PRODUCT_UPDATED"));
-            // 首次失败 + 3 次重试：始终不得推进 lastSuccess；第 4 次失败超限后移出热队列并标记全量核对。
             for (int attempt = 1; attempt <= 3; attempt++) {
-                job.drainDirty();
-                assertNull(job.lastSuccess());
-                assertNotNull(job.lastFailure());
-                assertEquals(attempt, job.failures());
-                assertEquals(0, job.incrementalSynced());
-                assertEquals(1, job.pendingDirtyCount());
-                assertFalse(job.isFullSweepRequested());
+                assertFalse(comp.compensateOnce());
+                assertNull(comp.lastSuccess());
+                assertNotNull(comp.lastFailure());
+                assertEquals(attempt, comp.failures());
+                assertEquals(0L, comp.syncedProducts());
             }
-
-            job.drainDirty();
-            assertNull(job.lastSuccess());
-            assertEquals(4, job.failures());
-            assertEquals(0, job.incrementalSynced());
-            assertEquals(0, job.pendingDirtyCount());
-            assertTrue(job.isFullSweepRequested());
+            assertEquals(5, comp.computeBackoffSeconds(0));
+            assertEquals(10, comp.computeBackoffSeconds(1));
+            assertEquals(20, comp.computeBackoffSeconds(2));
+            assertEquals(300, comp.computeBackoffSeconds(10));
 
             for (var event : capture.list) {
                 assertNull(event.getThrowableProxy());
@@ -265,42 +323,39 @@ class EventDrivenSyncAndExpiryTest {
             capture.stop();
         }
 
-        // 恢复后增量成功才会更新 lastSuccess 并清空 lastFailure。
-        reset(ai);
-        when(catalog.recallByIds(List.of("p-ok"))).thenReturn(List.of(product("p-ok", "PUBLISHED")));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-ok", "PRODUCT_PUBLISHED"));
-        job.drainDirty();
-        assertNotNull(job.lastSuccess());
-        assertNull(job.lastFailure());
-        assertEquals(1, job.incrementalSynced());
-    }
+        // 恢复后补偿成功才更新 lastSuccess 并清空 lastFailure。
+        reset(ai, vectorSync);
+        ProductVectorStateVO okRow = pendingRow("p-ok", true);
+        byte[] vec = unitVec4();
+        when(vectorSync.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(okRow))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p-ok", 1L, okRow.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
+        );
+        when(
+            vectorSync.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
 
-    @Test
-    void dirtyQueueOverflowCapsAt2048AndResetsFullSweepCursor() {
-        var catalog = mock(ICatalogService.class);
-        var ai = mock(IAiEnginePort.class);
-        var resources = mockResources();
-        resources.saveProductSyncCursor("p000500");
-
-        var job = new ProductVectorSyncJob(catalog, ai);
-        ReflectionTestUtils.setField(job, "resources", resources);
-
-        for (int i = 0; i < 2100; i++) {
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent(String.format("p%06d", i), "BULK_UPDATE"));
-        }
-
-        assertEquals(2048, job.pendingDirtyCount());
-        assertTrue(job.isFullSweepRequested());
-
-        when(catalog.scanIdsAfter("", 40)).thenReturn(List.of("p002099"));
-        when(catalog.recallByIds(List.of("p002099"))).thenReturn(List.of(product("p002099", "PUBLISHED")));
-
-        job.refresh();
-
-        verify(catalog).scanIdsAfter("", 40);
-        verify(ai).indexProducts(argThat(items -> items.size() == 1 && "p002099".equals(items.get(0).productId())));
-        assertFalse(job.isFullSweepRequested());
-        assertEquals("", resources.productSyncCursor());
+        assertTrue(comp.compensateOnce());
+        assertNotNull(comp.lastSuccess());
+        assertNull(comp.lastFailure());
+        assertEquals(1L, comp.syncedProducts());
     }
 
     @Test

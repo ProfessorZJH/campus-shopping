@@ -5,74 +5,72 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import cn.bugstack.ai.cases.catalog.model.ProductCatalogChangedEvent;
-import cn.bugstack.ai.cases.shoppingai.impl.AsyncOutboxCaseImpl;
-import cn.bugstack.ai.cases.shoppingai.impl.KnowledgeCaseImpl;
-import cn.bugstack.ai.domain.catalog.service.ICatalogService;
+import cn.bugstack.ai.cases.merchant.impl.MerchantAdmissionCaseImpl;
+import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
+import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.service.ICatalogReadService;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
-import cn.bugstack.ai.domain.identity.service.IUserAccountService;
+import cn.bugstack.ai.domain.merchant.service.IMerchantApplicationService;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxPayload;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskStatusEnumVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskTypeEnumVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.AsyncOutboxTaskVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexAttemptVO;
-import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO;
-import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
-import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
-import cn.bugstack.ai.infrastructure.adapter.repository.AsyncOutboxRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductVectorStateVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorIndexMetaVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorRuntimeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.infrastructure.adapter.repository.KnowledgeRepository;
+import cn.bugstack.ai.infrastructure.adapter.repository.VectorSyncRepository;
 import cn.bugstack.ai.infrastructure.dao.IAiDao;
-import cn.bugstack.ai.infrastructure.dao.IAsyncOutboxDao;
-import cn.bugstack.ai.trigger.job.AsyncOutboxWorker;
-import cn.bugstack.ai.trigger.job.ProductVectorSyncJob;
-import cn.bugstack.ai.types.enums.ResponseCode;
-import cn.bugstack.ai.types.exception.AppException;
-import java.nio.charset.StandardCharsets;
+import cn.bugstack.ai.infrastructure.dao.IVectorSyncDao;
+import cn.bugstack.ai.trigger.job.VectorSyncCompensator;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.datasource.pooled.PooledDataSource;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.LocalCacheScope;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.Test;
-import org.mybatis.spring.SqlSessionFactoryBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Phase 2.1 统一 MySQL 持久化 Outbox、知识文档异步索引生命周期与 CR-04 知识状态 SQL 聚合测试：
- * 1. H2(MySQL 模式) 验证 async_outbox_task 幂等去重入队、FOR UPDATE SKIP LOCKED 领取、过期租约接管与 attempt_token CAS 隔离；
- * 2. 证明 Phase 2 远端 Python 调用期间无活跃数据库事务（Zero-Long-Lock）；
- * 3. 验证指数退避与耗尽 max_attempts 进入 DEAD 终态；
- * 4. 验证 KnowledgeCaseImpl 异步模式落库 + Outbox 同事务与后台 Worker 恢复；
- * 5. 验证 ProductVectorSyncJob 持久化 PRODUCT_VECTOR_SYNC Outbox 与上下架差异同步；
- * 6. 验证 IAiDao.countDocumentsByIndexStatus() GROUP BY SQL 直接聚合零截断。
+ * Wave 2 H2(MySQL 模式) 权威向量表与知识库生命周期回归测试（ADR-026，替代原 AsyncOutbox 测试）：
+ * 1. 验证 ai_product_vector 租约领取、过期租约接管与 (source_version, content_hash, lease_token) CAS 乐观锁隔离；
+ * 2. 验证 VectorSyncCompensator 零事务远程调用、指数退避重试与 Milvus 故障 EMBEDDED 向量零重复 Embedding 复用；
+ * 3. 验证 KnowledgeRepository.countDocumentsByIndexStatus SQL GROUP BY 全表无截断聚合；
+ * 4. 验证模型/维度漂移自动触发 REBUILDING 并在全量重算收敛后回到 IDLE。
  */
 class AsyncOutboxAndKnowledgeLifecycleTest {
 
     private static final class MutableClock extends Clock {
 
-        private final AtomicReference<Instant> now;
+        private Instant current;
 
         MutableClock(Instant initial) {
-            this.now = new AtomicReference<>(initial);
+            this.current = initial;
         }
 
-        void advance(Duration delta) {
-            now.updateAndGet(cur -> cur.plus(delta));
+        void advanceSeconds(long seconds) {
+            this.current = this.current.plusSeconds(seconds);
         }
 
         @Override
@@ -87,271 +85,307 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
 
         @Override
         public Instant instant() {
-            return now.get();
+            return current;
         }
+    }
+
+    private static byte[] unitVec(int dim, int hotIndex) {
+        ByteBuffer buf = ByteBuffer.allocate(dim * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < dim; i++) {
+            buf.putFloat(i == hotIndex ? 1.0f : 0.0f);
+        }
+        return buf.array();
     }
 
     private static SqlSessionFactory newH2SessionFactory(String dbName) throws Exception {
-        DriverManagerDataSource ds = new DriverManagerDataSource("jdbc:h2:mem:" + dbName + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+        String url = "jdbc:h2:mem:" + dbName + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1";
+        PooledDataSource ds = new PooledDataSource("org.h2.Driver", url, "sa", "");
         try (Connection conn = ds.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(
-                "CREATE TABLE async_outbox_task (" +
-                    "id VARCHAR(36) PRIMARY KEY, " +
-                    "task_type VARCHAR(40) NOT NULL, " +
-                    "dedupe_key VARCHAR(128) NOT NULL, " +
-                    "aggregate_id VARCHAR(64) NOT NULL, " +
-                    "payload_json TEXT NOT NULL, " +
-                    "status VARCHAR(24) NOT NULL DEFAULT 'PENDING', " +
-                    "attempt_count INT NOT NULL DEFAULT 0, " +
-                    "max_attempts INT NOT NULL DEFAULT 5, " +
-                    "attempt_token VARCHAR(64) NULL, " +
-                    "lease_expires_at DATETIME(3) NULL, " +
-                    "next_run_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), " +
-                    "last_error VARCHAR(500) NOT NULL DEFAULT '', " +
-                    "created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), " +
-                    "updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), " +
-                    "CONSTRAINT chk_async_outbox_status CHECK (status IN ('PENDING','PROCESSING','SUCCEEDED','DEAD')), " +
-                    "CONSTRAINT chk_async_outbox_attempts CHECK (attempt_count >= 0 AND max_attempts >= 1))"
+                "CREATE TABLE ai_vector_index_meta (" +
+                    "index_scope VARCHAR(32) PRIMARY KEY," +
+                    "active_model VARCHAR(128) NOT NULL DEFAULT ''," +
+                    "active_dim INT NOT NULL DEFAULT 0," +
+                    "milvus_collection VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "rebuild_status VARCHAR(24) NOT NULL DEFAULT 'IDLE'," +
+                    "rebuild_generation BIGINT NOT NULL DEFAULT 1," +
+                    "rebuild_started_at TIMESTAMP NULL," +
+                    "rebuild_completed_at TIMESTAMP NULL," +
+                    "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                    ")"
+            );
+            stmt.execute(
+                "INSERT INTO ai_vector_index_meta(index_scope, active_model, active_dim, milvus_collection, rebuild_status, rebuild_generation) " +
+                    "VALUES ('PRODUCT', '', 0, '', 'IDLE', 1), ('KNOWLEDGE', '', 0, '', 'IDLE', 1)"
+            );
+            stmt.execute(
+                "CREATE TABLE ai_product_vector (" +
+                    "product_id VARCHAR(36) PRIMARY KEY," +
+                    "merchant_id VARCHAR(36) NOT NULL," +
+                    "category_code VARCHAR(32) NOT NULL DEFAULT ''," +
+                    "is_active TINYINT NOT NULL DEFAULT 1," +
+                    "source_version BIGINT NOT NULL DEFAULT 1," +
+                    "synced_version BIGINT NOT NULL DEFAULT 0," +
+                    "milvus_synced_version BIGINT NOT NULL DEFAULT 0," +
+                    "content_hash CHAR(64) NOT NULL DEFAULT ''," +
+                    "vector_content_hash CHAR(64) NOT NULL DEFAULT ''," +
+                    "index_text VARCHAR(2000) NOT NULL DEFAULT ''," +
+                    "filter_meta_json TEXT NULL," +
+                    "embedding_model VARCHAR(128) NOT NULL DEFAULT ''," +
+                    "embedding_dim INT NOT NULL DEFAULT 0," +
+                    "vector_blob BLOB NULL," +
+                    "vector_norm DOUBLE NOT NULL DEFAULT 0," +
+                    "sync_status VARCHAR(24) NOT NULL DEFAULT 'PENDING'," +
+                    "lease_token VARCHAR(36) NULL," +
+                    "lease_expires_at TIMESTAMP NULL," +
+                    "retry_count INT NOT NULL DEFAULT 0," +
+                    "next_retry_at TIMESTAMP NULL," +
+                    "last_error_code VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "last_synced_at TIMESTAMP NULL," +
+                    "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP," +
+                    "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                    ")"
+            );
+            stmt.execute(
+                "CREATE TABLE ai_knowledge_base (" +
+                    "id VARCHAR(36) PRIMARY KEY," +
+                    "name VARCHAR(100) NOT NULL," +
+                    "merchant_id VARCHAR(36) NULL," +
+                    "visibility VARCHAR(32) NOT NULL" +
+                    ")"
+            );
+            stmt.execute(
+                "CREATE TABLE ai_document_root (" +
+                    "id VARCHAR(36) PRIMARY KEY," +
+                    "base_id VARCHAR(36) NOT NULL," +
+                    "current_version INT NOT NULL DEFAULT 1," +
+                    "active_document_id VARCHAR(36) NULL" +
+                    ")"
             );
             stmt.execute(
                 "CREATE TABLE ai_document (" +
-                    "id VARCHAR(36) PRIMARY KEY, root_id VARCHAR(36) NOT NULL, base_id VARCHAR(36) NOT NULL, " +
-                    "version INT NOT NULL, title VARCHAR(120) NOT NULL, status VARCHAR(20) NOT NULL, " +
-                    "index_status VARCHAR(20) NOT NULL, index_attempt VARCHAR(36) NULL, index_expires_at DATETIME(3) NULL, " +
-                    "index_version INT NULL, content LONGTEXT NOT NULL, error VARCHAR(500) NOT NULL DEFAULT '', " +
-                    "created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3))"
+                    "id VARCHAR(36) PRIMARY KEY," +
+                    "root_id VARCHAR(36) NOT NULL," +
+                    "base_id VARCHAR(36) NOT NULL," +
+                    "version INT NOT NULL," +
+                    "title VARCHAR(120) NOT NULL," +
+                    "status VARCHAR(20) NOT NULL," +
+                    "index_status VARCHAR(20) NOT NULL," +
+                    "index_attempt VARCHAR(36) NULL," +
+                    "index_expires_at TIMESTAMP NULL," +
+                    "index_version INT NULL," +
+                    "content LONGTEXT NOT NULL," +
+                    "content_hash CHAR(64) NOT NULL DEFAULT ''," +
+                    "embedding_model VARCHAR(128) NOT NULL DEFAULT ''," +
+                    "embedding_dim INT NOT NULL DEFAULT 0," +
+                    "milvus_sync_status VARCHAR(24) NOT NULL DEFAULT 'NOT_REQUIRED'," +
+                    "retry_count INT NOT NULL DEFAULT 0," +
+                    "next_retry_at TIMESTAMP NULL," +
+                    "last_error_code VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "last_synced_at TIMESTAMP NULL," +
+                    "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP," +
+                    "error VARCHAR(500) NOT NULL DEFAULT ''," +
+                    "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                    ")"
+            );
+            stmt.execute(
+                "CREATE TABLE ai_knowledge_chunk (" +
+                    "chunk_id VARCHAR(64) PRIMARY KEY," +
+                    "document_id VARCHAR(36) NOT NULL," +
+                    "root_id VARCHAR(36) NOT NULL," +
+                    "base_id VARCHAR(36) NOT NULL," +
+                    "merchant_id VARCHAR(36) NULL," +
+                    "visibility VARCHAR(32) NOT NULL," +
+                    "document_version INT NOT NULL," +
+                    "source_version BIGINT NOT NULL DEFAULT 1," +
+                    "ordinal INT NOT NULL," +
+                    "title VARCHAR(120) NOT NULL," +
+                    "body TEXT NOT NULL," +
+                    "content_hash CHAR(64) NOT NULL," +
+                    "external_allowed TINYINT NOT NULL DEFAULT 0," +
+                    "is_active TINYINT NOT NULL DEFAULT 1," +
+                    "embedding_model VARCHAR(128) NOT NULL DEFAULT ''," +
+                    "embedding_dim INT NOT NULL DEFAULT 0," +
+                    "vector_blob BLOB NOT NULL," +
+                    "vector_norm DOUBLE NOT NULL DEFAULT 0," +
+                    "sync_status VARCHAR(24) NOT NULL DEFAULT 'PENDING'," +
+                    "retry_count INT NOT NULL DEFAULT 0," +
+                    "next_retry_at TIMESTAMP NULL," +
+                    "last_error_code VARCHAR(64) NOT NULL DEFAULT ''," +
+                    "last_synced_at TIMESTAMP NULL," +
+                    "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP," +
+                    "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                    ")"
             );
         }
-        SqlSessionFactoryBean factoryBean = new SqlSessionFactoryBean();
-        factoryBean.setDataSource(ds);
-        factoryBean.setMapperLocations(
-            new ClassPathResource("mybatis/mapper/iasyncoutboxdao_mapper.xml"),
-            new ClassPathResource("mybatis/mapper/iaidao_mapper.xml")
-        );
-        var cfg = new org.apache.ibatis.session.Configuration();
-        cfg.setMapUnderscoreToCamelCase(true);
-        factoryBean.setConfiguration(cfg);
-        SqlSessionFactory factory = factoryBean.getObject();
-        assertNotNull(factory);
-        return factory;
+        Environment environment = new Environment("test", new JdbcTransactionFactory(), ds);
+        Configuration configuration = new Configuration(environment);
+        configuration.setMapUnderscoreToCamelCase(true);
+        configuration.setLocalCacheScope(LocalCacheScope.STATEMENT);
+        for (String xml : List.of("mybatis/mapper/ivectorsyncdao_mapper.xml", "mybatis/mapper/iaidao_mapper.xml")) {
+            try (InputStream in = new ClassPathResource(xml).getInputStream()) {
+                new XMLMapperBuilder(in, configuration, xml, configuration.getSqlFragments()).parse();
+            }
+        }
+        return new SqlSessionFactoryBuilder().build(configuration);
     }
 
-    private static AsyncOutboxRepository newRepository(SqlSession session, Clock clock) {
-        AsyncOutboxRepository repo = new AsyncOutboxRepository();
-        ReflectionTestUtils.setField(repo, "dao", session.getMapper(IAsyncOutboxDao.class));
+    private static VectorSyncRepository newVectorRepo(SqlSession session, Clock clock) {
+        VectorSyncRepository repo = new VectorSyncRepository();
+        ReflectionTestUtils.setField(repo, "dao", session.getMapper(IVectorSyncDao.class));
         ReflectionTestUtils.setField(repo, "clock", clock);
+        ReflectionTestUtils.setField(repo, "mapper", new ObjectMapper());
         return repo;
     }
 
     @Test
-    void outboxDeduplicatesActiveTasksSupportsStaleLeaseTakeoverAndEnforcesCasFencing() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T01:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_cas_" + UUID.randomUUID().toString().replace("-", ""));
+    void productVectorLeaseTakeoverAndSourceVersionCasFencingPreventStaleOverwrite() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-16T04:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("vec_lease_cas_" + UUID.randomUUID().toString().replace("-", ""));
 
         try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
+            VectorSyncRepository repo = newVectorRepo(session, clock);
+            String h1 = VectorSyncModels.sha256Hex("商品 冰美式 v1");
+            repo.upsertProductMutation("p-1", "m-1", "drink", true, h1, "商品 冰美式 v1", "{\"minPriceCent\":600,\"attributes\":{}}");
 
-            // 1. 幂等去重入队：同 (taskType, dedupeKey) 在未完成时返回既有任务，不产生重复行。
-            AsyncOutboxTaskVO first = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(),
-                "doc-1:1",
-                "doc-1",
-                "{\"documentId\":\"doc-1\",\"actor\":\"admin-1\"}",
-                3
-            );
-            AsyncOutboxTaskVO duplicate = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(),
-                "doc-1:1",
-                "doc-1",
-                "{\"documentId\":\"doc-1\",\"actor\":\"admin-1\"}",
-                3
-            );
-            assertEquals(first.id(), duplicate.id());
-            assertEquals(1L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
-
-            // 2. Worker A 领取租约（attemptCount=1），未过期前 Worker B 无法重复领取。
-            List<AsyncOutboxTaskVO> batchA = repo.claimBatch(10, 120);
+            List<ProductVectorStateVO> batchA = repo.claimDueProductVectors(10, "lease-A", 120);
             assertEquals(1, batchA.size());
-            AsyncOutboxTaskVO claimedA = batchA.get(0);
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PROCESSING.getCode(), claimedA.status());
-            assertEquals(1, claimedA.attemptCount());
-            assertNotNull(claimedA.attemptToken());
-            assertTrue(repo.claimBatch(10, 120).isEmpty(), "租约未过期前绝不能被第二个 Worker 重复领取");
+            assertEquals("lease-A", batchA.get(0).leaseToken());
 
-            // 3. 推进时钟超过 120s 租约上限，Worker B 接管任务并签发新 attemptToken（attemptCount=2）。
-            clock.advance(Duration.ofSeconds(121));
-            List<AsyncOutboxTaskVO> batchB = repo.claimBatch(10, 120);
+            // 租约未过期前，另一实例无法重复领取同一行
+            assertTrue(repo.claimDueProductVectors(10, "lease-B", 120).isEmpty());
+
+            // 推进 125s 租约过期后，实例 B 接管租约
+            clock.advanceSeconds(125);
+            List<ProductVectorStateVO> batchB = repo.claimDueProductVectors(10, "lease-B", 120);
             assertEquals(1, batchB.size());
-            AsyncOutboxTaskVO claimedB = batchB.get(0);
-            assertEquals(2, claimedB.attemptCount());
-            assertNotEquals(claimedA.attemptToken(), claimedB.attemptToken());
+            assertEquals("lease-B", batchB.get(0).leaseToken());
 
-            // 4. 迟到的 Worker A 无论是成功还是失败回写，均被 attempt_token CAS 拒绝，绝不污染 Worker B。
-            assertFalse(repo.completeSucceeded(claimedA.id(), claimedA.attemptToken()));
-            assertFalse(repo.completeFailed(claimedA.id(), claimedA.attemptToken(), true, clock.instant(), "stale-error"));
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PROCESSING.getCode(), repo.findById(claimedA.id()).status());
+            byte[] vec4 = unitVec(4, 0);
+            // 旧实例 A 迟到回写必须因 lease_token 失配被 CAS 拒绝（affected_rows == 0）
+            assertFalse(repo.completeProductVectorCas("p-1", 1L, h1, "lease-A", "emb@4d", 4, vec4, 1.0d, false, "SYNCED"));
 
-            // 5. Worker B 凭新令牌成功提交 SUCCEEDED；随后迟到的 Worker A 仍被拒绝。
-            assertTrue(repo.completeSucceeded(claimedB.id(), claimedB.attemptToken()));
-            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(claimedB.id()).status());
-            assertNull(repo.findById(claimedB.id()).attemptToken());
-            assertFalse(repo.completeFailed(claimedA.id(), claimedA.attemptToken(), true, clock.instant(), "late-fail"));
-            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(claimedB.id()).status());
+            // 业务并发编辑商品推进 source_version=2 并清空旧租约
+            String h2 = VectorSyncModels.sha256Hex("商品 冰美式 v2 无糖");
+            repo.upsertProductMutation("p-1", "m-1", "drink", true, h2, "商品 冰美式 v2 无糖", "{\"minPriceCent\":600,\"attributes\":{}}");
+
+            // 实例 B 持有旧版本 v=1 回写也必须因 (source_version, content_hash, lease_token) 失配被 CAS 拒绝
+            assertFalse(repo.completeProductVectorCas("p-1", 1L, h1, "lease-B", "emb@4d", 4, vec4, 1.0d, false, "SYNCED"));
+
+            // 领取最新 v=2 并成功完成 CAS
+            List<ProductVectorStateVO> batchV2 = repo.claimDueProductVectors(10, "lease-C", 120);
+            assertEquals(1, batchV2.size());
+            assertEquals(2L, batchV2.get(0).sourceVersion());
+            assertTrue(repo.completeProductVectorCas("p-1", 2L, h2, "lease-C", "emb@4d", 4, unitVec(4, 1), 1.0d, false, "SYNCED"));
+
+            ProductVectorStateVO finalState = repo.findProductVector("p-1");
+            assertEquals("SYNCED", finalState.syncStatus());
+            assertEquals(2L, finalState.sourceVersion());
+            assertEquals(2L, finalState.syncedVersion());
+            assertEquals(h2, finalState.vectorContentHash());
         }
     }
 
     @Test
-    void outboxWorkerRunsZeroTransactionRemoteCallsRetriesWithBackoffAndTransitionsToDead() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T02:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_worker_" + UUID.randomUUID().toString().replace("-", ""));
+    void compensatorRunsZeroTransactionRemoteCallsReusesEmbeddedVectorOnMilvusRecoveryAndHandlesModelDrift() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-16T06:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("vec_comp_milvus_" + UUID.randomUUID().toString().replace("-", ""));
 
         try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
+            VectorSyncRepository repo = newVectorRepo(session, clock);
+            String h1 = VectorSyncModels.sha256Hex("商品 燕麦拿铁");
+            repo.upsertProductMutation("p-latte", "m-1", "drink", true, h1, "商品 燕麦拿铁", "{\"minPriceCent\":950,\"attributes\":{}}");
 
-            IKnowledgeService knowledge = mock(IKnowledgeService.class);
             IAiEnginePort engine = mock(IAiEnginePort.class);
-            IAccessService access = mock(IAccessService.class);
-            ICatalogService catalog = mock(ICatalogService.class);
-            KnowledgeEgressPolicy egress = new KnowledgeEgressPolicy("", "");
+            AtomicInteger embedCalls = new AtomicInteger();
+            AtomicInteger milvusUpsertCalls = new AtomicInteger();
 
-            KnowledgeDocumentVO pendingDoc = new KnowledgeDocumentVO(
-                "doc-async-1",
-                "root-1",
-                "base-1",
-                "校园退款规范",
-                null,
-                "PUBLIC",
-                1,
-                "DRAFT",
-                "PENDING",
-                "未核销订单支持全额退款",
-                "",
-                clock.instant()
+            when(engine.vectorRuntime()).thenReturn(
+                new VectorRuntimeVO("milvus", "fail_fast", true, "emb-v1@4d", 4, "prod__v1_4d", "kb__v1_4d", 512, 0, 0, true)
             );
-            when(knowledge.document("doc-async-1")).thenReturn(pendingDoc);
-            when(knowledge.beginIndex("doc-async-1")).thenAnswer(inv -> new KnowledgeIndexAttemptVO("doc-async-1", UUID.randomUUID().toString()));
-            when(knowledge.completeIndex(any(), anyBoolean(), anyString())).thenReturn(true);
-
-            // 1. 首次调用 Python 抛 AI_UNAVAILABLE（同时断言远端调用期间无活跃数据库事务！），进入退避 PENDING。
-            AtomicBoolean txActiveDuringRemoteCall = new AtomicBoolean(true);
+            when(engine.embedVectors(eq("passage"), anyList())).thenAnswer(inv -> {
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "远程 Embedding 期间严禁持有数据库事务");
+                embedCalls.incrementAndGet();
+                List<VectorSyncModels.EmbedItem> items = inv.getArgument(1);
+                byte[] v = unitVec(4, 2);
+                return new VectorSyncModels.EmbedBatchResult(
+                    "emb-v1@4d",
+                    4,
+                    items
+                        .stream()
+                        .map(it ->
+                            new VectorSyncModels.EmbeddedVector(it.id(), it.sourceVersion(), it.contentHash(), v, VectorSyncModels.encodeBase64(v), 1.0d)
+                        )
+                        .toList()
+                );
+            });
+            // 第 1 次 Milvus Upsert 注入 503 故障，第 2 次恢复成功
             doAnswer(inv -> {
-                txActiveDuringRemoteCall.set(TransactionSynchronizationManager.isActualTransactionActive());
-                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "远程 Milvus Upsert 期间严禁持有数据库事务");
+                if (milvusUpsertCalls.incrementAndGet() == 1) {
+                    throw new VectorSyncModels.VectorUnavailableException("MILVUS_UNAVAILABLE", true);
+                }
+                return null;
             })
                 .when(engine)
-                .index(eq("doc-async-1"), anyString(), anyString(), eq(1), anyBoolean());
+                .upsertProductVectors(anyString(), anyInt(), anyList());
 
-            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, egress, catalog, clock);
-            AsyncOutboxWorker worker = new AsyncOutboxWorker(outboxCase, 10);
+            VectorSyncCompensator comp = new VectorSyncCompensator(repo, engine);
+            ReflectionTestUtils.setField(comp, "clock", clock);
+            comp.setConfiguredBackend("milvus");
+            comp.setJitterEnabled(false);
 
-            AsyncOutboxTaskVO task = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(),
-                "doc-async-1:1",
-                "doc-async-1",
-                "{\"documentId\":\"doc-async-1\",\"actor\":\"admin-1\"}",
-                2
+            // 第 1 轮：Embedding 成功落库 vector_blob，Milvus 503 失败进入退避 FAILED
+            assertFalse(comp.compensateOnce());
+            assertEquals(1, embedCalls.get());
+            assertEquals(1, milvusUpsertCalls.get());
+            ProductVectorStateVO afterMilvusDown = repo.findProductVector("p-latte");
+            assertEquals("FAILED", afterMilvusDown.syncStatus());
+            assertEquals("MILVUS_UNAVAILABLE", afterMilvusDown.lastErrorCode());
+            assertNotNull(afterMilvusDown.vectorBlob());
+            assertEquals(16, afterMilvusDown.vectorBlob().length);
+            assertNull(afterMilvusDown.lastSyncedAt(), "同步失败严禁更新成功时间");
+
+            // 跨越 5s 指数退避窗口后第 2 轮：Milvus 恢复，直接复用 MySQL vector_blob（零重复 Embedding 调用！）
+            clock.advanceSeconds(6);
+            assertTrue(comp.compensateOnce());
+            assertEquals(1, embedCalls.get(), "Milvus 恢复时必须复用已持久化的向量，Embedding 新增调用次数须严格为 0");
+            assertEquals(2, milvusUpsertCalls.get());
+            ProductVectorStateVO synced = repo.findProductVector("p-latte");
+            assertEquals("SYNCED", synced.syncStatus());
+            assertEquals(1L, synced.milvusSyncedVersion());
+            assertNotNull(synced.lastSyncedAt());
+
+            // Scenario 7：模拟运行态模型/维度切换为 emb-v2@8d -> 自动进入 REBUILDING 并全量重建回 IDLE
+            when(engine.vectorRuntime()).thenReturn(
+                new VectorRuntimeVO("milvus", "fail_fast", true, "emb-v2@8d", 8, "prod__v2_8d", "kb__v2_8d", 512, 0, 0, true)
             );
+            when(engine.embedVectors(eq("passage"), anyList())).thenAnswer(inv -> {
+                embedCalls.incrementAndGet();
+                List<VectorSyncModels.EmbedItem> items = inv.getArgument(1);
+                byte[] v8 = unitVec(8, 3);
+                return new VectorSyncModels.EmbedBatchResult(
+                    "emb-v2@8d",
+                    8,
+                    items
+                        .stream()
+                        .map(it ->
+                            new VectorSyncModels.EmbeddedVector(it.id(), it.sourceVersion(), it.contentHash(), v8, VectorSyncModels.encodeBase64(v8), 1.0d)
+                        )
+                        .toList()
+                );
+            });
 
-            worker.poll();
-            assertFalse(txActiveDuringRemoteCall.get(), "Phase 2 远端 AI 调用绝不能持有数据库事务");
-            AsyncOutboxTaskVO afterFail1 = repo.findById(task.id());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), afterFail1.status());
-            assertEquals(1, afterFail1.attemptCount());
-            assertTrue(afterFail1.nextRunAt().isAfter(clock.instant()), "失败后必须设置未来退避时间");
-            assertEquals(0, outboxCase.drainBatch(10), "退避窗口内不得立即重试");
-
-            // 2. 推进时钟过退避时间后第 2 次依然失败（达到 maxAttempts=2）-> 进入 DEAD 终态。
-            clock.advance(Duration.ofSeconds(10));
-            worker.poll();
-            AsyncOutboxTaskVO afterFail2 = repo.findById(task.id());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.DEAD.getCode(), afterFail2.status());
-            assertEquals(2, afterFail2.attemptCount());
-            assertEquals(1L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.DEAD.getCode()));
-
-            // 3. 新文档在异步模式下上传（asyncIndexOnly=true）先落 PENDING + Outbox，随后由 Worker 异步建成 READY。
-            IUserAccountService accounts = mock(IUserAccountService.class);
-            IMerchantService merchants = mock(IMerchantService.class);
-            when(access.isAdmin("admin-1")).thenReturn(true);
-            when(knowledge.base("base-1")).thenReturn(new KnowledgeBaseVO("base-1", "平台库", null, "PUBLIC"));
-            byte[] fileBytes = "校园自提规则正文".getBytes(StandardCharsets.UTF_8);
-            when(engine.extract("rules.txt", "text/plain", fileBytes)).thenReturn("校园自提规则正文");
-            KnowledgeDocumentVO doc2 = new KnowledgeDocumentVO(
-                "doc-async-2",
-                "root-2",
-                "base-1",
-                "自提规则",
-                null,
-                "PUBLIC",
-                1,
-                "DRAFT",
-                "PENDING",
-                "校园自提规则正文",
-                "",
-                clock.instant()
-            );
-            when(knowledge.createDocument(isNull(), eq("base-1"), eq("自提规则"), eq("校园自提规则正文"))).thenReturn(doc2);
-            when(knowledge.document("doc-async-2")).thenReturn(doc2);
-            when(knowledge.beginIndex("doc-async-2")).thenAnswer(inv -> new KnowledgeIndexAttemptVO("doc-async-2", UUID.randomUUID().toString()));
-            doNothing().when(engine).index(eq("doc-async-2"), eq("自提规则"), eq("校园自提规则正文"), eq(1), anyBoolean());
-
-            KnowledgeCaseImpl knowledgeCase = new KnowledgeCaseImpl(knowledge, engine, access, accounts, merchants, egress);
-            ReflectionTestUtils.setField(knowledgeCase, "outbox", repo);
-            ReflectionTestUtils.setField(knowledgeCase, "outboxCase", outboxCase);
-            ReflectionTestUtils.setField(knowledgeCase, "asyncIndexOnly", true);
-
-            KnowledgeDocumentVO uploaded = knowledgeCase.upload("admin-1", "base-1", null, "自提规则", "rules.txt", "text/plain", fileBytes);
-            assertEquals("PENDING", uploaded.indexStatus(), "asyncIndexOnly=true 时上传应立即返回 PENDING 且不阻塞等待建索引");
-            assertEquals(1L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
-
-            worker.poll();
-            verify(engine, times(1)).index(eq("doc-async-2"), eq("自提规则"), eq("校园自提规则正文"), eq(1), anyBoolean());
-            assertEquals(0L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
-            assertEquals(1L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode()));
-        }
-    }
-
-    @Test
-    void productVectorSyncOutboxPersistsDeduplicatesAndReconcilesPublishedVersusUnpublished() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T03:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_prod_" + UUID.randomUUID().toString().replace("-", ""));
-
-        try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
-            ICatalogService catalog = mock(ICatalogService.class);
-            IAiEnginePort engine = mock(IAiEnginePort.class);
-
-            ProductVectorSyncJob job = new ProductVectorSyncJob(catalog, engine);
-            ReflectionTestUtils.setField(job, "outbox", repo);
-
-            // 1. 商品变更事件在 BEFORE_COMMIT 写入持久化 Outbox（每次变更追加独立 PENDING 行，杜绝无锁合并丢更新，消费端按 dedupe_key FIFO 串行化）。
-            job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "UPDATED"));
-            job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "PRICE_CHANGED"));
-            job.persistOutboxOnProductCatalogChanged(new ProductCatalogChangedEvent("prod-off-2", "UNPUBLISHED"));
-            assertEquals(3L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.PENDING.getCode()));
-
-            // 挂载持久化 Outbox 后，AFTER_COMMIT 内存队列不再重复堆积。
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("prod-pub-1", "UPDATED"));
-            assertEquals(0, job.pendingDirtyCount());
-
-            var publishedAgg = mock(cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate.class);
-            when(publishedAgg.getId()).thenReturn("prod-pub-1");
-            when(publishedAgg.getMerchantId()).thenReturn("m-1");
-            when(publishedAgg.getTitle()).thenReturn("无糖乌龙茶");
-            when(publishedAgg.getDescription()).thenReturn("校园饮品");
-            when(publishedAgg.getCategoryCode()).thenReturn("beverage");
-            when(publishedAgg.getStatus()).thenReturn("PUBLISHED");
-            when(publishedAgg.getSkus()).thenReturn(List.of());
-            when(catalog.recallByIds(List.of("prod-pub-1"))).thenReturn(List.of(publishedAgg));
-            when(catalog.recallByIds(List.of("prod-off-2"))).thenReturn(List.of());
-
-            IKnowledgeService knowledge = mock(IKnowledgeService.class);
-            IAccessService access = mock(IAccessService.class);
-            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
-
-            assertEquals(3, outboxCase.drainBatch(10));
-            verify(engine, times(2)).indexProducts(List.of(new ProductIndexVO("prod-pub-1", "m-1", "无糖乌龙茶", "校园饮品", "beverage", List.of())));
-            verify(engine, times(1)).deleteProducts(List.of("prod-off-2"));
-            assertEquals(3L, repo.countByStatus(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode()));
+            assertTrue(comp.compensateOnce());
+            VectorIndexMetaVO meta = repo.findIndexMeta(VectorIndexMetaVO.SCOPE_PRODUCT);
+            assertEquals("emb-v2@8d", meta.activeModel());
+            assertEquals(8, meta.activeDim());
+            assertEquals(VectorIndexMetaVO.REBUILD_IDLE, meta.rebuildStatus());
+            ProductVectorStateVO rebuilt = repo.findProductVector("p-latte");
+            assertEquals("SYNCED", rebuilt.syncStatus());
+            assertEquals("emb-v2@8d", rebuilt.embeddingModel());
+            assertEquals(8, rebuilt.embeddingDim());
+            assertEquals(32, rebuilt.vectorBlob().length);
         }
     }
 
@@ -406,177 +440,82 @@ class AsyncOutboxAndKnowledgeLifecycleTest {
     }
 
     @Test
-    void knowledgeOutboxDefersActiveIndexLeaseConflictAndRateLimitInsteadOfMarkingDead() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T05:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_lease_retry_" + UUID.randomUUID().toString().replace("-", ""));
+    void merchantDeactivationAndReactivationSynchronizeProductVectorIsActiveAndFenceStaleWrites() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-16T08:00:00Z"));
+        SqlSessionFactory factory = newH2SessionFactory("vec_merchant_status_" + UUID.randomUUID().toString().replace("-", ""));
 
         try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
-            IKnowledgeService knowledge = mock(IKnowledgeService.class);
-            IAiEnginePort engine = mock(IAiEnginePort.class);
-            IAccessService access = mock(IAccessService.class);
-            ICatalogService catalog = mock(ICatalogService.class);
+            VectorSyncRepository repo = newVectorRepo(session, clock);
+            repo.initializeIndexMetaIfBlank(VectorIndexMetaVO.SCOPE_PRODUCT, "emb-v1@4d", 4, "prod__v1_4d");
 
-            KnowledgeDocumentVO pendingDoc = new KnowledgeDocumentVO(
-                "doc-lease-1",
-                "root-lease",
-                "base-1",
-                "校园导购手册",
-                null,
-                "PUBLIC",
-                1,
-                "DRAFT",
-                "PENDING",
-                "内容正文",
+            ProductAggregate published = new ProductAggregate(
+                "p-m1",
+                "m-suspend",
+                "store-1",
+                "手冲冷萃",
+                "清爽提神",
+                "drink",
                 "",
-                clock.instant()
+                "PUBLISHED",
+                0,
+                List.of(new ProductSkuEntity("sku-m1", "大杯", 1200L, "ACTIVE", 0))
             );
-            when(knowledge.document("doc-lease-1")).thenReturn(pendingDoc);
-            KnowledgeIndexAttemptVO attempt = new KnowledgeIndexAttemptVO("doc-lease-1", "tok-recovered");
-            when(knowledge.beginIndex("doc-lease-1"))
-                .thenThrow(new AppException(ResponseCode.STATE_CONFLICT))
-                .thenThrow(new AppException(ResponseCode.AUTH_RATE_LIMITED))
-                .thenReturn(attempt);
-            when(knowledge.completeIndex(attempt, true, "")).thenReturn(true);
+            String canonicalText = cn.bugstack.ai.cases.catalog.impl.ProductVectorMutationSupport.buildCanonicalIndexText(published);
+            String canonicalHash = VectorSyncModels.sha256Hex(canonicalText);
+            repo.upsertProductMutation("p-m1", "m-suspend", "drink", true, canonicalHash, canonicalText, "{\"minPriceCent\":1200,\"attributes\":{}}");
+            List<ProductVectorStateVO> claimed = repo.claimDueProductVectors(10, "lease-sync-1", 120);
+            assertEquals(1, claimed.size());
+            assertTrue(repo.completeProductVectorCas("p-m1", 1L, canonicalHash, "lease-sync-1", "emb-v1@4d", 4, unitVec(4, 0), 1.0d, true, "SYNCED"));
 
-            AsyncOutboxTaskVO task = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.KNOWLEDGE_INDEX.getCode(),
-                "doc-lease-1:1",
-                "doc-lease-1",
-                AsyncOutboxPayload.encode(Map.of("documentId", "doc-lease-1", "actor", "admin-1")),
-                12
-            );
-            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
-
-            // 第 1 次：命中崩溃遗留 600s 文档租约（STATE_CONFLICT），不得标记 DEAD，应至少推迟 60s 且不破坏文档原 attempt。
-            assertEquals(1, outboxCase.drainBatch(10));
-            AsyncOutboxTaskVO afterConflict = repo.findById(task.id());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), afterConflict.status());
-            assertFalse(afterConflict.nextRunAt().isBefore(clock.instant().plusSeconds(60)));
-            verify(knowledge, never()).completeIndex(any(), anyBoolean(), anyString());
-
-            // 第 2 次：60s 后遇到索引配额限流（AUTH_RATE_LIMITED），同样保持 PENDING 可重试。
-            clock.advance(Duration.ofSeconds(61));
-            assertEquals(1, outboxCase.drainBatch(10));
-            AsyncOutboxTaskVO afterRateLimit = repo.findById(task.id());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.PENDING.getCode(), afterRateLimit.status());
-
-            // 第 3 次：租约过期后成功领取并完成建索引。
-            clock.advance(Duration.ofSeconds(60));
-            assertEquals(1, outboxCase.drainBatch(10));
-            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(task.id()).status());
-            verify(engine, times(1)).index("doc-lease-1", "校园导购手册", "内容正文", 1, true);
-        }
-    }
-
-    @Test
-    void productVectorOutboxPreservesMutationsArrivingWhileSyncIsInFlight() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T06:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_inflight_prod_" + UUID.randomUUID().toString().replace("-", ""));
-
-        try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
-
-            // 1. 同一商品在 BEFORE_COMMIT 连续变更均追加独立 PENDING 行（绝不靠无锁 SELECT 合并吞掉未提交变更）。
-            AsyncOutboxTaskVO first = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
-                "prod-mut-1",
-                "prod-mut-1",
-                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
-                5
-            );
-            clock.advance(Duration.ofMillis(10));
-            AsyncOutboxTaskVO second = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
-                "prod-mut-1",
-                "prod-mut-1",
-                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
-                5
-            );
-            assertNotEquals(first.id(), second.id());
-
-            // 2. Worker 1 领取最早任务 first；只要 first 仍在未过期 PROCESSING 中（哪怕推迟 30s），Worker 2 绝不能并发领取同商品后继任务 second！
-            List<AsyncOutboxTaskVO> claimed1 = repo.claimBatch(1, 120);
-            assertEquals(1, claimed1.size());
-            assertEquals(first.id(), claimed1.get(0).id());
-
-            clock.advance(Duration.ofSeconds(30));
-            assertTrue(repo.claimBatch(1, 120).isEmpty(), "前序同商品同步任务未完成前，后继任务绝不能被其他实例并发乱序领取");
-
-            // 3. 在途 PROCESSING 期间再次发生第三次商品变更：同样持久化 third 且被串行门禁阻塞至前序完成。
-            AsyncOutboxTaskVO third = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
-                "prod-mut-1",
-                "prod-mut-1",
-                AsyncOutboxPayload.encode(Map.of("productId", "prod-mut-1")),
-                5
-            );
-            assertNotEquals(second.id(), third.id());
-            assertTrue(repo.claimBatch(1, 120).isEmpty());
-
-            // 4. first 完成后按严格 FIFO 顺序依次领取 second -> third，绝不乱序并发写向量库。
-            assertTrue(repo.completeSucceeded(claimed1.get(0).id(), claimed1.get(0).attemptToken()));
-            List<AsyncOutboxTaskVO> claimed2 = repo.claimBatch(1, 120);
-            assertEquals(1, claimed2.size());
-            assertEquals(second.id(), claimed2.get(0).id());
-            assertTrue(repo.claimBatch(1, 120).isEmpty(), "second 在途期间 third 同样必须串行等待");
-
-            assertTrue(repo.completeSucceeded(claimed2.get(0).id(), claimed2.get(0).attemptToken()));
-            List<AsyncOutboxTaskVO> claimed3 = repo.claimBatch(1, 120);
-            assertEquals(1, claimed3.size());
-            assertEquals(third.id(), claimed3.get(0).id());
-        }
-    }
-
-    @Test
-    void drainBatchClaimsEachTaskJustBeforeExecutionPreventingStaleLeaseAcrossSlowCalls() throws Exception {
-        MutableClock clock = new MutableClock(Instant.parse("2026-12-08T07:00:00Z"));
-        SqlSessionFactory factory = newH2SessionFactory("outbox_jit_lease_" + UUID.randomUUID().toString().replace("-", ""));
-
-        try (SqlSession session = factory.openSession(true)) {
-            AsyncOutboxRepository repo = newRepository(session, clock);
-            IKnowledgeService knowledge = mock(IKnowledgeService.class);
-            IAiEnginePort engine = mock(IAiEnginePort.class);
+            IMerchantApplicationService apps = mock(IMerchantApplicationService.class);
+            IMerchantService merchants = mock(IMerchantService.class);
             IAccessService access = mock(IAccessService.class);
-            ICatalogService catalog = mock(ICatalogService.class);
+            ICatalogReadService catalogRead = mock(ICatalogReadService.class);
+            when(merchants.changeStatus("m-suspend", false)).thenReturn(true);
+            when(merchants.changeStatus("m-suspend", true)).thenReturn(true);
+            when(catalogRead.searchManaged("m-suspend", "", null, "PUBLISHED", 1, 100)).thenReturn(List.of(published));
 
-            AsyncOutboxTaskVO t1 = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
-                "prod-slow-1",
-                "prod-slow-1",
-                AsyncOutboxPayload.encode(Map.of("productId", "prod-slow-1")),
-                5
-            );
-            clock.advance(Duration.ofMillis(10));
-            AsyncOutboxTaskVO t2 = repo.enqueueIfAbsentActive(
-                AsyncOutboxTaskTypeEnumVO.PRODUCT_VECTOR_SYNC.getCode(),
-                "prod-slow-2",
-                "prod-slow-2",
-                AsyncOutboxPayload.encode(Map.of("productId", "prod-slow-2")),
-                5
-            );
-            when(catalog.recallByIds(anyList())).thenReturn(List.of());
-            doAnswer(inv -> {
-                List<String> ids = inv.getArgument(0);
-                if (ids.contains("prod-slow-1")) {
-                    // 模拟第一条远端调用耗时 150s（超过单条 120s 租约）；若批量预领取，第二条此时租约已过期。
-                    clock.advance(Duration.ofSeconds(150));
-                    assertEquals(
-                        AsyncOutboxTaskStatusEnumVO.PENDING.getCode(),
-                        repo.findById(t2.id()).status(),
-                        "第二条任务应在执行前就近领取，而非提前占锁过期"
-                    );
-                }
-                return null;
-            })
-                .when(engine)
-                .deleteProducts(anyList());
+            List<Object> publishedEvents = new ArrayList<>();
+            ApplicationEventPublisher publisher = publishedEvents::add;
+            MerchantAdmissionCaseImpl admission = new MerchantAdmissionCaseImpl(apps, merchants, access, repo, catalogRead, publisher);
 
-            AsyncOutboxCaseImpl outboxCase = new AsyncOutboxCaseImpl(repo, knowledge, engine, access, new KnowledgeEgressPolicy("", ""), catalog, clock);
-            assertEquals(2, outboxCase.drainBatch(10));
-            // 第一条虽已超 120s 租约，无其他实例接管时 CAS 仍凭唯一 attemptToken 提交；第二条在 t+150s 才领取并带全新租约成功提交。
-            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(t1.id()).status());
-            assertEquals(AsyncOutboxTaskStatusEnumVO.SUCCEEDED.getCode(), repo.findById(t2.id()).status());
+            // 1) 商户停业：同事务批量置 is_active=0 + PENDING_DELETE，并推进 source_version 隔离旧租约
+            admission.setActive("admin-1", "m-suspend", false, "违规停业");
+            ProductVectorStateVO suspended = repo.findProductVector("p-m1");
+            assertFalse(suspended.active());
+            assertEquals(ProductVectorStateVO.STATUS_PENDING_DELETE, suspended.syncStatus());
+            assertEquals(2L, suspended.sourceVersion());
+            assertTrue(
+                publishedEvents
+                    .stream()
+                    .anyMatch(
+                        e ->
+                            e instanceof VectorSyncModels.ProductVectorInvalidationEvent inv &&
+                            inv.items().size() == 1 &&
+                            "p-m1".equals(inv.items().get(0).productId())
+                    )
+            );
+            // 旧版本 CAS 回写必须被拒绝
+            assertFalse(repo.completeProductVectorCas("p-m1", 1L, canonicalHash, "lease-sync-1", "emb-v1@4d", 4, unitVec(4, 0), 1.0d, true, "SYNCED"));
+
+            // 停业失效完成清理 -> DELETED (is_active=0)
+            List<ProductVectorStateVO> delClaimed = repo.claimDueProductVectors(10, "lease-del-2", 120);
+            assertEquals(1, delClaimed.size());
+            assertTrue(repo.completeProductDeleteCas("p-m1", 2L, "lease-del-2", true));
+            assertEquals(ProductVectorStateVO.STATUS_DELETED, repo.findProductVector("p-m1").syncStatus());
+
+            // 2) 商户恢复营业：重新激活名下 PUBLISHED 商品为 is_active=1，文本未变直接复用既有向量进入 EMBEDDED
+            publishedEvents.clear();
+            admission.setActive("admin-1", "m-suspend", true, "整改恢复");
+            ProductVectorStateVO resumed = repo.findProductVector("p-m1");
+            assertTrue(resumed.active());
+            assertEquals(3L, resumed.sourceVersion());
+            assertEquals(ProductVectorStateVO.STATUS_EMBEDDED, resumed.syncStatus());
+            assertTrue(
+                publishedEvents
+                    .stream()
+                    .anyMatch(e -> e instanceof ProductCatalogChangedEvent ev && "p-m1".equals(ev.productId()) && "MERCHANT_RESUMED".equals(ev.reason()))
+            );
         }
     }
 }

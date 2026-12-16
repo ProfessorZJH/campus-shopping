@@ -1,29 +1,24 @@
 name: campus-shopping
 services:
-  redis-security:
+  redis:
     image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
     restart: unless-stopped
     environment:
-      REDIS_PASSWORD: ${REDIS_SECURITY_PASSWORD:?必须生成安全Redis凭据}
-    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction']
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必须生成安全Redis凭据}
+    command:
+      [
+        "sh",
+        "-c",
+        'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy volatile-lfu --lfu-log-factor 10 --lfu-decay-time 1'
+      ]
     volumes:
-      - redis-security-data:/data
+      - redis-data:/data
     healthcheck:
       test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 5s
       timeout: 3s
       retries: 20
-  redis-cache:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
-    restart: unless-stopped
-    environment:
-      REDIS_PASSWORD: ${REDIS_CACHE_PASSWORD:?必须生成缓存Redis凭据}
-    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --maxmemory 64mb --maxmemory-policy allkeys-lru']
-    healthcheck:
-      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
-      interval: 5s
-      timeout: 3s
-      retries: 20
+
   mysql:
     image: mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
     restart: unless-stopped
@@ -49,10 +44,22 @@ services:
     restart: unless-stopped
     environment:
       AI_SERVICE_KEY: ${AI_SERVICE_KEY:?必须设置 Java/Python 共享服务密钥}
-      AI_REDIS_URL: redis://redis-cache:6379
-      AI_REDIS_PASSWORD: ${REDIS_CACHE_PASSWORD:?必须生成缓存Redis凭据}
+      REDIS_ENABLED: 'true'
+      REDIS_ADDRESS: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必须生成安全Redis凭据}
+      AI_REDIS_URL: redis://redis:6379
+      AI_REDIS_PASSWORD: ${REDIS_PASSWORD:?必须生成安全Redis凭据}
       REDIS_NAMESPACE: cs:compose
-      AI_DB_PATH: /app/var/knowledge.sqlite3
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-exact}
+      VECTOR_MILVUS_FAILURE_POLICY: ${VECTOR_MILVUS_FAILURE_POLICY:-fail_fast}
+      EXACT_MAX_MEMORY_MB: ${EXACT_MAX_MEMORY_MB:-512}
+      EXACT_DELTA_POLL_SECONDS: ${EXACT_DELTA_POLL_SECONDS:-3}
+      AI_MYSQL_RO_HOST: ${AI_MYSQL_RO_HOST:-mysql}
+      AI_MYSQL_RO_PORT: ${AI_MYSQL_RO_PORT:-3306}
+      AI_MYSQL_RO_DB: ${AI_MYSQL_RO_DB:-campus_shopping}
+      AI_MYSQL_RO_USER: ${AI_MYSQL_RO_USER:-campus_ai_ro}
+      AI_MYSQL_RO_PASSWORD: ${AI_MYSQL_RO_PASSWORD:-}
+      AI_MYSQL_RO_SSL_MODE: ${AI_MYSQL_RO_SSL_MODE:-VERIFY_IDENTITY}
       AI_MAX_CONCURRENT_REQUESTS: ${AI_MAX_CONCURRENT_REQUESTS:-4}
       AI_TRUSTED_HTTP_HOSTS: ${AI_TRUSTED_HTTP_HOSTS:-milvus}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
@@ -66,16 +73,20 @@ services:
       MILVUS_URI: ${MILVUS_URI:-}
       MILVUS_TOKEN: ${MILVUS_TOKEN:-}
       MILVUS_TRANSPORT: ${MILVUS_TRANSPORT:-auto}
-      MILVUS_PRODUCT_COLLECTION: ${MILVUS_PRODUCT_COLLECTION:-campus_products_v1}
-      MILVUS_KNOWLEDGE_COLLECTION: ${MILVUS_KNOWLEDGE_COLLECTION:-campus_knowledge_v1}
-    volumes:
-      - ai-data:/app/var
+      MILVUS_INDEX_TYPE: ${MILVUS_INDEX_TYPE:-HNSW}
+      MILVUS_PRODUCT_COLLECTION: ${MILVUS_PRODUCT_COLLECTION:-campus_products}
+      MILVUS_KNOWLEDGE_COLLECTION: ${MILVUS_KNOWLEDGE_COLLECTION:-campus_knowledge}
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health',timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12
-    # 不向浏览器公开推理端口，调用必须经 Java 复权。
+    # 不向浏览器公开推理端口，调用必须经 Java 复权；无本地 SQLite 卷。
 
   app:
     build: .
@@ -86,10 +97,8 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       REDIS_ENABLED: 'true'
       REDIS_NAMESPACE: cs:compose
-      REDIS_SECURITY_ADDRESS: redis://redis-security:6379
-      REDIS_CACHE_ADDRESS: redis://redis-cache:6379
-      REDIS_SECURITY_PASSWORD: ${REDIS_SECURITY_PASSWORD}
-      REDIS_CACHE_PASSWORD: ${REDIS_CACHE_PASSWORD}
+      REDIS_ADDRESS: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
       PORT: 8091
       DB_URL: ${DB_URL:-jdbc:mysql://mysql:3306/campus_shopping?sslMode=VERIFY_IDENTITY&serverTimezone=UTC&characterEncoding=utf8}
       DB_USERNAME: campus_app
@@ -101,15 +110,15 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?必须设置初始管理员密码}
       AI_SERVICE_URL: http://ai:8100
       AI_SERVICE_KEY: ${AI_SERVICE_KEY}
-      AI_PRODUCT_VECTOR_SYNC_ENABLED: ${AI_PRODUCT_VECTOR_SYNC_ENABLED:-false}
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-exact}
+      VECTOR_SYNC_ENABLED: ${VECTOR_SYNC_ENABLED:-true}
+      VECTOR_SYNC_POLL_MS: ${VECTOR_SYNC_POLL_MS:-5000}
       UPLOAD_DIR: /app/var/uploads
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70 -Duser.timezone=UTC
     volumes:
       - uploads:/app/var/uploads
     depends_on:
-      redis-security:
-        condition: service_healthy
-      redis-cache:
+      redis:
         condition: service_healthy
       mysql:
         condition: service_healthy
@@ -121,7 +130,6 @@ services:
     # AI 故障不阻止普通购物启动。生产发布需 HTTPS、Secure Cookie、备份和真实验收。
 
 volumes:
-  redis-security-data:
+  redis-data:
   mysql-data:
-  ai-data:
   uploads:

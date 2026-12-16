@@ -164,6 +164,18 @@ _W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _CONTENT_LENGTH_RE = re.compile(r"^[0-9]+$")
 _REAL_HTTPX_CLIENT = httpx.Client
+_SHARED_SSL_CONTEXT_LOCK = threading.Lock()
+_SHARED_SSL_CONTEXT: Any = None
+
+
+def shared_ssl_context() -> Any:
+    """进程级复用默认只读 TLS 根证书上下文，避免冷创建 httpx.Client 时重复从磁盘解析 CA 包挤占请求截止预算。"""
+    global _SHARED_SSL_CONTEXT
+    if _SHARED_SSL_CONTEXT is None:
+        with _SHARED_SSL_CONTEXT_LOCK:
+            if _SHARED_SSL_CONTEXT is None:
+                _SHARED_SSL_CONTEXT = httpx.create_ssl_context(trust_env=False)
+    return _SHARED_SSL_CONTEXT
 
 # 凭据与 URL 令牌脱敏模式（不回显 API Key、Bearer/Basic/Token、X-Service-Key、内嵌口令或查询参数密钥）。
 _AUTH_BEARER_HEADER_RE = re.compile(
@@ -891,6 +903,7 @@ class EndpointHttpPool:
         self._lock = threading.Lock()
         self.embed_client: httpx.Client | None = None
         self.llm_client: httpx.Client | None = None
+        shared_ssl_context()
 
     @contextmanager
     def acquire(
@@ -904,6 +917,7 @@ class EndpointHttpPool:
         cls = httpx.Client if client_cls is None else client_cls
         eff_llm_timeout = self._llm_timeout_seconds if llm_timeout_seconds is None else float(llm_timeout_seconds)
         if _is_real_httpx_client(cls):
+            ssl_verify = shared_ssl_context() if cls is _REAL_HTTPX_CLIENT else True
             with self._lock:
                 if kind == "embed":
                     if self.embed_client is None or self.embed_client.is_closed:
@@ -911,6 +925,7 @@ class EndpointHttpPool:
                             "timeout": self._embed_timeout_seconds,
                             "follow_redirects": False,
                             "trust_env": False,
+                            "verify": ssl_verify,
                             "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         }
                         if self._embed_proxy:
@@ -923,6 +938,7 @@ class EndpointHttpPool:
                             timeout=httpx.Timeout(8.0, read=eff_llm_timeout),
                             follow_redirects=False,
                             trust_env=False,
+                            verify=ssl_verify,
                             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         )
                     client = self.llm_client
