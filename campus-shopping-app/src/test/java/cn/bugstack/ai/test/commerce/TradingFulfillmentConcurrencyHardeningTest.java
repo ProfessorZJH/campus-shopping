@@ -42,9 +42,11 @@ import cn.bugstack.ai.domain.trading.service.IOrderService;
 import cn.bugstack.ai.domain.trading.service.impl.CartServiceImpl;
 import cn.bugstack.ai.domain.trading.service.impl.OrderServiceImpl;
 import cn.bugstack.ai.trigger.http.FulfillmentController;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.job.OrderExpiryJob;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import java.security.Principal;
 import java.time.Clock;
@@ -548,22 +550,38 @@ class TradingFulfillmentConcurrencyHardeningTest {
 
         VerifyPickupRequestDTO badBody = new VerifyPickupRequestDTO("123456\nINVALID");
         for (Principal p : badPrincipals) {
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.prepare("bad\nm", "bad\no", p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.ready("bad\nm", "bad\no", p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.token("bad\no", p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.verify("bad\nm", "bad\no", null, p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.verify("bad\nm", "bad\no", badBody, p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.quickVerify("bad\nm", null, p).getCode());
-            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.quickVerify("bad\nm", badBody, p).getCode());
+            assertEquals(
+                ResponseCode.AUTH_UNAUTHENTICATED,
+                assertThrows(AppException.class, () -> controller.prepare("bad\nm", "bad\no", p)).getResponseCode()
+            );
+            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED, assertThrows(AppException.class, () -> controller.ready("bad\nm", "bad\no", p)).getResponseCode());
+            assertEquals(ResponseCode.AUTH_UNAUTHENTICATED, assertThrows(AppException.class, () -> controller.token("bad\no", p)).getResponseCode());
+            assertEquals(
+                ResponseCode.AUTH_UNAUTHENTICATED,
+                assertThrows(AppException.class, () -> controller.verify("bad\nm", "bad\no", null, p)).getResponseCode()
+            );
+            assertEquals(
+                ResponseCode.AUTH_UNAUTHENTICATED,
+                assertThrows(AppException.class, () -> controller.verify("bad\nm", "bad\no", badBody, p)).getResponseCode()
+            );
+            assertEquals(
+                ResponseCode.AUTH_UNAUTHENTICATED,
+                assertThrows(AppException.class, () -> controller.quickVerify("bad\nm", null, p)).getResponseCode()
+            );
+            assertEquals(
+                ResponseCode.AUTH_UNAUTHENTICATED,
+                assertThrows(AppException.class, () -> controller.quickVerify("bad\nm", badBody, p)).getResponseCode()
+            );
         }
         verifyNoInteractions(lifecycle);
     }
 
     @Test
-    void fulfillmentControllerRejectsMalformedInputsWithZeroSecretEchoAndPreservesValidContract() {
+    void fulfillmentControllerRejectsMalformedInputsWithZeroSecretEchoAndPreservesValidContract() throws Exception {
         IOrderLifecycleCase lifecycle = mock(IOrderLifecycleCase.class);
         FulfillmentController controller = new FulfillmentController();
         ReflectionTestUtils.setField(controller, "lifecycle", lifecycle);
+        GlobalApiExceptionHandler exceptionHandler = new GlobalApiExceptionHandler(new ObjectMapper());
 
         Logger logger = (Logger) LoggerFactory.getLogger(FulfillmentController.class);
         ListAppender<ILoggingEvent> capture = new ListAppender<>();
@@ -571,16 +589,16 @@ class TradingFulfillmentConcurrencyHardeningTest {
         logger.addAppender(capture);
         try {
             Principal clerk = principal(" clerk-1 ");
-            List<Response<?>> rejected = new ArrayList<>();
+            List<AppException> rejected = new ArrayList<>();
 
             // 1) orderId / merchantId 控制字符、空白与超长拒绝
-            rejected.add(controller.prepare("m\r\n1", "ord-1", clerk));
-            rejected.add(controller.ready("m-1", "ord\u00001", clerk));
-            rejected.add(controller.token("ord 1", clerk));
-            rejected.add(controller.token("o".repeat(65), clerk));
-            rejected.add(controller.verify("m".repeat(65), "ord-1", new VerifyPickupRequestDTO("654321"), clerk));
-            rejected.add(controller.verify("m-1", "ord-1", null, clerk));
-            rejected.add(controller.quickVerify("m-1", null, clerk));
+            rejected.add(assertThrows(AppException.class, () -> controller.prepare("m\r\n1", "ord-1", clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.ready("m-1", "ord\u00001", clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.token("ord 1", clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.token("o".repeat(65), clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.verify("m".repeat(65), "ord-1", new VerifyPickupRequestDTO("654321"), clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.verify("m-1", "ord-1", null, clerk)));
+            rejected.add(assertThrows(AppException.class, () -> controller.quickVerify("m-1", null, clerk)));
 
             // 2) 6 位自提码与 QR 载荷控制字符、超长及格式非法拒绝
             List<String> invalidQuickTokens = List.of(
@@ -601,7 +619,7 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "CS1|ord-1|SECRET_U2029\u2029"
             );
             for (String bad : invalidQuickTokens) {
-                rejected.add(controller.quickVerify("m-1", new VerifyPickupRequestDTO(bad), clerk));
+                rejected.add(assertThrows(AppException.class, () -> controller.quickVerify("m-1", new VerifyPickupRequestDTO(bad), clerk)));
             }
 
             List<String> invalidDirectTokens = List.of(
@@ -615,12 +633,12 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "CS1|ord-1|" + "S".repeat(129)
             );
             for (String bad : invalidDirectTokens) {
-                rejected.add(controller.verify("m-1", "ord-1", new VerifyPickupRequestDTO(bad), clerk));
+                rejected.add(assertThrows(AppException.class, () -> controller.verify("m-1", "ord-1", new VerifyPickupRequestDTO(bad), clerk)));
             }
 
-            for (Response<?> res : rejected) {
-                assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), res.getCode());
-                assertEquals(ResponseCode.ILLEGAL_PARAMETER.getInfo(), res.getInfo());
+            for (AppException ex : rejected) {
+                assertEquals(ResponseCode.ILLEGAL_PARAMETER, ex.getResponseCode());
+                assertEquals(ResponseCode.ILLEGAL_PARAMETER.getInfo(), ex.getInfo());
             }
             verifyNoInteractions(lifecycle);
 
@@ -647,19 +665,29 @@ class TradingFulfillmentConcurrencyHardeningTest {
             assertEquals(ResponseCode.SUCCESS.getCode(), q1.getCode());
             assertEquals(ResponseCode.SUCCESS.getCode(), q2.getCode());
 
-            // 合法语法但凭证错误时，仍须透传至领域用例返回标准 F0001（PICKUP_INVALID），保持防爆破计数链路畅通。
+            // 合法语法但凭证错误时，仍须透传至领域用例抛出标准 422 F0001（PICKUP_INVALID），保持防爆破计数链路畅通。
             when(lifecycle.quickVerifyPickup("clerk-1", "m-1", "999999")).thenThrow(new AppException(ResponseCode.PICKUP_INVALID));
             when(lifecycle.quickVerifyPickup("clerk-1", "m-1", "CS1|ord-1|wrong_tok")).thenThrow(new AppException(ResponseCode.PICKUP_INVALID));
-            Response<OrderResponseDTO> badPin = controller.quickVerify("m-1", new VerifyPickupRequestDTO(" 999999 "), clerk);
-            Response<OrderResponseDTO> badQr = controller.quickVerify("m-1", new VerifyPickupRequestDTO("CS1|ord-1|wrong_tok"), clerk);
-            assertEquals(ResponseCode.PICKUP_INVALID.getCode(), badPin.getCode());
-            assertEquals(ResponseCode.PICKUP_INVALID.getCode(), badQr.getCode());
+            AppException badPin = assertThrows(AppException.class, () -> controller.quickVerify("m-1", new VerifyPickupRequestDTO(" 999999 "), clerk));
+            AppException badQr = assertThrows(AppException.class, () ->
+                controller.quickVerify("m-1", new VerifyPickupRequestDTO("CS1|ord-1|wrong_tok"), clerk)
+            );
+            assertEquals(ResponseCode.PICKUP_INVALID, badPin.getResponseCode());
+            assertEquals(ResponseCode.PICKUP_INVALID, badQr.getResponseCode());
 
             // 4) 下游抛出包含敏感自提码/令牌的未预期异常时，响应 info 与日志均零回显敏感明文
             when(lifecycle.verifyPickup("clerk-1", "m-1", "ord-err", "tok_valid_43chars")).thenThrow(
                 new IllegalStateException("DB error pin=882910 qr=CS1|ord-err|SECRET_UNEXPECTED_QR")
             );
-            Response<OrderResponseDTO> unexpected = controller.verify("m-1", "ord-err", new VerifyPickupRequestDTO("tok_valid_43chars"), clerk);
+            IllegalStateException unexpectedEx = assertThrows(IllegalStateException.class, () ->
+                controller.verify("m-1", "ord-err", new VerifyPickupRequestDTO("tok_valid_43chars"), clerk)
+            );
+            org.springframework.mock.web.MockHttpServletRequest mockReq = new org.springframework.mock.web.MockHttpServletRequest(
+                "POST",
+                "/api/v1/merchants/m-1/orders/ord-err/pickup/verify"
+            );
+            org.springframework.mock.web.MockHttpServletResponse mockRes = new org.springframework.mock.web.MockHttpServletResponse();
+            Response<?> unexpected = exceptionHandler.handleUnexpected(unexpectedEx, mockReq, mockRes).getBody();
             assertEquals(ResponseCode.UN_ERROR.getCode(), unexpected.getCode());
             assertEquals(ResponseCode.UN_ERROR.getInfo(), unexpected.getInfo());
 
@@ -677,9 +705,9 @@ class TradingFulfillmentConcurrencyHardeningTest {
                 "tok_valid_43chars",
                 "INJECT"
             );
-            for (Response<?> res : rejected) {
+            for (AppException ex : rejected) {
                 for (String secret : forbiddenSecrets) {
-                    assertFalse(res.getInfo().contains(secret), "错误响应 info 不得回显凭证敏感内容: " + secret);
+                    assertFalse(ex.getInfo().contains(secret), "错误响应 info 不得回显凭证敏感内容: " + secret);
                 }
             }
             for (String secret : forbiddenSecrets) {

@@ -9,6 +9,8 @@ import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissions;
 import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.RealtimeEventEndpoint;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -63,6 +65,9 @@ class RealtimeEventEndpointDecompositionTest {
                         try {
                             gate.await(5, TimeUnit.SECONDS);
                             endpoint.stream(principal(uid));
+                        } catch (AppException ex) {
+                            assertEquals(ResponseCode.AUTH_RATE_LIMITED, ex.getResponseCode());
+                            assertEquals(429, ex.getHttpStatus());
                         } catch (InterruptedException ignored) {
                             Thread.currentThread().interrupt();
                         }

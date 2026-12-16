@@ -11,6 +11,7 @@ import BackofficeShell from '../components/BackofficeShell.vue';
 import ProductImage from '../components/ProductImage.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api, query } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { designTheme } from '../services/design-theme.js';
 import { store, go, preview, notify, money } from '../services/store.js';
 import {
@@ -405,7 +406,7 @@ export default {
           categories.value = result || [];
         }
       } catch (e) {
-        if (stamp === loadVersion && route.value === current) error.value = e.message;
+        if (stamp === loadVersion && route.value === current) error.value = formatErrorWithTrace(e);
       } finally {
         if (stamp === loadVersion) loading.value = false;
       }
@@ -462,7 +463,7 @@ export default {
         reason.value = '';
         await load();
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) busy.value = false;
       }
@@ -512,7 +513,7 @@ export default {
             e.type.startsWith('PLATFORM_'),
         );
       } catch (e) {
-        if (version === disputeVersion) historyError.value = e.message;
+        if (version === disputeVersion) historyError.value = formatErrorWithTrace(e);
       } finally {
         if (version === disputeVersion) historyLoading.value = false;
       }

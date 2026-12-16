@@ -10,15 +10,11 @@ import cn.bugstack.ai.api.dto.VerifyPickupRequestDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.trading.IOrderLifecycleCase;
 import cn.bugstack.ai.types.enums.ResponseCode;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取、输入边界卫生校验和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class FulfillmentController implements IFulfillmentApi {
@@ -35,39 +31,35 @@ public class FulfillmentController implements IFulfillmentApi {
     @Override
     @PostMapping("/merchants/{merchantId}/orders/{orderId}/prepare")
     public Response<Void> prepare(@PathVariable("merchantId") String merchantId, @PathVariable("orderId") String orderId, Principal principal) {
-        return execute(() -> {
-            String actorId = cleanActor(principal);
-            lifecycle.startPreparing(actorId, cleanId(merchantId), cleanId(orderId));
-            return null;
-        });
+        String actorId = cleanActor(principal);
+        lifecycle.startPreparing(actorId, cleanId(merchantId), cleanId(orderId));
+        return ApiResponses.success(null);
     }
 
     /** 备货完成。 */
     @Override
     @PostMapping("/merchants/{merchantId}/orders/{orderId}/ready")
     public Response<Void> ready(@PathVariable("merchantId") String merchantId, @PathVariable("orderId") String orderId, Principal principal) {
-        return execute(() -> {
-            String actorId = cleanActor(principal);
-            lifecycle.markReady(actorId, cleanId(merchantId), cleanId(orderId));
-            return null;
-        });
+        String actorId = cleanActor(principal);
+        lifecycle.markReady(actorId, cleanId(merchantId), cleanId(orderId));
+        return ApiResponses.success(null);
     }
 
     /** 本人领取或重新签发自提凭证，旧凭证立即失效。 */
     @Override
     @PostMapping("/orders/{orderId}/pickup-token")
     public Response<TokenResponseDTO> token(@PathVariable("orderId") String orderId, Principal principal) {
-        return execute(() -> {
-            String actorId = cleanActor(principal);
-            var token = lifecycle.issuePickupToken(actorId, cleanId(orderId));
-            return TokenResponseDTO.builder()
+        String actorId = cleanActor(principal);
+        var token = lifecycle.issuePickupToken(actorId, cleanId(orderId));
+        return ApiResponses.success(
+            TokenResponseDTO.builder()
                 .token(token.token())
                 .expiresAt(token.expiresAt())
                 .pickupCode(token.pickupCode())
                 .pinCode(token.pinCode())
                 .qrPayload(token.qrPayload())
-                .build();
-        });
+                .build()
+        );
     }
 
     /** 店员单次核销，订单完成和库存出库原子提交。 */
@@ -79,14 +71,12 @@ public class FulfillmentController implements IFulfillmentApi {
         @RequestBody VerifyPickupRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actorId = cleanActor(principal);
-            String cleanMerchantId = cleanId(merchantId);
-            String cleanOrderId = cleanId(orderId);
-            String credential = cleanPickupCredential(required(request).getToken(), false);
-            var o = lifecycle.verifyPickup(actorId, cleanMerchantId, cleanOrderId, credential);
-            return ApiViews.order(o);
-        });
+        String actorId = cleanActor(principal);
+        String cleanMerchantId = cleanId(merchantId);
+        String cleanOrderId = cleanId(orderId);
+        String credential = cleanPickupCredential(required(request).getToken(), false);
+        var o = lifecycle.verifyPickup(actorId, cleanMerchantId, cleanOrderId, credential);
+        return ApiResponses.success(ApiViews.order(o));
     }
 
     /** 商户快捷核销：支持 6 位核销码或扫码载荷 CS1|orderId|token。 */
@@ -97,13 +87,11 @@ public class FulfillmentController implements IFulfillmentApi {
         @RequestBody VerifyPickupRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actorId = cleanActor(principal);
-            String cleanMerchantId = cleanId(merchantId);
-            String credential = cleanPickupCredential(required(request).getToken(), true);
-            var o = lifecycle.quickVerifyPickup(actorId, cleanMerchantId, credential);
-            return ApiViews.order(o);
-        });
+        String actorId = cleanActor(principal);
+        String cleanMerchantId = cleanId(merchantId);
+        String credential = cleanPickupCredential(required(request).getToken(), true);
+        var o = lifecycle.quickVerifyPickup(actorId, cleanMerchantId, credential);
+        return ApiResponses.success(ApiViews.order(o));
     }
 
     /** 先鉴权后校验载荷，拒绝空白、控制字符及超长操作人身份。 */
@@ -168,17 +156,5 @@ public class FulfillmentController implements IFulfillmentApi {
             if (Character.isWhitespace(value.charAt(i))) return true;
         }
         return false;
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

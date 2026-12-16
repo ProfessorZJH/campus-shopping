@@ -94,7 +94,7 @@ class BackendContractDouble:
             else:status=401;code='A0004';info='请先登录'
         elif path=='/auth/register':data={'userId':'registered'}
         elif path=='/auth/login':
-            if body.get('password')=='wrong':code='A0002';info='用户名或密码错误'
+            if body.get('password')=='wrong':status=401;code='A0002';info='用户名或密码错误'
             else:self.logged=True;self.csrf='fixture-token-1';data=self.user
         elif path=='/auth/logout':self.logged=False;self.csrf='fixture-token-2'
         elif path=='/workspace':
@@ -262,9 +262,9 @@ def render(browser,route='/',demo=True,size=(430,932),fixture=None,routes=None,b
             const answer = payload.data || {};
             const conversationId = answer.conversationId || 'conv-contract';
             if (payload.code && payload.code !== '0000') {
-              const failed = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:payload.code};
-              const stream = 'event: failed\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
-              return new Response(stream, {status:reply.status, headers:{'Content-Type':'text/event-stream'}});
+              const failed = {schemaVersion:2, seq:1, revision:1, conversationId, mode:'FULL_RESPONSE', data:null, code:payload.code, info:payload.info, errorCode:payload.code, errorMessage:payload.info};
+              const stream = 'event: error\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
+              return new Response(stream, {status:200, headers:{'Content-Type':'text/event-stream'}});
             }
             const started = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:null};
             const completed = {conversationId, mode:'FULL_RESPONSE', data:answer, errorCode:null};
@@ -406,8 +406,9 @@ class RoleBackend(TwoMerchantBackend):
         if m['role']=='OWNER':return list(PERMS)
         if m['role']=='CLERK':return BUILTIN[1]['permissions']
         return next((r['permissions'] for r in self.custom[m['merchantId']] if r['code']==m['role']),[])
-    def answer(self,route,value,code='0000',info='成功'):
-        route.fulfill(status=200,json=self.data(value,code,info))
+    def answer(self,route,value,code='0000',info='成功',status=None):
+        http_status=status if status is not None else (200 if code=='0000' else {'A0003':403,'A0005':403,'A0006':403,'G0001':404,'S0001':409}.get(code,400))
+        route.fulfill(status=http_status,json=self.data(value,code,info))
     def handle(self,route):
         request=route.request
         path=urlparse(request.url).path.removeprefix('/api/v1')

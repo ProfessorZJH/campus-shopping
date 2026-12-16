@@ -1,6 +1,14 @@
 # AI SSE 独立协议（v2）
 
-`POST /api/v1/ai/chat/stream` 是独立的 `text/event-stream` 入口，不纳入普通 `Response<T>` 路由生成。它仍要求登录、同源 Session Cookie、CSRF 头和 `ChatRequestDTO` JSON，并共享 AI 用户/全局限流。Java 到 Python 的受控桥接入口为 `POST /v1/query/stream`，只接受 Java 服务密钥。
+`POST /api/v1/ai/chat/stream` 与 `GET /api/v1/events/stream` 是独立的 `text/event-stream` 入口，不纳入普通 `Response<T>` 路由生成。`POST /api/v1/ai/chat/stream` 仍要求登录、同源 Session Cookie、CSRF 头和 `ChatRequestDTO` JSON，并共享 AI 用户/全局限流；Java 到 Python 的受控桥接入口为 `POST /v1/query/stream`，只接受 Java 服务密钥。
+
+## 0. 两阶段硬隔离原则（SSE 建流前 vs 建流后）
+
+1. **建流前（响应头未提交）**：
+   - `POST /api/v1/ai/chat/stream`：未登录（`401/A0004`）、参数校验失败（`400/0002`）、停机排水（`503/0003`）、单用户并发流超限（默认 4 条）或线程池饱和（`429/AI0006`，附 `Retry-After: 3` 与 `Cache-Control: no-store`）直接抛出 `AppException`，由 `GlobalApiExceptionHandler` 返回标准 `application/json` `ErrorResponse`（含 `traceId`），不再建立空 `SseEmitter` 返回 HTTP 200。
+   - `GET /api/v1/events/stream`：未登录（`401/A0004`）、停机排水（`503/0003`，附 `Retry-After: 5`）、全局连接上限（`429/A0007`，附 `Retry-After: 5`）统一返回标准 `application/json` `ErrorResponse`；即使请求头携带 `Accept: text/event-stream`，错误响应仍强制输出 `application/json`（避免二次 406）。
+2. **建流后（已提交 `text/event-stream`）**：
+   - 流执行期捕获业务/系统/下游异常一律通过流内结构化 `event: error`（`AiStreamEndpoint` 与 `RealtimeEventEndpoint` 均附 `code`、`info`、`traceId`）通知客户端并 `complete()`，绝不二次修改已提交的 HTTP 状态码；客户端主动断连 `IOException` 仅静默注销并 `complete()`。
 
 ## 1. Java → 前端 SSE v2 信封与事件规范
 
@@ -39,8 +47,23 @@
   ```
   当 Python 安全缓冲中止、上游流异常降级、Java 跨分片敏感窗拦截或终态 `buildSafeAnswer` 正文/提案复核与已发流不一致时下发；前端原子替换当前流式正文为 `replacementText`，并在 `clearPreview !== false` 时立即清空预览卡片，不重新挂载气泡。
 - `completed`：`data` 为现有 `ChatResponseDTO`，作为终态权威结果。
-- `cancelled`：当前轮次已观察到 `CANCEL_REQUESTED`，不会提交消息或提案；`errorCode` 为 `"CANCELLED"`，`data` 为 `null`。
-- `failed`：仅返回白名单安全 `errorCode`（`data` 为 `null`），绝不回显下游正文、SQL、URL、堆栈、提示词或凭据。
+- `cancelled`：当前轮次已观察到 `CANCEL_REQUESTED`，不会提交消息或提案；`code` 与 `errorCode` 均为 `"AI0007"`（`ResponseCode.AI_TURN_CANCELLED`），`info` / `errorMessage` 为 `"本轮导购已停止"`，`data` 为 `null`，并附 `traceId`。
+- `error`（替代原 `failed`）：流执行期捕获 `AppException` / `RuntimeException` / `Error` 时发送结构化错误帧，除 `schemaVersion`/`seq`/`revision`/`conversationId`/`mode`/`data: null` 外包含标准错误字段 `code`、`info`、`errorCode`、`errorMessage` 与 `traceId`；错误码仅限 `ResponseCode` 白名单业务码（未知异常映射为 `"0001"`），绝不回显下游正文、SQL、URL、堆栈、提示词或凭据。（前端兼容监听 `error` 与历史 `failed` 事件。）
+  ```json
+  {
+    "schemaVersion": 2,
+    "seq": 9,
+    "revision": 1,
+    "conversationId": "conv-123",
+    "mode": "FULL_RESPONSE",
+    "data": null,
+    "code": "AI0001",
+    "info": "智能服务暂不可用，普通购物不受影响",
+    "errorCode": "AI0001",
+    "errorMessage": "智能服务暂不可用，普通购物不受影响",
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+  }
+  ```
 
 ## 2. Python → Java 桥接与先检后发安全缓冲（`POST /v1/query/stream`）
 

@@ -1683,8 +1683,10 @@ class ShoppingAiCaseDecompositionTest {
         org.springframework.test.util.ReflectionTestUtils.setField(controller, "shopping", mockAiCase);
         var okResp = controller.confirm(created.id(), new ConfirmProposalRequestDTO(List.of("sku-tea"), Map.of("sku-tea", 2)), () -> "buyer-1");
         assertEquals("0000", okResp.getCode());
-        var badResp = controller.confirm(created.id(), new ConfirmProposalRequestDTO(List.of("sku-tea"), Map.of("sku-tea", 0)), () -> "buyer-1");
-        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), badResp.getCode());
+        AppException badEx = assertThrows(AppException.class, () ->
+            controller.confirm(created.id(), new ConfirmProposalRequestDTO(List.of("sku-tea"), Map.of("sku-tea", 0)), () -> "buyer-1")
+        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER, badEx.getResponseCode());
     }
 
     @Test

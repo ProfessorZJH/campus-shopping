@@ -1,6 +1,11 @@
 <script>
 import { go, store, preview, notify, replaceSession } from '../services/store.js';
 import { api } from '../services/api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isUnauthenticatedError,
+} from '../services/api-error.js';
 import { designTheme, toggleColorMode } from '../services/design-theme.js';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, provide, watch, onMounted, onUnmounted } from 'vue';
@@ -47,8 +52,12 @@ export default {
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
-        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
-          notify(err.message);
+        if (
+          !isUnauthenticatedError(err) &&
+          !isAccountDisabledError(err) &&
+          err?.code !== 'IDENTITY_CHANGED'
+        ) {
+          notify(formatErrorWithTrace(err));
           return;
         }
       }

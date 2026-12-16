@@ -237,7 +237,9 @@ class DisplayCacheAndObservabilityHardeningTest {
         ReflectionTestUtils.setField(controller, "metrics", spyMetrics);
         ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, spyMetrics);
 
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
         Principal admin = () -> "admin-1";
         Principal student = () -> "student-1";
         Principal leakyErr = () -> "leaky-err";
@@ -245,15 +247,15 @@ class DisplayCacheAndObservabilityHardeningTest {
 
         // 1. 非管理员、匿名与异常在触碰 metrics 前失败关闭，且全部附带 Cache-Control: no-store。
         mvc.perform(get("/api/v1/admin/observability/snapshot"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(leakyErr))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("leakedToken999"))))
@@ -292,11 +294,13 @@ class DisplayCacheAndObservabilityHardeningTest {
         ObservabilityController brokenController = new ObservabilityController();
         ReflectionTestUtils.setField(brokenController, "metrics", uncalled);
         ObservabilityMetricsEndpoint brokenEndpoint = new ObservabilityMetricsEndpoint(null, uncalled);
-        MockMvc brokenMvc = MockMvcBuilders.standaloneSetup(brokenController, brokenEndpoint).build();
+        MockMvc brokenMvc = MockMvcBuilders.standaloneSetup(brokenController, brokenEndpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
 
         brokenMvc
             .perform(get("/api/v1/admin/observability/snapshot").principal(admin))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
         brokenMvc
@@ -400,14 +404,16 @@ class DisplayCacheAndObservabilityHardeningTest {
         ReflectionTestUtils.setField(controller, "access", access);
         ReflectionTestUtils.setField(controller, "metrics", spyMetrics);
         ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, spyMetrics);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
 
         Principal blankPrincipal = () -> "   ";
         Principal disabledPrincipal = () -> "disabled-1";
         Principal crlfLeakyPrincipal = () -> "crlf-leaky";
 
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(blankPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/metrics").principal(blankPrincipal))
@@ -415,7 +421,7 @@ class DisplayCacheAndObservabilityHardeningTest {
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(content().string(""));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(disabledPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/metrics").principal(disabledPrincipal))
@@ -424,7 +430,7 @@ class DisplayCacheAndObservabilityHardeningTest {
             .andExpect(content().string(""));
         String crlfResp = mvc
             .perform(get("/api/v1/admin/observability/snapshot").principal(crlfLeakyPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andReturn()

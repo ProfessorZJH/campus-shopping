@@ -26,6 +26,7 @@ import cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy;
 import cn.bugstack.ai.infrastructure.gateway.GatewayCircuitBreaker;
 import cn.bugstack.ai.infrastructure.gateway.QiniuObjectGateway;
 import cn.bugstack.ai.trigger.http.AuthController;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.RequestBodyLimitFilter;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -535,7 +536,7 @@ class SecurityDefenseInDepthTest {
     // ==================== 3. AuthController ====================
 
     @Test
-    void authControllerRotatesSessionOnRegisterAndLoginInvalidatesOnLogoutAndNeverLeaksSecrets(CapturedOutput output) {
+    void authControllerRotatesSessionOnRegisterAndLoginInvalidatesOnLogoutAndNeverLeaksSecrets(CapturedOutput output) throws Exception {
         String rawPassword = "SuperSecret!Password9876";
         IUserAccountService userAccountService = mock(IUserAccountService.class);
         UserAccountAggregate account = UserAccountAggregate.register("u-sec-1", "student_sec", "安全测试同学");
@@ -589,9 +590,11 @@ class SecurityDefenseInDepthTest {
         assertEquals("u-sec-1", savedAuth.getName());
         assertNull(savedAuth.getCredentials(), "已认证主体严禁保留密码凭证");
 
+        GlobalApiExceptionHandler exceptionHandler = new GlobalApiExceptionHandler(new ObjectMapper());
+
         // 3) /me 拒绝 null 或空白 principal
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.me(null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), controller.me(() -> "   ").getCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED, assertThrows(AppException.class, () -> controller.me(null)).getResponseCode());
+        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED, assertThrows(AppException.class, () -> controller.me(() -> "   ")).getResponseCode());
         assertEquals(ResponseCode.SUCCESS.getCode(), controller.me(() -> "u-sec-1").getCode());
 
         // 4) 登出：彻底销毁会话并清理线程 SecurityContext
@@ -612,11 +615,13 @@ class SecurityDefenseInDepthTest {
         doThrow(new IllegalStateException("redis-write-failed password=" + rawPassword))
             .when((org.springframework.security.web.context.SecurityContextRepository) ReflectionTestUtils.getField(controller, "securityContextRepository"))
             .saveContext(any(), any(), any());
-        Response<CurrentUserResponseDTO> failedLogin = controller.login(loginReq);
-        assertEquals(ResponseCode.UN_ERROR.getCode(), failedLogin.getCode());
+        IllegalStateException failedLoginEx = assertThrows(IllegalStateException.class, () -> controller.login(loginReq));
+        var failedLoginEntity = exceptionHandler.handleUnexpected(failedLoginEx, request, response);
+        assertEquals(500, failedLoginEntity.getStatusCode().value());
+        assertEquals(ResponseCode.UN_ERROR.getCode(), failedLoginEntity.getBody().getCode());
         assertTrue(midFailSession.isInvalid(), "登录中途异常必须销毁半成品会话");
         assertNull(SecurityContextHolder.getContext().getAuthentication(), "登录中途异常必须清空线程上下文");
-        assertFalse(String.valueOf(failedLogin.getInfo()).contains(rawPassword));
+        assertFalse(String.valueOf(failedLoginEntity.getBody().getInfo()).contains(rawPassword));
         assertFalse(output.getAll().contains(rawPassword), "日志严禁泄露明文密码");
 
         // 6) 无会话匿名注册不得报错也不得创建多余会话；/me 遇到停用账号立即销毁会话；logoutHandler 抛异常时仍兜底销毁会话；超长用户名限流键被收敛
@@ -635,8 +640,9 @@ class SecurityDefenseInDepthTest {
         ReflectionTestUtils.setField(controller, "servletRequest", disabledReq);
         ReflectionTestUtils.setField(controller, "servletResponse", disabledRes);
         when(userAccountService.requireActive("disabled-u")).thenThrow(new AppException(ResponseCode.AUTH_ACCOUNT_DISABLED));
-        Response<CurrentUserResponseDTO> disabledMe = controller.me(() -> "disabled-u");
-        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), disabledMe.getCode());
+        AppException disabledMe = assertThrows(AppException.class, () -> controller.me(() -> "disabled-u"));
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED, disabledMe.getResponseCode());
+        assertEquals(403, disabledMe.getHttpStatus());
         assertTrue(disabledSession.isInvalid(), "/me 检测到停用账号必须立即销毁会话");
         assertEquals("no-store", disabledRes.getHeader("Cache-Control"));
 
@@ -670,7 +676,9 @@ class SecurityDefenseInDepthTest {
         LoginRequestDTO disabledLoginDto = new LoginRequestDTO();
         disabledLoginDto.setUsername("disabled_user");
         disabledLoginDto.setPassword(rawPassword);
-        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), controller.login(disabledLoginDto).getCode());
+        AppException disabledLoginEx = assertThrows(AppException.class, () -> controller.login(disabledLoginDto));
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED, disabledLoginEx.getResponseCode());
+        assertEquals(403, disabledLoginEx.getHttpStatus());
         assertNull(disabledLoginReq.getSession(false));
         assertEquals("no-store", disabledLoginRes.getHeader("Cache-Control"));
 
@@ -684,8 +692,11 @@ class SecurityDefenseInDepthTest {
         hugeUserDto.setPassword(rawPassword);
         MockHttpServletResponse rateLimitedRes = new MockHttpServletResponse();
         ReflectionTestUtils.setField(controller, "servletResponse", rateLimitedRes);
-        assertEquals(ResponseCode.AUTH_RATE_LIMITED.getCode(), controller.login(hugeUserDto).getCode());
-        assertEquals(429, rateLimitedRes.getStatus());
+        AppException rateLimitedEx = assertThrows(AppException.class, () -> controller.login(hugeUserDto));
+        var rateLimitedEntity = exceptionHandler.handleAppException(rateLimitedEx, disabledLoginReq, rateLimitedRes);
+        assertEquals(ResponseCode.AUTH_RATE_LIMITED.getCode(), rateLimitedEntity.getBody().getCode());
+        assertEquals(429, rateLimitedEntity.getStatusCode().value());
+        assertEquals("15", rateLimitedEntity.getHeaders().getFirst("Retry-After"));
         assertEquals("no-store", rateLimitedRes.getHeader("Cache-Control"));
         verify(quotaMock).acquire("login-account", "__oversized__", 30, 60);
         assertFalse(output.getAll().contains(rawPassword), "所有认证异常路径均严禁泄露明文密码");

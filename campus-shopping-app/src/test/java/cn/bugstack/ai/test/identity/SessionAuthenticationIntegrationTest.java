@@ -69,13 +69,17 @@ class SessionAuthenticationIntegrationTest {
             .perform(
                 post("/api/v1/auth/register").session(client.session()).header("X-CSRF-TOKEN", client.token()).contentType("application/json").content(json)
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isCreated())
             .andExpect(jsonPath("$.code").value("0000"))
             .andReturn();
         return mapper.readTree(result.getResponse().getContentAsString()).at("/data/userId").asText();
     }
 
     private MvcResult login(Client client, String username, String password) throws Exception {
+        return login(client, username, password, 200);
+    }
+
+    private MvcResult login(Client client, String username, String password, int expectedStatus) throws Exception {
         return mvc
             .perform(
                 post("/api/v1/auth/login")
@@ -84,7 +88,7 @@ class SessionAuthenticationIntegrationTest {
                     .contentType("application/json")
                     .content(mapper.writeValueAsString(java.util.Map.of("username", username, "password", password)))
             )
-            .andExpect(status().isOk())
+            .andExpect(status().is(expectedStatus))
             .andReturn();
     }
 
@@ -108,8 +112,8 @@ class SessionAuthenticationIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("0000"))
             .andExpect(jsonPath("$.data.items").isArray());
-        // 无此商户仍应走到 Controller 的业务错误，而不是被 Security 拒绝为 401。
-        mvc.perform(get("/api/v1/merchants/public/non-existent-merchant")).andExpect(status().isOk()).andExpect(jsonPath("$.code").isNotEmpty());
+        // 无此商户仍应走到 Controller -> GlobalApiExceptionHandler 的 404/G0001，而不是被 Security 拒绝为 401。
+        mvc.perform(get("/api/v1/merchants/public/non-existent-merchant")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("G0001"));
         mvc.perform(get("/api/v1/admin/merchants/page")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/merchants/private/products/page")).andExpect(status().isUnauthorized());
     }
@@ -160,8 +164,8 @@ class SessionAuthenticationIntegrationTest {
     void unknownUserAndWrongPasswordReturnSameCodeWithoutSessionAuthentication() throws Exception {
         Client client = csrf(null);
         register(client, "student001");
-        JsonNode wrong = mapper.readTree(login(client, "student001", "wrong-password").getResponse().getContentAsString());
-        JsonNode absent = mapper.readTree(login(client, "absent001", "wrong-password").getResponse().getContentAsString());
+        JsonNode wrong = mapper.readTree(login(client, "student001", "wrong-password", 401).getResponse().getContentAsString());
+        JsonNode absent = mapper.readTree(login(client, "absent001", "wrong-password", 401).getResponse().getContentAsString());
         assertEquals("A0002", wrong.get("code").asText());
         assertEquals(wrong.get("code"), absent.get("code"));
         assertEquals(wrong.get("info"), absent.get("info"));
@@ -194,7 +198,7 @@ class SessionAuthenticationIntegrationTest {
         Client client = csrf(null);
         register(client, "student001");
         jdbc.update("UPDATE iam_user SET status='DISABLED' WHERE username='student001'");
-        JsonNode body = mapper.readTree(login(client, "student001", PASSWORD).getResponse().getContentAsString());
+        JsonNode body = mapper.readTree(login(client, "student001", PASSWORD, 403).getResponse().getContentAsString());
         assertEquals("A0003", body.get("code").asText());
         assertNull(client.session().getAttribute("SPRING_SECURITY_CONTEXT"));
     }
@@ -217,7 +221,7 @@ class SessionAuthenticationIntegrationTest {
                         """
                     )
             )
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.code").value("0000"));
         }
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM mer_application", Integer.class));
@@ -228,7 +232,7 @@ class SessionAuthenticationIntegrationTest {
     @Test
     void ordinaryAccountCannotReachAdminAndAuthenticatedUserCannotRelogin() throws Exception {
         Client client = registeredSession("student001");
-        mvc.perform(get("/api/v1/admin/merchants").session(client.session())).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0006"));
+        mvc.perform(get("/api/v1/admin/merchants").session(client.session())).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("A0006"));
         mvc.perform(
             post("/api/v1/auth/login").session(client.session()).header("X-CSRF-TOKEN", client.token()).contentType("application/json").content("{}")
         ).andExpect(status().isForbidden());

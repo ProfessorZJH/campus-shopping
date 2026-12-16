@@ -14,17 +14,14 @@ import cn.bugstack.ai.domain.identity.model.valobj.MerchantRoleVO;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.IRoleService;
 import cn.bugstack.ai.types.enums.ResponseCode;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** 自定义角色管理入口：请求不能传任意 permissions 之外的权限事实。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1/merchants/{merchantId}/rbac")
 public class RoleController implements IRoleApi {
@@ -38,36 +35,35 @@ public class RoleController implements IRoleApi {
     @Override
     @GetMapping("/permissions")
     public Response<List<PermissionResponseDTO>> permissions(@PathVariable("merchantId") String merchantId, Principal principal) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            authorization.requirePermission(actor, scopedMerchantId, MerchantPermissions.ROLE_MANAGE);
-            return MerchantPermissions.LABELS.entrySet()
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        authorization.requirePermission(actor, scopedMerchantId, MerchantPermissions.ROLE_MANAGE);
+        return ApiResponses.success(
+            MerchantPermissions.LABELS.entrySet()
                 .stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(e -> PermissionResponseDTO.builder().code(e.getKey()).label(e.getValue()).grantable(MerchantPermissions.isGrantable(e.getKey())).build())
-                .toList();
-        });
+                .toList()
+        );
     }
 
     @Override
     @GetMapping("/roles")
     public Response<List<RoleResponseDTO>> roles(@PathVariable("merchantId") String merchantId, Principal principal) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            List<MerchantRoleVO> list = roleService.roles(actor, scopedMerchantId);
-            return list == null ? List.of() : list.stream().filter(Objects::nonNull).map(this::view).toList();
-        });
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        List<MerchantRoleVO> list = roleService.roles(actor, scopedMerchantId);
+        return ApiResponses.success(list == null ? List.of() : list.stream().filter(Objects::nonNull).map(this::view).toList());
     }
 
     @Override
     @PostMapping("/roles")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<RoleResponseDTO> createRole(@PathVariable("merchantId") String merchantId, @RequestBody RoleRequestDTO request, Principal principal) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            return view(
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        return ApiResponses.success(
+            view(
                 roleService.saveRole(
                     actor,
                     scopedMerchantId,
@@ -75,8 +71,8 @@ public class RoleController implements IRoleApi {
                     request == null ? null : request.getName(),
                     request == null ? null : request.getPermissions()
                 )
-            );
-        });
+            )
+        );
     }
 
     @Override
@@ -87,10 +83,10 @@ public class RoleController implements IRoleApi {
         @RequestBody RoleRequestDTO request,
         Principal principal
     ) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            return view(
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        return ApiResponses.success(
+            view(
                 roleService.saveRole(
                     actor,
                     scopedMerchantId,
@@ -98,19 +94,18 @@ public class RoleController implements IRoleApi {
                     request == null ? null : request.getName(),
                     request == null ? null : request.getPermissions()
                 )
-            );
-        });
+            )
+        );
     }
 
     @Override
     @DeleteMapping("/roles/{code}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public Response<Void> deleteRole(@PathVariable("merchantId") String merchantId, @PathVariable("code") String code, Principal principal) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            roleService.deleteRole(actor, scopedMerchantId, code);
-            return null;
-        });
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        roleService.deleteRole(actor, scopedMerchantId, code);
+        return null;
     }
 
     @Override
@@ -121,12 +116,10 @@ public class RoleController implements IRoleApi {
         @RequestBody RoleAssignmentRequestDTO request,
         Principal principal
     ) {
-        return exec(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            roleService.assignRole(actor, scopedMerchantId, userId, request == null ? null : request.getRoleCode());
-            return null;
-        });
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        roleService.assignRole(actor, scopedMerchantId, userId, request == null ? null : request.getRoleCode());
+        return ApiResponses.success(null);
     }
 
     private RoleResponseDTO view(MerchantRoleVO role) {
@@ -155,17 +148,5 @@ public class RoleController implements IRoleApi {
             if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
-    }
-
-    private <T> Response<T> exec(Supplier<T> job) {
-        try {
-            return ApiResponses.success(job.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

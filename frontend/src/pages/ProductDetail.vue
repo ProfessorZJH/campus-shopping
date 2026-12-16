@@ -11,6 +11,7 @@ import ProductAiDrawer from '../components/ProductAiDrawer.vue';
 import ProductImage from '../components/ProductImage.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import {
   store,
   go,
@@ -267,6 +268,7 @@ export default {
     /** 下架/不存在/网络失败是不同事实，不能都显示成同一条加载错误。 */
     const errorText = computed(() => {
       if (errorCode.value === 'C0001') return '该商品已下架或暂不可售';
+      if (errorCode.value === 'M0004') return '该门店当前暂停经营，暂不可购买';
       if (errorCode.value === 'G0001') return '商品不存在或已删除';
       if (!errorCode.value || ['NETWORK', 'TIMEOUT', 'RESPONSE'].includes(errorCode.value))
         return '商品加载失败，请检查网络后重试';
@@ -458,7 +460,7 @@ export default {
         }
       } catch (e) {
         if (request.current()) {
-          error.value = e.message;
+          error.value = formatErrorWithTrace(e);
           errorCode.value = e.code || '';
         }
       } finally {
@@ -536,7 +538,19 @@ export default {
           if (goCart) go('/cart');
         }
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) {
+          if (
+            e?.status === 409 ||
+            e?.status === 422 ||
+            e?.code === 'I0001' ||
+            e?.code === 'C0001'
+          ) {
+            notify(e?.message || '商品库存或状态已变化');
+            void load();
+          } else {
+            notify(formatErrorWithTrace(e));
+          }
+        }
       } finally {
         if (current()) busy.value = false;
       }
@@ -570,7 +584,7 @@ export default {
         updateFavoriteId(product.value.productId, favorited.value);
         notify(favorited.value ? '已收藏' : '已取消收藏');
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) favBusy.value = false;
       }

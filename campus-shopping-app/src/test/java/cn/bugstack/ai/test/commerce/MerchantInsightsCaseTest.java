@@ -26,7 +26,7 @@ import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.trading.model.valobj.OperationsStatisticsVO;
 import cn.bugstack.ai.domain.trading.service.IAfterSaleQueryService;
 import cn.bugstack.ai.domain.trading.service.IOrderQueryService;
-import cn.bugstack.ai.trigger.http.ApiProtocolExceptionResolver;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.MerchantInsightsController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -495,7 +495,7 @@ class MerchantInsightsCaseTest {
         mapper.registerModule(new JavaTimeModule());
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
 
@@ -581,24 +581,24 @@ class MerchantInsightsCaseTest {
         assertEquals(expectedAlertFields, actualAlertFields, "RestockAlertResponseDTO 字段集合必须与 api_response_rules.py 完全一致");
         assertTrue(alert.get("estimatedDaysOfCover").isNull());
 
-        // 权限拒绝 -> A0006, data=null
+        // 权限拒绝 -> HTTP 403 + A0006, data=null
         mockMvc
             .perform(get("/api/v1/merchants/m-1/insights").principal(() -> "stranger"))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 非法窗口参数 -> 0002, data=null
+        // 非法窗口参数 -> HTTP 400 + 0002, data=null
         mockMvc
             .perform(get("/api/v1/merchants/m-1/insights").param("days", "31").principal(owner))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 未登录（无 Principal）-> A0004, data=null
+        // 未登录（无 Principal）-> HTTP 401 + A0004, data=null
         mockMvc
             .perform(get("/api/v1/merchants/m-1/insights"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 

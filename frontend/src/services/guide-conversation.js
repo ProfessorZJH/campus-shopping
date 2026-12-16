@@ -283,18 +283,29 @@ function hasExpectedAnswer(messageHistory, expectedQuestion, knownLastMessage, k
 }
 
 export function failedEventError(payload) {
-  const code = payload?.errorCode || payload?.data?.errorCode || 'AI0001';
+  const code =
+    payload?.code ||
+    payload?.errorCode ||
+    payload?.data?.code ||
+    payload?.data?.errorCode ||
+    'AI0001';
   const rawMsg =
+    payload?.info ??
     payload?.errorMessage ??
+    payload?.data?.info ??
     payload?.data?.errorMessage ??
     payload?.message ??
     payload?.data?.message ??
     '';
   const serverMessage = typeof rawMsg === 'string' ? rawMsg.trim() : '';
+  const traceId = String(payload?.traceId || payload?.data?.traceId || '').trim();
   const err = new Error(serverMessage || '智能服务暂不可用，请稍后重试');
   err.code = code;
   if (serverMessage) {
     err.serverMessage = serverMessage;
+  }
+  if (traceId) {
+    err.traceId = traceId;
   }
   return err;
 }
@@ -796,7 +807,7 @@ export function createGuideConversationTransport({
           } else if (event === 'cancelled') {
             cancelled = true;
             if (isCurrent() && !signal?.aborted) onCancelled?.();
-          } else if (event === 'failed') {
+          } else if (event === 'error' || event === 'failed') {
             throw failedEventError(safePayload);
           }
         },

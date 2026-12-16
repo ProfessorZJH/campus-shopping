@@ -24,7 +24,6 @@ import cn.bugstack.ai.api.dto.ProposalResponseDTO;
 import cn.bugstack.ai.api.dto.RenameConversationRequestDTO;
 import cn.bugstack.ai.api.dto.UiStateDTO;
 import cn.bugstack.ai.api.response.Response;
-import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
@@ -34,12 +33,9 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class ShoppingAiController implements IShoppingAiApi {
@@ -58,19 +54,19 @@ public class ShoppingAiController implements IShoppingAiApi {
     @Override
     @PostMapping("/ai/chat")
     public Response<ChatResponseDTO> chat(@RequestBody ChatRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            required(request);
-            String conversationId = optionalId(request.getConversationId(), "会话编号");
-            String question = cleanPrompt(request.getQuestion(), "问题", MAX_CHAT_QUESTION_LENGTH);
-            AiUiStateVO uiState = toUiState(request.getUiState());
-            var result =
-                uiState != null && shopping.supportsUiState()
-                    ? shopping.chat(currentActor, conversationId, question, uiState)
-                    : shopping.chat(currentActor, conversationId, question);
-            var answer = result.answer();
-            var citations = answer.citations() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : answer.citations();
-            return ChatResponseDTO.builder()
+        String currentActor = cleanActor(principal);
+        required(request);
+        String conversationId = optionalId(request.getConversationId(), "会话编号");
+        String question = cleanPrompt(request.getQuestion(), "问题", MAX_CHAT_QUESTION_LENGTH);
+        AiUiStateVO uiState = toUiState(request.getUiState());
+        var result =
+            uiState != null && shopping.supportsUiState()
+                ? shopping.chat(currentActor, conversationId, question, uiState)
+                : shopping.chat(currentActor, conversationId, question);
+        var answer = result.answer();
+        var citations = answer.citations() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : answer.citations();
+        return ApiResponses.success(
+            ChatResponseDTO.builder()
                 .conversationId(result.conversationId())
                 .answer(answer.answer())
                 .mode(answer.mode())
@@ -86,21 +82,21 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .latencyMs(answer.latencyMs())
                 .budgetMaxCent(answer.budgetMaxCent())
                 .blocks(messageBlocks(answer.blocks()))
-                .build();
-        });
+                .build()
+        );
     }
 
     /** 只读 RAG 命中调试；不创建会话、不产生提案。 */
     @Override
     @PostMapping("/ai/debug/retrieval")
     public Response<KnowledgeDebugResponseDTO> debugRetrieval(@RequestBody KnowledgeDebugRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            required(request);
-            String question = cleanPrompt(request.getQuestion(), "问题", MAX_DEBUG_QUESTION_LENGTH);
-            var result = shopping.debugRetrieval(currentActor, question, Boolean.TRUE.equals(request.getAnswerPreview()));
-            var hits = result.hits() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : result.hits();
-            return KnowledgeDebugResponseDTO.builder()
+        String currentActor = cleanActor(principal);
+        required(request);
+        String question = cleanPrompt(request.getQuestion(), "问题", MAX_DEBUG_QUESTION_LENGTH);
+        var result = shopping.debugRetrieval(currentActor, question, Boolean.TRUE.equals(request.getAnswerPreview()));
+        var hits = result.hits() == null ? List.<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO>of() : result.hits();
+        return ApiResponses.success(
+            KnowledgeDebugResponseDTO.builder()
                 .query(result.query())
                 .retrievalMode(result.retrievalMode())
                 .answerMode(result.answerMode())
@@ -124,8 +120,8 @@ public class ShoppingAiController implements IShoppingAiApi {
                         })
                         .toList()
                 )
-                .build();
-        });
+                .build()
+        );
     }
 
     private String scoreType(String retrievalMode) {
@@ -144,11 +140,9 @@ public class ShoppingAiController implements IShoppingAiApi {
         @RequestParam(defaultValue = "100") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            offset(page, size);
-            return shopping.conversations(currentActor, page, size).stream().map(ShoppingAiController::conversation).toList();
-        });
+        String currentActor = cleanActor(principal);
+        offset(page, size);
+        return ApiResponses.success(shopping.conversations(currentActor, page, size).stream().map(ShoppingAiController::conversation).toList());
     }
 
     /** 重命名本人导购会话标题。 */
@@ -159,13 +153,11 @@ public class ShoppingAiController implements IShoppingAiApi {
         @RequestBody RenameConversationRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            String cleanConversationId = requiredId(conversationId, "会话编号");
-            RenameConversationRequestDTO body = required(request);
-            String cleanTitle = cleanConversationTitle(body.getTitle());
-            return conversation(shopping.renameConversation(currentActor, cleanConversationId, cleanTitle));
-        });
+        String currentActor = cleanActor(principal);
+        String cleanConversationId = requiredId(conversationId, "会话编号");
+        RenameConversationRequestDTO body = required(request);
+        String cleanTitle = cleanConversationTitle(body.getTitle());
+        return ApiResponses.success(conversation(shopping.renameConversation(currentActor, cleanConversationId, cleanTitle)));
     }
 
     private static ConversationResponseDTO conversation(cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO c) {
@@ -183,10 +175,10 @@ public class ShoppingAiController implements IShoppingAiApi {
     @Override
     @GetMapping("/ai/conversations/{conversationId}/messages")
     public Response<List<MessageResponseDTO>> history(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            String cleanConversationId = requiredId(conversationId, "会话编号");
-            return shopping
+        String currentActor = cleanActor(principal);
+        String cleanConversationId = requiredId(conversationId, "会话编号");
+        return ApiResponses.success(
+            shopping
                 .history(currentActor, cleanConversationId)
                 .stream()
                 .map(m -> {
@@ -206,22 +198,22 @@ public class ShoppingAiController implements IShoppingAiApi {
                         .blocks(messageBlocks(m.blocks()))
                         .build();
                 })
-                .toList();
-        });
+                .toList()
+        );
     }
 
     /** 查询本人当前会话轮次状态；租约令牌只留在服务端。 */
     @Override
     @GetMapping("/ai/conversations/{conversationId}/turn/status")
     public Response<ConversationTurnStatusResponseDTO> turnStatus(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> turnStatus(shopping.turnStatus(cleanActor(principal), requiredId(conversationId, "会话编号"))));
+        return ApiResponses.success(turnStatus(shopping.turnStatus(cleanActor(principal), requiredId(conversationId, "会话编号"))));
     }
 
     /** 请求取消当前轮次；下游尚未结束时仍返回 CANCEL_REQUESTED。 */
     @Override
     @PostMapping("/ai/conversations/{conversationId}/turn/cancel")
     public Response<ConversationTurnStatusResponseDTO> cancelTurn(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> turnStatus(shopping.requestTurnCancel(cleanActor(principal), requiredId(conversationId, "会话编号"))));
+        return ApiResponses.success(turnStatus(shopping.requestTurnCancel(cleanActor(principal), requiredId(conversationId, "会话编号"))));
     }
 
     private ConversationTurnStatusResponseDTO turnStatus(cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO status) {
@@ -262,11 +254,9 @@ public class ShoppingAiController implements IShoppingAiApi {
     @Override
     @GetMapping("/ai/conversations/{conversationId}/proposals")
     public Response<List<ProposalResponseDTO>> proposals(@PathVariable("conversationId") String conversationId, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            String cleanConversationId = requiredId(conversationId, "会话编号");
-            return shopping.proposalViews(currentActor, cleanConversationId).stream().map(this::proposal).toList();
-        });
+        String currentActor = cleanActor(principal);
+        String cleanConversationId = requiredId(conversationId, "会话编号");
+        return ApiResponses.success(shopping.proposalViews(currentActor, cleanConversationId).stream().map(this::proposal).toList());
     }
 
     /** 明确确认后，复核价格版本并单次加购。 */
@@ -277,65 +267,63 @@ public class ShoppingAiController implements IShoppingAiApi {
         @RequestBody ConfirmProposalRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            String cleanProposalId = requiredId(proposalId, "提案编号");
-            ConfirmProposalRequestDTO body = required(request);
-            List<String> selectedSkuIds = cleanSkuIds(body.getSelectedSkuIds());
-            Map<String, Integer> itemQuantities = cleanItemQuantities(body.getItemQuantities());
-            return proposal(
+        String currentActor = cleanActor(principal);
+        String cleanProposalId = requiredId(proposalId, "提案编号");
+        ConfirmProposalRequestDTO body = required(request);
+        List<String> selectedSkuIds = cleanSkuIds(body.getSelectedSkuIds());
+        Map<String, Integer> itemQuantities = cleanItemQuantities(body.getItemQuantities());
+        return ApiResponses.success(
+            proposal(
                 itemQuantities.isEmpty()
                     ? shopping.confirm(currentActor, cleanProposalId, selectedSkuIds)
                     : shopping.confirm(currentActor, cleanProposalId, selectedSkuIds, itemQuantities)
-            );
-        });
+            )
+        );
     }
 
     /** 拒绝提案，不修改购物车。 */
     @Override
     @PostMapping("/ai/proposals/{proposalId}/reject")
     public Response<Void> reject(@PathVariable("proposalId") String proposalId, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            String cleanProposalId = requiredId(proposalId, "提案编号");
-            shopping.reject(currentActor, cleanProposalId);
-            return null;
-        });
+        String currentActor = cleanActor(principal);
+        String cleanProposalId = requiredId(proposalId, "提案编号");
+        shopping.reject(currentActor, cleanProposalId);
+        return ApiResponses.success(null);
     }
 
     /** 多模态以图搜商品：校验真实图片编码并在当前校内实时现货中检索匹配商品，不执行写操作。 */
     @Override
     @PostMapping("/ai/image-search")
     public Response<ImageSearchResponseDTO> imageSearch(@RequestBody ImageSearchRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String currentActor = cleanActor(principal);
-            required(request);
-            String encoded = request.getBase64();
-            if (encoded == null || encoded.isBlank() || encoded.length() > 2_800_000) {
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片内容不能为空且不超过 2MB");
-            }
-            byte[] bytes;
-            try {
-                bytes = java.util.Base64.getDecoder().decode(encoded.strip());
-            } catch (IllegalArgumentException badBase64) {
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片编码格式无效");
-            }
-            String filename = request.getFilename() == null ? "" : request.getFilename().strip();
-            if (filename.length() > 200 || hasAnyControlChar(filename)) {
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片文件名无效");
-            }
-            String contentType = request.getContentType() == null ? "" : request.getContentType().strip();
-            if (contentType.length() > 64 || hasAnyControlChar(contentType)) {
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片类型无效");
-            }
-            String hint = request.getHint() == null ? "" : request.getHint().strip();
-            if (hint.length() > 200 || hasDisallowedControlChar(hint)) {
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "补充说明无效且不能超过200字");
-            }
-            String merchantId = optionalId(request.getMerchantId(), "商户编号");
-            int limit = request.getLimit() == null ? 8 : Math.max(1, Math.min(12, request.getLimit()));
-            var result = shopping.imageSearch(currentActor, filename, contentType, bytes, hint, merchantId, limit);
-            return ImageSearchResponseDTO.builder()
+        String currentActor = cleanActor(principal);
+        required(request);
+        String encoded = request.getBase64();
+        if (encoded == null || encoded.isBlank() || encoded.length() > 2_800_000) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片内容不能为空且不超过 2MB");
+        }
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(encoded.strip());
+        } catch (IllegalArgumentException badBase64) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片编码格式无效");
+        }
+        String filename = request.getFilename() == null ? "" : request.getFilename().strip();
+        if (filename.length() > 200 || hasAnyControlChar(filename)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片文件名无效");
+        }
+        String contentType = request.getContentType() == null ? "" : request.getContentType().strip();
+        if (contentType.length() > 64 || hasAnyControlChar(contentType)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "图片类型无效");
+        }
+        String hint = request.getHint() == null ? "" : request.getHint().strip();
+        if (hint.length() > 200 || hasDisallowedControlChar(hint)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "补充说明无效且不能超过200字");
+        }
+        String merchantId = optionalId(request.getMerchantId(), "商户编号");
+        int limit = request.getLimit() == null ? 8 : Math.max(1, Math.min(12, request.getLimit()));
+        var result = shopping.imageSearch(currentActor, filename, contentType, bytes, hint, merchantId, limit);
+        return ApiResponses.success(
+            ImageSearchResponseDTO.builder()
                 .mode(result.mode())
                 .recognizedName(result.recognizedName())
                 .recognizedCategory(result.recognizedCategory())
@@ -343,8 +331,8 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .summary(result.summary() == null ? "" : result.summary())
                 .warning(result.warning() == null ? "" : result.warning())
                 .products(result.products() == null ? List.of() : result.products().stream().map(ApiViews::product).toList())
-                .build();
-        });
+                .build()
+        );
     }
 
     private static String cleanActor(Principal principal) {
@@ -466,21 +454,5 @@ public class ShoppingAiController implements IShoppingAiApi {
             .reason(i.reason() == null ? "" : i.reason())
             .available(i.available())
             .build();
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AiTurnCancelledException e) {
-            AppException rejected = new AppException(ResponseCode.STATE_CONFLICT.getCode(), "本轮导购已取消");
-            ControllerFailures.record(log, rejected);
-            return ApiResponses.rejected(rejected);
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

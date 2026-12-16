@@ -1,5 +1,6 @@
 <script>
 import { api, resetCsrf } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { notify, replaceSession } from '../services/store.js';
 import { mergeGuestBagIntoServerCart } from '../services/guest-bag';
 import { clearPendingAuthAction, runPendingAuthAction } from '../services/auth-prompt';
@@ -106,7 +107,7 @@ export default {
           }
         }
       } catch (err) {
-        error.value = err.message;
+        error.value = formatErrorWithTrace(err);
       } finally {
         busy.value = false;
       }

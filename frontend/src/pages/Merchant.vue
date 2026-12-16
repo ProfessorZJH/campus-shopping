@@ -12,6 +12,7 @@ import {
   serializeSkuSpecPayload,
 } from '../services/product-attributes';
 import { api, idempotency } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import AuthDialog from '../components/AuthDialog.vue';
 import ProductImage from '../components/ProductImage.vue';
 import BackofficeShell from '../components/BackofficeShell.vue';
@@ -497,7 +498,7 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify('商品已创建（草稿）');
       } catch (e) {
-        if (stillCurrent()) notify(e.message);
+        if (stillCurrent()) notify(formatErrorWithTrace(e));
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -546,7 +547,7 @@ export default {
           drawerTab.value = 'sku';
         }
       } catch (e) {
-        if (stillCurrent()) notify(e.message);
+        if (stillCurrent()) notify(formatErrorWithTrace(e));
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -581,7 +582,14 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify('规格状态已更新');
       } catch (e) {
-        if (stillCurrent()) notify(e.message);
+        if (stillCurrent()) {
+          if (e?.code === 'G0002' || e?.status === 409) {
+            notify(e?.message || '商品状态已在别处更新，正在刷新');
+            void refreshPage();
+          } else {
+            notify(formatErrorWithTrace(e));
+          }
+        }
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -609,7 +617,14 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify(wasPublished ? '已下架' : '已上架');
       } catch (err) {
-        if (stillCurrent()) notify(err.message);
+        if (stillCurrent()) {
+          if (err?.code === 'G0002') {
+            notify(err?.message || '商品状态已在别处更新，正在刷新');
+            void refreshPage();
+          } else {
+            notify(formatErrorWithTrace(err));
+          }
+        }
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -652,7 +667,7 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify('补货完成');
       } catch (err) {
-        if (stillCurrent()) notify(err.message);
+        if (stillCurrent()) notify(formatErrorWithTrace(err));
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -702,7 +717,14 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify('商品信息已更新');
       } catch (err) {
-        if (stillCurrent()) notify(err.message);
+        if (stillCurrent()) {
+          if (err?.code === 'G0002' || err?.status === 409) {
+            notify(err?.message || '商品信息已在别处更新，正在刷新最新版本号');
+            void refreshPage();
+          } else {
+            notify(formatErrorWithTrace(err));
+          }
+        }
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -745,7 +767,14 @@ export default {
         await refreshPage();
         if (stillCurrent()) notify('售价已更新');
       } catch (err) {
-        if (stillCurrent()) notify(err.message);
+        if (stillCurrent()) {
+          if (err?.code === 'G0002' || err?.status === 409) {
+            notify(err?.message || '商品价格或版本已在别处更新，正在刷新');
+            void refreshPage();
+          } else {
+            notify(formatErrorWithTrace(err));
+          }
+        }
       } finally {
         if (mutStamp === mutationEpoch) saving.value = false;
       }
@@ -821,7 +850,11 @@ export default {
     >
     <div v-if="store.error" class="inline-error merchant-error">
       <Icon name="alert" :size="18" />{{ store.error
-      }}<button v-if="!preview" class="merchant-login-action" @click="loginOpen = true">
+      }}<button
+        v-if="!preview && !store.user"
+        class="merchant-login-action"
+        @click="loginOpen = true"
+      >
         登录账号
       </button>
     </div>

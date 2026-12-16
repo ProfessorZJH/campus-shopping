@@ -50,7 +50,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -118,11 +117,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
     }
 
     private static Set<String> buildSafeErrorCodes() {
-        Set<String> codes = Arrays.stream(ResponseCode.values()).map(ResponseCode::getCode).collect(Collectors.toSet());
-        codes.add("AI_STREAM_BUSY");
-        codes.add("CANCELLED");
-        codes.add("UN_ERROR");
-        return Set.copyOf(codes);
+        return Arrays.stream(ResponseCode.values()).map(ResponseCode::getCode).collect(Collectors.toUnmodifiableSet());
     }
 
     /** 受控静态买家友好文案映射：仅按白名单错误码查表，绝不透传底层异常消息。 */
@@ -133,9 +128,6 @@ public class AiStreamEndpoint implements SmartLifecycle {
         }
         messages.put(ResponseCode.STATE_CONFLICT.getCode(), "当前会话正在生成回复，请等待本轮完成或停止后再提问");
         messages.put(ResponseCode.REQUEST_CONFLICT.getCode(), "该推荐方案已确认加入购物车，不能更改所选商品");
-        messages.put("AI_STREAM_BUSY", "当前导购请求较多，请稍后再试");
-        messages.put("CANCELLED", "本轮导购已停止");
-        messages.put("UN_ERROR", ResponseCode.UN_ERROR.getInfo());
         return Map.copyOf(messages);
     }
 
@@ -259,17 +251,12 @@ public class AiStreamEndpoint implements SmartLifecycle {
 
     @PostMapping(value = "/chat/stream", produces = { MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE })
     public Object stream(@RequestBody ChatRequestDTO request, Principal principal) {
-        final String actor;
-        try {
-            required(request);
-            actor = actor(principal);
-            String question = Checks.text(request.getQuestion(), "问题", 2000);
-            request.setQuestion(question);
-            request.setConversationId(Checks.optional(request.getConversationId(), 128));
-        } catch (AppException failure) {
-            ControllerFailures.record(log, failure);
-            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(ApiResponses.rejected(failure));
-        }
+        required(request);
+        String actor = actor(principal);
+        String question = Checks.text(request.getQuestion(), "问题", 2000);
+        request.setQuestion(question);
+        request.setConversationId(Checks.optional(request.getConversationId(), 128));
+
         SseEmitter emitter = createEmitter(120_000L);
         ActiveStream active = new ActiveStream(actor, emitter);
         emitter.onCompletion(() -> {
@@ -287,25 +274,24 @@ public class AiStreamEndpoint implements SmartLifecycle {
         });
 
         Map<String, String> parentMdc = MDC.getCopyOfContextMap();
-        boolean submitted = false;
         synchronized (lifecycleLock) {
             ThreadPoolExecutor pool = ensureRunningPoolLocked();
-            if (accepting.get() && pool != null && !active.clientGone.get() && tryRegister(active)) {
-                try {
-                    // SynchronousQueue + AbortPolicy 非阻塞入池，持锁保证与 stop() 的 pool.shutdown() 原子互斥。
-                    pool.execute(() -> runWithMdc(active, actor, request, parentMdc));
-                    submitted = true;
-                } catch (RuntimeException rejected) {
-                    unregister(active);
-                } catch (Error fatal) {
-                    unregister(active);
-                    completeOnce(active);
-                    throw fatal;
-                }
+            if (!accepting.get() || pool == null) {
+                throw new AppException(ResponseCode.SERVICE_UNAVAILABLE);
             }
-        }
-        if (!submitted) {
-            rejectBusy(active, request);
+            if (active.clientGone.get() || !tryRegister(active)) {
+                throw AppException.rateLimited(ResponseCode.AI_STREAM_BUSY, 3L);
+            }
+            try {
+                // SynchronousQueue + AbortPolicy 非阻塞入池，持锁保证与 stop() 的 pool.shutdown() 原子互斥。
+                pool.execute(() -> runWithMdc(active, actor, request, parentMdc));
+            } catch (RuntimeException rejected) {
+                unregister(active);
+                throw AppException.rateLimited(ResponseCode.AI_STREAM_BUSY, 3L, rejected);
+            } catch (Error fatal) {
+                unregister(active);
+                throw fatal;
+            }
         }
         return emitter;
     }
@@ -358,12 +344,6 @@ public class AiStreamEndpoint implements SmartLifecycle {
             return set.isEmpty() ? null : set;
         });
         activeStreams.remove(active);
-    }
-
-    private void rejectBusy(ActiveStream active, ChatRequestDTO request) {
-        unregister(active);
-        sendError(active, "failed", request.getConversationId(), "AI_STREAM_BUSY");
-        completeOnce(active);
     }
 
     private void completeRemainingEmitters() {
@@ -512,16 +492,16 @@ public class AiStreamEndpoint implements SmartLifecycle {
                       : shopping.chatStream(actor, request.getConversationId(), request.getQuestion(), readyCb, stageCb, deltaCb, previewCb, progressCb);
             sendEvent(active, "completed", result.conversationId(), "FULL_RESPONSE", response(result), null, false);
         } catch (AiTurnCancelledException cancelled) {
-            sendError(active, "cancelled", activeConversationId.get(), "CANCELLED");
+            sendError(active, "cancelled", activeConversationId.get(), ResponseCode.AI_TURN_CANCELLED.getCode());
         } catch (AppException failure) {
             ControllerFailures.record(log, failure);
-            sendError(active, "failed", activeConversationId.get(), failure.getCode());
+            sendError(active, "error", activeConversationId.get(), failure.getCode());
         } catch (RuntimeException failure) {
             ControllerFailures.unexpected(log, failure);
-            sendError(active, "failed", activeConversationId.get(), "UN_ERROR");
+            sendError(active, "error", activeConversationId.get(), ResponseCode.UN_ERROR.getCode());
         } catch (Error failure) {
             log.error("ai_stream_fatal_error diagnostic={}", FailureDiagnostics.describe(failure));
-            sendError(active, "failed", activeConversationId.get(), "UN_ERROR");
+            sendError(active, "error", activeConversationId.get(), ResponseCode.UN_ERROR.getCode());
             throw failure;
         } finally {
             unregister(active);
@@ -578,7 +558,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
     }
 
     private static String sanitizeErrorCode(String rawCode) {
-        return rawCode != null && SAFE_ERROR_CODES.contains(rawCode) ? rawCode : "UN_ERROR";
+        return rawCode != null && SAFE_ERROR_CODES.contains(rawCode) ? rawCode : ResponseCode.UN_ERROR.getCode();
     }
 
     private static String sanitizeConversationId(String rawConversationId) {
@@ -596,7 +576,11 @@ public class AiStreamEndpoint implements SmartLifecycle {
         payload.put("data", data);
         payload.put("errorCode", errorCode);
         if (errorCode != null) {
-            payload.put("errorMessage", SAFE_ERROR_MESSAGES.getOrDefault(errorCode, ResponseCode.UN_ERROR.getInfo()));
+            String safeInfo = SAFE_ERROR_MESSAGES.getOrDefault(errorCode, ResponseCode.UN_ERROR.getInfo());
+            payload.put("code", errorCode);
+            payload.put("info", safeInfo);
+            payload.put("errorMessage", safeInfo);
+            payload.put("traceId", TraceIds.current());
         }
         return payload;
     }

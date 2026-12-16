@@ -46,32 +46,35 @@ def login(page, username, password):
 
 def verify_cart_sku(page, browser, base, admin, password, checks):
     """合成商户与商品通过真实 HTTP 建立；页面操作不拦截 API。"""
-    def call(client, method, route, body=None, code='0000'):
+    def call(client, method, route, body=None, code='0000', status=200):
         csrf = client.get(base + '/api/v1/auth/csrf').json()['data']
         response = client.fetch(base + '/api/v1' + route, method=method, data=body,
                                 headers={csrf['headerName']: csrf['token'], 'Idempotency-Key': uuid.uuid4().hex})
+        if response.status == 204:
+            assert response.status == status and code in (None, '0000'), (method, route, response.status, code)
+            return None
         data = response.json()
-        assert response.status == 200 and data['code'] == code, (method, route, response.status, data.get('code'))
+        assert response.status == status and data['code'] == code, (method, route, response.status, data.get('code'))
         return data.get('data')
     admin_context = browser.new_context()
     try:
         call(admin_context.request, 'POST', '/auth/login', {'username': admin, 'password': password})
         application = call(page.request, 'POST', '/merchant-applications', {
             'merchantName': '浏览器库存验收', 'category': 'stationery', 'contactName': '测试',
-            'contactPhone': '10000000000', 'storeName': '验收门店', 'location': '校园'})
+            'contactPhone': '10000000000', 'storeName': '验收门店', 'location': '校园'}, status=201)
         merchant = call(admin_context.request, 'POST', '/admin/merchant-applications/' + application['applicationId'] + '/review', {'approved': True, 'reason': '隔离验收'})
         prefix = '/merchants/' + merchant['merchantId']
         product = call(page.request, 'POST', prefix + '/products', {
             'title': '库存验收专用笔', 'categoryCode': 'stationery', 'skus': [
-                {'specKey': '黑色验收规格', 'priceCent': 100}, {'specKey': '蓝色验收规格', 'priceCent': 200}]})
+                {'specKey': '黑色验收规格', 'priceCent': 100}, {'specKey': '蓝色验收规格', 'priceCent': 200}]}, status=201)
         product_path = prefix + '/products/' + product['productId']
         black = next(sku for sku in product['skus'] if sku['specKey'] == '黑色验收规格')['skuId']
         blue = next(sku for sku in product['skus'] if sku['specKey'] == '蓝色验收规格')['skuId']
         call(page.request, 'POST', prefix + '/stocks/' + black + '/replenish', {'quantity': 3})
         call(page.request, 'POST', product_path + '/publish', {'published': True})
-        call(page.request, 'PUT', '/cart', {'skuId': blue, 'quantity': 1}, code='I0001')
+        call(page.request, 'PUT', '/cart', {'skuId': blue, 'quantity': 1}, code='I0001', status=422)
         call(page.request, 'PUT', '/cart', {'skuId': black, 'quantity': 2})
-        call(page.request, 'PUT', '/cart', {'skuId': black, 'quantity': 4}, code='I0001')
+        call(page.request, 'PUT', '/cart', {'skuId': black, 'quantity': 4}, code='I0001', status=422)
         checks.append('真实 HTTP 拒绝零库存和超库存加购，原购物车数量保留')
         page.goto(base + '/#/merchant/products', wait_until='domcontentloaded')
         page.set_viewport_size({'width': 1440, 'height': 1000})
@@ -84,7 +87,7 @@ def verify_cart_sku(page, browser, base, admin, password, checks):
         expect(last_active).to_have_attribute('title', '已上架商品须保留至少一个有效规格')
         current = call(page.request, 'GET', '/products/' + product['productId'])
         call(page.request, 'PUT', product_path + '/skus/' + black + '/status',
-             {'active': False, 'expectedVersion': current['version']}, code='C0001')
+             {'active': False, 'expectedVersion': current['version']}, code='C0001', status=422)
         assert call(page.request, 'GET', '/products/' + product['productId'])['version'] == current['version']
         assert next(sku for sku in current['skus'] if sku['skuId'] == black)['status'] == 'ACTIVE'
         page.get_by_role('button', name='启用蓝色验收规格', exact=True).click()
@@ -159,7 +162,7 @@ def verify_frontend_remediation(page, browser, admin_context, base, prefix, merc
 
         product = call(page.request, 'POST', prefix + '/products', {
             'title': '联调多规格' + uuid.uuid4().hex[:8], 'categoryCode': 'stationery',
-            'skus': [{'specKey': '联调规格A', 'priceCent': 1500}, {'specKey': '联调规格B', 'priceCent': 800}]})
+            'skus': [{'specKey': '联调规格A', 'priceCent': 1500}, {'specKey': '联调规格B', 'priceCent': 800}]}, status=201)
         for sku in product['skus']:
             quantity = 5 if sku['specKey'] == '联调规格A' else 2
             call(page.request, 'POST', prefix + '/stocks/' + sku['skuId'] + '/replenish', {'quantity': quantity})
@@ -189,15 +192,15 @@ def verify_frontend_remediation(page, browser, admin_context, base, prefix, merc
         member_context = browser.new_context()
         try:
             username, password = 'member_' + uuid.uuid4().hex[:12], secrets.token_urlsafe(24)
-            member = call(member_context.request, 'POST', '/auth/register', {'username': username, 'password': password, 'displayName': '联调店员'})
+            member = call(member_context.request, 'POST', '/auth/register', {'username': username, 'password': password, 'displayName': '联调店员'}, status=201)
             call(member_context.request, 'POST', '/auth/login', {'username': username, 'password': password})
-            invite = call(page.request, 'POST', prefix + '/invitations', {'username': username})
+            invite = call(page.request, 'POST', prefix + '/invitations', {'username': username}, status=201)
             call(member_context.request, 'POST', '/invitations/' + invite['id'] + '/accept', {})
-            role = call(page.request, 'POST', prefix + '/rbac/roles', {'name': '联调待删除角色', 'permissions': ['product.read']})
+            role = call(page.request, 'POST', prefix + '/rbac/roles', {'name': '联调待删除角色', 'permissions': ['product.read']}, status=201)
             page.goto(base + '/#/merchant/team', wait_until='domcontentloaded')
             select = page.locator('.ops-list-line').filter(has_text=member['userId']).locator('select')
             expect(select).to_have_value('CLERK')
-            call(page.request, 'DELETE', prefix + '/rbac/roles/' + role['code'])
+            call(page.request, 'DELETE', prefix + '/rbac/roles/' + role['code'], status=204)
             with page.expect_response(lambda r: '/rbac/members/' in r.url and r.request.method == 'PUT') as rejected:
                 select.select_option(role['code'])
             assert rejected.value.json()['code'] != '0000'

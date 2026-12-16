@@ -86,8 +86,7 @@ public final class ProtectedQuotaFilter extends OncePerRequestFilter {
                     retry = quotas.acquire(sharedPolicy, sharedSubject, sharedPermits, 60);
                 }
             } catch (RuntimeException error) {
-                s.setHeader("Cache-Control", "no-store");
-                ApiErrorWriter.write(mapper, s, 503, ResponseCode.UN_ERROR);
+                ApiErrorWriter.write(mapper, s, ResponseCode.SERVICE_UNAVAILABLE);
                 return;
             }
         } else {

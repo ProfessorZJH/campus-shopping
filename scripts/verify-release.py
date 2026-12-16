@@ -122,7 +122,18 @@ def main(out: Path | None = None):
                 if is_historical_report and any(seg in dest for seg in ('campus-shopping-', 'ai-service/', 'frontend/')):
                     continue
                 need((p.parent/dest).exists(),str(p)+' 文档链接缺失 '+dest)
-    need(not any(p.name == 'GlobalExceptionHandler.java' for p in files),'意外新增全局业务异常处理器')
+    advice_files = [
+        p.relative_to(ROOT).as_posix()
+        for p in files
+        if p.suffix == '.java'
+        and '/src/main/java/' in p.relative_to(ROOT).as_posix()
+        and ('ControllerAdvice' in p.read_text(encoding='utf-8') or p.name in ('GlobalExceptionHandler.java', 'GlobalApiExceptionHandler.java'))
+    ]
+    need(
+        advice_files == ['campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/GlobalApiExceptionHandler.java'],
+        '全代码库必须有且仅有唯一 GlobalApiExceptionHandler: ' + str(advice_files),
+    )
+    need(not any(p.name == 'ApiProtocolExceptionResolver.java' for p in files), 'ApiProtocolExceptionResolver 应已退役删除')
     need(not any(p.name == 'IPasswordHasherPort.java' for p in files),'密码本地处理被错误定义为远程Port')
     report={'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'type':'STATIC_SOURCE_AND_CONTRACT_ONLY','status':'PASS' if not errors else 'FAIL','counts':counts,'errors':errors,'mavenCompiled':False,'springMySqlTested':False}
     out = out or (ROOT/'var/verify/static-release.json')

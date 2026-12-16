@@ -162,8 +162,8 @@ class RedisSessionCrossInstanceTest {
                 // 非法业务输入不创建用户，但仍必须受真实 HTTP 来源限流保护。
                 var response = post((i % 2 == 0 ? ua : ub) + "/api/v1/auth/register", quotaToken, "{}");
                 if (i < 30) {
-                    assertEquals(200, response.statusCode());
-                    assertNotEquals("0000", mapper.readTree(response.body()).path("code").asText());
+                    assertEquals(400, response.statusCode());
+                    assertEquals("0002", mapper.readTree(response.body()).path("code").asText());
                 } else assertLimited(response);
             }
             a.getBean(RedisClients.class).client().shutdown();

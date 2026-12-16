@@ -1412,14 +1412,47 @@ export function persistConfirmedProposalSnapshot(
  * 将后端错误码与限流状态转为自然、可操作的中文提示，避免向学生暴露原始系统码。
  */
 export function formatGuideTurnError(
-  err?: { status?: number; code?: string; message?: string; serverMessage?: string } | null,
+  err?: {
+    status?: number;
+    code?: string;
+    message?: string;
+    serverMessage?: string;
+    traceId?: string;
+    retryAfter?: number | null;
+  } | null,
 ): string {
   const status = Number(err?.status || 0);
   const code = String(err?.code || '')
     .trim()
     .toUpperCase();
+  const traceId = typeof err?.traceId === 'string' ? err.traceId.trim() : '';
+  const appendTrace = (text: string): string => {
+    if (!traceId) return text;
+    if (status === 500 || status === 503 || ['0001', '0003', 'AI0001'].includes(code)) {
+      const shortTrace = traceId.slice(0, 8);
+      if (shortTrace && !text.includes(shortTrace)) {
+        return `${text}（参考编号：${shortTrace}）`;
+      }
+    }
+    return text;
+  };
   if (status === 401 || code === 'A0004') {
     return '请先登录账号再使用 AI 导购';
+  }
+  if (code === 'A0003') {
+    return '当前账号已停用，请重新登录或联系管理员';
+  }
+  if (status === 403 || code === 'A0006') {
+    return code === 'A0005' ? '安全令牌已失效，请刷新页面后重试' : '当前账号暂无此操作权限';
+  }
+  if (code === 'AI0006') {
+    const retryAfter =
+      typeof err?.retryAfter === 'number' && Number.isFinite(err.retryAfter) && err.retryAfter > 0
+        ? Math.trunc(err.retryAfter)
+        : 0;
+    return retryAfter > 0
+      ? `当前导购请求较多，请约 ${retryAfter} 秒后再试`
+      : '当前导购请求较多，请稍后再试';
   }
   if (status === 429 || code === 'A0007') {
     return '当前咨询的同学较多，请稍等几秒后再试';
@@ -1430,15 +1463,42 @@ export function formatGuideTurnError(
   if (code === 'G0003') {
     return '这份推荐已经确认加购过啦，可以直接去自提袋或购物车结算，或发起新提问';
   }
+  if (code === 'AI0002') {
+    return '推荐建议已过期，请重新生成';
+  }
+  if (code === 'AI0003') {
+    return '知识索引尚未就绪，请稍后再试';
+  }
+  if (code === 'AI0007') {
+    return '本轮导购已停止';
+  }
+  if (code === 'C0002') {
+    return '商品价格或版本已变化，请重新查看推荐后再试';
+  }
+  if (code === 'I0001') {
+    return '部分商品可售库存不足，请调整后再试';
+  }
+  if (code === 'C0001') {
+    return '部分商品已下架或暂不可售，请换一款试试';
+  }
   const serverMsg = String(err?.serverMessage || '').trim();
   if (isSafeChineseCopy(serverMsg)) {
-    return serverMsg;
+    return appendTrace(serverMsg);
   }
   const msg = String(err?.message || '').trim();
   if (isSafeChineseCopy(msg)) {
-    return msg;
+    return appendTrace(msg);
   }
-  return '智能导购暂时开小差了，请稍后重试';
+  if (code === '0003' || code === 'AI0001' || status === 503) {
+    return appendTrace('智能服务暂不可用，普通购物不受影响，请稍后重试');
+  }
+  if (status === 409) {
+    return '当前推荐或会话状态已变化，请刷新后再试';
+  }
+  if (status === 422) {
+    return '请求条件不满足，请调整输入或商品选择后再试';
+  }
+  return appendTrace('智能导购暂时开小差了，请稍后重试');
 }
 
 const VALID_CANVAS_TABS = new Set<CanvasTabKey>(['proposal', 'compare', 'bag', 'detail']);

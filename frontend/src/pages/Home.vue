@@ -20,6 +20,7 @@ import { pathId, priceSku } from '../services/page-utils.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
+import { formatErrorWithTrace, isUnauthenticatedError } from '../services/api-error.js';
 import { designTheme } from '../services/design-theme.js';
 import { countGuestBagQty, upsertGuestBagItem } from '../services/guest-bag';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
@@ -482,7 +483,7 @@ export default {
           hasNext: result.hasNext,
         };
       } catch (err) {
-        if (current() && publicSearchCurrent(stamp)) store.error = err.message;
+        if (current() && publicSearchCurrent(stamp)) store.error = formatErrorWithTrace(err);
       } finally {
         if (current() && publicSearchCurrent(stamp)) store.loading = false;
       }
@@ -776,10 +777,10 @@ export default {
         }
       } catch (err) {
         if (valid()) {
-          if (err.status === 401) {
+          if (isUnauthenticatedError(err)) {
             openLogin({ reason: AUTH_PROMPTS.addToCart });
           } else {
-            notify(err.message);
+            notify(formatErrorWithTrace(err));
           }
         }
       } finally {

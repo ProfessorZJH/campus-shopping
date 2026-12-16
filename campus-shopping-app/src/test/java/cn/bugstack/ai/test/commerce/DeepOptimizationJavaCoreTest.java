@@ -511,7 +511,7 @@ class DeepOptimizationJavaCoreTest {
         assertInstanceOf(RecordingSseEmitter.class, first);
         assertTrue(streamStarted.await(3, TimeUnit.SECONDS), "SSE 工作线程应启动");
 
-        // 发起停机：新流立刻被拒绝为 AI_STREAM_BUSY，而活跃流继续优雅排水完成。
+        // 发起停机：新流立刻以 503 SERVICE_UNAVAILABLE 拒绝，而活跃流继续优雅排水完成。
         Thread stopper = new Thread(endpoint::stop);
         stopper.start();
         long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
@@ -523,9 +523,9 @@ class DeepOptimizationJavaCoreTest {
         ChatRequestDTO rejectedReq = new ChatRequestDTO();
         rejectedReq.setConversationId("conv-rejected");
         rejectedReq.setQuestion("再来一杯");
-        RecordingSseEmitter rejectedEmitter = (RecordingSseEmitter) endpoint.stream(rejectedReq, principal);
-        assertTrue(rejectedEmitter.completed.get(), "停机期间新流应立刻结束");
-        assertTrue(rejectedEmitter.events.stream().anyMatch(e -> e.contains("event:failed") && e.contains("AI_STREAM_BUSY")));
+        AppException rejectedEx = assertThrows(AppException.class, () -> endpoint.stream(rejectedReq, principal));
+        assertEquals(ResponseCode.SERVICE_UNAVAILABLE, rejectedEx.getResponseCode());
+        assertEquals(503, rejectedEx.getHttpStatus());
 
         // 放行在途流，验证优雅完成且事件序列包含 proposal_preview 与 completed。
         releaseStream.countDown();
@@ -996,13 +996,13 @@ class DeepOptimizationJavaCoreTest {
         ChatRequestDTO req = new ChatRequestDTO();
         req.setConversationId("conv-after-stop");
         req.setQuestion("停机后请求");
-        RecordingSseEmitter rejected = (RecordingSseEmitter) endpoint.stream(req, () -> "buyer-1");
+        AppException rejected = assertThrows(AppException.class, () -> endpoint.stream(req, () -> "buyer-1"));
 
         assertFalse(endpoint.isRunning(), "停机后不得惰性重启执行池");
         assertFalse(endpoint.isAccepting());
         assertEquals(0, endpoint.activeStreamCount());
-        assertTrue(rejected.completed.get());
-        assertTrue(rejected.events.stream().anyMatch(e -> e.contains("event:failed") && e.contains("AI_STREAM_BUSY")));
+        assertEquals(ResponseCode.SERVICE_UNAVAILABLE, rejected.getResponseCode());
+        assertEquals(503, rejected.getHttpStatus());
         verifyNoInteractions(shopping);
     }
 

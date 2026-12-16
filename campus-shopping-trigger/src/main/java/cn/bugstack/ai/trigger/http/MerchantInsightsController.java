@@ -8,11 +8,8 @@ import cn.bugstack.ai.api.dto.RestockAlertResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.merchant.IMerchantInsightsCase;
 import cn.bugstack.ai.cases.merchant.model.MerchantInsightsSnapshot;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 商户经营智能洞察只读 HTTP 入口；所有权限复验与确定性指标计算均留在用例与领域层。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class MerchantInsightsController implements IMerchantInsightsApi {
@@ -35,7 +31,7 @@ public class MerchantInsightsController implements IMerchantInsightsApi {
         @RequestParam(defaultValue = "7") int days,
         Principal principal
     ) {
-        return execute(() -> toDto(merchantInsightsCase.insights(actor(principal), merchantId, days)));
+        return ApiResponses.success(toDto(merchantInsightsCase.insights(actor(principal), merchantId, days)));
     }
 
     private static MerchantInsightsResponseDTO toDto(MerchantInsightsSnapshot snapshot) {
@@ -75,17 +71,5 @@ public class MerchantInsightsController implements IMerchantInsightsApi {
             .suggestedRestockQuantity(alert.suggestedRestockQuantity())
             .urgency(alert.urgency())
             .build();
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

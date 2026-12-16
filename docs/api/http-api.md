@@ -6,13 +6,13 @@
 
 ## 统一约定
 
-- URL 前缀：`/api/v1`；普通 JSON 响应结构为 `{ "code":"0000", "info":"成功", "data":... }`；HTTP 200 也可能有失败业务码。
+- URL 前缀：`/api/v1`；成功响应结构为 `{ "code":"0000", "info":"成功", "data":..., "traceId":"..." }`，成功状态按端点语义区分 `200 OK`、`201 Created`（创建主资源 POST）与 `204 No Content`（纯资源 DELETE，无响应体）；HTTP 200/201 绝不返回非 `0000` 业务失败。
 - 使用同源 `JSESSIONID` Session；写请求先从 `GET /api/v1/auth/csrf` 取得 `data.token` 与 `data.headerName`，随请求头发送。
 - 公共匿名 GET：商品、分类、公开商户；注册/登录仅匿名用户可 POST，且必须带 CSRF。其他 API 需登录并执行领域权限校验。
-- 幂等键：入驻申请、补货、结算的 `Idempotency-Key` **业务必填且最长 64 字符**；同键不同内容返回业务冲突。
+- 幂等键：入驻申请、补货、结算的 `Idempotency-Key` **业务必填且最长 64 字符**；同键不同内容返回 HTTP 409 冲突。
 - 分页：`page` 从 1 开始，`size` 范围 1–100；`/page` 返回 `data.items/page/size/total/hasNext`。会话/邀请保留分页 List 响应，末页规则见行为契约。搜索参数 `q` 先在 SQL 过滤，再按相同条件 COUNT。
-- 错误码以 `ResponseCode.java` 为准；HTTP 状态与业务码相互独立，鉴权缺失一般 401、CSRF/拒绝访问一般 403。
-- 协议错误返回同一 JSON 信封：400/0002、404/G0001、405/G0005、406/G0007、413/G0004、415/G0006。限流 429/A0007 附正确 Retry-After。
+- 错误码与 HTTP 状态映射以 `ResponseCode.java` 与 [错误码表](error-codes.md) 为准；全站由唯一 `@RestControllerAdvice`（`GlobalApiExceptionHandler`）与 `ApiErrorWriter` 统一收口。
+- 全部协议与业务错误返回统一 `ErrorResponse`（含 `traceId` 与可选白名单 `details`）：400/0002、401/A0002|A0004、403/A0003|A0005|A0006|M0003、404/G0001、405/G0005（附 Allow）、406/G0007、409/状态与唯一冲突、413/G0004、415/G0006、422/领域规则拒绝、429/A0007|AI0006（附 Retry-After）、500/0001、503/0003|AI0001。
 - 金额、数量、版本禁止小数截断；每个正文只接受一个 JSON 值。未知字段继续忽略，附加的身份/角色字段没有授权效力。
 - 字段约束描述规范化后的输入，Java 字符长度按 UTF-16 单元；商品创建必填 skus，编辑必填 expectedVersion，退款审核必填 reason。
 - 本文件是契约，运行证据另见 docs/testing/CONTRACT-DATABASE-API-AUDIT-09.md。

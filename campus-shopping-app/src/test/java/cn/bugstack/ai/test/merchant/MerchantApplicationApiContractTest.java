@@ -43,7 +43,7 @@ class MerchantApplicationApiContractTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(MerchantApplicationControllerTest.JSON)
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isCreated())
             .andExpect(jsonPath("$.data.applicationId").value("a1"));
         verify(s).submitDetailed("u1", details, "key");
     }

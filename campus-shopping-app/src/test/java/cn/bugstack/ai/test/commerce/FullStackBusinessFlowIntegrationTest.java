@@ -447,7 +447,8 @@ public class FullStackBusinessFlowIntegrationTest {
             anonymous,
             "/api/v1/auth/register",
             null,
-            Map.of("username", username, "password", TEST_PASSWORD, "displayName", displayName)
+            Map.of("username", username, "password", TEST_PASSWORD, "displayName", displayName),
+            201
         );
         assertEquals("0000", registerRes.path("code").asText(), registerRes.toString());
         String registeredUserId = registerRes.at("/data/userId").asText();
@@ -474,15 +475,23 @@ public class FullStackBusinessFlowIntegrationTest {
     }
 
     private JsonNode getJson(SessionClient client, String uri) throws Exception {
+        return getJson(client, uri, 200);
+    }
+
+    private JsonNode getJson(SessionClient client, String uri, int expectedStatus) throws Exception {
         MockHttpServletRequestBuilder req = get(uri);
         if (client != null && client.session != null) {
             req.session(client.session);
         }
-        MvcResult res = mvc.perform(req).andExpect(status().isOk()).andReturn();
+        MvcResult res = mvc.perform(req).andExpect(status().is(expectedStatus)).andReturn();
         return mapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     private JsonNode postJson(SessionClient client, String uri, String idempotencyKey, Object payload) throws Exception {
+        return postJson(client, uri, idempotencyKey, payload, 200);
+    }
+
+    private JsonNode postJson(SessionClient client, String uri, String idempotencyKey, Object payload, int expectedStatus) throws Exception {
         MockHttpServletRequestBuilder req = post(uri).session(client.session).header("X-CSRF-TOKEN", client.csrfToken).contentType(MediaType.APPLICATION_JSON);
         if (idempotencyKey != null) {
             req.header("Idempotency-Key", idempotencyKey);
@@ -490,7 +499,7 @@ public class FullStackBusinessFlowIntegrationTest {
         if (payload != null) {
             req.content(mapper.writeValueAsString(payload));
         }
-        MvcResult res = mvc.perform(req).andExpect(status().isOk()).andReturn();
+        MvcResult res = mvc.perform(req).andExpect(status().is(expectedStatus)).andReturn();
         return mapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
@@ -504,7 +513,7 @@ public class FullStackBusinessFlowIntegrationTest {
         applyPayload.put("location", "学生活动中心一层");
 
         String appIdempotencyKey = "app-" + suffix + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        JsonNode submitRes = postJson(ownerClient, "/api/v1/merchant-applications", appIdempotencyKey, applyPayload);
+        JsonNode submitRes = postJson(ownerClient, "/api/v1/merchant-applications", appIdempotencyKey, applyPayload, 201);
         assertEquals("0000", submitRes.path("code").asText(), submitRes.toString());
         assertEquals("SUBMITTED", submitRes.at("/data/status").asText());
         String applicationId = submitRes.at("/data/applicationId").asText();
@@ -555,7 +564,7 @@ public class FullStackBusinessFlowIntegrationTest {
         createProductReq.put("categoryCode", categoryCode);
         createProductReq.put("imageUrl", "");
         createProductReq.put("skus", List.of(Map.of("specKey", "中杯三分糖少冰", "priceCent", 1200L), Map.of("specKey", "大杯无糖去冰", "priceCent", 1600L)));
-        JsonNode createdProduct = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products", null, createProductReq);
+        JsonNode createdProduct = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products", null, createProductReq, 201);
         assertEquals("0000", createdProduct.path("code").asText(), createdProduct.toString());
         String productId = createdProduct.at("/data/productId").asText();
         assertEquals("DRAFT", createdProduct.at("/data/status").asText());
@@ -629,7 +638,7 @@ public class FullStackBusinessFlowIntegrationTest {
                 Map.of("skuId", skuLargeId, "quantity", 1, "expectedPriceCent", 1600L, "expectedVersion", quoteVersion)
             )
         );
-        JsonNode checkoutRes = postJson(buyerClient, "/api/v1/orders", "chk-flow1-" + suffix, checkoutReq);
+        JsonNode checkoutRes = postJson(buyerClient, "/api/v1/orders", "chk-flow1-" + suffix, checkoutReq, 201);
         assertEquals("0000", checkoutRes.path("code").asText(), checkoutRes.toString());
         String orderId = checkoutRes.at("/data/orderId").asText();
         assertEquals("PENDING_PAYMENT", checkoutRes.at("/data/status").asText());
@@ -736,7 +745,7 @@ public class FullStackBusinessFlowIntegrationTest {
         createProductReq.put("imageUrl", "");
         createProductReq.put("skus", List.of(Map.of("specKey", "原味2枚装", "priceCent", 1800L)));
 
-        JsonNode created = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products", null, createProductReq);
+        JsonNode created = postJson(merchantClient, "/api/v1/merchants/" + merchantId + "/products", null, createProductReq, 201);
         assertEquals("0000", created.path("code").asText(), created.toString());
         String productId = created.at("/data/productId").asText();
         String skuId = created.at("/data/skus/0/skuId").asText();
@@ -770,7 +779,8 @@ public class FullStackBusinessFlowIntegrationTest {
                 "IMMEDIATE",
                 "items",
                 List.of(Map.of("skuId", skuId, "quantity", 1, "expectedPriceCent", 1800L, "expectedVersion", quoteVersion))
-            )
+            ),
+            201
         );
         assertEquals("0000", order1.path("code").asText(), order1.toString());
         String order1Id = order1.at("/data/orderId").asText();
@@ -810,7 +820,8 @@ public class FullStackBusinessFlowIntegrationTest {
                 "IMMEDIATE",
                 "items",
                 List.of(Map.of("skuId", skuId, "quantity", 3, "expectedPriceCent", 1800L, "expectedVersion", quoteVersion))
-            )
+            ),
+            201
         );
         assertEquals("0000", order2.path("code").asText(), order2.toString());
         String order2Id = order2.at("/data/orderId").asText();
@@ -830,7 +841,8 @@ public class FullStackBusinessFlowIntegrationTest {
             buyerClient,
             "/api/v1/orders/" + order2Id + "/refunds",
             null,
-            Map.of("reason", "临时实验课冲突无法到店取餐", "evidenceImageUrl", "")
+            Map.of("reason", "临时实验课冲突无法到店取餐", "evidenceImageUrl", ""),
+            201
         );
         assertEquals("0000", refundReq.path("code").asText(), refundReq.toString());
         assertEquals("REQUESTED", refundReq.at("/data/status").asText());
@@ -946,38 +958,39 @@ public class FullStackBusinessFlowIntegrationTest {
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_CSRF_INVALID.getCode()));
 
-        // 2. 非管理员买家与普通店主调用平台治理总览及平台审计接口均返回 A0006（且鉴权优先于非法 days 参数）
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=7").path("code").asText());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=999").path("code").asText());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(merchantAClient, "/api/v1/admin/governance/overview?days=7").path("code").asText());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/audit-logs").path("code").asText());
+        // 2. 非管理员买家与普通店主调用平台治理总览及平台审计接口均返回 HTTP 403 + A0006（且鉴权优先于非法 days 参数）
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=7", 403).path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/governance/overview?days=999", 403).path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(merchantAClient, "/api/v1/admin/governance/overview?days=7", 403).path("code").asText());
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), getJson(buyerClient, "/api/v1/admin/audit-logs", 403).path("code").asText());
 
-        // 3. 非成员消费者与跨商户店主（商户乙访问商户甲）调用商户洞察与商户审计均返回 A0006
+        // 3. 非成员消费者与跨商户店主（商户乙访问商户甲）调用商户洞察与商户审计均返回 HTTP 403 + A0006
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(buyerClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7")
+            getJson(buyerClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7", 403)
                 .path("code")
                 .asText()
         );
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7")
+            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/insights?days=7", 403)
                 .path("code")
                 .asText()
         );
         assertEquals(
             ResponseCode.AUTH_FORBIDDEN.getCode(),
-            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/audit-logs")
+            getJson(merchantBClient, "/api/v1/merchants/" + merchantAId + "/audit-logs", 403)
                 .path("code")
                 .asText()
         );
 
-        // 4. 伪造魔数的非法 PDF 上传至知识库在领域入口即被干净拦截（UPLOAD_INVALID），不落库且绝不泄露堆栈帧
+        // 4. 伪造魔数的非法 PDF 上传至知识库在领域入口即被干净拦截（HTTP 422 + UPLOAD_INVALID），不落库且绝不泄露堆栈帧
         JsonNode createBaseRes = postJson(
             merchantAClient,
             "/api/v1/knowledge/bases",
             null,
-            Map.of("merchantId", merchantAId, "name", "甲店售后指南_" + suffix, "visibility", "PUBLIC")
+            Map.of("merchantId", merchantAId, "name", "甲店售后指南_" + suffix, "visibility", "PUBLIC"),
+            201
         );
         assertEquals("0000", createBaseRes.path("code").asText(), createBaseRes.toString());
         String baseId = createBaseRes.at("/data/id").asText();
@@ -998,7 +1011,7 @@ public class FullStackBusinessFlowIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(badUploadReq))
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isUnprocessableEntity())
             .andReturn();
         String rawUploadBody = uploadMvc.getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode uploadJson = mapper.readTree(rawUploadBody);

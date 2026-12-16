@@ -6,6 +6,11 @@ import ConsumerShell from '../components/ConsumerShell.vue';
 import AuthDialog from '../components/AuthDialog.vue';
 import { api, idempotency, query } from '../services/api.js';
 import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isUnauthenticatedError,
+} from '../services/api-error.js';
+import {
   store,
   go,
   preview,
@@ -116,7 +121,7 @@ export default {
         recentProducts.value = Array.isArray(disc?.recentProducts) ? disc.recentProducts : [];
         if (w) store.workspace = w;
       } catch (e) {
-        if (isValid()) error.value = e.message;
+        if (isValid()) error.value = formatErrorWithTrace(e);
       } finally {
         if (stamp === loadEpoch) loading.value = false;
       }
@@ -177,7 +182,7 @@ export default {
         notify('申请已提交');
         if (current()) go('/account');
       } catch (e) {
-        if (current() && mutStamp === mutationEpoch) notify(e.message);
+        if (current() && mutStamp === mutationEpoch) notify(formatErrorWithTrace(e));
       } finally {
         if (mutStamp === mutationEpoch) busy.value = false;
       }
@@ -189,8 +194,12 @@ export default {
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
-        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
-          notify(err.message);
+        if (
+          !isUnauthenticatedError(err) &&
+          !isAccountDisabledError(err) &&
+          err?.code !== 'IDENTITY_CHANGED'
+        ) {
+          notify(formatErrorWithTrace(err));
           busy.value = false;
           return;
         }

@@ -369,3 +369,42 @@ test('selectActiveConversationProposal and loadSnapshot select chronologically l
   assert.equal(snapshot.proposal?.id, 'proposal-2');
   assert.equal(snapshot.proposal?.status, 'CONFIRMED');
 });
+
+test('stream transport handles SSE event: error with code/info/traceId without triggering disconnect recovery', async () => {
+  let recoveryCalled = 0;
+  const transport = createGuideConversationTransport({
+    request: async () => {
+      recoveryCalled += 1;
+      return { status: 'IDLE' };
+    },
+    streamRequest: async (_path, options) => {
+      await options.onEvent('started', { conversationId: 'conv-err-1' });
+      await options.onEvent('error', {
+        schemaVersion: 2,
+        seq: 4,
+        revision: 1,
+        conversationId: 'conv-err-1',
+        code: 'AI0001',
+        info: '智能服务暂不可用，普通购物不受影响',
+        errorCode: 'AI0001',
+        errorMessage: '智能服务暂不可用，普通购物不受影响',
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      });
+    },
+  });
+
+  await assert.rejects(
+    transport.streamTurn({
+      question: '推荐咖啡',
+      recoverOnStreamError: true,
+    }),
+    (err) => {
+      assert.equal(err.code, 'AI0001');
+      assert.equal(err.message, '智能服务暂不可用，普通购物不受影响');
+      assert.equal(err.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
+      assert.equal(err.conversationId, 'conv-err-1');
+      return true;
+    },
+  );
+  assert.equal(recoveryCalled, 0);
+});

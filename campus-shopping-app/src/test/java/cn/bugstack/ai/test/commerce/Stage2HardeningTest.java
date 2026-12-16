@@ -3,6 +3,9 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
 import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
@@ -31,9 +34,11 @@ import cn.bugstack.ai.domain.trading.service.IAfterSaleService;
 import cn.bugstack.ai.domain.trading.service.IOrderEventService;
 import cn.bugstack.ai.domain.trading.service.IOrderService;
 import cn.bugstack.ai.domain.trading.service.impl.OrderServiceImpl;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.ShoppingAiController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.Principal;
 import java.time.Clock;
 import java.time.Instant;
@@ -42,7 +47,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** 阶段 2 并发/幂等/批量查询与异常映射回归测试。 */
 class Stage2HardeningTest {
@@ -151,7 +159,7 @@ class Stage2HardeningTest {
     }
 
     @Test
-    void shoppingAiControllerMapsTurnCancelledToStateConflict() {
+    void shoppingAiControllerMapsTurnCancelledToStateConflict() throws Exception {
         ShoppingAiController controller = new ShoppingAiController();
         IShoppingAiCase shopping = mock(IShoppingAiCase.class);
         ReflectionTestUtils.setField(controller, "shopping", shopping);
@@ -160,9 +168,12 @@ class Stage2HardeningTest {
         request.setConversationId("conv-1");
         request.setQuestion("推荐文具");
         Principal principal = () -> "buyer";
+        ObjectMapper mapper = new ObjectMapper();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalApiExceptionHandler(mapper)).build();
 
-        var response = controller.chat(request, principal);
-        assertEquals(ResponseCode.STATE_CONFLICT.getCode(), response.getCode());
+        mvc.perform(post("/api/v1/ai/chat").principal(principal).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AI_TURN_CANCELLED.getCode()));
     }
 
     @Test

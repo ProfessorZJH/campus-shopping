@@ -227,8 +227,9 @@ def case_rbac_regression():
             if m['role']=='OWNER':return list(PERMS)
             if m['role']=='CLERK':return BUILTIN[1]['permissions']
             return next((r['permissions'] for r in self.custom[m['merchantId']] if r['code']==m['role']),[])
-        def answer(self,route,value,code='0000',info='成功'):
-            route.fulfill(status=200,json=self.data(value,code,info))
+        def answer(self,route,value,code='0000',info='成功',status=None):
+            http_status=status if status is not None else (200 if code=='0000' else {'A0003':403,'A0005':403,'A0006':403,'G0001':404,'S0001':409}.get(code,400))
+            route.fulfill(status=http_status,json=self.data(value,code,info))
         def handle(self,route):
             request=route.request
             path=urlparse(request.url).path.removeprefix('/api/v1')

@@ -102,11 +102,48 @@ def main():
         check(order, {'code':'0000','info':'成功','data':damaged}, False, 'missing order field is rejected: '+field)
     check(order, {'code':'0000','info':'成功','data':{**valid_order,'status':'PAYED'}}, False, 'unregistered order status is rejected')
     check(order, {'code':'0000','info':'成功','data':{**valid_order,'items':[]}}, False, 'empty order items are rejected')
-    check(order, {'code': 'G0001', 'info': '资源不存在或不可访问', 'data': None}, True,
-          'HTTP 200 business failure accepts null data')
-    check(order, {'code': 'G0001', 'info': '失败', 'data': {'orderId': 'forged'}}, False,
-          'failure cannot carry a success-shaped business object')
-    check(order, {'code': 'unknown', 'info': '失败', 'data': None}, False, 'unknown response code is rejected')
+    check(order, {'code': 'G0001', 'info': '资源不存在或不可访问', 'data': None, 'traceId': 'trace-1'}, False,
+          'HTTP 200 rejects non-0000 business failure')
+    check(order, {'code': 'G0001', 'info': '失败', 'data': {'orderId': 'forged'}, 'traceId': 'trace-1'}, False,
+          'HTTP 200 rejects failure carrying a success-shaped business object')
+    check(order, {'code': 'unknown', 'info': '失败', 'data': None, 'traceId': 'trace-1'}, False, 'unknown response code is rejected')
+    create_order_201 = at('paths', '/api/v1/orders', 'post', 'responses', '201', 'content', 'application/json', 'schema')
+    check(create_order_201, {'code': '0000', 'info': '成功', 'data': valid_order, 'traceId': 'trace-201'}, True,
+          'HTTP 201 order creation accepts SuccessEnvelope with traceId')
+    check(create_order_201, {'code': 'I0001', 'info': '可售库存不足', 'data': None, 'traceId': 'trace-201'}, False,
+          'HTTP 201 rejects non-0000 business failure')
+    assert 'content' not in SPEC['paths']['/api/v1/cart/{skuId}']['delete']['responses']['204'], 'HTTP 204 must omit content'
+    checks.append('HTTP 204 cart deletion declares empty body')
+    for err_status, err_code, err_info in (
+        ('404', 'G0001', '资源不存在或不可访问'),
+        ('409', 'G0002', '状态已经变化，请刷新后重试'),
+        ('422', 'I0001', '可售库存不足'),
+        ('500', '0001', '系统暂不可用'),
+        ('503', '0003', '服务暂不可用，请稍后重试'),
+    ):
+        err_validator = at('paths', '/api/v1/orders/{orderId}', 'get', 'responses', err_status, 'content', 'application/json', 'schema')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': None, 'traceId': '4bf92f3577b34da6a3ce929d0e0e4736'}, True,
+              f'HTTP {err_status} ErrorResponse accepts {err_code} with traceId')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': None, 'traceId': None}, True,
+              f'HTTP {err_status} ErrorResponse accepts null traceId in unit tests')
+        check(err_validator, {'code': '0000', 'info': '成功', 'data': None, 'traceId': 'trace-1'}, False,
+              f'HTTP {err_status} ErrorResponse rejects success code 0000')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': {'orderId': 'forged'}, 'traceId': 'trace-1'}, False,
+              f'HTTP {err_status} ErrorResponse rejects non-null data')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': None}, False,
+              f'HTTP {err_status} ErrorResponse requires traceId field')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': None, 'traceId': 123}, False,
+              f'HTTP {err_status} ErrorResponse rejects non-string traceId')
+        check(err_validator, {'code': err_code, 'info': err_info, 'data': None, 'traceId': 'trace-1', 'details': {'sql': 'SELECT 1'}}, False,
+              f'HTTP {err_status} ErrorResponse rejects non-allowlisted details key')
+    err_400 = at('paths', '/api/v1/orders', 'post', 'responses', '400', 'content', 'application/json', 'schema')
+    check(err_400, {'code': '0002', 'info': '非法参数', 'data': None, 'traceId': 'trace-400',
+                    'details': {'fields': [{'field': 'quantity', 'reason': '必须大于 0'}]}}, True,
+          'HTTP 400 ErrorResponse accepts allowlisted details.fields')
+    err_429 = at('paths', '/api/v1/auth/login', 'post', 'responses', '429', 'content', 'application/json', 'schema')
+    check(err_429, {'code': 'A0007', 'info': '请求过于频繁，请稍后再试', 'data': None, 'traceId': 'trace-429',
+                    'details': {'retryAfterSeconds': 30}}, True,
+          'HTTP 429 ErrorResponse accepts allowlisted details.retryAfterSeconds')
     image_upload = at('paths', '/api/v1/merchants/{merchantId}/images', 'post', 'responses', '200', 'content', 'application/json', 'schema')
     check(image_upload, {'code':'0000','info':'成功','data':{'url':'/media/11111111-1111-1111-1111-111111111111.png'}}, True,
           'image upload success includes its URL')

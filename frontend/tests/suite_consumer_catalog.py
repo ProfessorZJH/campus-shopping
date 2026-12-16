@@ -44,12 +44,12 @@ def case_storefront():
         def handle(self, route):
             path = urlparse(route.request.url).path.removeprefix('/api/v1')
             if path == '/merchants/public/suspended':
-                route.fulfill(status=200, json=self.data(None, 'M0004', '商户当前暂停经营'))
+                route.fulfill(status=422, json=self.data(None, 'M0004', '商户当前暂停经营'))
                 return
             if path == '/merchants/public/transient':
                 self.transient_attempts += 1
                 if self.transient_attempts == 1:
-                    route.fulfill(status=200, json=self.data(None, 'M0004', '门店暂时无法加载'))
+                    route.fulfill(status=422, json=self.data(None, 'M0004', '门店暂时无法加载'))
                 else:
                     route.fulfill(status=200, json=self.data(dict(self.shops[0], merchantId='transient')))
                 return
@@ -221,12 +221,12 @@ def case_product_detail():
                 self.detail_requests.append(product_id)
                 if product_id == 'detail-unavailable':
                     route.fulfill(
-                        status=200,
+                        status=422,
                         json=self.data(None, 'C0001', '商品已下架或规格不可售'),
                     )
                     return
                 if product_id == 'detail-missing':
-                    route.fulfill(status=200, json=self.data(None, 'G0001', '资源不存在或不可访问'))
+                    route.fulfill(status=404, json=self.data(None, 'G0001', '资源不存在或不可访问'))
                     return
                 if product_id == 'detail-network' and self.network_failures:
                     self.network_failures -= 1
@@ -649,9 +649,9 @@ def case_three_pages():
                 const answer = payload.data || {};
                 const conversationId = answer.conversationId || 'conv-contract';
                 if (payload.code && payload.code !== '0000') {
-                  const failed = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:payload.code};
-                  const stream = 'event: failed\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
-                  return new Response(stream, {status:reply.status, headers:{'Content-Type':'text/event-stream'}});
+                  const failed = {schemaVersion:2, seq:1, revision:1, conversationId, mode:'FULL_RESPONSE', data:null, code:payload.code, info:payload.info, errorCode:payload.code, errorMessage:payload.info};
+                  const stream = 'event: error\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
+                  return new Response(stream, {status:200, headers:{'Content-Type':'text/event-stream'}});
                 }
                 const started = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:null};
                 const completed = {conversationId, mode:'FULL_RESPONSE', data:answer, errorCode:null};

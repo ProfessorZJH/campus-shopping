@@ -12,6 +12,8 @@ import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
 import cn.bugstack.ai.infrastructure.redis.DisplayCache;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
 import cn.bugstack.ai.trigger.http.RealtimeEventEndpoint;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -202,9 +204,9 @@ class RealtimeAndCacheResilienceTest {
         assertFalse(endpoint.isRunning());
         assertEquals(0, endpoint.activeConnectionCount());
         assertFalse(isThreadAlive(endpoint.heartbeatThreadName()), "停机后心跳线程必须退出");
-        RecordingSseEmitter rejected = (RecordingSseEmitter) endpoint.stream(principal("after-stop"));
-        assertTrue(rejected.completed.get());
-        assertTrue(rejected.events.stream().anyMatch(e -> e.contains("event:shutdown")));
+        AppException afterStop = assertThrows(AppException.class, () -> endpoint.stream(principal("after-stop")));
+        assertEquals(ResponseCode.SERVICE_UNAVAILABLE, afterStop.getResponseCode());
+        assertEquals(503, afterStop.getHttpStatus());
     }
 
     @Test

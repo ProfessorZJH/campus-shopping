@@ -22,7 +22,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.service.IKnowledgeService;
 import cn.bugstack.ai.domain.trading.service.IAfterSaleQueryService;
-import cn.bugstack.ai.trigger.http.ApiProtocolExceptionResolver;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.PlatformGovernanceController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -342,7 +342,7 @@ class PlatformGovernanceCaseTest {
         mapper.registerModule(new JavaTimeModule());
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
 
@@ -448,32 +448,32 @@ class PlatformGovernanceCaseTest {
             .andExpect(jsonPath("$.data.windowDays").value(14))
             .andExpect(jsonPath("$.data.healthLevel").value("HEALTHY"));
 
-        // 未登录（无 Principal）-> A0004, data=null
+        // 未登录（无 Principal）-> HTTP 401 + A0004, data=null
         mockMvc
             .perform(get("/api/v1/admin/governance/overview"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 停用账号 -> A0003, data=null
+        // 停用账号 -> HTTP 403 + A0003, data=null
         mockMvc
             .perform(get("/api/v1/admin/governance/overview").principal(() -> "admin-disabled"))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 非管理员 -> A0006, data=null
+        // 非管理员 -> HTTP 403 + A0006, data=null
         mockMvc
             .perform(get("/api/v1/admin/governance/overview").principal(() -> "consumer-1"))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 非法窗口范围（0 / -1 / 31）-> HTTP 200 + 0002, data=null
+        // 非法窗口范围（0 / -1 / 31）-> HTTP 400 + 0002, data=null
         for (String badDays : List.of("0", "-1", "31")) {
             mockMvc
                 .perform(get("/api/v1/admin/governance/overview").param("days", badDays).principal(admin))
-                .andExpect(status().isOk())
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()))
                 .andExpect(jsonPath("$.data").isEmpty());
         }
@@ -621,7 +621,7 @@ class PlatformGovernanceCaseTest {
         ReflectionTestUtils.setField(controller, "platformGovernanceCase", brokenCase);
         ObjectMapper mapper = new ObjectMapper();
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
 
@@ -631,7 +631,7 @@ class PlatformGovernanceCaseTest {
                     .param("days", "7")
                     .principal(() -> "admin-1")
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
             .andExpect(jsonPath("$.data").isEmpty())
             .andReturn();
@@ -666,47 +666,47 @@ class PlatformGovernanceCaseTest {
 
         ObjectMapper mapper = new ObjectMapper();
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
 
-        // 未登录 + 非法 days=999 -> A0004，不触达业务数据
+        // 未登录 + 非法 days=999 -> HTTP 401 + A0004，不触达业务数据
         mockMvc
             .perform(get("/api/v1/admin/governance/overview").param("days", "999"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 空白 Principal + 非法 days=-5 -> A0004，不触达业务数据
+        // 空白 Principal + 非法 days=-5 -> HTTP 401 + A0004，不触达业务数据
         mockMvc
             .perform(
                 get("/api/v1/admin/governance/overview")
                     .param("days", "-5")
                     .principal(() -> "   ")
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 停用账号 + 非法 days=0 -> A0003，不触达业务数据
+        // 停用账号 + 非法 days=0 -> HTTP 403 + A0003，不触达业务数据
         mockMvc
             .perform(
                 get("/api/v1/admin/governance/overview")
                     .param("days", "0")
                     .principal(() -> "admin-disabled")
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
-        // 非管理员 + 非法 days=31 -> A0006，不触达业务数据
+        // 非管理员 + 非法 days=31 -> HTTP 403 + A0006，不触达业务数据
         mockMvc
             .perform(
                 get("/api/v1/admin/governance/overview")
                     .param("days", "31")
                     .principal(() -> "consumer-1")
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 

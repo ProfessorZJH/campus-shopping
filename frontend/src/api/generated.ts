@@ -5,6 +5,8 @@ export interface ApiEnvelope<T> {
   code: string;
   info: string;
   data: T | null;
+  traceId?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
 export interface AdmissionResponseDTO {
@@ -175,9 +177,18 @@ export interface ErrorResponse {
   code: FailureCode;
   info: string;
   data: null;
+  traceId: string | null;
+  details?: {
+    fields?: {
+      field: string;
+      reason: string;
+    }[];
+    retryAfterSeconds?: number;
+    allowMethods?: string[];
+  } | null;
 }
 
-export type FailureCode = '0001' | '0002' | 'A0001' | 'A0002' | 'A0003' | 'A0004' | 'A0005' | 'A0006' | 'A0007' | 'G0001' | 'G0002' | 'G0003' | 'G0004' | 'G0005' | 'G0006' | 'G0007' | 'M0001' | 'M0002' | 'M0003' | 'M0004' | 'M0005' | 'M0006' | 'C0001' | 'C0002' | 'C0003' | 'I0001' | 'I0002' | 'T0001' | 'T0002' | 'T0003' | 'T0004' | 'T0005' | 'T0006' | 'F0001' | 'F0002' | 'F0003' | 'AI0001' | 'AI0002' | 'AI0003' | 'AI0004' | 'AI0005';
+export type FailureCode = '0001' | '0002' | '0003' | 'A0001' | 'A0002' | 'A0003' | 'A0004' | 'A0005' | 'A0006' | 'A0007' | 'G0001' | 'G0002' | 'G0003' | 'G0004' | 'G0005' | 'G0006' | 'G0007' | 'M0001' | 'M0002' | 'M0003' | 'M0004' | 'M0005' | 'M0006' | 'C0001' | 'C0002' | 'C0003' | 'I0001' | 'I0002' | 'T0001' | 'T0002' | 'T0003' | 'T0004' | 'T0005' | 'T0006' | 'F0001' | 'F0002' | 'F0003' | 'AI0001' | 'AI0002' | 'AI0003' | 'AI0004' | 'AI0005' | 'AI0006' | 'AI0007';
 
 export interface FavoriteStatusResponseDTO {
   productId: string;
@@ -629,7 +640,7 @@ export interface ReplenishRequestDTO {
   quantity: number;
 }
 
-export type ResponseCode = '0000' | '0001' | '0002' | 'A0001' | 'A0002' | 'A0003' | 'A0004' | 'A0005' | 'A0006' | 'A0007' | 'G0001' | 'G0002' | 'G0003' | 'G0004' | 'G0005' | 'G0006' | 'G0007' | 'M0001' | 'M0002' | 'M0003' | 'M0004' | 'M0005' | 'M0006' | 'C0001' | 'C0002' | 'C0003' | 'I0001' | 'I0002' | 'T0001' | 'T0002' | 'T0003' | 'T0004' | 'T0005' | 'T0006' | 'F0001' | 'F0002' | 'F0003' | 'AI0001' | 'AI0002' | 'AI0003' | 'AI0004' | 'AI0005';
+export type ResponseCode = '0000' | '0001' | '0002' | '0003' | 'A0001' | 'A0002' | 'A0003' | 'A0004' | 'A0005' | 'A0006' | 'A0007' | 'G0001' | 'G0002' | 'G0003' | 'G0004' | 'G0005' | 'G0006' | 'G0007' | 'M0001' | 'M0002' | 'M0003' | 'M0004' | 'M0005' | 'M0006' | 'C0001' | 'C0002' | 'C0003' | 'I0001' | 'I0002' | 'T0001' | 'T0002' | 'T0003' | 'T0004' | 'T0005' | 'T0006' | 'F0001' | 'F0002' | 'F0003' | 'AI0001' | 'AI0002' | 'AI0003' | 'AI0004' | 'AI0005' | 'AI0006' | 'AI0007';
 
 export interface RestockAlertResponseDTO {
   skuId: string;
@@ -1559,7 +1570,7 @@ export interface ApiEndpoints {
     };
     DELETE: {
       request: never;
-      response: FavoriteStatusResponseDTO;
+      response: null;
     };
   };
   '/api/v1/products/{productId}/recommendations': {

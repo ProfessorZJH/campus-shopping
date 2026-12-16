@@ -98,16 +98,24 @@ def _schema_to_ts(schema: Any, *, indent: int = 0) -> str:
 
 
 def _extract_success_data_schema(operation: dict[str, Any]) -> Any:
-    resp = (operation.get("responses") or {}).get("200") or {}
-    app_json = ((resp.get("content") or {}).get("application/json") or {}).get("schema") or {}
-    candidates = app_json.get("oneOf") or app_json.get("anyOf") or [app_json]
-    for cand in candidates:
-        if not isinstance(cand, dict):
+    responses = operation.get("responses") or {}
+    if "204" in responses and "200" not in responses and "201" not in responses:
+        return {"type": "null"}
+    for status_key in ("200", "201"):
+        resp = responses.get(status_key)
+        if not isinstance(resp, dict):
             continue
-        props = cand.get("properties") or {}
-        code_schema = props.get("code") or {}
-        if code_schema.get("const") == "0000" and "data" in props:
-            return props["data"]
+        app_json = ((resp.get("content") or {}).get("application/json") or {}).get("schema") or {}
+        candidates = app_json.get("oneOf") or app_json.get("anyOf") or [app_json]
+        for cand in candidates:
+            if not isinstance(cand, dict):
+                continue
+            props = cand.get("properties") or {}
+            code_schema = props.get("code") or {}
+            if code_schema.get("const") == "0000" and "data" in props:
+                return props["data"]
+    if "204" in responses:
+        return {"type": "null"}
     return None
 
 
@@ -127,6 +135,8 @@ def render_typescript(spec: dict[str, Any]) -> str:
         "  code: string;",
         "  info: string;",
         "  data: T | null;",
+        "  traceId?: string | null;",
+        "  details?: Record<string, unknown> | null;",
         "}",
         "",
     ]

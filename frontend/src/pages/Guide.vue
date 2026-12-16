@@ -12,6 +12,11 @@ import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import { api } from '../services/api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isUnauthenticatedError,
+} from '../services/api-error.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
@@ -103,7 +108,10 @@ const STRUCTURED_BUDGET_OPTIONS = [
 ];
 
 const PROPOSAL_FAILURE_MESSAGES = {
+  AI0001: '智能服务暂不可用，普通购物不受影响，请稍后重试。',
   AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
+  AI0006: '当前导购请求较多，请稍后再试。',
+  '0003': '智能服务暂不可用，普通购物不受影响，请稍后重试。',
   C0001: '其中商品已下架或暂不可售，请重新咨询后选择。',
   C0002: '商品价格或版本已变化，请重新查看推荐后确认。',
   I0001: '其中商品库存不足，请调整选择或重新咨询。',
@@ -1632,7 +1640,7 @@ export default {
           removeMessageById(userMsgId);
           input.value = rawText;
           restoreRetryFocus = true;
-          if (err?.status === 401 || err?.code === 'A0004') {
+          if (isUnauthenticatedError(err)) {
             designTheme.aiPromptDraft = text;
             designTheme.aiAutoSubmit = true;
             openLogin({
@@ -2019,10 +2027,10 @@ export default {
       } catch (err) {
         if (!isTurnCurrent(stamp, identity, actor)) return;
         imageRecognizing.value = false;
-        if (err?.status === 401 || err?.code === 'A0004') {
+        if (isUnauthenticatedError(err)) {
           openLogin({ reason: AUTH_PROMPTS.aiImageSearch });
         } else {
-          notify(err?.message || '图片识别失败，请重试或换一张清晰商品图');
+          notify(formatErrorWithTrace(err, '图片识别失败，请重试或换一张清晰商品图'));
         }
       }
     }
@@ -2268,8 +2276,7 @@ export default {
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposalFeedback.value =
             PROPOSAL_FAILURE_MESSAGES[err?.code] ||
-            err?.message ||
-            '确认加购失败，请保留选择后重试。';
+            formatErrorWithTrace(err, '确认加购失败，请保留选择后重试。');
           notify(proposalFeedback.value);
         }
       } finally {
@@ -2310,8 +2317,12 @@ export default {
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
-        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
-          notify(err?.message || '退出登录失败');
+        if (
+          !isUnauthenticatedError(err) &&
+          !isAccountDisabledError(err) &&
+          err?.code !== 'IDENTITY_CHANGED'
+        ) {
+          notify(formatErrorWithTrace(err, '退出登录失败'));
           return;
         }
       }

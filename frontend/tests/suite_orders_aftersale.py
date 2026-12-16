@@ -48,7 +48,7 @@ def case_checkout_confirmation():
                 self.cart_reads += 1
                 if self.fail_cart:
                     self.fail_cart -= 1
-                    route.fulfill(status=200, json=self.data(None, 'G0001', '购物车刷新失败'))
+                    route.fulfill(status=404, json=self.data(None, 'G0001', '购物车刷新失败'))
                     return
                 route.fulfill(status=200, json=self.data(self.cart))
                 return
@@ -64,7 +64,7 @@ def case_checkout_confirmation():
                     }
                 )
                 if self.order_reject:
-                    route.fulfill(status=200, json=self.data(None, 'C0002', '价格或库存已变化'))
+                    route.fulfill(status=409, json=self.data(None, 'C0002', '价格或库存已变化'))
                     return
                 order = {
                     'orderId': 'o-checkout',
@@ -496,7 +496,7 @@ def case_refund_recovery():
             if re.fullmatch(r'/orders/[^/]+/refunds', path) and route.request.method == 'POST':
                 self.refund_reasons.append(body['reason'])
                 if self.refund_mode == 'reject':
-                    route.fulfill(status=200, json=self.data(None, 'T0001', '该订单当前不可申请退款'))
+                    route.fulfill(status=409, json=self.data(None, 'T0001', '该订单当前不可申请退款'))
                     return
                 order = next(x for x in self.orders if x['orderId'] == path.split('/')[2])
                 if self.refund_mode == 'accept_refresh_fail':

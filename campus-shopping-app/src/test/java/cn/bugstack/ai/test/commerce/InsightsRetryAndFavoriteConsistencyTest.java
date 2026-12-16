@@ -33,8 +33,8 @@ import cn.bugstack.ai.infrastructure.dao.ITradingDao;
 import cn.bugstack.ai.infrastructure.dao.po.SkuSoldQuantityPO;
 import cn.bugstack.ai.infrastructure.redis.CampusRedisHub;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
-import cn.bugstack.ai.trigger.http.ApiProtocolExceptionResolver;
 import cn.bugstack.ai.trigger.http.DiscoveryController;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.MerchantInsightsController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -234,7 +234,7 @@ class InsightsRetryAndFavoriteConsistencyTest {
         ReflectionTestUtils.setField(controller, "merchantInsightsCase", insightsCase);
         ObjectMapper mapper = jsonMapper();
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
         Principal owner = () -> "owner-1";
@@ -377,7 +377,7 @@ class InsightsRetryAndFavoriteConsistencyTest {
         ReflectionTestUtils.setField(controller, "discovery", mockCase);
         ObjectMapper mapper = jsonMapper();
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
-            .setHandlerExceptionResolvers(new ApiProtocolExceptionResolver(mapper))
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .build();
 
@@ -398,13 +398,13 @@ class InsightsRetryAndFavoriteConsistencyTest {
 
         mockMvc
             .perform(get("/api/v1/products/p-101/favorite"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
 
         mockMvc
             .perform(get("/api/v1/products/bad-id/favorite").principal(user))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()))
             .andExpect(jsonPath("$.data").isEmpty());
     }

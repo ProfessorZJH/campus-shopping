@@ -14,8 +14,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.security.Principal;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,7 +23,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** 平台管理员可观测性 JSON 快照入口；严禁匿名或非管理员访问。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class ObservabilityController implements IObservabilityApi {
@@ -39,21 +36,22 @@ public class ObservabilityController implements IObservabilityApi {
     @Override
     @GetMapping("/admin/observability/snapshot")
     public Response<ObservabilitySnapshotResponseDTO> snapshot(Principal principal) {
-        return execute(() -> {
-            String actorId = actor(principal);
-            if (actorId.isBlank()) {
-                throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
-            }
-            if (access == null) {
-                throw new AppException(ResponseCode.AUTH_FORBIDDEN);
-            }
-            // 先完成平台管理员鉴权，再接触内部指标注册表，保证未授权请求失败关闭。
-            access.requireAdmin(actorId);
-            if (metrics == null) {
-                throw new AppException(ResponseCode.UN_ERROR);
-            }
-            ObservabilityMetricsRegistry.Snapshot snap = metrics.snapshot();
-            return ObservabilitySnapshotResponseDTO.builder()
+        markNoStore();
+        String actorId = actor(principal);
+        if (actorId.isBlank()) {
+            throw new AppException(ResponseCode.AUTH_UNAUTHENTICATED);
+        }
+        if (access == null) {
+            throw new AppException(ResponseCode.AUTH_FORBIDDEN);
+        }
+        // 先完成平台管理员鉴权，再接触内部指标注册表，保证未授权请求失败关闭。
+        access.requireAdmin(actorId);
+        if (metrics == null) {
+            throw new AppException(ResponseCode.UN_ERROR);
+        }
+        ObservabilityMetricsRegistry.Snapshot snap = metrics.snapshot();
+        return ApiResponses.success(
+            ObservabilitySnapshotResponseDTO.builder()
                 .generatedAt(snap.generatedAt())
                 .uptimeSeconds(snap.uptimeSeconds())
                 .inFlightRequests(snap.inFlightRequests())
@@ -71,8 +69,8 @@ public class ObservabilityController implements IObservabilityApi {
                 .gcTimeMs(snap.gcTimeMs())
                 .routes(snap.routes().stream().map(ObservabilityController::toRouteDto).toList())
                 .customCounters(sanitizeCounters(snap.customCounters()))
-                .build();
-        });
+                .build()
+        );
     }
 
     private static RouteMetricResponseDTO toRouteDto(ObservabilityMetricsRegistry.RouteSnapshot r) {
@@ -111,19 +109,6 @@ public class ObservabilityController implements IObservabilityApi {
                 response.setHeader(HttpHeaders.PRAGMA, "no-cache");
                 response.setHeader("X-Content-Type-Options", "nosniff");
             }
-        }
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        markNoStore();
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return Response.<T>builder().code(e.getCode()).info(ObservabilityMetricsRegistry.sanitizeText(e.getInfo())).data(null).build();
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
         }
     }
 }

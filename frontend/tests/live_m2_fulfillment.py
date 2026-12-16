@@ -24,7 +24,7 @@ def credentials():
     return os.getenv('ADMIN_USERNAME', ''), os.getenv('ADMIN_PASSWORD', '')
 
 
-def call(client, base, method, route, body=None, code='0000'):
+def call(client, base, method, route, body=None, code='0000', status=200):
     csrf = client.get(base + '/api/v1/auth/csrf').json()['data']
     response = client.fetch(
         base + '/api/v1' + route,
@@ -32,8 +32,11 @@ def call(client, base, method, route, body=None, code='0000'):
         data=body,
         headers={csrf['headerName']: csrf['token'], 'Idempotency-Key': uuid.uuid4().hex},
     )
+    if response.status == 204:
+        assert response.status == status and code in (None, '0000'), (method, route, response.status, code)
+        return None
     data = response.json()
-    assert response.status == 200 and data['code'] == code, (
+    assert response.status == status and data['code'] == code, (
         method,
         route,
         response.status,
@@ -52,6 +55,7 @@ def register_and_login(client, base, prefix):
         'POST',
         '/auth/register',
         {'username': username, 'password': password, 'displayName': 'M2 验收账号'},
+        status=201,
     )
     call(client, base, 'POST', '/auth/login', {'username': username, 'password': password})
     return username, password
@@ -143,6 +147,7 @@ def main():
                     'storeName': store_name,
                     'location': 'M2 验收校区图书馆',
                 },
+                status=201,
             )
             merchant = call(
                 admin_ctx.request,
@@ -164,6 +169,7 @@ def main():
                     'categoryCode': 'stationery',
                     'skus': [{'specKey': '标准装', 'priceCent': 1200}],
                 },
+                status=201,
             )
             sku = product['skus'][0]['skuId']
             call(owner_ctx.request, base, 'POST', prefix + '/stocks/' + sku + '/replenish', {'quantity': 10})

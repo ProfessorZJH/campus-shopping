@@ -29,8 +29,13 @@ class GenerateTsApiTest(unittest.TestCase):
             text = out.read_text(encoding="utf-8")
             self.assertIn("export interface ChatResponseDTO", text)
             self.assertIn("export interface MerchantInsightsResponseDTO", text)
+            self.assertIn("export interface ErrorResponse", text)
+            self.assertIn("traceId?: string | null;", text)
+            self.assertIn("details?: Record<string, unknown> | null;", text)
             self.assertIn("export interface ApiEndpoints", text)
             self.assertIn("'/api/v1/products/{productId}/favorite'", text)
+            self.assertIn("response: null;", text)
+            self.assertIn("response: OrderResponseDTO;", text)
 
             out.write_text(text + "\n// manual drift\n", encoding="utf-8")
             self.assertEqual(1, mod.main(["--check", "--output", str(out)]))

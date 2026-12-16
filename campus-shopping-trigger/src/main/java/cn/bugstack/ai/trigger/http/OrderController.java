@@ -18,17 +18,13 @@ import cn.bugstack.ai.cases.trading.IOrderQueryCase;
 import cn.bugstack.ai.domain.trading.model.entity.CheckoutItemEntity;
 import cn.bugstack.ai.types.common.Checks;
 import cn.bugstack.ai.types.enums.ResponseCode;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class OrderController implements IOrderApi {
@@ -45,29 +41,25 @@ public class OrderController implements IOrderApi {
     /** 核价、预占、建单、清理购物车同事务。 */
     @Override
     @PostMapping("/orders")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<OrderResponseDTO> checkout(
         @RequestBody CheckoutRequestDTO request,
         @RequestHeader(value = "Idempotency-Key", required = false) String key,
         Principal principal
     ) {
-        return execute(() -> {
-            String actorId = cleanActor(actor(principal));
-            required(request);
-            required(request.getItems());
-            List<CheckoutItemEntity> items = request
-                .getItems()
-                .stream()
-                .map(i ->
-                    new CheckoutItemEntity(
-                        required(i).getSkuId(),
-                        required(i.getQuantity()),
-                        required(i.getExpectedPriceCent()),
-                        required(i.getExpectedVersion())
-                    )
-                )
-                .toList();
-            return readView(checkoutCase.checkout(actorId, request.getMerchantId(), items, key, request.getBuyerRemark(), request.getPickupSlot()));
-        });
+        String actorId = cleanActor(actor(principal));
+        required(request);
+        required(request.getItems());
+        List<CheckoutItemEntity> items = request
+            .getItems()
+            .stream()
+            .map(i ->
+                new CheckoutItemEntity(required(i).getSkuId(), required(i.getQuantity()), required(i.getExpectedPriceCent()), required(i.getExpectedVersion()))
+            )
+            .toList();
+        return ApiResponses.success(
+            readView(checkoutCase.checkout(actorId, request.getMerchantId(), items, key, request.getBuyerRemark(), request.getPickupSlot()))
+        );
     }
 
     /** 本人订单列表。 */
@@ -79,7 +71,7 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() ->
+        return ApiResponses.success(
             query
                 .mine(cleanActor(actor(principal)), state, page, size)
                 .items()
@@ -97,18 +89,16 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            var result = query.mine(cleanActor(actor(principal)), state, page, size);
-            Checks.offset(page, size);
-            return PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total());
-        });
+        var result = query.mine(cleanActor(actor(principal)), state, page, size);
+        Checks.offset(page, size);
+        return ApiResponses.success(PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total()));
     }
 
     /** 本人、当前商户成员或平台管理员可查订单详情。 */
     @Override
     @GetMapping("/orders/{orderId}")
     public Response<OrderResponseDTO> detail(@PathVariable("orderId") String orderId, Principal principal) {
-        return execute(() -> readView(query.detail(cleanActor(actor(principal)), orderId)));
+        return ApiResponses.success(readView(query.detail(cleanActor(actor(principal)), orderId)));
     }
 
     /** 商户待处理订单。 */
@@ -121,7 +111,7 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() ->
+        return ApiResponses.success(
             query
                 .merchant(cleanActor(actor(principal)), merchantId, state, page, size, "")
                 .items()
@@ -142,11 +132,9 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "") String pickupState,
         Principal principal
     ) {
-        return execute(() -> {
-            var result = query.merchant(cleanActor(actor(principal)), merchantId, state, page, size, q, pickupState);
-            Checks.offset(page, size);
-            return PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total());
-        });
+        var result = query.merchant(cleanActor(actor(principal)), merchantId, state, page, size, q, pickupState);
+        Checks.offset(page, size);
+        return ApiResponses.success(PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total()));
     }
 
     /** 本人模拟支付，不产生真实资金。 */
@@ -157,18 +145,14 @@ public class OrderController implements IOrderApi {
         @RequestParam(value = "channel", defaultValue = "WECHAT_PAY") String channel,
         Principal principal
     ) {
-        return execute(() -> {
-            return readView(lifecycle.pay(cleanActor(actor(principal)), orderId, channel));
-        });
+        return ApiResponses.success(readView(lifecycle.pay(cleanActor(actor(principal)), orderId, channel)));
     }
 
     /** 取消本人未付款订单并释放预占。 */
     @Override
     @PostMapping("/orders/{orderId}/cancel")
     public Response<OrderResponseDTO> cancel(@PathVariable("orderId") String orderId, Principal principal) {
-        return execute(() -> {
-            return readView(lifecycle.cancel(cleanActor(actor(principal)), orderId));
-        });
+        return ApiResponses.success(readView(lifecycle.cancel(cleanActor(actor(principal)), orderId)));
     }
 
     /** 已完成订单提交真实买家评价。 */
@@ -179,22 +163,22 @@ public class OrderController implements IOrderApi {
         @RequestBody OrderReviewRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actorId = cleanActor(actor(principal));
-            required(request);
-            return lifecycle
+        String actorId = cleanActor(actor(principal));
+        required(request);
+        return ApiResponses.success(
+            lifecycle
                 .submitOrderReview(actorId, orderId, required(request.getRating()), request.getTags(), request.getContent())
                 .stream()
                 .map(ApiViews::review)
-                .toList();
-        });
+                .toList()
+        );
     }
 
     /** Owner 经营统计。 */
     @Override
     @GetMapping("/merchants/{merchantId}/statistics")
     public Response<StatisticsResponseDTO> merchantStatistics(@PathVariable("merchantId") String merchantId, Principal principal) {
-        return execute(() -> ApiViews.statistics(query.statistics(cleanActor(actor(principal)), merchantId)));
+        return ApiResponses.success(ApiViews.statistics(query.statistics(cleanActor(actor(principal)), merchantId)));
     }
 
     @Override
@@ -205,14 +189,14 @@ public class OrderController implements IOrderApi {
         @RequestParam(required = false) String to,
         Principal principal
     ) {
-        return execute(() -> ApiViews.operationsStatistics(query.operationsStatistics(cleanActor(actor(principal)), merchantId, periodDays, to)));
+        return ApiResponses.success(ApiViews.operationsStatistics(query.operationsStatistics(cleanActor(actor(principal)), merchantId, periodDays, to)));
     }
 
     /** 平台订单汇总。 */
     @Override
     @GetMapping("/admin/statistics")
     public Response<StatisticsResponseDTO> platformStatistics(Principal principal) {
-        return execute(() -> ApiViews.statistics(query.statistics(cleanActor(actor(principal)), null)));
+        return ApiResponses.success(ApiViews.statistics(query.statistics(cleanActor(actor(principal)), null)));
     }
 
     @Override
@@ -222,7 +206,7 @@ public class OrderController implements IOrderApi {
         @RequestParam(required = false) String to,
         Principal principal
     ) {
-        return execute(() -> ApiViews.operationsStatistics(query.operationsStatistics(cleanActor(actor(principal)), null, periodDays, to)));
+        return ApiResponses.success(ApiViews.operationsStatistics(query.operationsStatistics(cleanActor(actor(principal)), null, periodDays, to)));
     }
 
     /** 平台受控订单监管。 */
@@ -234,7 +218,7 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() ->
+        return ApiResponses.success(
             query
                 .platform(cleanActor(actor(principal)), state, page, size, "")
                 .items()
@@ -253,11 +237,9 @@ public class OrderController implements IOrderApi {
         @RequestParam(defaultValue = "") String q,
         Principal principal
     ) {
-        return execute(() -> {
-            var result = query.platform(cleanActor(actor(principal)), state, page, size, q);
-            Checks.offset(page, size);
-            return PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total());
-        });
+        var result = query.platform(cleanActor(actor(principal)), state, page, size, q);
+        Checks.offset(page, size);
+        return ApiResponses.success(PageResponseDTO.of(result.items().stream().map(this::readView).toList(), page, size, result.total()));
     }
 
     private static String cleanActor(String rawActor) {
@@ -270,17 +252,5 @@ public class OrderController implements IOrderApi {
 
     private OrderResponseDTO readView(cn.bugstack.ai.cases.trading.model.OrderReadModel model) {
         return ApiViews.order(model);
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

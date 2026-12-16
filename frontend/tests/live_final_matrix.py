@@ -34,14 +34,18 @@ def credentials():
     return os.getenv('ADMIN_USERNAME', ''), os.getenv('ADMIN_PASSWORD', '')
 
 
-def call(client, base, method, route, body=None, *, key=None, expected='0000'):
+def call(client, base, method, route, body=None, *, key=None, expected='0000', status=200):
     csrf = client.get(base + '/api/v1/auth/csrf').json()['data']
     headers = {csrf['headerName']: csrf['token']}
     if key:
         headers['Idempotency-Key'] = key
     response = client.fetch(base + '/api/v1' + route, method=method, data=body, headers=headers)
+    allowed = (status,) if isinstance(status, int) else tuple(status)
+    if response.status == 204:
+        assert response.status in allowed and expected in (None, '0000'), (method, route, response.status, expected)
+        return {'code': '0000', 'data': None}
     payload = response.json()
-    assert response.status == 200, (method, route, response.status, payload)
+    assert response.status in allowed, (method, route, response.status, payload)
     if expected is not None:
         assert payload.get('code') == expected, (method, route, payload)
     return payload
@@ -54,14 +58,14 @@ def data(client, base, method, route, body=None, **kwargs):
 def register_and_login(client, base, prefix, display='最终矩阵账号'):
     username = prefix + '_' + uuid.uuid4().hex[:12]
     password = secrets.token_urlsafe(20)
-    data(client, base, 'POST', '/auth/register', {'username': username, 'password': password, 'displayName': display})
+    data(client, base, 'POST', '/auth/register', {'username': username, 'password': password, 'displayName': display}, status=201)
     data(client, base, 'POST', '/auth/login', {'username': username, 'password': password})
     me = data(client, base, 'GET', '/auth/me')
     return {'username': username, 'password': password, 'userId': me['userId']}
 
 
-def expect_failure(client, base, method, route, body=None, *, key=None):
-    payload = call(client, base, method, route, body, key=key, expected=None)
+def expect_failure(client, base, method, route, body=None, *, key=None, status=(400, 403, 404, 409, 422)):
+    payload = call(client, base, method, route, body, key=key, expected=None, status=status)
     assert payload.get('code') != '0000', (method, route, payload)
     return payload.get('code')
 
@@ -75,7 +79,7 @@ def application(admin, base, owner, suffix):
         'storeName': '最终矩阵门店 ' + suffix,
         'location': '隔离校区测试点',
     }
-    item = data(owner, base, 'POST', '/merchant-applications', request, key=uuid.uuid4().hex)
+    item = data(owner, base, 'POST', '/merchant-applications', request, key=uuid.uuid4().hex, status=201)
     return data(admin, base, 'POST', '/admin/merchant-applications/' + item['applicationId'] + '/review', {'approved': True, 'reason': '最终隔离矩阵'})
 
 
@@ -89,7 +93,7 @@ def create_product(owner, base, merchant_id, title, price=500, image_url='', ima
     }
     if image_urls is not None:
         payload['imageUrls'] = image_urls
-    return data(owner, base, 'POST', '/merchants/' + merchant_id + '/products', payload)
+    return data(owner, base, 'POST', '/merchants/' + merchant_id + '/products', payload, status=201)
 
 
 def desktop_route_checks(page, base, routes, checks, label):
@@ -209,13 +213,14 @@ def main():
                 second_prefix + '/products/' + cross_product['productId'],
                 {'title': cross_product['title'], 'description': '归属校验', 'categoryCode': 'stationery',
                  'imageUrl': image['url'], 'imageUrls': [image['url']], 'expectedVersion': cross_product['version']},
+                status=403,
             )
             checks.append('跨商户图片归属写入被拒绝：' + str(code))
 
             buyer_page = buyer_ctx.new_page()
             owner_page = owner_ctx.new_page()
             admin_page = admin.new_page()
-            clerk_invitation = data(owner_client, base, 'POST', prefix + '/invitations', {'username': second_buyer['username']})
+            clerk_invitation = data(owner_client, base, 'POST', prefix + '/invitations', {'username': second_buyer['username']}, status=201)
             data(second_buyer_client, base, 'POST', '/invitations/' + clerk_invitation['id'] + '/accept', {})
             clerk_page = second_buyer_ctx.new_page()
             desktop_route_checks(buyer_page, base, ['/', '/product/' + product['productId'], '/cart', '/orders'], checks, '消费者')
@@ -250,8 +255,8 @@ def main():
             order_body = {'merchantId': mid, 'items': [{'skuId': sku['skuId'], 'quantity': 1,
                 'expectedPriceCent': offer['priceCent'], 'expectedVersion': quote['version']}]}
             key = uuid.uuid4().hex
-            first = data(buyer_client, base, 'POST', '/orders', order_body, key=key)
-            second = data(buyer_client, base, 'POST', '/orders', order_body, key=key)
+            first = data(buyer_client, base, 'POST', '/orders', order_body, key=key, status=201)
+            second = data(buyer_client, base, 'POST', '/orders', order_body, key=key, status=201)
             assert first['orderId'] == second['orderId']
             checks.append('重复下单幂等键返回同一订单')
             data(buyer_client, base, 'POST', '/orders/' + first['orderId'] + '/cancel', {})
@@ -264,7 +269,7 @@ def main():
                  {'priceCent': old_offer['priceCent'] + 100, 'expectedVersion': old_quote['version']})
             stale = {'merchantId': mid, 'items': [{'skuId': sku['skuId'], 'quantity': 1,
                 'expectedPriceCent': old_offer['priceCent'], 'expectedVersion': old_quote['version']}]}
-            expect_failure(buyer_client, base, 'POST', '/orders', stale, key=uuid.uuid4().hex)
+            expect_failure(buyer_client, base, 'POST', '/orders', stale, key=uuid.uuid4().hex, status=409)
             checks.append('变价后的旧报价确认被拒绝')
 
             # 缺货：第二买家先占住最后库存，第一买家的旧报价不得建单。
@@ -277,8 +282,8 @@ def main():
             data(buyer_client, base, 'POST', '/cart', {'skuId': scarce_sku['skuId'], 'quantity': 1})
             scarce_body = {'merchantId': mid, 'items': [{'skuId': scarce_sku['skuId'], 'quantity': 1,
                 'expectedPriceCent': scarce_offer['priceCent'], 'expectedVersion': scarce_quote['version']}]}
-            data(second_buyer_client, base, 'POST', '/orders', scarce_body, key=uuid.uuid4().hex)
-            expect_failure(buyer_client, base, 'POST', '/orders', scarce_body, key=uuid.uuid4().hex)
+            data(second_buyer_client, base, 'POST', '/orders', scarce_body, key=uuid.uuid4().hex, status=201)
+            expect_failure(buyer_client, base, 'POST', '/orders', scarce_body, key=uuid.uuid4().hex, status=422)
             checks.append('最后库存被占用后旧确认被拒绝')
 
             # 真实 SSE：读取 started 后主动断开，轮询同一 turn 的服务端状态和历史。

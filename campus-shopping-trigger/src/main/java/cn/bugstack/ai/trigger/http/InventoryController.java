@@ -10,16 +10,12 @@ import cn.bugstack.ai.api.dto.StockResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.catalog.ICatalogCase;
 import cn.bugstack.ai.cases.catalog.ICatalogQueryCase;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class InventoryController implements IInventoryApi {
@@ -39,9 +35,7 @@ public class InventoryController implements IInventoryApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            return catalogQuery.stockRows(actor(principal), merchantId, page, size).stream().map(ApiViews::stock).toList();
-        });
+        return ApiResponses.success(catalogQuery.stockRows(actor(principal), merchantId, page, size).stream().map(ApiViews::stock).toList());
     }
 
     @Override
@@ -54,25 +48,23 @@ public class InventoryController implements IInventoryApi {
         @RequestParam(required = false) Integer availableBelow,
         Principal principal
     ) {
-        return execute(() -> {
-            var stockPage = catalogQuery.stockPage(actor(principal), merchantId, page, size, q, availableBelow);
-            var items = stockPage
-                .items()
-                .stream()
-                .map(s -> {
-                    var dto = ApiViews.stock(s);
-                    var offer = stockPage.offers().get(s.skuId());
-                    if (offer != null) {
-                        dto.setProductId(offer.productId());
-                        dto.setProductTitle(offer.title());
-                        dto.setSpecKey(offer.specKey());
-                        dto.setImageUrl(offer.imageUrl());
-                    }
-                    return dto;
-                })
-                .toList();
-            return PageResponseDTO.of(items, page, size, stockPage.total());
-        });
+        var stockPage = catalogQuery.stockPage(actor(principal), merchantId, page, size, q, availableBelow);
+        var items = stockPage
+            .items()
+            .stream()
+            .map(s -> {
+                var dto = ApiViews.stock(s);
+                var offer = stockPage.offers().get(s.skuId());
+                if (offer != null) {
+                    dto.setProductId(offer.productId());
+                    dto.setProductTitle(offer.title());
+                    dto.setSpecKey(offer.specKey());
+                    dto.setImageUrl(offer.imageUrl());
+                }
+                return dto;
+            })
+            .toList();
+        return ApiResponses.success(PageResponseDTO.of(items, page, size, stockPage.total()));
     }
 
     /** 按请求键幂等补货。 */
@@ -85,10 +77,8 @@ public class InventoryController implements IInventoryApi {
         @RequestHeader(value = "Idempotency-Key", required = false) String key,
         Principal principal
     ) {
-        return execute(() -> {
-            catalogCase.replenishStock(actor(principal), merchantId, skuId, required(required(request).getQuantity()), key);
-            return null;
-        });
+        catalogCase.replenishStock(actor(principal), merchantId, skuId, required(required(request).getQuantity()), key);
+        return ApiResponses.success(null);
     }
 
     /** 本商户库存流水。 */
@@ -101,8 +91,8 @@ public class InventoryController implements IInventoryApi {
         @RequestParam(defaultValue = "") String q,
         Principal principal
     ) {
-        return execute(() -> {
-            return catalogQuery
+        return ApiResponses.success(
+            catalogQuery
                 .stockMovements(actor(principal), merchantId, page, size, q)
                 .stream()
                 .map(m ->
@@ -115,8 +105,8 @@ public class InventoryController implements IInventoryApi {
                         .createdAt(m.createdAt())
                         .build()
                 )
-                .toList();
-        });
+                .toList()
+        );
     }
 
     @Override
@@ -128,7 +118,7 @@ public class InventoryController implements IInventoryApi {
         @RequestParam(defaultValue = "") String q,
         Principal principal
     ) {
-        return execute(() ->
+        return ApiResponses.success(
             PageResponseDTO.of(
                 catalogQuery
                     .stockMovements(actor(principal), merchantId, page, size, q)
@@ -149,17 +139,5 @@ public class InventoryController implements IInventoryApi {
                 catalogQuery.countStockMovements(actor(principal), merchantId, q)
             )
         );
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

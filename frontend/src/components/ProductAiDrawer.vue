@@ -3,6 +3,8 @@ import { computed, inject, onUnmounted, ref, watch } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
+import { formatGuideTurnError } from '../services/guide-helpers';
 import { AUTH_PROMPTS, type AuthPromptOptions } from '../services/auth-prompt';
 import { go, money, notify, preview, store } from '../services/store.js';
 import { pathId } from '../services/page-utils.js';
@@ -293,7 +295,7 @@ async function askAi(customText?: string) {
   } catch (err: any) {
     if (runId !== activeRun) return;
     if (err?.name === 'AbortError') return;
-    errorMsg.value = err?.message || 'AI 导购暂时繁忙，请稍后重试';
+    errorMsg.value = formatGuideTurnError(err);
   } finally {
     if (runId === activeRun) {
       thinking.value = false;
@@ -344,7 +346,7 @@ async function addSuggestedItem(item: DrawerSuggestedItem) {
     store.cartCount = Number(store.cartCount || 0) + Math.max(1, Number(item.quantity || 1));
     notify('已加入购物车');
   } catch (err: any) {
-    notify(err?.message || '加购失败，请重试');
+    notify(formatErrorWithTrace(err, '加购失败，请重试'));
   } finally {
     addingSkuId.value = '';
   }

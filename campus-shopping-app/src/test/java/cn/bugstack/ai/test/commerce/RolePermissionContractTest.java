@@ -12,6 +12,7 @@ import cn.bugstack.ai.domain.identity.model.valobj.MerchantPermissionEnumVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MerchantRoleVO;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.identity.service.impl.RoleServiceImpl;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.RoleController;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,7 +49,7 @@ class RolePermissionContractTest {
         var controller = new RoleController();
         ReflectionTestUtils.setField(controller, "roleService", service);
         ReflectionTestUtils.setField(controller, "authorization", access);
-        http = MockMvcBuilders.standaloneSetup(controller).build();
+        http = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalApiExceptionHandler(mapper)).build();
     }
 
     static Stream<Arguments> invalidGrants() {
@@ -101,15 +102,23 @@ class RolePermissionContractTest {
         body.put("name", "角色");
         body.put("permissions", permissions);
         byte[] json = mapper.writeValueAsBytes(body);
-        for (var request : List.of(post(ROLE_PATH), put(ROLE_PATH + "/" + ROLE_CODE))) {
-            http.perform(
-                request
-                    .principal(() -> "owner")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(json)
-            )
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(code));
-        }
+        int postStatus = "0000".equals(code) ? 201 : cn.bugstack.ai.types.enums.ResponseCode.fromCode(code).getHttpStatus();
+        int putStatus = "0000".equals(code) ? 200 : cn.bugstack.ai.types.enums.ResponseCode.fromCode(code).getHttpStatus();
+        http.perform(
+            post(ROLE_PATH)
+                .principal(() -> "owner")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+        )
+            .andExpect(status().is(postStatus))
+            .andExpect(jsonPath("$.code").value(code));
+        http.perform(
+            put(ROLE_PATH + "/" + ROLE_CODE)
+                .principal(() -> "owner")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+        )
+            .andExpect(status().is(putStatus))
+            .andExpect(jsonPath("$.code").value(code));
     }
 }

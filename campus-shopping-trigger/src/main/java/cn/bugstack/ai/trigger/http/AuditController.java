@@ -9,11 +9,8 @@ import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.identity.IAuditQueryCase;
 import cn.bugstack.ai.domain.identity.model.valobj.AuditLogPageVO;
 import cn.bugstack.ai.domain.identity.model.valobj.AuditLogVO;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,7 +18,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 审计日志只读查询 HTTP 入口；所有鉴权、隔离与脱敏逻辑均留在领域层。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class AuditController implements IAuditApi {
@@ -41,7 +37,7 @@ public class AuditController implements IAuditApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> toPageDto(auditQuery.adminAuditLogs(actor(principal), merchantId, action, targetId, from, to, cursor, size)));
+        return ApiResponses.success(toPageDto(auditQuery.adminAuditLogs(actor(principal), merchantId, action, targetId, from, to, cursor, size)));
     }
 
     @Override
@@ -56,7 +52,7 @@ public class AuditController implements IAuditApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> toPageDto(auditQuery.merchantAuditLogs(actor(principal), merchantId, action, targetId, from, to, cursor, size)));
+        return ApiResponses.success(toPageDto(auditQuery.merchantAuditLogs(actor(principal), merchantId, action, targetId, from, to, cursor, size)));
     }
 
     private static AuditLogPageResponseDTO toPageDto(AuditLogPageVO page) {
@@ -78,17 +74,5 @@ public class AuditController implements IAuditApi {
             .detail(item.detail())
             .createdAt(item.createdAt())
             .build();
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

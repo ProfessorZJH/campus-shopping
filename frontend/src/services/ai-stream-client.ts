@@ -55,6 +55,18 @@ export interface AiStreamPreviewEvent {
   commitReady: boolean;
 }
 
+export interface AiStreamErrorEvent {
+  schemaVersion?: number;
+  seq?: number;
+  revision?: number;
+  conversationId?: string | null;
+  code?: string;
+  info?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  traceId?: string | null;
+}
+
 export interface AiStreamTurnOptions {
   question: string;
   conversationId?: string | null;

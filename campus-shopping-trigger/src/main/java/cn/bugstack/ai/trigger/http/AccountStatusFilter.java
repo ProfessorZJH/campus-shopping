@@ -1,6 +1,5 @@
 package cn.bugstack.ai.trigger.http;
 
-import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -10,9 +9,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -66,23 +63,16 @@ public class AccountStatusFilter extends OncePerRequestFilter {
                 accountService.requireActive(auth.getName());
             } catch (AppException e) {
                 logoutHandler.logout(request, response, auth);
-                int status = ResponseCode.AUTH_ACCOUNT_DISABLED.getCode().equals(e.getCode()) ? 403 : 401;
-                reject(response, status, e.getCode(), e.getInfo());
+                ResponseCode code = e.getResponseCode();
+                ApiErrorWriter.write(objectMapper, response, code, e.getInfo(), e.getDetails());
                 return;
             } catch (RuntimeException e) {
                 // 数据库不可用时失败关闭，不能绕过账号状态校验。
                 log.error("账号状态复验失败", e);
-                reject(response, 503, ResponseCode.UN_ERROR.getCode(), "认证服务暂不可用");
+                ApiErrorWriter.write(objectMapper, response, ResponseCode.SERVICE_UNAVAILABLE, "认证服务暂不可用", null);
                 return;
             }
         }
         chain.doFilter(request, response);
-    }
-
-    private void reject(HttpServletResponse response, int status, String code, String info) throws IOException {
-        response.setStatus(status);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(response.getWriter(), Response.<Void>builder().code(code).info(info).build());
     }
 }

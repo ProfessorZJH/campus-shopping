@@ -241,8 +241,9 @@ class KnowledgeLifecycleResilienceTest {
                 .contentType("application/pdf")
                 .base64(Base64.getEncoder().encodeToString(fakePdf))
                 .build();
-            var httpResp = controller.upload(base.id(), req, principal("owner-a"));
-            assertEquals(ResponseCode.UPLOAD_INVALID.getCode(), httpResp.getCode());
+            AppException uploadEx = assertThrows(AppException.class, () -> controller.upload(base.id(), req, principal("owner-a")));
+            assertEquals(ResponseCode.UPLOAD_INVALID.getCode(), uploadEx.getCode());
+            assertEquals(422, uploadEx.getHttpStatus());
         }
 
         // .txt / .md 中包含 NUL 字节
@@ -398,8 +399,12 @@ class KnowledgeLifecycleResilienceTest {
             .contentType("application/pdf")
             .base64(Base64.getEncoder().encodeToString("not a pdf".getBytes(StandardCharsets.UTF_8)))
             .build();
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), controller.upload(merchantBase.id(), fakePdfRequest, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), controller.upload(merchantBase.id(), fakePdfRequest, principal("disabled-user")).getCode());
+        AppException forbiddenUpload = assertThrows(AppException.class, () -> controller.upload(merchantBase.id(), fakePdfRequest, principal("owner-b")));
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), forbiddenUpload.getCode());
+        assertEquals(403, forbiddenUpload.getHttpStatus());
+        AppException disabledUpload = assertThrows(AppException.class, () -> controller.upload(merchantBase.id(), fakePdfRequest, principal("disabled-user")));
+        assertEquals(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(), disabledUpload.getCode());
+        assertEquals(403, disabledUpload.getHttpStatus());
     }
 
     @Test

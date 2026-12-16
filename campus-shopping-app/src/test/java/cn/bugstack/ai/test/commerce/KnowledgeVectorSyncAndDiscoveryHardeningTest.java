@@ -170,11 +170,26 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("text/html")
             .base64("!!!NOT-VALID-BASE64!!!")
             .build();
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(platformBase.id(), badBase64Req, principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.document(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.index(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.publish(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.withdraw(platformDoc.id(), principal("owner-a")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(platformBase.id(), badBase64Req, principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.document(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.index(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.publish(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.withdraw(platformDoc.id(), principal("owner-a"))).getCode()
+        );
 
         // 非管理员在 managedBases 与 readableScope 中完全不可见 PLATFORM_INTERNAL；管理员可见
         when(access.memberships("owner-a")).thenReturn(List.of(new MembershipVO("merchant-a", "owner-a", "OWNER", "ACTIVE")));
@@ -224,20 +239,41 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("application/octet-stream")
             .base64("not@base64!")
             .build();
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), malformedReq, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), null, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.publish(pendingDoc.id(), principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.withdraw(pendingDoc.id(), principal("owner-b")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), null, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.publish(pendingDoc.id(), principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.withdraw(pendingDoc.id(), principal("owner-b"))).getCode()
+        );
 
         // 3) 仅具备 knowledge.read 的店员即使携带坏载荷也不能绕过写权限先得到 UPLOAD_INVALID
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), malformedReq, principal("clerk-read")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("clerk-read"))).getCode()
+        );
 
         // 4) 已停用账号即使携带畸形载荷或空引用也先返回 AUTH_ACCOUNT_DISABLED
         assertEquals(
             ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(),
-            knowledgeController.upload(internalBase.id(), malformedReq, principal("disabled-user")).getCode()
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("disabled-user"))).getCode()
         );
         assertEquals(
             ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(),
@@ -251,7 +287,10 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("text/plain")
             .base64("!!!invalid-base64!!!")
             .build();
-        assertEquals(ResponseCode.UPLOAD_INVALID.getCode(), knowledgeController.upload(internalBase.id(), authBadBase64, principal("owner-a")).getCode());
+        assertEquals(
+            ResponseCode.UPLOAD_INVALID.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), authBadBase64, principal("owner-a"))).getCode()
+        );
 
         // 6) 跨商户与无成员买家调用 readableScope / citationDocuments 严禁透出 MERCHANT_INTERNAL
         knowledgeCase.index("owner-a", pendingDoc.id());

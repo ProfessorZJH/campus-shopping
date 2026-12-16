@@ -53,6 +53,7 @@ export function validateImageSearchFile(
 import { onMounted, onUnmounted, ref, type Directive } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace, isUnauthenticatedError } from '../services/api-error.js';
 import { modal } from '../services/modal.js';
 import { pathId } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
@@ -197,12 +198,11 @@ async function runImageSearch() {
     result.value = res;
   } catch (err: unknown) {
     if (!req.current()) return;
-    const e = err as { status?: number; message?: string };
-    if (e?.status === 401) {
+    if (isUnauthenticatedError(err)) {
       error.value = '请先登录后再使用以图搜商品';
       emit('open-login');
     } else {
-      error.value = e?.message || '以图搜商品失败，请稍后重试';
+      error.value = formatErrorWithTrace(err, '以图搜商品失败，请稍后重试');
     }
   } finally {
     if (req.current()) searching.value = false;
@@ -230,8 +230,7 @@ async function quickAddMatched(p: ImageSearchMatchedProduct) {
     notify('已加入购物车');
     emit('cart-added');
   } catch (err: unknown) {
-    const e = err as { message?: string };
-    if (valid()) notify(e?.message || '加购失败');
+    if (valid()) notify(formatErrorWithTrace(err, '加购失败'));
   } finally {
     if (valid()) quickAddingId.value = '';
   }

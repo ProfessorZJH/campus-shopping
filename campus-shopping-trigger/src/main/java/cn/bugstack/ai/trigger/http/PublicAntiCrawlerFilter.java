@@ -118,7 +118,7 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
         }
         if (exceedsPaginationParam(request, "page", 100) || exceedsPaginationParam(request, "size", 100) || exceedsPaginationParam(request, "pageSize", 100)) {
             response.setHeader("Cache-Control", "no-store");
-            ApiErrorWriter.write(mapper, response, 400, ResponseCode.ILLEGAL_PARAMETER);
+            ApiErrorWriter.write(mapper, response, ResponseCode.ILLEGAL_PARAMETER);
             return;
         }
 
@@ -514,9 +514,16 @@ public final class PublicAntiCrawlerFilter extends OncePerRequestFilter {
     }
 
     static void writeRateLimited(ObjectMapper mapper, HttpServletResponse response, long retryAfterSeconds) throws IOException {
-        response.setHeader("Retry-After", Long.toString(Math.max(1L, retryAfterSeconds)));
+        long safeRetry = Math.max(1L, retryAfterSeconds);
+        response.setHeader("Retry-After", Long.toString(safeRetry));
         response.setHeader("Cache-Control", "no-store");
-        ApiErrorWriter.write(mapper, response, 429, ResponseCode.AUTH_RATE_LIMITED);
+        ApiErrorWriter.write(
+            mapper,
+            response,
+            ResponseCode.AUTH_RATE_LIMITED,
+            ResponseCode.AUTH_RATE_LIMITED.getInfo(),
+            Map.of("retryAfterSeconds", safeRetry)
+        );
     }
 
     /**
