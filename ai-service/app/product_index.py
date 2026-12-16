@@ -301,10 +301,12 @@ class ProductIndex:
                 else 0
             )
             raw_attrs = filter_meta.get("attributes") if isinstance(filter_meta.get("attributes"), Mapping) else {}
+            from .vector_backend import normalize_attribute_value
+
             clean_attrs = {
-                str(k).strip()[:64]: str(v).strip()[:128]
+                str(k).strip()[:64]: norm_v[:128]
                 for k, v in raw_attrs.items()
-                if isinstance(k, str) and k.strip() and v is not None
+                if isinstance(k, str) and k.strip() and v is not None and (norm_v := normalize_attribute_value(v))
             }
             blob, _ = decode_f32_base64(str(raw.get("vectorBase64") or ""), expected_dim=embedding_dim)
             rows.append(
@@ -632,9 +634,14 @@ class ProductIndex:
                     blob, _, raw_norm, unit_vec = normalize_and_encode_f32(vector)
                     cat = _normalize_text(prod.get("categoryCode") or "", max_len=32)
                     mer = str(prod.get("merchantId") or "unknown")
-                    attrs = dict(prod.get("attributes") or {})
+                    from .vector_backend import canonical_tags_str, normalize_attribute_value
+
+                    attrs = {
+                        str(k).strip()[:64]: norm_v[:128]
+                        for k, v in (prod.get("attributes") or {}).items()
+                        if isinstance(k, str) and k.strip() and v is not None and (norm_v := normalize_attribute_value(v))
+                    }
                     min_p = int(prod.get("minPriceCent") or 0)
-                    from .vector_backend import canonical_tags_str
 
                     data.append(
                         {

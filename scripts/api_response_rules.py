@@ -16,7 +16,7 @@ FIELDS = {
     'ConversationTurnStatusResponseDTO': ('conversationId status', 'cancelRequestedAt'),
     'CsrfTokenResponseDTO': ('headerName token', ''),
     'CurrentUserResponseDTO': ('userId username displayName status', ''),
-    'DiscoveryHomeResponseDTO': ('hotKeywords hotProducts recommendedProducts recentProducts favoriteProductIds', ''),
+    'DiscoveryHomeResponseDTO': ('hotKeywords hotProducts recommendedProducts recentProducts favoriteProductIds recommendationReasons', ''),
     'FavoriteStatusResponseDTO': ('productId favorited', ''),
     'GovernanceRiskAlertResponseDTO': ('code severity title count detail targetRoute', ''),
     'ImageResponseDTO': ('url imageId provider sortOrder', ''),
@@ -41,8 +41,8 @@ FIELDS = {
     'PickupResponseDTO': ('status pickupCode', 'expiresAt'),
     'PlatformGovernanceOverviewResponseDTO': ('windowDays generatedAt healthLevel totalMerchants activeMerchants suspendedMerchants pendingApplications totalProducts publishedProducts openAfterSales platformReviewAfterSales failedKnowledgeDocs indexingKnowledgeDocs riskAlerts actionHints', ''),
     'ProductImageUploadDTO': ('url', ''),
-    'ProductRecommendationsResponseDTO': ('boughtTogether sameStoreHot', ''),
-    'ProductResponseDTO': ('productId merchantId merchantName merchantStoreName merchantLocation storeId title description categoryCode imageUrl status version skus images', ''),
+    'ProductRecommendationsResponseDTO': ('boughtTogether sameStoreHot recommendationReasons', ''),
+    'ProductResponseDTO': ('productId merchantId merchantName merchantStoreName merchantLocation storeId title description categoryCode imageUrl status version skus images attributes', ''),
     'ProductReviewResponseDTO': ('id productId buyerDisplayName rating tags content createdAt', ''),
     'ProductReviewSummaryResponseDTO': ('productId averageRating totalCount items', ''),
     'ProposalItemResponseDTO': ('skuId merchantId title specKey imageUrl priceCent quoteVersion quantity detailAvailable reason', 'productId detailUnavailableReason available'),
@@ -52,7 +52,7 @@ FIELDS = {
     'RestockAlertResponseDTO': ('skuId productId productTitle specKey available recentSoldQuantity suggestedRestockQuantity urgency', 'estimatedDaysOfCover'),
     'RoleResponseDTO': ('code name permissions builtin', ''),
     'RouteMetricResponseDTO': ('method route count status2xx status4xx status5xx avgLatencyMs p50LatencyMs p95LatencyMs p99LatencyMs maxLatencyMs', ''),
-    'SkuResponseDTO': ('skuId specKey priceCent status quoteVersion available', ''),
+    'SkuResponseDTO': ('skuId specKey priceCent status quoteVersion available specAttributes', ''),
     'StatisticsResponseDTO': ('totalOrders pendingCount paidCount completedCount refundedCount completedAmountCent', ''),
     'StockMovementResponseDTO': ('id skuId type quantity bizKey createdAt', ''),
     'StockResponseDTO': ('skuId storeId onHand reserved available version', 'productId productTitle specKey imageUrl'),
@@ -120,6 +120,17 @@ def merge_response_rules(schemas, root):
     schemas['PlatformGovernanceOverviewResponseDTO']['properties']['healthLevel']['enum'] = ['HEALTHY', 'ATTENTION', 'CRITICAL']
     schemas['GovernanceRiskAlertResponseDTO']['properties']['severity']['enum'] = ['HIGH', 'MEDIUM', 'LOW']
     schemas['ImageSearchResponseDTO']['properties']['mode']['enum'] = ['VISION_LLM', 'LOCAL_FALLBACK']
+    reason_map = {'type': 'object', 'additionalProperties': {'$ref': '#/components/schemas/RecommendationReasonDTO'}}
+    schemas['DiscoveryHomeResponseDTO']['properties']['recommendationReasons'] = deepcopy(reason_map)
+    schemas['ProductRecommendationsResponseDTO']['properties']['recommendationReasons'] = deepcopy(reason_map)
+    schemas['RecommendationReasonDTO']['required'] = ['code', 'label', 'detail']
+    attrs_props = schemas['ProductAttributesDTO']['properties']
+    for nullable_scalar in ('flavor', 'sugarLevel', 'caffeine', 'brand'):
+        attrs_props[nullable_scalar] = {'type': ['string', 'null']}
+    attrs_props['brand']['maxLength'] = 32
+    for list_field in ('dietaryTags', 'scenarios', 'traits', 'tags'):
+        attrs_props[list_field] = {'type': ['array', 'null'], 'items': {'type': 'string'}}
+    attrs_props['tags'].update(maxItems=8, items={'type': 'string', 'maxLength': 16})
 
 
 def success_data(row, schema):

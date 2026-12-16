@@ -20,7 +20,9 @@ import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.catalog.model.ProductSnapshot;
 import cn.bugstack.ai.cases.trading.model.CartItemReadModel;
 import cn.bugstack.ai.cases.trading.model.OrderReadModel;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductImageVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.fulfillment.model.valobj.PickupVO;
 import cn.bugstack.ai.domain.identity.model.valobj.InvitationVO;
 import cn.bugstack.ai.domain.identity.model.valobj.MembershipVO;
@@ -97,6 +99,7 @@ public final class ApiViews {
             .images(model.images().stream().map(ApiViews::image).toList())
             .status(p.getStatus())
             .version(p.getVersion())
+            .attributes(productAttributes(p.getAttributes()))
             .skus(
                 p
                     .getSkus()
@@ -109,10 +112,25 @@ public final class ApiViews {
                             .quoteVersion(p.getVersion())
                             .status(s.status())
                             .available(model.availableBySku().get(s.id()))
+                            .specAttributes(SkuSpecAttributesVO.nonNull(s.specAttributes()).toMap())
                             .build();
                     })
                     .toList()
             )
+            .build();
+    }
+
+    public static ProductAttributesDTO productAttributes(ProductAttributesVO vo) {
+        ProductAttributesVO safe = ProductAttributesVO.nonNull(vo);
+        return ProductAttributesDTO.builder()
+            .flavor(safe.flavor())
+            .sugarLevel(safe.sugarLevel())
+            .caffeine(safe.caffeine())
+            .dietaryTags(safe.dietaryTags())
+            .scenarios(safe.scenarios())
+            .traits(safe.traits())
+            .tags(safe.tags())
+            .brand(safe.brand())
             .build();
     }
 

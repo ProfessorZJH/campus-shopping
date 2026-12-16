@@ -37,6 +37,7 @@ server:
         secure: ${SESSION_COOKIE_SECURE:true}
 mybatis:
   mapper-locations: classpath:/mybatis/mapper/*_mapper.xml
+  type-handlers-package: cn.bugstack.ai.infrastructure.dao.typehandler
   configuration:
     map-underscore-to-camel-case: true
     # Propagation.NEVER 在 Spring 默认 SYNCHRONIZATION_ALWAYS 下仍会绑定外层 SqlSession；

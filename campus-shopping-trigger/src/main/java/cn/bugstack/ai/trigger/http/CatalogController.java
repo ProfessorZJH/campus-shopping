@@ -10,6 +10,7 @@ import cn.bugstack.ai.api.dto.CategoryResponseDTO;
 import cn.bugstack.ai.api.dto.FileUploadRequestDTO;
 import cn.bugstack.ai.api.dto.PageResponseDTO;
 import cn.bugstack.ai.api.dto.PriceRequestDTO;
+import cn.bugstack.ai.api.dto.ProductAttributesDTO;
 import cn.bugstack.ai.api.dto.ProductImageUploadDTO;
 import cn.bugstack.ai.api.dto.ProductRequestDTO;
 import cn.bugstack.ai.api.dto.ProductResponseDTO;
@@ -25,6 +26,8 @@ import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductCreateCommandEntity;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -194,7 +197,17 @@ public class CatalogController implements ICatalogApi {
             var skus = request
                 .getSkus()
                 .stream()
-                .map(s -> new ProductSkuEntity(null, required(s).getSpecKey(), required(s.getPriceCent()), "ACTIVE", 0))
+                .map(s -> {
+                    SkuRequestDTO checked = required(s);
+                    return new ProductSkuEntity(
+                        null,
+                        checked.getSpecKey(),
+                        required(checked.getPriceCent()),
+                        "ACTIVE",
+                        0,
+                        SkuSpecAttributesVO.fromMap(checked.getSpecAttributes())
+                    );
+                })
                 .toList();
             var product = catalogCase.createProduct(
                 actor,
@@ -205,7 +218,8 @@ public class CatalogController implements ICatalogApi {
                     request.getCategoryCode(),
                     request.getImageUrl(),
                     skus,
-                    request.getImageUrls()
+                    request.getImageUrls(),
+                    toAttributesVO(request.getAttributes())
                 )
             );
             return ApiViews.product(product);
@@ -233,6 +247,7 @@ public class CatalogController implements ICatalogApi {
                 request.getCategoryCode(),
                 request.getImageUrl(),
                 request.getImageUrls(),
+                request.getAttributes() == null ? null : toAttributesVO(request.getAttributes()),
                 required(request.getExpectedVersion())
             );
             return null;
@@ -251,7 +266,16 @@ public class CatalogController implements ICatalogApi {
         return execute(() -> {
             String actor = actor(principal);
             required(request);
-            return ApiViews.product(catalogCase.addSkuToProduct(actor, merchantId, productId, request.getSpecKey(), required(request.getPriceCent())));
+            return ApiViews.product(
+                catalogCase.addSkuToProduct(
+                    actor,
+                    merchantId,
+                    productId,
+                    request.getSpecKey(),
+                    required(request.getPriceCent()),
+                    SkuSpecAttributesVO.fromMap(request.getSpecAttributes())
+                )
+            );
         });
     }
 
@@ -346,6 +370,22 @@ public class CatalogController implements ICatalogApi {
 
     private List<ProductResponseDTO> products(List<ProductReadModel> products) {
         return products.stream().map(ApiViews::product).toList();
+    }
+
+    private static ProductAttributesVO toAttributesVO(ProductAttributesDTO dto) {
+        if (dto == null) {
+            return ProductAttributesVO.empty();
+        }
+        return new ProductAttributesVO(
+            dto.getFlavor(),
+            dto.getSugarLevel(),
+            dto.getCaffeine(),
+            dto.getDietaryTags(),
+            dto.getScenarios(),
+            dto.getTraits(),
+            dto.getTags(),
+            dto.getBrand()
+        );
     }
 
     /** 平台监管列表展示所有状态；权限仍由用例重新校验。 */

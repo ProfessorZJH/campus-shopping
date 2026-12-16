@@ -6,9 +6,6 @@ from app.engine import FOLLOWUP, answer, knowledge_question
 from app.reranker import (
     LocalCrossFeatureReranker,
     RerankCandidate,
-    _extract_content_morphemes,
-    _extract_head_noun_morphemes,
-    _extract_negated_features,
 )
 from app.retrieval import (
     KnowledgeStore,
@@ -148,39 +145,46 @@ def test_discover_doc_subjects_merges_internal_subclusters():
 
 
 # ---------------------------------------------------------------------------
-# 2. Cross-Feature Reranker (negation, morphology, head-noun precision)
+# 2. Lightweight Attribute Reranker (structured attributes, OOC gating, determinism)
 # ---------------------------------------------------------------------------
 
 
-def test_soft_negation_guards_youmeiyou_meikong_and_de_boundary():
-    # “有没有” must NEVER trigger “没有” negation.
-    neg_bg, neg_cues = _extract_negated_features('请问校内门店有没有无线蓝牙键盘可以自提？')
-    assert not neg_bg and not neg_cues
+def test_structured_attribute_inclusion_and_exclusion_reranking():
+    reranker = LocalCrossFeatureReranker()
+    cands = [
+        RerankCandidate(
+            item_id='dairy-latte',
+            title='浓醇鲜奶拿铁',
+            spec_key='250ml盒装',
+            text='全脂牛乳咖啡饮品',
+            attributes={'dietaryTags': 'dairy', 'sugarLevel': 'regular'},
+        ),
+        RerankCandidate(
+            item_id='oat-milk',
+            title='丝滑麦香纯素植物奶',
+            spec_key='250ml便携盒',
+            text='燕麦植物基底替代奶',
+            attributes={'dietaryTags': 'dairy_free,vegan', 'sugarLevel': 'low_sugar'},
+        ),
+    ]
+    res = reranker.rerank(
+        '有没有不含乳糖的植物奶？',
+        cands,
+        demand_clause='植物奶',
+        attribute_filters={'dietaryTags': ('dairy_free',)},
+        excluded_attributes={'dietaryTags': ('dairy',)},
+    )
+    assert res[0].item_id == 'oat-milk'
+    assert res[0].hard_mismatch is False
+    assert res[1].item_id == 'dairy-latte'
+    assert res[1].hard_mismatch is True
+    assert res[1].relevance == 0.0
 
-    # “没空” means no time, not spatial exclusion.
-    neg_bg_busy, neg_cues_busy = _extract_negated_features('平时没空洗衣服想买便携洗衣凝珠')
-    assert not neg_bg_busy and not neg_cues_busy
 
-    # “不含乳糖的谷物替代奶” negates only “乳糖”, never crossing “的” into “谷物替代奶”.
-    neg_bg_lactose, neg_cues_lactose = _extract_negated_features('有没有不含乳糖的谷物替代奶？')
-    assert '乳糖' in neg_cues_lactose
-    assert '谷物' not in neg_bg_lactose
-    assert '替代' not in neg_bg_lactose
-
-
-def test_general_negated_morpheme_and_generic_location_filtering():
-    morphs = _extract_content_morphemes('宿舍校园超市有没有不透光、无糖、免插电的双层遮光布？')
-    for blocked in ('透', '糖', '插', '校', '园', '超', '市', '宿', '舍', '双'):
-        assert blocked not in morphs
-    assert '遮' in morphs and '光' in morphs and '布' in morphs
-
-
-def test_head_noun_matching_prevents_modifier_and_container_false_positives():
+def test_out_of_catalog_candidates_score_near_zero_without_morpheme_false_positives():
     reranker = LocalCrossFeatureReranker()
 
-    # Query 1: electric scooter (out of catalog) must NOT match running knee pad via shared '步'/'动'.
     q1 = '请问校内门店有没有挂牌上好的两轮电动代步车可以下单自提？'
-    assert _extract_head_noun_morphemes(q1) == ('车', '步')
     cands1 = [
         RerankCandidate(item_id='knee', title='跃动跑步篮球减震防滑髌骨护膝', spec_key='单只装 L码', text='日常跑步深蹲防护'),
         RerankCandidate(item_id='bank', title='轻薄闪充移动电源', spec_key='20000mAh', text='外出续航充电宝'),
@@ -188,7 +192,6 @@ def test_head_noun_matching_prevents_modifier_and_container_false_positives():
     res1 = reranker.rerank(q1, cands1, demand_clause='挂牌上好的两轮电动代步车')
     assert all(r.relevance <= 0.05 for r in res1)
 
-    # Query 2: contact lens solution + lens case (out of catalog) must NOT match ping-pong paddle or milk carton.
     q2 = '隐形眼镜戴一天太干了，请问哪家校园超市能买到隐形眼镜护理液和双联伴侣盒？'
     cands2 = [
         RerankCandidate(item_id='paddle', title='防撞护边耐打校园乒乓球拍组', spec_key='直拍短柄双拍 初学训练款', text='大学乒乓球训练'),
@@ -198,43 +201,31 @@ def test_head_noun_matching_prevents_modifier_and_container_false_positives():
     assert all(r.relevance <= 0.05 for r in res2)
 
 
-def test_paraphrase_head_noun_and_power_cut_soft_negation():
+def test_structured_attributes_align_plant_milk_and_rechargeable_lamp_deterministically():
     reranker = LocalCrossFeatureReranker()
 
-    # Head noun '奶' + '植物' aligns paraphrased demand to plant milk ahead of unrelated '顺滑' stationery.
     q_milk = '乳糖不耐受想兑拿铁，求推荐植物基底、口感顺滑的盒装替代奶'
     res_milk = reranker.rerank(
         q_milk,
         [
-            RerankCandidate(item_id='pen', title='顺滑速干中性笔', spec_key='12支整盒', text='书写顺滑不断墨'),
-            RerankCandidate(item_id='oat', title='丝滑麦香纯素植物奶', spec_key='250ml便携盒', text='适合乳糖不耐受搭配咖啡'),
+            RerankCandidate(item_id='pen', title='顺滑速干中性笔', spec_key='12支整盒', text='书写顺滑不断墨', attributes={'categoryCode': 'stationery'}),
+            RerankCandidate(item_id='oat', title='丝滑麦香纯素植物奶', spec_key='250ml便携盒', text='适合乳糖不耐受搭配咖啡', attributes={'dietaryTags': 'dairy_free'}),
         ],
         demand_clause='植物基底、口感顺滑的盒装替代奶',
+        attribute_filters={'dietaryTags': ('dairy_free',)},
     )
     assert res_milk[0].item_id == 'oat'
     assert res_milk[0].relevance > res_milk[1].relevance
 
-    # Dorm power outage demotes plug-in-only variant below rechargeable variant.
     q_lamp = '宿舍晚上十一点拉闸断电，想买一盏宿舍阅读台灯'
-    res_lamp = reranker.rerank(
-        q_lamp,
-        [
-            RerankCandidate(item_id='plug', title='护眼阅读台灯', spec_key='插电基础款 白色', text='三档调光阅读台灯'),
-            RerankCandidate(item_id='batt', title='护眼阅读台灯', spec_key='长续航充电款 白色', text='三档调光阅读台灯'),
-        ],
-        demand_clause='宿舍阅读台灯',
-    )
+    lamp_cands = [
+        RerankCandidate(item_id='plug', title='护眼阅读台灯', spec_key='插电基础款 白色', text='三档调光阅读台灯', attributes={'rechargeable': 'false'}),
+        RerankCandidate(item_id='batt', title='护眼阅读台灯', spec_key='长续航充电款 白色', text='三档调光阅读台灯', attributes={'rechargeable': 'true'}),
+    ]
+    res_lamp = reranker.rerank(q_lamp, lamp_cands, demand_clause='宿舍阅读台灯', attribute_filters={'rechargeable': ('true',)})
     assert res_lamp[0].item_id == 'batt'
 
-    # Determinism check across repeated runs.
-    res_lamp_2 = reranker.rerank(
-        q_lamp,
-        [
-            RerankCandidate(item_id='plug', title='护眼阅读台灯', spec_key='插电基础款 白色', text='三档调光阅读台灯'),
-            RerankCandidate(item_id='batt', title='护眼阅读台灯', spec_key='长续航充电款 白色', text='三档调光阅读台灯'),
-        ],
-        demand_clause='宿舍阅读台灯',
-    )
+    res_lamp_2 = reranker.rerank(q_lamp, lamp_cands, demand_clause='宿舍阅读台灯', attribute_filters={'rechargeable': ('true',)})
     assert [(r.item_id, r.score) for r in res_lamp] == [(r.item_id, r.score) for r in res_lamp_2]
 
 

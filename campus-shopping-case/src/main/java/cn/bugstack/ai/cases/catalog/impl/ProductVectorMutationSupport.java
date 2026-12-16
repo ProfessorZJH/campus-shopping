@@ -2,14 +2,19 @@ package cn.bugstack.ai.cases.catalog.impl;
 
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductVectorStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
 import java.text.Normalizer;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,6 +91,16 @@ public final class ProductVectorMutationSupport {
             .map(s -> normalizeSegment(s.specKey()))
             .filter(s -> !s.isEmpty())
             .collect(Collectors.joining(" "));
+        String prodAttrs = normalizeSegment(ProductAttributesVO.nonNull(product.getAttributes()).toCanonicalIndexSegment());
+        String skuAttrs = product
+            .getSkus()
+            .stream()
+            .filter(s -> s.state() == SkuStatusEnumVO.ACTIVE)
+            .map(s -> normalizeSegment(SkuSpecAttributesVO.nonNull(s.specAttributes()).toCanonicalIndexSegment()))
+            .filter(s -> !s.isEmpty())
+            .distinct()
+            .collect(Collectors.joining(" "));
+        String combinedAttrs = prodAttrs.isEmpty() ? skuAttrs : skuAttrs.isEmpty() ? prodAttrs : prodAttrs + " " + skuAttrs;
         StringBuilder sb = new StringBuilder(256);
         sb.append("商品 ").append(title);
         if (!category.isEmpty()) {
@@ -93,6 +108,9 @@ public final class ProductVectorMutationSupport {
         }
         if (!specs.isEmpty()) {
             sb.append(" 规格 ").append(specs);
+        }
+        if (!combinedAttrs.isEmpty()) {
+            sb.append(" 属性 ").append(combinedAttrs);
         }
         if (!desc.isEmpty()) {
             sb.append(" 描述 ").append(desc);
@@ -106,7 +124,72 @@ public final class ProductVectorMutationSupport {
 
     public static String buildFilterMetaJson(ProductAggregate product) {
         long minPrice = resolveMinPriceCent(product);
-        return "{\"minPriceCent\":" + Math.max(0L, minPrice) + ",\"attributes\":{}}";
+        Map<String, String> flatAttrs = buildCanonicalFilterAttributes(product);
+        if (flatAttrs.isEmpty()) {
+            return "{\"minPriceCent\":" + Math.max(0L, minPrice) + ",\"attributes\":{}}";
+        }
+        StringBuilder sb = new StringBuilder(128);
+        sb.append("{\"minPriceCent\":").append(Math.max(0L, minPrice)).append(",\"attributes\":{");
+        boolean first = true;
+        for (Map.Entry<String, String> entry : flatAttrs.entrySet()) {
+            if (entry.getKey() == null || entry.getKey().isBlank() || entry.getValue() == null || entry.getValue().isBlank()) {
+                continue;
+            }
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            appendJsonString(sb, entry.getKey());
+            sb.append(':');
+            appendJsonString(sb, entry.getValue());
+        }
+        sb.append("}}");
+        return sb.toString();
+    }
+
+    public static Map<String, String> buildCanonicalFilterAttributes(ProductAggregate product) {
+        if (product == null) {
+            return Map.of();
+        }
+        Map<String, String> merged = new LinkedHashMap<>(ProductAttributesVO.nonNull(product.getAttributes()).toFlatStringMap());
+        Map<String, LinkedHashSet<String>> skuValuesByKey = new LinkedHashMap<>();
+        for (ProductSkuEntity sku : product.getSkus()) {
+            if (sku == null || sku.state() != SkuStatusEnumVO.ACTIVE) continue;
+            for (Map.Entry<String, String> entry : SkuSpecAttributesVO.nonNull(sku.specAttributes()).toFlatStringMap().entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isBlank()) {
+                    skuValuesByKey.computeIfAbsent(entry.getKey(), k -> new LinkedHashSet<>()).add(entry.getValue());
+                }
+            }
+        }
+        for (Map.Entry<String, LinkedHashSet<String>> entry : skuValuesByKey.entrySet()) {
+            if (merged.size() >= 32) break;
+            merged.putIfAbsent(entry.getKey(), String.join(",", entry.getValue()));
+        }
+        return Map.copyOf(merged);
+    }
+
+    private static void appendJsonString(StringBuilder sb, String value) {
+        sb.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        sb.append('"');
     }
 
     public static long resolveMinPriceCent(ProductAggregate product) {

@@ -978,7 +978,23 @@ public class VectorSyncCompensator {
                 while (fields.hasNext()) {
                     var f = fields.next();
                     if (f.getKey() != null && !f.getKey().isBlank() && f.getValue() != null && !f.getValue().isNull()) {
-                        attrs.put(f.getKey(), f.getValue().asText(""));
+                        JsonNode valNode = f.getValue();
+                        String textVal;
+                        if (valNode.isArray()) {
+                            List<String> items = new ArrayList<>();
+                            for (JsonNode elem : valNode) {
+                                if (elem != null && !elem.isNull()) {
+                                    String itemText = elem.asText("").strip();
+                                    if (!itemText.isEmpty()) items.add(itemText);
+                                }
+                            }
+                            textVal = String.join(",", items);
+                        } else {
+                            textVal = valNode.asText("").strip();
+                        }
+                        if (!textVal.isEmpty() && attrs.size() < 32) {
+                            attrs.put(f.getKey().strip(), textVal);
+                        }
                     }
                 }
             }

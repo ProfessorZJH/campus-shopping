@@ -23,6 +23,7 @@ AND EXISTS (SELECT 1 FROM cat_sku price_s WHERE price_s.product_id=p.id
 <if test="query!=null and query!=''">AND (
   LOCATE(LOWER(#{query}),LOWER(p.title)) &gt; 0 OR LOCATE(LOWER(#{query}),LOWER(p.description)) &gt; 0
   OR LOCATE(LOWER(#{query}),LOWER(m.name)) &gt; 0
+  OR LOCATE(LOWER(#{query}),LOWER(COALESCE(CAST(p.attributes_json AS CHAR),''))) &gt; 0
   OR EXISTS (SELECT 1 FROM cat_sku s WHERE s.product_id=p.id
       <if test="publicOnly">AND s.status='ACTIVE'</if>
       AND (LOCATE(LOWER(#{query}),LOWER(s.id)) &gt; 0 OR LOCATE(LOWER(#{query}),LOWER(s.spec_key)) &gt; 0))
@@ -97,13 +98,14 @@ JOIN (
 WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
 AND (sku.spec_score &gt; 0 OR
  <foreach collection="terms" item="term" separator=" OR ">
-    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name,p.category_code))) &gt; 0
+    LOCATE(LOWER(#{term}),LOWER(CONCAT_WS(' ',p.title,p.description,c.name,m.name,p.category_code,COALESCE(CAST(p.attributes_json AS CHAR),'')))) &gt; 0
  </foreach>
 )
 ORDER BY (sku.spec_score +
  <foreach collection="terms" item="term" separator=" + ">
    (CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.title)) &gt; 0 THEN 6 ELSE 0 END
     + CASE WHEN LOCATE(LOWER(#{term}),LOWER(p.description)) &gt; 0 THEN 3 ELSE 0 END
+    + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(CAST(p.attributes_json AS CHAR),''))) &gt; 0 THEN 3 ELSE 0 END
     + CASE WHEN LOCATE(LOWER(#{term}),LOWER(COALESCE(c.name,''))) &gt; 0 OR LOWER(COALESCE(p.category_code,'')) = LOWER(#{term}) THEN 1 ELSE 0 END)
  </foreach>
 ) DESC,p.created_at DESC,p.id LIMIT #{limit}
@@ -118,14 +120,21 @@ WITH cat_paid AS (
     GROUP BY o.buyer_id,s.product_id
 ), cat_sales AS (
     SELECT product_id,SUM(units) AS units FROM cat_paid GROUP BY product_id
-), cat_available AS (
-    SELECT p.id,p.category_code,MIN(s.price_cent) AS price,COALESCE(MAX(sales.units),0) AS units
-    FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
-    JOIN cat_sku s ON s.product_id=p.id AND s.status='ACTIVE'
+), cat_sellable_skus AS (
+    SELECT s.product_id, MIN(s.price_cent) AS price
+    FROM cat_sku s
     JOIN inv_stock_balance b ON b.sku_id=s.id AND b.store_id=s.store_id AND b.on_hand &gt; b.reserved
+    WHERE s.status='ACTIVE'
+    GROUP BY s.product_id
+), cat_available AS (
+    SELECT p.id,p.category_code,p.created_at,
+           COALESCE(p.attributes_json,'') AS attrs_text,
+           sk.price,
+           COALESCE(sales.units,0) AS units
+    FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
+    JOIN cat_sellable_skus sk ON sk.product_id=p.id
     LEFT JOIN cat_sales sales ON sales.product_id=p.id
     WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
-    GROUP BY p.id,p.category_code
 )
 </sql>
 <select id="hotProductIds" resultType="java.lang.String">
@@ -157,7 +166,7 @@ WITH cat_sales AS (
     WHERE o.status IN ('PAID','COMPLETED')
     GROUP BY s.product_id
 ), cat_available AS (
-    SELECT p.id,p.category_code,COALESCE(sales.units,0) AS units
+    SELECT p.id,p.category_code,p.created_at,COALESCE(sales.units,0) AS units
     FROM cat_product p JOIN mer_merchant m ON m.id=p.merchant_id
     LEFT JOIN cat_sales sales ON sales.product_id=p.id
     WHERE p.status='PUBLISHED' AND m.status='ACTIVE'
@@ -166,12 +175,22 @@ WITH cat_sales AS (
         JOIN inv_stock_balance b ON b.sku_id=s.id AND b.store_id=s.store_id
         WHERE s.product_id=p.id AND s.status='ACTIVE' AND b.on_hand &gt; b.reserved
     )
+), cat_base AS (
+    SELECT a.id,a.category_code,a.created_at,a.units,
+      CASE WHEN a.units &lt;= 2 AND a.created_at IS NOT NULL
+        AND (((0 + SUBSTR(CURRENT_TIMESTAMP,1,4))*372 + (0 + SUBSTR(CURRENT_TIMESTAMP,6,2))*31 + (0 + SUBSTR(CURRENT_TIMESTAMP,9,2)))
+           - ((0 + SUBSTR(a.created_at,1,4))*372 + (0 + SUBSTR(a.created_at,6,2))*31 + (0 + SUBSTR(a.created_at,9,2)))) &lt;= 14
+      THEN 1 ELSE 0 END AS is_new_item,
+      ROW_NUMBER() OVER (PARTITION BY a.category_code ORDER BY a.units DESC,a.id) AS category_position
+    FROM cat_available a
 ), cat_ranked AS (
-    SELECT cat_available.*,ROW_NUMBER() OVER (PARTITION BY category_code ORDER BY units DESC,id) AS category_position
-    FROM cat_available
+    SELECT b.id,b.category_code,b.created_at,b.units,b.is_new_item,b.category_position,
+      ROW_NUMBER() OVER (ORDER BY b.units DESC,b.category_position,b.id) AS main_rank,
+      ROW_NUMBER() OVER (PARTITION BY b.is_new_item ORDER BY b.created_at DESC,b.category_position,b.id) AS new_item_rank
+    FROM cat_base b
 )
 SELECT id FROM cat_ranked
-ORDER BY units DESC,category_position,id LIMIT 8
+ORDER BY CASE WHEN main_rank &lt;= 6 THEN 0 WHEN is_new_item = 1 AND new_item_rank &lt;= 2 THEN 1 ELSE 2 END ASC,units DESC,category_position,created_at DESC,id LIMIT 8
 </when>
 <otherwise>
 <include refid="sellableHomeCatalog"/>
@@ -192,13 +211,14 @@ ORDER BY units DESC,category_position,id LIMIT 8
     </if>
 ), cat_history_ids AS (
     SELECT DISTINCT product_id FROM cat_history
+), cat_history_agg AS (
+    SELECT product_id,MAX(strength) AS strength FROM cat_history GROUP BY product_id
 ), cat_seeds AS (
-    SELECT a.id,a.category_code,a.price,MAX(h.strength) AS strength
-    FROM cat_history h JOIN cat_available a ON a.id=h.product_id
-    GROUP BY a.id,a.category_code,a.price
-    ORDER BY strength DESC,a.id LIMIT 32
+    SELECT a.id,a.category_code,a.price,a.attrs_text,h.strength
+    FROM cat_history_agg h JOIN cat_available a ON a.id=h.product_id
+    ORDER BY h.strength DESC,a.id LIMIT 32
 ), cat_candidates AS (
-    SELECT a.id,a.category_code,a.price,a.units
+    SELECT a.id,a.category_code,a.created_at,a.price,a.units,a.attrs_text
     FROM cat_available a LEFT JOIN cat_history_ids h ON h.product_id=a.id
     WHERE h.product_id IS NULL
 ), cat_seed_users AS (
@@ -223,21 +243,85 @@ ORDER BY units DESC,category_position,id LIMIT 8
     JOIN cat_cand_freq fp ON fp.product_id=ov.product_id
     GROUP BY ov.product_id
 ), cat_content AS (
-    SELECT a.id,a.category_code,a.units,
+    SELECT a.id,a.category_code,a.created_at,a.units,
       COALESCE(SUM(seed.strength * (
-        CASE WHEN a.category_code=seed.category_code THEN 0.7 ELSE 0 END
-        + 0.3 * LEAST(a.price,seed.price) / GREATEST(a.price,seed.price,1))),0) AS content_score
+        CASE WHEN a.category_code=seed.category_code THEN 0.45 ELSE 0.0 END
+        + 0.35 * (
+          (CASE WHEN INSTR(a.attrs_text,'"original"')&gt;0 AND INSTR(seed.attrs_text,'"original"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"sweet"')&gt;0 AND INSTR(seed.attrs_text,'"sweet"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"savory"')&gt;0 AND INSTR(seed.attrs_text,'"savory"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"spicy"')&gt;0 AND INSTR(seed.attrs_text,'"spicy"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"sour"')&gt;0 AND INSTR(seed.attrs_text,'"sour"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"bitter"')&gt;0 AND INSTR(seed.attrs_text,'"bitter"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"mint"')&gt;0 AND INSTR(seed.attrs_text,'"mint"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"sugar_free"')&gt;0 AND INSTR(seed.attrs_text,'"sugar_free"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"low_sugar"')&gt;0 AND INSTR(seed.attrs_text,'"low_sugar"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"regular"')&gt;0 AND INSTR(seed.attrs_text,'"regular"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"morning"')&gt;0 AND INSTR(seed.attrs_text,'"morning"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"lunch"')&gt;0 AND INSTR(seed.attrs_text,'"lunch"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"study"')&gt;0 AND INSTR(seed.attrs_text,'"study"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"late_night"')&gt;0 AND INSTR(seed.attrs_text,'"late_night"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"dorm"')&gt;0 AND INSTR(seed.attrs_text,'"dorm"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"exam"')&gt;0 AND INSTR(seed.attrs_text,'"exam"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"sport"')&gt;0 AND INSTR(seed.attrs_text,'"sport"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"gift"')&gt;0 AND INSTR(seed.attrs_text,'"gift"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"filling"')&gt;0 AND INSTR(seed.attrs_text,'"filling"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"refreshing"')&gt;0 AND INSTR(seed.attrs_text,'"refreshing"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"portable"')&gt;0 AND INSTR(seed.attrs_text,'"portable"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"value"')&gt;0 AND INSTR(seed.attrs_text,'"value"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"instant"')&gt;0 AND INSTR(seed.attrs_text,'"instant"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"wireless"')&gt;0 AND INSTR(seed.attrs_text,'"wireless"')&gt;0 THEN 1.0 ELSE 0.0 END
+           + CASE WHEN INSTR(a.attrs_text,'"quiet"')&gt;0 AND INSTR(seed.attrs_text,'"quiet"')&gt;0 THEN 1.0 ELSE 0.0 END)
+          / GREATEST(
+            (CASE WHEN INSTR(a.attrs_text,'"original"')&gt;0 OR INSTR(seed.attrs_text,'"original"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"sweet"')&gt;0 OR INSTR(seed.attrs_text,'"sweet"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"savory"')&gt;0 OR INSTR(seed.attrs_text,'"savory"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"spicy"')&gt;0 OR INSTR(seed.attrs_text,'"spicy"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"sour"')&gt;0 OR INSTR(seed.attrs_text,'"sour"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"bitter"')&gt;0 OR INSTR(seed.attrs_text,'"bitter"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"mint"')&gt;0 OR INSTR(seed.attrs_text,'"mint"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"sugar_free"')&gt;0 OR INSTR(seed.attrs_text,'"sugar_free"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"low_sugar"')&gt;0 OR INSTR(seed.attrs_text,'"low_sugar"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"regular"')&gt;0 OR INSTR(seed.attrs_text,'"regular"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"morning"')&gt;0 OR INSTR(seed.attrs_text,'"morning"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"lunch"')&gt;0 OR INSTR(seed.attrs_text,'"lunch"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"study"')&gt;0 OR INSTR(seed.attrs_text,'"study"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"late_night"')&gt;0 OR INSTR(seed.attrs_text,'"late_night"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"dorm"')&gt;0 OR INSTR(seed.attrs_text,'"dorm"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"exam"')&gt;0 OR INSTR(seed.attrs_text,'"exam"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"sport"')&gt;0 OR INSTR(seed.attrs_text,'"sport"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"gift"')&gt;0 OR INSTR(seed.attrs_text,'"gift"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"filling"')&gt;0 OR INSTR(seed.attrs_text,'"filling"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"refreshing"')&gt;0 OR INSTR(seed.attrs_text,'"refreshing"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"portable"')&gt;0 OR INSTR(seed.attrs_text,'"portable"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"value"')&gt;0 OR INSTR(seed.attrs_text,'"value"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"instant"')&gt;0 OR INSTR(seed.attrs_text,'"instant"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"wireless"')&gt;0 OR INSTR(seed.attrs_text,'"wireless"')&gt;0 THEN 1.0 ELSE 0.0 END
+             + CASE WHEN INSTR(a.attrs_text,'"quiet"')&gt;0 OR INSTR(seed.attrs_text,'"quiet"')&gt;0 THEN 1.0 ELSE 0.0 END),
+            1.0,
+            1.0
+          )
+        )
+        + 0.20 * LEAST(a.price,seed.price) / GREATEST(a.price,seed.price,1))),0.0) AS content_score
     FROM cat_candidates a LEFT JOIN cat_seeds seed ON 1=1
-    GROUP BY a.id,a.category_code,a.units
+    GROUP BY a.id,a.category_code,a.created_at,a.units
 ), cat_scores AS (
-    SELECT c.id,c.category_code,c.units,c.content_score,COALESCE(cf.cf_score,0) AS cf_score
+    SELECT c.id,c.category_code,c.created_at,c.units,c.content_score,
+      COALESCE(cf.cf_score,0.0) AS cf_score,
+      CASE WHEN c.units &lt;= 2 AND c.created_at IS NOT NULL
+        AND (((0 + SUBSTR(CURRENT_TIMESTAMP,1,4))*372 + (0 + SUBSTR(CURRENT_TIMESTAMP,6,2))*31 + (0 + SUBSTR(CURRENT_TIMESTAMP,9,2)))
+           - ((0 + SUBSTR(c.created_at,1,4))*372 + (0 + SUBSTR(c.created_at,6,2))*31 + (0 + SUBSTR(c.created_at,9,2)))) &lt;= 14
+      THEN 1 ELSE 0 END AS is_new_item
     FROM cat_content c LEFT JOIN cat_cf cf ON cf.product_id=c.id
 ), cat_ranked AS (
-    SELECT cat_scores.*,ROW_NUMBER() OVER (PARTITION BY category_code ORDER BY units DESC,id) AS category_position
-    FROM cat_scores
+    SELECT s.id,s.category_code,s.created_at,s.units,s.content_score,s.cf_score,s.is_new_item,
+      ROW_NUMBER() OVER (PARTITION BY s.category_code ORDER BY s.units DESC,s.id) AS category_position,
+      ROW_NUMBER() OVER (PARTITION BY s.is_new_item ORDER BY s.content_score DESC,s.created_at DESC,s.id) AS new_item_rank,
+      ROW_NUMBER() OVER (ORDER BY (s.content_score + s.cf_score) DESC,s.units DESC,s.id) AS base_rank
+    FROM cat_scores s
 )
 SELECT id FROM cat_ranked
-ORDER BY (content_score + cf_score) DESC,units DESC,category_position,id LIMIT 8
+ORDER BY CASE WHEN base_rank &lt;= 6 OR (is_new_item = 1 AND new_item_rank &lt;= 2) THEN 0 ELSE 1 END ASC,(content_score + cf_score + CASE WHEN is_new_item = 1 AND new_item_rank &lt;= 2 THEN 0.35 * (0.4 + content_score) ELSE 0.0 END) DESC,units DESC,category_position,id LIMIT 8
 </otherwise>
 </choose>
 </select>

@@ -1,4 +1,10 @@
 <script lang="ts">
+import {
+  CANONICAL_COMPARE_ATTRIBUTE_KEYS,
+  DIMENSION_ALIAS_TO_CANONICAL_KEY,
+  formatAttributeValueForCompare,
+} from '../../services/product-attributes';
+
 export interface CompareDimensionRow {
   key: string;
   label: string;
@@ -11,9 +17,26 @@ export function resolveCompareDimensionValue(
   dimLabel: string,
   dimensionValues?: Record<string, Record<string, unknown>> | null,
 ): string {
+  const canonicalKey =
+    DIMENSION_ALIAS_TO_CANONICAL_KEY[String(dimKey || '').trim()] ||
+    DIMENSION_ALIAS_TO_CANONICAL_KEY[String(dimLabel || '').trim()] ||
+    DIMENSION_ALIAS_TO_CANONICAL_KEY[
+      String(dimKey || '')
+        .trim()
+        .toLowerCase()
+    ] ||
+    DIMENSION_ALIAS_TO_CANONICAL_KEY[
+      String(dimLabel || '')
+        .trim()
+        .toLowerCase()
+    ] ||
+    '';
+
   const fromMap =
     dimensionValues && typeof dimensionValues === 'object'
-      ? (dimensionValues[dimKey]?.[item?.skuId] ?? dimensionValues[dimLabel]?.[item?.skuId])
+      ? (dimensionValues[dimKey]?.[item?.skuId] ??
+        dimensionValues[dimLabel]?.[item?.skuId] ??
+        (canonicalKey ? dimensionValues[canonicalKey]?.[item?.skuId] : undefined))
       : undefined;
   const direct =
     fromMap ??
@@ -21,14 +44,23 @@ export function resolveCompareDimensionValue(
     item?.dimensions?.[dimLabel] ??
     item?.attributes?.[dimKey] ??
     item?.attributes?.[dimLabel] ??
+    (canonicalKey ? item?.attributes?.[canonicalKey] : undefined) ??
+    (canonicalKey ? item?.specAttributes?.[canonicalKey] : undefined) ??
     item?.specs?.[dimKey] ??
     item?.specs?.[dimLabel] ??
+    (canonicalKey ? item?.specs?.[canonicalKey] : undefined) ??
     item?.[dimKey];
   if (direct === null || direct === undefined || String(direct).trim() === '') return '—';
-  return String(direct).trim();
+  const formatted = formatAttributeValueForCompare(canonicalKey || dimKey || dimLabel, direct);
+  return formatted || String(direct).trim();
 }
 
-function classifyCompareDimension(rawDim: any, idx: number): CompareDimensionRow | null {
+function classifyCompareDimension(
+  rawDim: any,
+  idx: number,
+  items: any[] = [],
+  dimensionValues?: Record<string, Record<string, unknown>> | null,
+): CompareDimensionRow | null {
   const rawLabel =
     typeof rawDim === 'string'
       ? rawDim.trim()
@@ -42,7 +74,20 @@ function classifyCompareDimension(rawDim: any, idx: number): CompareDimensionRow
   if (/单价|价格|price|售价/.test(lower)) {
     return { key: `price-${idx}`, label: rawLabel, kind: 'price' };
   }
-  if (/规格|容量|净含量|spec/.test(lower)) {
+  if (/容量|净含量/.test(lower)) {
+    const hasAttrMeasure = items.some(
+      (item) => resolveCompareDimensionValue(item, rawKey, rawLabel, dimensionValues) !== '—',
+    );
+    if (hasAttrMeasure) {
+      return {
+        key: DIMENSION_ALIAS_TO_CANONICAL_KEY[rawLabel] || rawKey,
+        label: rawLabel,
+        kind: 'custom',
+      };
+    }
+    return { key: `spec-${idx}`, label: rawLabel, kind: 'spec' };
+  }
+  if (/规格|spec/.test(lower)) {
     return { key: `spec-${idx}`, label: rawLabel, kind: 'spec' };
   }
   if (/库存|余量|现货|stock|available/.test(lower)) {
@@ -77,7 +122,7 @@ export function buildCompareDimensionRows(
 
   if (Array.isArray(rawDims) && rawDims.length > 0) {
     for (let idx = 0; idx < rawDims.length; idx += 1) {
-      const row = classifyCompareDimension(rawDims[idx], idx);
+      const row = classifyCompareDimension(rawDims[idx], idx, list, dimensionValues);
       if (!row) continue;
       if (
         row.kind === 'price' ||
@@ -105,6 +150,14 @@ export function buildCompareDimensionRows(
       if (!allHaveValue) continue;
       seenCustomLabels.add(normLabel);
       extraRows.push(row);
+    }
+  } else if (list.length > 0) {
+    for (const attr of CANONICAL_COMPARE_ATTRIBUTE_KEYS) {
+      const anyHasValue = list.some(
+        (item) => resolveCompareDimensionValue(item, attr.key, attr.label, dimensionValues) !== '—',
+      );
+      if (!anyHasValue) continue;
+      extraRows.push({ key: attr.key, label: attr.label, kind: 'custom' });
     }
   }
 

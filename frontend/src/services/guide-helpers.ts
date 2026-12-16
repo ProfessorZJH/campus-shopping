@@ -743,7 +743,7 @@ export function buildFollowUpChips(options: {
  */
 export function applyStructuredConstraints(
   rawQuestion: string,
-  options: { budgetCent?: number | null; sameStoreOnly?: boolean },
+  options: { budgetCent?: number | null; sameStoreOnly?: boolean; attributeLabels?: string[] },
 ): string {
   const base = String(rawQuestion || '').trim();
   if (!base) return '';
@@ -754,45 +754,87 @@ export function applyStructuredConstraints(
   if (options.sameStoreOnly && !/(同店|同一家|同一门店)/.test(base)) {
     suffixes.push('优先同一家校内自提点现货');
   }
+  const attrLabels = Array.isArray(options.attributeLabels)
+    ? options.attributeLabels
+        .map((s) => String(s || '').trim())
+        .filter((s) => s && !base.includes(s))
+    : [];
+  if (attrLabels.length) {
+    suffixes.push(`属性偏好：${attrLabels.join('、')}`);
+  }
   if (!suffixes.length) return base;
   const joined = `${base}（${suffixes.join('，')}）`;
   return joined.length <= 500 ? joined : base;
 }
 
 /**
- * 为底部结构化条件胶囊（20元内/30元内/50元内/同店自提）生成即时触发的真实导购提问：
+ * 为底部结构化条件胶囊（20元内/30元内/50元内/同店自提/属性筛选）生成即时触发的真实导购提问：
  * - 当输入框为空且刚有上下文对话时，立刻按新条件重筛/重配上一轮需求；
  * - 当输入框为空且处于新对话时，立刻按该条件生成校内现货推荐。
  */
 export function buildConstraintActionQuery(options: {
-  trigger: 'budget' | 'sameStore';
+  trigger: 'budget' | 'sameStore' | 'attribute';
   budgetCent?: number | null;
   sameStoreOnly?: boolean;
+  attributeLabels?: string[];
   hasContext?: boolean;
 }): string {
   const yuan =
     options.budgetCent && options.budgetCent > 0 ? Math.round(options.budgetCent / 100) : null;
   const sameStore = Boolean(options.sameStoreOnly);
+  const attrList = Array.isArray(options.attributeLabels)
+    ? options.attributeLabels.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const attrPhrase = attrList.length ? `满足「${attrList.join('、')}」属性` : '';
 
   if (options.hasContext) {
+    if (options.trigger === 'attribute' && attrPhrase) {
+      const extras = [
+        yuan ? `预算控制在${yuan}元以内` : '',
+        sameStore ? '优先同一家校内自提点' : '',
+      ]
+        .filter(Boolean)
+        .join('，');
+      return extras
+        ? `结合上一轮需求，按${attrPhrase}筛选，${extras}重新推荐`
+        : `结合上一轮需求，按${attrPhrase}筛选校内现货重新推荐`;
+    }
     if (options.trigger === 'budget' && yuan) {
-      return sameStore
+      const base = sameStore
         ? `结合上一轮需求，把预算控制在${yuan}元以内，并优先同一家校内自提点的现货重新推荐`
         : `结合上一轮需求，把预算控制在${yuan}元以内，重新推荐校内现货搭配`;
+      return attrPhrase ? `${base}（需${attrPhrase}）` : base;
     }
     if (options.trigger === 'sameStore' && sameStore) {
-      return yuan
+      const base = yuan
         ? `结合上一轮需求，换成同一家校内自提点的现货，预算控制在${yuan}元以内重新推荐`
         : '结合上一轮需求，请换成同一家校内自提点的现货重新推荐，方便一次取完';
+      return attrPhrase ? `${base}（需${attrPhrase}）` : base;
     }
   }
 
+  if (options.trigger === 'attribute' && attrPhrase) {
+    const extras = [yuan ? `预算${yuan}元以内` : '', sameStore ? '优先同一家校内自提点' : '']
+      .filter(Boolean)
+      .join('，');
+    return extras
+      ? `${extras}，帮我推荐${attrPhrase}的校内现货商品`
+      : `帮我推荐${attrPhrase}的校内现货商品`;
+  }
   if (options.trigger === 'budget' && yuan) {
+    if (attrPhrase) {
+      return `预算${yuan}元以内，帮我推荐${attrPhrase}的校内现货${sameStore ? '（要同店自提）' : ''}`;
+    }
     return sameStore
       ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
       : `预算${yuan}元以内，帮我推荐高性价比的校内现货饮品或零食`;
   }
   if (options.trigger === 'sameStore' && sameStore) {
+    if (attrPhrase) {
+      return yuan
+        ? `预算${yuan}元以内，帮我推荐${attrPhrase}的校内现货，要同店自提`
+        : `帮我推荐${attrPhrase}的校内现货，要同店自提`;
+    }
     return yuan
       ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
       : '帮我推荐零食或饮品，要同店自提';

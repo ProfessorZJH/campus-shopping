@@ -1,5 +1,6 @@
 package cn.bugstack.ai.cases.shoppingai.impl;
 
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
@@ -53,7 +54,7 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.DisposableBean;
 
-/** 只负责把召回结果解析为经过 Java 事实复核的候选快照，不负责会话或事务编排。 */
+/** 只负责把召回结果解析为经过 Java 事实复核（含结构化属性）的候选快照，不负责会话或事务编排。 */
 public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(CandidateResolver.class);
@@ -66,8 +67,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
     private static final Pattern LAST_ORDINAL_PATTERN = Pattern.compile("最后一个|最后一款|最后一件|最后一样|末尾(?:那个|那款|一个|一款)");
     private static final Pattern CHEAPER_PATTERN = Pattern.compile("便宜点|便宜一些|更便宜");
     private static final Pattern ADD_ITEM_PATTERN = Pattern.compile(
-        "(?:再|多|外|另外|顺便)(?:加|添|来|配|买)(?!购|入购物车)" +
-            "|(?:加|添|追加)(?!购|入购物车)\\s*(?:[一二两三四五六七八九十\\d]+\\s*)?(?:款|个|件|样|份|瓶|盒|包|袋|支|罐|桶|杯|点|些)"
+        "(?:再|多|外|另外|顺便)(?:加|添|来|配|买)(?!购|入购物车)|(?:加|添|追加)(?!购|入购物车)\\s*(?:[一二两三四五六七八九十\\d]+\\s*)?(?:款|个|件|样|份|瓶|盒|包|袋|支|罐|桶|杯|点|些)"
     );
     private static final Pattern STANDALONE_WATER_ADD_PATTERN = Pattern.compile(
         "(?:加|添|来|买|配)\\s*(?:[一二两三四五六七八九十\\d]+\\s*)?(?:瓶|桶|支|杯)水(?![果饺晶乳平准])"
@@ -87,95 +87,47 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         "(?:这\\s*\\d+\\s*样(?:食品|商品|东西)?|各\\s*(?:来\\s*)?(?:[一二两三四五六七八九十\\d]+)\\s*(?:样|件|个|份|瓶|盒|包|支|袋)|套餐|组合|搭配|方案|清单|推荐|食品|商品|东西|即可|就行|谢谢|吧|呢|呀|啊)+$"
     );
     private static final Pattern VALID_RECALL_TERM = Pattern.compile("[\\p{L}\\p{N}_-]+");
+
     private static final int MAX_CLAUSE_GROUPS = 8;
     private static final int MAX_RECALL_TERMS = 8;
     private static final int MAX_OFFER_SKUS = 300;
     private static final int SHORTLIST_PINNED_FRONT_CAP = 8;
-    private static final Map<String, List<String>> CATEGORY_EXPANSIONS = Map.ofEntries(
-        Map.entry("水果", List.of("水果", "fruit", "水果生鲜")),
-        Map.entry("生鲜", List.of("生鲜", "fruit", "水果")),
-        Map.entry("零食", List.of("零食", "food", "食品饮料")),
-        Map.entry("夜宵", List.of("零食", "food", "食品饮料")),
-        Map.entry("早餐", List.of("面包", "牛奶", "food", "食品饮料")),
-        Map.entry("食品", List.of("食品", "food", "食品饮料")),
-        Map.entry("吃的", List.of("food", "食品饮料")),
-        Map.entry("饮料", List.of("饮料", "饮品", "food", "食品饮料")),
-        Map.entry("饮品", List.of("饮品", "饮料", "food", "食品饮料")),
-        Map.entry("矿泉水", List.of("矿泉水", "纯净水", "饮用水")),
-        Map.entry("纯净水", List.of("纯净水", "矿泉水", "饮用水")),
-        Map.entry("饮用水", List.of("饮用水", "纯净水", "矿泉水")),
-        Map.entry("面包", List.of("面包", "吐司", "烘焙")),
-        Map.entry("酸奶", List.of("酸奶", "乳酸菌", "牛奶")),
-        Map.entry("牛奶", List.of("牛奶", "酸奶", "纯牛奶")),
-        Map.entry("文具", List.of("文具", "stationery", "文具图书")),
-        Map.entry("图书", List.of("图书", "stationery", "文具图书")),
-        Map.entry("日用", List.of("日用", "daily", "日用百货")),
-        Map.entry("日用品", List.of("日用", "daily", "日用百货")),
-        Map.entry("生活用品", List.of("日用", "daily", "日用百货")),
-        Map.entry("百货", List.of("百货", "daily", "日用百货")),
-        Map.entry("数码", List.of("数码", "digital", "数码配件")),
-        Map.entry("电子", List.of("数码", "digital", "数码配件")),
-        Map.entry("配件", List.of("配件", "digital", "数码配件"))
+
+    private record CategoryRule(String keyword, String code, boolean compound, boolean indirect, List<String> expansions) {}
+
+    /** 最小必要品类码桥接表（仅对齐中文类目名与 cat_product.category_code，细粒度口味/场景交由结构化属性与 Python recall）。 */
+    private static final List<CategoryRule> CATEGORY_RULES = List.of(
+        new CategoryRule("生活用品", "daily", true, true, List.of("日用", "daily", "日用百货")),
+        new CategoryRule("日用品", "daily", true, false, List.of("日用", "daily", "日用百货")),
+        new CategoryRule("矿泉水", "food", true, true, List.of("矿泉水", "纯净水", "饮用水")),
+        new CategoryRule("纯净水", "food", true, true, List.of("纯净水", "矿泉水", "饮用水")),
+        new CategoryRule("饮用水", "food", true, true, List.of("饮用水", "纯净水", "矿泉水")),
+        new CategoryRule("水果", "fruit", true, true, List.of("水果", "fruit", "水果生鲜")),
+        new CategoryRule("生鲜", "fruit", true, true, List.of("生鲜", "fruit", "水果")),
+        new CategoryRule("零食", "food", true, true, List.of("零食", "food", "食品饮料")),
+        new CategoryRule("夜宵", "food", false, true, List.of("零食", "food", "食品饮料")),
+        new CategoryRule("早餐", "food", false, true, List.of("面包", "牛奶", "food", "食品饮料")),
+        new CategoryRule("食品", "food", false, false, List.of("食品", "food", "食品饮料")),
+        new CategoryRule("吃的", "food", false, true, List.of("food", "食品饮料")),
+        new CategoryRule("饮料", "food", true, false, List.of("饮料", "饮品", "food", "食品饮料")),
+        new CategoryRule("饮品", "food", true, false, List.of("饮品", "饮料", "food", "食品饮料")),
+        new CategoryRule("面包", "food", true, false, List.of("面包", "吐司", "烘焙")),
+        new CategoryRule("酸奶", "food", true, false, List.of("酸奶", "乳酸菌", "牛奶")),
+        new CategoryRule("牛奶", "food", true, false, List.of("牛奶", "酸奶", "纯牛奶")),
+        new CategoryRule("文具", "stationery", true, false, List.of("文具", "stationery", "文具图书")),
+        new CategoryRule("图书", "stationery", true, false, List.of("图书", "stationery", "文具图书")),
+        new CategoryRule("日用", "daily", true, false, List.of("日用", "daily", "日用百货")),
+        new CategoryRule("百货", "daily", false, false, List.of("百货", "daily", "日用百货")),
+        new CategoryRule("数码", "digital", true, false, List.of("数码", "digital", "数码配件")),
+        new CategoryRule("电子", "digital", false, true, List.of("数码", "digital", "数码配件")),
+        new CategoryRule("配件", "digital", false, false, List.of("配件", "digital", "数码配件"))
     );
-    private static final List<String> COMPOUND_CATEGORY_KEYWORDS = List.of(
-        "生活用品",
-        "日用品",
-        "矿泉水",
-        "纯净水",
-        "饮用水",
-        "水果",
-        "生鲜",
-        "零食",
-        "饮料",
-        "饮品",
-        "面包",
-        "酸奶",
-        "牛奶",
-        "文具",
-        "图书",
-        "日用",
-        "数码"
+
+    private static final Map<String, CategoryRule> RULE_BY_KEYWORD = CATEGORY_RULES.stream().collect(
+        Collectors.toUnmodifiableMap(CategoryRule::keyword, r -> r)
     );
-    private static final Map<String, String> CATEGORY_CODE_BY_KEYWORD = Map.ofEntries(
-        Map.entry("水果", "fruit"),
-        Map.entry("生鲜", "fruit"),
-        Map.entry("零食", "food"),
-        Map.entry("夜宵", "food"),
-        Map.entry("早餐", "food"),
-        Map.entry("食品", "food"),
-        Map.entry("吃的", "food"),
-        Map.entry("饮料", "food"),
-        Map.entry("饮品", "food"),
-        Map.entry("矿泉水", "food"),
-        Map.entry("纯净水", "food"),
-        Map.entry("饮用水", "food"),
-        Map.entry("面包", "food"),
-        Map.entry("酸奶", "food"),
-        Map.entry("牛奶", "food"),
-        Map.entry("文具", "stationery"),
-        Map.entry("图书", "stationery"),
-        Map.entry("日用", "daily"),
-        Map.entry("日用品", "daily"),
-        Map.entry("生活用品", "daily"),
-        Map.entry("百货", "daily"),
-        Map.entry("数码", "digital"),
-        Map.entry("电子", "digital"),
-        Map.entry("配件", "digital")
-    );
+    private static final List<CategoryRule> COMPOUND_RULES = CATEGORY_RULES.stream().filter(CategoryRule::compound).toList();
     private static final Set<String> KNOWN_CATEGORY_CODES = Set.of("fruit", "food", "stationery", "daily", "digital", "drink", "snack", "beverage");
-    private static final Set<String> INDIRECT_CATEGORY_KEYWORDS = Set.of(
-        "水果",
-        "生鲜",
-        "零食",
-        "夜宵",
-        "早餐",
-        "吃的",
-        "矿泉水",
-        "纯净水",
-        "饮用水",
-        "生活用品",
-        "电子"
-    );
     private static final Set<String> NON_PRODUCT_TERMS = Set.of(
         "预算",
         "总价",
@@ -218,6 +170,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         "一下",
         "推荐"
     );
+
     public static final long DEFAULT_SEMANTIC_TIMEOUT_MS = 2500L;
     public static final long MAX_SEMANTIC_TIMEOUT_MS = 30_000L;
     /** 全量公开商品词面召回上限（走数据库全量公开索引查询，绝不退化为“最新 100 件”无条件预截断）。 */
@@ -272,9 +225,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         this.semanticTimeoutMs = clampTimeoutMs(timeoutMs);
         this.shutdownTimeoutSeconds = Math.max(1, shutdownSeconds);
         ExecutorService previous = this.recallExecutor;
-        if (previous != null && !previous.isShutdown()) {
-            previous.shutdown();
-        }
+        if (previous != null && !previous.isShutdown()) previous.shutdown();
         this.recallExecutor = newBoundedExecutor(corePoolSize, maxPoolSize, queueCapacity);
     }
 
@@ -362,12 +313,8 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
         PriorAdjustment adjustment = analyzePriorAdjustment(safeQuestion, prior);
         AdditionRecallIntent additionIntent = extractAdditionIntent(safeQuestion, adjustment);
-
         LexicalRecallPlan recallPlan = buildLexicalRecallPlan(safeQuestion, recallTerms, adjustment, additionIntent);
 
-        // 词面召回（MySQL 全量公开商品）与可选语义召回（Python/Milvus）并发扇出：
-        // 每轮严格执行单次词面 SQL 召回（词元按诉求分组轮询去重并守住 8 词上限），语义路使用有界超时与独立守护线程（透传 MDC），
-        // 超时/不可用/池满/向量异常时优雅降级纯词面召回，最终 RRF 融合顺序保持确定性一致。
         long startedNanos = System.nanoTime();
         long timeoutMs = this.semanticTimeoutMs;
         long semanticDeadlineNanos = startedNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
@@ -381,13 +328,12 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             throw failure;
         }
 
-        SemanticRecallOutcome semanticOutcome = awaitSemanticRecall(recall.query(), semanticFuture, semanticDeadlineNanos, timeoutMs);
+        SemanticRecallOutcome semanticOutcome = awaitSemanticRecall(recall.query(), semanticFuture, semanticDeadlineNanos);
         List<SemanticProductRankVO> semanticRanks = sanitizeSemanticRanks(semanticOutcome.ranks());
 
         Map<String, ProductCandidateSnapshot> byProduct = new HashMap<>();
         lexical.forEach(p -> byProduct.putIfAbsent(p.productId(), p));
         List<String> semanticIds = semanticRanks.stream().map(SemanticProductRankVO::productId).toList();
-        // 词面召回已实时校验过 MySQL 上架与商户状态，仅对新增语义候选执行回查；空列表仍经由端口短路返回以保持评测追踪一致。
         List<String> missingSemanticIds = semanticIds
             .stream()
             .filter(id -> !byProduct.containsKey(id))
@@ -395,9 +341,12 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             .limit(SEMANTIC_RECALL_LIMIT)
             .toList();
         sanitizeSnapshots(catalog.candidateRecallByIds(missingSemanticIds)).forEach(p -> byProduct.putIfAbsent(p.productId(), p));
+
         Set<String> semanticProductIds = semanticIds.stream().filter(byProduct::containsKey).collect(Collectors.toSet());
         Map<String, Integer> semanticRankByProduct = new LinkedHashMap<>();
-        for (SemanticProductRankVO rank : semanticRanks) semanticRankByProduct.merge(rank.productId(), rank.rank(), Math::min);
+        for (SemanticProductRankVO rank : semanticRanks) {
+            semanticRankByProduct.merge(rank.productId(), rank.rank(), Math::min);
+        }
         List<ProductCandidateSnapshot> products = RecommendationPolicy.fuse(
             lexical.stream().map(ProductCandidateSnapshot::productId).toList(),
             semanticRankByProduct
@@ -406,27 +355,24 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             .filter(byProduct::containsKey)
             .map(byProduct::get)
             .toList();
+
         Set<String> excludedSkuIds = adjustment.excludedSkuIds();
         Set<String> pinnedSkuIds = resolvePinnedSkuIds(adjustment, prior, uiState, additionIntent);
-        long cheaperThan = adjustment.cheaperThan();
+        long cheaperLimit = adjustment.cheaperThan();
 
         List<String> ids = RecommendationPolicy.sampleSkus(products.stream().map(ProductCandidateSnapshot::activeSkuIds).toList());
         if (!pinnedSkuIds.isEmpty()) {
             List<String> expandedIds = new ArrayList<>(Math.min(MAX_OFFER_SKUS, ids.size() + pinnedSkuIds.size()));
             Set<String> existingIds = new HashSet<>();
-            // 保留的上一轮商品或画布勾选 SKU 优先占席并接受实时 MySQL 复核，同时严格守住 Python QueryRequest.offers 300 条上限。
             for (String retainedId : pinnedSkuIds) {
-                if (existingIds.add(retainedId) && expandedIds.size() < MAX_OFFER_SKUS) {
-                    expandedIds.add(retainedId);
-                }
+                if (existingIds.add(retainedId) && expandedIds.size() < MAX_OFFER_SKUS) expandedIds.add(retainedId);
             }
             for (String sampledId : ids) {
-                if (existingIds.add(sampledId) && expandedIds.size() < MAX_OFFER_SKUS) {
-                    expandedIds.add(sampledId);
-                }
+                if (existingIds.add(sampledId) && expandedIds.size() < MAX_OFFER_SKUS) expandedIds.add(sampledId);
             }
             ids = List.copyOf(expandedIds);
         }
+
         List<SkuOfferVO> offers = filterSellableOffers(catalog.availableOffers(ids));
         Map<String, SkuOfferVO> offerBySku = new LinkedHashMap<>(Math.max(8, offers.size() * 2));
         for (SkuOfferVO offer : offers) {
@@ -437,17 +383,13 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             .stream()
             .map(o -> {
                 long availableQty = safeAvailableStock(stocks.get(o.skuId()), o.merchantId());
-                return new AiOfferVO(o.skuId(), o.merchantId(), o.title(), o.specKey(), o.description(), o.priceCent(), availableQty);
+                Map<String, String> flatAttrs = ProductAttributesVO.flattenForOffer(o.productAttributes(), o.skuSpecAttributes());
+                return new AiOfferVO(o.skuId(), o.merchantId(), o.title(), o.specKey(), o.description(), flatAttrs, o.priceCent(), availableQty);
             })
             .filter(o -> o.available() > 0)
+            .filter(o -> !excludedSkuIds.contains(o.skuId()) && (pinnedSkuIds.contains(o.skuId()) || o.priceCent() < cheaperLimit))
             .toList();
 
-        final long cheaperLimit = cheaperThan;
-        final Set<String> preservedPrior = pinnedSkuIds;
-        candidates = candidates
-            .stream()
-            .filter(o -> !excludedSkuIds.contains(o.skuId()) && (preservedPrior.contains(o.skuId()) || o.priceCent() < cheaperLimit))
-            .toList();
         if (additionIntent.active() && candidates.size() > 1) {
             candidates = prioritizeAdditionCandidates(candidates, offerBySku, pinnedSkuIds, additionIntent);
         } else if (recallPlan.multiCategoryBundle() && recallPlan.termGroups().size() >= 2 && candidates.size() > 1) {
@@ -485,15 +427,12 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         );
     }
 
-    /** 供协调器在调用 /v1/recall 前预判本轮明确排除的上一轮 SKU 列表。 */
     static List<String> resolveExcludedPriorSkus(String question, ProposalVO prior) {
         return List.copyOf(analyzePriorAdjustment(question == null ? "" : question, prior).excludedSkuIds());
     }
 
     private static PriorAdjustment analyzePriorAdjustment(String safeQuestion, ProposalVO prior) {
-        if (prior == null || prior.items() == null || prior.items().isEmpty()) {
-            return PriorAdjustment.NONE;
-        }
+        if (prior == null || prior.items() == null || prior.items().isEmpty()) return PriorAdjustment.NONE;
         boolean keepOthersRequested = KEEP_OTHERS_PATTERN.matcher(safeQuestion).find();
         boolean replaceRequested = REPLACE_PATTERN.matcher(safeQuestion).find() || keepOthersRequested;
         boolean cheaperRequested = CHEAPER_PATTERN.matcher(safeQuestion).find();
@@ -504,71 +443,54 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         List<String> targetedTitles = new ArrayList<>();
         long cheaperThan = Long.MAX_VALUE;
         if (replaceRequested) {
-            if (targetedSwap) {
-                for (ProposalItemVO item : prior.items()) {
-                    if (item == null || item.skuId() == null) continue;
-                    if (targetedSkuIds.contains(item.skuId())) {
-                        excludedSkuIds.add(item.skuId());
-                        if (item.title() != null && !item.title().isBlank()) {
-                            targetedTitles.add(item.title());
-                        }
-                    } else {
-                        retainedPriorSkuIds.add(item.skuId());
-                    }
-                }
-            } else {
-                for (ProposalItemVO item : prior.items()) {
-                    if (item != null && item.skuId() != null) excludedSkuIds.add(item.skuId());
+            for (ProposalItemVO item : prior.items()) {
+                if (item == null || item.skuId() == null) continue;
+                if (!targetedSwap || targetedSkuIds.contains(item.skuId())) {
+                    excludedSkuIds.add(item.skuId());
+                    if (targetedSwap && item.title() != null && !item.title().isBlank()) targetedTitles.add(item.title());
+                } else {
+                    retainedPriorSkuIds.add(item.skuId());
                 }
             }
         }
         if (cheaperRequested) {
             for (ProposalItemVO item : prior.items()) {
-                if (item == null || item.priceCent() <= 0) continue;
-                if (targetedSwap && !targetedSkuIds.contains(item.skuId())) continue;
+                if (item == null || item.priceCent() <= 0 || (targetedSwap && !targetedSkuIds.contains(item.skuId()))) continue;
                 cheaperThan = Math.min(cheaperThan, item.priceCent());
             }
         }
         return new PriorAdjustment(excludedSkuIds, retainedPriorSkuIds, targetedTitles, targetedSwap, cheaperThan);
     }
 
-    /** 识别多轮换款中用户显式点名或按序数指代的单品（如“把第一个换成...”或“把「柠檬茶」换成另一款”），仅排除被替换项并保留其余搭配。 */
     private static Set<String> resolveTargetedPriorSkus(String question, List<ProposalItemVO> priorItems) {
         if (question == null || question.isBlank() || priorItems == null || priorItems.isEmpty()) return Set.of();
         String lowerQuestion = question.toLowerCase(Locale.ROOT);
         Set<String> matched = new LinkedHashSet<>();
 
-        // 1. 中文/数字序数定位（第一个/第1个/首个/第一款 -> 0，第二个/第2个 -> 1，最后一个 -> last）
         Matcher ordinalMatcher = ORDINAL_PATTERN.matcher(question);
         while (ordinalMatcher.find()) {
             int idx = parseChineseOrDigitOrdinal(ordinalMatcher.group(1));
             if (idx >= 0 && idx < priorItems.size()) {
                 ProposalItemVO item = priorItems.get(idx);
-                if (item != null && item.skuId() != null && !item.skuId().isBlank()) {
-                    matched.add(item.skuId());
-                }
+                if (item != null && item.skuId() != null && !item.skuId().isBlank()) matched.add(item.skuId());
             }
         }
         if (FIRST_ORDINAL_PATTERN.matcher(question).find()) {
             ProposalItemVO first = priorItems.get(0);
-            if (first != null && first.skuId() != null && !first.skuId().isBlank()) {
-                matched.add(first.skuId());
-            }
+            if (first != null && first.skuId() != null && !first.skuId().isBlank()) matched.add(first.skuId());
         }
         if (LAST_ORDINAL_PATTERN.matcher(question).find()) {
             ProposalItemVO last = priorItems.get(priorItems.size() - 1);
-            if (last != null && last.skuId() != null && !last.skuId().isBlank()) {
-                matched.add(last.skuId());
-            }
+            if (last != null && last.skuId() != null && !last.skuId().isBlank()) matched.add(last.skuId());
         }
 
         List<String> mentions = new ArrayList<>();
-        var quoted = QUOTED_ITEM_PATTERN.matcher(question);
+        Matcher quoted = QUOTED_ITEM_PATTERN.matcher(question);
         while (quoted.find()) {
             String raw = quoted.group(1);
             if (raw != null && !raw.isBlank()) mentions.add(raw.trim().toLowerCase(Locale.ROOT));
         }
-        var clause = TARGET_SWAP_CLAUSE_PATTERN.matcher(question);
+        Matcher clause = TARGET_SWAP_CLAUSE_PATTERN.matcher(question);
         while (clause.find()) {
             String raw = clause.group(1);
             if (raw != null && !raw.isBlank()) {
@@ -581,11 +503,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
             if (item == null || item.skuId() == null) continue;
             String skuLower = item.skuId().toLowerCase(Locale.ROOT);
             String titleLower = item.title() == null ? "" : item.title().trim().toLowerCase(Locale.ROOT);
-            if (!skuLower.isBlank() && lowerQuestion.contains(skuLower)) {
-                matched.add(item.skuId());
-                continue;
-            }
-            if (!titleLower.isBlank() && lowerQuestion.contains(titleLower)) {
+            if ((!skuLower.isBlank() && lowerQuestion.contains(skuLower)) || (!titleLower.isBlank() && lowerQuestion.contains(titleLower))) {
                 matched.add(item.skuId());
                 continue;
             }
@@ -622,15 +540,11 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         boolean fullReplacement = !excluded.isEmpty() && !adjustment.targetedSwap() && !additionIntent.additionRequested();
         if (!fullReplacement && uiState != null && !uiState.selectedSkuIds().isEmpty()) {
             for (String skuId : uiState.selectedSkuIds()) {
-                if (skuId != null && !skuId.isBlank() && !excluded.contains(skuId)) {
-                    pinned.add(skuId);
-                }
+                if (skuId != null && !skuId.isBlank() && !excluded.contains(skuId)) pinned.add(skuId);
             }
         } else if (additionIntent.additionRequested() && prior != null && prior.items() != null) {
             for (ProposalItemVO item : prior.items()) {
-                if (item != null && item.skuId() != null && !item.skuId().isBlank() && !excluded.contains(item.skuId())) {
-                    pinned.add(item.skuId());
-                }
+                if (item != null && item.skuId() != null && !item.skuId().isBlank() && !excluded.contains(item.skuId())) pinned.add(item.skuId());
             }
         }
         return pinned.isEmpty() ? Set.of() : Collections.unmodifiableSet(pinned);
@@ -638,27 +552,21 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private static AdditionRecallIntent extractAdditionIntent(String safeQuestion, PriorAdjustment adjustment) {
         if (safeQuestion == null || safeQuestion.isBlank()) return AdditionRecallIntent.NONE;
-        if (!adjustment.excludedSkuIds().isEmpty() || REPLACE_PATTERN.matcher(safeQuestion).find()) {
-            return AdditionRecallIntent.NONE;
-        }
+        if (!adjustment.excludedSkuIds().isEmpty() || REPLACE_PATTERN.matcher(safeQuestion).find()) return AdditionRecallIntent.NONE;
         boolean hasWaterShorthand = STANDALONE_WATER_ADD_PATTERN.matcher(safeQuestion).find();
-        if (!hasWaterShorthand && !ADD_ITEM_PATTERN.matcher(safeQuestion).find()) {
-            return AdditionRecallIntent.NONE;
-        }
+        if (!hasWaterShorthand && !ADD_ITEM_PATTERN.matcher(safeQuestion).find()) return AdditionRecallIntent.NONE;
+
         List<List<String>> groups = new ArrayList<>();
         Set<String> seenKeys = new HashSet<>();
         Set<String> categoryCodes = new LinkedHashSet<>();
 
-        List<String> enumerated = extractEnumeratedItems(safeQuestion);
-        for (String item : enumerated) {
+        for (String item : extractEnumeratedItems(safeQuestion)) {
             addExpandedGroup(groups, seenKeys, item);
             recordMatchingCategoryCodes(item, categoryCodes);
         }
-        List<String> compoundKeywords = extractCompoundCategoryKeywords(safeQuestion);
-        for (String keyword : compoundKeywords) {
-            addExpandedGroup(groups, seenKeys, keyword);
-            String mappedCode = CATEGORY_CODE_BY_KEYWORD.get(keyword);
-            if (mappedCode != null) categoryCodes.add(mappedCode);
+        for (CategoryRule rule : extractCompoundRules(safeQuestion)) {
+            addExpandedGroup(groups, seenKeys, rule.keyword());
+            categoryCodes.add(rule.code());
         }
         if (hasWaterShorthand) {
             addExpandedGroup(groups, seenKeys, "矿泉水");
@@ -667,8 +575,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         String withoutBudget = BUDGET_NOISE_PATTERN.matcher(safeQuestion).replaceAll(" ");
         for (String sentence : CLAUSE_SENTENCE_SPLIT.split(withoutBudget)) {
             if (sentence == null || sentence.isBlank()) continue;
-            String stripped = ADD_CLAUSE_PREFIX_PATTERN.matcher(sentence.trim()).replaceFirst("");
-            String cleaned = cleanClauseToken(stripped);
+            String cleaned = cleanClauseToken(ADD_CLAUSE_PREFIX_PATTERN.matcher(sentence.trim()).replaceFirst(""));
             if (cleaned != null) {
                 addExpandedGroup(groups, seenKeys, cleaned);
                 recordMatchingCategoryCodes(cleaned, categoryCodes);
@@ -680,9 +587,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 String valid = sanitizeRecallTerm(term);
                 if (valid != null) {
                     lexicalTerms.add(valid);
-                    if (KNOWN_CATEGORY_CODES.contains(valid)) {
-                        categoryCodes.add(valid);
-                    }
+                    if (KNOWN_CATEGORY_CODES.contains(valid)) categoryCodes.add(valid);
                 }
             }
         }
@@ -691,25 +596,16 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private static void recordMatchingCategoryCodes(String token, Set<String> categoryCodes) {
         if (token == null || token.isBlank()) return;
-        String direct = CATEGORY_CODE_BY_KEYWORD.get(token);
+        CategoryRule direct = RULE_BY_KEYWORD.get(token);
         if (direct != null) {
-            categoryCodes.add(direct);
+            categoryCodes.add(direct.code());
             return;
         }
-        for (String keyword : COMPOUND_CATEGORY_KEYWORDS) {
-            if (token.contains(keyword)) {
-                String code = CATEGORY_CODE_BY_KEYWORD.get(keyword);
-                if (code != null) categoryCodes.add(code);
-            }
+        for (CategoryRule rule : COMPOUND_RULES) {
+            if (token.contains(rule.keyword())) categoryCodes.add(rule.code());
         }
     }
 
-    /**
-     * 为单次词面 SQL 召回构建合并词元计划：
-     * 识别多轮增量加购（如“再加一款水果”/“加瓶水”）、显式多品类并列（如“水果、面包、酸奶和矿泉水”）、
-     * 无分隔符复合品类（如“零食水果套餐”）、间接品类同义词以及多轮单品换款上下文，在 8 词上限内按诉求分组选词，
-     * 既严格保持每轮单次 MySQL 召回，又保证本轮新增品类词排在最前、不被历史轮次词元挤占。
-     */
     private static LexicalRecallPlan buildLexicalRecallPlan(
         String safeQuestion,
         List<String> recallTerms,
@@ -721,33 +617,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 additionIntent.groups().size() > MAX_CLAUSE_GROUPS
                     ? List.copyOf(additionIntent.groups().subList(0, MAX_CLAUSE_GROUPS))
                     : additionIntent.groups();
-            LinkedHashSet<String> prioritized = new LinkedHashSet<>();
-            // 本轮新增诉求词（如“水果”、“fruit”、“水果生鲜”或“矿泉水”、“纯净水”）必须置于 effectiveTerms 最前端。
-            int maxDepth = 0;
-            for (List<String> group : boundedAddGroups) {
-                if (group.size() > maxDepth) maxDepth = group.size();
-            }
-            for (int depth = 0; depth < maxDepth && prioritized.size() < MAX_RECALL_TERMS; depth++) {
-                for (List<String> group : boundedAddGroups) {
-                    if (depth < group.size()) {
-                        String valid = sanitizeRecallTerm(group.get(depth));
-                        if (valid != null) {
-                            prioritized.add(valid);
-                            if (prioritized.size() >= MAX_RECALL_TERMS) break;
-                        }
-                    }
-                }
-            }
-            if (recallTerms != null && prioritized.size() < MAX_RECALL_TERMS) {
-                for (String raw : recallTerms) {
-                    String valid = sanitizeRecallTerm(raw);
-                    if (valid != null && !NON_PRODUCT_TERMS.contains(valid)) {
-                        prioritized.add(valid);
-                        if (prioritized.size() >= MAX_RECALL_TERMS) break;
-                    }
-                }
-            }
-            List<String> effective = prioritized.isEmpty() ? (recallTerms == null ? List.of() : recallTerms) : List.copyOf(prioritized);
+            List<String> effective = roundRobinMergeTerms(boundedAddGroups, recallTerms, false);
             return new LexicalRecallPlan(effective, boundedAddGroups, boundedAddGroups.size() >= 2);
         }
 
@@ -756,52 +626,36 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         boolean multiCategoryBundle = false;
         boolean targetedSwapGroup = false;
 
-        // 1. 识别显式并列枚举子句（、 / 和 / 与 / 及 / 还有 / 以及 / +）
         List<String> enumerated = extractEnumeratedItems(safeQuestion);
         if (enumerated.size() >= 2) {
-            for (String item : enumerated) {
-                addExpandedGroup(groups, seenKeys, item);
-            }
+            enumerated.forEach(item -> addExpandedGroup(groups, seenKeys, item));
             multiCategoryBundle = groups.size() >= 2;
         }
-
-        // 2. 识别无分隔符复合品类词（如“零食水果套餐”同时命中“零食”和“水果”）
         if (groups.isEmpty()) {
-            List<String> compoundKeywords = extractCompoundCategoryKeywords(safeQuestion);
-            if (compoundKeywords.size() >= 2) {
-                for (String keyword : compoundKeywords) {
-                    addExpandedGroup(groups, seenKeys, keyword);
-                }
+            List<CategoryRule> compoundRules = extractCompoundRules(safeQuestion);
+            if (compoundRules.size() >= 2) {
+                compoundRules.forEach(r -> addExpandedGroup(groups, seenKeys, r.keyword()));
                 multiCategoryBundle = groups.size() >= 2;
             }
         }
-
-        // 3. 当 /v1/recall 本身返回了多个互不包含的商品/品类词时，按独立词元轮询展开同义词/分类码
         if (groups.isEmpty() && recallTerms != null && recallTerms.size() >= 2) {
             List<String> distinctRecallTerms = extractDistinctProductTerms(recallTerms);
             if (distinctRecallTerms.size() >= 2) {
-                for (String term : distinctRecallTerms) {
-                    addExpandedGroup(groups, seenKeys, term);
-                }
+                distinctRecallTerms.forEach(t -> addExpandedGroup(groups, seenKeys, t));
             }
         }
-
-        // 4. 单品类场景下，对未直接出现在商品标题的间接品类词（如“水果”->fruit、“零食”->food、“矿泉水”->纯净水）补齐分类码/同义词
         if (groups.isEmpty()) {
-            List<String> singleKeywords = extractCompoundCategoryKeywords(safeQuestion);
-            if (singleKeywords.size() == 1 && INDIRECT_CATEGORY_KEYWORDS.contains(singleKeywords.get(0))) {
-                addExpandedGroup(groups, seenKeys, singleKeywords.get(0));
+            List<CategoryRule> singleRules = extractCompoundRules(safeQuestion);
+            if (singleRules.size() == 1 && singleRules.get(0).indirect()) {
+                addExpandedGroup(groups, seenKeys, singleRules.get(0).keyword());
             } else if (recallTerms != null) {
                 for (String term : recallTerms) {
                     String clean = sanitizeRecallTerm(term);
-                    if (clean != null && INDIRECT_CATEGORY_KEYWORDS.contains(clean)) {
-                        addExpandedGroup(groups, seenKeys, clean);
-                    }
+                    CategoryRule matched = clean == null ? null : RULE_BY_KEYWORD.get(clean);
+                    if (matched != null && matched.indirect()) addExpandedGroup(groups, seenKeys, clean);
                 }
             }
         }
-
-        // 5. 多轮定向单品换款（如“把第一个换成性价比更高的替代品”）：用被替换原单品的品类/标题词补齐同类在售替代品词元
         if (groups.isEmpty() && adjustment.targetedSwap() && !adjustment.targetedTitles().isEmpty()) {
             List<String> swapTerms = extractTermsFromPriorTitles(adjustment.targetedTitles());
             if (!swapTerms.isEmpty()) {
@@ -811,32 +665,18 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         }
 
         List<List<String>> boundedGroups = groups.size() > MAX_CLAUSE_GROUPS ? List.copyOf(groups.subList(0, MAX_CLAUSE_GROUPS)) : List.copyOf(groups);
-        List<String> effectiveTerms = mergeRecallTerms(recallTerms, boundedGroups, targetedSwapGroup);
+        List<String> effectiveTerms = boundedGroups.isEmpty()
+            ? recallTerms == null
+                ? List.of()
+                : recallTerms
+            : roundRobinMergeTerms(boundedGroups, recallTerms, targetedSwapGroup);
         return new LexicalRecallPlan(effectiveTerms, boundedGroups, multiCategoryBundle);
     }
 
-    private static List<String> mergeRecallTerms(List<String> recallTerms, List<List<String>> termGroups, boolean targetedSwapGroup) {
-        if (termGroups.isEmpty()) {
-            return recallTerms == null ? List.of() : recallTerms;
-        }
+    private static List<String> roundRobinMergeTerms(List<List<String>> termGroups, List<String> recallTerms, boolean recallTermsFirst) {
         LinkedHashSet<String> merged = new LinkedHashSet<>();
-        if (targetedSwapGroup && recallTerms != null) {
-            // 定向换款若用户同时指定了新目标词（如“换成另一款无糖茶”），优先保留非噪声目标词再补原品类词。
-            for (String raw : recallTerms) {
-                String valid = sanitizeRecallTerm(raw);
-                if (valid != null && !NON_PRODUCT_TERMS.contains(valid)) {
-                    merged.add(valid);
-                    if (merged.size() >= MAX_RECALL_TERMS) break;
-                }
-            }
-        }
-        int maxDepth = 0;
-        for (List<String> group : termGroups) {
-            if (group.size() > maxDepth) {
-                maxDepth = group.size();
-            }
-        }
-        // 按诉求分组轮询选词，保证 4 品类及以上组合在 8 词 SQL 上限内每个品类都能拿到核心词与首选同义词/分类码。
+        if (recallTermsFirst) appendFilteredRecallTerms(merged, recallTerms);
+        int maxDepth = termGroups.stream().mapToInt(List::size).max().orElse(0);
         for (int depth = 0; depth < maxDepth && merged.size() < MAX_RECALL_TERMS; depth++) {
             for (List<String> group : termGroups) {
                 if (depth < group.size()) {
@@ -848,49 +688,46 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 }
             }
         }
-        if (!targetedSwapGroup && recallTerms != null && merged.size() < MAX_RECALL_TERMS) {
-            for (String raw : recallTerms) {
-                String valid = sanitizeRecallTerm(raw);
-                if (valid != null && !NON_PRODUCT_TERMS.contains(valid)) {
-                    merged.add(valid);
-                    if (merged.size() >= MAX_RECALL_TERMS) break;
-                }
+        if (!recallTermsFirst) appendFilteredRecallTerms(merged, recallTerms);
+        return merged.isEmpty() ? (recallTerms == null ? List.of() : recallTerms) : List.copyOf(merged);
+    }
+
+    private static void appendFilteredRecallTerms(LinkedHashSet<String> sink, List<String> recallTerms) {
+        if (recallTerms == null || sink.size() >= MAX_RECALL_TERMS) return;
+        for (String raw : recallTerms) {
+            String valid = sanitizeRecallTerm(raw);
+            if (valid != null && !NON_PRODUCT_TERMS.contains(valid)) {
+                sink.add(valid);
+                if (sink.size() >= MAX_RECALL_TERMS) break;
             }
         }
-        return merged.isEmpty() ? (recallTerms == null ? List.of() : recallTerms) : List.copyOf(merged);
     }
 
     private static List<String> extractEnumeratedItems(String safeQuestion) {
         if (safeQuestion == null || safeQuestion.isBlank()) return List.of();
         LinkedHashSet<String> items = new LinkedHashSet<>();
         for (String sentence : CLAUSE_SENTENCE_SPLIT.split(safeQuestion)) {
-            if (sentence == null || sentence.isBlank()) continue;
-            if (!ENUMERATION_SPLIT.matcher(sentence).find()) continue;
-            String withoutBudget = BUDGET_NOISE_PATTERN.matcher(sentence).replaceAll(" ");
-            String[] parts = ENUMERATION_SPLIT.split(withoutBudget);
+            if (sentence == null || sentence.isBlank() || !ENUMERATION_SPLIT.matcher(sentence).find()) continue;
+            String[] parts = ENUMERATION_SPLIT.split(BUDGET_NOISE_PATTERN.matcher(sentence).replaceAll(" "));
             if (parts.length < 2) continue;
             List<String> sentenceItems = new ArrayList<>();
             for (String rawPart : parts) {
                 String cleaned = cleanClauseToken(rawPart);
-                if (cleaned != null) {
-                    sentenceItems.add(cleaned);
-                }
+                if (cleaned != null) sentenceItems.add(cleaned);
             }
-            if (sentenceItems.size() >= 2) {
-                items.addAll(sentenceItems);
-            }
+            if (sentenceItems.size() >= 2) items.addAll(sentenceItems);
         }
         return List.copyOf(items);
     }
 
-    private static List<String> extractCompoundCategoryKeywords(String safeQuestion) {
+    private static List<CategoryRule> extractCompoundRules(String safeQuestion) {
         if (safeQuestion == null || safeQuestion.isBlank()) return List.of();
-        List<String> matched = new ArrayList<>();
+        List<CategoryRule> matched = new ArrayList<>();
         String remaining = safeQuestion;
-        for (String keyword : COMPOUND_CATEGORY_KEYWORDS) {
-            if (remaining.contains(keyword)) {
-                matched.add(keyword);
-                remaining = remaining.replace(keyword, " ");
+        for (CategoryRule rule : COMPOUND_RULES) {
+            if (remaining.contains(rule.keyword())) {
+                matched.add(rule);
+                remaining = remaining.replace(rule.keyword(), " ");
             }
         }
         return List.copyOf(matched);
@@ -900,22 +737,12 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         List<String> cleaned = new ArrayList<>();
         for (String raw : recallTerms) {
             String term = sanitizeRecallTerm(raw);
-            if (term != null && !NON_PRODUCT_TERMS.contains(term) && !cleaned.contains(term)) {
-                cleaned.add(term);
-            }
+            if (term != null && !NON_PRODUCT_TERMS.contains(term) && !cleaned.contains(term)) cleaned.add(term);
         }
         List<String> distinct = new ArrayList<>();
         for (String candidate : cleaned) {
-            boolean coveredByLonger = false;
-            for (String other : cleaned) {
-                if (other.length() > candidate.length() && other.contains(candidate)) {
-                    coveredByLonger = true;
-                    break;
-                }
-            }
-            if (!coveredByLonger) {
-                distinct.add(candidate);
-            }
+            boolean covered = cleaned.stream().anyMatch(other -> other.length() > candidate.length() && other.contains(candidate));
+            if (!covered) distinct.add(candidate);
         }
         return distinct;
     }
@@ -931,10 +758,10 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 String suffix2 = sanitizeRecallTerm(stripped.substring(stripped.length() - 2));
                 if (suffix2 != null && !NON_PRODUCT_TERMS.contains(suffix2)) terms.add(suffix2);
             }
-            for (String keyword : COMPOUND_CATEGORY_KEYWORDS) {
-                if (stripped.contains(keyword)) {
-                    for (String expanded : CATEGORY_EXPANSIONS.getOrDefault(keyword, List.of(keyword))) {
-                        String valid = sanitizeRecallTerm(expanded);
+            for (CategoryRule rule : COMPOUND_RULES) {
+                if (stripped.contains(rule.keyword())) {
+                    for (String exp : rule.expansions()) {
+                        String valid = sanitizeRecallTerm(exp);
                         if (valid != null) terms.add(valid);
                     }
                 }
@@ -952,34 +779,27 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         String clean = sanitizeRecallTerm(rawItem);
         if (clean == null || NON_PRODUCT_TERMS.contains(clean)) return;
         LinkedHashSet<String> expanded = new LinkedHashSet<>();
-        List<String> directExpansion = CATEGORY_EXPANSIONS.get(clean);
-        if (directExpansion != null) {
-            for (String candidate : directExpansion) {
+        CategoryRule direct = RULE_BY_KEYWORD.get(clean);
+        if (direct != null) {
+            for (String candidate : direct.expansions()) {
                 String valid = sanitizeRecallTerm(candidate);
                 if (valid != null) expanded.add(valid);
             }
         } else {
             expanded.add(clean);
-            // 对 3~8 字复合商品名（如“无籽青提”“全麦面包”“原味酸奶”），补入核心尾词或命中的品类同义词，提高精准度与防饿死能力
-            for (String keyword : COMPOUND_CATEGORY_KEYWORDS) {
-                if (clean.contains(keyword) && !clean.equals(keyword)) {
-                    String validKw = sanitizeRecallTerm(keyword);
+            for (CategoryRule rule : COMPOUND_RULES) {
+                if (clean.contains(rule.keyword()) && !clean.equals(rule.keyword())) {
+                    String validKw = sanitizeRecallTerm(rule.keyword());
                     if (validKw != null) expanded.add(validKw);
                 }
             }
             if (expanded.size() == 1 && clean.length() >= 4 && clean.length() <= 8 && isPureCjk(clean)) {
                 String tail = clean.substring(clean.length() - 2);
-                if (!NON_PRODUCT_TERMS.contains(tail)) {
-                    expanded.add(tail);
-                }
+                if (!NON_PRODUCT_TERMS.contains(tail)) expanded.add(tail);
             }
         }
         List<String> bounded = expanded.stream().limit(MAX_RECALL_TERMS).toList();
-        if (bounded.isEmpty()) return;
-        String key = String.join("|", bounded);
-        if (seenKeys.add(key)) {
-            groups.add(bounded);
-        }
+        if (!bounded.isEmpty() && seenKeys.add(String.join("|", bounded))) groups.add(bounded);
     }
 
     private static String cleanClauseToken(String raw) {
@@ -989,8 +809,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         cleaned = TRAILING_FILLER_PATTERN.matcher(cleaned).replaceFirst("");
         cleaned = LEADING_INTENT_PATTERN.matcher(cleaned).replaceFirst("");
         String valid = sanitizeRecallTerm(cleaned);
-        if (valid == null || NON_PRODUCT_TERMS.contains(valid)) return null;
-        return valid;
+        return valid == null || NON_PRODUCT_TERMS.contains(valid) ? null : valid;
     }
 
     private static String sanitizeRecallTerm(String raw) {
@@ -1002,19 +821,25 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private static boolean isPureCjk(String text) {
         for (int i = 0; i < text.length(); i++) {
-            if (Character.UnicodeScript.of(text.charAt(i)) != Character.UnicodeScript.HAN) {
-                return false;
-            }
+            if (Character.UnicodeScript.of(text.charAt(i)) != Character.UnicodeScript.HAN) return false;
         }
         return true;
     }
 
-    /**
-     * 多轮增量加购（如携带早餐 uiState 时“再加一款水果，总价别超25元”或“加瓶水”）候选保席重排：
-     * 1) 已勾选/保留的画布 SKU 固定排在最前，确保实时价格与库存复验命中；
-     * 2) 匹配本轮新增品类（如 category_code='fruit'）或新增词元的候选紧随其后保席进入前排 shortlist，绝不被历史轮次品类淹没；
-     * 3) 其余召回候选保持原有 RRF 融合相对顺序置后，不丢弃任何可售商品。
-     */
+    private static String buildCandidateHaystack(AiOfferVO candidate, String categoryCode) {
+        StringBuilder sb = new StringBuilder(128);
+        if (candidate.title() != null) sb.append(candidate.title()).append(' ');
+        if (candidate.specKey() != null) sb.append(candidate.specKey()).append(' ');
+        if (candidate.description() != null) sb.append(candidate.description()).append(' ');
+        if (categoryCode != null && !categoryCode.isEmpty()) sb.append(categoryCode).append(' ');
+        if (candidate.attributes() != null && !candidate.attributes().isEmpty()) {
+            for (String v : candidate.attributes().values()) {
+                if (v != null && !v.isEmpty()) sb.append(v).append(' ');
+            }
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
+    }
+
     private static List<AiOfferVO> prioritizeAdditionCandidates(
         List<AiOfferVO> candidates,
         Map<String, SkuOfferVO> offerBySku,
@@ -1022,16 +847,12 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         AdditionRecallIntent additionIntent
     ) {
         Map<String, AiOfferVO> candidateBySku = new LinkedHashMap<>(candidates.size() * 2);
-        for (AiOfferVO candidate : candidates) {
-            candidateBySku.putIfAbsent(candidate.skuId(), candidate);
-        }
+        candidates.forEach(c -> candidateBySku.putIfAbsent(c.skuId(), c));
         List<AiOfferVO> pinned = new ArrayList<>();
         Set<String> placed = new HashSet<>();
         for (String pinnedId : pinnedSkuIds) {
             AiOfferVO matched = candidateBySku.get(pinnedId);
-            if (matched != null && placed.add(pinnedId)) {
-                pinned.add(matched);
-            }
+            if (matched != null && placed.add(pinnedId)) pinned.add(matched);
         }
         List<String> nonCodeTerms = additionIntent
             .additionTerms()
@@ -1044,63 +865,32 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
         for (AiOfferVO candidate : candidates) {
             if (placed.contains(candidate.skuId())) continue;
-            String haystack = (
-                (candidate.title() == null ? "" : candidate.title()) +
-                " " +
-                (candidate.specKey() == null ? "" : candidate.specKey()) +
-                " " +
-                (candidate.description() == null ? "" : candidate.description())
-            ).toLowerCase(Locale.ROOT);
             SkuOfferVO rawOffer = offerBySku.get(candidate.skuId());
             String categoryCode = rawOffer != null && rawOffer.categoryCode() != null ? rawOffer.categoryCode().strip().toLowerCase(Locale.ROOT) : "";
-            boolean matchesDirect = !nonCodeTerms.isEmpty() && matchesAnyTerm(haystack, nonCodeTerms);
-            boolean matchesCategory = !categoryCode.isEmpty() && additionIntent.additionCategoryCodes().contains(categoryCode);
-            if (matchesDirect) {
-                directTermMatches.add(candidate);
-            } else if (matchesCategory) {
-                categoryMatches.add(candidate);
-            } else {
-                remaining.add(candidate);
-            }
+            String haystack = buildCandidateHaystack(candidate, "");
+            if (!nonCodeTerms.isEmpty() && matchesAnyTerm(haystack, nonCodeTerms)) directTermMatches.add(candidate);
+            else if (!categoryCode.isEmpty() && additionIntent.additionCategoryCodes().contains(categoryCode)) categoryMatches.add(candidate);
+            else remaining.add(candidate);
         }
-        if (directTermMatches.isEmpty() && categoryMatches.isEmpty() && pinned.isEmpty()) {
-            return candidates;
-        }
+        if (directTermMatches.isEmpty() && categoryMatches.isEmpty() && pinned.isEmpty()) return candidates;
         List<AiOfferVO> ordered = new ArrayList<>(candidates.size());
         int frontPinnedCount = Math.min(pinned.size(), SHORTLIST_PINNED_FRONT_CAP);
-        for (int i = 0; i < frontPinnedCount; i++) {
-            ordered.add(pinned.get(i));
-        }
+        ordered.addAll(pinned.subList(0, frontPinnedCount));
         ordered.addAll(directTermMatches);
         ordered.addAll(categoryMatches);
-        for (int i = frontPinnedCount; i < pinned.size(); i++) {
-            ordered.add(pinned.get(i));
-        }
+        ordered.addAll(pinned.subList(frontPinnedCount, pinned.size()));
         ordered.addAll(remaining);
         return List.copyOf(ordered);
     }
 
-    /**
-     * 多品类组合请求在单次 SQL 召回后，按诉求分组在内存中轮询交错排布候选报价：
-     * 避免单一高分品类独占前部席位，同时支持 category_code 归桶，并把其余候选作为独立对等桶参与轮询，不丢弃任何候选。
-     */
     private static List<AiOfferVO> diversifyByTermGroups(List<AiOfferVO> candidates, Map<String, SkuOfferVO> offerBySku, List<List<String>> termGroups) {
         List<List<AiOfferVO>> buckets = new ArrayList<>(termGroups.size() + 1);
-        for (int i = 0; i < termGroups.size(); i++) {
-            buckets.add(new ArrayList<>());
-        }
-        List<AiOfferVO> categoryOnlyBucket = new ArrayList<>();
+        for (int i = 0; i < termGroups.size(); i++) buckets.add(new ArrayList<>());
+        List<AiOfferVO> ungrouped = new ArrayList<>();
         for (AiOfferVO candidate : candidates) {
             SkuOfferVO rawOffer = offerBySku == null ? null : offerBySku.get(candidate.skuId());
             String catCode = rawOffer != null && rawOffer.categoryCode() != null ? rawOffer.categoryCode().strip() : "";
-            String haystack = (
-                (candidate.title() == null ? "" : candidate.title()) +
-                " " +
-                (candidate.specKey() == null ? "" : candidate.specKey()) +
-                " " +
-                (candidate.description() == null ? "" : candidate.description()) +
-                (catCode.isEmpty() ? "" : " " + catCode)
-            ).toLowerCase(Locale.ROOT);
+            String haystack = buildCandidateHaystack(candidate, catCode);
             int matchedGroup = -1;
             for (int i = 0; i < termGroups.size(); i++) {
                 if (matchesAnyTerm(haystack, termGroups.get(i))) {
@@ -1108,27 +898,15 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                     break;
                 }
             }
-            if (matchedGroup >= 0) {
-                buckets.get(matchedGroup).add(candidate);
-            } else {
-                categoryOnlyBucket.add(candidate);
-            }
+            if (matchedGroup >= 0) buckets.get(matchedGroup).add(candidate);
+            else ungrouped.add(candidate);
         }
-        if (!categoryOnlyBucket.isEmpty()) {
-            buckets.add(categoryOnlyBucket);
-        }
-        int maxDepth = 0;
-        for (List<AiOfferVO> bucket : buckets) {
-            if (bucket.size() > maxDepth) {
-                maxDepth = bucket.size();
-            }
-        }
+        if (!ungrouped.isEmpty()) buckets.add(ungrouped);
+        int maxDepth = buckets.stream().mapToInt(List::size).max().orElse(0);
         List<AiOfferVO> interleaved = new ArrayList<>(candidates.size());
         for (int depth = 0; depth < maxDepth; depth++) {
             for (List<AiOfferVO> bucket : buckets) {
-                if (depth < bucket.size()) {
-                    interleaved.add(bucket.get(depth));
-                }
+                if (depth < bucket.size()) interleaved.add(bucket.get(depth));
             }
         }
         return List.copyOf(interleaved);
@@ -1136,9 +914,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private static boolean matchesAnyTerm(String haystackLower, List<String> terms) {
         for (String term : terms) {
-            if (term != null && !term.isEmpty() && haystackLower.contains(term)) {
-                return true;
-            }
+            if (term != null && !term.isEmpty() && haystackLower.contains(term)) return true;
         }
         return false;
     }
@@ -1167,8 +943,9 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         if (mention == null || mention.length() < 2 || titleLower == null || titleLower.isBlank()) return false;
         String strippedTitle = titleLower.replaceAll("[（(][^）)]*[）)]", "").replaceAll("\\s+", "");
         String strippedMention = mention.replaceAll("[（(][^）)]*[）)]", "").replaceAll("\\s+", "");
-        if (strippedMention.length() < 2 || strippedTitle.isEmpty()) return false;
-        return strippedTitle.contains(strippedMention) || strippedMention.contains(strippedTitle);
+        return (
+            strippedMention.length() >= 2 && !strippedTitle.isEmpty() && (strippedTitle.contains(strippedMention) || strippedMention.contains(strippedTitle))
+        );
     }
 
     private static List<ProductCandidateSnapshot> sanitizeSnapshots(List<ProductCandidateSnapshot> raw) {
@@ -1193,13 +970,9 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         if (raw == null || raw.isEmpty()) return List.of();
         List<SemanticProductRankVO> result = new ArrayList<>(raw.size());
         for (SemanticProductRankVO rank : raw) {
-            if (rank == null || rank.productId() == null || rank.rank() <= 0) {
-                continue;
-            }
+            if (rank == null || rank.productId() == null || rank.rank() <= 0) continue;
             String productId = rank.productId();
-            if (productId.isBlank() || productId.length() > 64 || !productId.equals(productId.strip()) || hasControlChar(productId)) {
-                continue;
-            }
+            if (productId.isBlank() || productId.length() > 64 || !productId.equals(productId.strip()) || hasControlChar(productId)) continue;
             result.add(rank);
         }
         return result;
@@ -1218,7 +991,6 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         return false;
     }
 
-    /** 兜底过滤下架商品、停用规格及异常报价，确保候选快照只保留可售 SKU。 */
     private static List<SkuOfferVO> filterSellableOffers(List<SkuOfferVO> rawOffers) {
         if (rawOffers == null || rawOffers.isEmpty()) return List.of();
         List<SkuOfferVO> valid = new ArrayList<>(rawOffers.size());
@@ -1246,9 +1018,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         if (rawStocks == null || rawStocks.isEmpty()) return Map.of();
         Map<String, StockVO> stocks = new HashMap<>(Math.max(8, rawStocks.size() * 2));
         for (StockVO stock : rawStocks) {
-            if (stock != null && stock.skuId() != null && !stock.skuId().isBlank()) {
-                stocks.putIfAbsent(stock.skuId(), stock);
-            }
+            if (stock != null && stock.skuId() != null && !stock.skuId().isBlank()) stocks.putIfAbsent(stock.skuId(), stock);
         }
         return stocks;
     }
@@ -1278,13 +1048,9 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         }
     }
 
-    private SemanticRecallOutcome awaitSemanticRecall(String query, Future<VectorSyncModels.SemanticSearchResult> future, long deadlineNanos, long timeoutMs) {
-        if (query == null || query.isBlank()) {
-            return new SemanticRecallOutcome(List.of(), null, false, null);
-        }
-        if (future == null) {
-            return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
-        }
+    private SemanticRecallOutcome awaitSemanticRecall(String query, Future<VectorSyncModels.SemanticSearchResult> future, long deadlineNanos) {
+        if (query == null || query.isBlank()) return new SemanticRecallOutcome(List.of(), null, false, null);
+        if (future == null) return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
         try {
             final VectorSyncModels.SemanticSearchResult result;
             if (future.isDone()) {
@@ -1299,9 +1065,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 }
                 result = future.get(remainingNanos, TimeUnit.NANOSECONDS);
             }
-            if (result == null) {
-                return new SemanticRecallOutcome(List.of(), null, false, null);
-            }
+            if (result == null) return new SemanticRecallOutcome(List.of(), null, false, null);
             VectorMetaVO meta = result.vectorMeta();
             boolean degraded = meta != null && meta.degraded();
             String reason = meta != null ? meta.degradeReason() : null;
@@ -1310,9 +1074,7 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 String cfg = meta != null ? meta.configuredBackend() : configuredVectorBackend;
                 String eff = meta != null ? meta.effectiveBackend() : cfg;
                 telemetry.recordVectorSearch("product", cfg, eff, degraded, "ok");
-                if (degraded && reason != null && !reason.isBlank()) {
-                    telemetry.recordVectorFallback("product", reason);
-                }
+                if (degraded && reason != null && !reason.isBlank()) telemetry.recordVectorFallback("product", reason);
             }
             if (degraded) {
                 log.warn(
@@ -1346,7 +1108,6 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
                 return new SemanticRecallOutcome(List.of(), null, true, reason);
             }
             if (cause instanceof Error error) throw error;
-            // 向量检索依赖的运行期异常统一显式记录降级并回退词面召回，绝不静默伪装为 0 命中。
             recordProductSemanticDegradation("AI_UNAVAILABLE", FailureDiagnostics.describe(cause), "runtime_error");
             return new SemanticRecallOutcome(List.of(), null, true, "AI_UNAVAILABLE");
         }
@@ -1370,7 +1131,6 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
 
     private record SemanticRecallOutcome(List<SemanticProductRankVO> ranks, VectorMetaVO vectorMeta, boolean degraded, String degradeReason) {}
 
-    /** 语义候选按商品轮询，避免单个商品的多个 SKU 挤占前 12 个候选。 */
     private List<String> semanticSkuOrder(List<SkuOfferVO> offers, List<SemanticProductRankVO> ranks, Set<String> semanticProductIds) {
         Map<String, Integer> rankByProduct = ranks.stream().collect(Collectors.toMap(SemanticProductRankVO::productId, SemanticProductRankVO::rank, Math::min));
         Map<String, List<SkuOfferVO>> byProduct = offers

@@ -36,7 +36,6 @@ from .observability import (
 )
 from .provider import Provider
 from .ranking import reciprocal_rank_fusion, stable_top_k
-from .reranker import CrossEncoderReranker
 from .retrieval_cache import RetrievalCache
 from .vector_backend import (
     LOCAL_INTERNAL_DIM,
@@ -375,6 +374,8 @@ class KnowledgeStore:
     ):
         self.settings = settings
         self.provider = Provider(settings)
+        from .hybrid_retriever import CrossEncoderReranker
+
         self.reranker = CrossEncoderReranker(settings)
         self.lock = threading.RLock()
         self._delete_epoch: dict[str, int] = {}

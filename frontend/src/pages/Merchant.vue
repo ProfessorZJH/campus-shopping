@@ -4,6 +4,13 @@ import MerchantFilterBar from '../components/MerchantFilterBar.vue';
 import MerchantProductEditPanel from '../components/MerchantProductEditPanel.vue';
 import { requestScope } from '../services/request-scope.js';
 import { priceSku } from '../services/page-utils.js';
+import {
+  createEmptyProductAttributesDraft,
+  createEmptySkuSpecDraft,
+  normalizeProductAttributesDraft,
+  serializeProductAttributesPayload,
+  serializeSkuSpecPayload,
+} from '../services/product-attributes';
 import { api, idempotency } from '../services/api.js';
 import AuthDialog from '../components/AuthDialog.vue';
 import ProductImage from '../components/ProductImage.vue';
@@ -52,13 +59,14 @@ export function createEmptyMerchantContextState(defaultCategoryCode = 'food') {
     modal: '',
     activePriceSku: null,
     newPrice: '',
-    skuForm: { specKey: '', price: '' },
+    skuForm: { specKey: '', price: '', specAttributes: createEmptySkuSpecDraft() },
     info: {
       title: '',
       description: '',
       categoryCode: defaultCategoryCode,
       imageUrl: '',
       imageUrls: [],
+      attributes: createEmptyProductAttributesDraft(),
     },
     form: {
       title: '',
@@ -66,7 +74,8 @@ export function createEmptyMerchantContextState(defaultCategoryCode = 'food') {
       categoryCode: defaultCategoryCode,
       imageUrl: '',
       imageUrls: [],
-      skus: [{ specKey: '默认规格', price: '' }],
+      attributes: createEmptyProductAttributesDraft(),
+      skus: [{ specKey: '默认规格', price: '', specAttributes: createEmptySkuSpecDraft() }],
     },
     createImageUploading: false,
     editImageUploading: false,
@@ -142,15 +151,17 @@ export default {
       categoryCode: 'food',
       imageUrl: '',
       imageUrls: [],
-      skus: [{ specKey: '默认规格', price: '4.50' }],
+      attributes: createEmptyProductAttributesDraft(),
+      skus: [{ specKey: '默认规格', price: '4.50', specAttributes: createEmptySkuSpecDraft() }],
     });
-    const skuForm = ref({ specKey: '', price: '' });
+    const skuForm = ref({ specKey: '', price: '', specAttributes: createEmptySkuSpecDraft() });
     const info = ref({
       title: '',
       description: '',
       categoryCode: 'food',
       imageUrl: '',
       imageUrls: [],
+      attributes: createEmptyProductAttributesDraft(),
     });
     const createImageUploading = ref(false);
     const editImageUploading = ref(false);
@@ -282,6 +293,7 @@ export default {
               : p.imageUrl
                 ? [p.imageUrl]
                 : [],
+            attributes: normalizeProductAttributesDraft(p.attributes),
           };
         } else {
           selectedSkuId.value = '';
@@ -393,7 +405,8 @@ export default {
         categoryCode: store.categories.find((c) => c.active)?.code || 'food',
         imageUrl: '',
         imageUrls: [],
-        skus: [{ specKey: '默认规格', price: '' }],
+        attributes: createEmptyProductAttributesDraft(),
+        skus: [{ specKey: '默认规格', price: '', specAttributes: createEmptySkuSpecDraft() }],
       };
       modal.value = 'create';
     }
@@ -405,12 +418,17 @@ export default {
     }
 
     function openAddSku() {
-      skuForm.value = { specKey: '', price: '' };
+      skuForm.value = { specKey: '', price: '', specAttributes: createEmptySkuSpecDraft() };
       modal.value = 'addSku';
     }
 
     function addCreateSku() {
-      if (form.value.skus.length < 20) form.value.skus.push({ specKey: '', price: '' });
+      if (form.value.skus.length < 20)
+        form.value.skus.push({
+          specKey: '',
+          price: '',
+          specAttributes: createEmptySkuSpecDraft(),
+        });
     }
 
     function removeCreateSku(index) {
@@ -449,7 +467,10 @@ export default {
           if (!specKey || specKey.length > 100 || keys.has(specKey))
             throw new Error('规格不能为空且不能重复');
           keys.add(specKey);
-          return { specKey, priceCent: yuanToCent(item.price) };
+          const specAttributes = serializeSkuSpecPayload(item.specAttributes);
+          return specAttributes
+            ? { specKey, priceCent: yuanToCent(item.price), specAttributes }
+            : { specKey, priceCent: yuanToCent(item.price) };
         });
       } catch (e) {
         notify(e.message);
@@ -462,6 +483,7 @@ export default {
         categoryCode: f.categoryCode,
         imageUrl: f.imageUrl || '',
         imageUrls: [...f.imageUrls],
+        attributes: serializeProductAttributesPayload(f.attributes),
         skus,
       };
       saving.value = true;
@@ -493,14 +515,19 @@ export default {
         return;
       }
       let priceCent;
+      let specAttributes;
       try {
         priceCent = yuanToCent(skuForm.value.price);
+        specAttributes = serializeSkuSpecPayload(skuForm.value.specAttributes);
       } catch (e) {
         notify(e.message);
         return;
       }
       const { mutStamp, targetMid, stillCurrent } = beginMutationGuard();
       const productId = selected.value.productId;
+      const skuBody = specAttributes
+        ? { specKey, priceCent, specAttributes }
+        : { specKey, priceCent };
       saving.value = true;
       try {
         await api(
@@ -509,7 +536,7 @@ export default {
             '/products/' +
             encodeURIComponent(productId) +
             '/skus',
-          { method: 'POST', body: { specKey, priceCent } },
+          { method: 'POST', body: skuBody },
         );
         if (!stillCurrent()) return;
         modal.value = '';
@@ -656,6 +683,7 @@ export default {
         categoryCode: info.value.categoryCode,
         imageUrl: info.value.imageUrl || '',
         imageUrls: [...info.value.imageUrls],
+        attributes: serializeProductAttributesPayload(info.value.attributes),
         expectedVersion: selected.value.version,
       };
       saving.value = true;

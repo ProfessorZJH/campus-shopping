@@ -8,7 +8,9 @@ import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.domain.catalog.adapter.repository.IProductImageRepository;
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductCreateCommandEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
@@ -111,9 +113,18 @@ public class CatalogCaseImpl implements ICatalogCase {
     @Transactional(rollbackFor = Exception.class)
     @Override
     public ProductReadModel addSkuToProduct(String actor, String merchant, String productId, String spec, long price) {
+        return addSkuToProduct(actor, merchant, productId, spec, price, SkuSpecAttributesVO.empty());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public ProductReadModel addSkuToProduct(String actor, String merchant, String productId, String spec, long price, SkuSpecAttributesVO specAttributes) {
         access.requirePermission(actor, merchant, "product.write");
         MerchantVO owner = merchants.requireActiveForNewTrade(merchant);
-        ProductAggregate product = catalog.addSku(merchant, productId, spec, price);
+        ProductAggregate product =
+            specAttributes == null || specAttributes.isEmpty()
+                ? catalog.addSku(merchant, productId, spec, price)
+                : catalog.addSku(merchant, productId, spec, price, specAttributes);
         List<String> orderedSkuIds = product
             .getSkus()
             .stream()
@@ -172,9 +183,30 @@ public class CatalogCaseImpl implements ICatalogCase {
         java.util.List<String> imageUrls,
         long version
     ) {
+        editProduct(actor, merchant, product, title, desc, category, image, imageUrls, null, version);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void editProduct(
+        String actor,
+        String merchant,
+        String product,
+        String title,
+        String desc,
+        String category,
+        String image,
+        java.util.List<String> imageUrls,
+        @Nullable ProductAttributesVO attributes,
+        long version
+    ) {
         access.requirePermission(actor, merchant, "product.write");
         MerchantVO owner = merchants.requireActiveForNewTrade(merchant);
-        catalog.edit(merchant, product, title, desc, category, image, imageUrls, version);
+        if (attributes == null) {
+            catalog.edit(merchant, product, title, desc, category, image, imageUrls, version);
+        } else {
+            catalog.edit(merchant, product, title, desc, category, image, imageUrls, attributes, version);
+        }
         syncProductVectorInTransaction(catalog.find(product), owner);
         publishCatalogChanged(product, "PRODUCT_UPDATED");
     }

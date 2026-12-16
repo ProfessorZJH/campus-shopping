@@ -333,15 +333,17 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'PickupResponseDTO': '到店自提履约状态响应',
     'PlatformGovernanceOverviewResponseDTO': '平台运营治理健康总览快照响应',
     'PriceRequestDTO': 'SKU 改价请求体',
+    'ProductAttributesDTO': '商品级受控结构化属性（口味、糖度、咖啡因、饮食标签、适用场景、产品特质、商家短标签与品牌）',
     'ProductImageUploadDTO': '图片上传成功地址响应',
-    'ProductRecommendationsResponseDTO': '商详关联推荐响应（买了又买 + 本店热卖）',
+    'ProductRecommendationsResponseDTO': '商详关联推荐响应（买了又买 + 本店热卖 + 可解释推荐理由）',
     'ProductRequestDTO': '创建或编辑商品请求体',
-    'ProductResponseDTO': '商品完整详情响应（含多图与规格 SKU 列表）',
+    'ProductResponseDTO': '商品完整详情响应（含多图、结构化属性与规格 SKU 列表）',
     'ProductReviewResponseDTO': '单条商品评价响应',
     'ProductReviewSummaryResponseDTO': '商品评分汇总与评价列表响应',
     'ProposalItemResponseDTO': 'AI 加购提案单条推荐 SKU 项',
     'ProposalResponseDTO': 'AI 加购提案响应',
     'PublishRequestDTO': '商品上下架操作请求体',
+    'RecommendationReasonDTO': '首页与商品详情页推荐卡片的可解释推荐理由',
     'RedisTelemetryResponseDTO': '双 Redis 引擎与防刷防爬风控遥测响应',
     'RefundRequestDTO': '买家发起退款申请请求体',
     'RegisterRequestDTO': '用户注册请求体',
@@ -615,6 +617,16 @@ FIELD_DOCS: dict[str, str] = {
     'uiState': '可选导购画布当前交互态上下文（已勾选 SKU、数量及当前页签）',
     'itemQuantities': '可选按 SKU ID 映射的期望数量字典（最多 20 项，单品 1～99）',
     'activeCanvasTab': '画布当前激活页签白名单值（proposal / compare / bag / detail；未知值由服务端忽略）',
+    'attributes': '商品级受控结构化属性对象（口味、糖度、咖啡因、饮食标签、适用场景、特质、短标签与品牌）',
+    'specAttributes': 'SKU 级受控规格属性字典（netVolumeMl / netWeightG / packCount / color / size / powerWatt / rechargeable / unitLabel）',
+    'recommendationReasons': '按商品 ID 映射的可解释推荐理由字典（包含归因编码、短角标与说明）',
+    'flavor': '商品口味枚举值（original / sweet / savory / spicy / sour / bitter / mint，未设置时为 null）',
+    'sugarLevel': '商品糖度枚举值（sugar_free / low_sugar / regular，未设置时为 null）',
+    'caffeine': '商品咖啡因含量枚举值（none / low / high，未设置时为 null）',
+    'dietaryTags': '饮食限制与成分标签枚举数组（vegan / dairy_free / nut_free / gluten_free / low_fat / halal / non_fried）',
+    'scenarios': '校园适用场景枚举数组（morning / lunch / study / late_night / dorm / exam / sport / gift）',
+    'traits': '商品核心特质枚举数组（filling / refreshing / portable / value / instant / wireless / quiet）',
+    'brand': '商品品牌名称（最长 32 字符，未设置时为 null）',
 }
 
 # 按 "DTO.field" 精细覆写存在语境差异的同名字段
@@ -660,6 +672,10 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'UiStateDTO.itemQuantities': '当前在导购画布中调整的 SKU 数量映射（最多 20 项，服务端自动收敛至 1～99）',
     'ConfirmProposalRequestDTO.itemQuantities': '可选按 SKU 指定本次确认加购数量（1～99，缺省回退提案默认数量；事务内实时复验可售库存）',
     'RenameConversationRequestDTO.title': '新的导购会话显示标题（1～60 字符，不含控制字符，首尾空白自动清理）',
+    'ProductAttributesDTO.tags': '商家补充短标签数组（最多 8 个，单标签最长 16 字符）',
+    'RecommendationReasonDTO.code': '推荐归因编码（CATEGORY_PREFERENCE / ATTRIBUTE_MATCH / CO_PURCHASE / RECENT_HOT / NEW_ITEM_EXPLORE / DAYPART_AFFINITY / COLD_START_POPULAR）',
+    'RecommendationReasonDTO.label': '推荐卡片短角标（2～6 字，如“0糖匹配”“新品尝鲜”“共购相似”）',
+    'RecommendationReasonDTO.detail': '基于真实交互、商品属性或库存事实生成的简洁可解释推荐说明',
 }
 
 

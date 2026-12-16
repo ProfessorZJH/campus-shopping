@@ -61,30 +61,11 @@ class _ProviderCore:
     _MAX_RETRIES = 2
 
     def __init__(self, settings: Settings, *, clock: Callable[[], float] | None = None):
-        self.settings = settings
-        self._clock = clock or time.monotonic
-        self.redis_cache = RedisCache(
-            url=settings.redis_url,
-            username=getattr(settings, "redis_username", ""),
-            password=settings.redis_password,
-            namespace=settings.redis_namespace,
-        )
-        self._http_pool = EndpointHttpPool(
-            llm_timeout_seconds=settings.llm_timeout_seconds,
-            embed_proxy=settings.embedding_proxy,
-        )
-        self._embed_breaker = EndpointCircuitBreaker(
-            threshold=self._CB_THRESHOLD,
-            window_seconds=self._CB_WINDOW_SECONDS,
-            open_seconds=self._CB_OPEN_SECONDS,
-            clock=self._clock,
-        )
-        self._llm_breaker = EndpointCircuitBreaker(
-            threshold=self._CB_THRESHOLD,
-            window_seconds=self._CB_WINDOW_SECONDS,
-            open_seconds=self._CB_OPEN_SECONDS,
-            clock=self._clock,
-        )
+        self.settings, self._clock = settings, clock or time.monotonic
+        self.redis_cache = RedisCache(url=settings.redis_url, username=getattr(settings, "redis_username", ""), password=settings.redis_password, namespace=settings.redis_namespace)
+        self._http_pool = EndpointHttpPool(llm_timeout_seconds=settings.llm_timeout_seconds, embed_proxy=settings.embedding_proxy)
+        self._embed_breaker = EndpointCircuitBreaker(threshold=self._CB_THRESHOLD, window_seconds=self._CB_WINDOW_SECONDS, open_seconds=self._CB_OPEN_SECONDS, clock=self._clock)
+        self._llm_breaker = EndpointCircuitBreaker(threshold=self._CB_THRESHOLD, window_seconds=self._CB_WINDOW_SECONDS, open_seconds=self._CB_OPEN_SECONDS, clock=self._clock)
 
     @property
     def _embed_client(self) -> httpx.Client | None: return self._http_pool.embed_client
@@ -316,12 +297,28 @@ class _ProviderCore:
         return result
 
     @observed("llm")
-    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
+    def complete(
+        self,
+        system: str,
+        payload: dict[str, Any],
+        *,
+        timeout_seconds: float | None = None,
+        max_retries: int | None = None,
+        max_completion_tokens: int | None = None,
+        response_schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         s = self.settings
         if not s.llm_key:
             raise RuntimeError("未配置真实模型")
         clean_payload = minimized(payload)
-        data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=False, max_completion_tokens=max_completion_tokens)
+        data = build_chat_request_payload(
+            s.llm_model,
+            system,
+            clean_payload,
+            stream=False,
+            response_schema=response_schema,
+            max_completion_tokens=max_completion_tokens,
+        )
         headers = build_outbound_headers(s.llm_key)
         url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
         audit(s.llm_url, "completion", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
@@ -337,12 +334,30 @@ class _ProviderCore:
             nonlocal attempted
             attempted = True
 
-        def _send(remaining: float) -> dict[str, Any]:
+        def _send_body(req_body: dict[str, Any], remaining: float) -> dict[str, Any]:
             with self._http_client("llm", read_timeout=remaining) as client:
-                req_kwargs: dict[str, Any] = {"headers": headers, "json": data}
+                req_kwargs: dict[str, Any] = {"headers": headers, "json": req_body}
                 if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client():
                     req_kwargs["timeout"] = remaining_timeout(deadline, clock=self._clock, connect_cap=8.0)
                 return _bounded_json(client, "POST", url, limit=MAX_LLM_RESPONSE_BYTES, deadline=deadline, clock=self._clock, **req_kwargs)
+
+        def _send(remaining: float) -> dict[str, Any]:
+            try:
+                return _send_body(data, remaining)
+            except httpx.HTTPStatusError as status_err:
+                code = getattr(getattr(status_err, "response", None), "status_code", None)
+                if response_schema and code in (400, 422) and self._clock() < deadline:
+                    fallback_data = build_chat_request_payload(
+                        s.llm_model,
+                        system,
+                        clean_payload,
+                        stream=False,
+                        response_schema=None,
+                        max_completion_tokens=max_completion_tokens,
+                    )
+                    rem2 = max(0.05, deadline - self._clock())
+                    return _send_body(fallback_data, rem2)
+                raise
 
         try:
             result = run_with_retry(
@@ -487,8 +502,8 @@ class ChatProvider:
     @property
     def is_fast_chat_configured(self) -> bool: return self._core.is_fast_chat_configured
 
-    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
-        return self._core.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens)
+    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None, response_schema: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._core.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens, response_schema=response_schema)
 
     def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
         return self._core.stream_complete(system, payload) if json_mode else self._core.stream_complete(system, payload, json_mode=False)
@@ -504,8 +519,7 @@ class Provider:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._core = _ProviderCore(settings)
-        self.chat = ChatProvider(self._core)
-        self.embedding = EmbeddingProvider(self._core)
+        self.chat, self.embedding = ChatProvider(self._core), EmbeddingProvider(self._core)
 
     @property
     def is_chat_configured(self) -> bool: return self._core.is_chat_configured
@@ -527,8 +541,8 @@ class Provider:
     def redis_connected(self) -> bool: return self.embedding.redis_connected
     def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]: return self.embedding.embed(texts, input_type)
 
-    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None) -> dict[str, Any]:
-        return self.chat.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens)
+    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None, response_schema: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self.chat.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens, response_schema=response_schema)
 
     def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
         return self.chat.stream_complete(system, payload) if json_mode else self.chat.stream_complete(system, payload, json_mode=False)

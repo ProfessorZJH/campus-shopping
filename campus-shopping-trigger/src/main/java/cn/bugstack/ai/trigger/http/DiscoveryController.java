@@ -7,6 +7,7 @@ import cn.bugstack.ai.api.dto.DiscoveryHomeResponseDTO;
 import cn.bugstack.ai.api.dto.FavoriteStatusResponseDTO;
 import cn.bugstack.ai.api.dto.ProductRecommendationsResponseDTO;
 import cn.bugstack.ai.api.dto.ProductResponseDTO;
+import cn.bugstack.ai.api.dto.RecommendationReasonDTO;
 import cn.bugstack.ai.api.dto.RedisTelemetryResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.catalog.IDiscoveryCase;
@@ -14,7 +15,10 @@ import cn.bugstack.ai.domain.identity.model.valobj.RedisTelemetryVO;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -78,6 +82,7 @@ public class DiscoveryController implements IDiscoveryApi {
                 .recommendedProducts(snap.recommendedProducts().stream().map(ApiViews::product).toList())
                 .recentProducts(snap.recentProducts().stream().map(ApiViews::product).toList())
                 .favoriteProductIds(snap.favoriteProductIds())
+                .recommendationReasons(toReasonDTOs(snap.recommendationReasons()))
                 .build();
         });
     }
@@ -90,8 +95,23 @@ public class DiscoveryController implements IDiscoveryApi {
             return ProductRecommendationsResponseDTO.builder()
                 .boughtTogether(snap.boughtTogether().stream().map(ApiViews::product).toList())
                 .sameStoreHot(snap.sameStoreHot().stream().map(ApiViews::product).toList())
+                .recommendationReasons(toReasonDTOs(snap.recommendationReasons()))
                 .build();
         });
+    }
+
+    private static Map<String, RecommendationReasonDTO> toReasonDTOs(Map<String, IDiscoveryCase.RecommendationReason> reasons) {
+        if (reasons == null || reasons.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, RecommendationReasonDTO> mapped = new LinkedHashMap<>(reasons.size());
+        for (Map.Entry<String, IDiscoveryCase.RecommendationReason> entry : reasons.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                var r = entry.getValue();
+                mapped.put(entry.getKey(), new RecommendationReasonDTO(r.code(), r.label(), r.detail()));
+            }
+        }
+        return Collections.unmodifiableMap(mapped);
     }
 
     @Override

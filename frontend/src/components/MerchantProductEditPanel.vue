@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import MerchantAttributesFields from './MerchantAttributesFields.vue';
+import MerchantSkuSpecFields from './MerchantSkuSpecFields.vue';
 import ProductImage from './ProductImage.vue';
 import ProductImageListField from './ProductImageListField.vue';
+import {
+  formatProductAttributeChips,
+  formatSkuSpecSummary,
+  type ProductAttributesDraft,
+  type ProductAttributesPayload,
+  type SkuSpecAttributesDraft,
+} from '../services/product-attributes';
 import { money, skuOf } from '../services/store.js';
 
 export interface MerchantSku {
@@ -10,6 +19,7 @@ export interface MerchantSku {
   priceCent: number;
   status: string;
   available?: number;
+  specAttributes?: Record<string, unknown> | null;
 }
 
 export interface MerchantProduct {
@@ -22,6 +32,7 @@ export interface MerchantProduct {
   images?: { url: string }[];
   status: string;
   version: number;
+  attributes?: ProductAttributesPayload | null;
   skus: MerchantSku[];
 }
 
@@ -31,11 +42,13 @@ export interface MerchantProductInfoDraft {
   categoryCode: string;
   imageUrl: string;
   imageUrls: string[];
+  attributes?: ProductAttributesDraft;
 }
 
 export interface MerchantSkuModalDraft {
   specKey: string;
   price: string;
+  specAttributes?: SkuSpecAttributesDraft;
 }
 
 export interface StockSnapshot {
@@ -157,6 +170,14 @@ function updateInfoImages(imageUrls: string[]) {
   emit('update:info', { ...props.info, imageUrls });
 }
 
+function updateInfoAttributes(attributes: ProductAttributesDraft) {
+  emit('update:info', { ...props.info, attributes });
+}
+
+const selectedAttributeChips = computed(() =>
+  formatProductAttributeChips(props.selected?.attributes),
+);
+
 function stepAdjustment(delta: number) {
   const next = Math.min(1000000, Math.max(1, Number(props.adjustment || 1) + delta));
   emit('update:adjustment', next);
@@ -167,10 +188,17 @@ function onAdjustmentInput(event: Event) {
   emit('update:adjustment', Number.isFinite(parsed) ? parsed : 1);
 }
 
-function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
+function updateSkuModalField(key: 'specKey' | 'price', event: Event) {
   emit('update:skuForm', {
     ...props.skuForm,
     [key]: (event.target as HTMLInputElement).value,
+  });
+}
+
+function updateSkuModalSpec(specAttributes: SkuSpecAttributesDraft) {
+  emit('update:skuForm', {
+    ...props.skuForm,
+    specAttributes,
   });
 }
 </script>
@@ -208,6 +236,11 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
           <i></i>{{ selected.status === 'PUBLISHED' ? '在售' : '未上架' }}
         </span>
       </div>
+    </div>
+    <div v-if="selectedAttributeChips.length" class="inspector-attr-summary">
+      <span v-for="chip in selectedAttributeChips" :key="chip.key" class="inspector-attr-chip">
+        {{ chip.label }}
+      </span>
     </div>
 
     <div class="inspector-tabs">
@@ -342,6 +375,12 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
         :disabled="!owned"
         @input="updateInfoField('description', $event)"
       ></textarea>
+      <MerchantAttributesFields
+        :model-value="info.attributes"
+        :disabled="!owned || saving"
+        id-prefix="edit-attr"
+        @update:model-value="updateInfoAttributes"
+      />
       <label class="field-label">商品主图</label>
       <ProductImageListField
         :model-value="info.imageUrls"
@@ -383,6 +422,15 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
             >{{ sku.status === 'ACTIVE' ? '销售中' : '已停用' }} · 可售
             {{ sku.available ?? '—' }}</small
           >
+          <div v-if="formatSkuSpecSummary(sku.specAttributes).length" class="sku-spec-tags">
+            <span
+              v-for="sp in formatSkuSpecSummary(sku.specAttributes)"
+              :key="sp.key"
+              class="sku-spec-tag"
+            >
+              {{ sp.label }} {{ sp.value }}
+            </span>
+          </div>
         </div>
         <strong>{{ money(sku.priceCent) }}</strong>
         <button
@@ -456,6 +504,12 @@ function updateSkuModalField(key: keyof MerchantSkuModalDraft, event: Event) {
         required
         placeholder="0.00"
         @input="updateSkuModalField('price', $event)"
+      />
+      <MerchantSkuSpecFields
+        :model-value="skuForm.specAttributes"
+        :disabled="saving"
+        id-prefix="add-sku-spec"
+        @update:model-value="updateSkuModalSpec"
       />
       <div class="form-buttons">
         <button type="button" class="outline-button" @click="$emit('close-modal')">取消</button>

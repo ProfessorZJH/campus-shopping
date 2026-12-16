@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import MerchantAttributesFields from './MerchantAttributesFields.vue';
+import MerchantSkuSpecFields from './MerchantSkuSpecFields.vue';
 import ProductImageListField from './ProductImageListField.vue';
+import type {
+  ProductAttributesDraft,
+  SkuSpecAttributesDraft,
+} from '../services/product-attributes';
 
 interface SkuDraft {
   specKey: string;
   price: string;
+  specAttributes?: SkuSpecAttributesDraft;
 }
 interface ProductDraft {
   title: string;
@@ -11,6 +18,7 @@ interface ProductDraft {
   categoryCode: string;
   imageUrl: string;
   imageUrls: string[];
+  attributes?: ProductAttributesDraft;
   skus: SkuDraft[];
 }
 interface Category {
@@ -42,11 +50,18 @@ const emit = defineEmits<{
 function updateField(key: 'title' | 'description' | 'categoryCode', event: Event) {
   emit('update:form', { ...props.form, [key]: (event.target as HTMLInputElement).value });
 }
-function updateSku(index: number, key: keyof SkuDraft, event: Event) {
+function updateSku(index: number, key: 'specKey' | 'price', event: Event) {
   const skus = props.form.skus.map((sku, i) =>
     i === index ? { ...sku, [key]: (event.target as HTMLInputElement).value } : sku,
   );
   emit('update:form', { ...props.form, skus });
+}
+function updateSkuSpec(index: number, specAttributes: SkuSpecAttributesDraft) {
+  const skus = props.form.skus.map((sku, i) => (i === index ? { ...sku, specAttributes } : sku));
+  emit('update:form', { ...props.form, skus });
+}
+function updateAttributes(attributes: ProductAttributesDraft) {
+  emit('update:form', { ...props.form, attributes });
 }
 function updateImages(imageUrls: string[]) {
   emit('update:form', { ...props.form, imageUrls });
@@ -87,32 +102,40 @@ function updateImages(imageUrls: string[]) {
       </option>
     </select>
     <label class="field-label">规格 / 售价（元）</label>
-    <div v-for="(item, index) in form.skus" :key="index" class="sku-create-row">
-      <input
-        class="admin-input"
-        maxlength="100"
-        :value="item.specKey"
-        required
-        placeholder="例如 250ml"
-        @input="updateSku(index, 'specKey', $event)"
+    <div v-for="(item, index) in form.skus" :key="index" class="sku-create-block">
+      <div class="sku-create-row">
+        <input
+          class="admin-input"
+          maxlength="100"
+          :value="item.specKey"
+          required
+          placeholder="例如 250ml"
+          @input="updateSku(index, 'specKey', $event)"
+        />
+        <input
+          class="admin-input"
+          :value="item.price"
+          inputmode="decimal"
+          placeholder="0.00"
+          required
+          @input="updateSku(index, 'price', $event)"
+        />
+        <button
+          type="button"
+          class="outline-button small"
+          :disabled="form.skus.length === 1"
+          :aria-label="'移除规格' + (index + 1)"
+          @click="$emit('remove-sku', index)"
+        >
+          <Icon name="x" :size="15" />
+        </button>
+      </div>
+      <MerchantSkuSpecFields
+        :model-value="item.specAttributes"
+        :disabled="saving || !owned"
+        :id-prefix="'create-sku-' + index"
+        @update:model-value="updateSkuSpec(index, $event)"
       />
-      <input
-        class="admin-input"
-        :value="item.price"
-        inputmode="decimal"
-        placeholder="0.00"
-        required
-        @input="updateSku(index, 'price', $event)"
-      />
-      <button
-        type="button"
-        class="outline-button small"
-        :disabled="form.skus.length === 1"
-        :aria-label="'移除规格' + (index + 1)"
-        @click="$emit('remove-sku', index)"
-      >
-        <Icon name="x" :size="15" />
-      </button>
     </div>
     <button
       type="button"
@@ -131,6 +154,12 @@ function updateImages(imageUrls: string[]) {
       placeholder="选填"
       @input="updateField('description', $event)"
     ></textarea>
+    <MerchantAttributesFields
+      :model-value="form.attributes"
+      :disabled="saving || !owned"
+      id-prefix="create-attr"
+      @update:model-value="updateAttributes"
+    />
     <label class="field-label">商品主图</label>
     <ProductImageListField
       :model-value="form.imageUrls"

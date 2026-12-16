@@ -36,12 +36,37 @@ export interface DiscoveryProductItem {
   skus?: DiscoverySkuItem[];
 }
 
+export interface RecommendationReason {
+  code: string;
+  label: string;
+  detail: string;
+}
+
 export interface DiscoveryHomePayload {
   hotKeywords?: string[];
   recommendedProducts?: DiscoveryProductItem[];
   hotProducts?: DiscoveryProductItem[];
   recentProducts?: DiscoveryProductItem[];
   favoriteProductIds?: string[];
+  recommendationReasons?: Record<string, Partial<RecommendationReason>>;
+}
+
+export function resolveDiscoveryRecommendationReason(
+  discovery: unknown,
+  productId: unknown,
+): RecommendationReason | null {
+  const pid = String(productId || '').trim();
+  if (!pid || !discovery || typeof discovery !== 'object') return null;
+  const map = (discovery as { recommendationReasons?: unknown }).recommendationReasons;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+  const raw = (map as Record<string, unknown>)[pid];
+  if (!raw || typeof raw !== 'object') return null;
+  const entry = raw as Record<string, unknown>;
+  const label = String(entry.label ?? '').trim();
+  const detail = String(entry.detail ?? '').trim();
+  const code = String(entry.code ?? '').trim();
+  if (!label && !detail) return null;
+  return { code, label, detail };
 }
 
 export interface CategoryNavItem {
@@ -422,6 +447,10 @@ const discoveryFloors = computed(() =>
     ? normalizeDiscoveryFloors(props.discovery)
     : [],
 );
+
+function reasonOf(productId: string): RecommendationReason | null {
+  return resolveDiscoveryRecommendationReason(props.discovery, productId);
+}
 
 function launchAiGuide(promptText?: string) {
   const clean = String(promptText ?? aiDraft.value ?? '').trim();
@@ -969,11 +998,28 @@ onUnmounted(() => {
           :key="p.productId"
           type="button"
           class="discovery-product"
+          :title="reasonOf(p.productId)?.detail || undefined"
           @click="go('/product/' + pathId(p.productId))"
         >
-          <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
+          <div class="home-product-photo">
+            <ProductImage :src="p.imageUrl" alt="" />
+            <span
+              v-if="reasonOf(p.productId)?.label"
+              class="discovery-reason-badge"
+              :title="reasonOf(p.productId)?.detail || undefined"
+            >
+              {{ reasonOf(p.productId)?.label }}
+            </span>
+          </div>
           <div class="home-product-info">
             <span>{{ p.title }}</span>
+            <small
+              v-if="reasonOf(p.productId)?.detail"
+              class="discovery-reason-detail"
+              :title="reasonOf(p.productId)?.detail"
+            >
+              {{ reasonOf(p.productId)?.detail }}
+            </small>
             <b>{{ money(discoveryMinPriceCent(p)) }}</b>
           </div>
         </button>

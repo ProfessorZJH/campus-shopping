@@ -754,13 +754,14 @@ def build_chat_request_payload(
     *,
     stream: bool,
     json_mode: bool = True,
+    response_schema: dict[str, Any] | None = None,
     max_completion_tokens: int | None = None,
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
     token_param: str = "AUTO",
     supports_json_mode: bool = True,
     supports_stream_usage: bool = False,
 ) -> dict[str, Any]:
-    """构造并校验 OpenAI 兼容聊天补全请求体。"""
+    """构造并校验 OpenAI 兼容聊天补全请求体（支持 json_schema Structured Output 与 json_object）。"""
     eff_tokens = 2048 if max_completion_tokens is None else max(64, min(2048, int(max_completion_tokens)))
     token_key = resolve_token_param_name(model, token_param)
     data: dict[str, Any] = {
@@ -772,9 +773,12 @@ def build_chat_request_payload(
             {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
         ],
     }
-    # 纯文本解说流（json_mode=False）、关闭 JSON 模式与星火兼容接口不强制 response_format；结构化解析保留 JSON mode。
+    # 纯文本解说流（json_mode=False）、关闭 JSON 模式与星火兼容接口不强制 response_format；结构化解析支持 json_schema 或 json_object。
     if json_mode and supports_json_mode and not model.startswith("spark-"):
-        data["response_format"] = {"type": "json_object"}
+        if isinstance(response_schema, dict) and response_schema:
+            data["response_format"] = {"type": "json_schema", "json_schema": response_schema}
+        else:
+            data["response_format"] = {"type": "json_object"}
     if stream and supports_stream_usage:
         data["stream_options"] = {"include_usage": True}
     assert_payload_size(data, max_bytes, "模型请求")

@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS cat_category (
 CREATE TABLE IF NOT EXISTS cat_product (
  id VARCHAR(36) PRIMARY KEY, merchant_id VARCHAR(36) NOT NULL, store_id VARCHAR(36) NOT NULL, title VARCHAR(100) NOT NULL,
  description TEXT NOT NULL, image_url VARCHAR(255) NOT NULL, category_code VARCHAR(32) NOT NULL, status VARCHAR(20) NOT NULL, version BIGINT NOT NULL DEFAULT 0,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), KEY ix_product_merchant(merchant_id,status), KEY ix_product_merchant_newest(merchant_id,status,created_at DESC,id), KEY ix_product_public_newest(status,created_at DESC,id,merchant_id), KEY ix_product_category(category_code,status)
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), attributes_json JSON NULL COMMENT '商品级结构化属性(flavor/sugarLevel/caffeine/dietaryTags/scenarios/traits/tags/brand)', KEY ix_product_merchant(merchant_id,status), KEY ix_product_merchant_newest(merchant_id,status,created_at DESC,id), KEY ix_product_public_newest(status,created_at DESC,id,merchant_id), KEY ix_product_category(category_code,status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS cat_product_image (
@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS cat_product_image_upload (
 CREATE TABLE IF NOT EXISTS cat_sku (
  id VARCHAR(36) PRIMARY KEY, product_id VARCHAR(36) NOT NULL, merchant_id VARCHAR(36) NOT NULL, store_id VARCHAR(36) NOT NULL,
  spec_key VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL, price_cent BIGINT NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', version BIGINT NOT NULL DEFAULT 0,
+ spec_attributes_json JSON NULL COMMENT 'SKU级结构化数值与规格属性(netVolumeMl/netWeightG/packCount等)',
  UNIQUE KEY uk_sku_spec(product_id,spec_key), CONSTRAINT ck_sku_price CHECK (price_cent > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -391,3 +392,4 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261208_01','c00889
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261211_01','3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261216_01','7d531e15116e136ddb77820e9a453231e76b36d51771ab501279ba9c343bdaaa' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261216_02','82e3bc074b5acc1343ac0c7c4619e280fee37e7042802117cd294db0727fe003' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261217_01','018787bbead4da740b1e3fd9c8648d7c4c6e4debf7734c7b925a0f521d877eae' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;

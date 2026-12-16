@@ -145,8 +145,19 @@ public class CatalogQueryRepository implements ICatalogQueryRepository {
             p.getVersion(),
             ss
                 .stream()
-                .map(s -> new ProductSkuEntity(s.getId(), s.getSpecKey(), s.getPriceCent(), s.getStatus(), s.getVersion()))
-                .toList()
+                .map(s ->
+                    new ProductSkuEntity(
+                        s.getId(),
+                        s.getSpecKey(),
+                        s.getPriceCent(),
+                        s.getStatus(),
+                        s.getVersion(),
+                        SkuSpecAttributesVO.nonNull(s.getSpecAttributesJson())
+                    )
+                )
+                .toList(),
+            ProductAttributesVO.nonNull(p.getAttributesJson()),
+            p.getCreatedAt()
         );
     }
 }

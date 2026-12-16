@@ -23589,6 +23589,13 @@
               "type": "string"
             },
             "description": "当前登录用户已收藏的商品 ID 列表"
+          },
+          "recommendationReasons": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecommendationReasonDTO"
+            },
+            "description": "按商品 ID 映射的可解释推荐理由字典（包含归因编码、短角标与说明）"
           }
         },
         "description": "首页发现聚合响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/DiscoveryHomeResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -23597,7 +23604,8 @@
           "hotProducts",
           "recommendedProducts",
           "recentProducts",
-          "favoriteProductIds"
+          "favoriteProductIds",
+          "recommendationReasons"
         ],
         "x-nullable-fields": [],
         "title": "首页发现聚合响应"
@@ -25449,6 +25457,84 @@
         "additionalProperties": true,
         "title": "SKU 改价请求体"
       },
+      "ProductAttributesDTO": {
+        "type": "object",
+        "properties": {
+          "flavor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "商品口味枚举值（original / sweet / savory / spicy / sour / bitter / mint，未设置时为 null）"
+          },
+          "sugarLevel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "商品糖度枚举值（sugar_free / low_sugar / regular，未设置时为 null）"
+          },
+          "caffeine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "商品咖啡因含量枚举值（none / low / high，未设置时为 null）"
+          },
+          "dietaryTags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "饮食限制与成分标签枚举数组（vegan / dairy_free / nut_free / gluten_free / low_fat / halal / non_fried）"
+          },
+          "scenarios": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "校园适用场景枚举数组（morning / lunch / study / late_night / dorm / exam / sport / gift）"
+          },
+          "traits": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "商品核心特质枚举数组（filling / refreshing / portable / value / instant / wireless / quiet）"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "maxItems": 8,
+            "description": "商家补充短标签数组（最多 8 个，单标签最长 16 字符）"
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32,
+            "description": "商品品牌名称（最长 32 字符，未设置时为 null）"
+          }
+        },
+        "description": "商品级受控结构化属性（口味、糖度、咖啡因、饮食标签、适用场景、产品特质、商家短标签与品牌）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProductAttributesDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "title": "商品级受控结构化属性（口味、糖度、咖啡因、饮食标签、适用场景、产品特质、商家短标签与品牌）"
+      },
       "ProductImageUploadDTO": {
         "type": "object",
         "properties": {
@@ -25480,15 +25566,23 @@
               "$ref": "#/components/schemas/ProductResponseDTO"
             },
             "description": "同门店热门在售商品推荐列表"
+          },
+          "recommendationReasons": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RecommendationReasonDTO"
+            },
+            "description": "按商品 ID 映射的可解释推荐理由字典（包含归因编码、短角标与说明）"
           }
         },
-        "description": "商详关联推荐响应（买了又买 + 本店热卖）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProductRecommendationsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "description": "商详关联推荐响应（买了又买 + 本店热卖 + 可解释推荐理由）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProductRecommendationsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
         "required": [
           "boughtTogether",
-          "sameStoreHot"
+          "sameStoreHot",
+          "recommendationReasons"
         ],
         "x-nullable-fields": [],
-        "title": "商详关联推荐响应（买了又买 + 本店热卖）"
+        "title": "商详关联推荐响应（买了又买 + 本店热卖 + 可解释推荐理由）"
       },
       "ProductRequestDTO": {
         "type": "object",
@@ -25545,6 +25639,17 @@
             "minItems": 1,
             "maxItems": 20,
             "description": "商品规格 SKU 列表"
+          },
+          "attributes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductAttributesDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "商品级受控结构化属性对象（口味、糖度、咖啡因、饮食标签、适用场景、特质、短标签与品牌）（可选商品级受控结构化属性（口味、糖度、咖啡因、饮食标签、场景、特质、商家短标签与品牌）。）"
           },
           "expectedVersion": {
             "type": "integer",
@@ -25626,6 +25731,10 @@
             "format": "int64",
             "description": "乐观锁版本号或知识文档递增版本号"
           },
+          "attributes": {
+            "$ref": "#/components/schemas/ProductAttributesDTO",
+            "description": "商品级受控结构化属性对象（口味、糖度、咖啡因、饮食标签、适用场景、特质、短标签与品牌）"
+          },
           "skus": {
             "type": "array",
             "items": {
@@ -25636,7 +25745,7 @@
             "description": "商品规格 SKU 列表"
           }
         },
-        "description": "商品完整详情响应（含多图与规格 SKU 列表）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProductResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "description": "商品完整详情响应（含多图、结构化属性与规格 SKU 列表）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ProductResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
         "required": [
           "productId",
           "merchantId",
@@ -25651,10 +25760,11 @@
           "images",
           "status",
           "version",
+          "attributes",
           "skus"
         ],
         "x-nullable-fields": [],
-        "title": "商品完整详情响应（含多图与规格 SKU 列表）"
+        "title": "商品完整详情响应（含多图、结构化属性与规格 SKU 列表）"
       },
       "ProductReviewResponseDTO": {
         "type": "object",
@@ -25898,6 +26008,30 @@
         "x-constraint-source": "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/CatalogController.java",
         "additionalProperties": true,
         "title": "商品上下架操作请求体"
+      },
+      "RecommendationReasonDTO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "推荐归因编码（CATEGORY_PREFERENCE / ATTRIBUTE_MATCH / CO_PURCHASE / RECENT_HOT / NEW_ITEM_EXPLORE / DAYPART_AFFINITY / COLD_START_POPULAR）"
+          },
+          "label": {
+            "type": "string",
+            "description": "推荐卡片短角标（2～6 字，如“0糖匹配”“新品尝鲜”“共购相似”）"
+          },
+          "detail": {
+            "type": "string",
+            "description": "基于真实交互、商品属性或库存事实生成的简洁可解释推荐说明"
+          }
+        },
+        "description": "首页与商品详情页推荐卡片的可解释推荐理由。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/RecommendationReasonDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "code",
+          "label",
+          "detail"
+        ],
+        "title": "首页与商品详情页推荐卡片的可解释推荐理由"
       },
       "RedisTelemetryResponseDTO": {
         "type": "object",
@@ -26378,6 +26512,15 @@
             "minimum": 1,
             "maximum": 100000000,
             "description": "商品 SKU 单价（整数分，大于 0）（金额单位为整数分。）"
+          },
+          "specAttributes": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "maxProperties": 8,
+            "description": "SKU 级受控规格属性字典（netVolumeMl / netWeightG / packCount / color / size / powerWatt / rechargeable / unitLabel）（可选 SKU 级受控规格属性字典（netVolumeMl / netWeightG / packCount / color / size / powerWatt / rechargeable / unitLabel）。）"
           }
         },
         "description": "新增商品 SKU 规格请求体。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/SkuRequestDTO.java（字段类型来自源码；必填以领域规则为准）；业务约束经专项核对，未知属性忽略，身份/角色不从附加字段读取。",
@@ -26422,6 +26565,11 @@
             "type": "integer",
             "format": "int64",
             "description": "当前可售库存数量（onHand - reserved）"
+          },
+          "specAttributes": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "SKU 级受控规格属性字典（netVolumeMl / netWeightG / packCount / color / size / powerWatt / rechargeable / unitLabel）"
           }
         },
         "description": "商品 SKU 规格报价与实时库存响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/SkuResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -26431,7 +26579,8 @@
           "priceCent",
           "status",
           "quoteVersion",
-          "available"
+          "available",
+          "specAttributes"
         ],
         "x-nullable-fields": [],
         "title": "商品 SKU 规格报价与实时库存响应"

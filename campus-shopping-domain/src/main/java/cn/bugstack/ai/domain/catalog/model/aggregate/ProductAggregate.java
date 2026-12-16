@@ -5,10 +5,12 @@ import static cn.bugstack.ai.types.common.Checks.require;
 import static cn.bugstack.ai.types.common.Checks.text;
 
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductImageRef;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.types.enums.ResponseCode;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -23,8 +25,10 @@ public final class ProductAggregate {
 
     private final String id, merchantId, storeId;
     private String title, description, categoryCode, imageUrl;
+    private ProductAttributesVO attributes;
     private ProductStatusEnumVO status;
     private final long version;
+    private final Instant createdAt;
     private final List<ProductSkuEntity> skus;
 
     public ProductAggregate(
@@ -39,6 +43,39 @@ public final class ProductAggregate {
         long version,
         List<ProductSkuEntity> skus
     ) {
+        this(id, merchantId, storeId, title, description, categoryCode, imageUrl, status, version, skus, ProductAttributesVO.empty(), null);
+    }
+
+    public ProductAggregate(
+        String id,
+        String merchantId,
+        String storeId,
+        String title,
+        String description,
+        String categoryCode,
+        String imageUrl,
+        String status,
+        long version,
+        List<ProductSkuEntity> skus,
+        ProductAttributesVO attributes
+    ) {
+        this(id, merchantId, storeId, title, description, categoryCode, imageUrl, status, version, skus, attributes, null);
+    }
+
+    public ProductAggregate(
+        String id,
+        String merchantId,
+        String storeId,
+        String title,
+        String description,
+        String categoryCode,
+        String imageUrl,
+        String status,
+        long version,
+        List<ProductSkuEntity> skus,
+        ProductAttributesVO attributes,
+        Instant createdAt
+    ) {
         this.id = cleanText(id, "商品ID", 36);
         this.merchantId = cleanText(merchantId, "商户ID", 36);
         this.storeId = cleanText(storeId, "门店ID", 36);
@@ -46,9 +83,11 @@ public final class ProductAggregate {
         this.description = cleanOptional(description, 5000);
         this.categoryCode = cleanText(categoryCode, "类别", 32);
         this.imageUrl = cleanImageUrl(imageUrl);
+        this.attributes = ProductAttributesVO.nonNull(attributes);
         require(version >= 0, ResponseCode.STATE_CONFLICT);
         this.status = ProductStatusEnumVO.fromCode(status);
         this.version = version;
+        this.createdAt = createdAt;
         this.skus = new ArrayList<>();
         if (skus != null) for (ProductSkuEntity sku : skus) addSku(sku);
     }
@@ -66,7 +105,7 @@ public final class ProductAggregate {
         String normalizedKey = normalizeSpecKey(key);
         require(!normalizedKey.isEmpty(), ResponseCode.ILLEGAL_PARAMETER);
         require(skus.stream().noneMatch(s -> s.id().equals(cleanSkuId) || normalizeSpecKey(s.specKey()).equals(normalizedKey)), ResponseCode.SKU_DUPLICATE);
-        skus.add(new ProductSkuEntity(cleanSkuId, key, sku.priceCent(), sku.status(), sku.version()));
+        skus.add(new ProductSkuEntity(cleanSkuId, key, sku.priceCent(), sku.status(), sku.version(), sku.specAttributes()));
     }
 
     public void changePrice(String skuId, long price, long expectedVersion) {
@@ -77,7 +116,7 @@ public final class ProductAggregate {
         for (int i = 0; i < skus.size(); i++) {
             ProductSkuEntity s = skus.get(i);
             if (s.id().equals(cleanSkuId)) {
-                skus.set(i, new ProductSkuEntity(s.id(), s.specKey(), price, s.status(), s.version() + 1));
+                skus.set(i, new ProductSkuEntity(s.id(), s.specKey(), price, s.status(), s.version() + 1, s.specAttributes()));
                 return;
             }
         }
@@ -103,13 +142,17 @@ public final class ProductAggregate {
                         .count() > 1,
                 ResponseCode.PRODUCT_UNAVAILABLE
             );
-            skus.set(i, new ProductSkuEntity(sku.id(), sku.specKey(), sku.priceCent(), target.getCode(), sku.version() + 1));
+            skus.set(i, new ProductSkuEntity(sku.id(), sku.specKey(), sku.priceCent(), target.getCode(), sku.version() + 1, sku.specAttributes()));
             return true;
         }
         throw new cn.bugstack.ai.types.exception.AppException(ResponseCode.NOT_FOUND);
     }
 
     public void changeInfo(String title, String desc, String category, String image, long expected) {
+        changeInfo(title, desc, category, image, null, expected);
+    }
+
+    public void changeInfo(String title, String desc, String category, String image, ProductAttributesVO nextAttributes, long expected) {
         require(expected >= 0, ResponseCode.ILLEGAL_PARAMETER);
         String checkedTitle = cleanText(title, "商品名称", 100);
         String checkedDescription = cleanOptional(desc, 5000);
@@ -121,6 +164,9 @@ public final class ProductAggregate {
         this.description = checkedDescription;
         this.categoryCode = checkedCategory;
         this.imageUrl = checkedImage;
+        if (nextAttributes != null) {
+            this.attributes = nextAttributes;
+        }
     }
 
     public void publish() {
@@ -208,5 +254,13 @@ public final class ProductAggregate {
 
     public List<ProductSkuEntity> getSkus() {
         return List.copyOf(skus);
+    }
+
+    public ProductAttributesVO getAttributes() {
+        return attributes;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }

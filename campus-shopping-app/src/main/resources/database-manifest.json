@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "5b7615f36ef6266486db707ae6fd37ec92ebb4a5f1e6e0fa4f519db18defbb42",
+  "schemaFingerprint": "16018c4520735846dd3bf8746a2be9aa697967e0387e7462aea87436e8d16dc6",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -131,6 +131,11 @@
       "version": "V20261216_02",
       "file": "V20261216_02__drop_legacy_outbox_and_checkpoint.sql",
       "sha256": "82e3bc074b5acc1343ac0c7c4619e280fee37e7042802117cd294db0727fe003"
+    },
+    {
+      "version": "V20261217_01",
+      "file": "V20261217_01__product_sku_structured_attributes.sql",
+      "sha256": "018787bbead4da740b1e3fd9c8648d7c4c6e4debf7734c7b925a0f521d877eae"
     }
   ]
 }

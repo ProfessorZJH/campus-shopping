@@ -1,15 +1,20 @@
 package cn.bugstack.ai.domain.catalog.model.entity;
 
-import java.time.*;
-import java.util.*;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 
 /** 商品聚合内的 SKU 实体快照。 */
-public record ProductSkuEntity(String id, String specKey, long priceCent, String status, long version) {
-    public ProductSkuEntity {
-        cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO.fromCode(status);
+public record ProductSkuEntity(String id, String specKey, long priceCent, String status, long version, SkuSpecAttributesVO specAttributes) {
+    public ProductSkuEntity(String id, String specKey, long priceCent, String status, long version) {
+        this(id, specKey, priceCent, status, version, SkuSpecAttributesVO.empty());
     }
 
-    public cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO state() {
-        return cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO.fromCode(status);
+    public ProductSkuEntity {
+        SkuStatusEnumVO.fromCode(status);
+        specAttributes = SkuSpecAttributesVO.nonNull(specAttributes);
+    }
+
+    public SkuStatusEnumVO state() {
+        return SkuStatusEnumVO.fromCode(status);
     }
 }

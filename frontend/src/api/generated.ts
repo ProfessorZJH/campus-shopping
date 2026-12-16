@@ -160,6 +160,7 @@ export interface DiscoveryHomeResponseDTO {
   recommendedProducts: ProductResponseDTO[];
   recentProducts: ProductResponseDTO[];
   favoriteProductIds: string[];
+  recommendationReasons: Record<string, RecommendationReasonDTO>;
 }
 
 export interface DocumentUploadRequestDTO {
@@ -489,6 +490,17 @@ export interface PriceRequestDTO {
   expectedVersion: number;
 }
 
+export interface ProductAttributesDTO {
+  flavor?: string | null;
+  sugarLevel?: string | null;
+  caffeine?: string | null;
+  dietaryTags?: string[] | null;
+  scenarios?: string[] | null;
+  traits?: string[] | null;
+  tags?: string[] | null;
+  brand?: string | null;
+}
+
 export interface ProductImageUploadDTO {
   url: string;
 }
@@ -496,6 +508,7 @@ export interface ProductImageUploadDTO {
 export interface ProductRecommendationsResponseDTO {
   boughtTogether: ProductResponseDTO[];
   sameStoreHot: ProductResponseDTO[];
+  recommendationReasons: Record<string, RecommendationReasonDTO>;
 }
 
 export interface ProductRequestDTO {
@@ -505,6 +518,7 @@ export interface ProductRequestDTO {
   imageUrl?: string | null;
   imageUrls?: string[] | null;
   skus?: SkuRequestDTO[];
+  attributes?: ProductAttributesDTO | null;
   expectedVersion?: number;
 }
 
@@ -522,6 +536,7 @@ export interface ProductResponseDTO {
   images: ImageResponseDTO[];
   status: 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED';
   version: number;
+  attributes: ProductAttributesDTO;
   skus: SkuResponseDTO[];
 }
 
@@ -567,6 +582,12 @@ export interface ProposalResponseDTO {
 
 export interface PublishRequestDTO {
   published: boolean;
+}
+
+export interface RecommendationReasonDTO {
+  code: string;
+  label: string;
+  detail: string;
 }
 
 export interface RedisTelemetryResponseDTO {
@@ -660,6 +681,7 @@ export interface RouteMetricResponseDTO {
 export interface SkuRequestDTO {
   specKey: string;
   priceCent: number;
+  specAttributes?: Record<string, unknown> | null;
 }
 
 export interface SkuResponseDTO {
@@ -669,6 +691,7 @@ export interface SkuResponseDTO {
   status: 'ACTIVE' | 'INACTIVE';
   quoteVersion: number;
   available: number;
+  specAttributes: Record<string, unknown>;
 }
 
 export interface SkuStatusRequestDTO {

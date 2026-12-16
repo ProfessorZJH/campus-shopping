@@ -161,6 +161,29 @@ def decode_f32_base64(b64: str, expected_dim: int | None = None) -> tuple[bytes,
     return raw, vals
 
 
+def _normalize_attr_scalar(raw_val: Any) -> str:
+    if raw_val is None:
+        return ""
+    if isinstance(raw_val, bool):
+        return "true" if raw_val else "false"
+    if isinstance(raw_val, (int, float)):
+        return str(raw_val) if math.isfinite(raw_val) else ""
+    if isinstance(raw_val, (list, tuple, set, frozenset)):
+        parts: list[str] = []
+        for item in raw_val:
+            for tok in _normalize_attr_scalar(item).split(","):
+                clean = tok.strip()
+                if clean and clean not in parts:
+                    parts.append(clean)
+        return ",".join(parts)
+    parts = []
+    for tok in str(raw_val).split(","):
+        clean = tok.strip()
+        if clean and clean not in parts:
+            parts.append(clean)
+    return ",".join(parts)
+
+
 def _parse_filter_meta(raw: Any) -> tuple[int, dict[str, str]]:
     """从 filter_meta_json 提取 (min_price_cent, attributes)。"""
     if raw is None or raw == "":
@@ -185,7 +208,9 @@ def _parse_filter_meta(raw: Any) -> tuple[int, dict[str, str]]:
     if isinstance(raw_attrs, Mapping):
         for k, v in raw_attrs.items():
             if isinstance(k, str) and k.strip() and v is not None:
-                attrs[k.strip()[:64]] = str(v).strip()[:128]
+                norm_v = _normalize_attr_scalar(v)[:128]
+                if norm_v:
+                    attrs[k.strip()[:64]] = norm_v
     return max(0, min_price), attrs
 
 

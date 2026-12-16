@@ -21,6 +21,11 @@ import {
   updateFavoriteId,
 } from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
+import {
+  formatProductAttributeChips,
+  formatProductAttributeRows,
+  formatSkuSpecSummary,
+} from '../services/product-attributes';
 import { upsertGuestBagItem, countGuestBagQty } from '../services/guest-bag';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
@@ -197,6 +202,14 @@ export default {
         !skus.some((s) => s.status === 'ACTIVE' && Number(s.available) > 0)
       );
     });
+
+    const productAttributeChips = computed(() =>
+      formatProductAttributeChips(product.value?.attributes),
+    );
+    const productAttributeRows = computed(() =>
+      formatProductAttributeRows(product.value?.attributes),
+    );
+    const activeSkuSpecRows = computed(() => formatSkuSpecSummary(sku.value?.specAttributes));
 
     const aiAnalysis = computed(() => {
       const p = product.value;
@@ -622,6 +635,9 @@ export default {
       shareProduct,
       openProductDetail,
       splitTags,
+      productAttributeChips,
+      productAttributeRows,
+      activeSkuSpecRows,
     };
   },
 };
@@ -882,6 +898,39 @@ export default {
             <p v-if="product.description" class="pdp-v2-detail-desc">
               {{ product.description }}
             </p>
+            <div
+              v-if="productAttributeRows.length || activeSkuSpecRows.length"
+              class="pdp-v2-spec-card"
+              aria-label="商品属性与规格参数"
+            >
+              <div class="pdp-v2-spec-head">
+                <h3>商品属性与规格参数</h3>
+                <span v-if="sku?.specKey">{{ sku.specKey }}</span>
+              </div>
+              <dl class="pdp-v2-spec-dl">
+                <div v-for="row in productAttributeRows" :key="row.key" class="pdp-v2-spec-item">
+                  <dt>{{ row.label }}</dt>
+                  <dd>{{ row.value }}</dd>
+                </div>
+                <div
+                  v-for="sp in activeSkuSpecRows"
+                  :key="'sku-' + sp.key"
+                  class="pdp-v2-spec-item"
+                >
+                  <dt>{{ sp.label }}</dt>
+                  <dd>{{ sp.value }}</dd>
+                </div>
+              </dl>
+              <div v-if="productAttributeChips.length" class="pdp-v2-spec-chips">
+                <span
+                  v-for="chip in productAttributeChips"
+                  :key="chip.key"
+                  class="pdp-v2-spec-chip"
+                >
+                  {{ chip.label }}
+                </span>
+              </div>
+            </div>
           </div>
 
           <!-- Tab 2: AI智能导购测评 -->

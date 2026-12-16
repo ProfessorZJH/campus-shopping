@@ -17,4 +17,7 @@ public class SkuResponseDTO {
     private String status;
     private Long quoteVersion;
     private Long available;
+
+    @Builder.Default
+    private Map<String, Object> specAttributes = Map.of();
 }

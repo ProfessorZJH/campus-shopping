@@ -223,7 +223,7 @@
 
 ### `DiscoveryHomeResponseDTO`
 
-`hotKeywords`、`hotProducts`、`recommendedProducts`、`recentProducts`、`favoriteProductIds`
+`hotKeywords`、`hotProducts`、`recommendedProducts`、`recentProducts`、`favoriteProductIds`、`recommendationReasons`
 
 ### `DocumentUploadRequestDTO`
 
@@ -357,21 +357,25 @@
 
 `priceCent`、`expectedVersion`
 
+### `ProductAttributesDTO`
+
+`flavor`、`sugarLevel`、`caffeine`、`dietaryTags`、`scenarios`、`traits`、`tags`、`brand`
+
 ### `ProductImageUploadDTO`
 
 `url`
 
 ### `ProductRecommendationsResponseDTO`
 
-`boughtTogether`、`sameStoreHot`
+`boughtTogether`、`sameStoreHot`、`recommendationReasons`
 
 ### `ProductRequestDTO`
 
-`title`、`description`、`categoryCode`、`imageUrl`、`imageUrls`、`skus`、`expectedVersion`
+`title`、`description`、`categoryCode`、`imageUrl`、`imageUrls`、`skus`、`attributes`、`expectedVersion`
 
 ### `ProductResponseDTO`
 
-`productId`、`merchantId`、`merchantName`、`merchantStoreName`、`merchantLocation`、`storeId`、`title`、`description`、`categoryCode`、`imageUrl`、`images`、`status`、`version`、`skus`
+`productId`、`merchantId`、`merchantName`、`merchantStoreName`、`merchantLocation`、`storeId`、`title`、`description`、`categoryCode`、`imageUrl`、`images`、`status`、`version`、`attributes`、`skus`
 
 ### `ProductReviewResponseDTO`
 
@@ -392,6 +396,10 @@
 ### `PublishRequestDTO`
 
 `published`
+
+### `RecommendationReasonDTO`
+
+`code`、`label`、`detail`
 
 ### `RedisTelemetryResponseDTO`
 
@@ -443,11 +451,11 @@
 
 ### `SkuRequestDTO`
 
-`specKey`、`priceCent`
+`specKey`、`priceCent`、`specAttributes`
 
 ### `SkuResponseDTO`
 
-`skuId`、`specKey`、`priceCent`、`status`、`quoteVersion`、`available`
+`skuId`、`specKey`、`priceCent`、`status`、`quoteVersion`、`available`、`specAttributes`
 
 ### `SkuStatusRequestDTO`
 

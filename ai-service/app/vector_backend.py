@@ -135,8 +135,36 @@ def versioned_collection_name(base_collection: str, model_tag: str, dim: int) ->
     return physical
 
 
+def parse_attribute_tokens(raw_val: Any) -> tuple[str, ...]:
+    """将结构化属性值（单值、逗号拼接多值、列表、布尔或数值）规范化为有序去重原子标签元组。"""
+    if raw_val is None:
+        return ()
+    if isinstance(raw_val, bool):
+        return ("true" if raw_val else "false",)
+    if isinstance(raw_val, (int, float)):
+        return (str(raw_val),) if math.isfinite(raw_val) else ()
+    items = raw_val if isinstance(raw_val, (list, tuple, set, frozenset)) else (raw_val,)
+    out: list[str] = []
+    for item in items:
+        if item is None:
+            continue
+        if isinstance(item, bool):
+            tok_src = "true" if item else "false"
+        else:
+            tok_src = str(item)
+        for tok in tok_src.split(","):
+            clean = tok.strip()
+            if clean and clean not in out:
+                out.append(clean)
+    return tuple(out)
+
+
+def normalize_attribute_value(raw_val: Any) -> str:
+    return ",".join(parse_attribute_tokens(raw_val))
+
+
 def canonical_tags_str(attributes: Mapping[str, Any] | None) -> str:
-    """将商品属性字典编码为定界字符串 `|k=v|...`，保证 Milvus `LIKE "%|k=v|%"` 与 Exact 字典匹配 100% 等价。"""
+    """将商品属性字典编码为定界字符串 `|k=v|...`（多值拆分为独立定界令牌），保证 Milvus `LIKE "%|k=v|%"` 与 Exact 100% 等价。"""
     if not attributes or not isinstance(attributes, Mapping):
         return ""
     parts: list[str] = []
@@ -144,15 +172,58 @@ def canonical_tags_str(attributes: Mapping[str, Any] | None) -> str:
         if not isinstance(k, str):
             continue
         ck = k.strip().replace("|", "").replace("=", "")
-        raw_v = attributes[k]
-        if not ck or raw_v is None:
+        if not ck or _FORBIDDEN_FILTER_TOKEN_RE.search(ck):
             continue
-        cv = str(raw_v).strip().replace("|", "")
-        if not cv or _FORBIDDEN_FILTER_TOKEN_RE.search(ck) or _FORBIDDEN_FILTER_TOKEN_RE.search(cv):
-            continue
-        parts.append(f"|{ck}={cv}|")
+        for tok in parse_attribute_tokens(attributes[k]):
+            cv = tok.replace("|", "").strip()
+            if not cv or _FORBIDDEN_FILTER_TOKEN_RE.search(cv):
+                continue
+            parts.append(f"|{ck}={cv}|")
     joined = "".join(parts)
     return joined[:2048]
+
+
+def matches_structured_attributes(
+    item_attributes: Mapping[str, Any] | None,
+    *,
+    required_attributes: Mapping[str, Any] | None = None,
+    excluded_attributes: Mapping[str, Any] | None = None,
+    category_code: str = "",
+) -> bool:
+    """Exact 向量后端、混合检索层与符号核验器 100% 共用的结构化属性布尔核验函数。"""
+    attrs = item_attributes if isinstance(item_attributes, Mapping) else {}
+
+    def _tokens_for(key: str) -> set[str]:
+        if key in ("categoryCode", "category"):
+            toks = set(parse_attribute_tokens(attrs.get("categoryCode") or attrs.get("category")))
+            if category_code and category_code.strip():
+                toks.add(category_code.strip())
+            return toks
+        return set(parse_attribute_tokens(attrs.get(key)))
+
+    if required_attributes:
+        for k, req_val in required_attributes.items():
+            if req_val is None:
+                continue
+            actual = _tokens_for(k)
+            if isinstance(req_val, (list, tuple, set, frozenset)):
+                options = parse_attribute_tokens(req_val)
+                if options and not (actual & set(options)):
+                    return False
+            else:
+                req_tokens = parse_attribute_tokens(req_val)
+                if not req_tokens or not (set(req_tokens) <= actual):
+                    return False
+
+    if excluded_attributes:
+        for k, exc_val in excluded_attributes.items():
+            if exc_val is None:
+                continue
+            exc_tokens = parse_attribute_tokens(exc_val)
+            if exc_tokens and (_tokens_for(k) & set(exc_tokens)):
+                return False
+
+    return True
 
 
 def _escape_milvus_like(text: str) -> str:
@@ -212,7 +283,8 @@ class VectorFilterSpec:
     scope: str = "product"
     merchant_ids: tuple[str, ...] = ()
     category_codes: tuple[str, ...] = ()
-    attributes: dict[str, str] = field(default_factory=dict)
+    attributes: dict[str, Any] = field(default_factory=dict)
+    excluded_attributes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     min_price_cent: int | None = None
     max_price_cent: int | None = None
     allowed_document_ids: tuple[str, ...] = ()
@@ -226,6 +298,7 @@ class VectorFilterSpec:
             "merchantIds",
             "categoryCodes",
             "attributes",
+            "excludedAttributes",
             "minPriceCent",
             "maxPriceCent",
             "allowedDocumentIds",
@@ -235,6 +308,20 @@ class VectorFilterSpec:
             "onlyActive",
         }
     )
+
+    @staticmethod
+    def _clean_attr_key(raw_key: Any) -> str:
+        ck = _validate_safe_token(raw_key, "属性名", max_len=64)
+        if not _SAFE_ATTR_KEY_RE.fullmatch(ck) or "|" in ck or "=" in ck:
+            raise VectorValidationError("属性名包含非法字符")
+        return ck
+
+    @staticmethod
+    def _clean_attr_token(raw_tok: Any) -> str:
+        cv = _validate_safe_token(str(raw_tok) if raw_tok is not None else "", "属性值", max_len=128)
+        if "|" in cv:
+            raise VectorValidationError("属性值包含非法字符")
+        return cv
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any] | None, *, scope: str = "product") -> VectorFilterSpec:
@@ -255,18 +342,35 @@ class VectorFilterSpec:
             return tuple(dict.fromkeys(_validate_safe_token(x, label) for x in items if x is not None and str(x).strip()))
 
         raw_attrs = raw.get("attributes")
-        clean_attrs: dict[str, str] = {}
+        clean_attrs: dict[str, Any] = {}
         if raw_attrs is not None:
             if not isinstance(raw_attrs, Mapping):
                 raise VectorValidationError("attributes 必须为键值对象")
             for k, v in raw_attrs.items():
-                ck = _validate_safe_token(k, "属性名", max_len=64)
-                if not _SAFE_ATTR_KEY_RE.fullmatch(ck) or "|" in ck or "=" in ck:
-                    raise VectorValidationError("属性名包含非法字符")
-                cv = _validate_safe_token(str(v) if v is not None else "", "属性值", max_len=128)
-                if "|" in cv:
-                    raise VectorValidationError("属性值包含非法字符")
-                clean_attrs[ck] = cv
+                ck = cls._clean_attr_key(k)
+                if isinstance(v, (list, tuple, set, frozenset)):
+                    toks = tuple(cls._clean_attr_token(tok) for tok in parse_attribute_tokens(v))
+                    if not toks:
+                        raise VectorValidationError("属性值不能为空")
+                    clean_attrs[ck] = toks[0] if len(toks) == 1 else toks
+                else:
+                    cv = cls._clean_attr_token(v)
+                    toks = tuple(cls._clean_attr_token(tok) for tok in parse_attribute_tokens(cv))
+                    if not toks:
+                        raise VectorValidationError("属性值不能为空")
+                    clean_attrs[ck] = ",".join(toks)
+
+        raw_excluded = raw.get("excludedAttributes")
+        clean_excluded: dict[str, tuple[str, ...]] = {}
+        if raw_excluded is not None:
+            if not isinstance(raw_excluded, Mapping):
+                raise VectorValidationError("excludedAttributes 必须为键值对象")
+            for k, v in raw_excluded.items():
+                ck = cls._clean_attr_key(k)
+                toks = tuple(cls._clean_attr_token(tok) for tok in parse_attribute_tokens(v))
+                if not toks:
+                    raise VectorValidationError("排除属性值不能为空")
+                clean_excluded[ck] = toks
 
         def _clean_price(key: str) -> int | None:
             val = raw.get(key)
@@ -285,6 +389,7 @@ class VectorFilterSpec:
             merchant_ids=_clean_list("merchantIds", "merchantIds"),
             category_codes=_clean_list("categoryCodes", "categoryCodes"),
             attributes=clean_attrs,
+            excluded_attributes=clean_excluded,
             min_price_cent=_clean_price("minPriceCent"),
             max_price_cent=_clean_price("maxPriceCent"),
             allowed_document_ids=_clean_list("allowedDocumentIds", "allowedDocumentIds"),
@@ -304,12 +409,19 @@ class VectorFilterSpec:
         for c in self.category_codes:
             _validate_safe_token(c, "categoryCode", max_len=32)
         for k, v in self.attributes.items():
-            ck = _validate_safe_token(k, "attributeKey", max_len=64)
-            if not _SAFE_ATTR_KEY_RE.fullmatch(ck) or "|" in ck or "=" in ck:
-                raise VectorValidationError("属性名不合法")
-            cv = _validate_safe_token(v, "attributeValue", max_len=128)
-            if "|" in cv:
+            self._clean_attr_key(k)
+            toks = parse_attribute_tokens(v)
+            if not toks:
                 raise VectorValidationError("属性值不合法")
+            for tok in toks:
+                self._clean_attr_token(tok)
+        for k, v in self.excluded_attributes.items():
+            self._clean_attr_key(k)
+            toks = parse_attribute_tokens(v)
+            if not toks:
+                raise VectorValidationError("排除属性值不合法")
+            for tok in toks:
+                self._clean_attr_token(tok)
         if self.min_price_cent is not None and (isinstance(self.min_price_cent, bool) or self.min_price_cent < 0):
             raise VectorValidationError("minPriceCent 不合法")
         if self.max_price_cent is not None and (isinstance(self.max_price_cent, bool) or self.max_price_cent < 0):
@@ -330,11 +442,16 @@ class VectorFilterSpec:
             _validate_safe_token(bid, "baseId")
 
     def cache_signature(self) -> str:
-        payload = {
+        norm_attrs = [
+            (k, list(v) if isinstance(v, (list, tuple, set, frozenset)) else str(v))
+            for k, v in sorted(self.attributes.items())
+        ]
+        norm_exc = [(k, list(parse_attribute_tokens(v))) for k, v in sorted(self.excluded_attributes.items())]
+        payload: dict[str, Any] = {
             "s": self.scope,
             "m": list(self.merchant_ids),
             "c": list(self.category_codes),
-            "a": sorted(self.attributes.items()),
+            "a": norm_attrs,
             "minP": self.min_price_cent,
             "maxP": self.max_price_cent,
             "docs": list(self.allowed_document_ids),
@@ -343,6 +460,8 @@ class VectorFilterSpec:
             "base": list(self.base_ids),
             "act": self.only_active,
         }
+        if norm_exc:
+            payload["xa"] = norm_exc
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
     def matches_product(self, row: ProductVectorRow) -> bool:
@@ -356,10 +475,14 @@ class VectorFilterSpec:
             return False
         if self.max_price_cent is not None and row.min_price_cent > self.max_price_cent:
             return False
-        if self.attributes:
-            for k, v in self.attributes.items():
-                if row.attributes.get(k) != v:
-                    return False
+        if self.attributes or self.excluded_attributes:
+            if not matches_structured_attributes(
+                row.attributes,
+                required_attributes=self.attributes,
+                excluded_attributes=self.excluded_attributes,
+                category_code=row.category_code,
+            ):
+                return False
         return True
 
     def matches_knowledge(self, row: KnowledgeChunkRow) -> bool:
@@ -400,8 +523,33 @@ class VectorFilterSpec:
             if self.max_price_cent is not None:
                 clauses.append(f"min_price_cent <= {int(self.max_price_cent)}")
             for k in sorted(self.attributes.keys()):
-                token = _escape_milvus_like(f"|{k}={self.attributes[k]}|")
-                clauses.append(f'tags_json like "%{token}%"')
+                raw_v = self.attributes[k]
+                if k in ("categoryCode", "category"):
+                    cat_vals = list(parse_attribute_tokens(raw_v))
+                    if cat_vals:
+                        clauses.append(f"category_code in {json.dumps(cat_vals, ensure_ascii=False)}")
+                    continue
+                if isinstance(raw_v, (list, tuple, set, frozenset)):
+                    opts = parse_attribute_tokens(raw_v)
+                    if len(opts) == 1:
+                        token = _escape_milvus_like(f"|{k}={opts[0]}|")
+                        clauses.append(f'tags_json like "%{token}%"')
+                    elif len(opts) > 1:
+                        or_parts = [f'tags_json like "%{_escape_milvus_like(f"|{k}={opt}|")}%"' for opt in opts]
+                        clauses.append("(" + " or ".join(or_parts) + ")")
+                else:
+                    for tok in parse_attribute_tokens(raw_v):
+                        token = _escape_milvus_like(f"|{k}={tok}|")
+                        clauses.append(f'tags_json like "%{token}%"')
+            for k in sorted(self.excluded_attributes.keys()):
+                exc_vals = parse_attribute_tokens(self.excluded_attributes[k])
+                if k in ("categoryCode", "category"):
+                    if exc_vals:
+                        clauses.append(f"not (category_code in {json.dumps(list(exc_vals), ensure_ascii=False)})")
+                    continue
+                for tok in exc_vals:
+                    token = _escape_milvus_like(f"|{k}={tok}|")
+                    clauses.append(f'not (tags_json like "%{token}%")')
         else:
             batch = list(doc_id_batch) if doc_id_batch is not None else list(self.allowed_document_ids)
             if batch:

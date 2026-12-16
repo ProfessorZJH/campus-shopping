@@ -10,12 +10,14 @@ import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductCreateCommandEntity;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
 import cn.bugstack.ai.domain.catalog.model.valobj.CategoryVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductImageRef;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductImageVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductSortEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.types.common.Checks;
@@ -113,7 +115,7 @@ public class CatalogServiceImpl implements ICatalogService {
         List<ProductSkuEntity> skus = new ArrayList<>(c.skus().size());
         for (ProductSkuEntity s : c.skus()) {
             require(s != null, ResponseCode.ILLEGAL_PARAMETER);
-            skus.add(new ProductSkuEntity(UUID.randomUUID().toString(), s.specKey(), s.priceCent(), SkuStatusEnumVO.ACTIVE.getCode(), 0));
+            skus.add(new ProductSkuEntity(UUID.randomUUID().toString(), s.specKey(), s.priceCent(), SkuStatusEnumVO.ACTIVE.getCode(), 0, s.specAttributes()));
         }
         List<String> imageUrls = checkedImages(c.imageUrls(), c.imageUrl());
         ProductAggregate p = new ProductAggregate(
@@ -126,7 +128,8 @@ public class CatalogServiceImpl implements ICatalogService {
             imageUrls.isEmpty() ? "" : imageUrls.get(0),
             ProductStatusEnumVO.DRAFT.getCode(),
             0,
-            skus
+            skus,
+            c.attributes()
         );
         repository.insert(p);
         images.insertInitial(p.getId(), cleanMerchant, imageUrls);
@@ -155,8 +158,13 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public ProductAggregate addSku(String merchant, String id, String spec, long price) {
+        return addSku(merchant, id, spec, price, SkuSpecAttributesVO.empty());
+    }
+
+    @Override
+    public ProductAggregate addSku(String merchant, String id, String spec, long price, SkuSpecAttributesVO specAttributes) {
         ProductAggregate p = owned(merchant, id);
-        p.addSku(new ProductSkuEntity(UUID.randomUUID().toString(), spec, price, SkuStatusEnumVO.ACTIVE.getCode(), 0));
+        p.addSku(new ProductSkuEntity(UUID.randomUUID().toString(), spec, price, SkuStatusEnumVO.ACTIVE.getCode(), 0, specAttributes));
         repository.save(p);
         // 已持有商品及规格锁；写响应必须取得当前聚合和递增后的版本。
         ProductAggregate reloaded = repository.find(p.getId(), true);
@@ -176,6 +184,21 @@ public class CatalogServiceImpl implements ICatalogService {
     }
 
     public void edit(String merchant, String id, String title, String desc, String category, String image, List<String> imageUrls, long expected) {
+        edit(merchant, id, title, desc, category, image, imageUrls, null, expected);
+    }
+
+    @Override
+    public void edit(
+        String merchant,
+        String id,
+        String title,
+        String desc,
+        String category,
+        String image,
+        List<String> imageUrls,
+        ProductAttributesVO attributes,
+        long expected
+    ) {
         // 先锁定商品并校验商户归属，再校验类目、次级输入与乐观锁版本，避免越权探测及版本冲突时误锁图片表。
         ProductAggregate p = owned(merchant, id);
         String cleanCategory = cleanText(category, "类别", 32);
@@ -191,7 +214,7 @@ public class CatalogServiceImpl implements ICatalogService {
         // null 表示本次未提供图片变更，保持现有相册；空列表表示显式清空。
         List<String> album = resolveAlbum(p.getId(), p.getImageUrl(), explicitAlbum, legacyRequested);
         String nextCover = album == null ? p.getImageUrl() : album.isEmpty() ? "" : album.get(0);
-        p.changeInfo(cleanTitle, cleanDesc, cleanCategory, nextCover, expected);
+        p.changeInfo(cleanTitle, cleanDesc, cleanCategory, nextCover, attributes, expected);
         repository.save(p);
         if (album == null) return;
         // 保证商品主图与相册首图严格一致，杜绝封面漂移。

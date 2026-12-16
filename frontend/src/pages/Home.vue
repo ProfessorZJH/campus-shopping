@@ -2,6 +2,7 @@
 import HomeDiscoveryBanner, {
   discoveryMinPriceCent,
   normalizeDiscoveryFloors,
+  resolveDiscoveryRecommendationReason,
   resolveStorePhoto,
 } from '../components/HomeDiscoveryBanner.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
@@ -829,6 +830,10 @@ export default {
       await stepCardQty(p, 1);
     }
 
+    function recommendationReasonOf(productId) {
+      return resolveDiscoveryRecommendationReason(discovery.value, productId);
+    }
+
     function categoryName(code) {
       return categories.value.find((c) => c.code === code)?.name || code || '校园好物推荐';
     }
@@ -922,6 +927,7 @@ export default {
       stepCardQty,
       quickAdd,
       productTagTone,
+      recommendationReasonOf,
     };
   },
 };
@@ -1479,7 +1485,14 @@ export default {
                   <span>{{ shortStoreLabel(p) }}</span>
                 </span>
                 <span
-                  v-if="available(p) > 0 && categoryAdvantage(p)"
+                  v-if="available(p) > 0 && recommendationReasonOf(p.productId)?.label"
+                  class="product-value-inline-tag is-reason"
+                  :title="recommendationReasonOf(p.productId)?.detail || undefined"
+                >
+                  {{ recommendationReasonOf(p.productId)?.label }}
+                </span>
+                <span
+                  v-else-if="available(p) > 0 && categoryAdvantage(p)"
                   class="product-value-inline-tag"
                 >
                   {{ categoryAdvantage(p) }}
@@ -1665,11 +1678,28 @@ export default {
             :key="p.productId"
             type="button"
             class="discovery-product"
+            :title="recommendationReasonOf(p.productId)?.detail || undefined"
             @click="openDetailInNewTab(p)"
           >
-            <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
+            <div class="home-product-photo">
+              <ProductImage :src="p.imageUrl" alt="" />
+              <span
+                v-if="recommendationReasonOf(p.productId)?.label"
+                class="discovery-reason-badge"
+                :title="recommendationReasonOf(p.productId)?.detail || undefined"
+              >
+                {{ recommendationReasonOf(p.productId)?.label }}
+              </span>
+            </div>
             <div class="home-product-info">
               <span>{{ p.title }}</span>
+              <small
+                v-if="recommendationReasonOf(p.productId)?.detail"
+                class="discovery-reason-detail"
+                :title="recommendationReasonOf(p.productId)?.detail"
+              >
+                {{ recommendationReasonOf(p.productId)?.detail }}
+              </small>
               <b>{{ money(discoveryMinPriceCent(p)) }}</b>
             </div>
           </button>

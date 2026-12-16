@@ -348,6 +348,8 @@ class HistoryItem(StrictModel):
 class Offer(StrictModel):
     skuId: str = Field(max_length=64)
     merchantId: str = Field(max_length=64)
+    productId: str = Field(default="", max_length=64)
+    categoryCode: str = Field(default="", max_length=32)
     title: str = Field(max_length=100)
     specKey: str = Field(max_length=100)
     description: str = Field(default="", max_length=5000)
@@ -421,7 +423,8 @@ class ProductIndexRequest(StrictModel):
 class ProductSearchFilters(StrictModel):
     merchantIds: list[str] = Field(default_factory=list, max_length=100)
     categoryCodes: list[str] = Field(default_factory=list, max_length=64)
-    attributes: dict[str, str] = Field(default_factory=dict, max_length=32)
+    attributes: dict[str, str | list[str]] = Field(default_factory=dict, max_length=32)
+    excludedAttributes: dict[str, str | list[str]] = Field(default_factory=dict, max_length=32)
     minPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
     maxPriceCent: Optional[int] = Field(default=None, ge=0, le=100000000)
     onlyActive: bool = True
@@ -883,6 +886,8 @@ def create_app(settings: Settings | None = None):
             query_kwargs: dict[str, Any] = {}
             if request.uiState is not None:
                 query_kwargs["ui_state"] = request.uiState.model_dump()
+            if request.streamBlocks:
+                query_kwargs["stream_blocks"] = True
             result = answer(
                 store,
                 request.question,

@@ -206,11 +206,42 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
             ? rankingPolicy.rerankWithDaypart(sellableRecommended, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE)
             : limitList(sellableRecommended, DiscoveryRankingPolicy.MAX_HOME_SECTION_SIZE);
         // 统一与 favorites() 相同的公开在售与营业商户过滤口径，避免下架或停业商户商品残留在首页收藏 ID 列表中。
-        List<String> visibleFavoriteIds = projectOrdered(favoriteIds, favoriteHydrated)
+        List<ProductReadModel> visibleFavorites = projectOrdered(favoriteIds, favoriteHydrated);
+        List<String> visibleFavoriteIds = visibleFavorites
             .stream()
             .map(item -> item.product().getId().strip())
             .toList();
-        return new DiscoveryHomeSnapshot(hotKeywords, hotProducts, recommended, recentProducts, visibleFavoriteIds);
+
+        List<ProductReadModel> seedModels = new ArrayList<>(visibleFavorites.size() + recentProducts.size());
+        Set<String> seenSeeds = new HashSet<>();
+        for (ProductReadModel fav : visibleFavorites) {
+            if (seenSeeds.add(fav.product().getId().strip())) seedModels.add(fav);
+        }
+        for (ProductReadModel rec : recentProducts) {
+            if (seenSeeds.add(rec.product().getId().strip())) seedModels.add(rec);
+        }
+        Set<String> coPurchasedWithSeeds = new HashSet<>();
+        if (!anonymousColdStart && redisHub != null && !seedModels.isEmpty()) {
+            int probeCap = Math.min(3, seedModels.size());
+            for (int i = 0; i < probeCap; i++) {
+                String seedId = seedModels.get(i).product().getId().strip();
+                coPurchasedWithSeeds.addAll(
+                    DiscoveryRankingPolicy.sanitizeIds(
+                        readOptionalList(() -> redisHub.coPurchasedProductIds(seedId, CO_PURCHASE_FETCH_LIMIT), "home_seed_co_purchased"),
+                        CO_PURCHASE_FETCH_LIMIT
+                    )
+                );
+            }
+        }
+        Map<String, RecommendationReason> reasons = rankingPolicy.explainHomeRecommendations(
+            recommended,
+            hotProducts,
+            seedModels,
+            new HashSet<>(blendedHotIds),
+            coPurchasedWithSeeds,
+            anonymousColdStart
+        );
+        return new DiscoveryHomeSnapshot(hotKeywords, hotProducts, recommended, recentProducts, visibleFavoriteIds, reasons);
     }
 
     @Override
@@ -246,7 +277,8 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
                 projectSellableExcluding(storeIds, hydrated, excludedIds),
                 DiscoveryRankingPolicy.MAX_RECOMMENDATION_SECTION_SIZE
             );
-            return new ProductRecommendationsSnapshot(boughtTogether, sameStoreHot);
+            Map<String, RecommendationReason> reasons = rankingPolicy.explainProductRecommendations(target, boughtTogether, sameStoreHot);
+            return new ProductRecommendationsSnapshot(boughtTogether, sameStoreHot, reasons);
         }
 
         // 未命中同店热销投影时执行销量排序回源，仅缓存可售且所属商户营业中的商品编号（20s TTL），后续请求均经 publicByIds 实时复验。
@@ -267,7 +299,8 @@ public class DiscoveryCaseImpl implements IDiscoveryCase {
             : limitList(projectSellableOrdered(coIds, hydratePublicByIds(new LinkedHashSet<>(coIds))), DiscoveryRankingPolicy.MAX_RECOMMENDATION_SECTION_SIZE);
         Set<String> excludedIds = buildExclusionIds(normalizedProductId, boughtTogether);
         List<ProductReadModel> sameStoreHot = filterSellableUnique(freshStoreRows, excludedIds, DiscoveryRankingPolicy.MAX_RECOMMENDATION_SECTION_SIZE);
-        return new ProductRecommendationsSnapshot(boughtTogether, sameStoreHot);
+        Map<String, RecommendationReason> reasons = rankingPolicy.explainProductRecommendations(target, boughtTogether, sameStoreHot);
+        return new ProductRecommendationsSnapshot(boughtTogether, sameStoreHot, reasons);
     }
 
     @Override

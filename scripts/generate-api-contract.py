@@ -74,7 +74,7 @@ def dto_schemas():
     for file in sorted(DTO.glob('*.java')):
         s=file.read_text(encoding='utf-8')
         props={}
-        for type_, name in re.findall(r'\bprivate\s+(?!static\b)([\w.<>?,\s]+?)\s+([A-Za-z_]\w*)\s*;',s):
+        for type_, name in re.findall(r'\bprivate\s+(?!static\b)([\w.<>?,\s]+?)\s+([A-Za-z_]\w*)\s*(?:=[^;]+)?;',s):
             props[name] = java_type_schema(type_)
         if re.search(r'\brecord\s+'+re.escape(file.stem)+r'\s*[<(]',s):
             mt=re.search(r'\brecord\s+'+re.escape(file.stem)+r'[^\(]*\(([^)]*)\)',s,re.S)

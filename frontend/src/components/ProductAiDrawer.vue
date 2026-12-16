@@ -8,6 +8,11 @@ import { go, money, notify, preview, store } from '../services/store.js';
 import { pathId } from '../services/page-utils.js';
 import { designTheme } from '../services/design-theme.js';
 import { upsertGuestBagItem, countGuestBagQty } from '../services/guest-bag';
+import {
+  formatProductAttributeChips,
+  GUIDE_QUICK_ATTRIBUTE_FILTERS,
+  resolveGuideDegradedNotice,
+} from '../services/product-attributes';
 import type { DetailMerchant, DetailProduct, DetailSku } from './ProductGalleryAndSpecs.vue';
 
 interface DrawerSuggestedItem {
@@ -61,11 +66,31 @@ const stageLabel = ref('');
 const previewItems = ref<DrawerSuggestedItem[]>([]);
 const thinking = ref(false);
 const errorMsg = ref('');
+const chatMode = ref('');
+const modeWarning = ref('');
+const selectedAttrIds = ref<string[]>([]);
 const conversationId = ref('');
 const addingSkuId = ref('');
 const streamClient = createAiStreamClient();
 let abortController: AbortController | null = null;
 let activeRun = 0;
+
+const productAttributeChips = computed(() =>
+  formatProductAttributeChips(props.product?.attributes),
+);
+const drawerAttrFilters = GUIDE_QUICK_ATTRIBUTE_FILTERS.slice(0, 6);
+const degradedNotice = computed(() =>
+  chatMode.value === 'LOCAL_RETRIEVAL_DEMO'
+    ? resolveGuideDegradedNotice(chatMode.value, modeWarning.value)
+    : '',
+);
+
+function toggleDrawerAttr(id: string) {
+  if (thinking.value) return;
+  selectedAttrIds.value = selectedAttrIds.value.includes(id)
+    ? selectedAttrIds.value.filter((x) => x !== id)
+    : [...selectedAttrIds.value, id];
+}
 
 const productPriceYuan = computed(() =>
   ((Number(props.sku?.priceCent || 0) || 0) / 100).toFixed(2),
@@ -139,6 +164,9 @@ watch(
     streamingText.value = '';
     conversationId.value = '';
     errorMsg.value = '';
+    chatMode.value = '';
+    modeWarning.value = '';
+    selectedAttrIds.value = [];
   },
 );
 
@@ -179,22 +207,30 @@ async function askAi(customText?: string) {
     return;
   }
 
+  const attrHints = selectedAttrIds.value
+    .map((id) => drawerAttrFilters.find((f) => f.id === id)?.queryPhrase || '')
+    .filter(Boolean);
+  const fullQuestion = attrHints.length ? `${q}（属性筛选：${attrHints.join('、')}）` : q;
   const runId = ++activeRun;
-  messages.value.push({ id: 'u-' + Date.now(), role: 'user', content: q });
+  messages.value.push({ id: 'u-' + Date.now(), role: 'user', content: fullQuestion });
   thinking.value = true;
   streamingText.value = '';
   previewItems.value = [];
   stageLabel.value = '正在结合商品库存检索搭配…';
   abortController = new AbortController();
 
+  const attrContextText = productAttributeChips.value
+    .slice(0, 5)
+    .map((c) => c.label)
+    .join('、');
   const contextHint = props.product
-    ? `[当前浏览商品：${props.product.title}，规格：${props.sku?.specKey || '标准装'}，价格：¥${productPriceYuan.value}，分类：${props.categoryName}，门店：${props.product.merchantStoreName || props.merchant?.name || '校内门店'}] `
+    ? `[当前浏览商品：${props.product.title}，规格：${props.sku?.specKey || '标准装'}，价格：¥${productPriceYuan.value}，分类：${props.categoryName}，门店：${props.product.merchantStoreName || props.merchant?.name || '校内门店'}${attrContextText ? `，属性：${attrContextText}` : ''}] `
     : '';
 
   try {
     let completedRecorded = false;
     await streamClient.streamTurn({
-      question: contextHint + q,
+      question: contextHint + fullQuestion,
       conversationId: conversationId.value || null,
       signal: abortController.signal,
       isCurrent: () => runId === activeRun,
@@ -223,6 +259,8 @@ async function askAi(customText?: string) {
       onCompleted(payload, meta) {
         if (runId !== activeRun) return;
         completedRecorded = true;
+        chatMode.value = String(payload?.mode || '');
+        modeWarning.value = String(payload?.warning || '');
         const answerText = String(
           payload?.answer || meta?.streamedText || streamingText.value || '已为你整理好搭配建议',
         );
@@ -364,7 +402,21 @@ function openLoginModal() {
             {{ product.merchantStoreName || merchant.name || '校内门店' }}</small
           >
           <b>¥{{ productPriceYuan }}</b>
+          <div v-if="productAttributeChips.length" class="pdp-ai-context-attrs">
+            <span
+              v-for="chip in productAttributeChips.slice(0, 4)"
+              :key="chip.key"
+              class="pdp-ai-context-attr-chip"
+            >
+              {{ chip.label }}
+            </span>
+          </div>
         </div>
+      </div>
+
+      <div v-if="degradedNotice" class="pdp-ai-degraded-banner" role="status" aria-live="polite">
+        <Icon name="alert" :size="14" />
+        <span>{{ degradedNotice }}</span>
       </div>
 
       <div class="pdp-ai-drawer-body">
@@ -439,6 +491,21 @@ function openLoginModal() {
         <div v-if="errorMsg" class="pdp-ai-error">
           <span>{{ errorMsg }}</span>
         </div>
+      </div>
+
+      <div class="pdp-ai-attr-filter-bar" aria-label="快捷属性筛选">
+        <button
+          v-for="attrOpt in drawerAttrFilters"
+          :key="attrOpt.id"
+          type="button"
+          class="pdp-ai-attr-filter-chip"
+          :class="{ active: selectedAttrIds.includes(attrOpt.id) }"
+          :aria-pressed="selectedAttrIds.includes(attrOpt.id)"
+          :disabled="thinking"
+          @click="toggleDrawerAttr(attrOpt.id)"
+        >
+          {{ attrOpt.label }}
+        </button>
       </div>
 
       <form class="pdp-ai-drawer-foot" @submit.prevent="askAi()">

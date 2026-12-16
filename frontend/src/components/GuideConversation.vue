@@ -21,6 +21,7 @@ import {
   type GenUiProposalViewMode,
   type StageStepItem,
 } from '../services/guide-helpers';
+import { resolveGuideDegradedNotice } from '../services/product-attributes';
 import { shopName } from '../services/store.js';
 
 interface Citation {
@@ -391,21 +392,16 @@ function formatLatency(ms?: number): string {
 
 function modeBadgeText(mode?: string): string {
   if (!mode || mode === 'LLM') return '';
-  if (mode === 'LOCAL_FALLBACK' || mode === 'LOCAL_RETRIEVAL_DEMO') return '极速检索';
+  if (mode === 'LOCAL_RETRIEVAL_DEMO') return '基础检索降级模式';
+  if (mode === 'LOCAL_FALLBACK') return '基础检索兜底';
   return '';
 }
 
-function friendlyWarning(raw?: string): string {
-  const text = String(raw || '').trim();
-  if (!text) return '';
-  if (
-    text.includes('远程模型不可用') ||
-    text.includes('未调用大语言模型') ||
-    text.includes('本地检索演示')
-  ) {
-    return '';
+function friendlyWarning(raw?: string, mode?: string): string {
+  if (mode === 'LOCAL_RETRIEVAL_DEMO') {
+    return resolveGuideDegradedNotice(mode, raw);
   }
-  return text;
+  return String(raw || '').trim();
 }
 
 const liveStreamingMarkdownBlock = computed<GenUiBlock>(() => ({
@@ -1156,10 +1152,12 @@ watch(
           />
 
           <div
-            v-if="!message.streamingReveal && friendlyWarning(message.warning)"
+            v-if="
+              !message.streamingReveal && friendlyWarning(message.warning, message.traceMeta?.mode)
+            "
             class="message-warning"
           >
-            {{ friendlyWarning(message.warning) }}
+            {{ friendlyWarning(message.warning, message.traceMeta?.mode) }}
           </div>
 
           <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards 块时渲染（如演示预览或旧后端） -->

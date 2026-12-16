@@ -1,5 +1,6 @@
 package cn.bugstack.ai.infrastructure.dao.po;
 
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import java.time.*;
 import java.util.*;
 import lombok.*;
@@ -19,4 +20,5 @@ public class SkuPO {
     private Long priceCent;
     private String status;
     private Long version;
+    private SkuSpecAttributesVO specAttributesJson;
 }
