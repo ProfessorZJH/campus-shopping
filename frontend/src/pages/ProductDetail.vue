@@ -3,6 +3,7 @@ import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductGalleryAndSpecs, {
   normalizeGalleryImages,
+  reconcileDetailStateAfterStockRejection,
   resolveDefaultDetailSku,
   splitDetailPrice,
   splitFixedDetailPrice,
@@ -11,6 +12,7 @@ import ProductAiDrawer from '../components/ProductAiDrawer.vue';
 import ProductImage from '../components/ProductImage.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import {
   store,
   go,
@@ -21,6 +23,11 @@ import {
   updateFavoriteId,
 } from '../services/store.js';
 import { pathId, safeDecodeId, dateTime, priceSku } from '../services/page-utils.js';
+import {
+  formatProductAttributeChips,
+  formatProductAttributeRows,
+  formatSkuSpecSummary,
+} from '../services/product-attributes';
 import { upsertGuestBagItem, countGuestBagQty } from '../services/guest-bag';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
@@ -198,6 +205,14 @@ export default {
       );
     });
 
+    const productAttributeChips = computed(() =>
+      formatProductAttributeChips(product.value?.attributes),
+    );
+    const productAttributeRows = computed(() =>
+      formatProductAttributeRows(product.value?.attributes),
+    );
+    const activeSkuSpecRows = computed(() => formatSkuSpecSummary(sku.value?.specAttributes));
+
     const aiAnalysis = computed(() => {
       const p = product.value;
       if (!p) return null;
@@ -254,6 +269,7 @@ export default {
     /** 下架/不存在/网络失败是不同事实，不能都显示成同一条加载错误。 */
     const errorText = computed(() => {
       if (errorCode.value === 'C0001') return '该商品已下架或暂不可售';
+      if (errorCode.value === 'M0004') return '该门店当前暂停经营，暂不可购买';
       if (errorCode.value === 'G0001') return '商品不存在或已删除';
       if (!errorCode.value || ['NETWORK', 'TIMEOUT', 'RESPONSE'].includes(errorCode.value))
         return '商品加载失败，请检查网络后重试';
@@ -445,7 +461,7 @@ export default {
         }
       } catch (e) {
         if (request.current()) {
-          error.value = e.message;
+          error.value = formatErrorWithTrace(e);
           errorCode.value = e.code || '';
         }
       } finally {
@@ -505,16 +521,36 @@ export default {
         productId = product.value.productId,
         skuId = sku.value.skuId;
       busy.value = true;
+      const applyRefreshedProduct = (latest) => {
+        if (!current()) return false;
+        const nextState = reconcileDetailStateAfterStockRejection({
+          product: latest,
+          chosenSkuId: skuId,
+          quantity: requested,
+        });
+        if (nextState.reloadRequired) {
+          void load();
+          return true;
+        }
+        product.value = latest;
+        chosen.value = nextState.chosenSkuId;
+        count.value = nextState.quantity;
+        return false;
+      };
       try {
         const actual = await api('/products/' + pathId(productId));
+        if (current()) product.value = actual;
         const real = actual.skus.find((s) => s.skuId === skuId);
         if (
           actual.status !== 'PUBLISHED' ||
           !real ||
           real.status !== 'ACTIVE' ||
           Number(real.available) < requested
-        )
-          throw Error('商品库存或状态已变化');
+        ) {
+          applyRefreshedProduct(actual);
+          notify('商品库存或状态已变化');
+          return;
+        }
         if (!current()) return;
         await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: requested } });
         if (current()) {
@@ -523,7 +559,22 @@ export default {
           if (goCart) go('/cart');
         }
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) {
+          if (e?.code === 'C0001' || e?.code === 'G0001') {
+            notify(formatErrorWithTrace(e));
+            void load();
+          } else if (e?.status === 409 || e?.status === 422 || e?.code === 'I0001') {
+            notify(formatErrorWithTrace(e));
+            try {
+              const latest = await api('/products/' + pathId(productId));
+              applyRefreshedProduct(latest);
+            } catch {
+              // 静默同步失败时保留当前视图与用户编辑数量，不粗暴复位
+            }
+          } else {
+            notify(formatErrorWithTrace(e));
+          }
+        }
       } finally {
         if (current()) busy.value = false;
       }
@@ -557,7 +608,7 @@ export default {
         updateFavoriteId(product.value.productId, favorited.value);
         notify(favorited.value ? '已收藏' : '已取消收藏');
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) favBusy.value = false;
       }
@@ -622,6 +673,9 @@ export default {
       shareProduct,
       openProductDetail,
       splitTags,
+      productAttributeChips,
+      productAttributeRows,
+      activeSkuSpecRows,
     };
   },
 };
@@ -882,6 +936,39 @@ export default {
             <p v-if="product.description" class="pdp-v2-detail-desc">
               {{ product.description }}
             </p>
+            <div
+              v-if="productAttributeRows.length || activeSkuSpecRows.length"
+              class="pdp-v2-spec-card"
+              aria-label="商品属性与规格参数"
+            >
+              <div class="pdp-v2-spec-head">
+                <h3>商品属性与规格参数</h3>
+                <span v-if="sku?.specKey">{{ sku.specKey }}</span>
+              </div>
+              <dl class="pdp-v2-spec-dl">
+                <div v-for="row in productAttributeRows" :key="row.key" class="pdp-v2-spec-item">
+                  <dt>{{ row.label }}</dt>
+                  <dd>{{ row.value }}</dd>
+                </div>
+                <div
+                  v-for="sp in activeSkuSpecRows"
+                  :key="'sku-' + sp.key"
+                  class="pdp-v2-spec-item"
+                >
+                  <dt>{{ sp.label }}</dt>
+                  <dd>{{ sp.value }}</dd>
+                </div>
+              </dl>
+              <div v-if="productAttributeChips.length" class="pdp-v2-spec-chips">
+                <span
+                  v-for="chip in productAttributeChips"
+                  :key="chip.key"
+                  class="pdp-v2-spec-chip"
+                >
+                  {{ chip.label }}
+                </span>
+              </div>
+            </div>
           </div>
 
           <!-- Tab 2: AI智能导购测评 -->

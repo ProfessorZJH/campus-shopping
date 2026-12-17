@@ -43,6 +43,7 @@ import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ConversationServiceImpl;
 import cn.bugstack.ai.domain.shoppingai.service.impl.ProposalServiceImpl;
 import cn.bugstack.ai.domain.trading.service.ICartService;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.ShoppingAiController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
@@ -562,6 +563,7 @@ class ProposalAndTurnLeaseHardeningTest {
     @Test
     void candidateResolverFullCatalogRecallAvoids100TruncationAndFiltersUnsellableSkus() {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -645,6 +647,7 @@ class ProposalAndTurnLeaseHardeningTest {
     @Test
     void candidateResolverGracefullyFallsBackOnVectorRuntimeErrorsAndSupportsDisposableBeanShutdown() throws Exception {
         var engine = mock(IAiEnginePort.class);
+        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
         var catalog = mock(ICatalogCandidateQuery.class);
         var inventory = mock(IInventoryService.class);
 
@@ -694,26 +697,26 @@ class ProposalAndTurnLeaseHardeningTest {
         ShoppingAiController controller = new ShoppingAiController();
         IShoppingAiCase shopping = mock(IShoppingAiCase.class);
         ReflectionTestUtils.setField(controller, "shopping", shopping);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalApiExceptionHandler(MAPPER)).build();
         Principal buyer = () -> "buyer-1";
 
-        // 1) 未登录调用 -> A0004，不触发 Case。
+        // 1) 未登录调用 -> 401 A0004，不触发 Case。
         mvc.perform(
             post("/api/v1/ai/chat")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest(null, "推荐钢笔")))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
-        // 2) POST /ai/chat：空白问题、控制字符问题、超长问题、纯空白/控制字符 conversationId -> 0002。
+        // 2) POST /ai/chat：空白问题、控制字符问题、超长问题、纯空白/控制字符 conversationId -> 400 0002。
         mvc.perform(
             post("/api/v1/ai/chat")
                 .principal(buyer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest(null, "   ")))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(
             post("/api/v1/ai/chat")
@@ -721,7 +724,7 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest(null, "问题含\u0000空字节")))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(
             post("/api/v1/ai/chat")
@@ -729,7 +732,7 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest("   ", "推荐文具")))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(
             post("/api/v1/ai/chat")
@@ -737,7 +740,7 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest("conv-1\n", "推荐文具")))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(
             post("/api/v1/ai/chat")
@@ -745,27 +748,27 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest(null, "a".repeat(2001))))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
-        // 3) 路径参数空白 / 控制字符 / 超长 conversationId & proposalId -> 0002，防止空 ID 穿透到 ConversationService。
+        // 3) 路径参数空白 / 控制字符 / 超长 conversationId & proposalId -> 400 0002，防止空 ID 穿透到 ConversationService。
         mvc.perform(get("/api/v1/ai/conversations/{conversationId}/messages", "   ").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv\t1").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(post("/api/v1/ai/conversations/{conversationId}/turn/cancel", "   ").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(get("/api/v1/ai/conversations/{conversationId}/proposals", "c".repeat(65)).principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(post("/api/v1/ai/proposals/{proposalId}/reject", "prop\n1").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
-        // 4) POST /ai/proposals/{proposalId}/confirm：空白 proposalId、重复/空白重复/控制字符/空/含 null/超 20 个 SKU 列表 -> 0002。
+        // 4) POST /ai/proposals/{proposalId}/confirm：空白 proposalId、重复/空白重复/控制字符/空/含 null/超 20 个 SKU 列表 -> 400 0002。
         List<String> twentyOneSkus = new ArrayList<>();
         for (int i = 1; i <= 21; i++) twentyOneSkus.add("sku-" + i);
         List<String> withNullSku = new ArrayList<>();
@@ -786,7 +789,7 @@ class ProposalAndTurnLeaseHardeningTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(MAPPER.writeValueAsString(confirmRequest(badSkus)))
             )
-                .andExpect(status().isOk())
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         }
         mvc.perform(
@@ -795,25 +798,25 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
-        // 5) 非法分页参数 & 调试检索控制字符/超长问题 -> 0002。
+        // 5) 非法分页参数 & 调试检索控制字符/超长问题 -> 400 0002。
         mvc.perform(get("/api/v1/ai/conversations").param("page", "0").param("size", "20").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(get("/api/v1/ai/conversations").param("page", "1").param("size", "101").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         KnowledgeDebugRequestDTO badDebug = new KnowledgeDebugRequestDTO();
         badDebug.setQuestion("debug\u0000query");
         mvc.perform(post("/api/v1/ai/debug/retrieval").principal(buyer).contentType(MediaType.APPLICATION_JSON).content(MAPPER.writeValueAsString(badDebug)))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
         verifyNoInteractions(shopping);
 
-        // 6) 正常请求与本地异常捕获契约：AppException / AiTurnCancelledException / 未知异常均安全映射，不泄露内部堆栈或 SQL。
+        // 6) 正常请求与全局异常映射契约：AppException / AiTurnCancelledException / 未知异常均安全映射，不泄露内部堆栈或 SQL。
         when(shopping.chat("buyer-1", null, "推荐签字笔")).thenReturn(
             new ChatResult("conv-new", new AiAnswerVO("推荐黑色中性笔", "LOCAL_RETRIEVAL_DEMO", "BM25_DEGRADED", "签字笔", "", List.of(), List.of(), 12), null)
         );
@@ -834,8 +837,8 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(chatRequest("conv-cancel", "继续")))
         )
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.code").value(ResponseCode.STATE_CONFLICT.getCode()));
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AI_TURN_CANCELLED.getCode()));
 
         when(shopping.chat("buyer-1", "conv-boom", "触发故障")).thenThrow(new RuntimeException("secret-jdbc-url-password"));
         String unexpectedBody = mvc
@@ -845,7 +848,7 @@ class ProposalAndTurnLeaseHardeningTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(MAPPER.writeValueAsString(chatRequest("conv-boom", "触发故障")))
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
             .andReturn()
             .getResponse()
@@ -859,12 +862,12 @@ class ProposalAndTurnLeaseHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(MAPPER.writeValueAsString(confirmRequest(List.of("sku-1"))))
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
         when(shopping.turnStatus("buyer-1", "conv-missing")).thenReturn(null);
         mvc.perform(get("/api/v1/ai/conversations/{conversationId}/turn/status", "conv-missing").principal(buyer))
-            .andExpect(status().isOk())
+            .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value(ResponseCode.NOT_FOUND.getCode()));
 
         when(shopping.turnStatus("buyer-1", "conv-run")).thenReturn(new ConversationTurnStatusVO("conv-run", "RUNNING", null));

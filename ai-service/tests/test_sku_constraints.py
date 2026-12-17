@@ -1,4 +1,4 @@
-"""真实FastAPI/SQLite；LLM由明确的协议替身提供，不代表真实模型效果。"""
+"""真实FastAPI与内存向量源；LLM由明确的协议替身提供，不代表真实模型效果。"""
 from dataclasses import replace
 
 import pytest

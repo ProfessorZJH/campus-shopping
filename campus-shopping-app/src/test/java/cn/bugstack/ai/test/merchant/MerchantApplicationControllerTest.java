@@ -10,9 +10,11 @@ import cn.bugstack.ai.api.IMerchantApplicationApi;
 import cn.bugstack.ai.domain.merchant.model.aggregate.MerchantApplicationAggregate;
 import cn.bugstack.ai.domain.merchant.model.entity.AdmissionCommandEntity;
 import cn.bugstack.ai.domain.merchant.service.IMerchantApplicationService;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.MerchantApplicationController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -30,7 +32,7 @@ class MerchantApplicationControllerTest {
     private MockMvc mvc(IMerchantApplicationService service) {
         var c = new MerchantApplicationController();
         ReflectionTestUtils.setField(c, "applications", service);
-        return MockMvcBuilders.standaloneSetup(c).build();
+        return MockMvcBuilders.standaloneSetup(c).setControllerAdvice(new GlobalApiExceptionHandler(new ObjectMapper())).build();
     }
 
     @Test
@@ -45,7 +47,7 @@ class MerchantApplicationControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(JSON)
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("M0001"));
     }
 
@@ -61,7 +63,7 @@ class MerchantApplicationControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(JSON)
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.info").value(ResponseCode.UN_ERROR.getInfo()));
     }
 
@@ -77,7 +79,7 @@ class MerchantApplicationControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{}")
             )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("0002"));
     }
 
@@ -98,7 +100,10 @@ class MerchantApplicationControllerTest {
     @Test
     void absentPrincipalCannotBeReplacedByBodyUserId() throws Exception {
         var s = mock(IMerchantApplicationService.class);
-        mvc(s).perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(JSON)).andExpect(jsonPath("$.code").value("A0004"));
+        mvc(s)
+            .perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(JSON))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("A0004"));
         verifyNoInteractions(s);
     }
 }

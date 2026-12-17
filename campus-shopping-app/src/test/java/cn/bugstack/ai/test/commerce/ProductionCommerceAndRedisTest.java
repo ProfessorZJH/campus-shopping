@@ -75,18 +75,10 @@ class ProductionCommerceAndRedisTest {
         CampusRedisHub localHub = new CampusRedisHub(emptyBeans.getBeanProvider(RedisClients.class), mapper);
         exerciseHub(localHub, false);
 
-        String secAddr = System.getenv("REDIS_TEST_ADDRESS");
-        String cacheAddr = System.getenv("REDIS_TEST_CACHE_ADDRESS");
-        if (secAddr != null && !secAddr.isBlank() && cacheAddr != null && !cacheAddr.isBlank()) {
-            RedisInfrastructureConfig.validateSeparateInstances(secAddr, cacheAddr);
+        String redisAddr = System.getenv("REDIS_TEST_ADDRESS");
+        if (redisAddr != null && !redisAddr.isBlank()) {
             String pwd = System.getenv().getOrDefault("REDIS_TEST_PASSWORD", "");
-            try (
-                RedisClients clients = new RedisClients(
-                    RedisInfrastructureConfig.client(secAddr, "", pwd),
-                    RedisInfrastructureConfig.client(cacheAddr, "", pwd),
-                    "cs:test:prod:" + UUID.randomUUID()
-                )
-            ) {
+            try (RedisClients clients = new RedisClients(RedisInfrastructureConfig.client(redisAddr, "", pwd), "cs:test:prod:" + UUID.randomUUID())) {
                 DefaultListableBeanFactory redisBeans = new DefaultListableBeanFactory();
                 redisBeans.registerSingleton("clients", clients);
                 DisplayCache displayCache = new DisplayCache(redisBeans.getBeanProvider(RedisClients.class), mapper);

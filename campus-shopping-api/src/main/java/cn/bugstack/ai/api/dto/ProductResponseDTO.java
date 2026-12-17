@@ -24,5 +24,9 @@ public class ProductResponseDTO {
     private List<ImageResponseDTO> images;
     private String status;
     private Long version;
+
+    @Builder.Default
+    private ProductAttributesDTO attributes = ProductAttributesDTO.empty();
+
     private List<SkuResponseDTO> skus;
 }

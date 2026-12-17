@@ -1,6 +1,6 @@
 # 校园智能导购及商品交易平台 · 文档索引
 
-> 当前维护日期：2026-12-02。本页只索引当前事实源。历史阶段报告继续保留在 `docs/testing/` 供审计与复现，2026-12-02 前的原始二进制/JSON 证据已归档至 Git 标签 `archive/evidence-pre-20261202`（见 [证据归档说明](testing/evidence/README.md)），不作为新任务自动授权或当前验收证明。
+> 当前维护日期：2026-12-17。本页只索引当前事实源（当前统一主线基线为 v4 终态，见 [分支统一与归档决议](architecture/BRANCH-CONSOLIDATION-20261217.md)）。历史阶段报告继续保留在 `docs/testing/` 供审计与复现，2026-12-02 前的原始二进制/JSON 证据已归档至 Git 标签 `archive/evidence-pre-20261202`（见 [证据归档说明](testing/evidence/README.md)），不作为新任务自动授权或当前验收证明。
 
 ## 开始开发前
 
@@ -19,7 +19,7 @@
 |---|---|
 | 原始需求与产品收束 | [PRD](requirements/PRD.md) · [产品收束](requirements/PRODUCT-CONVERGENCE-20261118.md) |
 | 已冻结业务决定 | [R1 实施规格](specs/RELEASE-01.md) · [业务决定与剩余边界](requirements/open-questions.md) |
-| 架构取舍 | [ADR](architecture/decisions.md) |
+| 架构取舍与分支治理 | [ADR](architecture/decisions.md) · [分支统一与归档决议](architecture/BRANCH-CONSOLIDATION-20261217.md) |
 | 业务边界与上下文 | [业务架构](architecture/business-architecture.md) · [上下文映射](architecture/context-map.md) |
 | 系统与事务设计 | [系统架构](architecture/system-architecture.md) · [事务与事件](architecture/transactions-and-events.md) · [锁顺序](architecture/lock-ordering.md) |
 | 业务参数 | [业务参数清单](architecture/business-parameters.md) |
@@ -29,7 +29,7 @@
 
 | 内容 | 当前入口 |
 |---|---|
-| JSON HTTP 契约与 Apifox | [111 条路由](api/http-api.md) · [OpenAPI（含中文分包）](api/openapi.json) · [Apifox 导入指南](api/apifox-import.md) · [行为约定](api/behavior-v1.1.md) · [SDD-03 契约修复](specs/SDD-API-CONTRACT-03.md) |
+| JSON HTTP 契约与 Apifox | [119 条路由](api/http-api.md) · [OpenAPI（含中文分包）](api/openapi.json) · [Apifox 导入指南](api/apifox-import.md) · [行为约定](api/behavior-v1.1.md) · [SDD-03 契约修复](specs/SDD-API-CONTRACT-03.md) |
 | AI 流式协议 | [独立 SSE 协议](api/streaming.md) |
 | 错误码 | [错误码表](api/error-codes.md) |
 | 数据模型与迁移 | [逻辑数据模型](database/logical-data-model.md) · [迁移手册](database/migrations/README.md) |
@@ -41,6 +41,7 @@
 
 | 内容 | 当前入口 |
 |---|---|
+| 最新 v4 终态验收与开题同步 | [v4 第一性原理终态架构总结、全栈验收与开题同步手册](thesis/V4-REFACTOR-AND-OPENING-SYNC.md) |
 | 最新架构收敛终态验证 | [架构收敛终态验证与实验报告（PR #122–#135）](testing/ARCHITECTURE-CONVERGENCE-FINAL-20261208.md) |
 | 最新真实外部模型实测 | [V2 真实 Gemini Embedding + DeepSeek Chat 实测](testing/AI-EVALUATION-V2-REAL-LIVE-20261208.md) |
 | 最新综合审查记录 | [答辩前多维审查修复](testing/DEFENSE-REVIEW-FIXES-20261118.md) |

@@ -525,6 +525,7 @@ class FullStackGatewayIntegrationTest {
             TraceProbeController probeController = new TraceProbeController();
 
             MockMvc mvc = MockMvcBuilders.standaloneSetup(observabilityController, metricsEndpoint, auditController, probeController)
+                .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(MAPPER))
                 .addFilters(correlationFilter)
                 .build();
 
@@ -585,11 +586,13 @@ class FullStackGatewayIntegrationTest {
             }
 
             // 3. 非管理员、停用账号与匿名请求必须被三大平台管理端点严格拒绝。
-            mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0006"));
+            mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("A0006"));
             mvc.perform(get("/api/v1/admin/observability/snapshot").principal(disabled))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
-            mvc.perform(get("/api/v1/admin/observability/snapshot")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+            mvc.perform(get("/api/v1/admin/observability/snapshot")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("A0004"));
 
             mvc.perform(get("/api/v1/admin/observability/metrics").principal(student))
                 .andExpect(status().isForbidden())
@@ -604,11 +607,11 @@ class FullStackGatewayIntegrationTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(""));
 
-            mvc.perform(get("/api/v1/admin/audit-logs").principal(student)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0006"));
+            mvc.perform(get("/api/v1/admin/audit-logs").principal(student)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("A0006"));
             mvc.perform(get("/api/v1/admin/audit-logs").principal(disabled))
-                .andExpect(status().isOk())
+                .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
-            mvc.perform(get("/api/v1/admin/audit-logs")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+            mvc.perform(get("/api/v1/admin/audit-logs")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("A0004"));
 
             // 4. 平台管理员分页读取真实 H2 审计日志，验证游标翻页与敏感信息脱敏。
             MvcResult auditPage1 = mvc

@@ -94,6 +94,7 @@ export function clampSkuQuantity(next: number, available: unknown): number {
 import { computed, ref, watch, type Directive } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace, isUnauthenticatedError } from '../services/api-error.js';
 import { modal } from '../services/modal.js';
 import { pathId, positiveInt } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
@@ -266,9 +267,10 @@ async function addCart() {
     notify('已加入购物车');
     emit('close');
   } catch (err: unknown) {
-    const e = err as { status?: number; message?: string };
     if (valid()) {
-      notify(e?.status === 401 ? '请先登录后再加购' : e?.message || '加购失败');
+      notify(
+        isUnauthenticatedError(err) ? '请先登录后再加购' : formatErrorWithTrace(err, '加购失败'),
+      );
     }
   } finally {
     if (valid()) saving.value = false;

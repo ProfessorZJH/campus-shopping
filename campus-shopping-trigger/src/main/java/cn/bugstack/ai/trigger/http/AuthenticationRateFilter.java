@@ -59,7 +59,7 @@ public final class AuthenticationRateFilter extends OncePerRequestFilter {
             try {
                 retry = quotas.acquire(policy, ip, permits, windowSeconds);
             } catch (RuntimeException error) {
-                ApiErrorWriter.write(mapper, response, 503, ResponseCode.UN_ERROR);
+                ApiErrorWriter.write(mapper, response, ResponseCode.SERVICE_UNAVAILABLE);
                 return;
             }
         } else {

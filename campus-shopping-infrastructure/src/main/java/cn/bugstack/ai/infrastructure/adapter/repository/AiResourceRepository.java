@@ -6,6 +6,7 @@ import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,11 +20,8 @@ public class AiResourceRepository implements IAiResourceRepository {
     private final ObjectProvider<RedisClients> clients;
     private final int permits;
 
-    @jakarta.annotation.Resource
-    private cn.bugstack.ai.infrastructure.dao.IAiDao dao;
-
-    private final java.util.concurrent.atomic.AtomicLong syncSkips = new java.util.concurrent.atomic.AtomicLong();
-    private final java.util.concurrent.atomic.AtomicLong syncLockFailures = new java.util.concurrent.atomic.AtomicLong();
+    private final AtomicLong syncSkips = new AtomicLong();
+    private final AtomicLong syncLockFailures = new AtomicLong();
     private volatile String initializedPermitKey;
 
     public long syncSkips() {
@@ -34,27 +32,19 @@ public class AiResourceRepository implements IAiResourceRepository {
         return syncLockFailures.get();
     }
 
-    public String productSyncCursor() {
-        String value = dao.productSyncCursor();
-        return value == null ? "" : value;
-    }
-
-    public void saveProductSyncCursor(String cursor) {
-        dao.saveProductSyncCursor(cursor);
-    }
-
     public AiResourceRepository(ObjectProvider<RedisClients> clients, @Value("${campus.ai.max-admitted:4}") int permits) {
         if (permits < 1 || permits > 32) throw new IllegalArgumentException("AI 准入容量须为1至32");
         this.clients = clients;
         this.permits = permits;
     }
 
+    @Override
     public Permit acquire() {
         RedisClients redis = clients.getIfAvailable();
         if (redis == null) return () -> {};
         try {
             String semaphoreKey = redis.namespace() + ":ai:admission:v1";
-            var semaphore = redis.security().getPermitExpirableSemaphore(semaphoreKey);
+            var semaphore = redis.client().getPermitExpirableSemaphore(semaphoreKey);
             if (!semaphoreKey.equals(initializedPermitKey)) {
                 semaphore.trySetPermits(permits);
                 initializedPermitKey = semaphoreKey;
@@ -90,23 +80,29 @@ public class AiResourceRepository implements IAiResourceRepository {
         return semaphore.availablePermits() > 0;
     }
 
+    @Override
     public boolean coordinateProductSync(Runnable task) {
+        return coordinateVectorSync(task);
+    }
+
+    @Override
+    public boolean coordinateVectorSync(Runnable task) {
         RedisClients redis = clients.getIfAvailable();
         if (redis == null) {
             task.run();
             return true;
         }
-        var lock = redis.security().getLock(redis.namespace() + ":lock:product-vector-sync");
+        var lock = redis.client().getLock(redis.namespace() + ":lock:vector-sync-compensator");
         boolean acquired;
         try {
             acquired = lock.tryLock();
         } catch (RuntimeException error) {
             syncLockFailures.incrementAndGet();
-            log.warn("product_sync_lock_unavailable diagnostic={}", FailureDiagnostics.describe(error));
+            log.warn("vector_sync_lock_unavailable diagnostic={}", FailureDiagnostics.describe(error));
             return false;
         }
         if (!acquired) {
-            log.info("product_sync_skipped reason=CONTENDED skip_total={}", syncSkips.incrementAndGet());
+            log.info("vector_sync_skipped reason=CONTENDED skip_total={}", syncSkips.incrementAndGet());
             return false;
         }
         try {
@@ -117,7 +113,7 @@ public class AiResourceRepository implements IAiResourceRepository {
                 if (lock.isHeldByCurrentThread()) lock.unlock();
             } catch (RuntimeException error) {
                 syncLockFailures.incrementAndGet();
-                log.warn("product_sync_unlock_failed diagnostic={}", FailureDiagnostics.describe(error));
+                log.warn("vector_sync_unlock_failed diagnostic={}", FailureDiagnostics.describe(error));
             }
         }
     }

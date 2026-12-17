@@ -381,3 +381,63 @@ test('stops permanently on business envelope A0006/A0003/A0004 until resetIdenti
     assert.equal(calls, 2);
   }
 });
+
+test('realtime-client honors Retry-After on pre-stream 429/503 and stops permanently on in-stream error A0004/A0003/A0006', async () => {
+  const timers = createFakeTimers();
+  let calls = 0;
+  const client = createRealtimeClient({
+    jitterRatio: 0,
+    scheduleTimer: timers.scheduleTimer,
+    cancelTimer: timers.cancelTimer,
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ code: 'A0007', info: '请求过于频繁' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
+        });
+      }
+      return new Response(JSON.stringify({ code: '0003', info: '服务暂不可用' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '7' },
+      });
+    },
+  });
+
+  client.connect();
+  await flushMicrotasks(10);
+  assert.equal(client.getStatus(), 'reconnecting');
+  assert.equal(timers.flushNext(), 5000);
+  await flushMicrotasks(10);
+  assert.equal(timers.flushNext(), 7000);
+  client.disconnect();
+
+  for (const [errCode, expectedStatus] of [
+    ['A0004', 401],
+    ['A0003', 403],
+    ['A0006', 403],
+  ]) {
+    const errTimers = createFakeTimers();
+    const authErrors = [];
+    const seenEvents = [];
+    const errClient = createRealtimeClient({
+      scheduleTimer: errTimers.scheduleTimer,
+      cancelTimer: errTimers.cancelTimer,
+      onEvent: (frame) => seenEvents.push(frame),
+      onAuthError: (status) => authErrors.push(status),
+      fetchImpl: async () =>
+        sseResponse([
+          `event: error\ndata: ${JSON.stringify({ code: errCode, info: '鉴权终止', traceId: 't-1' })}\n\n`,
+        ]),
+    });
+
+    errClient.connect();
+    await flushMicrotasks(12);
+    assert.equal(seenEvents.length, 1);
+    assert.equal(seenEvents[0].event, 'error');
+    assert.equal(errClient.getStatus(), 'disconnected');
+    assert.equal(errClient.isStoppedForAuth(), true);
+    assert.deepEqual(authErrors, [expectedStatus]);
+    assert.equal(errTimers.pending.size, 0);
+  }
+});

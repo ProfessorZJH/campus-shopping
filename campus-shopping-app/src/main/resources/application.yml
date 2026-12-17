@@ -37,6 +37,7 @@ server:
         secure: ${SESSION_COOKIE_SECURE:true}
 mybatis:
   mapper-locations: classpath:/mybatis/mapper/*_mapper.xml
+  type-handlers-package: cn.bugstack.ai.infrastructure.dao.typehandler
   configuration:
     map-underscore-to-camel-case: true
     # Propagation.NEVER 在 Spring 默认 SYNCHRONIZATION_ALWAYS 下仍会绑定外层 SqlSession；
@@ -47,10 +48,14 @@ campus:
   redis:
     enabled: ${REDIS_ENABLED:true}
     namespace: ${REDIS_NAMESPACE:cs:dev}
-    security-address: ${REDIS_SECURITY_ADDRESS:redis://127.0.0.1:6379}
+    address: ${REDIS_ADDRESS:}
+    username: ${REDIS_USERNAME:}
+    password: ${REDIS_PASSWORD:}
+    security-address: ${REDIS_SECURITY_ADDRESS:}
+    security-username: ${REDIS_SECURITY_USERNAME:}
     security-password: ${REDIS_SECURITY_PASSWORD:}
-    cache-address: ${REDIS_CACHE_ADDRESS:redis://127.0.0.1:6380}
-    cache-password: ${REDIS_CACHE_PASSWORD:}
+    watermark-threshold: ${REDIS_WATERMARK_THRESHOLD:0.75}
+    watermark-sample-seconds: ${REDIS_WATERMARK_SAMPLE_SECONDS:10}
     ranking:
       window-days: ${REDIS_RANKING_WINDOW_DAYS:7}
       half-life-days: ${REDIS_RANKING_HALF_LIFE_DAYS:3.0}
@@ -61,15 +66,13 @@ campus:
   ai:
     url: ${AI_SERVICE_URL:http://127.0.0.1:8100}
     service-key: ${AI_SERVICE_KEY:}
-    secret:
-      master-key: ${AI_SECRET_MASTER_KEY:}
-    outbound:
-      trusted-http-hosts: ${AI_OUTBOUND_TRUSTED_HTTP_HOSTS:}
     egress:
       base-ids: ${AI_EGRESS_BASE_IDS:}
       merchant-ids: ${AI_EGRESS_MERCHANT_IDS:}
-    product-sync:
-      enabled: ${AI_PRODUCT_VECTOR_SYNC_ENABLED:false}
+    vector:
+      backend: ${VECTOR_BACKEND:exact}
+      sync-enabled: ${VECTOR_SYNC_ENABLED:${AI_PRODUCT_VECTOR_SYNC_ENABLED:false}}
+      poll-ms: ${VECTOR_SYNC_POLL_MS:5000}
     recall:
       core-pool-size: ${AI_RECALL_CORE_POOL_SIZE:4}
       max-pool-size: ${AI_RECALL_MAX_POOL_SIZE:16}

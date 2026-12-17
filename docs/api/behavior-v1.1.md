@@ -16,26 +16,28 @@
 
 | 情况 | HTTP 状态 | `Response.code` | 行为 |
 |---|---|---|---|
-| 业务正常 | 200 | `0000` | `data` 为接口指定类型；`Void` 可无内容 |
-| 领域校验/权限失败（请求已进入 Controller） | 通常 200 | 非 `0000` | 按业务码处理，不能只判断 HTTP 200 |
-| 未登录访问私有接口 | 401 | `A0004` | 不允许跳转到 HTML 登录页 |
-| CSRF 无效 | 403 | `A0005` | 前端重新获得有效 token 后再提交；不要无限自动重试 |
-| 已登录用户缺少 ACL（Controller/Case） | 通常 200 | `A0006` | 账号身份与领域角色分别检查 |
-| Spring Security 拒绝其他访问 | 403 | `A0006` | 没有资格访问该接口 |
-| JSON 解析/参数类型绑定失败 | 400 | `0002` | 固定安全提示，不回显请求正文或解析器详情 |
-| 不存在的 API 路由 | 404 | `G0001` | 私有路径仍先检查登录；已有业务资源不存在仍可为 200/G0001 |
-| HTTP 方法不支持 | 405 | `G0005` | `Allow` 返回支持的方法 |
-| Accept 不支持 | 406 | `G0007` | 错误响应统一为 JSON |
-| 请求体超过 3,000,000 字节 | 413 | `G0004` | 有 Content-Length 与分块传输使用同一边界 |
-| 正文媒体类型不支持 | 415 | `G0006` | JSON 请求使用 application/json |
-| 登录/注册入口限流 | 429 | `A0007` | `Retry-After` 为当前窗口剩余秒数；登录 30 次/60 秒，注册 10 次/300 秒，按直连 IP 与入口分别统计 |
-| 账号状态检查服务不可用 | 503 | `0001` | 失败关闭，不放过未经实时复验的身份 |
+| 业务正常（查询/更新/动作 POST） | 200 | `0000` | `data` 为接口指定类型，附 `traceId` |
+| 创建新主资源（9 条明确 `POST`） | 201 | `0000` | 返回标准 `Response<T>`（含新建资源与 `traceId`）；幂等重放复用 201 |
+| 纯资源删除（4 条明确 `DELETE`） | 204 | — | **空响应体**（无 JSON body）；响应头保留 `X-Request-ID` 与 `traceparent` |
+| 参数/Bean 校验或 JSON 解析失败 | 400 | `0002` | 固定安全提示，可选白名单 `details.fields`；不回显非法值或解析器详情 |
+| 未登录 / 登录凭据错误 | 401 | `A0004` / `A0002` | 不允许跳转 HTML 登录页（附 `Cache-Control: no-store`） |
+| 账号停用 / CSRF 无效 / 越权缺少 ACL / SoD 拒绝 | 403 | `A0003` / `A0005` / `A0006` / `M0003` | `A0003` 触发登出清理；`A0005` 刷新 token；`A0006`/`M0003` 仅提示无权（附 `Cache-Control: no-store`） |
+| 不存在的 API 路由或业务资源不存在 | 404 | `G0001` | 私有路径先检查登录；业务实体不存在同样返回 `404/G0001` |
+| HTTP 方法不支持 | 405 | `G0005` | `Allow` 头与 `details.allowMethods` 返回支持的方法 |
+| Accept 不支持 | 406 | `G0007` | 强制以 `application/json` 返回错误信封 |
+| 状态/乐观锁/幂等键/唯一键/提案/流取消冲突 | 409 | `G0002`/`G0003`/`A0001`/`M0001`/`M0002`/`M0006`/`C0002`/`C0003`/`I0002`/`T0001`/`T0002`/`T0004`/`F0002`/`F0003`/`AI0002`/`AI0003`/`AI0007` | 当前服务端资源状态或唯一约束与请求冲突 |
+| 请求体超限 | 413 | `G0004` | 普通 JSON 上限 256 KiB，上传路由上限 3,000,000 字节（Content-Length 与分块同界） |
+| 正文媒体类型不支持 | 415 | `G0006` | JSON 请求使用 `application/json` |
+| 违反领域规则/前置条件/库存额度/文件语义校验 | 422 | `M0004`/`M0005`/`C0001`/`I0001`/`T0003`/`T0005`/`T0006`/`F0001`/`AI0004`/`AI0005` | 语法合法但业务约束不满足 |
+| 入口/配额/AI 流式并发限流 | 429 | `A0007` / `AI0006` | `Retry-After` 与 `details.retryAfterSeconds` 返回剩余秒数（附 `Cache-Control: no-store`） |
+| 系统未预期异常（含未翻译 SQL 主键冲突） | 500 | `0001` | 脱敏返回 `"系统暂不可用"` + `traceId`，不暴露 SQL 或堆栈 |
+| 核心依赖不可用（Redis/账号状态库/下游 AI） | 503 | `0003` / `AI0001` | 失败关闭（附 `Cache-Control: no-store`） |
 
-MVC 协议错误由 `ApiProtocolExceptionResolver` 明确匹配框架异常；业务 `AppException` 及普通运行异常不在其处理范围。保留 Controller 内业务捕获和 Case 事务回滚方式，没有全局业务异常处理器。代理/网关或容器在请求进入应用过滤器之前产生的错误不由这个契约保证 JSON 格式。
+全站由唯一 `@RestControllerAdvice`（`GlobalApiExceptionHandler`）与 `ApiErrorWriter` 统一收口 `/api/**` 的业务、领域、数据与协议异常，严格遵守“HTTP 200/201 绝不返回非 `0000` 业务失败”；代理/网关或容器在请求进入应用过滤器之前产生的错误不由这个契约保证 JSON 格式。
 
-JSON 中金额、数量、版本必须为整数，禁止把 `1.5` 静默变成 `1`；额外的尾随 JSON 值也返回 400。继续兼容忽略未知属性，附加 `applicantUserId`、`role` 等字段不会改变可信身份或权限。调用方应使用 JSON 数字；当前 Jackson 仍兼容可转换的整数字符串。上传文件使用标准 Base64，解码后限 1–2,000,000 字节；请求正文（包括编码及 JSON 外壳）限 3,000,000 字节。
+JSON 中金额、数量、版本必须为整数，禁止把 `1.5` 静默变成 `1`；额外的尾随 JSON 值也返回 400。继续兼容忽略未知属性，附加 `applicantUserId`、`role` 等字段不会改变可信身份或权限。调用方应使用 JSON 数字；当前 Jackson 仍兼容可转换的整数字符串。上传文件使用标准 Base64，解码后限 1–2,000,000 字节；上传请求正文（包括编码及 JSON 外壳）限 3,000,000 字节，普通 JSON 路由限 256 KiB。
 
-HTTP 200 的机器响应契约区分 `code=0000` 的成功和非零业务失败；失败的 `data` 为 null，不能强制套成功 DTO。成功 DTO 的必填字段及 null 规则由 `scripts/api_response_rules.py` 显式维护；仅契约声明的可选快照允许 null，禁止把全部引用字段改为可缺失或可空。Java→Python 的内部请求固定使用 HTTP/1.1，避免 Uvicorn 不支持的 h2c 升级；文件提取服务明确返回 400/413/415/422 时转为 `AI0004`，依赖故障仍为 `AI0001`。
+HTTP 200/201 仅用于 `code=0000` 成功（204 无响应体）；全部业务与协议失败均按 `ResponseCode.httpStatus` 返回标准 `4xx`/`5xx` `ErrorResponse`（`data` 恒为 `null`，附 `traceId` 与白名单 `details`）。成功 DTO 的必填字段及 null 规则由 `scripts/api_response_rules.py` 显式维护；仅契约声明的可选快照允许 null，禁止把全部引用字段改为可缺失或可空。Java→Python 的内部请求固定使用 HTTP/1.1，避免 Uvicorn 不支持的 h2c 升级；文件提取服务明确返回 400/413/415/422 时转为 `AI0004`（422），依赖故障仍为 `AI0001`（503）。
 
 前端同源发送 `JSESSIONID` Cookie，使用 `GET /api/v1/auth/csrf` 的 `data.headerName` + `data.token` 发起 `POST/PUT/PATCH/DELETE`。注册与登录同样需要 CSRF；登录和退出会刷新 Session/令牌状态。登录后重新调用 CSRF 接口，不复用匿名会话的旧令牌。生产环境需要 HTTPS、合适的 Secure Cookie 配置，不可把浏览器端指定的用户 ID 当成可信身份。
 
@@ -75,7 +77,7 @@ HTTP 200 的机器响应契约区分 `code=0000` 的成功和非零业务失败�
 
 默认 `OWNER`（15 项商户权限）和 `CLERK`（商品只读、库存读/补货、订单读/备货、自提核销）保持不变。商户 Owner 可创建非空权限集合的自定义角色、编辑权限、删除无 ACTIVE 成员的角色，并为已加入商户的非 Owner 成员改派角色。`team.manage`、`store.manage`、`role.manage` 为 Owner 专属，禁止授予自定义角色；不能通过角色改派创建 Owner 或 PLATFORM_ADMIN。详情见 [SDD-05 权限矩阵](../specs/SDD-RBAC-05.md)。
 
-同一商户自定义角色重名（以数据库排序规则为准）返回 200/`M0006`；创建或改名失败整笔回滚，既有权限和审计记录不变。不同商户允许同名。只翻译 `uk_merchant_role_name` 冲突，其他 SQL 错误不冒充重名。
+同一商户自定义角色重名（以数据库排序规则为准）返回 409/`M0006`；创建或改名失败整笔回滚，既有权限和审计记录不变。不同商户允许同名。只翻译 `uk_merchant_role_name` 冲突，其他 SQL 错误不冒充重名。
 
 `GET /workspace` 添加 `merchantPermissions: {merchantId: [permissionCode]}` 供当前前端菜单与操作按钮显示；浏览器权限只是展示快照，后端每次从当前 Session 身份、商户成员状态及数据库角色权限复权。新增 6 条 `/merchants/{merchantId}/rbac/` 路由，统一要求 Owner、CSRF 写保护及商户范围约束。`knowledge.read`、`knowledge.manage` 分离，AI 的商户内部知识可见性不能由前端宣称权限。
 

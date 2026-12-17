@@ -1,129 +1,249 @@
 package cn.bugstack.ai.test.commerce;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
-import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
-import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
-import cn.bugstack.ai.trigger.job.ProductVectorSyncJob;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductVectorStateVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
+import cn.bugstack.ai.trigger.job.VectorSyncCompensator;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
+/** Wave 2 VectorSyncCompensator 基础同步、删除驱逐、下游故障不推进成功时间与分批续跑回归测试。 */
 class ProductVectorSyncJobTest {
 
-    private ProductAggregate product(String id, String status) {
-        return new ProductAggregate(
+    private static byte[] unitVector4d() {
+        ByteBuffer buf = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putFloat(1.0f).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+        return buf.array();
+    }
+
+    private static ProductVectorStateVO pendingProduct(String id, boolean active, long version) {
+        String text = "商品 测试商品-" + id;
+        String hash = VectorSyncModels.sha256Hex(text);
+        return new ProductVectorStateVO(
             id,
             "merchant",
-            "store",
-            "测试商品",
-            "",
             "daily",
+            active,
+            version,
+            0L,
+            0L,
+            hash,
             "",
-            status,
+            text,
+            "{\"minPriceCent\":100,\"attributes\":{}}",
+            "",
             0,
-            List.of(new ProductSkuEntity("sku-" + id, "默认", 100, "ACTIVE", 0))
+            null,
+            0.0d,
+            active ? ProductVectorStateVO.STATUS_PENDING : ProductVectorStateVO.STATUS_PENDING_DELETE,
+            "lease-1",
+            null,
+            0,
+            null,
+            "",
+            null
         );
     }
 
-    @Test
-    void scansUnpublishedCatalogAndDeletesOnlyIdsRejectedByLiveCatalog() {
-        var catalog = mock(ICatalogService.class);
-        var ai = mock(IAiEnginePort.class);
-        when(catalog.scanIdsAfter("", 40)).thenReturn(List.of("live", "offline"));
-        when(catalog.recallByIds(List.of("live", "offline"))).thenReturn(List.of(product("live", "PUBLISHED")));
-        job(catalog, ai).refresh();
-        verify(ai).indexProducts(argThat(items -> items.size() == 1 && items.get(0).productId().equals("live")));
-        verify(ai).deleteProducts(List.of("offline"));
-    }
-
-    @Test
-    void catalogFailureNeverDeletesUnconfirmedIdsAndNextScanCanRetry() {
-        var catalog = mock(ICatalogService.class);
-        var ai = mock(IAiEnginePort.class);
-        when(catalog.scanIdsAfter("", 40)).thenThrow(new IllegalStateException("dependency detail")).thenReturn(List.of("offline"));
-        when(catalog.recallByIds(List.of("offline"))).thenReturn(List.of());
-        var job = job(catalog, ai);
-        job.refresh();
-        verifyNoInteractions(ai);
-        job.refresh();
-        verify(ai).deleteProducts(List.of("offline"));
-    }
-
-    @Test
-    void downstreamFailureDoesNotAdvanceSuccessAndRetryRecovers() {
-        var catalog = mock(ICatalogService.class);
-        var ai = mock(IAiEnginePort.class);
-        when(catalog.scanIdsAfter("", 40)).thenReturn(List.of("live"));
-        when(catalog.recallByIds(List.of("live"))).thenReturn(List.of(product("live", "PUBLISHED")));
-        doThrow(new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE))
-            .doNothing()
-            .when(ai)
-            .indexProducts(anyList());
-        var job = job(catalog, ai);
-        job.refresh();
-        org.junit.jupiter.api.Assertions.assertNull(job.lastSuccess());
-        org.junit.jupiter.api.Assertions.assertNotNull(job.lastFailure());
-        job.refresh();
-        org.junit.jupiter.api.Assertions.assertNotNull(job.lastSuccess());
-        org.junit.jupiter.api.Assertions.assertNull(job.lastFailure());
-    }
-
-    private ProductVectorSyncJob job(ICatalogService catalog, IAiEnginePort ai) {
-        var job = new ProductVectorSyncJob(catalog, ai);
-        org.springframework.test.util.ReflectionTestUtils.setField(job, "resources", resources());
-        return job;
-    }
-
-    private cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository resources() {
-        var resources = mock(cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository.class);
-        var cursor = new java.util.concurrent.atomic.AtomicReference<>("");
-        when(resources.productSyncCursor()).thenAnswer(call -> cursor.get());
-        doAnswer(call -> {
-            cursor.set(call.getArgument(0));
-            return null;
-        })
-            .when(resources)
-            .saveProductSyncCursor(anyString());
-        when(resources.coordinateProductSync(any())).thenAnswer(call -> {
+    private static IAiResourceRepository resources() {
+        var resources = mock(IAiResourceRepository.class);
+        when(resources.coordinateVectorSync(any())).thenAnswer(call -> {
             ((Runnable) call.getArgument(0)).run();
             return true;
         });
         return resources;
     }
 
+    private static VectorSyncCompensator compensator(IVectorSyncRepository repo, IAiEnginePort ai) {
+        var comp = new VectorSyncCompensator(repo, ai);
+        ReflectionTestUtils.setField(comp, "resources", resources());
+        comp.setJitterEnabled(false);
+        return comp;
+    }
+
     @Test
-    void resumesBeyondFortyThousandAcrossJobRestartsAndReplaysFailedBatch() {
-        var catalog = mock(ICatalogService.class);
+    void embedsActiveProductsAndInvalidatesPendingDeleteRows() {
+        var repo = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
-        var resources = resources();
-        when(catalog.scanIdsAfter(anyString(), eq(40))).thenAnswer(call -> {
-            String after = call.getArgument(0);
-            int start = after.isEmpty() ? 0 : Integer.parseInt(after.substring(1)) + 1;
-            return java.util.stream.IntStream.range(start, Math.min(start + 40, 40001))
-                .mapToObj(i -> "p" + String.format("%06d", i))
-                .toList();
-        });
-        when(catalog.recallByIds(anyList())).thenAnswer(call ->
-            ((List<String>) call.getArgument(0))
-                .stream()
-                .map(id -> product(id, "PUBLISHED"))
-                .toList()
+        var live = pendingProduct("live", true, 1L);
+        var offline = pendingProduct("offline", false, 2L);
+        byte[] vec = unitVector4d();
+
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(live, offline))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "test-emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("live", 1L, live.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
         );
-        doThrow(new IllegalStateException("controlled failure")).doNothing().when(ai).indexProducts(anyList());
-        var failed = new ProductVectorSyncJob(catalog, ai);
-        org.springframework.test.util.ReflectionTestUtils.setField(failed, "resources", resources);
-        failed.refresh();
-        org.junit.jupiter.api.Assertions.assertEquals("", resources.productSyncCursor());
-        for (int run = 0; run < 11; run++) {
-            var restarted = new ProductVectorSyncJob(catalog, ai);
-            org.springframework.test.util.ReflectionTestUtils.setField(restarted, "resources", resources);
-            restarted.refresh();
-        }
-        verify(ai).indexProducts(argThat(items -> items.stream().anyMatch(p -> p.productId().equals("p040000"))));
-        org.junit.jupiter.api.Assertions.assertEquals("", resources.productSyncCursor());
-        verify(catalog, never()).search(any(), anyString(), any(), anyBoolean(), anyInt(), anyInt());
+        when(
+            repo.completeProductVectorCas(
+                eq("live"),
+                eq(1L),
+                eq(live.contentHash()),
+                anyString(),
+                eq("test-emb@4d"),
+                eq(4),
+                eq(vec),
+                eq(1.0d),
+                eq(false),
+                eq("SYNCED")
+            )
+        ).thenReturn(true);
+        when(repo.completeProductDeleteCas(eq("offline"), eq(2L), anyString(), eq(false))).thenReturn(true);
+
+        var comp = compensator(repo, ai);
+        assertTrue(comp.runCoordinated());
+        verify(ai).embedVectors(eq("passage"), argThat(items -> items.size() == 1 && "live".equals(items.get(0).id())));
+        verify(ai).invalidateProductVectors(argThat(items -> items.size() == 1 && "offline".equals(items.get(0).productId())));
+        assertEquals(1L, comp.syncedProducts());
+        assertEquals(1L, comp.deletedProducts());
+        assertNotNull(comp.lastSuccess());
+    }
+
+    @Test
+    void repositoryClaimFailureNeverTouchesRemoteEngineAndNextTickCanRetry() {
+        var repo = mock(IVectorSyncRepository.class);
+        var ai = mock(IAiEnginePort.class);
+        var offline = pendingProduct("offline", false, 3L);
+
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenThrow(new IllegalStateException("db dependency detail"))
+            .thenReturn(List.of(offline))
+            .thenReturn(List.of());
+        when(repo.completeProductDeleteCas(eq("offline"), eq(3L), anyString(), eq(false))).thenReturn(true);
+
+        var comp = compensator(repo, ai);
+        assertFalse(comp.runCoordinated());
+        verify(ai, never()).embedVectors(anyString(), anyList());
+        verify(ai, never()).invalidateProductVectors(anyList());
+        assertNull(comp.lastSuccess());
+        assertNotNull(comp.lastFailure());
+
+        assertTrue(comp.runCoordinated());
+        verify(ai).invalidateProductVectors(argThat(items -> items.size() == 1 && "offline".equals(items.get(0).productId())));
+        assertNotNull(comp.lastSuccess());
+        assertNull(comp.lastFailure());
+    }
+
+    @Test
+    void downstreamFailureDoesNotAdvanceSuccessAndRetryRecovers() {
+        var repo = mock(IVectorSyncRepository.class);
+        var ai = mock(IAiEnginePort.class);
+        var live = pendingProduct("live", true, 1L);
+        byte[] vec = unitVector4d();
+
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(live))
+            .thenReturn(List.of(live))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList()))
+            .thenThrow(new AppException(ResponseCode.AI_UNAVAILABLE))
+            .thenReturn(
+                new VectorSyncModels.EmbedBatchResult(
+                    "test-emb@4d",
+                    4,
+                    List.of(new VectorSyncModels.EmbeddedVector("live", 1L, live.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+                )
+            );
+        when(
+            repo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
+
+        var comp = compensator(repo, ai);
+        assertFalse(comp.runCoordinated());
+        assertNull(comp.lastSuccess());
+        assertNotNull(comp.lastFailure());
+        verify(repo).failProductVectorCas(eq("live"), eq(1L), anyString(), eq(5), eq("EMBEDDING_UNAVAILABLE"));
+
+        assertTrue(comp.runCoordinated());
+        assertNotNull(comp.lastSuccess());
+        assertNull(comp.lastFailure());
+    }
+
+    @Test
+    void drainsMultipleClaimBatchesAcrossRestartsAndReplaysFailedBatch() {
+        var repo = mock(IVectorSyncRepository.class);
+        var ai = mock(IAiEnginePort.class);
+        byte[] vec = unitVector4d();
+        AtomicInteger cursor = new AtomicInteger(0);
+
+        when(repo.claimDueProductVectors(eq(32), anyString(), anyInt())).thenAnswer(inv -> {
+            int start = cursor.get();
+            if (start >= 100) return List.of();
+            int end = Math.min(start + 32, 100);
+            List<ProductVectorStateVO> out = new ArrayList<>(end - start);
+            for (int i = start; i < end; i++) {
+                out.add(pendingProduct(String.format("p%06d", i), true, 1L));
+            }
+            cursor.set(end);
+            return out;
+        });
+
+        AtomicBoolean failRun = new AtomicBoolean(true);
+        when(ai.embedVectors(eq("passage"), anyList())).thenAnswer(inv -> {
+            if (failRun.get()) {
+                cursor.set(0);
+                throw new VectorSyncModels.VectorUnavailableException("EMBEDDING_RATE_LIMITED", true);
+            }
+            List<VectorSyncModels.EmbedItem> items = inv.getArgument(1);
+            List<VectorSyncModels.EmbeddedVector> vectors = items
+                .stream()
+                .map(it -> new VectorSyncModels.EmbeddedVector(it.id(), it.sourceVersion(), it.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+                .toList();
+            return new VectorSyncModels.EmbedBatchResult("test-emb@4d", 4, vectors);
+        });
+        when(
+            repo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
+
+        var firstAttempt = compensator(repo, ai);
+        assertFalse(firstAttempt.runCoordinated());
+        assertNull(firstAttempt.lastSuccess());
+
+        failRun.set(false);
+        var restarted = compensator(repo, ai);
+        assertTrue(restarted.runCoordinated());
+        assertEquals(100L, restarted.syncedProducts());
+        assertNotNull(restarted.lastSuccess());
     }
 }

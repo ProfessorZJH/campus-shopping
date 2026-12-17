@@ -1,6 +1,7 @@
 package cn.bugstack.ai.config;
 
-import cn.bugstack.ai.api.response.Response;
+import cn.bugstack.ai.trigger.http.ApiErrorWriter;
+import cn.bugstack.ai.types.enums.ResponseCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
@@ -30,11 +31,10 @@ public class SessionDependencyFilterConfig {
                             cause.getClass().getName().startsWith("org.redisson.") ||
                             cause instanceof org.springframework.data.redis.RedisConnectionFailureException;
                         if (!redis || response.isCommitted()) throw error;
-                        response.reset();
-                        response.setStatus(503);
-                        response.setContentType("application/json");
-                        response.setCharacterEncoding("UTF-8");
-                        mapper.writeValue(response.getWriter(), Response.builder().code("0001").info("系统暂不可用").build());
+                        // 仅重置响应缓冲，保留 RequestCorrelationFilter 已写入的 X-Request-ID / traceparent 链路头。
+                        response.resetBuffer();
+                        response.setHeader("Cache-Control", "no-store");
+                        ApiErrorWriter.write(mapper, response, ResponseCode.SERVICE_UNAVAILABLE);
                     }
                 }
             }

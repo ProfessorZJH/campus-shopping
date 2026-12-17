@@ -1,6 +1,12 @@
 import { reactive } from 'vue';
 import { DEMO_MERCHANTS, DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_STOCKS } from './demo.js';
 import { api, query, resetCsrf, warmCsrf, onUnauthorized, setIdentityGuard } from './api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isForbiddenError,
+  isUnauthenticatedError,
+} from './api-error.js';
 import { clearAllPickupCache, clearUserPickupCache } from './offline-pickup-cache-keys.js';
 import { createFavoritesSync } from './favorites-store.ts';
 import { realtimeHub } from './realtime-hub.ts';
@@ -154,9 +160,12 @@ export function updateFavoriteId(productId, favorited) {
   const actor = actorId(store.user);
   if (actor) favoritesSync.broadcastToggle(actor, productId, Boolean(favorited));
 }
-onUnauthorized(() => {
+function clearUnauthorizedSession() {
   if (hasSessionResidue()) replaceSession(null);
   else clearAllPickupCache();
+}
+onUnauthorized(() => {
+  clearUnauthorizedSession();
 });
 setIdentityGuard({
   currentActor: () => actorId(store.user),
@@ -254,7 +263,7 @@ export async function loadPublic({ signal, skipProducts = false } = {}) {
     };
   } catch (err) {
     if (!skipProducts && publicSearchCurrent(stamp)) {
-      store.error = err.message;
+      store.error = formatErrorWithTrace(err);
       store.products = [];
     }
   } finally {
@@ -363,7 +372,15 @@ export async function loadMerchant({
       store.route.startsWith('/merchant') &&
       store.merchantId === target
     ) {
-      store.error = err.status === 401 ? '请先在现有站点登录商户账号' : err.message;
+      if (isUnauthenticatedError(err)) {
+        store.error = '请先在现有站点登录商户账号';
+      } else if (isAccountDisabledError(err)) {
+        store.error = err?.message || '当前账号已停用，请联系管理员处理';
+      } else if (isForbiddenError(err)) {
+        store.error = err?.message || '当前账号无权执行此操作';
+      } else {
+        store.error = formatErrorWithTrace(err);
+      }
       store.products = [];
       store.stocks = [];
     }
@@ -392,14 +409,13 @@ export async function loadSession() {
       if (user) warmCsrf();
     }
   } catch (err) {
-    if (err.status !== 401 && err.code !== 'A0004') throw err;
+    if (!isUnauthenticatedError(err) && !isAccountDisabledError(err)) throw err;
     if (
       stamp === sessionEpoch &&
       actorId(store.user) === original &&
-      (err.status === 401 || err.code === 'A0004')
+      (isUnauthenticatedError(err) || isAccountDisabledError(err))
     ) {
-      if (hasSessionResidue()) replaceSession(null);
-      else clearAllPickupCache();
+      clearUnauthorizedSession();
     }
   }
 }

@@ -23,10 +23,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * 双 Redis 协同门面（兼容 Redis 3.2 与 Redis 7.4）：
- * - redis-security（委托 {@link RedisSecuritySupport}）：取餐叫号、6 位核销码原子消费、防爆破锁定、IP 惩戒封禁与防爬/防刷计数；
- * - redis-cache（委托 {@link RedisHotRankingSupport} 与 {@link RedisRealtimeBrokerSupport}）：
- *   校园热搜/热销日分桶衰减榜、ItemCF 共购、用户足迹、实时事件 best-effort Pub/Sub 扇出与定时任务游标。
+ * 单 Redis 7.4 协同门面（ADR-026）：
+ * - 安全与履约防线（委托 {@link RedisSecuritySupport}）：取餐叫号、6 位核销码原子消费、防爆破锁定、IP 惩戒封禁与防爬/防刷计数（永不跳过写入）；
+ * - 榜单与实时扇出（委托 {@link RedisHotRankingSupport} 与 {@link RedisRealtimeBrokerSupport}）：
+ *   校园热搜/热销日分桶衰减榜（2,000 封顶 + TTL）、ItemCF 共购（64 封顶 + 30d TTL）、用户足迹、75% 水位缓存写熔断与实时事件 Pub/Sub 扇出。
  */
 @Slf4j
 @Component
@@ -34,6 +34,7 @@ public class CampusRedisHub implements ICampusRedisPort {
 
     private final ObjectProvider<RedisClients> clients;
     private final ObjectProvider<DisplayCache> displayCache;
+    private final RedisMemoryWatermarkProbe watermarkProbe;
     private final AtomicLong degradedRedisFallbacks = new AtomicLong();
 
     @Value("${campus.redis.ranking.window-days:7}")
@@ -49,19 +50,39 @@ public class CampusRedisHub implements ICampusRedisPort {
     private volatile String localExpiryCursor = "";
 
     @Autowired
+    public CampusRedisHub(
+        ObjectProvider<RedisClients> clients,
+        ObjectMapper mapper,
+        ObjectProvider<DisplayCache> displayCache,
+        ObjectProvider<RedisMemoryWatermarkProbe> probeProvider
+    ) {
+        this(clients, mapper, displayCache, Clock.systemUTC(), probeProvider == null ? null : probeProvider.getIfAvailable());
+    }
+
     public CampusRedisHub(ObjectProvider<RedisClients> clients, ObjectMapper mapper, ObjectProvider<DisplayCache> displayCache) {
-        this(clients, mapper, displayCache, Clock.systemUTC());
+        this(clients, mapper, displayCache, Clock.systemUTC(), null);
     }
 
     public CampusRedisHub(ObjectProvider<RedisClients> clients, ObjectMapper mapper) {
-        this(clients, mapper, null, Clock.systemUTC());
+        this(clients, mapper, null, Clock.systemUTC(), null);
     }
 
     public CampusRedisHub(ObjectProvider<RedisClients> clients, ObjectMapper mapper, ObjectProvider<DisplayCache> displayCache, Clock clock) {
+        this(clients, mapper, displayCache, clock, null);
+    }
+
+    public CampusRedisHub(
+        ObjectProvider<RedisClients> clients,
+        ObjectMapper mapper,
+        ObjectProvider<DisplayCache> displayCache,
+        Clock clock,
+        RedisMemoryWatermarkProbe watermarkProbe
+    ) {
         Clock effectiveClock = clock == null ? Clock.systemUTC() : clock;
         ObjectMapper effectiveMapper = mapper == null ? new ObjectMapper() : mapper;
         this.clients = clients;
         this.displayCache = displayCache;
+        this.watermarkProbe = watermarkProbe != null ? watermarkProbe : new RedisMemoryWatermarkProbe(effectiveClock);
         this.securitySupport = new RedisSecuritySupport(this::redis, effectiveClock, degradedRedisFallbacks);
         this.hotRankingSupport = new RedisHotRankingSupport(
             this::redis,
@@ -69,7 +90,8 @@ public class CampusRedisHub implements ICampusRedisPort {
             effectiveClock,
             () -> rankingWindowDays,
             () -> rankingHalfLifeDays,
-            degradedRedisFallbacks
+            degradedRedisFallbacks,
+            this.watermarkProbe
         );
         this.realtimeBrokerSupport = new RedisRealtimeBrokerSupport(this::redis, effectiveMapper, CampusRedisHub::afterCommit, degradedRedisFallbacks);
     }
@@ -118,6 +140,16 @@ public class CampusRedisHub implements ICampusRedisPort {
 
     public long hotRankingFallbackHits() {
         return hotRankingSupport.fallbackHits();
+    }
+
+    @Override
+    public long cacheWritesShed() {
+        long shed = watermarkProbe.shedWrites();
+        DisplayCache dc = displayCache == null ? null : displayCache.getIfAvailable();
+        if (dc != null && dc.watermarkProbe() != watermarkProbe) {
+            shed += dc.watermarkProbe().shedWrites();
+        }
+        return shed;
     }
 
     @PreDestroy
@@ -228,9 +260,9 @@ public class CampusRedisHub implements ICampusRedisPort {
     @Override
     public String loadExpiryCursor() {
         RedisClients redis = redis();
-        if (redis != null) {
+        if (redis != null && redis.client() != null) {
             try {
-                RBucket<String> bucket = redis.cache().getBucket(redis.namespace() + ":coord:expiry-cursor", StringCodec.INSTANCE);
+                RBucket<String> bucket = redis.client().getBucket(redis.namespace() + ":coord:expiry-cursor", StringCodec.INSTANCE);
                 String val = bucket.get();
                 return val == null ? "" : val;
             } catch (RuntimeException error) {
@@ -246,9 +278,9 @@ public class CampusRedisHub implements ICampusRedisPort {
         String val = cursor == null ? "" : cursor;
         localExpiryCursor = val;
         RedisClients redis = redis();
-        if (redis != null) {
+        if (redis != null && redis.client() != null) {
             try {
-                RBucket<String> bucket = redis.cache().getBucket(redis.namespace() + ":coord:expiry-cursor", StringCodec.INSTANCE);
+                RBucket<String> bucket = redis.client().getBucket(redis.namespace() + ":coord:expiry-cursor", StringCodec.INSTANCE);
                 bucket.set(val, Duration.ofHours(24));
             } catch (RuntimeException error) {
                 degradedRedisFallbacks.incrementAndGet();
@@ -260,14 +292,9 @@ public class CampusRedisHub implements ICampusRedisPort {
     @Override
     public RedisTelemetryVO telemetry() {
         RedisClients redis = redis();
-        boolean enabled = redis != null;
-        boolean securityConnected = false;
-        boolean cacheConnected = false;
+        boolean enabled = redis != null && redis.client() != null;
+        boolean connected = enabled && ping(redis.client());
         String ns = enabled ? redis.namespace() : "disabled";
-        if (redis != null) {
-            securityConnected = ping(redis.security());
-            cacheConnected = ping(redis.cache());
-        }
         long crawlerBlocked = securitySupport.readCrawlerBlocked(redis);
         long rateLimited = securitySupport.readRateLimited(redis);
         long orderBrushBlocked = securitySupport.readOrderBrushBlocked(redis);
@@ -276,8 +303,8 @@ public class CampusRedisHub implements ICampusRedisPort {
         long cacheFailures = dc == null ? 0L : dc.failures();
         return new RedisTelemetryVO(
             enabled,
-            securityConnected,
-            cacheConnected,
+            connected,
+            connected,
             ns,
             crawlerBlocked,
             rateLimited,

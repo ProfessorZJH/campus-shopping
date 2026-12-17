@@ -312,6 +312,7 @@ export function buildDemoGovernanceOverview(
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, query } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { dateTime } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
 import { go, preview, store } from '../services/store.js';
@@ -449,9 +450,12 @@ async function loadGovernance() {
       e?.status === 503
     ) {
       degraded.value = true;
-      error.value = e?.message || '网络连接异常或治理服务繁忙，请点击重试';
+      error.value = formatErrorWithTrace(
+        err,
+        e?.message || '网络连接异常或治理服务繁忙，请点击重试',
+      );
     } else {
-      error.value = e?.message || '读取平台治理总览失败';
+      error.value = formatErrorWithTrace(err, e?.message || '读取平台治理总览失败');
     }
   } finally {
     if (stamp === loadVersion) {

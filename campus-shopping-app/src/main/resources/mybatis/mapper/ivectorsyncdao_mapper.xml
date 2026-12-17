@@ -1,0 +1,451 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.bugstack.ai.infrastructure.dao.IVectorSyncDao">
+
+    <select id="findProductVector" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductVectorPO" useCache="false" flushCache="true">
+SELECT product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+       content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+       last_error_code,last_synced_at,created_at,updated_at
+FROM ai_product_vector WHERE product_id=#{productId}
+    </select>
+
+    <select id="findProductVectorForUpdate" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductVectorPO" useCache="false" flushCache="true">
+SELECT product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+       content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+       last_error_code,last_synced_at,created_at,updated_at
+FROM ai_product_vector WHERE product_id=#{productId} FOR UPDATE
+    </select>
+
+    <select id="findProductVectorsByMerchant" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductVectorPO" useCache="false" flushCache="true">
+SELECT product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+       content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+       last_error_code,last_synced_at,created_at,updated_at
+FROM ai_product_vector WHERE merchant_id=#{merchantId} ORDER BY product_id
+    </select>
+
+    <select id="findProductVectorsByMerchantForUpdate" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductVectorPO" useCache="false" flushCache="true">
+SELECT product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+       content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+       last_error_code,last_synced_at,created_at,updated_at
+FROM ai_product_vector WHERE merchant_id=#{merchantId} ORDER BY product_id FOR UPDATE
+    </select>
+
+    <insert id="insertProductVector">
+INSERT INTO ai_product_vector(
+    product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+    content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+    vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+    last_error_code,last_synced_at,created_at,updated_at
+) VALUES(
+    #{p.productId},#{p.merchantId},#{p.categoryCode},#{p.isActive},#{p.sourceVersion},#{p.syncedVersion},#{p.milvusSyncedVersion},
+    #{p.contentHash},#{p.vectorContentHash},#{p.indexText},#{p.filterMetaJson},#{p.embeddingModel},#{p.embeddingDim},
+    #{p.vectorBlob},#{p.vectorNorm},#{p.syncStatus},#{p.leaseToken},#{p.leaseExpiresAt},#{p.retryCount},#{p.nextRetryAt},
+    #{p.lastErrorCode},#{p.lastSyncedAt},#{p.createdAt},#{p.updatedAt}
+)
+    </insert>
+
+    <update id="updateProductMutation">
+UPDATE ai_product_vector
+SET merchant_id=#{p.merchantId},
+    category_code=#{p.categoryCode},
+    is_active=#{p.isActive},
+    source_version=#{p.sourceVersion},
+    content_hash=#{p.contentHash},
+    index_text=#{p.indexText},
+    filter_meta_json=#{p.filterMetaJson},
+    sync_status=#{p.syncStatus},
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    retry_count=0,
+    next_retry_at=#{p.nextRetryAt},
+    last_error_code='',
+    updated_at=#{p.updatedAt}
+WHERE product_id=#{p.productId}
+    </update>
+
+    <update id="deactivateProductVectorRow">
+UPDATE ai_product_vector
+SET is_active=0,
+    source_version=#{nextVersion},
+    sync_status='PENDING_DELETE',
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    retry_count=0,
+    next_retry_at=#{now},
+    last_error_code='',
+    updated_at=#{now}
+WHERE product_id=#{productId}
+    </update>
+
+    <select id="lockDueProductVectors" resultType="cn.bugstack.ai.infrastructure.dao.po.ProductVectorPO" useCache="false" flushCache="true">
+SELECT product_id,merchant_id,category_code,is_active,source_version,synced_version,milvus_synced_version,
+       content_hash,vector_content_hash,index_text,filter_meta_json,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,lease_token,lease_expires_at,retry_count,next_retry_at,
+       last_error_code,last_synced_at,created_at,updated_at
+FROM ai_product_vector
+WHERE sync_status IN ('PENDING','EMBEDDED','FAILED','PENDING_DELETE')
+  AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+  AND (lease_expires_at IS NULL OR lease_expires_at &lt;= #{now})
+ORDER BY updated_at ASC,product_id ASC
+LIMIT #{limit}
+FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="assignProductVectorLease">
+UPDATE ai_product_vector
+SET lease_token=#{leaseToken},
+    lease_expires_at=#{leaseExpiresAt},
+    updated_at=#{now}
+WHERE product_id=#{productId}
+    </update>
+
+    <update id="persistProductEmbeddedKeepLeaseCas">
+UPDATE ai_product_vector
+SET embedding_model=#{model},
+    embedding_dim=#{dim},
+    vector_blob=#{blob},
+    vector_norm=#{norm},
+    vector_content_hash=#{contentHash},
+    synced_version=#{sourceVersion},
+    sync_status='EMBEDDED',
+    last_error_code='',
+    updated_at=#{now}
+WHERE product_id=#{productId}
+  AND source_version=#{sourceVersion}
+  AND content_hash=#{contentHash}
+  AND lease_token=#{leaseToken}
+    </update>
+
+    <update id="completeProductVectorCas">
+UPDATE ai_product_vector
+SET embedding_model=#{model},
+    embedding_dim=#{dim},
+    vector_blob=#{blob},
+    vector_norm=#{norm},
+    vector_content_hash=#{contentHash},
+    synced_version=#{sourceVersion},
+    milvus_synced_version=CASE WHEN #{milvusDone} THEN #{sourceVersion} ELSE milvus_synced_version END,
+    sync_status=#{targetStatus},
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=#{now},
+    updated_at=#{now}
+WHERE product_id=#{productId}
+  AND source_version=#{sourceVersion}
+  AND content_hash=#{contentHash}
+  AND lease_token=#{leaseToken}
+    </update>
+
+    <update id="completeProductDeleteCas">
+UPDATE ai_product_vector
+SET synced_version=#{sourceVersion},
+    milvus_synced_version=CASE WHEN #{milvusDone} THEN #{sourceVersion} ELSE milvus_synced_version END,
+    sync_status='DELETED',
+    is_active=0,
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=#{now},
+    updated_at=#{now}
+WHERE product_id=#{productId}
+  AND source_version=#{sourceVersion}
+  AND lease_token=#{leaseToken}
+    </update>
+
+    <update id="failProductVectorCas">
+UPDATE ai_product_vector
+SET sync_status='FAILED',
+    retry_count=retry_count+1,
+    next_retry_at=#{nextRetryAt},
+    last_error_code=#{errorCode},
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    updated_at=#{now}
+WHERE product_id=#{productId}
+  AND source_version=#{sourceVersion}
+  AND lease_token=#{leaseToken}
+    </update>
+
+    <select id="findIndexMeta" resultType="cn.bugstack.ai.infrastructure.dao.po.VectorIndexMetaPO" useCache="false" flushCache="true">
+SELECT index_scope,active_model,active_dim,milvus_collection,rebuild_status,rebuild_generation,rebuild_started_at,rebuild_completed_at,updated_at
+FROM ai_vector_index_meta WHERE index_scope=#{indexScope}
+    </select>
+
+    <select id="findIndexMetaForUpdate" resultType="cn.bugstack.ai.infrastructure.dao.po.VectorIndexMetaPO" useCache="false" flushCache="true">
+SELECT index_scope,active_model,active_dim,milvus_collection,rebuild_status,rebuild_generation,rebuild_started_at,rebuild_completed_at,updated_at
+FROM ai_vector_index_meta WHERE index_scope=#{indexScope} FOR UPDATE
+    </select>
+
+    <insert id="insertIndexMeta">
+INSERT INTO ai_vector_index_meta(
+    index_scope,active_model,active_dim,milvus_collection,rebuild_status,rebuild_generation,rebuild_started_at,rebuild_completed_at,updated_at
+) VALUES(
+    #{m.indexScope},#{m.activeModel},#{m.activeDim},#{m.milvusCollection},#{m.rebuildStatus},#{m.rebuildGeneration},#{m.rebuildStartedAt},#{m.rebuildCompletedAt},#{m.updatedAt}
+)
+    </insert>
+
+    <update id="updateIndexMeta">
+UPDATE ai_vector_index_meta
+SET active_model=#{m.activeModel},
+    active_dim=#{m.activeDim},
+    milvus_collection=#{m.milvusCollection},
+    rebuild_status=#{m.rebuildStatus},
+    rebuild_generation=#{m.rebuildGeneration},
+    rebuild_started_at=#{m.rebuildStartedAt},
+    rebuild_completed_at=#{m.rebuildCompletedAt},
+    updated_at=#{m.updatedAt}
+WHERE index_scope=#{m.indexScope}
+    </update>
+
+    <select id="countMismatchedActiveProductVectors" resultType="long" useCache="false" flushCache="true">
+SELECT COUNT(*) FROM ai_product_vector
+WHERE is_active=1 AND embedding_dim &gt; 0 AND (embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+    </select>
+
+    <select id="countUnconvergedActiveProductVectors" resultType="long" useCache="false" flushCache="true">
+SELECT COUNT(*) FROM ai_product_vector
+WHERE is_active=1 AND (sync_status &lt;&gt; 'SYNCED' OR embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+    </select>
+
+    <update id="resetProductVectorsForRebuild">
+UPDATE ai_product_vector
+SET sync_status='PENDING',
+    synced_version=0,
+    milvus_synced_version=0,
+    retry_count=0,
+    next_retry_at=#{now},
+    lease_token=NULL,
+    lease_expires_at=NULL,
+    last_error_code='',
+    updated_at=#{now}
+WHERE is_active=1 AND (embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim} OR sync_status &lt;&gt; 'SYNCED')
+    </update>
+
+    <select id="countMismatchedExternalKnowledgeChunks" resultType="long" useCache="false" flushCache="true">
+SELECT COUNT(*) FROM ai_knowledge_chunk
+WHERE external_allowed=1 AND is_active=1 AND (embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+    </select>
+
+    <select id="countUnconvergedExternalKnowledgeChunks" resultType="long" useCache="false" flushCache="true">
+SELECT COUNT(*) FROM ai_knowledge_chunk
+WHERE external_allowed=1 AND is_active=1 AND (sync_status &lt;&gt; 'SYNCED' OR embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+    </select>
+
+    <update id="resetExternalKnowledgeChunksForRebuild">
+UPDATE ai_knowledge_chunk
+SET sync_status='PENDING',
+    retry_count=0,
+    next_retry_at=#{now},
+    last_error_code='',
+    updated_at=#{now}
+WHERE external_allowed=1 AND (embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+    </update>
+
+    <update id="resetExternalDocumentsForRebuild">
+UPDATE ai_document
+SET index_status='PENDING',
+    index_attempt=NULL,
+    index_expires_at=NULL,
+    index_version=NULL,
+    retry_count=0,
+    next_retry_at=#{now},
+    last_error_code='',
+    updated_at=#{now}
+WHERE embedding_model &lt;&gt; 'local-char-ngram-v1'
+  AND embedding_dim &gt; 0
+  AND (embedding_model &lt;&gt; #{activeModel} OR embedding_dim &lt;&gt; #{activeDim})
+  AND status &lt;&gt; 'WITHDRAWN'
+    </update>
+
+    <update id="completeIndexMetaRebuild">
+UPDATE ai_vector_index_meta
+SET rebuild_status='IDLE',
+    rebuild_completed_at=#{now},
+    updated_at=#{now}
+WHERE index_scope=#{indexScope}
+  AND active_model=#{activeModel}
+  AND active_dim=#{activeDim}
+  AND rebuild_status='REBUILDING'
+    </update>
+
+    <update id="completeDocumentAttemptWithVectorMeta">
+UPDATE ai_document
+SET index_status=CASE WHEN #{markReady} THEN 'READY' ELSE 'PENDING' END,
+    error='',
+    index_attempt=CASE WHEN #{markReady} THEN NULL ELSE index_attempt END,
+    index_expires_at=CASE WHEN #{markReady} THEN NULL ELSE index_expires_at END,
+    index_version=CASE WHEN #{markReady} THEN NULL ELSE index_version END,
+    content_hash=#{contentHash},
+    embedding_model=#{embeddingModel},
+    embedding_dim=#{embeddingDim},
+    milvus_sync_status=#{milvusSyncStatus},
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=CASE WHEN #{markReady} THEN #{now} ELSE last_synced_at END,
+    updated_at=#{now}
+WHERE id=#{documentId}
+  AND index_attempt=#{attemptToken}
+  AND index_status='PENDING'
+  AND index_version=#{version}
+  AND index_expires_at &gt; #{now}
+    </update>
+
+    <update id="updateDocumentVectorMetaDirect">
+UPDATE ai_document
+SET index_status=CASE WHEN #{markReady} THEN 'READY' ELSE index_status END,
+    error=CASE WHEN #{markReady} THEN '' ELSE error END,
+    index_attempt=CASE WHEN #{markReady} THEN NULL ELSE index_attempt END,
+    index_expires_at=CASE WHEN #{markReady} THEN NULL ELSE index_expires_at END,
+    index_version=CASE WHEN #{markReady} THEN NULL ELSE index_version END,
+    content_hash=#{contentHash},
+    embedding_model=#{embeddingModel},
+    embedding_dim=#{embeddingDim},
+    milvus_sync_status=#{milvusSyncStatus},
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=CASE WHEN #{markReady} THEN #{now} ELSE last_synced_at END,
+    updated_at=#{now}
+WHERE id=#{documentId}
+  AND version=#{version}
+  AND (index_attempt IS NULL OR index_expires_at IS NULL OR index_expires_at &lt;= #{now})
+    </update>
+
+    <select id="findRootActiveDocumentId" resultType="java.lang.String" useCache="false" flushCache="true">
+SELECT active_document_id FROM ai_document_root WHERE id=#{rootId}
+    </select>
+
+    <delete id="deleteDocumentChunks">
+DELETE FROM ai_knowledge_chunk WHERE document_id=#{documentId}
+    </delete>
+
+    <insert id="insertKnowledgeChunk">
+INSERT INTO ai_knowledge_chunk(
+    chunk_id,document_id,root_id,base_id,merchant_id,visibility,document_version,source_version,
+    ordinal,title,body,content_hash,external_allowed,is_active,embedding_model,embedding_dim,
+    vector_blob,vector_norm,sync_status,retry_count,next_retry_at,last_error_code,last_synced_at,created_at,updated_at
+) VALUES(
+    #{c.chunkId},#{c.documentId},#{c.rootId},#{c.baseId},#{c.merchantId},#{c.visibility},#{c.documentVersion},#{c.sourceVersion},
+    #{c.ordinal},#{c.title},#{c.body},#{c.contentHash},#{c.externalAllowed},#{c.isActive},#{c.embeddingModel},#{c.embeddingDim},
+    #{c.vectorBlob},#{c.vectorNorm},#{c.syncStatus},#{c.retryCount},#{c.nextRetryAt},#{c.lastErrorCode},#{c.lastSyncedAt},#{c.createdAt},#{c.updatedAt}
+)
+    </insert>
+
+    <update id="markDocumentMilvusSynced">
+UPDATE ai_document
+SET index_status='READY',
+    error='',
+    index_attempt=NULL,
+    index_expires_at=NULL,
+    index_version=NULL,
+    milvus_sync_status='SYNCED',
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=#{now},
+    updated_at=#{now}
+WHERE id=#{documentId} AND version=#{version}
+    </update>
+
+    <update id="markDocumentChunksSynced">
+UPDATE ai_knowledge_chunk
+SET sync_status='SYNCED',
+    retry_count=0,
+    next_retry_at=NULL,
+    last_error_code='',
+    last_synced_at=#{now},
+    updated_at=#{now}
+WHERE document_id=#{documentId} AND document_version=#{version}
+    </update>
+
+    <update id="markDocumentSyncFailed">
+UPDATE ai_document
+SET index_status=CASE WHEN #{milvusStageOnly} AND index_status='READY' THEN 'READY' ELSE 'FAILED' END,
+    error=CASE WHEN #{milvusStageOnly} AND index_status='READY' THEN error ELSE #{errorMessage} END,
+    index_attempt=NULL,
+    index_expires_at=NULL,
+    index_version=NULL,
+    milvus_sync_status=CASE WHEN #{milvusStageOnly} THEN 'FAILED' ELSE milvus_sync_status END,
+    retry_count=retry_count+1,
+    next_retry_at=#{nextRetryAt},
+    last_error_code=#{errorCode},
+    updated_at=#{now}
+WHERE id=#{documentId} AND version=#{version}
+    </update>
+
+    <update id="markDocumentChunksFailed">
+UPDATE ai_knowledge_chunk
+SET sync_status='FAILED',
+    retry_count=retry_count+1,
+    next_retry_at=#{nextRetryAt},
+    last_error_code=#{errorCode},
+    updated_at=#{now}
+WHERE document_id=#{documentId} AND document_version=#{version}
+    </update>
+
+    <update id="activateDocumentChunks">
+UPDATE ai_knowledge_chunk
+SET is_active=1,
+    updated_at=#{now}
+WHERE document_id=#{documentId}
+    </update>
+
+    <update id="deactivateSiblingRootChunks">
+UPDATE ai_knowledge_chunk
+SET is_active=0,
+    updated_at=#{now}
+WHERE root_id=#{rootId} AND document_id &lt;&gt; #{activeDocumentId} AND is_active=1
+    </update>
+
+    <update id="deactivateDocumentChunks">
+UPDATE ai_knowledge_chunk
+SET is_active=0,
+    updated_at=#{now}
+WHERE document_id=#{documentId}
+    </update>
+
+    <select id="findDocumentChunks" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeChunkVectorPO" useCache="false" flushCache="true">
+SELECT chunk_id,document_id,root_id,base_id,merchant_id,visibility,document_version,source_version,
+       ordinal,title,body,content_hash,external_allowed,is_active,embedding_model,embedding_dim,
+       vector_blob,vector_norm,sync_status,retry_count,next_retry_at,last_error_code,last_synced_at,created_at,updated_at
+FROM ai_knowledge_chunk
+WHERE document_id=#{documentId}
+ORDER BY ordinal ASC
+    </select>
+
+    <select id="findDueKnowledgeCompensations" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeCompensatePO" useCache="false" flushCache="true">
+SELECT d.id AS document_id,d.root_id,d.base_id,b.merchant_id,b.visibility,d.version,d.title,d.content,
+       d.status,d.index_status,d.milvus_sync_status,d.embedding_model,d.embedding_dim,d.retry_count
+FROM ai_document d
+JOIN ai_knowledge_base b ON b.id=d.base_id
+WHERE d.status &lt;&gt; 'WITHDRAWN'
+  AND (d.index_attempt IS NULL OR d.index_expires_at IS NULL OR d.index_expires_at &lt;= #{now})
+  AND (d.next_retry_at IS NULL OR d.next_retry_at &lt;= #{now})
+  AND (d.index_status IN ('PENDING','FAILED') OR d.milvus_sync_status IN ('PENDING','FAILED'))
+ORDER BY d.updated_at ASC,d.id ASC
+LIMIT #{limit}
+    </select>
+
+    <select id="countProductVectorsByStatus" resultType="cn.bugstack.ai.infrastructure.dao.po.VectorStatusCountPO" useCache="false" flushCache="true">
+SELECT sync_status, COUNT(*) AS count FROM ai_product_vector GROUP BY sync_status
+    </select>
+
+    <select id="countKnowledgeChunksByStatus" resultType="cn.bugstack.ai.infrastructure.dao.po.VectorStatusCountPO" useCache="false" flushCache="true">
+SELECT sync_status, COUNT(*) AS count FROM ai_knowledge_chunk GROUP BY sync_status
+    </select>
+
+    <select id="countAlertingProductSyncFailures" resultType="long" useCache="false" flushCache="true">
+SELECT COUNT(*) FROM ai_product_vector WHERE sync_status='FAILED' AND retry_count &gt;= #{minRetryCount}
+    </select>
+
+</mapper>

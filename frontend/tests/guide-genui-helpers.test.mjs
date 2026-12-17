@@ -327,6 +327,27 @@ test('formatGuideTurnError maps rate limits and conflict codes to warm student-f
     formatGuideTurnError({ message: '服务异常 NullPointerException' }),
     '智能导购暂时开小差了，请稍后重试',
   );
+  assert.equal(
+    formatGuideTurnError({ status: 429, code: 'AI0006', retryAfter: 3 }),
+    '当前导购请求较多，请约 3 秒后再试',
+  );
+  assert.equal(
+    formatGuideTurnError({
+      status: 503,
+      code: '0003',
+      message: 'Service Unavailable',
+      traceId: '4bf92f3577b34da6',
+    }),
+    '智能服务暂不可用，普通购物不受影响，请稍后重试（参考编号：4bf92f35）',
+  );
+  assert.equal(
+    formatGuideTurnError({ status: 409, code: 'C0002' }),
+    '商品价格或版本已变化，请重新查看推荐后再试',
+  );
+  assert.equal(
+    formatGuideTurnError({ status: 422, code: 'AI0004', message: 'Unsupported image' }),
+    '请求条件不满足，请调整输入或商品选择后再试',
+  );
 });
 
 test('isProposalExpired and reconcileProposalStatusInMessages scope updates strictly by proposalId', () => {

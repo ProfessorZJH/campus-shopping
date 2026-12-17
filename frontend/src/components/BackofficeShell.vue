@@ -10,6 +10,11 @@ import {
   replaceSession,
 } from '../services/store.js';
 import { api } from '../services/api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isUnauthenticatedError,
+} from '../services/api-error.js';
 import { realtimeHub } from '../services/realtime-hub.ts';
 import AuthDialog from './AuthDialog.vue';
 import { designTheme, toggleColorMode } from '../services/design-theme.js';
@@ -154,9 +159,13 @@ export default {
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
-        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
+        if (
+          !isUnauthenticatedError(err) &&
+          !isAccountDisabledError(err) &&
+          err?.code !== 'IDENTITY_CHANGED'
+        ) {
           realtimeSub.refreshContext();
-          notify(err.message);
+          notify(formatErrorWithTrace(err));
           return;
         }
       }

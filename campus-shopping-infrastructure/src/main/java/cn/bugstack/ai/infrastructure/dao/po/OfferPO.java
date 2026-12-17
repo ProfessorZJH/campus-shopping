@@ -1,5 +1,7 @@
 package cn.bugstack.ai.infrastructure.dao.po;
 
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import java.time.*;
 import java.util.*;
 import lombok.*;
@@ -24,4 +26,6 @@ public class OfferPO {
     private String imageUrl;
     private String description;
     private String categoryCode;
+    private ProductAttributesVO attributesJson;
+    private SkuSpecAttributesVO specAttributesJson;
 }

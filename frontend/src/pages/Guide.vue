@@ -12,6 +12,11 @@ import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import { api } from '../services/api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isUnauthenticatedError,
+} from '../services/api-error.js';
 import { citationsOf } from '../services/ai-citations';
 import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
@@ -60,6 +65,10 @@ import {
   replaceSession,
 } from '../services/store.js';
 import { designTheme } from '../services/design-theme.js';
+import {
+  GUIDE_QUICK_ATTRIBUTE_FILTERS,
+  resolveGuideDegradedNotice,
+} from '../services/product-attributes';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
@@ -99,7 +108,10 @@ const STRUCTURED_BUDGET_OPTIONS = [
 ];
 
 const PROPOSAL_FAILURE_MESSAGES = {
+  AI0001: '智能服务暂不可用，普通购物不受影响，请稍后重试。',
   AI0002: '这份推荐已过期，请重新咨询后再选择商品。',
+  AI0006: '当前导购请求较多，请稍后再试。',
+  '0003': '智能服务暂不可用，普通购物不受影响，请稍后重试。',
   C0001: '其中商品已下架或暂不可售，请重新咨询后选择。',
   C0002: '商品价格或版本已变化，请重新查看推荐后确认。',
   I0001: '其中商品库存不足，请调整选择或重新咨询。',
@@ -255,6 +267,7 @@ export default {
     const messages = ref([]);
     const proposal = ref(null);
     const mode = ref('');
+    const modeWarning = ref('');
     const error = ref('');
     const historyOpen = ref(false);
     const conversations = ref([]);
@@ -285,6 +298,7 @@ export default {
     const showScrollToBottom = ref(false);
     const activeBudgetCent = ref(null);
     const sameStoreOnly = ref(false);
+    const selectedAttributeFilterIds = ref([]);
     const lastBudgetMaxCent = ref(null);
     const lastQuestionText = ref('');
     let conversationEpoch = 0,
@@ -699,12 +713,14 @@ export default {
       canvasOpen.value = false;
       proposalFeedback.value = '';
       mode.value = '';
+      modeWarning.value = '';
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
       lastQuestionText.value = '';
       activeBudgetCent.value = null;
       sameStoreOnly.value = false;
+      selectedAttributeFilterIds.value = [];
       input.value = '';
       attachedImage.value = null;
       imageRecognizing.value = false;
@@ -890,6 +906,7 @@ export default {
         persistActiveConversationId(store.conversationId, actor);
       }
       mode.value = answer.mode || '';
+      modeWarning.value = answer.warning || '';
       const finalAnswer = answer.answer || '暂时没有找到合适答案';
       const nextProposal = answer.proposal || null;
       const hasNextProposal = Boolean(
@@ -1361,6 +1378,7 @@ export default {
         : applyStructuredConstraints(rawText, {
             budgetCent: activeBudgetCent.value,
             sameStoreOnly: sameStoreOnly.value,
+            attributeLabels: selectedAttributeLabels.value,
           });
       if (text.length > 500) {
         notify('问题不能超过500字');
@@ -1622,7 +1640,7 @@ export default {
           removeMessageById(userMsgId);
           input.value = rawText;
           restoreRetryFocus = true;
-          if (err?.status === 401 || err?.code === 'A0004') {
+          if (isUnauthenticatedError(err)) {
             designTheme.aiPromptDraft = text;
             designTheme.aiAutoSubmit = true;
             openLogin({
@@ -1890,10 +1908,12 @@ export default {
       autoCollapsedSidebarForCanvas = false;
       proposalFeedback.value = '';
       mode.value = '';
+      modeWarning.value = '';
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
       lastQuestionText.value = '';
+      selectedAttributeFilterIds.value = [];
       input.value = '';
       attachedImage.value = null;
       imageRecognizing.value = false;
@@ -2007,10 +2027,10 @@ export default {
       } catch (err) {
         if (!isTurnCurrent(stamp, identity, actor)) return;
         imageRecognizing.value = false;
-        if (err?.status === 401 || err?.code === 'A0004') {
+        if (isUnauthenticatedError(err)) {
           openLogin({ reason: AUTH_PROMPTS.aiImageSearch });
         } else {
-          notify(err?.message || '图片识别失败，请重试或换一张清晰商品图');
+          notify(formatErrorWithTrace(err, '图片识别失败，请重试或换一张清晰商品图'));
         }
       }
     }
@@ -2256,8 +2276,7 @@ export default {
         if (currentProposal(stamp, identity, actor, proposalId)) {
           proposalFeedback.value =
             PROPOSAL_FAILURE_MESSAGES[err?.code] ||
-            err?.message ||
-            '确认加购失败，请保留选择后重试。';
+            formatErrorWithTrace(err, '确认加购失败，请保留选择后重试。');
           notify(proposalFeedback.value);
         }
       } finally {
@@ -2298,8 +2317,12 @@ export default {
       try {
         await api('/auth/logout', { method: 'POST' });
       } catch (err) {
-        if (err?.status !== 401 && err?.code !== 'A0004' && err?.code !== 'IDENTITY_CHANGED') {
-          notify(err?.message || '退出登录失败');
+        if (
+          !isUnauthenticatedError(err) &&
+          !isAccountDisabledError(err) &&
+          err?.code !== 'IDENTITY_CHANGED'
+        ) {
+          notify(formatErrorWithTrace(err, '退出登录失败'));
           return;
         }
       }
@@ -2322,8 +2345,21 @@ export default {
       });
     }
 
+    const selectedAttributeLabels = computed(() =>
+      selectedAttributeFilterIds.value
+        .map((id) => GUIDE_QUICK_ATTRIBUTE_FILTERS.find((f) => f.id === id)?.queryPhrase || '')
+        .filter(Boolean),
+    );
+    const degradedNotice = computed(() =>
+      mode.value === 'LOCAL_RETRIEVAL_DEMO'
+        ? resolveGuideDegradedNotice(mode.value, modeWarning.value)
+        : '',
+    );
     const hasActiveConstraints = computed(
-      () => (activeBudgetCent.value && activeBudgetCent.value > 0) || sameStoreOnly.value,
+      () =>
+        (activeBudgetCent.value && activeBudgetCent.value > 0) ||
+        sameStoreOnly.value ||
+        selectedAttributeFilterIds.value.length > 0,
     );
     const hasConversationContext = computed(() => messages.value.some((m) => m.role === 'user'));
 
@@ -2337,6 +2373,17 @@ export default {
       sameStoreOnly.value = !sameStoreOnly.value;
     }
 
+    function toggleAttributeFilter(filterId) {
+      if (thinking.value || openingConversation.value || proposalBusy.value) return;
+      if (selectedAttributeFilterIds.value.includes(filterId)) {
+        selectedAttributeFilterIds.value = selectedAttributeFilterIds.value.filter(
+          (id) => id !== filterId,
+        );
+      } else {
+        selectedAttributeFilterIds.value = [...selectedAttributeFilterIds.value, filterId];
+      }
+    }
+
     function applyActiveConstraintsNow() {
       if (thinking.value || openingConversation.value || proposalBusy.value) return;
       const typed = String(input.value || '').trim();
@@ -2345,11 +2392,16 @@ export default {
         return;
       }
       if (!hasActiveConstraints.value) return;
-      const trigger = activeBudgetCent.value ? 'budget' : 'sameStore';
+      const trigger = activeBudgetCent.value
+        ? 'budget'
+        : sameStoreOnly.value
+          ? 'sameStore'
+          : 'attribute';
       const queryText = buildConstraintActionQuery({
         trigger,
         budgetCent: activeBudgetCent.value,
         sameStoreOnly: sameStoreOnly.value,
+        attributeLabels: selectedAttributeLabels.value,
         hasContext: hasConversationContext.value,
       });
       if (queryText) ask(queryText);
@@ -2496,8 +2548,11 @@ export default {
       regenerateTurn,
       editAndResend,
       STRUCTURED_BUDGET_OPTIONS,
+      GUIDE_QUICK_ATTRIBUTE_FILTERS,
       activeBudgetCent,
       sameStoreOnly,
+      selectedAttributeFilterIds,
+      degradedNotice,
       effectiveBudgetCent,
       multiStore,
       prompts,
@@ -2514,6 +2569,7 @@ export default {
       proposal,
       error,
       mode,
+      modeWarning,
       ask,
       toggle,
       openDetail,
@@ -2559,6 +2615,7 @@ export default {
       newConversation,
       toggleBudgetConstraint,
       toggleSameStoreConstraint,
+      toggleAttributeFilter,
       hasActiveConstraints,
       hasConversationContext,
       applyActiveConstraintsNow,
@@ -2791,6 +2848,10 @@ export default {
         </header>
 
         <div class="guide-canvas-inner">
+          <div v-if="degradedNotice" class="guide-degraded-banner" role="status" aria-live="polite">
+            <Icon name="alert" :size="15" />
+            <span>{{ degradedNotice }}</span>
+          </div>
           <GuideConversation
             ref="conversationRef"
             :messages="messages"
@@ -2924,6 +2985,18 @@ export default {
                   >
                     <Icon name="store" :size="12" />
                     <span>同店自提</span>
+                  </button>
+                  <button
+                    v-for="attrOpt in GUIDE_QUICK_ATTRIBUTE_FILTERS"
+                    :key="attrOpt.id"
+                    type="button"
+                    class="guide-constraint-chip is-attr-filter"
+                    :class="{ 'is-active': selectedAttributeFilterIds.includes(attrOpt.id) }"
+                    :aria-pressed="selectedAttributeFilterIds.includes(attrOpt.id)"
+                    :disabled="thinking || openingConversation"
+                    @click="toggleAttributeFilter(attrOpt.id)"
+                  >
+                    <span>{{ attrOpt.label }}</span>
                   </button>
                   <button
                     v-if="!preview"

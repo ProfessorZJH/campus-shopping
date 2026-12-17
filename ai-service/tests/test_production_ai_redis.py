@@ -234,19 +234,24 @@ def test_provider_embed_redis_cache_metrics_and_health(tmp_path):
 
             vec1 = app.state.store.provider.embed(["无糖乌龙茶"], input_type="query")
             vec2 = app.state.store.provider.embed(["无糖乌龙茶"], input_type="query")
-            assert vec1 == vec2 == [[0.1, 0.9]]
+            assert vec1 == vec2
+            assert vec1[0] == pytest.approx([0.1, 0.9], abs=1e-6)
             assert len(http_calls) == 1
             assert counts["embedding.cache_misses"] == 1
             assert counts["embedding.cache_hits"] == 1
 
-            # 另一个实例（全新空 LRU）应命中 Redis L2 缓存，无需再次请求远程 HTTP
+            # 另一个实例（全新空 LRU）应命中单 Redis float32 base64 L2 缓存（2h TTL），无需再次请求远程 HTTP
             other_provider = Provider(settings)
             try:
                 vec3 = other_provider.embed(["无糖乌龙茶"], input_type="query")
-                assert vec3 == [[0.1, 0.9]]
+                assert vec3 == vec1
                 assert len(http_calls) == 1
                 assert counts["embedding.cache_hits"] == 2
-                assert any(k.startswith("cs:unit:ai:emb:v1:") for k in redis_srv.store)
+                emb_keys = [k for k in redis_srv.store if k.startswith("cs:unit:ai:emb:v1:")]
+                assert emb_keys
+                stored_raw = redis_srv.store[emb_keys[0]]
+                stored_str = stored_raw.decode("utf-8") if isinstance(stored_raw, (bytes, bytearray)) else str(stored_raw)
+                assert stored_str.startswith("f32:")
             finally:
                 other_provider.close()
 
@@ -291,7 +296,7 @@ def test_provider_single_query_retry_and_circuit_breaker_fast_degrade(tmp_path):
         try:
             # 1) 单次查询遇到 503 自动重试 1 次并成功，同时复用连接池
             vec = store.provider.embed(["首次波动查询"], input_type="query")
-            assert vec == [[0.6, 0.8]]
+            assert vec[0] == pytest.approx([0.6, 0.8], abs=1e-6)
             assert state["calls"] == 2
             pooled_client = store.provider._core._embed_client
             assert pooled_client is not None and not pooled_client.is_closed

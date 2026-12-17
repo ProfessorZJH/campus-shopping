@@ -640,10 +640,26 @@ final class ShoppingAiTurnCoordinator {
                   safe.latencyMs(),
                   safe.budgetMaxCent(),
                   safe.specConstrained(),
-                  committedBlocks
+                  committedBlocks,
+                  safe.vectorMeta()
               );
         reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
-        return new ChatResult(conversation, finalAnswer, proposal);
+        boolean productDegraded = context.candidateSnapshot().semanticDegraded();
+        boolean knowledgeDegraded = finalAnswer.vectorMeta() != null && finalAnswer.vectorMeta().degraded();
+        String degradeReason =
+            context.candidateSnapshot().semanticDegradeReason() != null
+                ? context.candidateSnapshot().semanticDegradeReason()
+                : finalAnswer.vectorMeta() != null
+                  ? finalAnswer.vectorMeta().degradeReason()
+                  : null;
+        return new ChatResult(
+            conversation,
+            finalAnswer,
+            proposal,
+            productDegraded || knowledgeDegraded,
+            degradeReason,
+            context.candidateSnapshot().productVectorMeta()
+        );
     }
 
     private static void emitStage(
@@ -748,9 +764,15 @@ final class ShoppingAiTurnCoordinator {
     private GenUiBlockHydrator.AuthorityMetadata resolveAuthorityMetadata(CandidateResolver.CandidateSnapshot snapshot) {
         if (snapshot == null) return GenUiBlockHydrator.AuthorityMetadata.EMPTY;
         Set<String> merchantIdSet = new java.util.LinkedHashSet<>();
+        Map<String, Map<String, String>> attributesBySku = new java.util.LinkedHashMap<>();
         for (AiOfferVO offer : snapshot.candidates()) {
-            if (offer != null && offer.merchantId() != null && !offer.merchantId().isBlank()) {
-                merchantIdSet.add(offer.merchantId());
+            if (offer != null) {
+                if (offer.merchantId() != null && !offer.merchantId().isBlank()) {
+                    merchantIdSet.add(offer.merchantId());
+                }
+                if (offer.skuId() != null && !offer.skuId().isBlank() && offer.attributes() != null && !offer.attributes().isEmpty()) {
+                    attributesBySku.putIfAbsent(offer.skuId(), offer.attributes());
+                }
             }
         }
         for (ProposalItemVO quote : snapshot.quotes()) {
@@ -780,7 +802,7 @@ final class ShoppingAiTurnCoordinator {
                 // 品类展示名回退内置默认字典，不阻断导购主链路。
             }
         }
-        return new GenUiBlockHydrator.AuthorityMetadata(merchantNames, snapshot.categoryCodeBySku(), categoryNames);
+        return new GenUiBlockHydrator.AuthorityMetadata(merchantNames, snapshot.categoryCodeBySku(), categoryNames, attributesBySku);
     }
 
     /** 零延迟直通 + 64 字已发尾窗快检（不叠加二次 hold-back 缓冲）；命中风险即刻中断原流并交终态发 reset。 */
@@ -1382,7 +1404,8 @@ final class ShoppingAiTurnCoordinator {
             answer.latencyMs(),
             answer.budgetMaxCent(),
             specConstrained,
-            authorityBlocks
+            authorityBlocks,
+            answer.vectorMeta()
         );
     }
 

@@ -743,7 +743,7 @@ export function buildFollowUpChips(options: {
  */
 export function applyStructuredConstraints(
   rawQuestion: string,
-  options: { budgetCent?: number | null; sameStoreOnly?: boolean },
+  options: { budgetCent?: number | null; sameStoreOnly?: boolean; attributeLabels?: string[] },
 ): string {
   const base = String(rawQuestion || '').trim();
   if (!base) return '';
@@ -754,45 +754,87 @@ export function applyStructuredConstraints(
   if (options.sameStoreOnly && !/(同店|同一家|同一门店)/.test(base)) {
     suffixes.push('优先同一家校内自提点现货');
   }
+  const attrLabels = Array.isArray(options.attributeLabels)
+    ? options.attributeLabels
+        .map((s) => String(s || '').trim())
+        .filter((s) => s && !base.includes(s))
+    : [];
+  if (attrLabels.length) {
+    suffixes.push(`属性偏好：${attrLabels.join('、')}`);
+  }
   if (!suffixes.length) return base;
   const joined = `${base}（${suffixes.join('，')}）`;
   return joined.length <= 500 ? joined : base;
 }
 
 /**
- * 为底部结构化条件胶囊（20元内/30元内/50元内/同店自提）生成即时触发的真实导购提问：
+ * 为底部结构化条件胶囊（20元内/30元内/50元内/同店自提/属性筛选）生成即时触发的真实导购提问：
  * - 当输入框为空且刚有上下文对话时，立刻按新条件重筛/重配上一轮需求；
  * - 当输入框为空且处于新对话时，立刻按该条件生成校内现货推荐。
  */
 export function buildConstraintActionQuery(options: {
-  trigger: 'budget' | 'sameStore';
+  trigger: 'budget' | 'sameStore' | 'attribute';
   budgetCent?: number | null;
   sameStoreOnly?: boolean;
+  attributeLabels?: string[];
   hasContext?: boolean;
 }): string {
   const yuan =
     options.budgetCent && options.budgetCent > 0 ? Math.round(options.budgetCent / 100) : null;
   const sameStore = Boolean(options.sameStoreOnly);
+  const attrList = Array.isArray(options.attributeLabels)
+    ? options.attributeLabels.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const attrPhrase = attrList.length ? `满足「${attrList.join('、')}」属性` : '';
 
   if (options.hasContext) {
+    if (options.trigger === 'attribute' && attrPhrase) {
+      const extras = [
+        yuan ? `预算控制在${yuan}元以内` : '',
+        sameStore ? '优先同一家校内自提点' : '',
+      ]
+        .filter(Boolean)
+        .join('，');
+      return extras
+        ? `结合上一轮需求，按${attrPhrase}筛选，${extras}重新推荐`
+        : `结合上一轮需求，按${attrPhrase}筛选校内现货重新推荐`;
+    }
     if (options.trigger === 'budget' && yuan) {
-      return sameStore
+      const base = sameStore
         ? `结合上一轮需求，把预算控制在${yuan}元以内，并优先同一家校内自提点的现货重新推荐`
         : `结合上一轮需求，把预算控制在${yuan}元以内，重新推荐校内现货搭配`;
+      return attrPhrase ? `${base}（需${attrPhrase}）` : base;
     }
     if (options.trigger === 'sameStore' && sameStore) {
-      return yuan
+      const base = yuan
         ? `结合上一轮需求，换成同一家校内自提点的现货，预算控制在${yuan}元以内重新推荐`
         : '结合上一轮需求，请换成同一家校内自提点的现货重新推荐，方便一次取完';
+      return attrPhrase ? `${base}（需${attrPhrase}）` : base;
     }
   }
 
+  if (options.trigger === 'attribute' && attrPhrase) {
+    const extras = [yuan ? `预算${yuan}元以内` : '', sameStore ? '优先同一家校内自提点' : '']
+      .filter(Boolean)
+      .join('，');
+    return extras
+      ? `${extras}，帮我推荐${attrPhrase}的校内现货商品`
+      : `帮我推荐${attrPhrase}的校内现货商品`;
+  }
   if (options.trigger === 'budget' && yuan) {
+    if (attrPhrase) {
+      return `预算${yuan}元以内，帮我推荐${attrPhrase}的校内现货${sameStore ? '（要同店自提）' : ''}`;
+    }
     return sameStore
       ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
       : `预算${yuan}元以内，帮我推荐高性价比的校内现货饮品或零食`;
   }
   if (options.trigger === 'sameStore' && sameStore) {
+    if (attrPhrase) {
+      return yuan
+        ? `预算${yuan}元以内，帮我推荐${attrPhrase}的校内现货，要同店自提`
+        : `帮我推荐${attrPhrase}的校内现货，要同店自提`;
+    }
     return yuan
       ? `预算${yuan}元以内，帮我推荐泡面和无糖乌龙茶，要同店自提`
       : '帮我推荐零食或饮品，要同店自提';
@@ -1370,14 +1412,47 @@ export function persistConfirmedProposalSnapshot(
  * 将后端错误码与限流状态转为自然、可操作的中文提示，避免向学生暴露原始系统码。
  */
 export function formatGuideTurnError(
-  err?: { status?: number; code?: string; message?: string; serverMessage?: string } | null,
+  err?: {
+    status?: number;
+    code?: string;
+    message?: string;
+    serverMessage?: string;
+    traceId?: string;
+    retryAfter?: number | null;
+  } | null,
 ): string {
   const status = Number(err?.status || 0);
   const code = String(err?.code || '')
     .trim()
     .toUpperCase();
+  const traceId = typeof err?.traceId === 'string' ? err.traceId.trim() : '';
+  const appendTrace = (text: string): string => {
+    if (!traceId) return text;
+    if (status === 500 || status === 503 || ['0001', '0003', 'AI0001'].includes(code)) {
+      const shortTrace = traceId.slice(0, 8);
+      if (shortTrace && !text.includes(shortTrace)) {
+        return `${text}（参考编号：${shortTrace}）`;
+      }
+    }
+    return text;
+  };
   if (status === 401 || code === 'A0004') {
     return '请先登录账号再使用 AI 导购';
+  }
+  if (code === 'A0003') {
+    return '当前账号已停用，请重新登录或联系管理员';
+  }
+  if (status === 403 || code === 'A0006') {
+    return code === 'A0005' ? '安全令牌已失效，请刷新页面后重试' : '当前账号暂无此操作权限';
+  }
+  if (code === 'AI0006') {
+    const retryAfter =
+      typeof err?.retryAfter === 'number' && Number.isFinite(err.retryAfter) && err.retryAfter > 0
+        ? Math.trunc(err.retryAfter)
+        : 0;
+    return retryAfter > 0
+      ? `当前导购请求较多，请约 ${retryAfter} 秒后再试`
+      : '当前导购请求较多，请稍后再试';
   }
   if (status === 429 || code === 'A0007') {
     return '当前咨询的同学较多，请稍等几秒后再试';
@@ -1388,15 +1463,42 @@ export function formatGuideTurnError(
   if (code === 'G0003') {
     return '这份推荐已经确认加购过啦，可以直接去自提袋或购物车结算，或发起新提问';
   }
+  if (code === 'AI0002') {
+    return '推荐建议已过期，请重新生成';
+  }
+  if (code === 'AI0003') {
+    return '知识索引尚未就绪，请稍后再试';
+  }
+  if (code === 'AI0007') {
+    return '本轮导购已停止';
+  }
+  if (code === 'C0002') {
+    return '商品价格或版本已变化，请重新查看推荐后再试';
+  }
+  if (code === 'I0001') {
+    return '部分商品可售库存不足，请调整后再试';
+  }
+  if (code === 'C0001') {
+    return '部分商品已下架或暂不可售，请换一款试试';
+  }
   const serverMsg = String(err?.serverMessage || '').trim();
   if (isSafeChineseCopy(serverMsg)) {
-    return serverMsg;
+    return appendTrace(serverMsg);
   }
   const msg = String(err?.message || '').trim();
   if (isSafeChineseCopy(msg)) {
-    return msg;
+    return appendTrace(msg);
   }
-  return '智能导购暂时开小差了，请稍后重试';
+  if (code === '0003' || code === 'AI0001' || status === 503) {
+    return appendTrace('智能服务暂不可用，普通购物不受影响，请稍后重试');
+  }
+  if (status === 409) {
+    return '当前推荐或会话状态已变化，请刷新后再试';
+  }
+  if (status === 422) {
+    return '请求条件不满足，请调整输入或商品选择后再试';
+  }
+  return appendTrace('智能导购暂时开小差了，请稍后重试');
 }
 
 const VALID_CANVAS_TABS = new Set<CanvasTabKey>(['proposal', 'compare', 'bag', 'detail']);

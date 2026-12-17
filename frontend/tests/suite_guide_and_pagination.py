@@ -36,8 +36,8 @@ def case_guide_conversation():
         const answer = payload.data || {};
         const conversationId = answer.conversationId || 'conv-contract';
         if (payload.code && payload.code !== '0000') {
-          const failed = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:payload.code};
-          const stream = 'event: failed\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
+          const failed = {schemaVersion:2, seq:1, revision:1, conversationId, mode:'FULL_RESPONSE', data:null, code:payload.code, info:payload.info, errorCode:payload.code, errorMessage:payload.info};
+          const stream = 'event: error\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
           return new Response(stream, {status:200, headers:{'Content-Type':'text/event-stream'}});
         }
         const started = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:null};

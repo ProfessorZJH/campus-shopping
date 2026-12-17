@@ -198,6 +198,140 @@
   3. **Apifox 单源中文 OpenAPI**：新增 `scripts/api_cn_docs.py` 维护 13 个 Java Controller 与 Apifox 中文一级目录（`tags` + `x-apifox-folder`）的 1:1 映射、全量 111 条路由中文摘要/说明及全量参数/77 个 DTO 字段中文注释，由 `scripts/generate-api-contract.py` 统一生成 `docs/api/openapi.json` 并强制覆盖率校验，配套 [Apifox 导入指南](../api/apifox-import.md)。
 - **不变量保持**：所有 22 份已发布 SQL 迁移及校验和、双 Redis、Agent v1.1、核心交易锁序与 AI 读写隔离均保持原样，不破坏历史迁移链与论文答辩口径。
 
+## ADR-025：第一性原理极简架构收敛与 v4 终态基线（2026-12-16，Accepted）
+
+- **状态**：Accepted（2026-12-16）
+- **背景**：为使项目在 v4 分支（`refactor/first-principles-v4`）回归“校园三端交易 + 轻量化智能导购”第一性原理，需要清理历史演进过程中叠加的自研控制面、双 Redis 拓扑、Python 进程内 SQLite 与冗余异步同步链路，并简化模块拆分与契约工程基础设施，同时保留核心交易与安全不变量。
+- **正式保留且不可妥协的不变量**：
+  1. 核心电商三端闭环（消费者/商户/平台）、MySQL 8.0 本地强一致事务与确定性锁序、幂等下单、15 分钟超时关单、自提核销防重；
+  2. AI 零交易写权限，价格/库存/经营资格/权限 100% 由 Java/MySQL 实时复验，长 AI 调用不持有数据库事务与行锁，知识库按商户与可见性权限隔离；
+  3. 明确保留：前端多套大厂皮肤（改为按主题拆包懒加载、构建产物不入 Git）、商户自定义 RBAC（`iam_merchant_role*` 与 `/merchant/roles`）、七牛云与本地双模式图片存储、轻量 Python FastAPI AI 辅助服务（形态 B）及可选极薄 Milvus 向量适配插件、Web 安全底线（HttpOnly Session / CSRF / BCrypt / 限流 / 禁 `v-html`）。
+- **正式废止 / 替代的历史约束（用户明确授权）**：
+  1. 移除自研多供应商 AI 网关控制面（`/admin/ai-providers`、`domain/aiprovider`、`AdminAiProviderCaseImpl`、`provider_router.py`、`ai_provider*` / `ai_route_*` 5 张表），回归标准 OpenAI 兼容环境变量配置（多模型路由按需外挂开源 LiteLLM/One-API）；
+  2. 合并双 Redis（`redis-security` + `redis-cache`）为单 Redis 实例；
+  3. 移除 Python 进程内 SQLite 知识存储（解除单 Python 实例限制）及沉重异步同步机制（`async_outbox_task`、`ai_sync_checkpoint`、545 行 `ProductVectorSyncJob`），改为 MySQL 同库存储知识切片与商品向量 + 内存精确余弦检索开箱即用，Milvus 仅保留极薄可选插件（~150 行）；
+  4. 清理已删除 Agent v1.1 残留僵尸表 `ai_run` / `ai_run_invocation`；
+  5. 替代 ADR-001 机械七模块拆分：后续收口为单模块按业务包分层（保留 MyBatis + Spring Security）；
+  6. 替代 ADR-012 禁止全局异常处理器与 HTTP 200 包装错误：后续启用 `@RestControllerAdvice` 与规范 RESTful HTTP 4xx/5xx；
+  7. 用 Flyway、`springdoc-openapi` + `openapi-typescript`、`vue-router` + `pinia` 替代自研迁移/契约/裸 `javac` 等重复脚本，前端构建产物不再提交进 Git。
+- **新增核心能力目标**：
+  1. 商品/SKU 结构化属性标签（品类特征、口味/无糖/规格参数/适用场景）；
+  2. Python AI 导购瘦身并升级为神经符号 v2（LLM Structured Output / Tool Calling + 混合 RRF 检索 + 权限感知 RAG + ~300 行确定性交易约束核验器，砍掉 5,000+ 行脆弱硬编码中文正则词表）；
+  3. 首页个性化推荐补齐“新商品冷启动（new-item cold-start）”对照实验分组与可解释推荐理由。
+- **后果**：正式替代 ADR-001（七模块机械拆分）、ADR-004（Outbox 机制）、ADR-012（禁 `@RestControllerAdvice` 与 HTTP 200 错误包装）及 ADR-024 中关于保留双 Redis、历史静态构建物入库与自研 OpenAPI 脚本的约束；所有替代变更按波次在 `refactor/first-principles-v4` 分支落地并配套全量回归验证。
+
+## ADR-026：Wave 2 双运行模式向量架构（Exact + Milvus）、轻量版本补偿一致性与单 Redis 安全收敛（2026-12-16，Accepted）
+
+- **状态**：Accepted（2026-12-16；对 ADR-025 第 2、3 项的正式深化与可施工细则冻结，详细施工规格见 [WAVE2-VECTOR-AND-REDIS-PLAN.md](WAVE2-VECTOR-AND-REDIS-PLAN.md)）
+- **背景**：当前仓库在商品向量同步与知识库检索上存在四重结构性复杂度：(1) 商品向量链路叠加了 545 行 `ProductVectorSyncJob` + 内存脏队列 + `async_outbox_task` + `AsyncOutboxWorker` + `AsyncOutboxCaseImpl` + `ai_sync_checkpoint` 多层状态，难以定位旧版本覆盖与模型维度漂移问题；(2) Python 侧依赖进程内 SQLite（`/app/var/knowledge.sqlite3`）持久化知识切片与本地向量，锁死单 Python 实例与持久卷并造成跨库双写；(3) 历史配置在无 Milvus 环境下商品语义检索直接 `DISABLED`，且缺少与 Milvus 平等共享契约的精确检索基线及可复现对照实验框架；(4) 生产与 Compose 维护双 Redis（`redis-security` + `redis-cache`）两套连接池、密码与实例隔离校验，运维成本高但原 `redis-cache` 中部分热榜/共购键缺少 TTL 与基数上限，简单合并会带来安全会话被驱逐风险。
+- **评估选项**：
+  - **选项 A（删除 Milvus，仅保留 MySQL + 内存检索）**：虽然部署最简，但在 10 万～100 万级商品规模下内存与线性扫描延迟不可扩展，且丧失 ANN 检索、元数据下推过滤及论文对照实验能力——**否决**。
+  - **选项 B（继续保留双 Redis + Outbox + SQLite + 重型插件框架）**：违背 ADR-025 第一性原理收敛目标，保留多份冗余同步状态与单 Python 进程状态瓶——**否决**。
+  - **选项 C（双运行模式平等共存 + MySQL 单一权威事实源 + 轻量版本补偿状态机 + 单 Redis 抗驱逐防护）**：通过简单配置 `VECTOR_BACKEND=exact|milvus` 在精确检索与 Milvus 原生检索间切换，移除 SQLite、Outbox、Checkpoint 与 `ProductVectorSyncJob`，并合并为带严格内存/TTL 防护的单 Redis——**采用**。
+- **核心决定**：
+  1. **双运行模式向量检索（强化而非弱化 Milvus）**：
+     - 通过简单环境变量 `VECTOR_BACKEND=exact|milvus`（默认 `exact`）切换，不建设复杂插件框架、动态注册中心或自研控制面：
+       - **Exact 模式**：MySQL 持久化 float32 L2 归一化向量（`ai_product_vector`、`ai_knowledge_chunk`）+ Python 无状态内存精确余弦相似度检索（NumPy 矩阵内积）；完全独立运行，零 Milvus 依赖，面向本地开发、低资源部署、小规模数据与快速答辩演示。
+       - **Milvus 模式**：完整保留并发挥 Milvus 原生 HNSW / IVF 向量检索与元数据过滤能力（独立 `campus_products_*` 与 `campus_knowledge_*` 集合）；面向完整部署、规模化检索与论文对照实验。
+     - 两种模式**强制共用 6 大不变量**：(1) MySQL 商品与知识库唯一权威事实源；(2) 同一 Embedding 模型与向量维度；(3) 同一套 Java↔Python 检索请求与响应 JSON 契约；(4) 同一套商品状态、商户资格、知识可见性与属性过滤语义；(5) 同一套 BM25+RRF 混合融合与 RAG 上下文构建逻辑；(6) 同一套评估数据集与 11 类评价指标。
+  2. **去 SQLite 与 MySQL 只读投影边界**：
+     - 移除 Python 进程内 SQLite（`ai-service/app/sqlite_migration.py` 与 `AI_DB_PATH`），解除单 Python 实例与本地持久卷约束。
+     - MySQL 所有写操作（含 `ai_product_vector`、`ai_knowledge_chunk`、`ai_vector_index_meta` 与 `ai_document` 状态更新）**100% 由 Java 独占执行**；Python 严禁获得任何 MySQL 写权限（严格守住 ADR-003“绝不直接连接交易数据库执行写 SQL”）。Python 侧读取持久化的向量与切片文本采用专用只读 MySQL 账号（`campus_ai_ro`，仅授予 `ai_product_vector`、`ai_knowledge_chunk`、`ai_vector_index_meta` 的 `SELECT` 权限，会话强制 `SET SESSION TRANSACTION READ ONLY`，严禁访问 `iam_*`/`trd_*`/`inv_*`/`ful_*`/`mer_*`/`cat_*`），支持多副本增量拉取与冷启动恢复。
+  3. **轻量版本状态机 + 定时补偿替代 Outbox / Checkpoint / `ProductVectorSyncJob`**：
+     - 在删除 `async_outbox_task`、`ai_sync_checkpoint`、`AsyncOutboxWorker`/`Case`/`Repository` 与 545 行 `ProductVectorSyncJob` 之前，落地基于 **单调版本号（`source_version`）+ 规范内容摘要（`content_hash`）+ 同步状态机（`PENDING`/`EMBEDDED`/`SYNCED`/`FAILED`/`PENDING_DELETE`/`DELETED`、`retry_count`、`next_retry_at`、`last_error_code`）+ 轻量定时补偿器（`VectorSyncCompensator`）** 的统一同步协议。
+     - 完整覆盖并证明 7 大一致性场景：(1) 商品新增向量生成与写入；(2) 名称/描述/规格/结构化属性修改更新；(3) 下架/停业/删除立即失效（同事务置 `is_active=0` + 提交后即时驱逐 + Java/MySQL 实时复验兜底）；(4) Embedding API 失败指数退避重试与恢复；(5) Milvus 不可用/网络异常/服务重启后数据恢复（利用 `EMBEDDED` 中间态复用 MySQL 已有向量，恢复时无需重调 Embedding）；(6) 并发与乱序更新防旧覆盖（严格条件乐观锁 `WHERE product_id = ? AND source_version = ? AND content_hash = ?`）；(7) Embedding 模型或维度变更后的全量重建（通过 `ai_vector_index_meta` 自动检测漂移、Milvus 版本化集合隔离防混维、Exact 严格按 `(embedding_model, embedding_dim)` 过滤并批量重置重算）。
+     - 任何向量检索返回的商品与知识引用均须经 Java/MySQL 实时复验，严禁已下架、已删除、已停业或无权访问数据进入最终响应；内部知识文档（`external_allowed=0`）继续物理零外发，绝不发送至外部 Embedding 或 Milvus。
+  4. **显式降级与故障透明化**：
+     - Exact 模式零 Milvus 依赖。
+     - Milvus 模式通过 `VECTOR_MILVUS_FAILURE_POLICY=fail_fast|fallback_to_exact`（默认 `fail_fast`）显式声明故障策略：`fail_fast` 直接返回显式错误（HTTP 503 + 错误码），由上游 Java 显式记录与降级至词面召回；`fallback_to_exact` 必须在切换前强校验 MySQL 向量完整性（存在活跃向量且与当前 `embedding_model`/`embedding_dim` 一致）、过滤语义一致及内存预算上限（`EXACT_MAX_MEMORY_MB`），校验失败仍 `fail_fast`，校验通过后在响应元数据（`configuredBackend`、`effectiveBackend`、`degraded`、`degradeReason`）、结构化日志与 Prometheus 指标中显式标注降级状态。
+     - **红线**：严禁静默返回空结果掩盖后端故障；严禁将未同步状态（`PENDING`/`EMBEDDED`/`FAILED`）伪装为 `SYNCED`。
+  5. **可复现 Exact vs Milvus 对照实验体系**：
+     - 在 `ai-service/evaluation/vector_bench/` 落地独立可复现基准测试套件，支持 `1,000 / 10,000 / 100,000 /（资源允许时）1,000,000` 梯度规模，强制隔离 **真实业务数据轨道（`real_business`）** 与 **合成压测数据轨道（`synthetic_scale`）**，覆盖 Recall@K、MRR、NDCG@K、ANN Recall@K（以 Exact 为真值）、P50/P95/P99 延迟、QPS、内存/CPU、索引构建时间、更新可检索延迟、冷启动恢复时间与 RAGAS 端到端回答质量共 11 类指标；严禁编造数据，缺依赖或内存不足显式标记 `NOT_RUN` / `SKIPPED_INSUFFICIENT_MEMORY`。
+  6. **单 Redis 安全收敛**：
+     - 合并 `redis-security` 与 `redis-cache` 为单 Redis 7.4 实例（`REDIS_ADDRESS` / `REDIS_PASSWORD` / `REDIS_NAMESPACE`），废止 `campus.redis.require-separate-instances: true` 与双密码强制校验。
+     - 防驱逐硬约束：单实例采用 `maxmemory 256mb` + `maxmemory-policy volatile-lfu`（配合 AOF `everysec`），所有非安全缓存/榜单键强制设置 TTL 与基数上限（`rank:hotwords`/`rank:sales:*` 上限 2,000 且 90d TTL；`rec:copurchase:*` 单品上限 64 且 30d TTL；`ai:emb:v1:*` TTL 缩至 2h 且单条 <= 64 KB；`display:v1:*` 单条 <= 256 KB），并增加 **75% 内存水位缓存写熔断（Memory Watermark Shedding）**——当 `used_memory / maxmemory >= 0.75` 时非关键缓存自动 fail-open 跳过写入，保护会话（`session:*`）、限流（`rl:*`）、AI 准入（`ai:admission:*`）、分布式锁（`lock:*`）与防爆破/封禁键零驱逐。
+- **后果与替代关系**：
+  - 正式替代 ADR-004（Outbox 异步集成）、ADR-021（`ai_sync_checkpoint` 与单 Python/SQLite 持久卷约束）、SDD-12 与 ADR-024 中关于物理双 Redis 实例隔离的约束；细化并落实 ADR-025 的 Wave 2 目标。
+  - 代价：需维护一张新增正向 SQL 迁移与 `campus_ai_ro` 最小只读权限配置；单 Redis 合并后必须依赖键基数上限、TTL 与 75% 水位缓存写熔断保障安全状态不被挤占，相关防护纳入 Wave 2 强制回归与混沌验收。
+
+## ADR-027：Wave 4 严守小傅哥 DDD 七模块架构不变，收口 HTTP 状态码与统一业务错误码协议（2026-12-16，Accepted）
+
+- **状态**：Accepted（2026-12-16；Wave 4 正式修订与前置冻结基线，详细施工规格见 [WAVE4-HTTP-ERROR-CONTRACT-PLAN.md](WAVE4-HTTP-ERROR-CONTRACT-PLAN.md)）
+- **日期**：2026-12-16
+- **适用分支**：`refactor/first-principles-v4`
+
+### 1. 背景
+
+在推进 `refactor/first-principles-v4` 分支演进时，原 [ADR-025](#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted) 第 5～7 条曾规划于 Wave 4 执行“七模块合并为单模块”并同步引入 Flyway、`springdoc-openapi` + `openapi-typescript`、`vue-router` + `pinia`。经代码库全景审计与工程收益评估，发现两类关键事实：
+
+1. **既有七模块 DDD 边界与门禁已高度成熟且零漂移**：
+   - `campus-shopping-{types,api,domain,case,infrastructure,trigger,app}` 七模块依赖方向清晰，`types` 与 `api` 模块保持零 Spring / 零 Jackson 依赖；
+   - 17 个 HTTP Controller 100% 实现 `campus-shopping-api` 的 `I*Api` 契约，并受 `ArchitectureFitnessTest`、`scripts/verify-release.py`、`scripts/verify-ddd-boundaries.py` 持续保护；
+   - 强制七模块合一及替换迁移/OpenAPI/前端路由与状态管理框架会造成大面积无关文件 churn，冲击论文与既有 DDD 工程结构，对核心业务稳定性与协议清晰度无实质增益。
+2. **既有 HTTP 异常与错误码协议（ADR-012）存在真实工程痛点**：
+   - 17 个 Controller 重复维护 `try { ... } catch (AppException) ... catch (Exception)` 样板，将全部业务失败与未知系统异常包装为 **HTTP 200 OK**；
+   - `RequestCorrelationFilter` 采集的 HTTP 2xx/4xx/5xx 指标与错误率被 HTTP 200 错误响应严重失真（业务拒绝与 500 故障均计入 `status2xxCount`）；
+   - 错误响应写入路径分裂为 6 处重复实现（`ApiResponses`、`ApiErrorWriter`、`SessionSecurityConfig.writeError`、`AccountStatusFilter.reject`、`RequestBodyLimitFilter.writeErrorSafely`、`SessionDependencyFilterConfig` 硬编码 `"0001"`），且 `SessionDependencyFilterConfig` 调用 `response.reset()` 误清了 `X-Request-ID` / `traceparent`；
+   - `ResponseCode`（42 个枚举）缺少标准 HTTP 状态码绑定，`UN_ERROR("0001")` 混用 500 与 503 语义，`AiStreamEndpoint` 存在未登记于 `ResponseCode` 的魔术字符串（`"AI_STREAM_BUSY"`、`"CANCELLED"` 及枚举名 `"UN_ERROR"`），且建立 SSE 流前的参数错误返回 HTTP 200 JSON；
+   - 统一错误响应体尚未携带 `traceId`，排障需跨响应头与日志手工关联。
+
+### 2. 评估选项
+
+- **选项 A（按原 ADR-025 执行七模块合一 + 框架大替换 + HTTP 状态码整改）**：改动面扩散至全仓库 POM、包路径、SQL 迁移链、OpenAPI 工具链及前端全量页面路由/状态管理，回归风险极高且破坏小傅哥 DDD 七模块结构——**否决**。
+- **选项 B（维持 ADR-012：继续禁止 `@RestControllerAdvice` 与业务错误 HTTP 200）**：保留 17 处 Controller 重复样板、错误监控指标失真、无 `traceId` 与 SSE 错误码分裂问题——**否决**。
+- **选项 C（严守七模块 DDD 与既有技术栈不变，聚焦 HTTP 状态码标准化 + 统一错误码体系 + `@RestControllerAdvice` + SSE 异常隔离 + OpenAPI/前端同步）**：零架构破坏、改动高度收敛、彻底理顺 HTTP 协议与错误治理——**采用**。
+
+### 3. 核心决定
+
+1. **严守小傅哥 DDD 七模块架构与既有技术栈不变（废止 ADR-025 相关条款）**：
+   - **绝对保留** 7 个 Maven 模块（`types` / `api` / `domain` / `case` / `infrastructure` / `trigger` / `app`）及其依赖倒置关系；`types` 与 `api` 继续保持零 Spring 依赖；
+   - **绝对保留** 既有业务分包、Entity/Aggregate/VO、Repository/Port/Case 边界、事务边界、17 个 `I*Api` 接口契约与 DDD 适应度门禁；
+   - **取消** 原 ADR-025 计划的 Flyway、`springdoc-openapi` + `openapi-typescript`、`vue-router` + `pinia` 框架替换项，继续沿用既有轻量 SQL 迁移校验链、确定性 `scripts/generate-api-contract.py` + `scripts/generate-ts-api.py` 单源契约生成器以及 Vue 3 轻量路由与响应式 Store。
+2. **正式废止 ADR-012“禁止全局异常处理器”与“业务失败返回 HTTP 200”约束**：
+   - 在 `campus-shopping-trigger`（`cn.bugstack.ai.trigger.http`）引入**唯一** Spring Boot 原生 `@RestControllerAdvice`（`GlobalApiExceptionHandler`），接管 `/api/**` 下全部 `AppException`、MVC 参数绑定/反序列化/校验异常、资源与方法异常、数据冲突与锁异常、限流/依赖故障与兜底未知异常；
+   - 退役过渡性 `ApiProtocolExceptionResolver`，剥离 17 个 Controller 的重复 `try/catch` 响应包装样板（仅保留 `AuthController` 中涉及会话清理的 `catch -> clearSessionSafely() -> rethrow` 与响应头 `Cache-Control: no-store` 设置）；
+   - 保留 ADR-012 中未冲突的编码风格：`I*Api` 接口契约、`@Slf4j @RestController @RequestMapping`、`@Resource` 注入、中文业务注释、`AppException` + `ResponseCode` 语义、`Response<T>` 成功信封。
+3. **HTTP 状态码与业务错误码职责分离、一一映射**：
+   - `ResponseCode`（位于 `campus-shopping-types`，保持纯 JDK，使用原始 `int httpStatus` 字段）为全站唯一业务错误码与默认 HTTP 状态码权威源；
+   - 精准覆盖 `200` / `201` / `204` / `400` / `401` / `403` / `404` / `405` / `406` / `409` / `413` / `415` / `422` / `429` / `500` / `503`：
+     - `2xx` 仅表示业务成功（`code = "0000"`；纯资源创建端点声明 `201`，纯无体删除端点声明 `204` 并由前端 `api.js` 原生支持）；
+     - `4xx` / `5xx` 一律对应非 `"0000"` 业务错误码，严禁再出现“HTTP 200 + 失败业务码”；
+   - 新增 `SERVICE_UNAVAILABLE("0003", 503)` 剥离原 `UN_ERROR("0001")` 混用的 500/503 语义；新增 `AI_STREAM_BUSY("AI0006", 429)` 与 `AI_TURN_CANCELLED("AI0007", 409)` 彻底清除 `AiStreamEndpoint` 中的魔术字符串；
+   - 不自建复杂错误码动态注册中心或数据库错误码表。
+4. **统一错误响应结构与全链路 `traceId`**：
+   - `Response<T>` 保持 `{ code, info, data, traceId }`（错误时 `data` 恒为 `null`，必要受控上下文经白名单 `details` 字段按需非空输出，由 `ApiJsonConfig` MixIn 控制零依赖省略 null）；
+   - `traceId` 直接复用 `RequestCorrelationFilter` 写入 MDC 的 W3C `traceId`（回退 `requestId`），与响应头 `X-Request-ID` / `traceparent` 保持一致；
+   - 所有安全过滤器与异常处理入口统一委托 `ApiErrorWriter` 输出，修复 `SessionDependencyFilterConfig` 调用 `response.reset()` 清除链路头的缺陷；
+   - 严禁向响应体泄露异常堆栈、SQL 片段、类名、密钥、请求原文或下游异常正文。
+5. **SSE 异常隔离硬约束**：
+   - `POST /api/v1/ai/chat/stream` 与 `GET /api/v1/events/stream` 在**建立流连接前**（鉴权、CSRF、限流、参数校验、并发准入拒绝）一律返回标准 HTTP `4xx`/`5xx` JSON 统一错误信封；
+   - 一旦 SSE 响应头（`text/event-stream`）已提交进入流式阶段，后续异常**严禁**二次改写 HTTP 状态码或写出 JSON `Response`，一律经流内结构化 `event: error`（携带 `code`、`info`、`traceId`、`conversationId`，并按计划兼容既有 SSE v2 终态事件约定）安全结束连接。
+6. **架构门禁与契约测试同步升级**：
+   - 将 `ArchitectureFitnessTest#zeroGlobalControllerAdviceExceptionHandlersAcrossCodebase` 升级为“**唯一 `@RestControllerAdvice` 守卫 + Controller 零重复异常包装样板 + `ResponseCode` 全量合法 HTTP 状态码守卫**”；
+   - 同步更新 `scripts/verify-release.py`、`scripts/generate-api-contract.py`、`scripts/verify-api-contract.py`、`scripts/verify-api-schemas.py`、`scripts/generate-ts-api.py`、`docs/api/*`、`frontend/src/services/*` 与全量前后端回归测试。
+
+### 4. 明确废止与替代关系
+
+| 历史决策 | 原条款 | ADR-027 处置 |
+|---|---|---|
+| **ADR-025 第 5 条** | 替代 ADR-001，将七模块收口为单模块按业务包分层 | **正式废止**，恢复并严守小傅哥 DDD 七模块架构与依赖倒置 |
+| **ADR-025 第 7 条** | 引入 Flyway、`springdoc-openapi` + `openapi-typescript`、`vue-router` + `pinia` | **正式废止（移出 Wave 4 范围）**，保留既有迁移校验、单源 Python OpenAPI/TS 生成与 Vue 3 轻量架构 |
+| **ADR-012 异常/响应条款** | 禁止 `@RestControllerAdvice`/`GlobalExceptionHandler`；业务异常由 Controller 捕获并返回 HTTP 200 | **正式替代**，启用唯一 `@RestControllerAdvice` 与规范 HTTP 4xx/5xx 语义 |
+| **ADR-025 第 1、2、3、4 条及 ADR-026** | Wave 1 清理与 Wave 2 双模式向量/单 Redis 收敛 | **完全不受影响，继续有效** |
+
+### 5. 严守不变量
+
+- 交易强一致与确定性锁序（幂等下单、15 分钟超时关单、自提核销防重）不变；
+- AI 零交易写权限、Java/MySQL 实时复验、长 AI 调用不持事务/行锁、知识库权限隔离不变；
+- 异常穿透 `@Transactional` 代理触发回滚的语义不变（`AppException` 仍为 `RuntimeException`，绝不在 Case/Domain 吞异常）；
+- 多套前端皮肤、商户自定义 RBAC、本地/七牛双模式图片存储、HttpOnly Session/CSRF/BCrypt/限流/禁 `v-html` 底线不变；
+- `MediaAssetEndpoint`（302/404/503 无 JSON 体）与 `ObservabilityMetricsEndpoint`（Prometheus `text/plain` 失败关闭空体）继续保持独立非 JSON 协议，不被 `@RestControllerAdvice` 误改写。
+
+### 6. 后果与代价
+
+- **收益**：HTTP 状态码与业务错误码彻底解耦且标准自洽；网关/代理/浏览器/Prometheus 可观测性指标恢复真实 2xx/4xx/5xx 分布；剥离 17 个 Controller 数百行重复 `try/catch` 样板；全链路错误自带 `traceId` 且统一脱敏；七模块 DDD 与既有工具链零破坏。
+- **代价（一次性切换成本）**：属于 API 协议级变更（原返回 HTTP 200 的业务错误切换为 HTTP 4xx/5xx），须在同一 Wave 4 内同步更新 OpenAPI 契约、前端 `api.js`/SSE 客户端、`scripts/smoke-full.py` 及所有断言业务失败为 `200` 的 Java/前端测试，严禁半切换状态合入主干。
+
 ## 决策维护要求
 
 新 ADR 追加唯一递增编号、日期、状态、背景、选项、结论、后果。若推翻已接受 ADR，不直接篡改历史，应新增替代 ADR 并说明迁移影响和测试证据。

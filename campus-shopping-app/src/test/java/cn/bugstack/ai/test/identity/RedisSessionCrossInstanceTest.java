@@ -15,7 +15,6 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 
 @EnabledIfEnvironmentVariable(named = "REDIS_TEST_ADDRESS", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "REDIS_TEST_CACHE_ADDRESS", matches = ".+")
 class RedisSessionCrossInstanceTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -33,10 +32,8 @@ class RedisSessionCrossInstanceTest {
             "--campus.security.rate-limit-enabled=true",
             "--campus.redis.enabled=true",
             "--campus.redis.namespace=" + namespace,
-            "--campus.redis.security-address=" + address,
-            "--campus.redis.cache-address=" + System.getenv("REDIS_TEST_CACHE_ADDRESS"),
-            "--campus.redis.security-password=" + System.getenv().getOrDefault("REDIS_TEST_PASSWORD", ""),
-            "--campus.redis.cache-password=" + System.getenv().getOrDefault("REDIS_TEST_PASSWORD", ""),
+            "--campus.redis.address=" + address,
+            "--campus.redis.password=" + System.getenv().getOrDefault("REDIS_TEST_PASSWORD", ""),
         };
         try (
             var a = (ServletWebServerApplicationContext) new SpringApplicationBuilder(Application.class).run(options);
@@ -165,14 +162,13 @@ class RedisSessionCrossInstanceTest {
                 // 非法业务输入不创建用户，但仍必须受真实 HTTP 来源限流保护。
                 var response = post((i % 2 == 0 ? ua : ub) + "/api/v1/auth/register", quotaToken, "{}");
                 if (i < 30) {
-                    assertEquals(200, response.statusCode());
-                    assertNotEquals("0000", mapper.readTree(response.body()).path("code").asText());
+                    assertEquals(400, response.statusCode());
+                    assertEquals("0002", mapper.readTree(response.body()).path("code").asText());
                 } else assertLimited(response);
             }
-            a.getBean(RedisClients.class).cache().shutdown();
-            assertEquals(200, get(ua + "/api/v1/auth/csrf").statusCode());
-            a.getBean(RedisClients.class).security().shutdown();
+            a.getBean(RedisClients.class).client().shutdown();
             assertEquals(503, get(ua + "/api/v1/auth/csrf").statusCode());
+            assertEquals(200, get(ub + "/api/v1/auth/csrf").statusCode());
         }
     }
 

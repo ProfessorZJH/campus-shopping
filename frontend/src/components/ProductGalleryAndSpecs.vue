@@ -1,5 +1,10 @@
 <script lang="ts">
 import { priceSku } from '../services/page-utils.js';
+import {
+  formatProductAttributeChips,
+  formatSkuSpecSummary,
+  type ProductAttributesPayload,
+} from '../services/product-attributes';
 import { money, skuOf } from '../services/store.js';
 
 export interface DetailGalleryImage {
@@ -16,6 +21,7 @@ export interface DetailSku {
   status: string;
   quoteVersion?: number;
   available: number;
+  specAttributes?: Record<string, unknown> | null;
 }
 
 export interface DetailProduct {
@@ -30,6 +36,7 @@ export interface DetailProduct {
   imageUrl?: string;
   images?: DetailGalleryImage[];
   status: string;
+  attributes?: ProductAttributesPayload | null;
   skus?: DetailSku[];
 }
 
@@ -140,6 +147,36 @@ export function clampDetailQuantity(next: number, available: unknown): number {
   const raw = Math.trunc(Number(next) || 1);
   if (maxStock <= 0) return 1;
   return Math.max(1, Math.min(99, maxStock, raw));
+}
+
+export function reconcileDetailStateAfterStockRejection({
+  product,
+  chosenSkuId,
+  quantity,
+}: {
+  product?: DetailProduct | null;
+  chosenSkuId?: string | null;
+  quantity: number;
+}): { reloadRequired: boolean; chosenSkuId: string; quantity: number } {
+  if (!product || product.status !== 'PUBLISHED') {
+    return {
+      reloadRequired: true,
+      chosenSkuId: String(chosenSkuId || ''),
+      quantity: Math.max(1, Math.trunc(Number(quantity) || 1)),
+    };
+  }
+  const skus = Array.isArray(product.skus) ? product.skus : [];
+  const requestedSkuId = String(chosenSkuId || '');
+  const matched = skus.find((s) => s.skuId === requestedSkuId) || resolveDefaultDetailSku(product);
+  const nextSkuId = matched?.skuId || requestedSkuId;
+  const avail = Number(matched?.available || 0);
+  const nextQty =
+    matched && matched.status === 'ACTIVE' && avail > 0 ? clampDetailQuantity(quantity, avail) : 1;
+  return {
+    reloadRequired: false,
+    chosenSkuId: nextSkuId,
+    quantity: nextQty,
+  };
 }
 
 export interface MagnifierState {
@@ -363,6 +400,9 @@ const shortPills = computed(() => {
   return ['宿舍常备', '校内现货'];
 });
 
+const attributeChips = computed(() => formatProductAttributeChips(props.product?.attributes));
+const activeSkuSpecs = computed(() => formatSkuSpecSummary(activeSku.value?.specAttributes));
+
 const storeLabelShort = computed(
   () =>
     props.product?.merchantStoreName ||
@@ -577,7 +617,19 @@ function closeLightbox() {
         <div class="pdp-v2-title-box">
           <h1>{{ product.title }}</h1>
           <div class="pdp-v2-short-tags" aria-label="商品卖点标签">
-            <span v-for="tag in shortPills" :key="tag" class="pdp-v2-short-pill">{{ tag }}</span>
+            <template v-if="attributeChips.length">
+              <span
+                v-for="chip in attributeChips.slice(0, 6)"
+                :key="chip.key"
+                class="pdp-v2-short-pill is-attr"
+                :title="chip.group"
+              >
+                {{ chip.label }}
+              </span>
+            </template>
+            <template v-else>
+              <span v-for="tag in shortPills" :key="tag" class="pdp-v2-short-pill">{{ tag }}</span>
+            </template>
             <button type="button" class="pdp-v2-short-pill is-ai" @click="$emit('ask-ai')">
               <Icon name="sparkles" :size="11" />
               <span>AI推荐</span>
@@ -664,6 +716,15 @@ function closeLightbox() {
                   ¥{{ (Number(s.priceCent || 0) / 100).toFixed(2) }}
                 </small>
               </button>
+            </div>
+          </div>
+
+          <div v-if="activeSkuSpecs.length" class="pdp-v2-sku-row pdp-v2-sku-specs-row">
+            <span class="pdp-v2-meta-label">参数</span>
+            <div class="pdp-v2-sku-spec-chips" aria-label="当前规格参数">
+              <span v-for="sp in activeSkuSpecs" :key="sp.key" class="pdp-v2-sku-spec-chip">
+                {{ sp.label }}：{{ sp.value }}
+              </span>
             </div>
           </div>
 

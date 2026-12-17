@@ -78,7 +78,7 @@ class MyBatisSqlSafetyGateTest(unittest.TestCase):
 
         report = json.loads(stdout.getvalue())
         self.assertEqual(report["status"], "PASS")
-        self.assertEqual(report["scannedMappers"], 14)
+        self.assertEqual(report["scannedMappers"], 13)
         self.assertGreaterEqual(report["scannedStatements"], 190)
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["violations"], [])

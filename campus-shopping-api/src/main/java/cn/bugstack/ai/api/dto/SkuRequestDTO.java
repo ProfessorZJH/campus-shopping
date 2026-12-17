@@ -13,4 +13,9 @@ public class SkuRequestDTO {
 
     private String specKey;
     private Long priceCent;
+    private Map<String, Object> specAttributes;
+
+    public SkuRequestDTO(String specKey, Long priceCent) {
+        this(specKey, priceCent, null);
+    }
 }

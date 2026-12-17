@@ -6,11 +6,13 @@ from app.config import Settings
 from app.product_index import ProductIndex
 from app.retrieval import Provider
 from app.main import create_app
+from app.vector_backend import versioned_collection_name
 
 KEY='vector-test-only-service-key-never-production'
 
 def settings(tmp_path,**kw):
-    return Settings(api_key=KEY,db_path=str(tmp_path/'knowledge.db'),**kw)
+    del tmp_path
+    return Settings(api_key=KEY,**kw)
 
 from evaluation.stubs import FakeEmbedding, FakeMilvus
 
@@ -19,26 +21,36 @@ ITEMS=[{'productId':'old-101','merchantId':'m1','title':'无糖乌龙茶','descr
 
 def test_milvus_product_index_idempotent_and_semantic_recall(tmp_path):
     emb=FakeEmbedding();db=FakeMilvus()
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test-key',embedding_model=emb.model_tag)
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test-key',embedding_model=emb.model_tag)
     s.validate();index=ProductIndex(s,emb,db)
     assert index.upsert(ITEMS)=={'indexed':2,'unchanged':0,'mode':'MILVUS'}
     assert emb.calls[0][1]=='passage'
     assert index.upsert(ITEMS)['indexed']==0  # unchanged: no repeated embedding calls
     assert len(emb.calls)==1
-    assert index.search('需要不含糖的茶饮',2)['productIds']==['old-101','new-001']
+    search_res=index.search('需要不含糖的茶饮',2)
+    assert search_res['productIds']==['old-101','new-001']
+    assert search_res['vectorMeta']['configuredBackend']=='milvus'
+    assert search_res['vectorMeta']['effectiveBackend']=='milvus'
+    assert search_res['vectorMeta']['degraded'] is False
     assert emb.calls[-1][1]=='query'
     assert db.searched[-1][1]=='Strong'
     changed=[dict(ITEMS[0],description='无糖 零卡'),ITEMS[1]]
     assert index.upsert(changed)['indexed']==1
-    assert len(db.collections[s.product_collection])==2
+    phys_col=index.resolved_physical_product_collection()
+    assert '__' in phys_col and phys_col.endswith('_3d')
+    assert len(db.collections[phys_col])==2
 
 
 def test_milvus_missing_and_disabled_no_hallucination(tmp_path):
     emb=FakeEmbedding();db=FakeMilvus()
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model=emb.model_tag)
-    assert ProductIndex(s,emb,db).search('无糖')=={'productIds':[],'mode':'EMPTY_INDEX'}
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model=emb.model_tag)
+    res_m=ProductIndex(s,emb,db).search('无糖')
+    assert res_m['productIds']==[] and res_m['mode']=='MILVUS'
+    assert res_m['vectorMeta']['configuredBackend']=='milvus' and res_m['vectorMeta']['degraded'] is False
     s2=settings(tmp_path)
-    assert ProductIndex(s2,emb,db).search('无糖')=={'productIds':[],'mode':'DISABLED'}
+    res_e=ProductIndex(s2,emb).search('无糖')
+    assert res_e['productIds']==[] and res_e['mode']=='EXACT'
+    assert res_e['vectorMeta']['configuredBackend']=='exact' and res_e['vectorMeta']['degraded'] is False
 
 
 def test_milvus_rejects_plaintext_public_root_credentials(tmp_path):
@@ -72,15 +84,17 @@ def test_product_routes_service_key_and_offline_semantic_rerank(tmp_path):
     with TestClient(app) as client:
         assert client.post('/v1/products/index',json={'products':ITEMS}).status_code==401
         ok=client.post('/v1/products/index',headers={'X-Service-Key':KEY},json={'products':ITEMS})
-        assert ok.status_code==200 and ok.json()['mode']=='DISABLED'
-        response=client.post('/v1/products/search',headers={'X-Service-Key':KEY},json={'query':'无糖', 'limit':80})
-        assert response.status_code==200 and response.json()['productIds']==[]
+        assert ok.status_code==200 and ok.json()['mode']=='EXACT' and ok.json()['indexed']==2
+        response=client.post('/v1/products/search',headers={'X-Service-Key':KEY},json={'query':'无糖乌龙茶', 'limit':80})
+        assert response.status_code==200 and response.json()['productIds'][0]=='old-101'
+        assert response.json()['vectorMeta']['effectiveBackend']=='exact'
         assert client.post('/v1/products/search',headers={'X-Service-Key':KEY},json={'query':'无糖','limit':999}).status_code==422
         # 无词面重合，仅因服务端可信的语义 SKU 白名单才纳入候选。
         offers=[{'skuId':'sku-old','merchantId':'m1','title':'无糖乌龙茶','specKey':'500ml','description':'香醇茶饮','priceCent':600,'available':2}]
         query={'question':'想要晚上不太刺激的饮品','allowedDocumentIds':[],'offers':offers,'semanticSkuIds':['sku-old']}
         data=client.post('/v1/query',headers={'X-Service-Key':KEY},json=query).json()
         assert data['recommendations'] and data['recommendations'][0]['skuId']=='sku-old'
+        assert data['vectorMeta']['configuredBackend']=='exact'
         # 余额、库存仍强约束：向量命中也不能强行推荐不可售商品。
         query['offers'][0]['available']=0
         assert not client.post('/v1/query',headers={'X-Service-Key':KEY},json=query).json()['recommendations']
@@ -91,25 +105,28 @@ def test_vector_config_is_not_silently_disabled(tmp_path):
         settings(tmp_path,milvus_uri='http://milvus:19530').validate()
     with pytest.raises(ValueError,match="地址、密钥、模型名称必须同时配置"):
         settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='app:secret',embedding_url='https://embed.test/v1').validate()
-    # 纯 DB 管理向量供应商时允许 MILVUS_URI+MILVUS_TOKEN 在无静态 EMBEDDING_* 下启动，并在未配置 DB 路由前保持 enabled=False。
-    db_routed = settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='app:secret')
-    assert db_routed.validate() is None
+    with pytest.raises(ValueError,match="VECTOR_BACKEND=milvus 必须配置"):
+        settings(tmp_path,vector_backend='milvus').validate()
+    exact_only = settings(tmp_path)
+    assert exact_only.validate() is None
     from app.provider import Provider
-    prov = Provider(db_routed)
-    idx = ProductIndex(db_routed, prov)
-    assert idx.enabled is False
+    prov = Provider(exact_only)
+    idx = ProductIndex(exact_only, prov)
+    assert idx.enabled is True
+    idx.close()
     prov.close()
 
 def test_product_index_dimension_mismatch_fails_closed(tmp_path):
     emb=FakeEmbedding();db=FakeMilvus()
-    db.collections['campus_products_v1']={}
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model=emb.model_tag)
+    phys_col=versioned_collection_name(s.resolved_product_collection,emb.model_tag,3)
+    db.collections[phys_col]={}
     db.describe_collection=lambda **kw:{'fields':[{'name':'vector','params':{'dim':'8'}}]}
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model=emb.model_tag)
     with pytest.raises(ValueError,match='维度'):
         ProductIndex(s,emb,db).upsert(ITEMS)
 
 def test_fastapi_product_index_and_search_with_fake_milvus(tmp_path):
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
     app=create_app(s);fake=FakeMilvus();embedding=FakeEmbedding()
     app.state.products._client=fake
     app.state.products.provider=embedding
@@ -122,7 +139,7 @@ def test_fastapi_product_index_and_search_with_fake_milvus(tmp_path):
 
 
 def test_unpublished_product_is_removed_and_delete_retry_is_safe(tmp_path):
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
     app=create_app(s)
     app.state.products._client=FakeMilvus()
     app.state.products.provider=FakeEmbedding()
@@ -140,7 +157,7 @@ def test_unpublished_product_is_removed_and_delete_retry_is_safe(tmp_path):
 
 def test_product_search_updates_readiness_from_degraded_to_up(tmp_path):
     from app.observability import counts, lock
-    s=settings(tmp_path,milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
+    s=settings(tmp_path,vector_backend='milvus',milvus_uri='http://milvus:19530',milvus_token='test:fake',embedding_url='https://integrate.api.nvidia.com/v1',embedding_key='test',embedding_model='nvidia/nemotron-3.5-embed-1b')
     app=create_app(s)
     app.state.products._client=FakeMilvus()
     app.state.products.provider=FakeEmbedding()

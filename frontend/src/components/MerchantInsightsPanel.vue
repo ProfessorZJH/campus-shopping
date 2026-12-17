@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, query } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { dateTime, pathId } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
 import { go, money, preview, store } from '../services/store.js';
@@ -286,9 +287,12 @@ async function loadInsights() {
       e?.status === 503
     ) {
       degraded.value = true;
-      error.value = e?.message || '经营诊断服务暂时不可用或网络异常，请稍后重试';
+      error.value = formatErrorWithTrace(
+        err,
+        e?.message || '经营诊断服务暂时不可用或网络异常，请稍后重试',
+      );
     } else {
-      error.value = e?.message || '读取经营诊断数据失败';
+      error.value = formatErrorWithTrace(err, e?.message || '读取经营诊断数据失败');
     }
   } finally {
     if (stamp === loadVersion) {

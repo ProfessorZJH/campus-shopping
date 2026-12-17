@@ -1,25 +1,21 @@
 package cn.bugstack.ai.config;
 
-import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
 import cn.bugstack.ai.trigger.http.AccountStatusFilter;
+import cn.bugstack.ai.trigger.http.ApiErrorWriter;
 import cn.bugstack.ai.trigger.http.AuthenticationRateFilter;
 import cn.bugstack.ai.trigger.http.PublicAntiCrawlerFilter;
 import cn.bugstack.ai.trigger.http.RequestBodyLimitFilter;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -140,9 +136,13 @@ public class SessionSecurityConfig {
             )
             .exceptionHandling(e ->
                 e
-                    .authenticationEntryPoint((request, response, exception) -> writeError(mapper, response, 401, ResponseCode.AUTH_UNAUTHENTICATED))
+                    .authenticationEntryPoint((request, response, exception) -> ApiErrorWriter.write(mapper, response, ResponseCode.AUTH_UNAUTHENTICATED))
                     .accessDeniedHandler((request, response, exception) ->
-                        writeError(mapper, response, 403, exception instanceof CsrfException ? ResponseCode.AUTH_CSRF_INVALID : ResponseCode.AUTH_FORBIDDEN)
+                        ApiErrorWriter.write(
+                            mapper,
+                            response,
+                            exception instanceof CsrfException ? ResponseCode.AUTH_CSRF_INVALID : ResponseCode.AUTH_FORBIDDEN
+                        )
                     )
             )
             .addFilterBefore(new RequestBodyLimitFilter(mapper), CsrfFilter.class)
@@ -167,12 +167,5 @@ public class SessionSecurityConfig {
             imgSrc +
             "; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );
-    }
-
-    private void writeError(ObjectMapper mapper, HttpServletResponse response, int status, ResponseCode code) throws IOException {
-        response.setStatus(status);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        mapper.writeValue(response.getWriter(), Response.<Void>builder().code(code.getCode()).info(code.getInfo()).build());
     }
 }

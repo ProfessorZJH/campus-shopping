@@ -11,6 +11,8 @@ export interface ApiEnvelope<T> {
   code: string;
   info: string;
   data: T | null;
+  traceId?: string | null;
+  details?: Record<string, unknown> | null;
 }
 
 export interface PageResponse<T> {

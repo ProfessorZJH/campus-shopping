@@ -1,5 +1,6 @@
 """等待契约替身的绑定回调完成后关闭页面，避免测试退出时遗留异步通道任务。"""
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,6 +13,36 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from evidence import evidence_dir, evidence_path
 
 BUNDLE_ORIGIN = 'https://campus-ui.local'
+
+
+def resolve_built_ui_dir(ui=None):
+    """定位最新构建的前端产物目录（优先环境变量，其次 target/generated-ui 与 frontend/dist 中最新者）。"""
+    env_dir = os.environ.get('CAMPUS_UI_DIST_DIR', '').strip()
+    if env_dir:
+        candidate = Path(env_dir).resolve()
+        if not (candidate / 'ui.bundle.js').is_file():
+            raise FileNotFoundError(
+                f'CAMPUS_UI_DIST_DIR={candidate} 缺少 ui.bundle.js，请先执行 python scripts/build-ui-bundle.py 或 mvnw package'
+            )
+        return candidate
+
+    candidates = []
+    if ui is not None:
+        ui_path = Path(ui).resolve()
+        if (ui_path / 'ui.bundle.js').is_file():
+            return ui_path
+    for rel in ('campus-shopping-app/target/generated-ui', 'frontend/dist'):
+        candidate = (ROOT / rel).resolve()
+        bundle = candidate / 'ui.bundle.js'
+        if bundle.is_file():
+            candidates.append((bundle.stat().st_mtime, candidate))
+    if not candidates:
+        raise FileNotFoundError(
+            '未找到构建产物 ui.bundle.js（已检查 campus-shopping-app/target/generated-ui 与 frontend/dist），'
+            '请先运行 python scripts/build-ui-bundle.py 或 .\\mvnw.cmd package'
+        )
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
 
 
 def add_campus_styles(page, ui):
@@ -31,7 +62,7 @@ def add_campus_styles(page, ui):
 
 def add_campus_bundle(page, ui):
     """以原生 ES Module 加载打包后的 ui.bundle.js 及按路由拆分的 chunks/*.js，兼容离线 DOM 契约页。"""
-    root = ui.resolve()
+    root = resolve_built_ui_dir(ui)
 
     def serve_bundle(route):
         rel = urlparse(route.request.url).path.lstrip('/')

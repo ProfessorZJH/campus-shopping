@@ -48,13 +48,17 @@ def main():
             result['apiResponses'].append({'method':response.request.method,
                 'path':response.url.split('/api/v1',1)[1],'http':response.status,'code':body.get('code')})
         except Exception:pass
-    def response_for(page,path,method,action,timeout=125000):
+    def response_for(page,path,method,action,timeout=125000,status=200):
         with page.expect_response(lambda r:path in r.url and r.request.method==method,timeout=timeout) as pending:
             action()
         response=pending.value
+        if response.status==204:
+            if response.status!=status:
+                raise AssertionError('unexpected 204 for '+method+' '+path)
+            return None
         body=response.json()
-        if response.status!=200 or body.get('code')!='0000':
-            raise AssertionError('real request failed '+method+' '+path+' '+str(body.get('code')))
+        if response.status!=status or body.get('code')!='0000':
+            raise AssertionError('real request failed '+method+' '+path+' http='+str(response.status)+' code='+str(body.get('code')))
         return body['data']
     def get(page,path):
         response=page.request.get(BASE+'/api/v1'+path)
@@ -105,7 +109,7 @@ def main():
                     Image.open(ROOT/'frontend/public/images/category-drinks.webp').convert('RGB').save(image)
                     upload=response_for(page,'/images','POST',lambda:form.locator('input[type=file]').set_input_files(str(image)))
                     expect(form.get_by_role('button',name='保存商品',exact=True)).to_be_enabled()
-                    created=response_for(page,'/products','POST',lambda:form.get_by_role('button',name='保存商品',exact=True).click())
+                    created=response_for(page,'/products','POST',lambda:form.get_by_role('button',name='保存商品',exact=True).click(),status=201)
                     expect(form).to_have_count(0)
                     state['product']=created;state['skuId']=created['skus'][0]['skuId'];state['imageUrl']=created['imageUrl']
                     STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -175,7 +179,7 @@ def main():
                 cart=get(buyer,'/cart');check(any(i['skuId']==sku and i['quantity']==2 for i in cart),
                                              'browser_confirmation_persists_real_cart',cart=cart)
                 screenshot(buyer,'cart-after-ai')
-                order=response_for(buyer,'/api/v1/orders','POST',lambda:buyer.get_by_role('button',name='提交订单',exact=True).click())
+                order=response_for(buyer,'/api/v1/orders','POST',lambda:buyer.get_by_role('button',name='提交订单',exact=True).click(),status=201)
                 order_id=order['orderId'];state['browserOrderId']=order_id
                 STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding='utf-8')
                 expect(buyer.locator('.pickup-hero h1')).to_have_text('待付款')
@@ -201,14 +205,14 @@ def main():
                 goto(buyer,'/product/'+pid)
                 response_for(buyer,'/cart','POST',lambda:buyer.get_by_role('button',name='加入购物车',exact=True).click())
                 response_for(buyer,'/api/v1/cart','GET',lambda:goto(buyer,'/cart'))
-                refund=response_for(buyer,'/api/v1/orders','POST',lambda:buyer.get_by_role('button',name='提交订单',exact=True).click())
+                refund=response_for(buyer,'/api/v1/orders','POST',lambda:buyer.get_by_role('button',name='提交订单',exact=True).click(),status=201)
                 refund_id=refund['orderId'];state['browserRefundOrderId']=refund_id
                 STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding='utf-8')
                 expect(buyer.get_by_role('button',name='模拟支付',exact=True)).to_be_visible()
                 response_for(buyer,'/pay','POST',lambda:buyer.get_by_role('button',name='模拟支付',exact=True).click())
                 buyer.get_by_role('button',name='申请退款',exact=True).click()
                 buyer.locator('form.detail-card textarea').fill('真实浏览器验收：未提货申请退款')
-                response_for(buyer,'/refunds','POST',lambda:buyer.get_by_role('button',name='提交退款申请',exact=True).click())
+                response_for(buyer,'/refunds','POST',lambda:buyer.get_by_role('button',name='提交退款申请',exact=True).click(),status=201)
                 goto(owner,'/merchant/aftersales')
                 owner.locator('.ops-list-line').filter(has_text=refund_id).get_by_role('button',name='审核',exact=True).click()
                 owner.get_by_placeholder('审核说明（必填）').fill('真实浏览器验收同意退款')
@@ -242,7 +246,7 @@ def main():
                 merchant.get_by_role('button',name='新增自定义角色',exact=True).click()
                 merchant.get_by_placeholder('例如：商品管理员').fill('真实验收商品管理员')
                 merchant.locator('[data-permission="product.write"] input').check()
-                role=response_for(merchant,'/rbac/roles','POST',lambda:merchant.get_by_role('button',name='保存角色',exact=True).click())
+                role=response_for(merchant,'/rbac/roles','POST',lambda:merchant.get_by_role('button',name='保存角色',exact=True).click(),status=201)
                 expect(merchant.locator('.rbac-role').filter(has_text='真实验收商品管理员')).to_be_visible()
                 check('product.write' in role['permissions'],'owner_browser_creates_custom_role')
                 screenshot(merchant,'merchant-custom-role')
@@ -268,7 +272,7 @@ def main():
                 goto(merchant,'/merchant/roles')
                 merchant.locator('.rbac-role').filter(has_text='真实验收商品管理员').click()
                 merchant.once('dialog',lambda dialog:dialog.accept())
-                response_for(merchant,'/rbac/roles/','DELETE',lambda:merchant.get_by_role('button',name='删除角色',exact=True).click())
+                response_for(merchant,'/rbac/roles/','DELETE',lambda:merchant.get_by_role('button',name='删除角色',exact=True).click(),status=204)
                 expect(merchant.locator('.rbac-role').filter(has_text='真实验收商品管理员')).to_have_count(0)
                 check(all(r['code']!=role['code'] for r in get(merchant,'/merchants/'+state['merchant']['merchantId']+'/rbac/roles')),
                       'browser_restores_clerk_and_deletes_custom_role')

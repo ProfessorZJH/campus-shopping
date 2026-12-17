@@ -164,6 +164,18 @@ _W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _CONTENT_LENGTH_RE = re.compile(r"^[0-9]+$")
 _REAL_HTTPX_CLIENT = httpx.Client
+_SHARED_SSL_CONTEXT_LOCK = threading.Lock()
+_SHARED_SSL_CONTEXT: Any = None
+
+
+def shared_ssl_context() -> Any:
+    """进程级复用默认只读 TLS 根证书上下文，避免冷创建 httpx.Client 时重复从磁盘解析 CA 包挤占请求截止预算。"""
+    global _SHARED_SSL_CONTEXT
+    if _SHARED_SSL_CONTEXT is None:
+        with _SHARED_SSL_CONTEXT_LOCK:
+            if _SHARED_SSL_CONTEXT is None:
+                _SHARED_SSL_CONTEXT = httpx.create_ssl_context(trust_env=False)
+    return _SHARED_SSL_CONTEXT
 
 # 凭据与 URL 令牌脱敏模式（不回显 API Key、Bearer/Basic/Token、X-Service-Key、内嵌口令或查询参数密钥）。
 _AUTH_BEARER_HEADER_RE = re.compile(
@@ -699,6 +711,29 @@ def extract_embedding_vectors(data: list[dict[str, Any]], expected_count: int) -
     return vectors
 
 
+def _safe_nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0
+    if isinstance(val, float) and not math.isfinite(val):
+        return 0
+    return max(0, int(val))
+
+
+def extract_usage_tokens(body_or_usage: Any) -> tuple[int, int, int]:
+    """从响应体或 usage 字典安全提取 (prompt_tokens, completion_tokens, total_tokens)。"""
+    usage = body_or_usage
+    if isinstance(body_or_usage, Mapping) and isinstance(body_or_usage.get("usage"), Mapping):
+        usage = body_or_usage.get("usage")
+    if not isinstance(usage, Mapping):
+        return (0, 0, 0)
+    pt = _safe_nonneg_int(usage.get("prompt_tokens") if "prompt_tokens" in usage else usage.get("input_tokens"))
+    ct = _safe_nonneg_int(usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens"))
+    tt = _safe_nonneg_int(usage.get("total_tokens"))
+    if tt == 0 and (pt > 0 or ct > 0):
+        tt = pt + ct
+    return (pt, ct, tt)
+
+
 def resolve_token_param_name(model: str, token_param: str = "AUTO") -> str:
     """按兼容选项与模型名解析 token 上限字段名（max_completion_tokens vs max_tokens）。"""
     mode = (token_param or "AUTO").strip().upper()
@@ -719,13 +754,14 @@ def build_chat_request_payload(
     *,
     stream: bool,
     json_mode: bool = True,
+    response_schema: dict[str, Any] | None = None,
     max_completion_tokens: int | None = None,
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
     token_param: str = "AUTO",
     supports_json_mode: bool = True,
     supports_stream_usage: bool = False,
 ) -> dict[str, Any]:
-    """构造并校验 OpenAI 兼容聊天补全请求体。"""
+    """构造并校验 OpenAI 兼容聊天补全请求体（支持 json_schema Structured Output 与 json_object）。"""
     eff_tokens = 2048 if max_completion_tokens is None else max(64, min(2048, int(max_completion_tokens)))
     token_key = resolve_token_param_name(model, token_param)
     data: dict[str, Any] = {
@@ -737,9 +773,12 @@ def build_chat_request_payload(
             {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
         ],
     }
-    # 纯文本解说流（json_mode=False）、关闭 JSON 模式与星火兼容接口不强制 response_format；结构化解析保留 JSON mode。
+    # 纯文本解说流（json_mode=False）、关闭 JSON 模式与星火兼容接口不强制 response_format；结构化解析支持 json_schema 或 json_object。
     if json_mode and supports_json_mode and not model.startswith("spark-"):
-        data["response_format"] = {"type": "json_object"}
+        if isinstance(response_schema, dict) and response_schema:
+            data["response_format"] = {"type": "json_schema", "json_schema": response_schema}
+        else:
+            data["response_format"] = {"type": "json_object"}
     if stream and supports_stream_usage:
         data["stream_options"] = {"include_usage": True}
     assert_payload_size(data, max_bytes, "模型请求")
@@ -868,6 +907,7 @@ class EndpointHttpPool:
         self._lock = threading.Lock()
         self.embed_client: httpx.Client | None = None
         self.llm_client: httpx.Client | None = None
+        shared_ssl_context()
 
     @contextmanager
     def acquire(
@@ -881,6 +921,7 @@ class EndpointHttpPool:
         cls = httpx.Client if client_cls is None else client_cls
         eff_llm_timeout = self._llm_timeout_seconds if llm_timeout_seconds is None else float(llm_timeout_seconds)
         if _is_real_httpx_client(cls):
+            ssl_verify = shared_ssl_context() if cls is _REAL_HTTPX_CLIENT else True
             with self._lock:
                 if kind == "embed":
                     if self.embed_client is None or self.embed_client.is_closed:
@@ -888,6 +929,7 @@ class EndpointHttpPool:
                             "timeout": self._embed_timeout_seconds,
                             "follow_redirects": False,
                             "trust_env": False,
+                            "verify": ssl_verify,
                             "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         }
                         if self._embed_proxy:
@@ -900,6 +942,7 @@ class EndpointHttpPool:
                             timeout=httpx.Timeout(8.0, read=eff_llm_timeout),
                             follow_redirects=False,
                             trust_env=False,
+                            verify=ssl_verify,
                             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
                         )
                     client = self.llm_client

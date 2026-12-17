@@ -6,6 +6,8 @@ import cn.bugstack.ai.cases.merchant.IWorkspaceQueryCase;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.trigger.http.RealtimeSubscriptionRegistry.ClientConnection;
 import cn.bugstack.ai.types.common.FailureDiagnostics;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import java.nio.charset.StandardCharsets;
@@ -259,7 +261,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         return stream(principal, null, null);
     }
 
-    @GetMapping(value = "/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @GetMapping(value = "/events/stream", produces = { MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE })
     public SseEmitter stream(
         Principal principal,
         @RequestHeader(value = "Last-Event-ID", required = false) String lastEventIdHeader,
@@ -268,9 +270,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         String userId = actor(principal);
         if (!ensureAccepting()) {
             registry.recordRejection();
-            SseEmitter rejected = createEmitter(0L);
-            sendSignalAndComplete(rejected, "shutdown", "ENDPOINT", "STOPPED");
-            return rejected;
+            throw AppException.rateLimited(ResponseCode.SERVICE_UNAVAILABLE, 5L);
         }
         boolean hasResumeCursor = (lastEventIdHeader != null && !lastEventIdHeader.isBlank()) || (lastEventIdParam != null && !lastEventIdParam.isBlank());
         SseEmitter emitter = createEmitter(EMITTER_TIMEOUT_MS);
@@ -282,8 +282,7 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         var outcome = registry.register(conn, accepting::get);
         for (ClientConnection evicted : outcome.evicted()) completeConnection(evicted);
         if (!outcome.accepted()) {
-            sendSignalAndComplete(emitter, "rejected", "CONNECTION", "GLOBAL_LIMIT");
-            return emitter;
+            throw AppException.rateLimited(ResponseCode.AUTH_RATE_LIMITED, 5L);
         }
         boolean failed = false;
         conn.sendLock.lock();
@@ -441,15 +440,24 @@ public class RealtimeEventEndpoint implements SmartLifecycle, DisposableBean {
         conn.emitter.send(SseEmitter.event().reconnectTime(retryDelayMs).id(eventId).name(eventType).data(json, TEXT_PLAIN_UTF8));
     }
 
-    private void sendSignalAndComplete(SseEmitter emitter, String eventType, String entityType, String entityId) {
+    void sendErrorAndComplete(ClientConnection conn, ResponseCode code) {
+        if (conn == null || conn.closed.get()) return;
+        ResponseCode effective = code == null ? ResponseCode.UN_ERROR : code;
+        boolean locked = false;
         try {
-            String json = serializeSignalJson(nextEventId(), eventType, entityType, entityId, clock.instant());
-            emitter.send(SseEmitter.event().name(eventType).data(json, TEXT_PLAIN_UTF8));
+            locked = conn.sendLock.tryLock(50, TimeUnit.MILLISECONDS);
+            if (locked && !conn.closed.get()) {
+                Map<String, Object> err = new LinkedHashMap<>(3);
+                err.put("code", effective.getCode());
+                err.put("info", effective.getInfo());
+                err.put("traceId", TraceIds.current());
+                String json = (objectMapper != null ? objectMapper : FALLBACK_MAPPER).writeValueAsString(err);
+                conn.emitter.send(SseEmitter.event().name("error").data(json, TEXT_PLAIN_UTF8));
+            }
         } catch (Exception ignored) {
         } finally {
-            try {
-                emitter.complete();
-            } catch (Exception ignored) {}
+            if (locked) conn.sendLock.unlock();
+            closeConnection(conn, true);
         }
     }
 

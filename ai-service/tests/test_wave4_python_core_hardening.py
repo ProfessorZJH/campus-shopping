@@ -893,7 +893,7 @@ def test_product_index_bounded_chunking_id_validation_normalization_and_redactio
 
     s = Settings(
         api_key="wave4-product-index-test-service-key",
-        db_path=str(tmp_path / "pidx.db"),
+        vector_backend="milvus",
         milvus_uri="http://milvus:19530",
         milvus_token="app:MILVUS_SECRET_TOKEN_XYZ",
         embedding_url="https://integrate.api.nvidia.com/v1",

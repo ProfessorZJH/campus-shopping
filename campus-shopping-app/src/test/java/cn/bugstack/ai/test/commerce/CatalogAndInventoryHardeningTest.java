@@ -36,9 +36,11 @@ import cn.bugstack.ai.domain.inventory.service.impl.InventoryServiceImpl;
 import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
 import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.trigger.http.CatalogController;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.trigger.http.InventoryController;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.*;
@@ -50,7 +52,12 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * 商品目录、多图引用与库存领域加固回归测试：
@@ -510,7 +517,7 @@ class CatalogAndInventoryHardeningTest {
     }
 
     @Test
-    void controllersEnforceAuthBeforeBodyAndNeverEchoUnexpectedStackTraces() {
+    void controllersEnforceAuthBeforeBodyAndNeverEchoUnexpectedStackTraces() throws Exception {
         var catalogController = new CatalogController();
         var catalogCase = mock(ICatalogCase.class);
         var catalogQuery = mock(ICatalogQueryCase.class);
@@ -519,48 +526,96 @@ class CatalogAndInventoryHardeningTest {
         ReflectionTestUtils.setField(catalogController, "catalogQuery", catalogQuery);
         ReflectionTestUtils.setField(catalogController, "redisHub", redisHub);
 
-        // 未登录访问写接口与管理接口先返回 AUTH_UNAUTHENTICATED，即使请求体为空。
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.create(MERCHANT_A, null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.edit(MERCHANT_A, "p-1", null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.addSku(MERCHANT_A, "p-1", null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.price(MERCHANT_A, "p-1", "s-1", null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.skuStatus(MERCHANT_A, "p-1", "s-1", null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.publish(MERCHANT_A, "p-1", null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.image(MERCHANT_A, null, null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.forceUnpublish("p-1", null).getCode());
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), catalogController.category(null, null).getCode());
-
-        // 查询校验失败时不得将非法/带控制字符的搜索词写入 Redis 热词榜。
-        when(catalogQuery.publicPage(isNull(), eq("bad\nquery"), isNull(), isNull(), isNull(), eq(1), eq(20), eq("NEWEST"))).thenThrow(
-            new AppException(ResponseCode.ILLEGAL_PARAMETER)
-        );
-        var badSearchResp = catalogController.productPage(null, "bad\nquery", null, null, null, 1, 20, "NEWEST");
-        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), badSearchResp.getCode());
-        verifyNoInteractions(redisHub);
-
-        // InventoryController 同样在校验请求体前先校验登录态，且捕获业务异常与未知运行时异常、绝不回显内部敏感堆栈。
         var inventoryController = new InventoryController();
         ReflectionTestUtils.setField(inventoryController, "catalogCase", catalogCase);
         ReflectionTestUtils.setField(inventoryController, "catalogQuery", catalogQuery);
-        assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), inventoryController.replenish(MERCHANT_A, "sku-a", null, "k-anon", null).getCode());
+
+        ObjectMapper mapper = new ObjectMapper();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(catalogController, inventoryController)
+            .setControllerAdvice(new GlobalApiExceptionHandler(mapper))
+            .build();
+
+        // 未登录访问写接口与管理接口先返回 HTTP 401 + AUTH_UNAUTHENTICATED，即使请求体为空对象。
+        for (var req : List.of(
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/products", MERCHANT_A),
+            MockMvcRequestBuilders.put("/api/v1/merchants/{merchantId}/products/{productId}", MERCHANT_A, "p-1"),
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/products/{productId}/skus", MERCHANT_A, "p-1"),
+            MockMvcRequestBuilders.put("/api/v1/merchants/{merchantId}/products/{productId}/skus/{skuId}/price", MERCHANT_A, "p-1", "s-1"),
+            MockMvcRequestBuilders.put("/api/v1/merchants/{merchantId}/products/{productId}/skus/{skuId}/status", MERCHANT_A, "p-1", "s-1"),
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/products/{productId}/publish", MERCHANT_A, "p-1"),
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/images", MERCHANT_A),
+            MockMvcRequestBuilders.post("/api/v1/admin/products/{productId}/unpublish", "p-1"),
+            MockMvcRequestBuilders.post("/api/v1/admin/categories")
+        )) {
+            mvc.perform(req.contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(MockMvcResultMatchers.status().isUnauthorized())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+        }
+
+        // 查询校验失败时不得将非法/带控制字符的搜索词写入 Redis 热词榜，并返回 HTTP 400 + 0002。
+        when(catalogQuery.publicPage(isNull(), eq("bad\nquery"), isNull(), isNull(), isNull(), eq(1), eq(20), eq("NEWEST"))).thenThrow(
+            new AppException(ResponseCode.ILLEGAL_PARAMETER)
+        );
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/products/page").param("q", "bad\nquery"))
+            .andExpect(MockMvcResultMatchers.status().isBadRequest())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
+        verifyNoInteractions(redisHub);
+
+        // InventoryController 同样在校验请求体前先校验登录态，且由 GlobalApiExceptionHandler 映射业务异常与未知运行时异常、绝不回显内部敏感堆栈。
+        mvc.perform(
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/stocks/{skuId}/replenish", MERCHANT_A, "sku-a")
+                .header("Idempotency-Key", "k-anon")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}")
+        )
+            .andExpect(MockMvcResultMatchers.status().isUnauthorized())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+
         Principal actor = () -> "user-1";
 
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(catalogCase).replenishStock("user-1", MERCHANT_B, "sku-a", 10, "k-1");
-        var forbiddenResp = inventoryController.replenish(MERCHANT_B, "sku-a", ReplenishRequestDTO.builder().quantity(10).build(), "k-1", actor);
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), forbiddenResp.getCode());
+        mvc.perform(
+            MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/stocks/{skuId}/replenish", MERCHANT_B, "sku-a")
+                .principal(actor)
+                .header("Idempotency-Key", "k-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(ReplenishRequestDTO.builder().quantity(10).build()))
+        )
+            .andExpect(MockMvcResultMatchers.status().isForbidden())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
         doThrow(new IllegalStateException("SECRET_DB_PASSWORD_LEAK_TOKEN")).when(catalogCase).replenishStock("user-1", MERCHANT_A, "sku-a", 10, "k-err");
-        var errResp = inventoryController.replenish(MERCHANT_A, "sku-a", ReplenishRequestDTO.builder().quantity(10).build(), "k-err", actor);
-        assertEquals(ResponseCode.UN_ERROR.getCode(), errResp.getCode());
-        assertNotNull(errResp.getInfo());
-        assertFalse(errResp.getInfo().contains("SECRET_DB_PASSWORD_LEAK_TOKEN"));
-        assertFalse(errResp.getInfo().contains("IllegalStateException"));
+        String invBody = mvc
+            .perform(
+                MockMvcRequestBuilders.post("/api/v1/merchants/{merchantId}/stocks/{skuId}/replenish", MERCHANT_A, "sku-a")
+                    .principal(actor)
+                    .header("Idempotency-Key", "k-err")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(ReplenishRequestDTO.builder().quantity(10).build()))
+            )
+            .andExpect(MockMvcResultMatchers.status().isInternalServerError())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        assertFalse(invBody.contains("SECRET_DB_PASSWORD_LEAK_TOKEN"));
+        assertFalse(invBody.contains("IllegalStateException"));
 
         // CatalogController 同样屏蔽内部未预期异常正文。
         doThrow(new IllegalStateException("SECRET_CATALOG_INTERNAL_STACK")).when(catalogCase).changeSkuPrice("user-1", MERCHANT_A, "p-1", "sku-1", 500L, 0L);
-        var catalogErr = catalogController.price(MERCHANT_A, "p-1", "sku-1", PriceRequestDTO.builder().priceCent(500L).expectedVersion(0L).build(), actor);
-        assertEquals(ResponseCode.UN_ERROR.getCode(), catalogErr.getCode());
-        assertFalse(catalogErr.getInfo().contains("SECRET_CATALOG_INTERNAL_STACK"));
+        String catBody = mvc
+            .perform(
+                MockMvcRequestBuilders.put("/api/v1/merchants/{merchantId}/products/{productId}/skus/{skuId}/price", MERCHANT_A, "p-1", "sku-1")
+                    .principal(actor)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(PriceRequestDTO.builder().priceCent(500L).expectedVersion(0L).build()))
+            )
+            .andExpect(MockMvcResultMatchers.status().isInternalServerError())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.UN_ERROR.getCode()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        assertFalse(catBody.contains("SECRET_CATALOG_INTERNAL_STACK"));
     }
 
     @Test

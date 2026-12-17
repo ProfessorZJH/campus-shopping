@@ -15,6 +15,7 @@ import { realtimeHub } from '../services/realtime-hub';
 import BackofficeShell from '../components/BackofficeShell.vue';
 import ProductImage from '../components/ProductImage.vue';
 import { api, query, idempotency } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { designTheme } from '../services/design-theme.js';
 import {
   store,
@@ -407,7 +408,7 @@ export default {
           };
         }
       } catch (e) {
-        if (current()) error.value = e.message;
+        if (current()) error.value = formatErrorWithTrace(e);
       } finally {
         if (current()) loading.value = false;
       }
@@ -544,7 +545,7 @@ export default {
         await load();
         return current();
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
         return false;
       } finally {
         if (current()) busy.value = false;
@@ -606,7 +607,7 @@ export default {
         };
         notify('门店资料已保存');
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) busy.value = false;
       }
@@ -644,7 +645,7 @@ export default {
         profile.value.imageUrl = url;
         notify('门店图片已上传，保存设置后生效');
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) busy.value = false;
       }
@@ -670,7 +671,7 @@ export default {
             e.type.startsWith('PLATFORM_'),
         );
       } catch (e) {
-        if (version === historyVersion && current()) historyError.value = e.message;
+        if (version === historyVersion && current()) historyError.value = formatErrorWithTrace(e);
       } finally {
         if (version === historyVersion && current()) historyLoading.value = false;
       }

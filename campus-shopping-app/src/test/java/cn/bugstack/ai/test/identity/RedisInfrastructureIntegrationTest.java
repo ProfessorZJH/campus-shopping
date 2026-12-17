@@ -16,20 +16,13 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.transaction.support.*;
 
 @EnabledIfEnvironmentVariable(named = "REDIS_TEST_ADDRESS", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "REDIS_TEST_CACHE_ADDRESS", matches = ".+")
 class RedisInfrastructureIntegrationTest {
 
     @Test
     void sharedQuotaPermitsLocksAndCacheCommit() throws Exception {
         String address = System.getenv("REDIS_TEST_ADDRESS"),
             password = System.getenv().getOrDefault("REDIS_TEST_PASSWORD", "");
-        try (
-            var clients = new RedisClients(
-                RedisInfrastructureConfig.client(address, "", password),
-                RedisInfrastructureConfig.client(System.getenv("REDIS_TEST_CACHE_ADDRESS"), "", password),
-                "cs:test:" + UUID.randomUUID()
-            )
-        ) {
+        try (var clients = new RedisClients(RedisInfrastructureConfig.client(address, "", password), "cs:test:" + UUID.randomUUID())) {
             var beans = new DefaultListableBeanFactory();
             beans.registerSingleton("clients", clients);
             var provider = beans.getBeanProvider(RedisClients.class);
@@ -111,15 +104,14 @@ class RedisInfrastructureIntegrationTest {
             }
             assertEquals("new", cache.read("item", 2, type, () -> "new"));
             assertEquals(1, count.get());
-            clients.cache().shutdown();
-            assertEquals("fallback", cache.read("down", 2, type, () -> "fallback"));
-            assertTrue(cache.failures() > 0);
-            // Every created limiter expires naturally; clean only exact owned keys lacking TTL.
+            // Every created limiter expires naturally; clean only exact owned keys lacking TTL before client shutdown test.
             clients
-                .security()
+                .client()
                 .getPermitExpirableSemaphore(clients.namespace() + ":ai:admission:v1")
                 .delete();
-            clients.security().shutdown();
+            clients.client().shutdown();
+            assertEquals("fallback", cache.read("down", 2, type, () -> "fallback"));
+            assertTrue(cache.failures() > 0);
             assertThrows(RuntimeException.class, () -> a.acquire("test", "same", 2, 1));
             assertThrows(cn.bugstack.ai.types.exception.AppException.class, resources::acquire);
             assertFalse(resources.coordinateProductSync(() -> fail("Redis outage must skip job")));

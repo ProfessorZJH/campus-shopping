@@ -36,12 +36,37 @@ export interface DiscoveryProductItem {
   skus?: DiscoverySkuItem[];
 }
 
+export interface RecommendationReason {
+  code: string;
+  label: string;
+  detail: string;
+}
+
 export interface DiscoveryHomePayload {
   hotKeywords?: string[];
   recommendedProducts?: DiscoveryProductItem[];
   hotProducts?: DiscoveryProductItem[];
   recentProducts?: DiscoveryProductItem[];
   favoriteProductIds?: string[];
+  recommendationReasons?: Record<string, Partial<RecommendationReason>>;
+}
+
+export function resolveDiscoveryRecommendationReason(
+  discovery: unknown,
+  productId: unknown,
+): RecommendationReason | null {
+  const pid = String(productId || '').trim();
+  if (!pid || !discovery || typeof discovery !== 'object') return null;
+  const map = (discovery as { recommendationReasons?: unknown }).recommendationReasons;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+  const raw = (map as Record<string, unknown>)[pid];
+  if (!raw || typeof raw !== 'object') return null;
+  const entry = raw as Record<string, unknown>;
+  const label = String(entry.label ?? '').trim();
+  const detail = String(entry.detail ?? '').trim();
+  const code = String(entry.code ?? '').trim();
+  if (!label && !detail) return null;
+  return { code, label, detail };
 }
 
 export interface CategoryNavItem {
@@ -95,7 +120,7 @@ export interface CampusSceneCard {
   title: string;
   subtitle: string;
   categoryCode: string;
-  tone: 'amber' | 'lavender' | 'sky' | 'peach';
+  tone: 'amber' | 'lavender' | 'sky' | 'peach' | 'mint';
   img: string;
   aiPrompt: string;
 }
@@ -106,7 +131,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     title: '宿舍必备',
     subtitle: '宿舍日用好物',
     categoryCode: 'daily',
-    tone: 'sky',
+    tone: 'amber',
     img: './images/prod-desk-lamp.jpg',
     aiPrompt: '预算30元以内，帮我推荐校内有货的宿舍必备好物清单',
   },
@@ -115,7 +140,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     title: '考试文具',
     subtitle: '备考一站购齐',
     categoryCode: 'stationery',
-    tone: 'lavender',
+    tone: 'sky',
     img: './images/prod-gel-pens.jpg',
     aiPrompt: '预算35元以内，帮我配齐考试要用的中性笔和活页笔记本',
   },
@@ -124,7 +149,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     title: '零食补给',
     subtitle: '夜宵囤货充能',
     categoryCode: 'food',
-    tone: 'amber',
+    tone: 'peach',
     img: './images/prod-campus-snacks.jpg',
     aiPrompt: '预算25元以内，帮我搭配一份宿舍夜宵零食和饮品',
   },
@@ -133,7 +158,7 @@ export const CAMPUS_SCENE_CARDS: CampusSceneCard[] = [
     title: '茶饮冲调',
     subtitle: '咖啡茶饮即取',
     categoryCode: 'drink',
-    tone: 'peach',
+    tone: 'mint',
     img: './images/prod-iced-latte.jpg',
     aiPrompt: '预算20元以内，帮我搭一份早八提神咖啡或无糖茶饮',
   },
@@ -174,24 +199,20 @@ export function resolveSceneInStockCount(
 
 export const CAMPUS_AI_QUICK_PROMPTS: Array<{ label: string; prompt: string }> = [
   {
-    label: '30元内宿舍好物',
+    label: '30元宿舍好物',
     prompt: '预算30元以内，帮我推荐校内有货的宿舍日用好物清单',
   },
   {
-    label: '考试文具搭配',
-    prompt: '预算35元以内，帮我配齐考试要用的中性笔和笔记本，要校内现货',
-  },
-  {
-    label: '早八早餐推荐',
+    label: '早八早餐',
     prompt: '预算20元以内，帮我搭一份早课提神咖啡和纯奶早餐',
   },
   {
-    label: '深夜零食推荐',
+    label: '深夜零食',
     prompt: '预算25元以内，帮我搭配一份宿舍夜宵，要泡面和无糖乌龙茶',
   },
   {
-    label: '校内现货查找',
-    prompt: '帮我找校内当前有现货且高性价比的日常补给组合',
+    label: '考试文具',
+    prompt: '预算35元以内，帮我配齐考试要用的中性笔和笔记本，要校内现货',
   },
 ];
 
@@ -349,13 +370,23 @@ const props = withDefaults(
     preview: boolean;
     user: { userId?: string; username?: string; displayName?: string } | null;
     cartCount?: number;
+    unpaidCount?: number | null;
+    pickupCount?: number | null;
+    favoriteCount?: number | null;
     cardPriceCent: (product: DiscoveryProductItem) => number | undefined;
   }>(),
   {
     products: () => [],
     cartCount: 0,
+    unpaidCount: null,
+    pickupCount: null,
+    favoriteCount: null,
     renderDiscoveryFloorsInline: false,
   },
+);
+
+const hasRealUserMetrics = computed(
+  () => Boolean(props.user) && props.unpaidCount !== null && props.pickupCount !== null,
 );
 
 function navigateProtected(path: string, reason: string) {
@@ -423,6 +454,10 @@ const discoveryFloors = computed(() =>
     : [],
 );
 
+function reasonOf(productId: string): RecommendationReason | null {
+  return resolveDiscoveryRecommendationReason(props.discovery, productId);
+}
+
 function launchAiGuide(promptText?: string) {
   const clean = String(promptText ?? aiDraft.value ?? '').trim();
   if (clean) {
@@ -458,13 +493,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- ==================== 青柠校园消费级首屏（左紧凑分类 + 中 AI 导购旗舰卡&4场景 + 右精简用户服务） ==================== -->
+  <!-- ==================== 青柠校园现代零售首屏（纯白左分类 + 中 AI 导购&马卡龙场景微卡 + 右状态履约卡） ==================== -->
   <section
     v-if="consumerMode === 'taobao'"
     class="tb25-bento-stage campus-command-bar"
     aria-label="校园智能导购与快捷分类"
   >
-    <!-- 左栏：清晰舒展的商品分类导航（仅展示真实接口分类，消除与下方重复分类条） -->
+    <!-- 左栏：通体纯白无边分类卡（深色标题 + 橙色小图标，无沉重橙顶色块与冗余副标题） -->
     <aside class="tb25-cat-rail" aria-label="商品分类导航">
       <button
         type="button"
@@ -472,7 +507,7 @@ onUnmounted(() => {
         :class="{ active: !category }"
         @click="emit('reset-channel')"
       >
-        <Icon name="grid" :size="17" />
+        <Icon name="grid" :size="16" class="tb25-cat-promo-icon" />
         <span>全部分类</span>
       </button>
       <div class="tb25-cat-list">
@@ -485,23 +520,42 @@ onUnmounted(() => {
           @click="emit('select-category', c.code)"
         >
           <span class="tb25-cat-row-left">
-            <Icon :name="categoryIconName(c.code)" :size="17" class="tb25-cat-icon" />
+            <Icon :name="categoryIconName(c.code)" :size="16" class="tb25-cat-icon" />
             <span class="tb25-cat-name">{{ c.name }}</span>
           </span>
-          <Icon name="chevronRight" :size="15" class="tb25-cat-arrow" />
+          <Icon name="chevronRight" :size="14" class="tb25-cat-arrow" />
         </button>
       </div>
     </aside>
 
-    <!-- 中栏：旗舰 AI 智能导购英雄区 + 4 校园真实消费场景卡 -->
+    <!-- 中栏：AI 智能导购旗舰卡（标题 → 输入框 → 紧凑胶囊，零遮挡右侧插画）+ 4 低饱和马卡龙场景微卡 -->
     <div class="tb25-center-bento">
       <div class="tb25-ai-hero hero-shopping">
         <img class="tb25-ai-hero-bg" :src="HERO_CAMPUS_BG" alt="" aria-hidden="true" />
-        <div class="tb25-ai-hero-copy">
-          <div class="tb25-ai-hero-head">
-            <h2 class="hero-title">校园智能导购</h2>
+        <div class="tb25-ai-hero-content">
+          <div class="tb25-ai-hero-copy">
+            <div class="tb25-ai-hero-head">
+              <h2 class="hero-title">校园智能导购</h2>
+            </div>
+            <p class="tb25-ai-hero-sub">一句话配齐预算内现货清单</p>
           </div>
-          <p class="tb25-ai-hero-sub">一句话帮你挑好校园好物</p>
+          <form class="tb25-ai-hero-form" @submit.prevent="launchAiGuide()">
+            <Icon name="sparkles" :size="18" class="tb25-ai-input-icon" />
+            <input
+              v-model="aiDraft"
+              type="text"
+              placeholder="试试说：30 元内的早八提神早餐搭配"
+              aria-label="向 AI 导购描述预算和需求"
+            />
+            <button
+              type="submit"
+              class="tb25-ai-send-btn"
+              aria-label="发送给 AI 导购"
+              title="发送给 AI 导购"
+            >
+              <Icon name="send" :size="17" />
+            </button>
+          </form>
           <div class="tb25-ai-chips" aria-label="快捷导购场景">
             <button
               v-for="item in quickPrompts"
@@ -514,23 +568,6 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
-        <form class="tb25-ai-hero-form" @submit.prevent="launchAiGuide()">
-          <Icon name="sparkles" :size="19" class="tb25-ai-input-icon" />
-          <input
-            v-model="aiDraft"
-            type="text"
-            placeholder="试试说：30 元内的宿舍必备好物清单"
-            aria-label="向 AI 导购描述预算和需求"
-          />
-          <button
-            type="submit"
-            class="tb25-ai-send-btn"
-            aria-label="发送给 AI 导购"
-            title="发送给 AI 导购"
-          >
-            <Icon name="send" :size="18" />
-          </button>
-        </form>
       </div>
 
       <div class="tb25-center-bottom" aria-label="校园消费场景推荐">
@@ -539,7 +576,7 @@ onUnmounted(() => {
           :key="scene.code"
           type="button"
           class="tb25-scene-tile"
-          :class="{ active: category === scene.categoryCode }"
+          :class="['is-tone-' + scene.tone, { active: category === scene.categoryCode }]"
           @click="emit('select-category', scene.categoryCode)"
         >
           <div class="tb25-scene-thumb">
@@ -549,14 +586,13 @@ onUnmounted(() => {
             <div class="tb25-scene-head">
               <strong>{{ scene.title }}</strong>
             </div>
-            <small>{{ scene.subtitle }}</small>
           </div>
-          <Icon name="chevronRight" :size="15" class="tb25-scene-arrow" />
+          <Icon name="chevronRight" :size="14" class="tb25-scene-arrow" />
         </button>
       </div>
     </div>
 
-    <!-- 右栏：舒适清晰的用户服务卡（零虚假等级、零重复 AI 入口、零无效大留白） -->
+    <!-- 右栏：纯白无边框用户与履约状态卡（真实待付款/待自提/收藏三列数字；未登录优雅降级为轻爽快捷入口） -->
     <aside class="tb25-user-card" aria-label="用户服务">
       <div class="tb25-user-top">
         <span class="tb25-user-avatar">{{ userInitial }}</span>
@@ -568,17 +604,44 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="tb25-user-shortcuts">
+      <div v-if="hasRealUserMetrics" class="tb25-user-metrics" aria-label="订单与收藏状态">
+        <button
+          type="button"
+          class="tb25-metric-cell"
+          @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
+        >
+          <span class="tb25-metric-label">待付款</span>
+          <strong class="tb25-metric-num">{{ unpaidCount ?? 0 }}</strong>
+        </button>
+        <button
+          type="button"
+          class="tb25-metric-cell is-highlight"
+          @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)"
+        >
+          <span class="tb25-metric-label">待自提</span>
+          <strong class="tb25-metric-num">{{ pickupCount ?? 0 }}</strong>
+        </button>
+        <button
+          type="button"
+          class="tb25-metric-cell"
+          @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)"
+        >
+          <span class="tb25-metric-label">收藏</span>
+          <strong class="tb25-metric-num">{{ favoriteCount ?? 0 }}</strong>
+        </button>
+      </div>
+
+      <div v-else class="tb25-user-shortcuts">
         <button type="button" @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)">
-          <span class="tb25-shortcut-icon is-blue"><Icon name="order" :size="21" /></span>
+          <span class="tb25-shortcut-icon is-blue"><Icon name="order" :size="19" /></span>
           <span>我的订单</span>
         </button>
         <button type="button" @click="navigateProtected('/account', AUTH_PROMPTS.navAccount)">
-          <span class="tb25-shortcut-icon is-coral"><Icon name="heart" :size="21" /></span>
+          <span class="tb25-shortcut-icon is-coral"><Icon name="heart" :size="19" /></span>
           <span>收藏</span>
         </button>
         <button type="button" @click="navigateProtected('/orders', AUTH_PROMPTS.navOrders)">
-          <span class="tb25-shortcut-icon is-amber"><Icon name="shield" :size="21" /></span>
+          <span class="tb25-shortcut-icon is-amber"><Icon name="shield" :size="19" /></span>
           <span>售后/退款</span>
         </button>
       </div>
@@ -590,7 +653,7 @@ onUnmounted(() => {
           class="tb25-user-cta"
           @click="emit('open-login')"
         >
-          登录 / 注册
+          登录 / 同步自提码
         </button>
         <button
           v-else
@@ -969,11 +1032,28 @@ onUnmounted(() => {
           :key="p.productId"
           type="button"
           class="discovery-product"
+          :title="reasonOf(p.productId)?.detail || undefined"
           @click="go('/product/' + pathId(p.productId))"
         >
-          <div class="home-product-photo"><ProductImage :src="p.imageUrl" alt="" /></div>
+          <div class="home-product-photo">
+            <ProductImage :src="p.imageUrl" alt="" />
+            <span
+              v-if="reasonOf(p.productId)?.label"
+              class="discovery-reason-badge"
+              :title="reasonOf(p.productId)?.detail || undefined"
+            >
+              {{ reasonOf(p.productId)?.label }}
+            </span>
+          </div>
           <div class="home-product-info">
             <span>{{ p.title }}</span>
+            <small
+              v-if="reasonOf(p.productId)?.detail"
+              class="discovery-reason-detail"
+              :title="reasonOf(p.productId)?.detail"
+            >
+              {{ reasonOf(p.productId)?.detail }}
+            </small>
             <b>{{ money(discoveryMinPriceCent(p)) }}</b>
           </div>
         </button>

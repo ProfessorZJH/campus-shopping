@@ -20,13 +20,11 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class WorkspaceController implements IWorkspaceApi {
@@ -41,92 +39,91 @@ public class WorkspaceController implements IWorkspaceApi {
     @Override
     @GetMapping("/workspace")
     public Response<WorkspaceResponseDTO> workspace(Principal principal) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            var snapshot = workspaceQuery.workspace(actor);
-            List<MembershipVO> safeMemberships =
-                snapshot == null || snapshot.memberships() == null
-                    ? List.of()
-                    : snapshot
-                          .memberships()
-                          .stream()
-                          .filter(
-                              item ->
-                                  item != null &&
-                                  actor.equals(item.userId()) &&
-                                  item.state() == MembershipStatusEnumVO.ACTIVE &&
-                                  item.merchantId() != null &&
-                                  !item.merchantId().isBlank() &&
-                                  !hasControlChar(item.merchantId()) &&
-                                  item.role() != null &&
-                                  !item.role().isBlank() &&
-                                  !hasControlChar(item.role())
-                          )
-                          .toList();
-            Set<String> activeMerchantIds = safeMemberships
-                .stream()
-                .map(item -> item.merchantId().strip())
-                .collect(Collectors.toSet());
-            var safeMerchants =
-                snapshot == null || snapshot.merchants() == null || activeMerchantIds.isEmpty()
-                    ? List.<MerchantResponseDTO>of()
-                    : snapshot
-                          .merchants()
-                          .stream()
-                          .filter(
-                              item ->
-                                  item != null &&
-                                  item.id() != null &&
-                                  !item.id().isBlank() &&
-                                  !hasControlChar(item.id()) &&
-                                  activeMerchantIds.contains(item.id().strip())
-                          )
-                          .map(ApiViews::merchant)
-                          .toList();
-            Map<String, Set<String>> safePermissions = sanitizePermissions(snapshot == null ? null : snapshot.merchantPermissions(), activeMerchantIds);
-            return WorkspaceResponseDTO.builder()
+        String actor = trustedActor(principal);
+        var snapshot = workspaceQuery.workspace(actor);
+        List<MembershipVO> safeMemberships =
+            snapshot == null || snapshot.memberships() == null
+                ? List.of()
+                : snapshot
+                      .memberships()
+                      .stream()
+                      .filter(
+                          item ->
+                              item != null &&
+                              actor.equals(item.userId()) &&
+                              item.state() == MembershipStatusEnumVO.ACTIVE &&
+                              item.merchantId() != null &&
+                              !item.merchantId().isBlank() &&
+                              !hasControlChar(item.merchantId()) &&
+                              item.role() != null &&
+                              !item.role().isBlank() &&
+                              !hasControlChar(item.role())
+                      )
+                      .toList();
+        Set<String> activeMerchantIds = safeMemberships
+            .stream()
+            .map(item -> item.merchantId().strip())
+            .collect(Collectors.toSet());
+        var safeMerchants =
+            snapshot == null || snapshot.merchants() == null || activeMerchantIds.isEmpty()
+                ? List.<MerchantResponseDTO>of()
+                : snapshot
+                      .merchants()
+                      .stream()
+                      .filter(
+                          item ->
+                              item != null &&
+                              item.id() != null &&
+                              !item.id().isBlank() &&
+                              !hasControlChar(item.id()) &&
+                              activeMerchantIds.contains(item.id().strip())
+                      )
+                      .map(ApiViews::merchant)
+                      .toList();
+        Map<String, Set<String>> safePermissions = sanitizePermissions(snapshot == null ? null : snapshot.merchantPermissions(), activeMerchantIds);
+        return ApiResponses.success(
+            WorkspaceResponseDTO.builder()
                 .platformAdmin(snapshot != null && snapshot.platformAdmin())
                 .merchantPermissions(safePermissions)
                 .memberships(safeMemberships.stream().map(ApiViews::membership).toList())
                 .merchants(safeMerchants)
-                .build();
-        });
+                .build()
+        );
     }
 
     /** Owner 查询本商户成员。 */
     @Override
     @GetMapping("/merchants/{merchantId}/members")
     public Response<List<MembershipResponseDTO>> members(@PathVariable("merchantId") String merchantId, Principal principal) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            List<MembershipVO> rows = access.members(actor, scopedMerchantId);
-            if (rows == null || rows.isEmpty()) return List.of();
-            return rows
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        List<MembershipVO> rows = access.members(actor, scopedMerchantId);
+        if (rows == null || rows.isEmpty()) return ApiResponses.success(List.of());
+        return ApiResponses.success(
+            rows
                 .stream()
                 .filter(item -> item != null && scopedMerchantId.equals(item.merchantId()))
                 .map(ApiViews::membership)
-                .toList();
-        });
+                .toList()
+        );
     }
 
     /** 邀请已注册账号成为店员。 */
     @Override
     @PostMapping("/merchants/{merchantId}/invitations")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<InvitationResponseDTO> invite(
         @PathVariable("merchantId") String merchantId,
         @RequestBody InvitationRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            if (request == null || (request.getUsername() != null && hasControlChar(request.getUsername()))) {
-                access.requireMember(actor, scopedMerchantId, true);
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
-            }
-            return ApiViews.invitation(access.invite(actor, scopedMerchantId, request.getUsername()));
-        });
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        if (request == null || (request.getUsername() != null && hasControlChar(request.getUsername()))) {
+            access.requireMember(actor, scopedMerchantId, true);
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return ApiResponses.success(ApiViews.invitation(access.invite(actor, scopedMerchantId, request.getUsername())));
     }
 
     /** 查看本人收到的邀请。 */
@@ -137,44 +134,41 @@ public class WorkspaceController implements IWorkspaceApi {
         @RequestParam(defaultValue = "100") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            List<InvitationVO> rows = access.invitations(actor, page, size);
-            if (rows == null || rows.isEmpty()) return List.of();
-            return rows
+        String actor = trustedActor(principal);
+        List<InvitationVO> rows = access.invitations(actor, page, size);
+        if (rows == null || rows.isEmpty()) return ApiResponses.success(List.of());
+        return ApiResponses.success(
+            rows
                 .stream()
                 .filter(item -> item != null && actor.equals(item.targetUserId()))
                 .map(ApiViews::invitation)
-                .toList();
-        });
+                .toList()
+        );
     }
 
     /** 接受本人邀请。 */
     @Override
     @PostMapping("/invitations/{id}/accept")
     public Response<Void> accept(@PathVariable("id") String id, Principal principal) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            require(id == null || !hasControlChar(id), ResponseCode.ILLEGAL_PARAMETER);
-            access.accept(actor, id == null ? null : id.strip());
-            return null;
-        });
+        String actor = trustedActor(principal);
+        require(id == null || !hasControlChar(id), ResponseCode.ILLEGAL_PARAMETER);
+        access.accept(actor, id == null ? null : id.strip());
+        return ApiResponses.success(null);
     }
 
     /** 撤销本商户店员，后续请求立即复权。 */
     @Override
     @DeleteMapping("/merchants/{merchantId}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public Response<Void> revoke(@PathVariable("merchantId") String merchantId, @PathVariable("userId") String userId, Principal principal) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            if (userId != null && hasControlChar(userId)) {
-                access.requireMember(actor, scopedMerchantId, true);
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
-            }
-            access.revoke(actor, scopedMerchantId, userId == null ? null : userId.strip());
-            return null;
-        });
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        if (userId != null && hasControlChar(userId)) {
+            access.requireMember(actor, scopedMerchantId, true);
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        access.revoke(actor, scopedMerchantId, userId == null ? null : userId.strip());
+        return null;
     }
 
     private static Map<String, Set<String>> sanitizePermissions(Map<String, Set<String>> raw, Set<String> activeMerchantIds) {
@@ -221,17 +215,5 @@ public class WorkspaceController implements IWorkspaceApi {
             if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

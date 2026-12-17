@@ -3,6 +3,7 @@ package cn.bugstack.ai.test.commerce;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.bugstack.ai.domain.identity.service.IAccessService;
+import cn.bugstack.ai.types.enums.ResponseCode;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
@@ -24,6 +25,7 @@ import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SwitchTree;
+import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
@@ -91,7 +93,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  *
  * <p>聚焦高价值实质红线并废除形式主义阻断：
  * <ul>
- *   <li>A 类（保留并强化）：零全局业务异常处理器、Controller/I*Api 契约对齐、领域聚合强类型状态与零框架反向依赖、
+ *   <li>A 类（保留并强化）：唯一全局 {@code GlobalApiExceptionHandler}（{@code @RestControllerAdvice}）、Controller 零重复 {@code try/catch} 吞异常、{@code ResponseCode} 全量 HTTP 状态映射、Controller/I*Api 契约对齐、领域聚合强类型状态与零框架反向依赖、
  *       AI/Agent 长调用与全量网关包零事务、管理员端点 {@code requireAdmin} 链路、生产源码零原始标准输出/堆栈打印、前端零 {@code v-html}；</li>
  *   <li>B 类（已废除阻断）：原 950 行机械文件行数红线已降级为非阻断代码审查参考，同时移除对历史协作者类名的包级私有硬编码，避免阻碍 Phase 1/2 清理自研基础设施；</li>
  *   <li>C 类（新增实质门禁）：双 Redis 物理隔离（含 ADR-03 方案 Y）、禁止新增自研基础设施轮子（只缩不增技术债白名单）、
@@ -178,7 +180,7 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void zeroGlobalControllerAdviceExceptionHandlersAcrossCodebase() {
+    void singleGlobalRestControllerAdviceAndZeroControllerBoilerplateCatch() {
         Set<String> observedRootSegments = productionClasses
             .stream()
             .map(Class::getName)
@@ -191,35 +193,148 @@ class ArchitectureFitnessTest {
             "类路径未完整覆盖七模块核心包: " + observedRootSegments
         );
 
+        String expectedAdviceFqn = "cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler";
         List<String> violations = new ArrayList<>();
+        Set<String> adviceClasses = new LinkedHashSet<>();
         for (Class<?> clazz : productionClasses) {
-            if (clazz.isAnnotationPresent(ControllerAdvice.class) || clazz.isAnnotationPresent(RestControllerAdvice.class)) {
-                violations.add(clazz.getName() + " 声明了全局 @ControllerAdvice/@RestControllerAdvice");
+            boolean hasAdvice = clazz.isAnnotationPresent(ControllerAdvice.class) || clazz.isAnnotationPresent(RestControllerAdvice.class);
+            if (!hasAdvice) {
+                for (Annotation annotation : clazz.getAnnotations()) {
+                    Class<? extends Annotation> annotationType = annotation.annotationType();
+                    if (annotationType.isAnnotationPresent(ControllerAdvice.class) || annotationType.isAnnotationPresent(RestControllerAdvice.class)) {
+                        hasAdvice = true;
+                        break;
+                    }
+                }
             }
-            for (Annotation annotation : clazz.getAnnotations()) {
-                Class<? extends Annotation> annotationType = annotation.annotationType();
-                if (annotationType.isAnnotationPresent(ControllerAdvice.class) || annotationType.isAnnotationPresent(RestControllerAdvice.class)) {
-                    violations.add(clazz.getName() + " 通过元注解间接启用了 @ControllerAdvice: " + annotationType.getName());
+            if (hasAdvice) {
+                adviceClasses.add(clazz.getName());
+                if (
+                    clazz.getName().startsWith("cn.bugstack.ai.domain.") ||
+                    clazz.getName().startsWith("cn.bugstack.ai.cases.") ||
+                    clazz.getName().startsWith("cn.bugstack.ai.infrastructure.")
+                ) {
+                    violations.add(clazz.getName() + " 严禁在 domain/cases/infrastructure 层声明 @ControllerAdvice/@RestControllerAdvice");
                 }
             }
             if ("GlobalExceptionHandler".equals(clazz.getSimpleName())) {
-                violations.add(clazz.getName() + " 命名为 GlobalExceptionHandler");
+                violations.add(clazz.getName() + " 命名为旧禁名 GlobalExceptionHandler");
             }
         }
+        assertEquals(Set.of(expectedAdviceFqn), adviceClasses, "全代码库必须有且仅有唯一 @RestControllerAdvice: " + expectedAdviceFqn);
 
+        Set<String> sourceAdviceClasses = new LinkedHashSet<>();
         for (ParsedCompilationUnit unit : productionUnits) {
-            for (Tree decl : unit.tree().getTypeDecls()) {
-                if (decl instanceof ClassTree cls) {
-                    for (Tree annotation : cls.getModifiers().getAnnotations()) {
-                        String text = annotation.toString();
-                        if (text.contains("ControllerAdvice")) {
-                            violations.add(unit.relativePath() + " 源码声明了 " + text);
+            for (ParsedSourceClass sourceClass : unit.classes()) {
+                for (Tree decl : unit.tree().getTypeDecls()) {
+                    if (decl instanceof ClassTree cls && cls.getSimpleName().contentEquals(shortName(sourceClass.fqn()))) {
+                        for (Tree annotation : cls.getModifiers().getAnnotations()) {
+                            String text = annotation.toString();
+                            if (text.contains("ControllerAdvice")) {
+                                sourceAdviceClasses.add(sourceClass.fqn());
+                            }
                         }
                     }
                 }
             }
         }
-        assertTrue(violations.isEmpty(), () -> "禁止新增全局业务异常处理器:\n" + String.join("\n", violations));
+        assertEquals(Set.of(expectedAdviceFqn), sourceAdviceClasses, "源码 AST 必须有且仅有唯一 @RestControllerAdvice: " + expectedAdviceFqn);
+
+        // 17 个 *Controller.java 不得保留 execute/exec 样板或吞异常返回 Response 的 catch 块
+        List<ParsedSourceClass> controllerSources = sourceClassesByFqn
+            .values()
+            .stream()
+            .filter(c -> c.fqn().startsWith("cn.bugstack.ai.trigger.http.") && c.fqn().endsWith("Controller"))
+            .sorted(Comparator.comparing(ParsedSourceClass::fqn))
+            .toList();
+        assertEquals(17, controllerSources.size(), "trigger.http *Controller 数量应为 17");
+        for (ParsedSourceClass controller : controllerSources) {
+            for (MethodTree method : controller.methods()) {
+                String methodName = method.getName().toString();
+                if ("execute".equals(methodName) || "exec".equals(methodName)) {
+                    violations.add(controller.fqn() + "#" + methodName + " 仍残留重复异常包装样板方法");
+                }
+                if (isControllerEndpointMethod(method)) {
+                    new TreeScanner<Void, Void>() {
+                        @Override
+                        public Void visitCatch(CatchTree node, Void unused) {
+                            String paramType =
+                                node.getParameter() == null || node.getParameter().getType() == null ? "" : node.getParameter().getType().toString();
+                            boolean swallows = !containsThrowStatement(node.getBlock()) || containsReturnStatement(node.getBlock());
+                            if (swallows && (paramType.contains("AppException") || paramType.contains("Exception") || paramType.contains("Throwable"))) {
+                                violations.add(controller.fqn() + "#" + methodName + " 端点方法吞掉异常并自行构造响应: catch (" + paramType + ")");
+                            }
+                            return super.visitCatch(node, unused);
+                        }
+                    }.scan(method.getBody(), null);
+                }
+            }
+        }
+
+        // ResponseCode 全量枚举 HTTP 状态码合法性与 business code 全局唯一性
+        Set<String> seenCodes = new HashSet<>();
+        for (ResponseCode rc : ResponseCode.values()) {
+            if (!seenCodes.add(rc.getCode())) {
+                violations.add("ResponseCode 存在重复业务码: " + rc.getCode());
+            }
+            int status = rc.getHttpStatus();
+            boolean validStatus = status == 200 || (status >= 400 && status <= 599);
+            if (!validStatus) {
+                violations.add("ResponseCode." + rc.name() + " HTTP 状态码非法: " + status);
+            }
+            if (rc == ResponseCode.SUCCESS && status != 200) {
+                violations.add("ResponseCode.SUCCESS HTTP 状态码必须为 200");
+            }
+            if (rc != ResponseCode.SUCCESS && status < 400) {
+                violations.add("ResponseCode." + rc.name() + " 错误码 HTTP 状态必须 >= 400，实际: " + status);
+            }
+        }
+
+        assertTrue(violations.isEmpty(), () -> "全局异常处理与 Controller 剥离门禁失败:\n" + String.join("\n", violations));
+    }
+
+    private static String shortName(String fqn) {
+        int idx = fqn.lastIndexOf('.');
+        return idx < 0 ? fqn : fqn.substring(idx + 1);
+    }
+
+    private static boolean isControllerEndpointMethod(MethodTree method) {
+        if (method.getModifiers() == null) {
+            return false;
+        }
+        for (AnnotationTree annotation : method.getModifiers().getAnnotations()) {
+            String name = annotation.getAnnotationType().toString();
+            if (
+                name.endsWith("Mapping") &&
+                (name.contains("GetMapping") ||
+                    name.contains("PostMapping") ||
+                    name.contains("PutMapping") ||
+                    name.contains("DeleteMapping") ||
+                    name.contains("PatchMapping") ||
+                    name.contains("RequestMapping"))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsThrowStatement(Tree node) {
+        if (node == null) {
+            return false;
+        }
+        Boolean found = new TreeScanner<Boolean, Void>() {
+            @Override
+            public Boolean visitThrow(ThrowTree throwTree, Void unused) {
+                return Boolean.TRUE;
+            }
+
+            @Override
+            public Boolean reduce(Boolean r1, Boolean r2) {
+                return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2);
+            }
+        }.scan(node, null);
+        return Boolean.TRUE.equals(found);
     }
 
     @Test
@@ -672,91 +787,76 @@ class ArchitectureFitnessTest {
     }
 
     @Test
-    void dualRedisIsolationEnforcesCacheVsSecurityBoundary() throws Exception {
+    void singleRedisConvergenceEnforcesUnifiedClientAndEvictionProtection() throws Exception {
         List<String> violations = new ArrayList<>();
-        Set<String> observedAllowedCacheCallers = new LinkedHashSet<>();
 
         for (ParsedCompilationUnit unit : productionUnits) {
-            List<String> cacheCalls = findRedisCacheClientInvocations(unit);
-            if (cacheCalls.isEmpty()) {
+            if (unit.relativePath().endsWith("/RedisClients.java")) {
                 continue;
             }
-            List<String> fqns = unit.classes().stream().map(ParsedSourceClass::fqn).toList();
-            boolean allAllowed =
-                !fqns.isEmpty() &&
-                fqns.stream().allMatch(fqn -> ALLOWED_CACHE_REDIS_CLASSES.contains(fqn) || PHASE2_LEGACY_CACHE_REDIS_ALLOWLIST.contains(fqn));
-            if (allAllowed) {
-                for (String fqn : fqns) {
-                    if (ALLOWED_CACHE_REDIS_CLASSES.contains(fqn)) {
-                        observedAllowedCacheCallers.add(fqn);
-                    }
-                }
-            } else {
-                violations.add(unit.relativePath() + " 越界访问缓存 Redis（redis.cache()/RedisClients::cache）: " + cacheCalls);
+            List<String> legacyDualCalls = findLegacyDualRedisClientInvocations(unit);
+            if (!legacyDualCalls.isEmpty()) {
+                violations.add(unit.relativePath() + " 仍残留旧双 Redis 客户端方法调用（应统一使用 RedisClients#client）: " + legacyDualCalls);
             }
         }
-        assertTrue(
-            observedAllowedCacheCallers.contains("cn.bugstack.ai.infrastructure.redis.DisplayCache") && observedAllowedCacheCallers.size() >= 3,
-            "redis.cache() AST 扫描未命中预期展示缓存/热榜/实时广播类: " + observedAllowedCacheCallers
-        );
 
-        // 校验 ADR-03 方案 Y：ai-service/app 与 compose.yml 中 Python 服务严禁引用 redis-security 或 AI_REDIS_SECURITY_URL
         List<Path> pythonAppFiles = listPythonAppFiles();
         assertTrue(pythonAppFiles.size() >= 20, "ai-service/app Python 源码文件数异常偏低: " + pythonAppFiles.size());
         for (Path pyFile : pythonAppFiles) {
             String content = Files.readString(pyFile, StandardCharsets.UTF_8);
             if (PYTHON_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(content).find()) {
                 String rel = repoRoot.relativize(pyFile).toString().replace('\\', '/');
-                violations.add(rel + " 违反 ADR-03 方案 Y 隔离红线：引用了 redis-security 或 AI_REDIS_SECURITY_URL");
+                violations.add(rel + " 违反 ADR-026 单 Redis 收敛红线：仍残留 redis-security 或 AI_REDIS_SECURITY_URL");
             }
         }
 
         Path composeFile = repoRoot.resolve("compose.yml");
         assertTrue(Files.isRegularFile(composeFile), "缺少 compose.yml: " + composeFile);
-        violations.addAll(findComposeAiRedisSecurityViolations(Files.readString(composeFile, StandardCharsets.UTF_8)));
+        violations.addAll(findComposeSingleRedisViolations(Files.readString(composeFile, StandardCharsets.UTF_8)));
 
-        assertTrue(violations.isEmpty(), () -> "双 Redis 物理隔离门禁失败:\n" + String.join("\n", violations));
+        assertTrue(violations.isEmpty(), () -> "ADR-026 单 Redis 收敛与防驱逐门禁失败:\n" + String.join("\n", violations));
 
-        // 反向与抗误报自检：拦截安全组件访问 redis.cache()、RedisClients::cache 与 ai 服务绑定 redis-security
-        ParsedCompilationUnit badCacheCaller = parseInlineJava(
-            "cn/bugstack/ai/infrastructure/redis/SyntheticBadSecuritySupport.java",
+        // 反向与抗误报自检：拦截生产代码残留 redis.cache()/redis.security()，放行 redis.client()；拦截 compose 缺少 volatile-lfu 或残留双实例/ai-data
+        ParsedCompilationUnit badLegacyCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticLegacyDualCaller.java",
             """
             package cn.bugstack.ai.infrastructure.redis;
             import java.util.function.Function;
-            class SyntheticBadSecuritySupport {
-                void leak(RedisClients redis) {
+            class SyntheticLegacyDualCaller {
+                void legacy(RedisClients redis) {
                     redis.cache();
+                    redis.security();
                     Function<RedisClients, Object> ref = RedisClients::cache;
                 }
             }
             """
         );
-        assertEquals(2, findRedisCacheClientInvocations(badCacheCaller).size(), "应准确拦截安全组件中 redis.cache() 与 RedisClients::cache 调用");
+        assertEquals(3, findLegacyDualRedisClientInvocations(badLegacyCaller).size(), "应准确拦截旧双 Redis 方法调用与方法引用");
 
-        ParsedCompilationUnit cleanSecurityCaller = parseInlineJava(
-            "cn/bugstack/ai/infrastructure/redis/SyntheticCleanSecuritySupport.java",
+        ParsedCompilationUnit cleanSingleCaller = parseInlineJava(
+            "cn/bugstack/ai/infrastructure/redis/SyntheticCleanSingleCaller.java",
             """
             package cn.bugstack.ai.infrastructure.redis;
-            class SyntheticCleanSecuritySupport {
-                void safe(RedisClients redis) {
-                    redis.security();
+            class SyntheticCleanSingleCaller {
+                void unified(RedisClients redis) {
+                    redis.client();
                 }
             }
             """
         );
-        assertTrue(findRedisCacheClientInvocations(cleanSecurityCaller).isEmpty(), "仅访问 redis.security() 不应误报");
+        assertTrue(findLegacyDualRedisClientInvocations(cleanSingleCaller).isEmpty(), "调用统一 redis.client() 不应误报");
 
         String dirtyCompose = """
         services:
+          redis-security:
+            image: redis:7.4.2-alpine
           ai:
+            volumes:
+              - ai-data:/app/var
             environment:
               AI_REDIS_URL: redis://redis-security:6379
-              AI_REDIS_SECURITY_URL: redis://redis-security:6379
-          app:
-            environment:
-              REDIS_SECURITY_ADDRESS: redis://redis-security:6379
         """;
-        assertFalse(findComposeAiRedisSecurityViolations(dirtyCompose).isEmpty(), "compose.yml 中 ai 服务引用 redis-security 必须被拦截");
+        assertFalse(findComposeSingleRedisViolations(dirtyCompose).isEmpty(), "compose.yml 残留双 Redis 或 ai-data 卷必须被拦截");
     }
 
     @Test
@@ -1009,16 +1109,21 @@ class ArchitectureFitnessTest {
         }
     }
 
-    private static List<String> findRedisCacheClientInvocations(ParsedCompilationUnit unit) {
+    private static List<String> findLegacyDualRedisClientInvocations(ParsedCompilationUnit unit) {
         List<String> hits = new ArrayList<>();
+        Set<String> legacyMethods = Set.of("cache", "security");
+        Set<String> redisReceivers = Set.of("redis", "clients", "redisClients");
         new TreeScanner<Void, Void>() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
                 ExpressionTree select = node.getMethodSelect();
                 if (
-                    select instanceof MemberSelectTree memberSelect && "cache".equals(memberSelect.getIdentifier().toString()) && node.getArguments().isEmpty()
+                    select instanceof MemberSelectTree memberSelect &&
+                    legacyMethods.contains(memberSelect.getIdentifier().toString()) &&
+                    node.getArguments().isEmpty() &&
+                    redisReceivers.contains(memberSelect.getExpression().toString())
                 ) {
-                    hits.add(memberSelect.getExpression() + ".cache()");
+                    hits.add(memberSelect.getExpression() + "." + memberSelect.getIdentifier() + "()");
                 }
                 return super.visitMethodInvocation(node, unused);
             }
@@ -1027,10 +1132,10 @@ class ArchitectureFitnessTest {
             public Void visitMemberReference(MemberReferenceTree node, Void unused) {
                 String qualifier = node.getQualifierExpression().toString();
                 if (
-                    "cache".equals(node.getName().toString()) &&
+                    legacyMethods.contains(node.getName().toString()) &&
                     ("RedisClients".equals(qualifier) || "cn.bugstack.ai.infrastructure.redis.RedisClients".equals(qualifier))
                 ) {
-                    hits.add(qualifier + "::cache");
+                    hits.add(qualifier + "::" + node.getName());
                 }
                 return super.visitMemberReference(node, unused);
             }
@@ -1038,21 +1143,28 @@ class ArchitectureFitnessTest {
         return hits;
     }
 
-    private static List<String> findComposeAiRedisSecurityViolations(String composeContent) {
+    private static List<String> findComposeSingleRedisViolations(String composeContent) {
         List<String> violations = new ArrayList<>();
-        if (Pattern.compile("(?i)\\bAI_REDIS_SECURITY_URL\\b").matcher(composeContent).find()) {
-            violations.add("compose.yml 严禁声明或传递 AI_REDIS_SECURITY_URL");
+        if (
+            Pattern.compile("(?i)\\b(?:redis-security|redis-cache|AI_REDIS_SECURITY_URL|REDIS_SECURITY_ADDRESS|REDIS_CACHE_ADDRESS|ai-data)\\b")
+                .matcher(composeContent)
+                .find()
+        ) {
+            violations.add("compose.yml 严禁残留旧双 Redis 服务/变量（redis-security/redis-cache）或 SQLite 卷（ai-data）");
         }
-        String aiBlock = extractComposeServiceBlock(composeContent, "ai");
-        if (aiBlock.isBlank()) {
-            violations.add("compose.yml 缺少 services.ai 定义，无法验证 ADR-03 方案 Y 隔离");
+        String redisBlock = extractComposeServiceBlock(composeContent, "redis");
+        if (redisBlock.isBlank()) {
+            violations.add("compose.yml 缺少统一单实例 services.redis 定义");
             return violations;
         }
-        if (!aiBlock.contains("redis-cache")) {
-            violations.add("compose.yml services.ai 必须绑定 redis-cache 实例（ADR-03 方案 Y）");
+        for (String requiredFlag : List.of("--maxmemory 256mb", "--maxmemory-policy volatile-lfu", "--appendonly yes", "--appendfsync everysec")) {
+            if (!redisBlock.contains(requiredFlag)) {
+                violations.add("compose.yml services.redis 缺少 ADR-026 防驱逐安全参数: " + requiredFlag);
+            }
         }
-        if (COMPOSE_AI_FORBIDDEN_SECURITY_REDIS_PATTERN.matcher(aiBlock).find()) {
-            violations.add("compose.yml services.ai 严禁引用 redis-security / AI_REDIS_SECURITY_URL / REDIS_SECURITY_PASSWORD");
+        String aiBlock = extractComposeServiceBlock(composeContent, "ai");
+        if (aiBlock.isBlank() || !aiBlock.contains("redis://redis:6379")) {
+            violations.add("compose.yml services.ai 必须指向单一 redis://redis:6379 实例");
         }
         return violations;
     }

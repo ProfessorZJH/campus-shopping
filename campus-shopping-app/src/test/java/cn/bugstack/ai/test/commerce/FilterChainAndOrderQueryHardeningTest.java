@@ -363,7 +363,7 @@ class FilterChainAndOrderQueryHardeningTest {
         assertEquals(503, failRes.getStatus());
         assertEquals("no-store", failRes.getHeader("Cache-Control"));
         String failBody = failRes.getContentAsString();
-        assertEquals(ResponseCode.UN_ERROR.getCode(), mapper.readTree(failBody).get("code").asText());
+        assertEquals(ResponseCode.SERVICE_UNAVAILABLE.getCode(), mapper.readTree(failBody).get("code").asText());
         assertFalse(failBody.contains("secret-password"));
         assertFalse(failBody.contains("internal-redis"));
 
@@ -520,22 +520,26 @@ class FilterChainAndOrderQueryHardeningTest {
         ReflectionTestUtils.setField(controller, "checkoutCase", mock(ICheckoutCase.class));
         ReflectionTestUtils.setField(controller, "lifecycle", mock(IOrderLifecycleCase.class));
 
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new ObjectMapper()))
+            .build();
 
-        // 1. 未登录或空白 Principal 拒绝 A0004
-        mvc.perform(get("/api/v1/orders/page")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
+        // 1. 未登录或空白 Principal 拒绝 HTTP 401 + A0004
+        mvc.perform(get("/api/v1/orders/page"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(get("/api/v1/orders/page").principal(() -> "   "))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
-        // 2. 非法分页参数通过 Controller 返回 0002（而非 0001 / IllegalArgumentException）
+        // 2. 非法分页参数通过 GlobalApiExceptionHandler 返回 HTTP 400 + 0002（而非 0001 / IllegalArgumentException）
         mvc.perform(
             get("/api/v1/orders/page")
                 .param("page", "0")
                 .param("size", "20")
                 .principal(() -> "buyer-1")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         mvc.perform(
             get("/api/v1/orders/page")
@@ -543,10 +547,10 @@ class FilterChainAndOrderQueryHardeningTest {
                 .param("size", "101")
                 .principal(() -> "buyer-1")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
 
-        // 3. 非管理员调用 /api/v1/admin/orders/page（即便带非法分页）必须先触发 requireAdmin -> A0006
+        // 3. 非管理员调用 /api/v1/admin/orders/page（即便带非法分页）必须先触发 requireAdmin -> HTTP 403 + A0006
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requireAdmin("student-1");
         mvc.perform(
             get("/api/v1/admin/orders/page")
@@ -554,13 +558,13 @@ class FilterChainAndOrderQueryHardeningTest {
                 .param("size", "999")
                 .principal(() -> "student-1")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
-        // 4. 跨商户调用 /api/v1/merchants/{merchantId}/orders/page 拒绝 A0006
+        // 4. 跨商户调用 /api/v1/merchants/{merchantId}/orders/page 拒绝 HTTP 403 + A0006
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("merchant-b", "m-a", "order.read");
         mvc.perform(get("/api/v1/merchants/m-a/orders/page").principal(() -> "merchant-b"))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
 
         // 5. 合法买家查询详情：响应 JSON 包含公开排队号 pickupCode，绝不出现 pinHash / credentialHash / pinCode
@@ -589,12 +593,12 @@ class FilterChainAndOrderQueryHardeningTest {
         assertFalse(body.contains("c".repeat(32)));
         assertFalse(body.contains("d".repeat(32)));
 
-        // 6. 未登录调用写端点（即使请求体缺失/为空对象）仍先返回 A0004 而非 0002
+        // 6. 未登录调用写端点（即使请求体缺失/为空对象）仍先返回 HTTP 401 + A0004 而非 0002
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(post("/api/v1/orders/ord-http-1/reviews").contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
     }
 

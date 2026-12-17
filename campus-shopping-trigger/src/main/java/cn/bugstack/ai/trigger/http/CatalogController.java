@@ -10,6 +10,7 @@ import cn.bugstack.ai.api.dto.CategoryResponseDTO;
 import cn.bugstack.ai.api.dto.FileUploadRequestDTO;
 import cn.bugstack.ai.api.dto.PageResponseDTO;
 import cn.bugstack.ai.api.dto.PriceRequestDTO;
+import cn.bugstack.ai.api.dto.ProductAttributesDTO;
 import cn.bugstack.ai.api.dto.ProductImageUploadDTO;
 import cn.bugstack.ai.api.dto.ProductRequestDTO;
 import cn.bugstack.ai.api.dto.ProductResponseDTO;
@@ -25,15 +26,14 @@ import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductCreateCommandEntity;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuSpecAttributesVO;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
-import cn.bugstack.ai.types.enums.ResponseCode;
-import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.List;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,10 +43,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class CatalogController implements ICatalogApi {
@@ -75,9 +75,7 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "1") int page,
         @RequestParam(defaultValue = "20") int size
     ) {
-        return execute(() -> {
-            return products(catalogQuery.publicProducts(merchantId, q, category, minPriceCent, maxPriceCent, page, size));
-        });
+        return ApiResponses.success(products(catalogQuery.publicProducts(merchantId, q, category, minPriceCent, maxPriceCent, page, size)));
     }
 
     /** 带总数的商品搜索，供真实前端分页；价格条件在分页前作用于完整公开结果。 */
@@ -93,62 +91,57 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(defaultValue = "NEWEST") String sort
     ) {
-        return execute(() -> {
-            var result = catalogQuery.publicPage(merchantId, q, category, minPriceCent, maxPriceCent, page, size, sort);
-            if (redisHub != null && result.total() > 0 && q != null && !q.isBlank()) {
-                redisHub.recordSearchKeyword(q.strip());
-            }
-            return PageResponseDTO.of(products(result.items()), page, size, result.total());
-        });
+        var result = catalogQuery.publicPage(merchantId, q, category, minPriceCent, maxPriceCent, page, size, sort);
+        if (redisHub != null && result.total() > 0 && q != null && !q.isBlank()) {
+            redisHub.recordSearchKeyword(q.strip());
+        }
+        return ApiResponses.success(PageResponseDTO.of(products(result.items()), page, size, result.total()));
     }
 
     /** 查看可售商品与实时库存快照。 */
     @Override
     @GetMapping("/products/{productId}")
     public Response<ProductResponseDTO> detail(@PathVariable("productId") String productId) {
-        return execute(() -> {
-            ProductResponseDTO dto = ApiViews.product(catalogQuery.detail(productId));
-            if (redisHub != null) {
-                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-                if (auth != null && auth.isAuthenticated() && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
-                    redisHub.recordFootprint(auth.getName(), dto.getProductId());
-                }
+        ProductResponseDTO dto = ApiViews.product(catalogQuery.detail(productId));
+        if (redisHub != null) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.isAuthenticated() && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
+                redisHub.recordFootprint(auth.getName(), dto.getProductId());
             }
-            return dto;
-        });
+        }
+        return ApiResponses.success(dto);
     }
 
     /** 公开查询商品真实买家评价汇总。 */
     @Override
     @GetMapping("/products/{productId}/reviews")
     public Response<ProductReviewSummaryResponseDTO> reviews(@PathVariable("productId") String productId, @RequestParam(defaultValue = "20") int limit) {
-        return execute(() -> {
-            int safeLimit = limit <= 0 ? 20 : Math.min(limit, 100);
-            var rows =
-                orderQuery == null ? List.<cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO>of() : orderQuery.productReviews(productId, safeLimit);
-            List<ProductReviewResponseDTO> items = rows.stream().map(ApiViews::review).toList();
-            double avg = items.isEmpty() ? 0.0 : Math.round(items.stream().mapToInt(ProductReviewResponseDTO::getRating).average().orElse(0.0) * 10.0) / 10.0;
-            String normalizedProductId = productId == null ? "" : productId.strip();
-            return ProductReviewSummaryResponseDTO.builder()
+        int safeLimit = limit <= 0 ? 20 : Math.min(limit, 100);
+        var rows = orderQuery == null ? List.<cn.bugstack.ai.domain.trading.model.valobj.OrderReviewVO>of() : orderQuery.productReviews(productId, safeLimit);
+        List<ProductReviewResponseDTO> items = rows.stream().map(ApiViews::review).toList();
+        double avg = items.isEmpty() ? 0.0 : Math.round(items.stream().mapToInt(ProductReviewResponseDTO::getRating).average().orElse(0.0) * 10.0) / 10.0;
+        String normalizedProductId = productId == null ? "" : productId.strip();
+        return ApiResponses.success(
+            ProductReviewSummaryResponseDTO.builder()
                 .productId(normalizedProductId)
                 .averageRating(avg)
                 .totalCount((long) items.size())
                 .items(items)
-                .build();
-        });
+                .build()
+        );
     }
 
     /** 商品类目列表。 */
     @Override
     @GetMapping("/categories")
     public Response<List<CategoryResponseDTO>> categories() {
-        return execute(() -> {
-            return catalogQuery
+        return ApiResponses.success(
+            catalogQuery
                 .categories()
                 .stream()
                 .map(c -> CategoryResponseDTO.builder().code(c.code()).name(c.name()).active(c.active()).build())
-                .toList();
-        });
+                .toList()
+        );
     }
 
     /** 商户自己的商品，包括草稿和下架。 */
@@ -160,9 +153,7 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            return products(catalogQuery.managedProducts(actor(principal), merchantId, page, size));
-        });
+        return ApiResponses.success(products(catalogQuery.managedProducts(actor(principal), merchantId, page, size)));
     }
 
     @Override
@@ -177,39 +168,47 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "NEWEST") String sort,
         Principal principal
     ) {
-        return execute(() -> {
-            var result = catalogQuery.managedPage(actor(principal), merchantId, q, category, status, page, size, sort);
-            return PageResponseDTO.of(products(result.items()), page, size, result.total());
-        });
+        var result = catalogQuery.managedPage(actor(principal), merchantId, q, category, status, page, size, sort);
+        return ApiResponses.success(PageResponseDTO.of(products(result.items()), page, size, result.total()));
     }
 
     /** 创建商品、多个规格与空库存。 */
     @Override
     @PostMapping("/merchants/{merchantId}/products")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<ProductResponseDTO> create(@PathVariable("merchantId") String merchantId, @RequestBody ProductRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            required(request.getSkus());
-            var skus = request
-                .getSkus()
-                .stream()
-                .map(s -> new ProductSkuEntity(null, required(s).getSpecKey(), required(s.getPriceCent()), "ACTIVE", 0))
-                .toList();
-            var product = catalogCase.createProduct(
-                actor,
-                merchantId,
-                new ProductCreateCommandEntity(
-                    request.getTitle(),
-                    request.getDescription(),
-                    request.getCategoryCode(),
-                    request.getImageUrl(),
-                    skus,
-                    request.getImageUrls()
-                )
-            );
-            return ApiViews.product(product);
-        });
+        String actor = actor(principal);
+        required(request);
+        required(request.getSkus());
+        var skus = request
+            .getSkus()
+            .stream()
+            .map(s -> {
+                SkuRequestDTO checked = required(s);
+                return new ProductSkuEntity(
+                    null,
+                    checked.getSpecKey(),
+                    required(checked.getPriceCent()),
+                    "ACTIVE",
+                    0,
+                    SkuSpecAttributesVO.fromMap(checked.getSpecAttributes())
+                );
+            })
+            .toList();
+        var product = catalogCase.createProduct(
+            actor,
+            merchantId,
+            new ProductCreateCommandEntity(
+                request.getTitle(),
+                request.getDescription(),
+                request.getCategoryCode(),
+                request.getImageUrl(),
+                skus,
+                request.getImageUrls(),
+                toAttributesVO(request.getAttributes())
+            )
+        );
+        return ApiResponses.success(ApiViews.product(product));
     }
 
     /** 按版本修改商品资料。 */
@@ -221,22 +220,21 @@ public class CatalogController implements ICatalogApi {
         @RequestBody ProductRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            catalogCase.editProduct(
-                actor,
-                merchantId,
-                productId,
-                request.getTitle(),
-                request.getDescription(),
-                request.getCategoryCode(),
-                request.getImageUrl(),
-                request.getImageUrls(),
-                required(request.getExpectedVersion())
-            );
-            return null;
-        });
+        String actor = actor(principal);
+        required(request);
+        catalogCase.editProduct(
+            actor,
+            merchantId,
+            productId,
+            request.getTitle(),
+            request.getDescription(),
+            request.getCategoryCode(),
+            request.getImageUrl(),
+            request.getImageUrls(),
+            request.getAttributes() == null ? null : toAttributesVO(request.getAttributes()),
+            required(request.getExpectedVersion())
+        );
+        return ApiResponses.success(null);
     }
 
     /** 新增规格并初始化库存。 */
@@ -248,11 +246,20 @@ public class CatalogController implements ICatalogApi {
         @RequestBody SkuRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            return ApiViews.product(catalogCase.addSkuToProduct(actor, merchantId, productId, request.getSpecKey(), required(request.getPriceCent())));
-        });
+        String actor = actor(principal);
+        required(request);
+        return ApiResponses.success(
+            ApiViews.product(
+                catalogCase.addSkuToProduct(
+                    actor,
+                    merchantId,
+                    productId,
+                    request.getSpecKey(),
+                    required(request.getPriceCent()),
+                    SkuSpecAttributesVO.fromMap(request.getSpecAttributes())
+                )
+            )
+        );
     }
 
     /** 按确认版本修改 SKU 售价。 */
@@ -265,12 +272,10 @@ public class CatalogController implements ICatalogApi {
         @RequestBody PriceRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            catalogCase.changeSkuPrice(actor, merchantId, productId, skuId, required(request.getPriceCent()), required(request.getExpectedVersion()));
-            return null;
-        });
+        String actor = actor(principal);
+        required(request);
+        catalogCase.changeSkuPrice(actor, merchantId, productId, skuId, required(request.getPriceCent()), required(request.getExpectedVersion()));
+        return ApiResponses.success(null);
     }
 
     /** 独立上下架规格，仍通过商品聚合维护状态和版本。 */
@@ -283,12 +288,10 @@ public class CatalogController implements ICatalogApi {
         @RequestBody SkuStatusRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            catalogCase.changeSkuStatus(actor, merchantId, productId, skuId, required(request.getActive()), required(request.getExpectedVersion()));
-            return null;
-        });
+        String actor = actor(principal);
+        required(request);
+        catalogCase.changeSkuStatus(actor, merchantId, productId, skuId, required(request.getActive()), required(request.getExpectedVersion()));
+        return ApiResponses.success(null);
     }
 
     /** 上架或下架商品。 */
@@ -300,10 +303,8 @@ public class CatalogController implements ICatalogApi {
         @RequestBody PublishRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            catalogCase.setProductPublished(actor(principal), merchantId, productId, required(required(request).getPublished()));
-            return null;
-        });
+        catalogCase.setProductPublished(actor(principal), merchantId, productId, required(required(request).getPublished()));
+        return ApiResponses.success(null);
     }
 
     /** 验证图片像素并重编码为 PNG，拒绝 SVG。 */
@@ -314,38 +315,50 @@ public class CatalogController implements ICatalogApi {
         @RequestBody FileUploadRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            return ProductImageUploadDTO.builder()
+        String actor = actor(principal);
+        return ApiResponses.success(
+            ProductImageUploadDTO.builder()
                 .url(catalogCase.uploadProductImage(actor, merchantId, file(required(request).getBase64())))
-                .build();
-        });
+                .build()
+        );
     }
 
     /** 平台违规商品下架。 */
     @Override
     @PostMapping("/admin/products/{productId}/unpublish")
     public Response<Void> forceUnpublish(@PathVariable("productId") String productId, Principal principal) {
-        return execute(() -> {
-            catalogCase.forceUnpublishProduct(actor(principal), productId);
-            return null;
-        });
+        catalogCase.forceUnpublishProduct(actor(principal), productId);
+        return ApiResponses.success(null);
     }
 
     /** 平台维护类目。 */
     @Override
     @PostMapping("/admin/categories")
     public Response<Void> category(@RequestBody CategoryRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String actor = actor(principal);
-            required(request);
-            catalogCase.upsertCategory(actor, request.getCode(), request.getName(), required(request.getActive()));
-            return null;
-        });
+        String actor = actor(principal);
+        required(request);
+        catalogCase.upsertCategory(actor, request.getCode(), request.getName(), required(request.getActive()));
+        return ApiResponses.success(null);
     }
 
     private List<ProductResponseDTO> products(List<ProductReadModel> products) {
         return products.stream().map(ApiViews::product).toList();
+    }
+
+    private static ProductAttributesVO toAttributesVO(ProductAttributesDTO dto) {
+        if (dto == null) {
+            return ProductAttributesVO.empty();
+        }
+        return new ProductAttributesVO(
+            dto.getFlavor(),
+            dto.getSugarLevel(),
+            dto.getCaffeine(),
+            dto.getDietaryTags(),
+            dto.getScenarios(),
+            dto.getTraits(),
+            dto.getTags(),
+            dto.getBrand()
+        );
     }
 
     /** 平台监管列表展示所有状态；权限仍由用例重新校验。 */
@@ -358,7 +371,7 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> products(catalogQuery.adminProducts(actor(principal), merchantId, q, page, size)));
+        return ApiResponses.success(products(catalogQuery.adminProducts(actor(principal), merchantId, q, page, size)));
     }
 
     @Override
@@ -370,21 +383,7 @@ public class CatalogController implements ICatalogApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            var result = catalogQuery.adminPage(actor(principal), merchantId, q, page, size);
-            return PageResponseDTO.of(products(result.items()), page, size, result.total());
-        });
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
+        var result = catalogQuery.adminPage(actor(principal), merchantId, q, page, size);
+        return ApiResponses.success(PageResponseDTO.of(products(result.items()), page, size, result.total()));
     }
 }

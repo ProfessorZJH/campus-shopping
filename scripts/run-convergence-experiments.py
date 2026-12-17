@@ -670,7 +670,12 @@ def run_exp4_codebase_ledger(base_ref: str) -> dict[str, Any]:
         )
 
     vue_sfc_count = len(list((ROOT / "frontend/src").rglob("*.vue")))
-    bundle_path = ROOT / "frontend/ui.bundle.js"
+    bundle_candidates = (
+        ROOT / "frontend/dist/ui.bundle.js",
+        ROOT / "campus-shopping-app/target/generated-ui/ui.bundle.js",
+        ROOT / "frontend/ui.bundle.js",
+    )
+    bundle_path = next((p for p in bundle_candidates if p.is_file()), bundle_candidates[0])
     bundle_bytes = bundle_path.read_bytes() if bundle_path.is_file() else b""
     bundle_gzip_bytes = len(gzip.compress(bundle_bytes, compresslevel=9)) if bundle_bytes else 0
 

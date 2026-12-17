@@ -17,12 +17,10 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class KnowledgeController implements IKnowledgeApi {
@@ -34,19 +32,16 @@ public class KnowledgeController implements IKnowledgeApi {
     @Override
     @GetMapping("/knowledge/bases")
     public Response<List<KnowledgeBaseResponseDTO>> bases(Principal principal) {
-        return execute(() -> {
-            return knowledge.managedBases(actor(principal)).stream().map(this::base).toList();
-        });
+        return ApiResponses.success(knowledge.managedBases(actor(principal)).stream().map(this::base).toList());
     }
 
     /** 创建明确可见范围的知识库。 */
     @Override
     @PostMapping("/knowledge/bases")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<KnowledgeBaseResponseDTO> createBase(@RequestBody KnowledgeBaseRequestDTO request, Principal principal) {
-        return execute(() -> {
-            required(request);
-            return base(knowledge.createBase(actor(principal), request.getMerchantId(), request.getName(), request.getVisibility()));
-        });
+        required(request);
+        return ApiResponses.success(base(knowledge.createBase(actor(principal), request.getMerchantId(), request.getName(), request.getVisibility())));
     }
 
     /** 文档版本和索引状态列表。 */
@@ -58,13 +53,13 @@ public class KnowledgeController implements IKnowledgeApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            return knowledge
+        return ApiResponses.success(
+            knowledge
                 .documents(actor(principal), baseId, page, size)
                 .stream()
                 .map(d -> document(d, false))
-                .toList();
-        });
+                .toList()
+        );
     }
 
     @Override
@@ -75,9 +70,9 @@ public class KnowledgeController implements IKnowledgeApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            return PageResponseDTO.of(
+        String actor = actor(principal);
+        return ApiResponses.success(
+            PageResponseDTO.of(
                 knowledge
                     .documents(actor, baseId, page, size)
                     .stream()
@@ -86,70 +81,63 @@ public class KnowledgeController implements IKnowledgeApi {
                 page,
                 size,
                 knowledge.countDocuments(actor, baseId)
-            );
-        });
+            )
+        );
     }
 
     /** 获授权管理者查看正文。 */
     @Override
     @GetMapping("/knowledge/documents/{documentId}")
     public Response<KnowledgeDocumentResponseDTO> document(@PathVariable("documentId") String documentId, Principal principal) {
-        return execute(() -> {
-            return document(knowledge.document(actor(principal), documentId), true);
-        });
+        return ApiResponses.success(document(knowledge.document(actor(principal), documentId), true));
     }
 
     /** 上传并尝试索引；失败版本可见且可重试。 */
     @Override
     @PostMapping("/knowledge/bases/{baseId}/documents")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<KnowledgeDocumentResponseDTO> upload(
         @PathVariable("baseId") String baseId,
         @RequestBody DocumentUploadRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = actor(principal);
-            if (request == null) {
-                // 空请求体同样先经用例执行 ACL，避免未授权方绕过权限检查先触发参数校验错误。
-                knowledge.upload(actor, baseId, null, null, null, null, null);
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
-            }
-            // 先解析合法 Base64 字节但不提前抛 UPLOAD_INVALID，确保用例内权限复核严格先于文件载荷校验。
-            byte[] decodedBytes = decodeUploadBytesForAuthFirst(request.getBase64());
-            return document(
+        String actor = actor(principal);
+        if (request == null) {
+            // 空请求体同样先经用例执行 ACL，避免未授权方绕过权限检查先触发参数校验错误。
+            knowledge.upload(actor, baseId, null, null, null, null, null);
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        // 先解析合法 Base64 字节但不提前抛 UPLOAD_INVALID，确保用例内权限复核严格先于文件载荷校验。
+        byte[] decodedBytes = decodeUploadBytesForAuthFirst(request.getBase64());
+        return ApiResponses.success(
+            document(
                 knowledge.upload(actor, baseId, request.getRootId(), request.getTitle(), request.getFilename(), request.getContentType(), decodedBytes),
                 false
-            );
-        });
+            )
+        );
     }
 
     /** 幂等重建此版本的索引。 */
     @Override
     @PostMapping("/knowledge/documents/{documentId}/index")
     public Response<KnowledgeDocumentResponseDTO> index(@PathVariable("documentId") String documentId, Principal principal) {
-        return execute(() -> {
-            return document(knowledge.index(actor(principal), documentId), false);
-        });
+        return ApiResponses.success(document(knowledge.index(actor(principal), documentId), false));
     }
 
     /** 只允许已就绪的最新版本发布生效。 */
     @Override
     @PostMapping("/knowledge/documents/{documentId}/publish")
     public Response<Void> publish(@PathVariable("documentId") String documentId, Principal principal) {
-        return execute(() -> {
-            knowledge.publish(actor(principal), documentId);
-            return null;
-        });
+        knowledge.publish(actor(principal), documentId);
+        return ApiResponses.success(null);
     }
 
     /** 撤回后立即从 Java 检索白名单排除。 */
     @Override
     @PostMapping("/knowledge/documents/{documentId}/withdraw")
     public Response<Void> withdraw(@PathVariable("documentId") String documentId, Principal principal) {
-        return execute(() -> {
-            knowledge.withdraw(actor(principal), documentId);
-            return null;
-        });
+        knowledge.withdraw(actor(principal), documentId);
+        return ApiResponses.success(null);
     }
 
     private KnowledgeBaseResponseDTO base(KnowledgeBaseVO b) {
@@ -180,18 +168,6 @@ public class KnowledgeController implements IKnowledgeApi {
             return bytes.length > 0 && bytes.length <= 2_000_000 ? bytes : null;
         } catch (IllegalArgumentException ignored) {
             return null;
-        }
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
         }
     }
 }

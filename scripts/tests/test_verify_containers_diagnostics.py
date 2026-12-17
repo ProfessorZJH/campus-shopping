@@ -172,11 +172,63 @@ class VerifyContainersDiagnosticsTest(unittest.TestCase):
             self.assertIn("[http-last-pass] POST /orders", stderr_text)
             self.assertIn("/v1/index sqlite readonly", stderr_text)
             self.assertLessEqual(len(stderr_text.splitlines()), 120)
-            for key in ("DB_PASSWORD", "AI_SERVICE_KEY", "REDIS_SECURITY_PASSWORD", "ADMIN_PASSWORD"):
+            for key in ("DB_PASSWORD", "AI_SERVICE_KEY", "REDIS_PASSWORD", "AI_MYSQL_RO_PASSWORD", "ADMIN_PASSWORD"):
                 self.assertNotIn(captured_secrets[key], stderr_text)
             saved_log = (output_path.parent / "containers.log").read_text(encoding="utf-8")
-            for key in ("DB_PASSWORD", "AI_SERVICE_KEY", "REDIS_SECURITY_PASSWORD", "ADMIN_PASSWORD"):
+            for key in ("DB_PASSWORD", "AI_SERVICE_KEY", "REDIS_PASSWORD", "AI_MYSQL_RO_PASSWORD", "ADMIN_PASSWORD"):
                 self.assertNotIn(captured_secrets[key], saved_log)
+
+    def test_main_generates_wave2_env_and_provisions_campus_ai_ro_before_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output_path = Path(tmp) / "containers.json"
+            http_report_path = output_path.parent / "container-http.json"
+            captured_env: dict[str, str] = {}
+            observed_cmds: list[list[str]] = []
+            exec_inputs: list[str] = []
+
+            def fake_run(cmd, *args, **kwargs):
+                observed_cmds.append([str(part) for part in cmd])
+                if cmd[:2] == ["docker", "info"]:
+                    return MagicMock(returncode=0)
+                if "exec" in cmd and "mysql" in cmd:
+                    exec_inputs.append(str(kwargs.get("input") or ""))
+                    return MagicMock(returncode=0)
+                if any("smoke-full.py" in str(part) for part in cmd):
+                    env_idx = cmd.index("--env-file") + 1
+                    for line in Path(cmd[env_idx]).read_text(encoding="utf-8").splitlines():
+                        if "=" in line:
+                            k, v = line.split("=", 1)
+                            captured_env[k] = v
+                    http_report_path.write_text(
+                        json.dumps({"status": "PASS", "checks": [{"request": "GET /categories", "status": "PASS"}]}),
+                        encoding="utf-8",
+                    )
+                    return MagicMock(returncode=0)
+                if "cp" in cmd:
+                    Path(cmd[-1]).write_bytes(b"jar-bytes")
+                    return MagicMock(returncode=0)
+                if "logs" in cmd:
+                    return MagicMock(returncode=0, stdout="ok")
+                return MagicMock(returncode=0)
+
+            with (
+                patch.object(sys, "argv", ["verify-containers.py", "--output", str(output_path)]),
+                patch.object(vc.subprocess, "run", side_effect=fake_run),
+            ):
+                vc.main()
+
+            self.assertIn("REDIS_PASSWORD", captured_env)
+            self.assertIn("AI_MYSQL_RO_PASSWORD", captured_env)
+            self.assertEqual(captured_env.get("AI_MYSQL_RO_SSL_MODE"), "DISABLED")
+            self.assertNotIn("REDIS_SECURITY_PASSWORD", captured_env)
+            self.assertEqual(len(exec_inputs), 1)
+            self.assertIn("campus_ai_ro", exec_inputs[0])
+            self.assertIn("GRANT SELECT ON campus_shopping.ai_product_vector", exec_inputs[0])
+            self.assertIn("GRANT SELECT ON campus_shopping.ai_knowledge_chunk", exec_inputs[0])
+            self.assertIn("GRANT SELECT ON campus_shopping.ai_vector_index_meta", exec_inputs[0])
+            exec_idx = next(i for i, c in enumerate(observed_cmds) if "exec" in c and "mysql" in c)
+            smoke_idx = next(i for i, c in enumerate(observed_cmds) if any("smoke-full.py" in p for p in c))
+            self.assertLess(exec_idx, smoke_idx)
 
 
 if __name__ == "__main__":

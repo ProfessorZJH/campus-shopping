@@ -53,3 +53,10 @@ var/
 **/dist/
 **/.venv/
 **/venv/
+
+# 前端构建产物（Maven 打包阶段按需生成至 target/generated-ui，禁止提交源码树快照）
+frontend/ui.bundle.js
+frontend/ui-build.json
+frontend/chunks/
+frontend/dist/
+campus-shopping-app/src/main/resources/static/

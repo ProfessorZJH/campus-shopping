@@ -153,6 +153,66 @@ public interface IAiEnginePort {
         return java.util.List.copyOf(result);
     }
 
+    /** 双模式统一商品语义检索：返回候选 rank 与显式 vectorMeta 降级元数据。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.SemanticSearchResult semanticProductSearch(String question, int limit) {
+        return new cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.SemanticSearchResult(semanticProductRanks(question, limit), "EXACT", null);
+    }
+
+    /** Wave 2 运行态探针（GET /v1/vectors/runtime），用于模型/维度漂移检测。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.VectorRuntimeVO vectorRuntime() {
+        throw new UnsupportedOperationException("vectorRuntime not implemented");
+    }
+
+    /** Wave 2 无状态批量文本向量化（POST /v1/vectors/embed）。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.EmbedBatchResult embedVectors(
+        String inputType,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.EmbedItem> items
+    ) {
+        throw new UnsupportedOperationException("embedVectors not implemented");
+    }
+
+    /** Wave 2 无状态知识切片与向量化（POST /v1/vectors/knowledge/chunk-embed）；externalAllowed=false 物理零外发。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.KnowledgeChunkEmbedResult chunkEmbedKnowledge(
+        String documentId,
+        int documentVersion,
+        String title,
+        String content,
+        boolean externalAllowed
+    ) {
+        throw new UnsupportedOperationException("chunkEmbedKnowledge not implemented");
+    }
+
+    /** Wave 2 将已持久化的商品向量同步至 Milvus / 通知 Exact 刷新（POST /v1/vectors/products/upsert，零重复 Embedding）。 */
+    default void upsertProductVectors(
+        String embeddingModel,
+        int embeddingDim,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.ProductUpsertItem> items
+    ) {
+        throw new UnsupportedOperationException("upsertProductVectors not implemented");
+    }
+
+    /** Wave 2 确认删除 Milvus 商品向量（POST /v1/vectors/products/delete）。 */
+    default void deleteProductVectors(java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.ProductDeleteItem> items) {
+        deleteProducts(items.stream().map(cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.ProductDeleteItem::productId).toList());
+    }
+
+    /** Wave 2 提交后即时驱逐 Exact 内存索引与 Milvus 商品向量（POST /v1/vectors/products/invalidate）。 */
+    default void invalidateProductVectors(java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.ProductDeleteItem> items) {
+        deleteProductVectors(items);
+    }
+
+    /** Wave 2 将外发白名单知识切片向量同步至 Milvus（POST /v1/vectors/knowledge/upsert，严禁传入 externalAllowed=false）。 */
+    default void upsertKnowledgeVectors(
+        String embeddingModel,
+        int embeddingDim,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.KnowledgeUpsertItem> items
+    ) {
+        throw new UnsupportedOperationException("upsertKnowledgeVectors not implemented");
+    }
+
+    /** Wave 2 删除/失效知识文档向量（POST /v1/vectors/knowledge/delete）。 */
+    default void deleteKnowledgeVectors(String documentId) {}
+
     /** 从 Java 商品领域获取公开快照以构建向量索引，不接受前端商品数据。 */
     void indexProducts(java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.ProductIndexVO> products);
     void deleteProducts(java.util.List<String> productIds);

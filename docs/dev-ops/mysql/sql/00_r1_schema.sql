@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS cat_category (
 CREATE TABLE IF NOT EXISTS cat_product (
  id VARCHAR(36) PRIMARY KEY, merchant_id VARCHAR(36) NOT NULL, store_id VARCHAR(36) NOT NULL, title VARCHAR(100) NOT NULL,
  description TEXT NOT NULL, image_url VARCHAR(255) NOT NULL, category_code VARCHAR(32) NOT NULL, status VARCHAR(20) NOT NULL, version BIGINT NOT NULL DEFAULT 0,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), KEY ix_product_merchant(merchant_id,status), KEY ix_product_merchant_newest(merchant_id,status,created_at DESC,id), KEY ix_product_public_newest(status,created_at DESC,id,merchant_id), KEY ix_product_category(category_code,status)
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), attributes_json JSON NULL COMMENT '商品级结构化属性(flavor/sugarLevel/caffeine/dietaryTags/scenarios/traits/tags/brand)', KEY ix_product_merchant(merchant_id,status), KEY ix_product_merchant_newest(merchant_id,status,created_at DESC,id), KEY ix_product_public_newest(status,created_at DESC,id,merchant_id), KEY ix_product_category(category_code,status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS cat_product_image (
@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS cat_product_image_upload (
 CREATE TABLE IF NOT EXISTS cat_sku (
  id VARCHAR(36) PRIMARY KEY, product_id VARCHAR(36) NOT NULL, merchant_id VARCHAR(36) NOT NULL, store_id VARCHAR(36) NOT NULL,
  spec_key VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL, price_cent BIGINT NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', version BIGINT NOT NULL DEFAULT 0,
+ spec_attributes_json JSON NULL COMMENT 'SKU级结构化数值与规格属性(netVolumeMl/netWeightG/packCount等)',
  UNIQUE KEY uk_sku_spec(product_id,spec_key), CONSTRAINT ck_sku_price CHECK (price_cent > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -204,8 +205,13 @@ CREATE TABLE IF NOT EXISTS ai_knowledge_usage (
 
 CREATE TABLE IF NOT EXISTS ai_document (
  id VARCHAR(36) PRIMARY KEY, root_id VARCHAR(36) NOT NULL, base_id VARCHAR(36) NOT NULL, version INT NOT NULL, title VARCHAR(120) NOT NULL,
- status VARCHAR(20) NOT NULL, index_status VARCHAR(20) NOT NULL, index_attempt VARCHAR(36) NULL, index_expires_at DATETIME(3) NULL, index_version INT NULL, content LONGTEXT NOT NULL, error VARCHAR(500) NOT NULL DEFAULT '',
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), UNIQUE KEY uk_doc_version(root_id,version), KEY ix_document_base(base_id,created_at DESC,id), KEY ix_document_base_index_lease(base_id,index_expires_at,id)
+ status VARCHAR(20) NOT NULL, index_status VARCHAR(20) NOT NULL, index_attempt VARCHAR(36) NULL, index_expires_at DATETIME(3) NULL, index_version INT NULL, content LONGTEXT NOT NULL,
+ content_hash CHAR(64) NOT NULL DEFAULT '', embedding_model VARCHAR(128) NOT NULL DEFAULT '', embedding_dim INT NOT NULL DEFAULT 0,
+ milvus_sync_status VARCHAR(24) NOT NULL DEFAULT 'NOT_REQUIRED', retry_count INT NOT NULL DEFAULT 0, next_retry_at DATETIME(3) NULL,
+ last_error_code VARCHAR(64) NOT NULL DEFAULT '', last_synced_at DATETIME(3) NULL, updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ error VARCHAR(500) NOT NULL DEFAULT '',
+ created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), UNIQUE KEY uk_doc_version(root_id,version), KEY ix_document_base(base_id,created_at DESC,id), KEY ix_document_base_index_lease(base_id,index_expires_at,id),
+ KEY ix_document_comp(index_status,next_retry_at,id), KEY ix_document_milvus_comp(milvus_sync_status,next_retry_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS ai_conversation (
@@ -228,20 +234,6 @@ CREATE TABLE IF NOT EXISTS ai_proposal (
  items_json TEXT NOT NULL, selection_hash CHAR(64), expires_at DATETIME(3) NOT NULL, created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), KEY ix_proposal_conversation(user_id,conversation_id,created_at DESC,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS ai_run (
- id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36) NOT NULL, idempotency_key VARCHAR(100) NOT NULL, capability_token_hash CHAR(64) NOT NULL,
- conversation_id VARCHAR(36) NOT NULL, turn_token VARCHAR(36) NOT NULL, scope_json JSON NOT NULL, tools_json JSON NOT NULL,
- status VARCHAR(24) NOT NULL, version BIGINT NOT NULL DEFAULT 0, created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- UNIQUE KEY uk_ai_run_user_idempotency(user_id,idempotency_key), KEY ix_ai_run_conversation(conversation_id,user_id,created_at DESC,id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS ai_run_invocation (
- id VARCHAR(36) PRIMARY KEY, run_id VARCHAR(36) NOT NULL, invocation_key VARCHAR(100) NOT NULL, tool_name VARCHAR(64) NOT NULL,
- input_fingerprint CHAR(64) NOT NULL, status VARCHAR(24) NOT NULL, input_json JSON NOT NULL, output_json JSON NULL, error_code VARCHAR(64) NULL,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), completed_at DATETIME(3) NULL,
- UNIQUE KEY uk_ai_run_invocation(run_id,invocation_key), KEY ix_ai_run_invocation_status(run_id,status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE IF NOT EXISTS sys_schema_version (
  version INT PRIMARY KEY, installed_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -260,129 +252,98 @@ CREATE TABLE IF NOT EXISTS iam_merchant_role_permission (
  CONSTRAINT fk_role_permission FOREIGN KEY (merchant_id,role_code) REFERENCES iam_merchant_role(merchant_id,role_code) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 商品向量同步进度，批次远端成功后再保存；允许幂等重放。
-CREATE TABLE IF NOT EXISTS ai_sync_checkpoint (
- id VARCHAR(64) PRIMARY KEY,
- last_id VARCHAR(64) NOT NULL DEFAULT '',
- updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+-- Wave 2 (ADR-026): 权威向量索引运行态元数据、商品向量表与知识库切片向量表（替代 async_outbox_task、ai_sync_checkpoint 与 Python SQLite）。
+CREATE TABLE IF NOT EXISTS ai_vector_index_meta (
+ index_scope VARCHAR(32) PRIMARY KEY,
+ active_model VARCHAR(128) NOT NULL DEFAULT '',
+ active_dim INT NOT NULL DEFAULT 0,
+ milvus_collection VARCHAR(64) NOT NULL DEFAULT '',
+ rebuild_status VARCHAR(24) NOT NULL DEFAULT 'IDLE',
+ rebuild_generation BIGINT NOT NULL DEFAULT 1,
+ rebuild_started_at DATETIME(3) NULL,
+ rebuild_completed_at DATETIME(3) NULL,
+ updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ CONSTRAINT chk_vec_meta_scope CHECK (index_scope IN ('PRODUCT', 'KNOWLEDGE')),
+ CONSTRAINT chk_vec_meta_rebuild CHECK (rebuild_status IN ('IDLE', 'REBUILDING', 'FAILED')),
+ CONSTRAINT chk_vec_meta_dim CHECK (active_dim >= 0 AND active_dim <= 8192)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 统一持久化异步 Outbox 任务表（知识文档索引、商品向量增量同步）；租约领取与 CAS 确认全部短事务提交。
-CREATE TABLE IF NOT EXISTS async_outbox_task (
- id VARCHAR(36) PRIMARY KEY,
- task_type VARCHAR(40) NOT NULL,
- dedupe_key VARCHAR(128) NOT NULL,
- aggregate_id VARCHAR(64) NOT NULL,
- payload_json TEXT NOT NULL,
- status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
- attempt_count INT NOT NULL DEFAULT 0,
- max_attempts INT NOT NULL DEFAULT 5,
- attempt_token VARCHAR(64) NULL,
+INSERT IGNORE INTO ai_vector_index_meta(index_scope, active_model, active_dim, milvus_collection, rebuild_status, rebuild_generation)
+VALUES
+ ('PRODUCT', '', 0, '', 'IDLE', 1),
+ ('KNOWLEDGE', '', 0, '', 'IDLE', 1);
+
+CREATE TABLE IF NOT EXISTS ai_product_vector (
+ product_id VARCHAR(36) PRIMARY KEY,
+ merchant_id VARCHAR(36) NOT NULL,
+ category_code VARCHAR(32) NOT NULL DEFAULT '',
+ is_active TINYINT(1) NOT NULL DEFAULT 1,
+ source_version BIGINT NOT NULL DEFAULT 1,
+ synced_version BIGINT NOT NULL DEFAULT 0,
+ milvus_synced_version BIGINT NOT NULL DEFAULT 0,
+ content_hash CHAR(64) NOT NULL DEFAULT '',
+ vector_content_hash CHAR(64) NOT NULL DEFAULT '',
+ index_text VARCHAR(2000) NOT NULL DEFAULT '',
+ filter_meta_json JSON NULL,
+ embedding_model VARCHAR(128) NOT NULL DEFAULT '',
+ embedding_dim INT NOT NULL DEFAULT 0,
+ vector_blob MEDIUMBLOB NULL,
+ vector_norm DOUBLE NOT NULL DEFAULT 0,
+ sync_status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+ lease_token VARCHAR(36) NULL,
  lease_expires_at DATETIME(3) NULL,
- next_run_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- last_error VARCHAR(500) NOT NULL DEFAULT '',
+ retry_count INT NOT NULL DEFAULT 0,
+ next_retry_at DATETIME(3) NULL,
+ last_error_code VARCHAR(64) NOT NULL DEFAULT '',
+ last_synced_at DATETIME(3) NULL,
  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- KEY ix_async_outbox_poll(status,next_run_at,id),
- KEY ix_async_outbox_lease(status,lease_expires_at,id),
- KEY ix_async_outbox_dedupe(task_type,dedupe_key,status),
- CONSTRAINT chk_async_outbox_status CHECK (status IN ('PENDING','PROCESSING','SUCCEEDED','DEAD')),
- CONSTRAINT chk_async_outbox_attempts CHECK (attempt_count >= 0 AND max_attempts >= 1)
+ KEY ix_prod_vec_comp (sync_status, next_retry_at, product_id),
+ KEY ix_prod_vec_lease (sync_status, lease_expires_at, product_id),
+ KEY ix_prod_vec_active_model (is_active, embedding_model, embedding_dim, product_id),
+ KEY ix_prod_vec_delta (updated_at, product_id),
+ KEY ix_prod_vec_merchant (merchant_id, is_active),
+ CONSTRAINT chk_prod_vec_status CHECK (sync_status IN ('PENDING', 'EMBEDDED', 'SYNCED', 'FAILED', 'PENDING_DELETE', 'DELETED')),
+ CONSTRAINT chk_prod_vec_ver CHECK (source_version >= 1 AND synced_version >= 0 AND milvus_synced_version >= 0),
+ CONSTRAINT chk_prod_vec_retry CHECK (retry_count >= 0),
+ CONSTRAINT chk_prod_vec_dim CHECK (embedding_dim >= 0 AND embedding_dim <= 8192)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 平台级多 AI 供应商、多加密 API Key 池与按能力槽位路由降级表；明文 API Key 永不落库。
-CREATE TABLE IF NOT EXISTS ai_provider (
- id VARCHAR(36) PRIMARY KEY,
- name VARCHAR(80) NOT NULL,
- preset_code VARCHAR(32) NOT NULL DEFAULT 'custom',
- protocol VARCHAR(32) NOT NULL DEFAULT 'OPENAI_COMPAT',
- base_url VARCHAR(512) NOT NULL,
- egress_proxy_url VARCHAR(512) NULL,
- connect_timeout_ms INT NOT NULL DEFAULT 8000,
- read_timeout_ms INT NOT NULL DEFAULT 60000,
- status VARCHAR(24) NOT NULL DEFAULT 'ENABLED',
- remark VARCHAR(255) NOT NULL DEFAULT '',
- extra_headers_json VARCHAR(2048) NOT NULL DEFAULT '{}',
- endpoint_paths_json VARCHAR(1024) NOT NULL DEFAULT '{}',
- compat_options_json VARCHAR(1024) NOT NULL DEFAULT '{}',
- models_synced_at DATETIME(3) NULL,
+CREATE TABLE IF NOT EXISTS ai_knowledge_chunk (
+ chunk_id VARCHAR(64) PRIMARY KEY,
+ document_id VARCHAR(36) NOT NULL,
+ root_id VARCHAR(36) NOT NULL,
+ base_id VARCHAR(36) NOT NULL,
+ merchant_id VARCHAR(36) NULL,
+ visibility VARCHAR(32) NOT NULL,
+ document_version INT NOT NULL,
+ source_version BIGINT NOT NULL DEFAULT 1,
+ ordinal INT NOT NULL,
+ title VARCHAR(120) NOT NULL,
+ body TEXT NOT NULL,
+ content_hash CHAR(64) NOT NULL,
+ external_allowed TINYINT(1) NOT NULL DEFAULT 0,
+ is_active TINYINT(1) NOT NULL DEFAULT 1,
+ embedding_model VARCHAR(128) NOT NULL DEFAULT '',
+ embedding_dim INT NOT NULL DEFAULT 0,
+ vector_blob MEDIUMBLOB NOT NULL,
+ vector_norm DOUBLE NOT NULL DEFAULT 0,
+ sync_status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+ retry_count INT NOT NULL DEFAULT 0,
+ next_retry_at DATETIME(3) NULL,
+ last_error_code VARCHAR(64) NOT NULL DEFAULT '',
+ last_synced_at DATETIME(3) NULL,
  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- UNIQUE KEY uk_ai_provider_name(name),
- CONSTRAINT chk_ai_provider_status CHECK (status IN ('ENABLED','DISABLED')),
- CONSTRAINT chk_ai_provider_protocol CHECK (protocol IN ('OPENAI_COMPAT')),
- CONSTRAINT chk_ai_provider_timeouts CHECK (connect_timeout_ms >= 500 AND connect_timeout_ms <= 60000 AND read_timeout_ms >= 1000 AND read_timeout_ms <= 300000)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS ai_provider_key (
- id VARCHAR(36) PRIMARY KEY,
- provider_id VARCHAR(36) NOT NULL,
- label VARCHAR(64) NOT NULL DEFAULT '主密钥',
- api_key_ciphertext VARCHAR(1024) NOT NULL,
- key_mask VARCHAR(32) NOT NULL,
- weight INT NOT NULL DEFAULT 100,
- status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
- last_probe_ok TINYINT(1) NULL,
- last_probe_http_status INT NULL,
- last_probe_latency_ms INT NULL,
- last_probe_error VARCHAR(160) NULL,
- last_probe_at DATETIME(3) NULL,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- KEY idx_ai_provider_key_provider(provider_id,status),
- CONSTRAINT chk_ai_provider_key_status CHECK (status IN ('ACTIVE','DISABLED','EXHAUSTED')),
- CONSTRAINT chk_ai_provider_key_weight CHECK (weight >= 1 AND weight <= 1000)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS ai_routing_policy (
- capability VARCHAR(32) PRIMARY KEY,
- strategy VARCHAR(32) NOT NULL DEFAULT 'PRIORITY_FAILOVER',
- max_attempts INT NOT NULL DEFAULT 3,
- first_token_timeout_ms INT NOT NULL DEFAULT 15000,
- fallback_to_env TINYINT(1) NOT NULL DEFAULT 1,
- cb_failure_threshold INT NOT NULL DEFAULT 3,
- cb_cooldown_seconds INT NOT NULL DEFAULT 20,
- revision BIGINT NOT NULL DEFAULT 1,
- updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- CONSTRAINT chk_ai_routing_capability CHECK (capability IN ('CHAT_MAIN','CHAT_FAST','EMBEDDING','VISION','RERANKER')),
- CONSTRAINT chk_ai_routing_strategy CHECK (strategy IN ('PRIORITY_FAILOVER','WEIGHTED_ROUND_ROBIN','LOWEST_LATENCY','DRAIN_QUOTA')),
- CONSTRAINT chk_ai_routing_params CHECK (max_attempts >= 1 AND max_attempts <= 10 AND first_token_timeout_ms >= 1000 AND first_token_timeout_ms <= 120000 AND cb_failure_threshold >= 1 AND cb_failure_threshold <= 20 AND cb_cooldown_seconds >= 5 AND cb_cooldown_seconds <= 3600 AND revision >= 1)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS ai_route_target (
- id VARCHAR(36) PRIMARY KEY,
- capability VARCHAR(32) NOT NULL,
- provider_id VARCHAR(36) NOT NULL,
- upstream_model VARCHAR(128) NOT NULL,
- priority INT NOT NULL DEFAULT 10,
- weight INT NOT NULL DEFAULT 100,
- dimensions INT NULL,
- enabled TINYINT(1) NOT NULL DEFAULT 1,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- KEY idx_ai_route_target_cap(capability,enabled,priority),
- KEY idx_ai_route_target_provider(provider_id),
- CONSTRAINT chk_ai_route_target_capability CHECK (capability IN ('CHAT_MAIN','CHAT_FAST','EMBEDDING','VISION','RERANKER')),
- CONSTRAINT chk_ai_route_target_params CHECK (priority >= 1 AND priority <= 1000 AND weight >= 1 AND weight <= 1000 AND (dimensions IS NULL OR dimensions = 0 OR (dimensions >= 64 AND dimensions <= 4096)))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS ai_provider_model (
- id VARCHAR(36) PRIMARY KEY,
- provider_id VARCHAR(36) NOT NULL,
- model_id VARCHAR(128) NOT NULL,
- display_name VARCHAR(128) NOT NULL DEFAULT '',
- capabilities_json VARCHAR(256) NOT NULL DEFAULT '["CHAT_MAIN"]',
- suggested_dimensions INT NULL,
- context_length INT NULL,
- source VARCHAR(16) NOT NULL DEFAULT 'DISCOVERED',
- manual_override TINYINT(1) NOT NULL DEFAULT 0,
- enabled TINYINT(1) NOT NULL DEFAULT 1,
- created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
- UNIQUE KEY uk_ai_provider_model(provider_id,model_id),
- KEY idx_ai_provider_model_provider(provider_id,enabled),
- CONSTRAINT chk_ai_provider_model_source CHECK (source IN ('DISCOVERED','MANUAL')),
- CONSTRAINT chk_ai_provider_model_dims CHECK (suggested_dimensions IS NULL OR suggested_dimensions = 0 OR (suggested_dimensions >= 64 AND suggested_dimensions <= 4096))
+ UNIQUE KEY uk_kb_chunk_doc_ord (document_id, ordinal),
+ KEY ix_kb_chunk_doc_active (document_id, is_active, ordinal),
+ KEY ix_kb_chunk_base_vis (base_id, visibility, is_active),
+ KEY ix_kb_chunk_model_dim (external_allowed, is_active, embedding_model, embedding_dim),
+ KEY ix_kb_chunk_comp (sync_status, next_retry_at, chunk_id),
+ KEY ix_kb_chunk_delta (updated_at, chunk_id),
+ CONSTRAINT chk_kb_chunk_status CHECK (sync_status IN ('PENDING', 'EMBEDDED', 'SYNCED', 'FAILED', 'DELETED')),
+ CONSTRAINT chk_kb_chunk_ord CHECK (ordinal >= 0),
+ CONSTRAINT chk_kb_chunk_dim CHECK (embedding_dim >= 1 AND embedding_dim <= 8192)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- BEGIN GENERATED SCHEMA HISTORY
@@ -424,11 +385,11 @@ INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261107_02','ac00dc
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261107_03','464e87113c9805681fde52a3b7525b06aac9cafc8ee2650010e2b8da32227937' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261107_04','49329ea5ef7e101eeb25cc300aaf8b9cf67aa20e9dd014c4df8521bf7dbc6ebe' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261107_05','2b786f17d419706dc3c28e4235bb95c78f26616a2b17e37d634d2a2e2b6c2813' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
-INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261109_01','6cd21b5743ce1e8b1b8f5ba830bcb36c406767ca35e5e6d48a7f3fd7f230a3ac' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261125_01','1daa37ca27629dd1ed662abb1c6f3026fd0c9df90920eb02f4b6e1866d02659a' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261126_01','5b9a3af2901ecb17d10679546b9086084fc16cca67fa7ce831f415b484b1839b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261207_01','3a1b08327f70e91c34ba210bb2aa091625cd6d96faaf7d132bdecc608562995b' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261208_01','c00889abc6e4aaa5e21a9d68c75995a62a66335f4e1cb5e5bf78e58c8eb1d6bb' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
 INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261211_01','3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
-INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261214_01','1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
-INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261214_02','9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261216_01','7d531e15116e136ddb77820e9a453231e76b36d51771ab501279ba9c343bdaaa' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261216_02','82e3bc074b5acc1343ac0c7c4619e280fee37e7042802117cd294db0727fe003' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;
+INSERT INTO sys_schema_migration(version,checksum) SELECT 'V20261217_01','018787bbead4da740b1e3fd9c8648d7c4c6e4debf7734c7b925a0f521d877eae' WHERE @campus_new_schema=1 ON DUPLICATE KEY UPDATE version=version;

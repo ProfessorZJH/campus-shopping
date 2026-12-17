@@ -1,5 +1,6 @@
 package cn.bugstack.ai.infrastructure.dao.po;
 
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import java.time.*;
 import java.util.*;
 import lombok.*;
@@ -20,4 +21,6 @@ public class ProductPO {
     private String imageUrl;
     private String status;
     private Long version;
+    private Instant createdAt;
+    private ProductAttributesVO attributesJson;
 }

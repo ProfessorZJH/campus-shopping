@@ -22,7 +22,7 @@ class AiResourceRepositoryTest {
         when(security.getPermitExpirableSemaphore("cs:test:ai:admission:v1")).thenReturn(semaphore);
 
         var beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("clients", new RedisClients(security, cache, "cs:test"));
+        beans.registerSingleton("clients", new RedisClients(security, "cs:test"));
         var repository = new AiResourceRepository(beans.getBeanProvider(RedisClients.class), 2);
 
         // 1. Initial call initializes permits once and acquires normally.

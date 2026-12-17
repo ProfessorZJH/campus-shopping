@@ -25,13 +25,10 @@ import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
 import java.security.Principal;
 import java.util.*;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** HTTP 入口只做协议转换、可信身份提取和响应封装。 */
-@Slf4j
 @RestController
 @RequestMapping("/api/v1")
 public class MerchantApplicationController implements IMerchantApplicationApi {
@@ -51,28 +48,27 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
     /** 提交完整申请，申请人由 Session 确定。 */
     @Override
     @PostMapping("/merchant-applications")
+    @ResponseStatus(HttpStatus.CREATED)
     public Response<SubmitMerchantApplicationResponseDTO> submit(
         @RequestBody SubmitMerchantApplicationRequestDTO request,
         @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            required(request);
-            var a = applications.submitDetailed(
-                actor,
-                new AdmissionCommandEntity(
-                    request.getMerchantName(),
-                    request.getCategory(),
-                    request.getContactName(),
-                    request.getContactPhone(),
-                    request.getStoreName(),
-                    request.getLocation()
-                ),
-                idempotencyKey
-            );
-            return SubmitMerchantApplicationResponseDTO.builder().applicationId(a.getApplicationId()).status(a.getStatus().name()).build();
-        });
+        String actor = trustedActor(principal);
+        required(request);
+        var a = applications.submitDetailed(
+            actor,
+            new AdmissionCommandEntity(
+                request.getMerchantName(),
+                request.getCategory(),
+                request.getContactName(),
+                request.getContactPhone(),
+                request.getStoreName(),
+                request.getLocation()
+            ),
+            idempotencyKey
+        );
+        return ApiResponses.success(SubmitMerchantApplicationResponseDTO.builder().applicationId(a.getApplicationId()).status(a.getStatus().name()).build());
     }
 
     /** 查询本人申请历史。 */
@@ -83,9 +79,7 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            return applications.list(trustedActor(principal), null, page, size).stream().map(ApiViews::admission).toList();
-        });
+        return ApiResponses.success(applications.list(trustedActor(principal), null, page, size).stream().map(ApiViews::admission).toList());
     }
 
     @Override
@@ -95,15 +89,15 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            return PageResponseDTO.of(
+        String actor = trustedActor(principal);
+        return ApiResponses.success(
+            PageResponseDTO.of(
                 applications.list(actor, null, page, size).stream().map(ApiViews::admission).toList(),
                 page,
                 size,
                 applications.count(actor, null)
-            );
-        });
+            )
+        );
     }
 
     /** 平台分页审核列表。 */
@@ -115,10 +109,8 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            access.requireAdmin(trustedActor(principal));
-            return applications.list(null, state, page, size).stream().map(ApiViews::admission).toList();
-        });
+        access.requireAdmin(trustedActor(principal));
+        return ApiResponses.success(applications.list(null, state, page, size).stream().map(ApiViews::admission).toList());
     }
 
     @Override
@@ -130,15 +122,15 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "") String q,
         Principal principal
     ) {
-        return execute(() -> {
-            access.requireAdmin(trustedActor(principal));
-            return PageResponseDTO.of(
+        access.requireAdmin(trustedActor(principal));
+        return ApiResponses.success(
+            PageResponseDTO.of(
                 applications.list(null, state, page, size, q).stream().map(ApiViews::admission).toList(),
                 page,
                 size,
                 applications.count(null, state, q)
-            );
-        });
+            )
+        );
     }
 
     /** 审核通过时原子创建商户、门店和 Owner。 */
@@ -149,35 +141,29 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestBody ReviewRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            access.requireAdmin(actor);
-            required(request);
-            boolean approved = required(request.getApproved());
-            if (approved) return ApiViews.merchant(admission.approve(actor, applicationId));
-            admission.reject(actor, applicationId, request.getReason());
-            return null;
-        });
+        String actor = trustedActor(principal);
+        access.requireAdmin(actor);
+        required(request);
+        boolean approved = required(request.getApproved());
+        if (approved) return ApiResponses.success(ApiViews.merchant(admission.approve(actor, applicationId)));
+        admission.reject(actor, applicationId, request.getReason());
+        return ApiResponses.success(null);
     }
 
     /** 公开营业商户列表。 */
     @Override
     @GetMapping("/merchants/public")
     public Response<List<MerchantResponseDTO>> publicMerchants(@RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
-        return execute(() -> {
-            return merchants.list(page, size, true).stream().map(ApiViews::merchant).toList();
-        });
+        return ApiResponses.success(merchants.list(page, size, true).stream().map(ApiViews::merchant).toList());
     }
 
     /** 公开商户详情只返回营业中的商户；不泄露停用商户资料。 */
     @Override
     @GetMapping("/merchants/public/{merchantId}")
     public Response<MerchantResponseDTO> publicMerchant(@PathVariable("merchantId") String merchantId) {
-        return execute(() -> {
-            var m = merchants.publicDisplay(merchantId);
-            require("ACTIVE".equals(m.status()), ResponseCode.MERCHANT_SUSPENDED);
-            return ApiViews.merchant(m);
-        });
+        var m = merchants.publicDisplay(merchantId);
+        require("ACTIVE".equals(m.status()), ResponseCode.MERCHANT_SUSPENDED);
+        return ApiResponses.success(ApiViews.merchant(m));
     }
 
     /** 平台商户监管列表。 */
@@ -188,10 +174,8 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "20") int size,
         Principal principal
     ) {
-        return execute(() -> {
-            access.requireAdmin(trustedActor(principal));
-            return merchants.list(page, size, false).stream().map(ApiViews::merchant).toList();
-        });
+        access.requireAdmin(trustedActor(principal));
+        return ApiResponses.success(merchants.list(page, size, false).stream().map(ApiViews::merchant).toList());
     }
 
     @Override
@@ -200,7 +184,9 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "1") int page,
         @RequestParam(defaultValue = "20") int size
     ) {
-        return execute(() -> PageResponseDTO.of(merchants.list(page, size, true).stream().map(ApiViews::merchant).toList(), page, size, merchants.count(true)));
+        return ApiResponses.success(
+            PageResponseDTO.of(merchants.list(page, size, true).stream().map(ApiViews::merchant).toList(), page, size, merchants.count(true))
+        );
     }
 
     @Override
@@ -211,23 +197,21 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestParam(defaultValue = "") String q,
         Principal principal
     ) {
-        return execute(() -> {
-            access.requireAdmin(trustedActor(principal));
-            return PageResponseDTO.of(merchants.list(page, size, false, q).stream().map(ApiViews::merchant).toList(), page, size, merchants.count(false, q));
-        });
+        access.requireAdmin(trustedActor(principal));
+        return ApiResponses.success(
+            PageResponseDTO.of(merchants.list(page, size, false, q).stream().map(ApiViews::merchant).toList(), page, size, merchants.count(false, q))
+        );
     }
 
     /** 停用或恢复经营，历史数据不删除。 */
     @Override
     @PostMapping("/admin/merchants/{merchantId}/state")
     public Response<Void> merchantState(@PathVariable("merchantId") String merchantId, @RequestBody StateRequestDTO request, Principal principal) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            access.requireAdmin(actor);
-            required(request);
-            admission.setActive(actor, merchantId, required(request.getActive()), request.getReason());
-            return null;
-        });
+        String actor = trustedActor(principal);
+        access.requireAdmin(actor);
+        required(request);
+        admission.setActive(actor, merchantId, required(request.getActive()), request.getReason());
+        return ApiResponses.success(null);
     }
 
     /** 商户资料修改仍通过领域用例，不能由 HTTP 入口直接修改门店表。 */
@@ -238,14 +222,14 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestBody MerchantProfileRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            if (request == null) {
-                access.requirePermission(actor, scopedMerchantId, "store.manage");
-                throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
-            }
-            return ApiViews.merchant(
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        if (request == null) {
+            access.requirePermission(actor, scopedMerchantId, "store.manage");
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        return ApiResponses.success(
+            ApiViews.merchant(
                 admission.updateProfile(
                     actor,
                     scopedMerchantId,
@@ -256,8 +240,8 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
                     request.getBusinessHours(),
                     request.getImageUrl()
                 )
-            );
-        });
+            )
+        );
     }
 
     /** 门店图片上传要求 store.manage；上传对象按 STORE 用途登记，保存资料时再次核验归属。 */
@@ -267,16 +251,16 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
         @RequestBody FileUploadRequestDTO request,
         Principal principal
     ) {
-        return execute(() -> {
-            String actor = trustedActor(principal);
-            String scopedMerchantId = cleanMerchantId(merchantId);
-            // 先完成商户权限复验，再解码 Base64，避免未授权调用方触发解码或探测上传边界。
-            access.requirePermission(actor, scopedMerchantId, "store.manage");
-            required(request);
-            return ProductImageUploadDTO.builder()
+        String actor = trustedActor(principal);
+        String scopedMerchantId = cleanMerchantId(merchantId);
+        // 先完成商户权限复验，再解码 Base64，避免未授权调用方触发解码或探测上传边界。
+        access.requirePermission(actor, scopedMerchantId, "store.manage");
+        required(request);
+        return ApiResponses.success(
+            ProductImageUploadDTO.builder()
                 .url(admission.uploadStoreImage(actor, scopedMerchantId, file(request.getBase64())))
-                .build();
-        });
+                .build()
+        );
     }
 
     private static String trustedActor(Principal principal) {
@@ -299,17 +283,5 @@ public class MerchantApplicationController implements IMerchantApplicationApi {
             if (Character.isISOControl(value.charAt(i))) return true;
         }
         return false;
-    }
-
-    private <T> Response<T> execute(Supplier<T> action) {
-        try {
-            return ApiResponses.success(action.get());
-        } catch (AppException e) {
-            ControllerFailures.record(log, e);
-            return ApiResponses.rejected(e);
-        } catch (Exception e) {
-            ControllerFailures.unexpected(log, e);
-            return ApiResponses.unexpected();
-        }
     }
 }

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { aiProviderApi, type AiRoutingObservabilityResponseDTO } from '../services/ai-provider-api';
-import { buildDemoAiProvidersData, formatLatencyBadge } from '../services/ai-provider-helpers';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { dateTime } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
-import { go, preview, store } from '../services/store.js';
+import { preview, store } from '../services/store.js';
 import type {
   ObservabilitySnapshotResponseDTO,
   RouteMetricResponseDTO,
@@ -101,7 +100,6 @@ const DEMO_SNAPSHOT: ObservabilitySnapshotResponseDTO = {
 
 const scope = requestScope();
 const snapshot = ref<ObservabilitySnapshotResponseDTO | null>(null);
-const aiObs = ref<AiRoutingObservabilityResponseDTO | null>(null);
 const loading = ref(false);
 const error = ref('');
 const degraded = ref(false);
@@ -270,7 +268,6 @@ async function refreshSnapshot(silent = false) {
       routes: DEMO_SNAPSHOT.routes.map((r) => ({ ...r })),
       customCounters: { ...DEMO_SNAPSHOT.customCounters },
     };
-    aiObs.value = buildDemoAiProvidersData().observability;
     error.value = '';
     degraded.value = false;
     forbidden.value = false;
@@ -284,17 +281,6 @@ async function refreshSnapshot(silent = false) {
   error.value = '';
   degraded.value = false;
   forbidden.value = false;
-
-  aiProviderApi
-    .getRoutingObservability({ signal: req.signal })
-    .then((res) => {
-      if (stamp === loadVersion && currentActorId() === actor) {
-        aiObs.value = res;
-      }
-    })
-    .catch(() => {
-      // 非平台管理员或 AI 服务离线时静默降级，不阻塞实例 HTTP 观测主看板
-    });
 
   try {
     const raw = await api('/admin/observability/snapshot', { signal: req.signal });
@@ -319,9 +305,12 @@ async function refreshSnapshot(silent = false) {
       e?.status === 503
     ) {
       degraded.value = true;
-      error.value = e?.message || '可观测性服务暂时不可用或网络异常，请稍后重试';
+      error.value = formatErrorWithTrace(
+        err,
+        e?.message || '可观测性服务暂时不可用或网络异常，请稍后重试',
+      );
     } else {
-      error.value = e?.message || '获取可观测性快照失败';
+      error.value = formatErrorWithTrace(err, e?.message || '获取可观测性快照失败');
     }
   } finally {
     if (stamp === loadVersion) {
@@ -358,65 +347,6 @@ onUnmounted(() => {
 
 <template>
   <div class="observability-stack" aria-label="平台运行可观测性看板">
-    <section v-if="aiObs" class="ops-card governance-panel ai-obs-overview-banner">
-      <div class="ops-card-header">
-        <div class="telemetry-title-group">
-          <h2>AI 供应商与路由健康概览</h2>
-          <span class="governance-pill">配置快照 v{{ aiObs.revision }}</span>
-        </div>
-        <div class="ops-header-controls">
-          <button
-            type="button"
-            class="outline-button small"
-            @click="go('/admin/ai-providers?tab=observability')"
-          >
-            <span>进入 AI 路由控制台</span>
-            <Icon name="arrowRight" :size="13" />
-          </button>
-        </div>
-      </div>
-
-      <div class="ai-obs-summary-strip">
-        <div class="ai-obs-summary-item">
-          <span>AI 路由成功率</span>
-          <strong>{{ Number(aiObs.summary?.successRate ?? 100).toFixed(1) }}%</strong>
-          <small>滚动请求 {{ aiObs.summary?.totalRequests ?? 0 }} 次</small>
-        </div>
-        <div class="ai-obs-summary-item">
-          <span>自动容灾挽回</span>
-          <strong class="brand-text">{{ aiObs.summary?.failoverSuccessCount ?? 0 }} 次</strong>
-          <small>首包前自动秒切备用池</small>
-        </div>
-        <div class="ai-obs-summary-item">
-          <span>冷却 / 熔断 / 耗尽节点</span>
-          <strong
-            :class="{
-              'red-text':
-                (aiObs.summary?.activeCooldownCount || 0) +
-                  (aiObs.summary?.circuitOpenCount || 0) +
-                  (aiObs.summary?.exhaustedKeyCount || 0) >
-                0,
-            }"
-          >
-            {{
-              (aiObs.summary?.activeCooldownCount || 0) +
-              (aiObs.summary?.circuitOpenCount || 0) +
-              (aiObs.summary?.exhaustedKeyCount || 0)
-            }}
-          </strong>
-          <small>异常隔离中的密钥与熔断器</small>
-        </div>
-        <div class="ai-obs-summary-item">
-          <span>P50 / P95 首字延迟</span>
-          <strong>
-            {{ formatLatencyBadge(aiObs.summary?.p50TtftMs) }} /
-            {{ formatLatencyBadge(aiObs.summary?.p95TtftMs) }}
-          </strong>
-          <small>Token 累计 {{ (aiObs.summary?.totalTokens || 0).toLocaleString('zh-CN') }}</small>
-        </div>
-      </div>
-    </section>
-
     <section class="ops-card governance-panel">
       <div class="ops-card-header">
         <div class="telemetry-title-group">

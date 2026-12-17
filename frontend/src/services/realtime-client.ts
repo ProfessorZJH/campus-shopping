@@ -1,4 +1,5 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue';
+import { parseRetryAfterSeconds } from './api-error.js';
 
 export type RealtimeStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -472,7 +473,7 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
   }
 
-  function scheduleNextAttempt(epoch: number, expectedUserId: string): void {
+  function scheduleNextAttempt(epoch: number, expectedUserId: string, minDelayMs = 0): void {
     if (!active || stoppedForAuth || epoch !== runEpoch) return;
     if (isIdentityMismatch(expectedUserId)) {
       performIdentityReset();
@@ -488,12 +489,16 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
       return;
     }
     setStatus('reconnecting');
-    const delayMs = computeBackoffDelay(attempt, {
+    const backoffMs = computeBackoffDelay(attempt, {
       baseDelayMs: options.baseDelayMs,
       maxDelayMs: options.maxDelayMs,
       jitterRatio: options.jitterRatio,
       random: options.random,
     });
+    const delayMs =
+      Number.isFinite(minDelayMs) && minDelayMs > 0
+        ? Math.max(backoffMs, Math.trunc(minDelayMs))
+        : backoffMs;
     attempt += 1;
     timerHandle = scheduleTimer(() => {
       timerHandle = null;
@@ -592,10 +597,20 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
     }
 
     const contentType = (response.headers?.get?.('content-type') || '').toLowerCase();
+    const retryAfterSec = parseRetryAfterSeconds(response.headers);
+    let minRetryDelayMs =
+      (response.status === 429 || response.status === 503) &&
+      retryAfterSec !== null &&
+      retryAfterSec > 0
+        ? retryAfterSec * 1000
+        : 0;
     if (!response.ok || contentType.includes('application/json')) {
       if (contentType.includes('application/json')) {
         try {
-          const envelope = (await response.json()) as { code?: string };
+          const envelope = (await response.json()) as {
+            code?: string;
+            details?: { retryAfterSeconds?: number };
+          };
           if (isIdentityMismatch(expectedUserId)) {
             performIdentityReset();
             return;
@@ -608,6 +623,15 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
           ) {
             stopPermanently(envelope.code === 'A0004' ? 401 : 403);
             return;
+          }
+          if (
+            (response.status === 429 || response.status === 503) &&
+            minRetryDelayMs === 0 &&
+            typeof envelope?.details?.retryAfterSeconds === 'number' &&
+            Number.isFinite(envelope.details.retryAfterSeconds) &&
+            envelope.details.retryAfterSeconds > 0
+          ) {
+            minRetryDelayMs = Math.trunc(envelope.details.retryAfterSeconds) * 1000;
           }
           if (response.ok) {
             // 非 SSE 的普通 JSON 替身响应：静默停止，避免误把普通 JSON 当作断线重连目标。
@@ -625,7 +649,7 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
         return;
       }
       if (!active || epoch !== runEpoch) return;
-      scheduleNextAttempt(epoch, expectedUserId);
+      scheduleNextAttempt(epoch, expectedUserId, minRetryDelayMs);
       return;
     }
 
@@ -672,6 +696,20 @@ export function createRealtimeClient(options: RealtimeClientOptions = {}): Realt
           if (isIdentityMismatch(expectedUserId)) {
             performIdentityReset();
             return;
+          }
+          if (!active || epoch !== runEpoch) return;
+          if (frame.event === 'error') {
+            const errPayload =
+              frame.payload && typeof frame.payload === 'object'
+                ? (frame.payload as { code?: unknown; errorCode?: unknown })
+                : null;
+            const errCode = String(errPayload?.code || errPayload?.errorCode || '')
+              .trim()
+              .toUpperCase();
+            if (errCode === 'A0004' || errCode === 'A0003' || errCode === 'A0006') {
+              stopPermanently(errCode === 'A0004' ? 401 : 403);
+              return;
+            }
           }
         }
         if (chunk.done) break;

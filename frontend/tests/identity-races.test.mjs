@@ -153,29 +153,53 @@ test('idempotency falls back cleanly when crypto.randomUUID is unavailable', () 
   }
 });
 
-test('stream preserves non-CSRF 403 error message and surfaces HTTP 200 JSON rejections', async () => {
+test('stream distinguishes 403 A0003 vs A0006 and surfaces HTTP 200 JSON rejections', async () => {
   resetCsrf();
-  globalThis.fetch = async (url) => {
-    if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 't1' });
-    return new Response(JSON.stringify({ code: 'A0003', info: '无权限调用' }), {
+  let unauthorizedCalls = 0;
+  onUnauthorized(() => {
+    unauthorizedCalls += 1;
+  });
+  try {
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 't1' });
+      return new Response(JSON.stringify({ code: 'A0006', info: '无权限调用' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await assert.rejects(stream('/ai/chat/stream', { body: { question: 'hi' } }), {
+      code: 'A0006',
+      message: '无权限调用',
       status: 403,
-      headers: { 'Content-Type': 'application/json' },
     });
-  };
-  await assert.rejects(stream('/ai/chat/stream', { body: { question: 'hi' } }), {
-    code: 'A0003',
-    message: '无权限调用',
-  });
+    assert.equal(unauthorizedCalls, 0);
 
-  globalThis.fetch = async (url) => {
-    if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 't1' });
-    return new Response(JSON.stringify({ code: '0002', info: '问题不能为空' }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 't1' });
+      return new Response(JSON.stringify({ code: 'A0003', info: '账号已停用' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await assert.rejects(stream('/ai/chat/stream', { body: { question: 'hi' } }), {
+      code: 'A0003',
+      message: '账号已停用',
+      status: 403,
     });
-  };
-  await assert.rejects(stream('/ai/chat/stream', { body: { question: '' } }), {
-    code: '0002',
-    message: '问题不能为空',
-  });
+    assert.equal(unauthorizedCalls, 1);
+
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 't1' });
+      return new Response(JSON.stringify({ code: '0002', info: '问题不能为空' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await assert.rejects(stream('/ai/chat/stream', { body: { question: '' } }), {
+      code: '0002',
+      message: '问题不能为空',
+    });
+  } finally {
+    onUnauthorized(() => {});
+  }
 });

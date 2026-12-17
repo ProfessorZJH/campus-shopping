@@ -17,5 +17,6 @@ public class ProductRequestDTO {
     private String imageUrl;
     private List<String> imageUrls;
     private List<SkuRequestDTO> skus;
+    private ProductAttributesDTO attributes;
     private Long expectedVersion;
 }

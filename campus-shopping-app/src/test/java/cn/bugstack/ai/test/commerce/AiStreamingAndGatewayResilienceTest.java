@@ -590,9 +590,10 @@ class AiStreamingAndGatewayResilienceTest {
         assertEquals(2, endpoint.activeStreamCount("user-A"));
         assertEquals(1, endpoint.trackedUserCount());
 
-        ControllableSseEmitter aRejected = (ControllableSseEmitter) endpoint.stream(chatReq("conv-a3", "问题3"), userA);
-        assertTrue(aRejected.completed.get(), "超限流应立即结束");
-        assertTrue(aRejected.events.stream().anyMatch(e -> e.contains("event:failed") && e.contains("AI_STREAM_BUSY")));
+        AppException capEx = assertThrows(AppException.class, () -> endpoint.stream(chatReq("conv-a3", "问题3"), userA));
+        assertEquals(ResponseCode.AI_STREAM_BUSY, capEx.getResponseCode());
+        assertEquals(429, capEx.getHttpStatus());
+        assertTrue(capEx.getRetryAfterSeconds() > 0L);
         assertEquals(2, endpoint.activeStreamCount("user-A"));
 
         // 2. user-B 独立享有自己的并发配额，不受 user-A 占满影响。
@@ -631,9 +632,9 @@ class AiStreamingAndGatewayResilienceTest {
         assertFalse(a2.completed.get(), "优雅排水窗口内并发 stop() 不得提前强杀在途流");
         assertFalse(a3.completed.get(), "优雅排水窗口内并发 stop() 不得提前强杀在途流");
 
-        ControllableSseEmitter postStopRejected = (ControllableSseEmitter) endpoint.stream(chatReq("conv-post", "停机后"), userB);
-        assertTrue(postStopRejected.completed.get());
-        assertTrue(postStopRejected.events.stream().anyMatch(e -> e.contains("event:failed") && e.contains("AI_STREAM_BUSY")));
+        AppException postStopEx = assertThrows(AppException.class, () -> endpoint.stream(chatReq("conv-post", "停机后"), userB));
+        assertEquals(ResponseCode.SERVICE_UNAVAILABLE, postStopEx.getResponseCode());
+        assertEquals(503, postStopEx.getHttpStatus());
 
         releaseAll.countDown();
         stopper1.join(5000);
@@ -663,6 +664,7 @@ class AiStreamingAndGatewayResilienceTest {
             .chatStream(any(), any(), any(), any(), any(), any(), any(), any());
         CountDownLatch go = new CountDownLatch(1);
         List<ControllableSseEmitter> burstEmitters = new CopyOnWriteArrayList<>();
+        AtomicInteger busyCount = new AtomicInteger();
         List<Thread> burstThreads = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             final int idx = i;
@@ -670,6 +672,10 @@ class AiStreamingAndGatewayResilienceTest {
                 try {
                     go.await(3, TimeUnit.SECONDS);
                     burstEmitters.add((ControllableSseEmitter) endpoint.stream(chatReq("conv-burst-" + idx, "并发问题" + idx), userA));
+                } catch (AppException rejected) {
+                    if (ResponseCode.AI_STREAM_BUSY == rejected.getResponseCode()) {
+                        busyCount.incrementAndGet();
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -681,11 +687,7 @@ class AiStreamingAndGatewayResilienceTest {
         for (Thread t : burstThreads) t.join(5000);
         assertTrue(burstStarted.await(3, TimeUnit.SECONDS));
         assertEquals(2, endpoint.activeStreamCount("user-A"), "并发突发场景下单用户活跃流绝不得突破上限 2");
-        long busyCount = burstEmitters
-            .stream()
-            .filter(e -> e.events.stream().anyMatch(ev -> ev.contains("AI_STREAM_BUSY")))
-            .count();
-        assertEquals(4L, busyCount, "超出的 4 条并发流应立即收到 AI_STREAM_BUSY");
+        assertEquals(4, busyCount.get(), "超出的 4 条并发流应立即以 429 AI_STREAM_BUSY 拒绝");
         burstRelease.countDown();
         for (ControllableSseEmitter emitter : burstEmitters) awaitCompleted(emitter);
         assertEquals(0, endpoint.activeStreamCount());
@@ -726,8 +728,8 @@ class AiStreamingAndGatewayResilienceTest {
         assertEquals(0, endpoint.activeStreamCount());
         assertEquals(0, endpoint.trackedUserCount());
         String runtimeEvents = String.join("\n", runtimeFailEmitter.events);
-        assertTrue(runtimeEvents.contains("event:failed"));
-        assertTrue(runtimeEvents.contains("errorCode=UN_ERROR"));
+        assertTrue(runtimeEvents.contains("event:error"));
+        assertTrue(runtimeEvents.contains("errorCode=0001"));
         assertTrue(runtimeEvents.contains("data=null"));
         assertTrue(runtimeEvents.contains("conversationId=null"), "非法/含 SQL 与 URL 的会话 ID 不得原样回显在错误帧中");
         assertFalse(runtimeEvents.contains("SELECT"));
@@ -758,7 +760,7 @@ class AiStreamingAndGatewayResilienceTest {
         awaitCompleted(spoofedEmitter);
         String spoofedEvents = String.join("\n", spoofedEmitter.events);
         assertTrue(spoofedEvents.contains("conversationId=conv-safe-1"), "actual events=" + spoofedEvents);
-        assertTrue(spoofedEvents.contains("errorCode=UN_ERROR"), "actual events=" + spoofedEvents);
+        assertTrue(spoofedEvents.contains("errorCode=0001"), "actual events=" + spoofedEvents);
         assertFalse(spoofedEvents.contains("SQLException"));
         assertFalse(spoofedEvents.contains("secret.internal"));
 

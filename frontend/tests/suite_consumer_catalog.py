@@ -44,12 +44,12 @@ def case_storefront():
         def handle(self, route):
             path = urlparse(route.request.url).path.removeprefix('/api/v1')
             if path == '/merchants/public/suspended':
-                route.fulfill(status=200, json=self.data(None, 'M0004', '商户当前暂停经营'))
+                route.fulfill(status=422, json=self.data(None, 'M0004', '商户当前暂停经营'))
                 return
             if path == '/merchants/public/transient':
                 self.transient_attempts += 1
                 if self.transient_attempts == 1:
-                    route.fulfill(status=200, json=self.data(None, 'M0004', '门店暂时无法加载'))
+                    route.fulfill(status=422, json=self.data(None, 'M0004', '门店暂时无法加载'))
                 else:
                     route.fulfill(status=200, json=self.data(dict(self.shops[0], merchantId='transient')))
                 return
@@ -221,12 +221,12 @@ def case_product_detail():
                 self.detail_requests.append(product_id)
                 if product_id == 'detail-unavailable':
                     route.fulfill(
-                        status=200,
+                        status=422,
                         json=self.data(None, 'C0001', '商品已下架或规格不可售'),
                     )
                     return
                 if product_id == 'detail-missing':
-                    route.fulfill(status=200, json=self.data(None, 'G0001', '资源不存在或不可访问'))
+                    route.fulfill(status=404, json=self.data(None, 'G0001', '资源不存在或不可访问'))
                     return
                 if product_id == 'detail-network' and self.network_failures:
                     self.network_failures -= 1
@@ -543,6 +543,7 @@ def case_global_sort():
                 self.queries.append((path,p,size,sort))
                 rows=list(self.products)
                 if sort=='PRICE_ASC':rows.sort(key=lambda x:(min(s['priceCent'] for s in x['skus']),x['productId']))
+                elif sort=='PRICE_DESC':rows.sort(key=lambda x:(-min(s['priceCent'] for s in x['skus']),x['productId']))
                 elif sort=='STOCK_DESC':rows.sort(key=lambda x:(-sum(s['available'] for s in x['skus']),x['productId']))
                 route.fulfill(status=200,json=self.data({'items':rows[(p-1)*size:p*size], 'page':p,
                     'size':size,'total':len(rows),'hasNext':p*size<len(rows)}))
@@ -570,10 +571,11 @@ def case_global_sort():
             expect(page.locator('.home-product').first).to_contain_text('全局价序 021')
             assert f.queries[-1] == ('/products/page',2,20,'PRICE_ASC')
             checks.append('全局价格排序在 SQL 分页之后不是本页再排序，第二页连续接第 21 项')
-            page.get_by_role('button',name='库存',exact=True).click()
+            page.get_by_role('button',name='价格',exact=True).click()
             expect(page.locator('.home-product').first).to_contain_text('全局价序 035')
-            assert f.queries[-1] == ('/products/page',1,20,'STOCK_DESC')
-            checks.append('全局库存排序发出 STOCK_DESC 并重置分页')
+            assert f.queries[-1] == ('/products/page',1,20,'PRICE_DESC')
+            assert page.get_by_role('button',name='库存',exact=True).count() == 0
+            checks.append('再次点击价格切换 PRICE_DESC 并重置分页，且已彻底移除库存排序')
             close_page(page)
             page=browser_page(browser,'/merchant/products',f)
             expect(page.locator('.product-table tbody tr')).to_have_count(9,timeout=12000)
@@ -649,9 +651,9 @@ def case_three_pages():
                 const answer = payload.data || {};
                 const conversationId = answer.conversationId || 'conv-contract';
                 if (payload.code && payload.code !== '0000') {
-                  const failed = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:payload.code};
-                  const stream = 'event: failed\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
-                  return new Response(stream, {status:reply.status, headers:{'Content-Type':'text/event-stream'}});
+                  const failed = {schemaVersion:2, seq:1, revision:1, conversationId, mode:'FULL_RESPONSE', data:null, code:payload.code, info:payload.info, errorCode:payload.code, errorMessage:payload.info};
+                  const stream = 'event: error\\ndata: ' + JSON.stringify(failed) + '\\n\\n';
+                  return new Response(stream, {status:200, headers:{'Content-Type':'text/event-stream'}});
                 }
                 const started = {conversationId, mode:'FULL_RESPONSE', data:null, errorCode:null};
                 const completed = {conversationId, mode:'FULL_RESPONSE', data:answer, errorCode:null};

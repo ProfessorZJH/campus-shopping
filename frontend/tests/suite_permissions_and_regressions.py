@@ -227,8 +227,9 @@ def case_rbac_regression():
             if m['role']=='OWNER':return list(PERMS)
             if m['role']=='CLERK':return BUILTIN[1]['permissions']
             return next((r['permissions'] for r in self.custom[m['merchantId']] if r['code']==m['role']),[])
-        def answer(self,route,value,code='0000',info='成功'):
-            route.fulfill(status=200,json=self.data(value,code,info))
+        def answer(self,route,value,code='0000',info='成功',status=None):
+            http_status=status if status is not None else (200 if code=='0000' else {'A0003':403,'A0005':403,'A0006':403,'G0001':404,'S0001':409}.get(code,400))
+            route.fulfill(status=http_status,json=self.data(value,code,info))
         def handle(self,route):
             request=route.request
             path=urlparse(request.url).path.removeprefix('/api/v1')
@@ -1304,11 +1305,11 @@ def case_sdd_integration():
      check(True,'商户商品分页从服务端返回')
      p.get_by_role('button',name='新增商品').click()
      p.locator('.merchant-modal input.admin-input').nth(0).fill('双规格笔记本')
-     p.locator('.merchant-modal input.admin-input').nth(1).fill('A5')
-     p.locator('.merchant-modal input.admin-input').nth(2).fill('5.00')
+     p.locator('.merchant-modal .sku-create-row').nth(0).locator('input.admin-input').nth(0).fill('A5')
+     p.locator('.merchant-modal .sku-create-row').nth(0).locator('input.admin-input').nth(1).fill('5.00')
      p.get_by_role('button',name='添加规格').click()
-     p.locator('.merchant-modal input.admin-input').nth(3).fill('A4')
-     p.locator('.merchant-modal input.admin-input').nth(4).fill('9.00')
+     p.locator('.merchant-modal .sku-create-row').nth(1).locator('input.admin-input').nth(0).fill('A4')
+     p.locator('.merchant-modal .sku-create-row').nth(1).locator('input.admin-input').nth(1).fill('9.00')
      p.get_by_role('button',name='保存商品').click()
      expect(p.locator('.toast')).to_contain_text('商品已创建')
      product=next(z for z in f.products if z['productId']=='p-created')

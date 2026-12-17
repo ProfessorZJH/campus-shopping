@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "schemaFingerprint": "b1ca28104ab1d44f41a0d2daab0c4f76234f0a2c41d25cb58e0af99799e78c68",
+  "schemaFingerprint": "16018c4520735846dd3bf8746a2be9aa697967e0387e7462aea87436e8d16dc6",
   "migrations": [
     {
       "version": "V20261028_01",
@@ -98,11 +98,6 @@
       "sha256": "2b786f17d419706dc3c28e4235bb95c78f26616a2b17e37d634d2a2e2b6c2813"
     },
     {
-      "version": "V20261109_01",
-      "file": "V20261109_01__agent_run_gateway.sql",
-      "sha256": "6cd21b5743ce1e8b1b8f5ba830bcb36c406767ca35e5e6d48a7f3fd7f230a3ac"
-    },
-    {
       "version": "V20261125_01",
       "file": "V20261125_01__stage2_query_and_lock_indexes.sql",
       "sha256": "1daa37ca27629dd1ed662abb1c6f3026fd0c9df90920eb02f4b6e1866d02659a"
@@ -128,14 +123,19 @@
       "sha256": "3635c1945e4d7b75ee89746e52e2952e9e8e3a13a9ade12905532354676a5f65"
     },
     {
-      "version": "V20261214_01",
-      "file": "V20261214_01__ai_provider_routing.sql",
-      "sha256": "1564b2264f77175f0576292aa724c720fe0f38f653107a84cc5aea3e7f9f88e8"
+      "version": "V20261216_01",
+      "file": "V20261216_01__wave2_vector_tables_and_sync_state.sql",
+      "sha256": "7d531e15116e136ddb77820e9a453231e76b36d51771ab501279ba9c343bdaaa"
     },
     {
-      "version": "V20261214_02",
-      "file": "V20261214_02__ai_provider_catalog_and_compat.sql",
-      "sha256": "9d2873c6d0ce545b6a949a1cf255bea802be3f1667e5a09749e3d227b52a5d9f"
+      "version": "V20261216_02",
+      "file": "V20261216_02__drop_legacy_outbox_and_checkpoint.sql",
+      "sha256": "82e3bc074b5acc1343ac0c7c4619e280fee37e7042802117cd294db0727fe003"
+    },
+    {
+      "version": "V20261217_01",
+      "file": "V20261217_01__product_sku_structured_attributes.sql",
+      "sha256": "018787bbead4da740b1e3fd9c8648d7c4c6e4debf7734c7b925a0f521d877eae"
     }
   ]
 }

@@ -100,18 +100,44 @@ public final class GenUiBlockHydrator {
     );
     private static final Pattern ENTITY_CHIP_PATTERN = Pattern.compile("\\[\\[(sku|cite):([^|\\]\\r\\n]{1,64})\\|([^\\]\\r\\n]{1,80})\\]\\]");
 
-    /** 来自 Java/MySQL 实时快照的商户名称与商品品类权威元数据。 */
+    /** 来自 Java/MySQL 实时快照的商户名称、商品品类与受控结构化属性权威元数据。 */
     public record AuthorityMetadata(
         Map<String, String> merchantNamesByMerchantId,
         Map<String, String> categoryCodesBySku,
-        Map<String, String> categoryNamesByCode
+        Map<String, String> categoryNamesByCode,
+        Map<String, Map<String, String>> attributesBySku
     ) {
-        public static final AuthorityMetadata EMPTY = new AuthorityMetadata(Map.of(), Map.of(), Map.of());
+        public static final AuthorityMetadata EMPTY = new AuthorityMetadata(Map.of(), Map.of(), Map.of(), Map.of());
+
+        public AuthorityMetadata(
+            Map<String, String> merchantNamesByMerchantId,
+            Map<String, String> categoryCodesBySku,
+            Map<String, String> categoryNamesByCode
+        ) {
+            this(merchantNamesByMerchantId, categoryCodesBySku, categoryNamesByCode, Map.of());
+        }
 
         public AuthorityMetadata {
             merchantNamesByMerchantId = merchantNamesByMerchantId == null ? Map.of() : Map.copyOf(merchantNamesByMerchantId);
             categoryCodesBySku = categoryCodesBySku == null ? Map.of() : Map.copyOf(categoryCodesBySku);
             categoryNamesByCode = categoryNamesByCode == null ? Map.of() : Map.copyOf(categoryNamesByCode);
+            if (attributesBySku == null || attributesBySku.isEmpty()) {
+                attributesBySku = Map.of();
+            } else {
+                Map<String, Map<String, String>> copied = new LinkedHashMap<>();
+                for (Map.Entry<String, Map<String, String>> entry : attributesBySku.entrySet()) {
+                    if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                        copied.put(entry.getKey(), Map.copyOf(entry.getValue()));
+                    }
+                }
+                attributesBySku = Collections.unmodifiableMap(copied);
+            }
+        }
+
+        Map<String, String> resolveAttributes(String skuId) {
+            if (skuId == null || skuId.isBlank()) return Map.of();
+            Map<String, String> raw = attributesBySku.get(skuId);
+            return raw == null ? Map.of() : raw;
         }
 
         String resolveMerchantName(String merchantId) {
@@ -1108,16 +1134,24 @@ public final class GenUiBlockHydrator {
         Map<String, String> existingMerchantNames = new LinkedHashMap<>();
         Map<String, String> existingCategoryCodes = new LinkedHashMap<>();
         Map<String, String> existingCategoryNames = new LinkedHashMap<>();
+        Map<String, Map<String, String>> existingAttributes = new LinkedHashMap<>();
         Map<String, String> existingBadges = new LinkedHashMap<>();
-        harvestExistingItemMetadata(existingProps, existingMerchantNames, existingCategoryCodes, existingCategoryNames, existingBadges);
+        harvestExistingItemMetadata(existingProps, existingMerchantNames, existingCategoryCodes, existingCategoryNames, existingAttributes, existingBadges);
         if (siblingBlocks != null) {
             for (MessageBlockVO sibling : siblingBlocks) {
                 if (sibling != null && sibling.isUi() && (COMP_PROPOSAL_CARDS.equals(sibling.component()) || COMP_COMPARE_MATRIX.equals(sibling.component()))) {
-                    harvestExistingItemMetadata(sibling.props(), existingMerchantNames, existingCategoryCodes, existingCategoryNames, existingBadges);
+                    harvestExistingItemMetadata(
+                        sibling.props(),
+                        existingMerchantNames,
+                        existingCategoryCodes,
+                        existingCategoryNames,
+                        existingAttributes,
+                        existingBadges
+                    );
                 }
             }
         }
-        AuthorityMetadata preservedMeta = new AuthorityMetadata(existingMerchantNames, existingCategoryCodes, existingCategoryNames);
+        AuthorityMetadata preservedMeta = new AuthorityMetadata(existingMerchantNames, existingCategoryCodes, existingCategoryNames, existingAttributes);
         return toAuthorityItemViews(aligned, preservedMeta, existingBadges, false);
     }
 
@@ -1126,6 +1160,7 @@ public final class GenUiBlockHydrator {
         Map<String, String> merchantNames,
         Map<String, String> categoryCodes,
         Map<String, String> categoryNames,
+        Map<String, Map<String, String>> attributesBySku,
         Map<String, String> badges
     ) {
         if (props == null) return;
@@ -1151,6 +1186,19 @@ public final class GenUiBlockHydrator {
                     String categoryName = sanitizeCopy(asString(row.get("categoryName")), 32, "");
                     if (!categoryName.isEmpty() && !"校内优选".equals(categoryName)) {
                         categoryNames.putIfAbsent(categoryCode, categoryName);
+                    }
+                }
+                if (row.get("attributes") instanceof Map<?, ?> rawAttrs && !rawAttrs.isEmpty()) {
+                    Map<String, String> cleanAttrs = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> attr : rawAttrs.entrySet()) {
+                        String k = sanitizeCopy(asString(attr.getKey()), 32, "");
+                        String v = sanitizeCopy(asString(attr.getValue()), 64, "");
+                        if (!k.isEmpty() && !v.isEmpty() && cleanAttrs.size() < 32) {
+                            cleanAttrs.put(k, v);
+                        }
+                    }
+                    if (!cleanAttrs.isEmpty()) {
+                        attributesBySku.putIfAbsent(skuId, Map.copyOf(cleanAttrs));
                     }
                 }
                 String badge = sanitizeBadge(asString(row.get("badge")));
@@ -1278,6 +1326,7 @@ public final class GenUiBlockHydrator {
             }
             row.put("detailAvailable", item.productId() != null && !item.productId().isBlank());
             row.put("reason", item.reason() == null ? "" : item.reason());
+            Map<String, String> liveAttrs = safeMeta.resolveAttributes(item.skuId());
             if (includeCompareAttributes) {
                 Map<String, String> attrs = new LinkedHashMap<>();
                 attrs.put("单价", formatPriceYuan(item.priceCent()));
@@ -1288,7 +1337,16 @@ public final class GenUiBlockHydrator {
                 if (!badge.isEmpty()) {
                     attrs.put("标签", badge);
                 }
+                for (Map.Entry<String, String> entry : liveAttrs.entrySet()) {
+                    String k = sanitizeCopy(entry.getKey(), 32, "");
+                    String v = sanitizeCopy(entry.getValue(), 64, "");
+                    if (!k.isEmpty() && !v.isEmpty() && attrs.size() < 32) {
+                        attrs.put(k, v);
+                    }
+                }
                 row.put("attributes", Collections.unmodifiableMap(attrs));
+            } else if (!liveAttrs.isEmpty()) {
+                row.put("attributes", liveAttrs);
             }
             views.add(row);
         }

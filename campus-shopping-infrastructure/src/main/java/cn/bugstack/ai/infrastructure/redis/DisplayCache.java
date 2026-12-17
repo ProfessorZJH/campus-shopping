@@ -18,32 +18,47 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 纯 Redisson L2 展示投影缓存（ADR-03）：无进程内 L1/单飞状态，内置空值哨兵、±10% TTL 抖动、损坏 JSON 条件自愈与故障 fail-open。 */
+/**
+ * 纯 Redisson L2 展示投影缓存（ADR-03 & ADR-026）：
+ * 无进程内 L1/单飞状态，内置空值哨兵、±10% TTL 抖动、256 KB 单条上限、75% 内存水位写熔断、损坏 JSON 条件自愈与故障 fail-open。
+ */
 @Slf4j
 @Component
 public class DisplayCache {
 
+    public static final int MAX_UTF8_BYTES = 262_144;
     private static final String KEY_PREFIX = ":display:v1:";
     private static final String NULL_SENTINEL = "__NULL__";
     private static final int MAX_KEY_LEN = 256;
     private static final int MAX_TTL_SEC = 86_400;
-    private static final int MAX_UTF8_BYTES = 1_048_576;
     private static final long NULL_TTL_SEC = 15L;
 
     private final ObjectProvider<RedisClients> clients;
     private final ObjectMapper mapper;
+    private final RedisMemoryWatermarkProbe watermarkProbe;
     private final AtomicLong l2Hits = new AtomicLong();
     private final AtomicLong misses = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
+    private final AtomicLong localShedWrites = new AtomicLong();
 
     @Autowired
+    public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper, ObjectProvider<RedisMemoryWatermarkProbe> probeProvider) {
+        this(clients, mapper, Clock.systemUTC(), probeProvider == null ? null : probeProvider.getIfAvailable());
+    }
+
     public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper) {
-        this(clients, mapper, Clock.systemUTC());
+        this(clients, mapper, Clock.systemUTC(), null);
     }
 
     public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper, Clock clock) {
+        this(clients, mapper, clock, null);
+    }
+
+    public DisplayCache(ObjectProvider<RedisClients> clients, ObjectMapper mapper, Clock clock, RedisMemoryWatermarkProbe watermarkProbe) {
         this.clients = clients;
         this.mapper = mapper;
+        Clock effectiveClock = clock == null ? Clock.systemUTC() : clock;
+        this.watermarkProbe = watermarkProbe != null ? watermarkProbe : new RedisMemoryWatermarkProbe(effectiveClock);
     }
 
     public <T> T read(String key, int seconds, TypeReference<T> type, Supplier<T> loader) {
@@ -62,10 +77,10 @@ public class DisplayCache {
         }
         Runnable action = () -> {
             RedisClients redis = resolveClients();
-            if (redis == null) return;
+            if (redis == null || redis.client() == null) return;
             try {
                 redis
-                    .cache()
+                    .client()
                     .getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE)
                     .delete();
             } catch (RuntimeException error) {
@@ -97,6 +112,14 @@ public class DisplayCache {
         return failures.get();
     }
 
+    public long shedWrites() {
+        return localShedWrites.get();
+    }
+
+    RedisMemoryWatermarkProbe watermarkProbe() {
+        return watermarkProbe;
+    }
+
     private <T> T readInternal(String key, int seconds, TypeReference<T> type, Supplier<T> loader, boolean allowNull) {
         if (loader == null) return null;
         if (key == null || seconds <= 0 || type == null) return loader.get();
@@ -106,9 +129,9 @@ public class DisplayCache {
         }
         RedisClients redis = resolveClients();
         RBucket<String> bucket = null;
-        if (redis != null) {
+        if (redis != null && redis.client() != null) {
             try {
-                bucket = redis.cache().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE);
+                bucket = redis.client().getBucket(redis.namespace() + KEY_PREFIX + key, StringCodec.INSTANCE);
                 String raw = bucket.get();
                 if (raw != null) {
                     if (NULL_SENTINEL.equals(raw)) {
@@ -142,7 +165,13 @@ public class DisplayCache {
         }
         misses.incrementAndGet();
         T loaded = loader.get();
-        if (bucket != null) writeL2IfAbsent(bucket, loaded, seconds, allowNull);
+        if (bucket != null && redis != null) {
+            if (watermarkProbe.shouldShedWrite(redis.client(), "display")) {
+                localShedWrites.incrementAndGet();
+            } else {
+                writeL2IfAbsent(bucket, loaded, seconds, allowNull);
+            }
+        }
         return loaded;
     }
 

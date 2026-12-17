@@ -653,8 +653,10 @@ class AiConversationBoundaryTest {
         );
         ShoppingAiController controller = new ShoppingAiController();
         ReflectionTestUtils.setField(controller, "shopping", aiCase);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
         ObjectMapper mapper = new ObjectMapper();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(mapper))
+            .build();
         Principal owner = () -> "buyer-owner";
         Principal intruder = () -> "buyer-other";
 
@@ -677,7 +679,7 @@ class AiConversationBoundaryTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new RenameConversationRequestDTO("越权修改标题")))
         )
-            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.status().isNotFound())
             .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.NOT_FOUND.getCode()));
         assertEquals("我的考试周早餐方案", store.get(convId).title());
 
@@ -686,7 +688,7 @@ class AiConversationBoundaryTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new RenameConversationRequestDTO("匿名请求")))
         )
-            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.status().isUnauthorized())
             .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
 
         // 3. 空白、控制字符、超长（> 60 字）标题被拒绝（ILLEGAL_PARAMETER / 0002）
@@ -697,7 +699,7 @@ class AiConversationBoundaryTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(new RenameConversationRequestDTO(badTitle)))
             )
-                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.status().isBadRequest())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.code").value(ResponseCode.ILLEGAL_PARAMETER.getCode()));
         }
 

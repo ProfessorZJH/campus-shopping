@@ -27,6 +27,7 @@ const {
   computeMagnifierState,
   formatMinPriceLabel,
   normalizeGalleryImages,
+  reconcileDetailStateAfterStockRejection,
   resolveDefaultDetailSku,
   resolveGalleryKeyStep,
   resolveGallerySwipeStep,
@@ -261,6 +262,50 @@ test('ProductGalleryAndSpecs preserves minimum price SKU, SKU-switch quantity re
   assert.equal(clampDetailQuantity(6, 5), 5);
   assert.equal(clampDetailQuantity(120, 200), 99);
   assert.equal(clampDetailQuantity(0, 5), 1);
+
+  // 422/I0001 拒购后不得粗暴将用户正在编辑的数量清回 1：
+  // 1) 库存 3 已有 2 再加 2 被拒时，保留用户数量 2（用户可点击“减少”调整为 1）
+  assert.deepEqual(
+    reconcileDetailStateAfterStockRejection({
+      product: {
+        productId: 'p-qty',
+        merchantId: 'm1',
+        title: '库存笔',
+        status: 'PUBLISHED',
+        skus: [
+          { skuId: 's-blue', specKey: '蓝', priceCent: 200, status: 'ACTIVE', available: 0 },
+          { skuId: 's-black', specKey: '黑', priceCent: 100, status: 'ACTIVE', available: 3 },
+        ],
+      },
+      chosenSkuId: 's-black',
+      quantity: 2,
+    }),
+    { reloadRequired: false, chosenSkuId: 's-black', quantity: 2 },
+  );
+  // 2) 用户填 5 件但真实库存降至 2 件时，钳位至真实上限 2（而非硬清回 1）
+  assert.deepEqual(
+    reconcileDetailStateAfterStockRejection({
+      product: {
+        productId: 'p-qty',
+        merchantId: 'm1',
+        title: '库存笔',
+        status: 'PUBLISHED',
+        skus: [{ skuId: 's-black', specKey: '黑', priceCent: 100, status: 'ACTIVE', available: 2 }],
+      },
+      chosenSkuId: 's-black',
+      quantity: 5,
+    }),
+    { reloadRequired: false, chosenSkuId: 's-black', quantity: 2 },
+  );
+  // 3) 商品已下架时要求全量重拉以展示不可售错误状态
+  assert.equal(
+    reconcileDetailStateAfterStockRejection({
+      product: { productId: 'p-qty', merchantId: 'm1', title: '库存笔', status: 'UNPUBLISHED', skus: [] },
+      chosenSkuId: 's-black',
+      quantity: 2,
+    }).reloadRequired,
+    true,
+  );
 
   assert.deepEqual(normalizeGalleryImages(product), [{ url: '/media/fallback.png' }]);
   assert.equal(stepGalleryIndex(0, 3, -1), 2);

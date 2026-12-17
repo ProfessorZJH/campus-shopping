@@ -6,3 +6,6 @@ services:
       SERVER_ADDRESS: 0.0.0.0
       DB_URL: jdbc:mysql://mysql:3306/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8
       SESSION_COOKIE_SECURE: 'false'
+  ai:
+    environment:
+      AI_MYSQL_RO_SSL_MODE: ${AI_MYSQL_RO_SSL_MODE:-DISABLED}

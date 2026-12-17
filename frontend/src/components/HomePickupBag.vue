@@ -83,6 +83,7 @@ export function buildBagQtyBySkuMap(items: PickupBagItem[]): Record<string, numb
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace, isUnauthenticatedError } from '../services/api-error.js';
 import { pathId } from '../services/page-utils.js';
 import { requestScope } from '../services/request-scope.js';
 import { DEMO_CART } from '../services/pages-demo.js';
@@ -207,13 +208,12 @@ async function loadBag() {
     emitBagMap(items.value);
   } catch (err: unknown) {
     if (!req.current()) return;
-    const e = err as { status?: number; message?: string };
-    if (e?.status === 401) {
+    if (isUnauthenticatedError(err)) {
       const localItems = readGuestBag();
       items.value = localItems;
       emitBagMap(localItems);
     } else {
-      error.value = e?.message || '购物袋刷新失败';
+      error.value = formatErrorWithTrace(err, '购物袋刷新失败');
     }
   } finally {
     if (req.current()) loading.value = false;
@@ -248,8 +248,7 @@ async function stepQty(item: PickupBagItem, delta: number) {
     if (!current()) return;
     await loadBag();
   } catch (err: unknown) {
-    const e = err as { message?: string };
-    if (current()) notify(e?.message || '更新数量失败');
+    if (current()) notify(formatErrorWithTrace(err, '更新数量失败'));
   } finally {
     if (current()) mutatingSku.value = '';
   }

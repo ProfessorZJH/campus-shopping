@@ -66,8 +66,7 @@ class SecurityHardeningRegressionTest {
             .withProperty("SESSION_COOKIE_SECURE", "true")
             .withProperty("spring.datasource.url", "jdbc:mysql://mysql:3306/campus_shopping?sslMode=VERIFY_IDENTITY")
             .withProperty("campus.redis.enabled", "true")
-            .withProperty("campus.redis.security-password", "sec-redis-prod-auth-918273")
-            .withProperty("campus.redis.cache-password", "cache-redis-prod-auth-654321")
+            .withProperty("campus.redis.password", "single-redis-prod-auth-918273")
             .withProperty("campus.redis.namespace", "cs:prod")
             .withProperty("campus.ai.url", "http://ai:8100")
             .withProperty("campus.ai.service-key", STRONG_AI_KEY)
@@ -223,8 +222,7 @@ class SecurityHardeningRegressionTest {
                 "server.servlet.session.cookie.secure=true",
                 "spring.datasource.url=jdbc:mysql://mysql:3306/campus?sslMode=VERIFY_IDENTITY",
                 "campus.redis.enabled=true",
-                "campus.redis.security-password=sec-pass",
-                "campus.redis.cache-password=cache-pass",
+                "campus.redis.password=single-redis-pass",
                 "campus.redis.namespace=cs:prod",
                 "campus.ai.url=http://ai:8100",
                 "campus.ai.service-key=LeakSentinelWeakKey12"
@@ -241,8 +239,7 @@ class SecurityHardeningRegressionTest {
                 "server.servlet.session.cookie.secure=true",
                 "spring.datasource.url=jdbc:mysql://mysql:3306/campus?sslMode=VERIFY_IDENTITY",
                 "campus.redis.enabled=true",
-                "campus.redis.security-password=sec-pass",
-                "campus.redis.cache-password=cache-pass",
+                "campus.redis.password=single-redis-pass",
                 "campus.redis.namespace=cs:prod",
                 "campus.ai.url=https://ai.internal.example.com",
                 "campus.security.require-tls-ai=true",

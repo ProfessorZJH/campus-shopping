@@ -1,6 +1,7 @@
 <script>
 import BackofficeShell from '../components/BackofficeShell.vue';
 import { api } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { store, preview, hasPermission, notify, loadMerchant } from '../services/store.js';
 import { pathId } from '../services/page-utils.js';
 import { DEMO_RBAC_ROLES, DEMO_RBAC_PERMISSIONS, DEMO_MEMBERS } from '../services/pages-demo.js';
@@ -103,7 +104,7 @@ export default {
         count.value = (ms || []).filter((m) => m.status === 'ACTIVE').length;
         if (roles.value.length) choose(roles.value[0]);
       } catch (e) {
-        if (stamp === epoch) error.value = e.message;
+        if (stamp === epoch) error.value = formatErrorWithTrace(e);
       } finally {
         if (stamp === epoch) loading.value = false;
       }
@@ -132,7 +133,7 @@ export default {
           if (found) choose(found);
         }
       } catch (e) {
-        if (stamp === epoch) notify(e.message);
+        if (stamp === epoch) notify(formatErrorWithTrace(e));
       } finally {
         busy.value = false;
       }
@@ -151,7 +152,7 @@ export default {
         notify('角色已删除');
         await load();
       } catch (e) {
-        if (stamp === epoch) notify(e.message);
+        if (stamp === epoch) notify(formatErrorWithTrace(e));
       } finally {
         busy.value = false;
       }

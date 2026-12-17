@@ -313,8 +313,12 @@ def http_smoke(args, workspace, build_root, connection, env, report):
     for name in ('QDRANT_URL', 'QDRANT_API_KEY', 'EMBEDDING_BASE_URL', 'EMBEDDING_API_KEY', 'EMBEDDING_MODEL',
                  'LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL', 'MILVUS_URI', 'MILVUS_TOKEN'):
         env[name] = ''
-    env.update(AI_SERVICE_KEY=service_key, AI_DB_PATH=str(workspace/'knowledge.sqlite3'),
-               AI_SERVICE_URL=f'http://127.0.0.1:{ai_port}', AI_PRODUCT_VECTOR_SYNC_ENABLED='false',
+    mysql_port = urlsplit(env['MYSQL_TEST_URL'][len('jdbc:'):]).port or 3306
+    env.update(AI_SERVICE_KEY=service_key, VECTOR_BACKEND='exact', VECTOR_SYNC_ENABLED='false',
+               AI_SERVICE_URL=f'http://127.0.0.1:{ai_port}',
+               AI_MYSQL_RO_HOST='127.0.0.1', AI_MYSQL_RO_PORT=str(mysql_port), AI_MYSQL_RO_DB='campus_shopping_http_it',
+               AI_MYSQL_RO_USER=env['MYSQL_TEST_USERNAME'], AI_MYSQL_RO_PASSWORD=env['MYSQL_TEST_PASSWORD'],
+               AI_MYSQL_RO_SSL_MODE='DISABLED',
                DB_URL=env['MYSQL_TEST_URL'].replace('/campus_shopping_it?', '/campus_shopping_http_it?'),
                DB_USERNAME=env['MYSQL_TEST_USERNAME'], DB_PASSWORD=env['MYSQL_TEST_PASSWORD'],
                DB_INIT_MODE='always', PORT=str(java_port), BOOTSTRAP_ADMIN='true',
@@ -322,8 +326,9 @@ def http_smoke(args, workspace, build_root, connection, env, report):
                CAMPUS_JOBS_ENABLED='false', CAMPUS_SECURITY_RATE_LIMIT_ENABLED='false',
                UPLOAD_DIR=str(workspace/'uploads'))
     if env.get('REDIS_TEST_ADDRESS'):
-        env.update(REDIS_ENABLED='true',REDIS_SECURITY_ADDRESS=env['REDIS_TEST_ADDRESS'],REDIS_CACHE_ADDRESS=env['REDIS_TEST_CACHE_ADDRESS'],
-                   REDIS_SECURITY_PASSWORD=env.get('REDIS_TEST_PASSWORD',''),REDIS_CACHE_PASSWORD=env.get('REDIS_TEST_PASSWORD',''),
+        env.update(REDIS_ENABLED='true', REDIS_ADDRESS=env['REDIS_TEST_ADDRESS'],
+                   REDIS_PASSWORD=env.get('REDIS_TEST_PASSWORD',''),
+                   AI_REDIS_URL=env['REDIS_TEST_ADDRESS'], AI_REDIS_PASSWORD=env.get('REDIS_TEST_PASSWORD',''),
                    REDIS_NAMESPACE='cs:test:http:'+secrets.token_hex(12), CAMPUS_SECURITY_RATE_LIMIT_ENABLED='true')
         report['redisNamespace'] = env['REDIS_NAMESPACE']
     with connection.cursor() as cur:
@@ -488,26 +493,18 @@ def run(args, report):
                 json.dumps(source_hashes, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
             env = os.environ.copy()
             redis_test_address = env.get('REDIS_TEST_ADDRESS', '').strip()
-            for name in ('REDIS_ENABLED', 'REDIS_SECURITY_ADDRESS', 'REDIS_SECURITY_PASSWORD',
+            for name in ('REDIS_ENABLED', 'REDIS_ADDRESS', 'REDIS_USERNAME', 'REDIS_PASSWORD',
+                         'REDIS_SECURITY_ADDRESS', 'REDIS_SECURITY_PASSWORD',
                          'REDIS_CACHE_ADDRESS', 'REDIS_CACHE_PASSWORD', 'REDIS_NAMESPACE'):
                 env.pop(name, None)
             env['REDIS_ENABLED'] = 'false'
             if redis_test_address:
-                cache_test_address = env.get('REDIS_TEST_CACHE_ADDRESS', '').strip()
-                if not cache_test_address or cache_test_address == redis_test_address:
-                    raise ValueError('Redis 验收必须显式配置独立测试实例 REDIS_TEST_CACHE_ADDRESS')
-                cache_parsed = urlsplit(cache_test_address)
-                if (cache_parsed.scheme not in ('redis', 'rediss') or cache_parsed.hostname not in ('127.0.0.1', 'localhost', '::1')
-                        or cache_parsed.username or cache_parsed.password):
-                    raise ValueError('REDIS_TEST_CACHE_ADDRESS 必须为本机测试专用 Redis，URI 不得内嵌凭据')
                 parsed = urlsplit(redis_test_address)
                 if (parsed.scheme not in ('redis', 'rediss') or parsed.hostname not in ('127.0.0.1', 'localhost', '::1')
                         or parsed.username or parsed.password):
                     raise ValueError('REDIS_TEST_ADDRESS 仅允许显式配置本机测试专用 Redis，URI 不得内嵌凭据')
-                env.update(REDIS_ENABLED='true', REDIS_SECURITY_ADDRESS=redis_test_address,
-                           REDIS_CACHE_ADDRESS=cache_test_address,
-                           REDIS_SECURITY_PASSWORD=env.get('REDIS_TEST_PASSWORD', ''),
-                           REDIS_CACHE_PASSWORD=env.get('REDIS_TEST_PASSWORD', ''),
+                env.update(REDIS_ENABLED='true', REDIS_ADDRESS=redis_test_address,
+                           REDIS_PASSWORD=env.get('REDIS_TEST_PASSWORD', ''),
                            REDIS_NAMESPACE='cs:test:maven:'+secrets.token_hex(12))
             # 评测只使用冻结合成数据，计划与输出留在本次临时环境/指定证据目录。
             evaluation_input = args.evaluation_input.resolve() if args.evaluation_input else workspace/'shopping-evaluation-input.json'
@@ -547,7 +544,7 @@ def run(args, report):
             else:
                 unexpected_skips = [suite for suite in skipped_suites if suite['name'] not in optional_redis_suites]
                 assert not unexpected_skips, '除未配置 Redis 外不允许跳过集成测试：' + str(unexpected_skips)
-                report['redis'] = 'NOT_RUN (REDIS_TEST_ADDRESS/REDIS_TEST_CACHE_ADDRESS 未配置)'
+                report['redis'] = 'NOT_RUN (REDIS_TEST_ADDRESS 未配置)'
                 report['optionalSkippedSuites'] = skipped_suites
             assert report['junit']['tests'] > 70, 'MySQL 测试数量不足'
             with zipfile.ZipFile(build_root/'campus-shopping-app/target/campus-shopping-app.jar') as archive:

@@ -22,7 +22,7 @@ import org.redisson.api.RTopic;
 import org.redisson.client.codec.StringCodec;
 
 /**
- * 实时事件 Pub/Sub 代理与本地扇出协作者（redis-cache）：
+ * 实时事件 Pub/Sub 代理与本地扇出协作者（单 Redis 7.4，ADR-026）：
  * 在事务提交后发布脱敏不可变快照（兼容 null 字段值、剔除敏感凭据键），
  * Redis RTopic 广播异常时立即本地扇出（Signal-Only best-effort，不维护内存重试线程池）；单订阅方异常严格隔离。
  */
@@ -156,7 +156,7 @@ final class RedisRealtimeBrokerSupport {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("channelKey", channelKey);
         envelope.put("payload", payload);
-        RTopic topic = redis.cache().getTopic(redis.namespace() + ":topic:rt", StringCodec.INSTANCE);
+        RTopic topic = redis.client().getTopic(redis.namespace() + ":topic:rt", StringCodec.INSTANCE);
         return topic.publish(mapper.writeValueAsString(envelope));
     }
 
@@ -167,7 +167,7 @@ final class RedisRealtimeBrokerSupport {
         synchronized (topicLock) {
             if (shuttingDown.get() || topicListenerId.get() >= 0) return;
             try {
-                RTopic topic = redis.cache().getTopic(redis.namespace() + ":topic:rt", StringCodec.INSTANCE);
+                RTopic topic = redis.client().getTopic(redis.namespace() + ":topic:rt", StringCodec.INSTANCE);
                 int id = topic.addListener(String.class, this::onTopicMessage);
                 subscribedTopic = topic;
                 topicListenerId.set(id);

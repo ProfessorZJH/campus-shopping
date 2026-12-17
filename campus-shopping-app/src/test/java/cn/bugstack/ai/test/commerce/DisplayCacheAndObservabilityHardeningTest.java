@@ -6,9 +6,11 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.service.IAccessService;
 import cn.bugstack.ai.infrastructure.redis.DisplayCache;
 import cn.bugstack.ai.infrastructure.redis.RedisClients;
+import cn.bugstack.ai.infrastructure.redis.RedisMemoryWatermarkProbe;
 import cn.bugstack.ai.trigger.http.ObservabilityController;
 import cn.bugstack.ai.trigger.http.ObservabilityMetricsEndpoint;
 import cn.bugstack.ai.trigger.http.ObservabilityMetricsRegistry;
@@ -75,7 +77,7 @@ class DisplayCacheAndObservabilityHardeningTest {
             return bucket;
         });
 
-        RedisClients clients = new RedisClients(mock(RedissonClient.class), cacheClient, "cs:test:l2heal");
+        RedisClients clients = new RedisClients(cacheClient, "cs:test:l2heal");
         DisplayCache cache = new DisplayCache(providerOf(clients), mapper, Clock.fixed(BASE_TIME, ZoneOffset.UTC));
         TypeReference<Map<String, String>> mapType = new TypeReference<>() {};
         TypeReference<String> stringType = new TypeReference<>() {};
@@ -235,7 +237,9 @@ class DisplayCacheAndObservabilityHardeningTest {
         ReflectionTestUtils.setField(controller, "metrics", spyMetrics);
         ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, spyMetrics);
 
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
         Principal admin = () -> "admin-1";
         Principal student = () -> "student-1";
         Principal leakyErr = () -> "leaky-err";
@@ -243,15 +247,15 @@ class DisplayCacheAndObservabilityHardeningTest {
 
         // 1. 非管理员、匿名与异常在触碰 metrics 前失败关闭，且全部附带 Cache-Control: no-store。
         mvc.perform(get("/api/v1/admin/observability/snapshot"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(leakyErr))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("leakedToken999"))))
@@ -290,11 +294,13 @@ class DisplayCacheAndObservabilityHardeningTest {
         ObservabilityController brokenController = new ObservabilityController();
         ReflectionTestUtils.setField(brokenController, "metrics", uncalled);
         ObservabilityMetricsEndpoint brokenEndpoint = new ObservabilityMetricsEndpoint(null, uncalled);
-        MockMvc brokenMvc = MockMvcBuilders.standaloneSetup(brokenController, brokenEndpoint).build();
+        MockMvc brokenMvc = MockMvcBuilders.standaloneSetup(brokenController, brokenEndpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
 
         brokenMvc
             .perform(get("/api/v1/admin/observability/snapshot").principal(admin))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()));
         brokenMvc
@@ -398,14 +404,16 @@ class DisplayCacheAndObservabilityHardeningTest {
         ReflectionTestUtils.setField(controller, "access", access);
         ReflectionTestUtils.setField(controller, "metrics", spyMetrics);
         ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, spyMetrics);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new com.fasterxml.jackson.databind.ObjectMapper()))
+            .build();
 
         Principal blankPrincipal = () -> "   ";
         Principal disabledPrincipal = () -> "disabled-1";
         Principal crlfLeakyPrincipal = () -> "crlf-leaky";
 
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(blankPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_UNAUTHENTICATED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/metrics").principal(blankPrincipal))
@@ -413,7 +421,7 @@ class DisplayCacheAndObservabilityHardeningTest {
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(content().string(""));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(disabledPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
         mvc.perform(get("/api/v1/admin/observability/metrics").principal(disabledPrincipal))
@@ -422,7 +430,7 @@ class DisplayCacheAndObservabilityHardeningTest {
             .andExpect(content().string(""));
         String crlfResp = mvc
             .perform(get("/api/v1/admin/observability/snapshot").principal(crlfLeakyPrincipal))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_FORBIDDEN.getCode()))
             .andReturn()
@@ -445,5 +453,84 @@ class DisplayCacheAndObservabilityHardeningTest {
 
     private ObjectProvider<RedisClients> emptyProvider() {
         return new DefaultListableBeanFactory().getBeanProvider(RedisClients.class);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void singleRedisMemoryWatermarkCircuitShedsDiscardableCacheWritesAndExposesPrometheusCounter() {
+        RedissonClient client = mock(RedissonClient.class);
+        AtomicInteger infoCalls = new AtomicInteger();
+        AtomicBoolean highMemory = new AtomicBoolean(true);
+        var mutableClock = new Clock() {
+            private Instant current = BASE_TIME;
+
+            void advanceSeconds(long sec) {
+                current = current.plusSeconds(sec);
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return current;
+            }
+        };
+
+        RedisMemoryWatermarkProbe probe = new RedisMemoryWatermarkProbe(0.75d, 10, mutableClock, ignored -> {
+            infoCalls.incrementAndGet();
+            if (highMemory.get()) {
+                return Map.of("used_memory", "200000000", "maxmemory", "256000000"); // 78.125% >= 75%
+            }
+            return Map.of("used_memory", "100000000", "maxmemory", "256000000"); // 39.06% < 75%
+        });
+
+        // 1) >= 75% 触发熔断跳过，且 10s 采样窗口内复用样本不重复调用 INFO memory
+        assertTrue(probe.shouldShedWrite(client, "display"));
+        assertTrue(probe.shouldShedWrite(client, "hotwords"));
+        assertEquals(1, infoCalls.get());
+        assertEquals(2L, probe.shedWrites());
+
+        // 2) DisplayCache 在高水位期间正常返回 DB 加载值并跳过 L2 回填，不抛异常
+        RBucket<String> bucket = mock(RBucket.class);
+        when(client.<String>getBucket(anyString(), eq(StringCodec.INSTANCE))).thenReturn(bucket);
+        when(bucket.get()).thenReturn(null);
+        RedisClients clients = new RedisClients(client, "cs:test");
+        DisplayCache cache = new DisplayCache(providerOf(clients), mapper, mutableClock, probe);
+        String loaded = cache.read("home:categories", 60, new TypeReference<>() {}, () -> "fresh-from-mysql");
+        assertEquals("fresh-from-mysql", loaded);
+        verify(bucket, never()).setIfAbsent(anyString(), any());
+        assertEquals(1L, cache.shedWrites());
+
+        // 3) 推进 11s 且水位回落到 39% 后自动恢复 L2 写入
+        highMemory.set(false);
+        mutableClock.advanceSeconds(11);
+        assertFalse(probe.shouldShedWrite(client, "display"));
+        assertEquals(2, infoCalls.get());
+        String recovered = cache.read("home:categories", 60, new TypeReference<>() {}, () -> "recovered-value");
+        assertEquals("recovered-value", recovered);
+        verify(bucket, times(1)).setIfAbsent(anyString(), any());
+
+        // 4) maxmemory=0（未配置内存上限）绝不误熔断
+        RedisMemoryWatermarkProbe unboundedProbe = new RedisMemoryWatermarkProbe(0.75d, 10, mutableClock, ignored ->
+            Map.of("used_memory", "500000000", "maxmemory", "0")
+        );
+        assertFalse(unboundedProbe.shouldShedWrite(client, "display"));
+
+        // 5) Prometheus 指标暴露 campus_redis_cache_shed
+        ICampusRedisPort redisPort = mock(ICampusRedisPort.class);
+        when(redisPort.cacheWritesShed()).thenReturn(probe.shedWrites());
+        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("redisPort", redisPort);
+        ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry(null, beans.getBeanProvider(ICampusRedisPort.class), null);
+        String prom = registry.renderPrometheus();
+        assertTrue(prom.contains("campus_redis_cache_shed"));
     }
 }

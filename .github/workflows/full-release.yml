@@ -2,7 +2,7 @@ name: Campus Shopping - Real Acceptance
 
 on:
   push:
-    branches: [main]
+    branches: [main, refactor/first-principles-v4]
   # 必需检查必须覆盖所有PR，AGENTS/模板等改动也不能因路径过滤永久Pending。
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -26,10 +26,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quick-quality:
-    name: Quick quality gates
+  frontend-ci:
+    name: Frontend CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.16.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend --no-audit --no-fund
+      - name: Format, audit, typecheck, unit test, build and verify UI bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run format:check --prefix frontend
+          npm audit --prefix frontend --audit-level=high
+          (
+            cd frontend
+            npm run typecheck
+            npm test
+            npm run build
+          )
+          python scripts/build-ui-bundle.py --check
+
+  python-ci:
+    name: Python CI
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-service/requirements*.lock
+      - name: Install locked Python dependencies
+        run: python -m pip install --require-hashes -r ai-service/requirements-dev.lock
+      - name: Stateless Python tests and evaluation gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p docs/testing/evidence var/verify
+          (cd ai-service && python -m pytest -q --junitxml=../docs/testing/evidence/ai-unit-tests.xml)
+          python scripts/verify-evaluation-v2-smoke.py --include-dev
+          python ai-service/evaluate.py
+          python ai-service/evaluate.py --dataset campus-shopping-v1 --split dev --profile local --experiments K-B,K-D,K-H,K-D-R,K-H-R,R-RULE
+          python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --experiments K-B,K-D,K-H,R-RULE,R-LLM
+      - name: Upload Python CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: campus-python-ci-evidence
+          if-no-files-found: warn
+          retention-days: 7
+          path: docs/testing/evidence/ai-unit-tests.xml
+
+  java-unit-and-contract:
+    name: Java Unit & Contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -47,15 +109,13 @@ jobs:
           node-version: '22.16.0'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install locked dependencies
+      - name: Install locked contract verification dependencies
         run: |
           python -m pip install --require-hashes -r ai-service/requirements-dev.lock
           npm ci --prefix frontend --no-audit --no-fund
-      - name: Source and reproducibility gates
+      - name: API, schema, supply-chain and DDD contract gates
         run: |
-          npm run format:check --prefix frontend
-          npm run typecheck --prefix frontend
-          node --test frontend/tests/*.test.mjs
+          python scripts/build-ui-bundle.py
           python scripts/build-ui-bundle.py --check
           python scripts/generate-ts-api.py --check
           python scripts/schema_contract.py --check
@@ -68,12 +128,10 @@ jobs:
           python -m unittest discover -s scripts/tests -p "test_*.py"
           python scripts/verify-mapper-scan.py
           python scripts/verify-fix-regressions.py
-      - name: Python and Java deterministic regressions
+      - name: Java deterministic unit and architecture tests
         shell: bash
         run: |
           set -euo pipefail
-          (cd ai-service && python -m pytest -q)
-          python scripts/verify-evaluation-v2-smoke.py
           MVN_RETRY_ARGS=(
             -Daether.transport.http.retryHandler.count=5
             -Daether.transport.http.retryHandler.interval=5000
@@ -93,7 +151,6 @@ jobs:
             AiStreamResetProtocolTest
             RealtimePermissionIsolationTest
             PickupPinUniquenessTest
-            ProductVectorSyncFallbackTest
             InsightsRetryAndFavoriteConsistencyTest
           )
           TEST_SPEC=$(IFS=,; echo "${QUICK_TESTS[*]}")
@@ -104,24 +161,43 @@ jobs:
               exit 1
             }
           done
-      - name: Upload quick diagnostics
+      - name: Upload quick Java diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: campus-quick-diagnostics
+          if-no-files-found: warn
           retention-days: 7
           path: '**/target/surefire-reports/*'
 
-  full-stack:
+  quick-quality:
+    name: Quick quality gates
+    needs: [frontend-ci, python-ci, java-unit-and-contract]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify parallel quick quality jobs passed
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "frontend-ci=${{ needs.frontend-ci.result }}"
+          echo "python-ci=${{ needs.python-ci.result }}"
+          echo "java-unit-and-contract=${{ needs.java-unit-and-contract.result }}"
+          test "${{ needs.frontend-ci.result }}" = "success"
+          test "${{ needs.python-ci.result }}" = "success"
+          test "${{ needs.java-unit-and-contract.result }}" = "success"
+
+  java-mysql-redis-integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: Maven / MySQL / FastAPI / Browser E2E
+    name: Java MySQL & Single Redis Integration
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require full project checkout
         run: |
-          test -f pom.xml || { echo 'Project source missing. Import v1.2.3 first.'; exit 1; }
+          test -f pom.xml || { echo 'Project source missing.'; exit 1; }
           test -f scripts/smoke-full.py
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
@@ -138,52 +214,37 @@ jobs:
           node-version: '22.16.0'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install test dependencies
+      - name: Install integration test dependencies
         run: |
           python -m pip install --require-hashes -r ai-service/requirements-dev.lock
           bash scripts/install-playwright-ci.sh
           npm ci --prefix frontend --no-audit --no-fund
-      - name: Formatting / generated UI / schema drift checks
-        run: |
-          npm run format:check --prefix frontend
-          npm run typecheck --prefix frontend
-          node --test frontend/tests/*.test.mjs
-          npm audit --prefix frontend --audit-level=high
-          python scripts/build-ui-bundle.py --check
-          python scripts/generate-ts-api.py --check
-          python scripts/schema_contract.py --check
-          python scripts/verify-supply-chain.py
-      - name: API / SDD / source safety checks
-        run: |
-          python -m unittest discover -s scripts/tests -p "test_*.py"
-          python scripts/verify-mapper-scan.py
-          python scripts/verify-api-contract.py
-          python scripts/verify-api-schemas.py
-          python scripts/verify-fix-regressions.py
-          python scripts/verify-release.py
-          python scripts/verify-ddd-boundaries.py
-          python scripts/verify-mybatis-safety.py
-      - name: Start isolated MySQL for JUnit
+      - name: Start isolated MySQL 8.0 service container with ephemeral credentials
         shell: bash
         run: |
           set -euo pipefail
           PASSWORD=$(openssl rand -hex 24)
           ROOT_PASSWORD=$(openssl rand -hex 32)
+          AI_RO_PASSWORD=$(openssl rand -hex 24)
           ADMIN_PASSWORD=$(openssl rand -hex 24)
           AI_SERVICE_KEY=$(openssl rand -hex 32)
-          for secret in "$PASSWORD" "$ROOT_PASSWORD" "$ADMIN_PASSWORD" "$AI_SERVICE_KEY"; do echo "::add-mask::$secret"; done
+          for secret in "$PASSWORD" "$ROOT_PASSWORD" "$AI_RO_PASSWORD" "$ADMIN_PASSWORD" "$AI_SERVICE_KEY"; do
+            echo "::add-mask::$secret"
+          done
           {
             echo 'MYSQL_TEST_URL=jdbc:mysql://127.0.0.1:3307/campus_shopping_it?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
             echo 'MYSQL_TEST_USERNAME=campus_it'
             echo "MYSQL_TEST_PASSWORD=$PASSWORD"
             echo "DB_PASSWORD=$PASSWORD"
+            echo "AI_MYSQL_RO_PASSWORD=$AI_RO_PASSWORD"
             echo 'ADMIN_USERNAME=ci_admin'
             echo "ADMIN_PASSWORD=$ADMIN_PASSWORD"
             echo "AI_SERVICE_KEY=$AI_SERVICE_KEY"
           } >> "$GITHUB_ENV"
           docker run -d --name campus-mysql-it -p 127.0.0.1:3307:3306 \
             -e MYSQL_ROOT_PASSWORD="$ROOT_PASSWORD" -e MYSQL_DATABASE=campus_shopping_it \
-            -e MYSQL_USER=campus_it -e MYSQL_PASSWORD="$PASSWORD" mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
+            -e MYSQL_USER=campus_it -e MYSQL_PASSWORD="$PASSWORD" \
+            mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
           READY=0
           for attempt in $(seq 1 90); do
             if docker exec -e MYSQL_PWD="$PASSWORD" campus-mysql-it mysql -ucampus_it \
@@ -216,29 +277,39 @@ jobs:
           docker exec -e MYSQL_PWD="$ROOT_PASSWORD" campus-mysql-it mysql -uroot -e "$GRANTS"
       - name: Real fresh / upgrade / replay / checksum migration checks
         run: python scripts/verify-migrations.py
-      - name: Start isolated Redis for shared-session and resource tests
+      - name: Start single isolated Redis 7.4 service container
+        shell: bash
         run: |
-          docker run -d --name campus-redis-it -p 127.0.0.1:16379:6379 redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
-          docker run -d --name campus-redis-cache-it -p 127.0.0.1:16380:6379 redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+          set -euo pipefail
+          REDIS_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$REDIS_PASSWORD"
+          docker run -d --name campus-redis-it -p 127.0.0.1:16379:6379 \
+            redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952 \
+            redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes --appendfsync everysec \
+            --maxmemory 256mb --maxmemory-policy volatile-lfu --lfu-log-factor 10 --lfu-decay-time 1
           READY=0
           for attempt in $(seq 1 30); do
-            if [ "$(docker exec campus-redis-cache-it redis-cli ping 2>/dev/null)" = PONG ] && [ "$(docker exec campus-redis-it redis-cli ping 2>/dev/null)" = PONG ]; then READY=1; break; fi
+            if [ "$(docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" campus-redis-it redis-cli ping 2>/dev/null)" = PONG ]; then
+              READY=1
+              break
+            fi
             sleep 1
           done
-          test "$READY" = 1 || { echo 'Redis IT did not become ready'; exit 1; }
+          test "$READY" = 1 || { echo 'Single Redis IT did not become ready'; exit 1; }
           {
-            echo 'REDIS_TEST_ADDRESS=redis://127.0.0.1:16379'
-            echo 'REDIS_TEST_CACHE_ADDRESS=redis://127.0.0.1:16380'
-            echo 'REDIS_TEST_SERVER_COMMAND=["docker","run","--rm","--network","host","redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952","redis-server"]'
             echo 'REDIS_ENABLED=true'
-            echo 'REDIS_SECURITY_ADDRESS=redis://127.0.0.1:16379'
-            echo 'REDIS_CACHE_ADDRESS=redis://127.0.0.1:16380'
+            echo 'REDIS_ADDRESS=redis://127.0.0.1:16379'
+            echo "REDIS_PASSWORD=$REDIS_PASSWORD"
+            echo 'REDIS_TEST_ADDRESS=redis://127.0.0.1:16379'
+            echo "REDIS_TEST_PASSWORD=$REDIS_PASSWORD"
             echo "REDIS_NAMESPACE=cs:ci:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}"
+            echo 'REDIS_TEST_SERVER_COMMAND=["docker","run","--rm","--network","host","redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952","redis-server"]'
           } >> "$GITHUB_ENV"
-      - name: Real Maven build + MySQL tests
+      - name: Real Maven build + MySQL & Single Redis tests
+        shell: bash
         run: |
-          set -o pipefail
-          mkdir -p var/verify
+          set -euo pipefail
+          mkdir -p var/verify docs/testing/evidence
           python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --experiments P-L,P-D,P-H,P-H-R,P-TERMS --prepare-java-input "${{ github.workspace }}/var/evaluation/java-input.json"
           python ai-service/evaluate.py --dataset campus-shopping-v2 --split smoke --profile controlled --experiments P-L,P-D,P-H,P-H-R,P-TERMS --prepare-java-input "${{ github.workspace }}/var/evaluation/java-input-v2.json"
           export EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input.json"
@@ -250,7 +321,9 @@ jobs:
             -Daether.transport.http.retryHandler.serviceUnavailable=429,500,502,503,504
           )
           bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" clean verify 2>&1 | tee var/verify/maven-step.log
-          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee -a var/verify/maven-step.log
+          EVALUATION_INPUT_PATH="${{ github.workspace }}/var/evaluation/java-input-v2.json" \
+            EVALUATION_OUTPUT_PATH="${{ github.workspace }}/var/evaluation/java-results-v2.json" \
+            bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" test -Dtest=ShoppingEvaluationMySqlTest -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tee -a var/verify/maven-step.log
           python scripts/generate-release-manifest.py --require-full-tests 2>&1 | tee -a var/verify/maven-step.log
       - name: Surface Surefire failure summary
         if: failure()
@@ -286,42 +359,53 @@ jobs:
         run: python scripts/verify-qiniu-csp-browser.py
       - name: Inventory tested application dependencies
         run: python scripts/generate-sbom.py
-      - name: Local AI HTTP capacity and restart
-        run: python scripts/verify-ai-load-isolated.py
-      - name: Python AI and evaluation tests
+      - name: Java-MySQL evaluation adapter verification
         run: |
-          mkdir -p docs/testing/evidence
-          (cd ai-service && python -m pytest -q --junitxml=../docs/testing/evidence/ai-unit-tests.xml)
-          python ai-service/evaluate.py
-          python ai-service/evaluate.py --dataset campus-shopping-v1 --split dev --profile local --experiments K-B,K-D,K-H,K-D-R,K-H-R,R-RULE
-          python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --experiments K-B,K-D,K-H,R-RULE,R-LLM
           python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --adapter java-mysql --experiments P-L,P-D,P-H,P-H-R,P-TERMS --java-results var/evaluation/java-results.json
           python ai-service/evaluate.py --dataset campus-shopping-v2 --split smoke --profile controlled --adapter java-mysql --experiments P-L,P-D,P-H,P-H-R,P-TERMS --java-results var/evaluation/java-results-v2.json
-          python scripts/verify-evaluation-v2-smoke.py --include-dev
           python ai-service/evaluate.py --safety-results var/evaluation/safety
-          python scripts/smoke-ai-local.py
-      - name: Start independent real MySQL / Spring / FastAPI
+      - name: Start independent real MySQL / Spring / stateless FastAPI
         shell: bash
         run: |
           set -euo pipefail
+          E2E_ROOT_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$E2E_ROOT_PASSWORD"
           docker run -d --name campus-mysql-e2e -p 127.0.0.1:3308:3306 \
-            -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE=campus_shopping \
-            -e MYSQL_USER=campus_app -e MYSQL_PASSWORD="$DB_PASSWORD" mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
+            -e MYSQL_ROOT_PASSWORD="$E2E_ROOT_PASSWORD" -e MYSQL_DATABASE=campus_shopping \
+            -e MYSQL_USER=campus_app -e MYSQL_PASSWORD="$DB_PASSWORD" \
+            mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
           READY=0
           for attempt in $(seq 1 90); do
             if docker exec -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
               -e 'SELECT 1' campus_shopping >/dev/null 2>&1; then READY=1; break; fi
             sleep 2
           done
-          test "$READY" = 1
+          test "$READY" = 1 || { echo 'MySQL E2E did not become ready'; exit 1; }
           docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
             campus_shopping < campus-shopping-app/src/main/resources/schema.sql
           docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
             campus_shopping < campus-shopping-app/src/main/resources/data.sql
+          docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e \
+            "CREATE USER IF NOT EXISTS 'campus_ai_ro'@'%' IDENTIFIED BY '${AI_MYSQL_RO_PASSWORD}'; REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'campus_ai_ro'@'%';"
+          for ai_tbl in ai_product_vector ai_knowledge_chunk ai_vector_index_meta; do
+            if [ "$(docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -N -s -uroot \
+              -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='campus_shopping' AND table_name='${ai_tbl}'")" = "1" ]; then
+              docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e \
+                "GRANT SELECT ON campus_shopping.${ai_tbl} TO 'campus_ai_ro'@'%';"
+            fi
+          done
+          docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e "FLUSH PRIVILEGES;"
           mkdir -p var/ci docs/testing/evidence
-          (cd ai-service && AI_DB_PATH=../var/ci/knowledge.sqlite3 \
-            python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100) \
-            >var/ci/ai.log 2>&1 &
+          (
+            cd ai-service
+            VECTOR_BACKEND=exact \
+              AI_MYSQL_RO_HOST=127.0.0.1 \
+              AI_MYSQL_RO_PORT=3308 \
+              AI_MYSQL_RO_DB=campus_shopping \
+              AI_MYSQL_RO_USER=campus_ai_ro \
+              AI_MYSQL_RO_SSL_MODE=DISABLED \
+              python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100
+          ) >var/ci/ai.log 2>&1 &
           echo $! >var/ci/ai.pid
           DB_URL='jdbc:mysql://127.0.0.1:3308/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' \
             DB_USERNAME=campus_app BOOTSTRAP_ADMIN=true SESSION_COOKIE_SECURE=false \
@@ -331,13 +415,15 @@ jobs:
           for attempt in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:8091/api/v1/categories | grep -q '"code":"0000"' \
               && [ "$(docker exec -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -N -s -ucampus_app \
-                -e "SELECT COUNT(*) FROM iam_user u JOIN iam_platform_role r ON r.user_id=u.id WHERE u.username='ci_admin' AND r.role='PLATFORM_ADMIN'" campus_shopping)" = "1" ]; then exit 0; fi
+                -e "SELECT COUNT(*) FROM iam_user u JOIN iam_platform_role r ON r.user_id=u.id WHERE u.username='ci_admin' AND r.role='PLATFORM_ADMIN'" campus_shopping)" = "1" ]; then
+              exit 0
+            fi
             sleep 1
           done
           echo 'Spring HTTP health check did not pass'; exit 1
       - name: Real cross-service HTTP business E2E
         run: python scripts/smoke-full.py --check-contract
-      - name: Real Redis cross-instance HTTP regression
+      - name: Real single Redis cross-instance HTTP regression
         shell: bash
         run: |
           set -euo pipefail
@@ -361,7 +447,6 @@ jobs:
         run: |
           python scripts/generate-release-manifest.py --require-full-tests \
             --evidence migrations=docs/testing/evidence/engineering/migrations.json \
-            --evidence python=docs/testing/evidence/ai-unit-tests.xml \
             --evidence http=docs/testing/evidence/full-http.json \
             --evidence redis=docs/testing/evidence/redis-shared-http.json \
             --evidence browser=docs/testing/evidence/frontend-live/results.json \
@@ -388,7 +473,7 @@ jobs:
           for file in var/ci/app-secondary.pid var/ci/app.pid var/ci/ai.pid; do
             if [ -f "$file" ]; then kill "$(cat "$file")" || true; fi
           done
-          docker rm -f campus-mysql-it campus-mysql-e2e campus-redis-it campus-redis-cache-it || true
+          docker rm -f campus-mysql-it campus-mysql-e2e campus-redis-it || true
 
   browser-contract:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -412,6 +497,7 @@ jobs:
           python -m pip install --require-hashes -r ai-service/requirements-dev.lock
           bash scripts/install-playwright-ci.sh
           npm ci --prefix frontend --no-audit --no-fund
+          python scripts/build-ui-bundle.py
           python scripts/build-ui-bundle.py --check
       - name: Domain-grouped browser contract suites
         shell: bash

@@ -1,0 +1,183 @@
+name: Vector Benchmark (Exact vs Milvus)
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Benchmark track (synthetic_scale or real_business)'
+        required: true
+        type: choice
+        default: 'synthetic_scale'
+        options:
+          - synthetic_scale
+          - real_business
+      scales:
+        description: 'Comma-separated corpus sizes for synthetic_scale'
+        required: true
+        type: choice
+        default: '1000,10000'
+        options:
+          - '1000,10000'
+          - '1000,10000,100000'
+      vector_dim:
+        description: 'Embedding vector dimension'
+        required: true
+        type: choice
+        default: '256'
+        options:
+          - '256'
+          - '768'
+          - '1024'
+      enable_milvus:
+        description: 'Start real Milvus Standalone container via Docker and benchmark Exact vs Milvus'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vector-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vector-benchmark:
+    name: Reproducible Exact vs Milvus Benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BENCH_TRACK: ${{ inputs.track }}
+      BENCH_SCALES: ${{ inputs.scales }}
+      BENCH_VECTOR_DIM: ${{ inputs.vector_dim }}
+      BENCH_ENABLE_MILVUS: ${{ inputs.enable_milvus }}
+      BENCH_OUTPUT_DIR: ${{ github.workspace }}/var/evaluation/vector-bench/run-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-service/requirements*.lock
+      - name: Install locked AI and benchmark dependencies
+        run: python -m pip install --require-hashes -r ai-service/requirements-dev.lock
+      - name: Validate benchmark dispatch parameters
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${BENCH_TRACK}" in
+            synthetic_scale|real_business) ;;
+            *) echo "Invalid track: ${BENCH_TRACK}" >&2; exit 1 ;;
+          esac
+          if ! [[ "${BENCH_SCALES}" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo "Invalid scales: ${BENCH_SCALES}" >&2
+            exit 1
+          fi
+          case "${BENCH_VECTOR_DIM}" in
+            256|768|1024) ;;
+            *) echo "Invalid vector_dim: ${BENCH_VECTOR_DIM}" >&2; exit 1 ;;
+          esac
+          case "${BENCH_ENABLE_MILVUS}" in
+            true|false) ;;
+            *) echo "Invalid enable_milvus: ${BENCH_ENABLE_MILVUS}" >&2; exit 1 ;;
+          esac
+          mkdir -p "${BENCH_OUTPUT_DIR}"
+      - name: Start real Milvus Standalone container (Docker)
+        if: env.BENCH_ENABLE_MILVUS == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/milvus-data"
+          docker run -d --name milvus-standalone \
+            --security-opt seccomp:unconfined \
+            -e ETCD_USE_EMBED=true \
+            -e ETCD_DATA_DIR=/var/lib/milvus/etcd \
+            -e COMMON_STORAGETYPE=local \
+            -v "${RUNNER_TEMP}/milvus-data:/var/lib/milvus" \
+            -p 127.0.0.1:19530:19530 \
+            -p 127.0.0.1:9091:9091 \
+            milvusdb/milvus:v2.5.10 \
+            milvus run standalone
+          READY=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:9091/healthz >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" != "1" ]; then
+            echo "Milvus Standalone failed health check" >&2
+            docker logs --tail 100 milvus-standalone || true
+            exit 1
+          fi
+          {
+            echo "MILVUS_URI=http://127.0.0.1:19530"
+            echo "VECTOR_BENCH_BACKENDS=exact,milvus_hnsw,milvus_ivf"
+          } >> "$GITHUB_ENV"
+      - name: Configure Exact-only backends when Milvus is disabled
+        if: env.BENCH_ENABLE_MILVUS != 'true'
+        shell: bash
+        run: echo "VECTOR_BENCH_BACKENDS=exact" >> "$GITHUB_ENV"
+      - name: Execute ai-service/evaluation/vector_bench experiment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ai-service
+          export EMBEDDING_DIMENSIONS="${BENCH_VECTOR_DIM}"
+          CMD=(python -m evaluation.vector_bench --track "${BENCH_TRACK}" --dim "${BENCH_VECTOR_DIM}" --backends "${VECTOR_BENCH_BACKENDS}" --output-dir "${BENCH_OUTPUT_DIR}")
+          if [ "${BENCH_ENABLE_MILVUS}" = "true" ]; then
+            CMD+=(--milvus-uri "${MILVUS_URI}")
+          fi
+          if [ "${BENCH_TRACK}" = "synthetic_scale" ]; then
+            CMD+=(--scales "${BENCH_SCALES}" --concurrency 1,4,8 --top-k 10,20,50)
+          else
+            CMD+=(--dataset campus-shopping-v2 --top-k 5,10,20,50)
+          fi
+          "${CMD[@]}" 2>&1 | tee "${BENCH_OUTPUT_DIR}/benchmark.log"
+
+          # Normalize artifact filenames between Wave 2 spec (metrics.json/report.md) and CI artifact contract (results.json/summary.md)
+          if [ ! -f "${BENCH_OUTPUT_DIR}/results.json" ] && [ -f "${BENCH_OUTPUT_DIR}/metrics.json" ]; then
+            cp "${BENCH_OUTPUT_DIR}/metrics.json" "${BENCH_OUTPUT_DIR}/results.json"
+          fi
+          if [ ! -f "${BENCH_OUTPUT_DIR}/summary.md" ] && [ -f "${BENCH_OUTPUT_DIR}/report.md" ]; then
+            cp "${BENCH_OUTPUT_DIR}/report.md" "${BENCH_OUTPUT_DIR}/summary.md"
+          fi
+          for required_file in results.json summary.md manifest.json; do
+            test -f "${BENCH_OUTPUT_DIR}/${required_file}" || {
+              echo "Missing expected benchmark output: ${BENCH_OUTPUT_DIR}/${required_file}" >&2
+              exit 1
+            }
+          done
+      - name: Publish summary.md to GitHub Step Summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "${BENCH_OUTPUT_DIR}/summary.md" ]; then
+            {
+              echo "## Vector Benchmark Summary (${BENCH_TRACK})"
+              echo ""
+              cat "${BENCH_OUTPUT_DIR}/summary.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Benchmark summary.md was not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload reproducible benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vector-benchmark-${{ inputs.track }}-dim${{ inputs.vector_dim }}-milvus-${{ inputs.enable_milvus }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            ${{ env.BENCH_OUTPUT_DIR }}/results.json
+            ${{ env.BENCH_OUTPUT_DIR }}/summary.md
+            ${{ env.BENCH_OUTPUT_DIR }}/manifest.json
+            ${{ env.BENCH_OUTPUT_DIR }}/metrics.json
+            ${{ env.BENCH_OUTPUT_DIR }}/report.md
+            ${{ env.BENCH_OUTPUT_DIR }}/benchmark.log
+      - name: Stop Milvus Standalone container
+        if: always()
+        shell: bash
+        run: docker rm -f milvus-standalone >/dev/null 2>&1 || true

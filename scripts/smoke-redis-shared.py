@@ -43,7 +43,7 @@ try:
     accounts={};clients={};suffix=uuid.uuid4().hex[:10]
     for role in ('owner','clerk','buyer'):
         c=s.Client(args.base_url);name='redis_'+role+'_'+suffix;password=secrets.token_urlsafe(24)
-        user=c.call('POST','/auth/register',{'username':name,'password':password,'displayName':'Redis本地验收'+role})
+        user=c.call('POST','/auth/register',{'username':name,'password':password,'displayName':'Redis本地验收'+role},status=201)
         c.login(name,password);accounts[role]={'username':name,'password':password,'userId':user['userId']};clients[role]=c
     report['testData']['userIds']={k:v['userId'] for k,v in accounts.items()}
     owner,clerk,buyer=[clients[k] for k in ('owner','clerk','buyer')]
@@ -53,19 +53,19 @@ try:
     buyer.call('GET','/auth/me',status=401,code='A0004')
     check(True,'B退出后A持有的旧Cookie立即失效')
     buyer.login(accounts['buyer']['username'],accounts['buyer']['password']);b2=peer(buyer)
-    app=owner.call('POST','/merchant-applications',{'merchantName':'Redis验收专用店'+suffix,'category':'stationery','contactName':'本地验收','contactPhone':'13800000000','storeName':'Redis验收店','location':'本地测试区'},uuid.uuid4().hex)
+    app=owner.call('POST','/merchant-applications',{'merchantName':'Redis验收专用店'+suffix,'category':'stationery','contactName':'本地验收','contactPhone':'13800000000','storeName':'Redis验收店','location':'本地测试区'},uuid.uuid4().hex,status=201)
     merchant=admin.call('POST','/admin/merchant-applications/'+app['applicationId']+'/review',{'approved':True,'reason':'Redis本地跨实例验收'})
     mid=merchant['merchantId'];base='/merchants/'+mid;report['testData']['merchantId']=mid
-    invite=owner.call('POST',base+'/invitations',{'username':accounts['clerk']['username']});clerk.call('POST','/invitations/'+invite['id']+'/accept',{})
+    invite=owner.call('POST',base+'/invitations',{'username':accounts['clerk']['username']},status=201);clerk.call('POST','/invitations/'+invite['id']+'/accept',{})
     c2=peer(clerk)
-    role=owner.call('POST',base+'/rbac/roles',{'name':'Redis库存只读','permissions':['stock.read']})
+    role=owner.call('POST',base+'/rbac/roles',{'name':'Redis库存只读','permissions':['stock.read']},status=201)
     owner.call('PUT',base+'/rbac/members/'+accounts['clerk']['userId']+'/role',{'roleCode':role['code']})
-    c2.call('GET',base+'/stocks');c2.call('GET',base+'/products',code='A0006')
+    c2.call('GET',base+'/stocks');c2.call('GET',base+'/products',code='A0006',status=403)
     check(True,'B实时读取A授予的stock.read且拒绝product.read')
     owner.call('PUT',base+'/rbac/roles/'+role['code'],{'name':'Redis商品只读','permissions':['product.read']})
-    c2.call('GET',base+'/stocks',code='A0006')
+    c2.call('GET',base+'/stocks',code='A0006',status=403)
     check(True,'A撤回角色权限后B既有会话立即被拒绝')
-    product=owner.call('POST',base+'/products',{'title':'Redis缓存验收签字笔'+suffix,'description':'本地跨实例展示缓存验收','categoryCode':'stationery','imageUrl':'','skus':[{'specKey':'黑色','priceCent':700}]})
+    product=owner.call('POST',base+'/products',{'title':'Redis缓存验收签字笔'+suffix,'description':'本地跨实例展示缓存验收','categoryCode':'stationery','imageUrl':'','skus':[{'specKey':'黑色','priceCent':700}]},status=201)
     pid=product['productId'];sku=product['skus'][0]['skuId'];report['testData'].update(productId=pid,skuId=sku)
     owner.call('POST',base+'/stocks/'+sku+'/replenish',{'quantity':8},uuid.uuid4().hex)
     owner.call('POST',base+'/products/'+pid+'/publish',{'published':True})
@@ -76,10 +76,10 @@ try:
     owner.call('POST',base+'/stocks/'+sku+'/replenish',{'quantity':3},uuid.uuid4().hex)
     check(b2.call('GET','/products/'+pid)['skus'][0]['available']==11,'B展示缓存不覆盖A补货后的实时库存')
     owner.call('POST',base+'/products/'+pid+'/publish',{'published':False})
-    b2.call('GET','/products/'+pid,code='C0001')
+    b2.call('GET','/products/'+pid,code='C0001',status=422)
     check(True,'A下架后B不能从展示缓存读取已下架商品')
-    owner.call('DELETE',base+'/members/'+accounts['clerk']['userId'])
-    c2.call('GET',base+'/stocks',code='A0006')
+    owner.call('DELETE',base+'/members/'+accounts['clerk']['userId'],status=204)
+    c2.call('GET',base+'/stocks',code='A0006',status=403)
     check(True,'A撤销成员后B已登录会话权限实时失效')
     # Case-normalized account quota must be shared, even when each node sees only half the attempts.
     quota_clients=[s.Client(args.base_url),s.Client(args.secondary_base_url)]
@@ -95,8 +95,8 @@ try:
         with response:
             body=json.load(response);retry=response.headers.get('Retry-After')
             report['quotaAttempts'].append({'attempt':index+1,'node':index%2,'http':response.status,'code':body.get('code'),'retryAfter':retry})
-            if index<30:assert response.status==200 and body.get('code')=='A0002'
-            else:assert response.status==429 and body.get('code')=='A0007' and int(retry)>0
+            if index<30:assert response.status==401 and body.get('code')=='A0002',(index,response.status,body.get('code'))
+            else:assert response.status==429 and body.get('code')=='A0007' and int(retry)>0,(index,response.status,body.get('code'),retry)
     check(True,'跨实例共享规范化账号限额与Retry-After')
     report['status']='PASS'
 except Exception as exc:

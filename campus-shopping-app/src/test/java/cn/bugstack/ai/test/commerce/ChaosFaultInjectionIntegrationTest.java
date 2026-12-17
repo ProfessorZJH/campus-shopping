@@ -355,7 +355,7 @@ class ChaosFaultInjectionIntegrationTest {
         RedissonClient securityClient = fakeRedissonClient(new ConcurrentHashMap<>(), () -> false, () -> false, () -> false);
         RedissonClient cacheClient = fakeRedissonClient(backingL2, redisOutage::get, redisOutage::get, redisOutage::get);
 
-        RedisClients clients = new RedisClients(securityClient, cacheClient, "cs:w3:chaos");
+        RedisClients clients = new RedisClients(cacheClient, "cs:w3:chaos");
         DisplayCache cache = new DisplayCache(providerOfBean("redisClients", RedisClients.class, clients), MAPPER, clock);
         TypeReference<Map<String, Object>> mapType = new TypeReference<>() {};
         AtomicInteger dbLoads = new AtomicInteger(0);
@@ -561,11 +561,7 @@ class ChaosFaultInjectionIntegrationTest {
             () -> false
         );
 
-        DisplayCache cache = new DisplayCache(
-            providerOfBean("flakyRedis", RedisClients.class, new RedisClients(securityClient, cacheClient, "cs:w3:soak")),
-            MAPPER,
-            clock
-        );
+        DisplayCache cache = new DisplayCache(providerOfBean("flakyRedis", RedisClients.class, new RedisClients(cacheClient, "cs:w3:soak")), MAPPER, clock);
         ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry();
 
         int workerCount = 12;
@@ -868,14 +864,6 @@ class ChaosFaultInjectionIntegrationTest {
                 }
             };
         }
-
-        @Override
-        public String productSyncCursor() {
-            return "";
-        }
-
-        @Override
-        public void saveProductSyncCursor(String cursor) {}
 
         @Override
         public boolean coordinateProductSync(Runnable task) {

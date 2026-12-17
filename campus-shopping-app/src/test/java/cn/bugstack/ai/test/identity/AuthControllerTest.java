@@ -10,8 +10,10 @@ import cn.bugstack.ai.api.IAuthApi;
 import cn.bugstack.ai.domain.identity.model.aggregate.UserAccountAggregate;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.trigger.http.AuthController;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -26,7 +28,7 @@ class AuthControllerTest {
     private MockMvc mvc(IUserAccountService service) {
         AuthController controller = new AuthController();
         ReflectionTestUtils.setField(controller, "userAccountService", service);
-        return MockMvcBuilders.standaloneSetup(controller).build();
+        return MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalApiExceptionHandler(new ObjectMapper())).build();
     }
 
     @Test
@@ -40,7 +42,7 @@ class AuthControllerTest {
         when(service.register("student001", "MySecurePass123!", "校园用户")).thenReturn(UserAccountAggregate.register("user-1", "student001", "校园用户"));
         mvc(service)
             .perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_JSON))
-            .andExpect(status().isOk())
+            .andExpect(status().isCreated())
             .andExpect(jsonPath("$.code").value("0000"))
             .andExpect(jsonPath("$.data.userId").value("user-1"))
             .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
@@ -52,7 +54,7 @@ class AuthControllerTest {
         when(service.register(anyString(), anyString(), anyString())).thenThrow(new AppException(ResponseCode.AUTH_USERNAME_EXISTS));
         mvc(service)
             .perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(REGISTER_JSON))
-            .andExpect(status().isOk())
+            .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("A0001"));
     }
 

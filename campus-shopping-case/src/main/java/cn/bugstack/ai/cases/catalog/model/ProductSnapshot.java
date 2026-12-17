@@ -2,7 +2,9 @@ package cn.bugstack.ai.cases.catalog.model;
 
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -17,8 +19,41 @@ public record ProductSnapshot(
     String imageUrl,
     String status,
     long version,
-    List<ProductSkuEntity> skus
+    List<ProductSkuEntity> skus,
+    ProductAttributesVO attributes,
+    Instant createdAt
 ) {
+    public ProductSnapshot(
+        String id,
+        String merchantId,
+        String storeId,
+        String title,
+        String description,
+        String categoryCode,
+        String imageUrl,
+        String status,
+        long version,
+        List<ProductSkuEntity> skus
+    ) {
+        this(id, merchantId, storeId, title, description, categoryCode, imageUrl, status, version, skus, ProductAttributesVO.empty(), null);
+    }
+
+    public ProductSnapshot(
+        String id,
+        String merchantId,
+        String storeId,
+        String title,
+        String description,
+        String categoryCode,
+        String imageUrl,
+        String status,
+        long version,
+        List<ProductSkuEntity> skus,
+        ProductAttributesVO attributes
+    ) {
+        this(id, merchantId, storeId, title, description, categoryCode, imageUrl, status, version, skus, attributes, null);
+    }
+
     public ProductSnapshot {
         Objects.requireNonNull(id);
         Objects.requireNonNull(merchantId);
@@ -31,6 +66,7 @@ public record ProductSnapshot(
         Objects.requireNonNull(skus);
         ProductStatusEnumVO.fromCode(status);
         skus = List.copyOf(skus);
+        attributes = ProductAttributesVO.nonNull(attributes);
     }
 
     public static ProductSnapshot from(ProductAggregate product) {
@@ -45,7 +81,9 @@ public record ProductSnapshot(
             product.getImageUrl(),
             product.getStatus(),
             product.getVersion(),
-            product.getSkus()
+            product.getSkus(),
+            product.getAttributes(),
+            product.getCreatedAt()
         );
     }
 
@@ -91,5 +129,13 @@ public record ProductSnapshot(
 
     public List<ProductSkuEntity> getSkus() {
         return skus;
+    }
+
+    public ProductAttributesVO getAttributes() {
+        return attributes;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }

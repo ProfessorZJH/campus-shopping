@@ -15,7 +15,3 @@ spring:
       maximum-pool-size: ${DB_POOL_MAX:20}
       minimum-idle: ${DB_POOL_MIN_IDLE:4}
       connection-timeout: 10000
-
-campus:
-  redis:
-    require-separate-instances: true

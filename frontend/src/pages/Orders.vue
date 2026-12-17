@@ -12,6 +12,7 @@ import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api, query } from '../services/api.js';
+import { formatErrorWithTrace, isConflictError } from '../services/api-error.js';
 import {
   getPickupSnapshot,
   listPickupSnapshots,
@@ -297,7 +298,7 @@ export default {
         return true;
       } catch (e) {
         if (isValid() && !keepMounted) {
-          error.value = e.message;
+          error.value = formatErrorWithTrace(e);
           if (!preview && actor && ['NETWORK', 'TIMEOUT'].includes(e?.code)) {
             if (target) {
               const cached = getPickupSnapshot(actor, target);
@@ -422,7 +423,13 @@ export default {
             const cached = getPickupSnapshot(actor, orderId);
             if (cached) offlineTokenFallback.value = cached;
           }
-          notify(e.message);
+          notify(formatErrorWithTrace(e));
+          if (
+            isConflictError(e) ||
+            ['T0001', 'T0002', 'T0004', 'F0002', 'F0003'].includes(e?.code)
+          ) {
+            void load({ silent: true });
+          }
         }
         return { ok: false };
       } finally {
@@ -448,7 +455,7 @@ export default {
         }
       } catch (e) {
         if (current() && mutStamp === mutationEpoch) {
-          notify(e?.message || '复购失败，请稍后重试');
+          notify(formatErrorWithTrace(e, '复购失败，请稍后重试'));
         }
       } finally {
         if (mutStamp === mutationEpoch) busy.value = false;
@@ -485,7 +492,7 @@ export default {
           }
         } catch (e) {
           if (current() && !heroPickupCode.value) {
-            notify(e?.message || '暂未生成取件码，请进入订单详情查看');
+            notify(formatErrorWithTrace(e, '暂未生成取件码，请进入订单详情查看'));
           }
         } finally {
           if (current()) heroTokenBusy.value = false;

@@ -22,7 +22,11 @@ public class CatalogRepository implements ICatalogRepository {
     @Resource
     private cn.bugstack.ai.infrastructure.redis.DisplayCache cache;
 
-    public record ProductDisplay(String title, String description, String categoryCode, String imageUrl) {}
+    public record ProductDisplay(String title, String description, String categoryCode, String imageUrl, Map<String, Object> attributes) {
+        public ProductDisplay(String title, String description, String categoryCode, String imageUrl) {
+            this(title, description, categoryCode, imageUrl, Map.of());
+        }
+    }
 
     public ProductAggregate findForDisplay(String id) {
         ProductPO facts = dao.productFacts(id);
@@ -33,7 +37,15 @@ public class CatalogRepository implements ICatalogRepository {
             new com.fasterxml.jackson.core.type.TypeReference<ProductDisplay>() {},
             () -> {
                 ProductPO p = dao.product(id, false);
-                return p == null ? null : new ProductDisplay(p.getTitle(), p.getDescription(), p.getCategoryCode(), p.getImageUrl());
+                return p == null
+                    ? null
+                    : new ProductDisplay(
+                          p.getTitle(),
+                          p.getDescription(),
+                          p.getCategoryCode(),
+                          p.getImageUrl(),
+                          ProductAttributesVO.nonNull(p.getAttributesJson()).toCanonicalMap()
+                      );
             }
         );
         if (display == null) return null;
@@ -41,6 +53,7 @@ public class CatalogRepository implements ICatalogRepository {
         facts.setDescription(display.description());
         facts.setCategoryCode(display.categoryCode());
         facts.setImageUrl(display.imageUrl());
+        facts.setAttributesJson(ProductAttributesVO.fromDatabaseMap(display.attributes()));
         return aggregate(facts, dao.skus(List.of(id)));
     }
 
@@ -87,7 +100,9 @@ public class CatalogRepository implements ICatalogRepository {
                     p.getSkuStatus(),
                     p.getImageUrl(),
                     p.getDescription(),
-                    p.getCategoryCode()
+                    p.getCategoryCode(),
+                    p.getAttributesJson(),
+                    p.getSpecAttributesJson()
                 )
             )
             .toList();
@@ -125,6 +140,8 @@ public class CatalogRepository implements ICatalogRepository {
                     .imageUrl(product.getImageUrl())
                     .description(product.getDescription())
                     .categoryCode(product.getCategoryCode())
+                    .attributesJson(product.getAttributesJson())
+                    .specAttributesJson(sku.getSpecAttributesJson())
                     .build()
             );
         }
@@ -176,8 +193,19 @@ public class CatalogRepository implements ICatalogRepository {
             p.getVersion(),
             ss
                 .stream()
-                .map(s -> new ProductSkuEntity(s.getId(), s.getSpecKey(), s.getPriceCent(), s.getStatus(), s.getVersion()))
-                .toList()
+                .map(s ->
+                    new ProductSkuEntity(
+                        s.getId(),
+                        s.getSpecKey(),
+                        s.getPriceCent(),
+                        s.getStatus(),
+                        s.getVersion(),
+                        SkuSpecAttributesVO.nonNull(s.getSpecAttributesJson())
+                    )
+                )
+                .toList(),
+            ProductAttributesVO.nonNull(p.getAttributesJson()),
+            p.getCreatedAt()
         );
     }
 
@@ -192,6 +220,8 @@ public class CatalogRepository implements ICatalogRepository {
             .imageUrl(p.getImageUrl())
             .status(p.getStatus())
             .version(p.getVersion())
+            .createdAt(p.getCreatedAt())
+            .attributesJson(p.getAttributes())
             .build();
     }
 
@@ -205,6 +235,7 @@ public class CatalogRepository implements ICatalogRepository {
             .priceCent(s.priceCent())
             .status(s.status())
             .version(s.version())
+            .specAttributesJson(s.specAttributes())
             .build();
     }
 }

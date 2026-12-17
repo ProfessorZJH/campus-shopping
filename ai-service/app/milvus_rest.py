@@ -24,6 +24,7 @@ from .provider import (
     build_outbound_headers,
     has_control_chars,
 )
+from .provider_http import shared_ssl_context
 
 
 MAX_MILVUS_REQUEST_BYTES = 16 * 1024 * 1024
@@ -66,6 +67,7 @@ class MilvusRestClient:
         "describe_collection": "/v2/vectordb/collections/describe",
         "load_collection": "/v2/vectordb/collections/load",
         "drop_collection": "/v2/vectordb/collections/drop",
+        "create_index": "/v2/vectordb/indexes/create",
         "query": "/v2/vectordb/entities/query",
         "insert": "/v2/vectordb/entities/insert",
         "upsert": "/v2/vectordb/entities/upsert",
@@ -128,13 +130,19 @@ class MilvusRestClient:
             clock=self._clock,
         )
         self._owns_client = client is None
-        self._client = client or httpx.Client(
-            base_url=uri.rstrip("/"),
-            timeout=self._timeout,
-            trust_env=False,
-            follow_redirects=False,
-            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
-        )
+        if client is not None:
+            self._client = client
+        else:
+            client_kwargs: dict[str, Any] = {
+                "base_url": uri.rstrip("/"),
+                "timeout": self._timeout,
+                "trust_env": False,
+                "follow_redirects": False,
+                "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16),
+            }
+            if httpx.Client is _REAL_HTTPX_CLIENT:
+                client_kwargs["verify"] = shared_ssl_context()
+            self._client = httpx.Client(**client_kwargs)
 
     def reset_circuit_breaker(self) -> None:
         self._breaker.reset()
@@ -337,7 +345,7 @@ class MilvusRestClient:
             if isinstance(max_length, bool) or not isinstance(max_length, int) or not 1 <= max_length <= 65535:
                 raise ValueError("Milvus max_length is invalid")
             params["max_length"] = int(max_length)
-        payload = {
+        payload: dict[str, Any] = {
             "collectionName": name,
             "dimension": dimension,
             "idType": normalized_id_type,
@@ -347,7 +355,16 @@ class MilvusRestClient:
             "autoId": bool(auto_id),
             "params": params,
         }
+        if kwargs.get("index_params") is not None:
+            payload["indexParams"] = kwargs["index_params"]
         return self._post("create_collection", payload)
+
+    def create_index(self, collection_name: str, index_params: Sequence[dict[str, Any]]) -> Any:
+        payload = {
+            "collectionName": self._validate_collection_name(collection_name),
+            "indexParams": list(index_params),
+        }
+        return self._post("create_index", payload)
 
     def describe_collection(self, collection_name: str) -> dict[str, Any]:
         data = self._post("describe_collection", self._collection_payload(collection_name))

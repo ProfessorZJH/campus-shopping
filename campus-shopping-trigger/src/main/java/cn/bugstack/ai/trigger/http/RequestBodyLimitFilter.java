@@ -1,6 +1,5 @@
 package cn.bugstack.ai.trigger.http;
 
-import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.*;
@@ -16,7 +15,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** 对 JSON/base64 上传按路由设置读取上限，同时严格拦截畸形 Content-Length 与未知长度分块流溢出。 */
@@ -209,34 +207,16 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
         return digits.substring(idx);
     }
 
-    private void writeErrorSafely(HttpServletResponse response, int status, ResponseCode code) throws IOException {
-        if (response.isCommitted()) {
-            return;
-        }
-        response.resetBuffer();
-        try {
-            ApiErrorWriter.write(mapper, response, status, code);
-        } catch (IllegalStateException outputStreamAlreadyOpened) {
-            response.setStatus(status);
-            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            byte[] payload = mapper.writeValueAsBytes(Response.<Void>builder().code(code.getCode()).info(code.getInfo()).build());
-            ServletOutputStream out = response.getOutputStream();
-            out.write(payload);
-            out.flush();
-        }
-    }
-
     @Override
     protected void doFilterInternal(HttpServletRequest r, HttpServletResponse p, FilterChain c) throws IOException, ServletException {
         long maxBytes = resolveMaxBodyBytes(r);
         ContentLengthDecision decision = inspectDeclaredContentLength(r, maxBytes);
         if (decision == ContentLengthDecision.TOO_LARGE) {
-            writeErrorSafely(p, 413, ResponseCode.REQUEST_TOO_LARGE);
+            ApiErrorWriter.write(mapper, p, ResponseCode.REQUEST_TOO_LARGE);
             return;
         }
         if (decision == ContentLengthDecision.INVALID) {
-            writeErrorSafely(p, 400, ResponseCode.ILLEGAL_PARAMETER);
+            ApiErrorWriter.write(mapper, p, ResponseCode.ILLEGAL_PARAMETER);
             return;
         }
         BoundedBodyRequestWrapper wrapped = new BoundedBodyRequestWrapper(r, maxBytes);
@@ -245,14 +225,14 @@ public final class RequestBodyLimitFilter extends OncePerRequestFilter {
         } catch (IOException | ServletException | RuntimeException e) {
             if (wrapped.isExceeded() || isTooLarge(e)) {
                 if (!p.isCommitted()) {
-                    writeErrorSafely(p, 413, ResponseCode.REQUEST_TOO_LARGE);
+                    ApiErrorWriter.write(mapper, p, ResponseCode.REQUEST_TOO_LARGE);
                     return;
                 }
             }
             throw e;
         }
         if (wrapped.isExceeded() && !p.isCommitted()) {
-            writeErrorSafely(p, 413, ResponseCode.REQUEST_TOO_LARGE);
+            ApiErrorWriter.write(mapper, p, ResponseCode.REQUEST_TOO_LARGE);
         }
     }
 

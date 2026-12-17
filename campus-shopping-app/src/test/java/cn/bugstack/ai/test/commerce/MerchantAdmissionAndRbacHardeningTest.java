@@ -217,26 +217,28 @@ class MerchantAdmissionAndRbacHardeningTest {
         var controller = new MerchantApplicationController();
         ReflectionTestUtils.setField(controller, "admission", admission);
         ReflectionTestUtils.setField(controller, "access", access);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(mapper))
+            .build();
 
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requireAdmin("buyer-1");
 
-        // 未登录访问管理员审核/停用接口（即使请求体缺失必填字段），先返回 A0004
+        // 未登录访问管理员审核/停用接口（即使请求体缺失必填字段），先返回 HTTP 401 + A0004
         mvc.perform(post("/api/v1/admin/merchant-applications/app-1/review").contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value("A0004"));
         mvc.perform(post("/api/v1/admin/merchants/m1/state").contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value("A0004"));
 
-        // 非管理员携带非法空参数，仍必须先被 requireAdmin 拦截为 A0006
+        // 非管理员携带非法空参数，仍必须先被 requireAdmin 拦截为 HTTP 403 + A0006
         mvc.perform(
             post("/api/v1/admin/merchant-applications/app-1/review")
                 .principal(() -> "buyer-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
         mvc.perform(
             post("/api/v1/admin/merchants/m1/state")
@@ -244,7 +246,7 @@ class MerchantAdmissionAndRbacHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
 
         verifyNoInteractions(admission);
@@ -256,7 +258,7 @@ class MerchantAdmissionAndRbacHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"active\":false,\"reason\":\"违规\"}")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value("A0004"));
     }
 
@@ -365,21 +367,23 @@ class MerchantAdmissionAndRbacHardeningTest {
         var controller = new RoleController();
         ReflectionTestUtils.setField(controller, "roleService", roleService);
         ReflectionTestUtils.setField(controller, "authorization", access);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(mapper))
+            .build();
 
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("clerk", "m1", MerchantPermissions.ROLE_MANAGE);
 
-        // 未授权调用者即使 roleCode 为 null，也先返回 A0006
+        // 未授权调用者即使 roleCode 为 null，也先返回 HTTP 403 + A0006
         mvc.perform(
             put("/api/v1/merchants/m1/rbac/members/u2/role")
                 .principal(() -> "clerk")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"roleCode\":null}")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
 
-        // 内置角色编辑/删除返回 A0006
+        // 内置角色编辑/删除返回 HTTP 403 + A0006
         byte[] validRoleJson = mapper.writeValueAsBytes(Map.of("name", "尝试覆盖", "permissions", List.of("product.read")));
         mvc.perform(
             put("/api/v1/merchants/m1/rbac/roles/OWNER")
@@ -387,10 +391,10 @@ class MerchantAdmissionAndRbacHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRoleJson)
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
         mvc.perform(delete("/api/v1/merchants/m1/rbac/roles/CLERK").principal(() -> "owner"))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
 
         // PUT /roles/{空白} 绝不退化为创建角色
@@ -400,7 +404,7 @@ class MerchantAdmissionAndRbacHardeningTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(validRoleJson)
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("0002"));
 
         verify(roleRepo, never()).createRole(anyString(), anyString(), anyString(), anySet());
@@ -469,12 +473,14 @@ class MerchantAdmissionAndRbacHardeningTest {
         var controller = new WorkspaceController();
         ReflectionTestUtils.setField(controller, "access", access);
         ReflectionTestUtils.setField(controller, "workspaceQuery", workspaceQuery);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(mapper))
+            .build();
 
         // 未登录 / 空白主体拦截
-        mvc.perform(get("/api/v1/workspace")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+        mvc.perform(get("/api/v1/workspace")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("A0004"));
         mvc.perform(get("/api/v1/invitations").principal(() -> "  "))
-            .andExpect(status().isOk())
+            .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value("A0004"));
 
         // 空快照安全序列化
@@ -607,21 +613,23 @@ class MerchantAdmissionAndRbacHardeningTest {
         var controller = new MerchantApplicationController();
         ReflectionTestUtils.setField(controller, "admission", admission);
         ReflectionTestUtils.setField(controller, "access", access);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(mapper))
+            .build();
 
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("clerk", "m1", "store.manage");
 
-        // 无 store.manage 权限的调用方携带非法 Base64 或空请求体，必须先被拦截为 A0006（不触发解码或 AI0004/0002）
+        // 无 store.manage 权限的调用方携带非法 Base64 或空请求体，必须先被拦截为 HTTP 403 + A0006（不触发解码或 AI0004/0002）
         mvc.perform(
             post("/api/v1/merchants/ m1 /store/images")
                 .principal(() -> "clerk")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"base64\":\"!!!invalid-base64!!!\"}")
         )
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("A0006"));
-        assertEquals("A0006", controller.updateProfile(" m1 ", null, () -> "clerk").getCode());
-        assertEquals("A0006", controller.storeImage(" m1 ", null, () -> "clerk").getCode());
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.updateProfile(" m1 ", null, () -> "clerk"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.storeImage(" m1 ", null, () -> "clerk"));
         verifyNoInteractions(admission);
 
         // Case 入口在参数校验前先执行 requireAdmin / requirePermission，且控制字符 actor 返回 A0004
@@ -679,12 +687,12 @@ class MerchantAdmissionAndRbacHardeningTest {
         ReflectionTestUtils.setField(controller, "authorization", access);
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(access).requirePermission("clerk", "m1", MerchantPermissions.ROLE_MANAGE);
 
-        assertEquals("A0006", controller.createRole("m1", null, () -> "clerk").getCode());
-        assertEquals("A0006", controller.updateRole("m1", CUSTOM_ROLE, null, () -> "clerk").getCode());
-        assertEquals("A0006", controller.assign("m1", "u2", null, () -> "clerk").getCode());
-        assertEquals("0002", controller.createRole("m1", null, () -> "owner").getCode());
-        assertEquals("0002", controller.updateRole("m1", CUSTOM_ROLE, null, () -> "owner").getCode());
-        assertEquals("0002", controller.assign("m1", "u2", null, () -> "owner").getCode());
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.createRole("m1", null, () -> "clerk"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.updateRole("m1", CUSTOM_ROLE, null, () -> "clerk"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.assign("m1", "u2", null, () -> "clerk"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.createRole("m1", null, () -> "owner"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.updateRole("m1", CUSTOM_ROLE, null, () -> "owner"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.assign("m1", "u2", null, () -> "owner"));
 
         // RoleController.roles 对含 null 元素的权限集合零 NPE
         var mockRoleService = mock(IRoleService.class);
@@ -759,10 +767,10 @@ class MerchantAdmissionAndRbacHardeningTest {
 
         // 3. WorkspaceController.invite / revoke 在参数错误前先验 Owner 权限
         doThrow(new AppException(ResponseCode.AUTH_FORBIDDEN)).when(controllerAccess).requireMember("clerk", "m1", true);
-        assertEquals("A0006", controller.invite("m1", null, () -> "clerk").getCode());
-        assertEquals("A0006", controller.revoke("m1", "u2\r\n", () -> "clerk").getCode());
-        assertEquals("0002", controller.invite("m1", null, () -> "owner").getCode());
-        assertEquals("0002", controller.revoke("m1", "u2\r\n", () -> "owner").getCode());
-        assertEquals("0002", controller.accept("inv\r\n", () -> "u1").getCode());
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.invite("m1", null, () -> "clerk"));
+        assertCode(ResponseCode.AUTH_FORBIDDEN, () -> controller.revoke("m1", "u2\r\n", () -> "clerk"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.invite("m1", null, () -> "owner"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.revoke("m1", "u2\r\n", () -> "owner"));
+        assertCode(ResponseCode.ILLEGAL_PARAMETER, () -> controller.accept("inv\r\n", () -> "u1"));
     }
 }

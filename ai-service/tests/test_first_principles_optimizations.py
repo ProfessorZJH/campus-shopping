@@ -22,9 +22,9 @@ from app.stream_security import StreamSecurityBuffer, detect_sensitive_violation
 
 
 def _make_store(tmp_path, *, llm_key: str = 'stub-llm-key', embedding_key: str = ''):
+    del tmp_path
     settings = Settings(
         api_key='unit-test-service-key-0000000000',
-        db_path=str(tmp_path / 'knowledge.sqlite3'),
         llm_key=llm_key,
         llm_url='https://llm.invalid/v1',
         llm_model='deepseek-chat',
@@ -323,7 +323,6 @@ def test_b3_configurable_embedding_dimensions_isolates_cache_and_forwards_payloa
     # 1) 非法维度被配置校验拒绝
     bad = Settings(
         api_key='unit-test-service-key-0000000000',
-        db_path=str(tmp_path / 'bad.sqlite3'),
         embedding_dimensions=32,
     )
     with pytest.raises(ValueError, match='EMBEDDING_DIMENSIONS'):
@@ -332,7 +331,6 @@ def test_b3_configurable_embedding_dimensions_isolates_cache_and_forwards_payloa
     # 2) 不同维度产生隔离的 model_tag 与 Redis 缓存键，并在 /embeddings 请求体中透传 dimensions
     s512 = Settings(
         api_key='unit-test-service-key-0000000000',
-        db_path=str(tmp_path / 'k512.sqlite3'),
         embedding_url='https://embed.invalid/v1',
         embedding_key='stub-embed-key',
         embedding_model='text-embedding-v3',
@@ -370,7 +368,6 @@ def test_embedding_fallback_model_and_proxy_validation(tmp_path, monkeypatch):
     # 1) EMBEDDING_PROXY 安全边界：放行本机回环 HTTP，拒绝远端明文代理与内嵌凭据
     ok_proxy = Settings(
         api_key='unit-test-service-key-0000000000',
-        db_path=str(tmp_path / 'proxy-ok.sqlite3'),
         embedding_url='https://generativelanguage.googleapis.com/v1beta/openai',
         embedding_key='stub-embed-key',
         embedding_model='gemini-embedding-2',

@@ -328,7 +328,7 @@ public class OrderRepository implements IOrderRepository {
             task.run();
             return true;
         }
-        var lock = redis.security().getLock(redis.namespace() + ":lock:order-expiry-scan");
+        var lock = redis.client().getLock(redis.namespace() + ":lock:order-expiry-scan");
         boolean acquired;
         try {
             acquired = lock.tryLock();

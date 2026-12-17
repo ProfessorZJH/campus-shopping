@@ -105,12 +105,12 @@ class ApiProtocolIntegrationTest {
     }
 
     @Test
-    void controllerBusinessValidationKeepsHttp200() throws Exception {
+    void controllerBusinessValidationReturnsStandardHttp400() throws Exception {
         mvc.perform(put("/api/v1/cart").with(user(ACTOR)).with(csrf()).contentType("application/json").content("{\"quantity\":1}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("0002"));
         mvc.perform(post("/api/v1/auth/register").with(csrf()).contentType("application/json").content("{}"))
-            .andExpect(status().isOk())
+            .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("0002"));
     }
 

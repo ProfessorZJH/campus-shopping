@@ -61,13 +61,30 @@ def verify():
         check(schemas[name]['properties'][field]['maxLength'] == maximum,
               f'{name}.{field} 规范化后长度上限 {maximum}')
     code_values = module.error_codes()
-    check(schemas['ResponseCode']['enum'] == [code for _,code,_ in code_values],
+    check(schemas['ResponseCode']['enum'] == [code for _, code, _, _ in code_values],
           '机器错误码与 Java 枚举逐项一致且无重复')
+    check(schemas['ResponseCode'].get('x-httpStatuses') == [http for _, _, http, _ in code_values]
+          and all(http == 200 or 400 <= http <= 599 for _, _, http, _ in code_values),
+          'ResponseCode HTTP 状态码与 Java 枚举一致且范围合法')
+    error_schema = schemas['ErrorResponse']
+    check({'code', 'info', 'data', 'traceId'} <= set(error_schema['required'])
+          and 'traceId' in error_schema['properties'] and 'details' in error_schema['properties'],
+          'ErrorResponse 声明 traceId 与可选白名单 details')
+    required_errors = {'400', '401', '403', '404', '405', '406', '409', '413', '415', '422', '429', '500', '503'}
     for path, verbs in spec['paths'].items():
         for method, operation in verbs.items():
-            check_statuses = {'400','401','403','404','405','406','413','415','503'}
-            assert check_statuses <= set(operation['responses']), (path, method)
-    check(True, '协议错误、鉴权和认证依赖故障均有 JSON 错误 schema')
+            responses = operation['responses']
+            assert required_errors <= set(responses), (path, method)
+            success_keys = [k for k in ('200', '201', '204') if k in responses]
+            assert len(success_keys) == 1, (path, method, success_keys)
+            if success_keys[0] == '204':
+                assert 'content' not in responses['204'], (path, method)
+            else:
+                s_schema = responses[success_keys[0]]['content']['application/json']['schema']
+                assert 'oneOf' not in s_schema and s_schema['properties']['code']['const'] == '0000', (path, method)
+            for err_status in required_errors:
+                assert responses[err_status]['content']['application/json']['schema'] == {'$ref': '#/components/schemas/ErrorResponse'}, (path, method, err_status)
+    check(True, '全部路由遵循 200/201/204 成功与 4xx/5xx ErrorResponse 契约（无 HTTP 200 失败分支）')
     product_path = spec['paths']['/api/v1/merchants/{merchantId}/products']
     create = product_path['post']['requestBody']['content']['application/json']['schema']
     edit = spec['paths']['/api/v1/merchants/{merchantId}/products/{productId}']['put']['requestBody']['content']['application/json']['schema']

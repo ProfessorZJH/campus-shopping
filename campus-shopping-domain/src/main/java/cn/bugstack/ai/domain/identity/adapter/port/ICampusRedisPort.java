@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-/** 双 Redis（安全实例 + 展示/榜单/实时事件缓存实例）协同端口。 */
+/** 单 Redis 7.4（安全与履约状态 + 展示/榜单/实时事件缓存）协同端口（ADR-026）。 */
 public interface ICampusRedisPort {
     String nextPickupQueueCode(String storeId);
 
@@ -50,4 +50,9 @@ public interface ICampusRedisPort {
     void saveExpiryCursor(String cursor);
 
     RedisTelemetryVO telemetry();
+
+    /** 因 75% 内存水位熔断而主动跳过写入的非关键缓存次数。 */
+    default long cacheWritesShed() {
+        return 0L;
+    }
 }

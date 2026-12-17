@@ -6,6 +6,7 @@
       "path": "/api/v1/admin/aftersales",
       "controller": "AfterSaleController.java",
       "handler": "platformAfterSales",
+      "successStatus": 200,
       "responseType": "List<AfterSaleResponseDTO>",
       "inputs": [
         {
@@ -37,6 +38,7 @@
       "path": "/api/v1/admin/aftersales/page",
       "controller": "AfterSaleController.java",
       "handler": "platformAfterSalesPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<AfterSaleResponseDTO>",
       "inputs": [
         {
@@ -65,340 +67,10 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/admin/ai/providers",
-      "controller": "AdminAiProviderController.java",
-      "handler": "listProviders",
-      "responseType": "AiProviderListResponseDTO",
-      "inputs": [],
-      "access": "platform-admin",
-      "csrf": false
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/providers",
-      "controller": "AdminAiProviderController.java",
-      "handler": "createProvider",
-      "responseType": "AiProviderMutationResponseDTO",
-      "inputs": [
-        {
-          "in": "body",
-          "name": "request",
-          "type": "CreateAiProviderRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/providers/models/discover",
-      "controller": "AdminAiProviderController.java",
-      "handler": "discoverModels",
-      "responseType": "AiProviderModelDiscoveryResponseDTO",
-      "inputs": [
-        {
-          "in": "body",
-          "name": "request",
-          "type": "DiscoverAiModelsRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/admin/ai/providers/presets",
-      "controller": "AdminAiProviderController.java",
-      "handler": "presets",
-      "responseType": "List<AiProviderPresetResponseDTO>",
-      "inputs": [],
-      "access": "platform-admin",
-      "csrf": false
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/providers/probe",
-      "controller": "AdminAiProviderController.java",
-      "handler": "probe",
-      "responseType": "AiProviderProbeResponseDTO",
-      "inputs": [
-        {
-          "in": "body",
-          "name": "request",
-          "type": "ProbeAiProviderRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/admin/ai/providers/{providerId}",
-      "controller": "AdminAiProviderController.java",
-      "handler": "deleteProvider",
-      "responseType": "AiSyncResultResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/admin/ai/providers/{providerId}",
-      "controller": "AdminAiProviderController.java",
-      "handler": "updateProvider",
-      "responseType": "AiProviderMutationResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "UpdateAiProviderRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/providers/{providerId}/keys",
-      "controller": "AdminAiProviderController.java",
-      "handler": "createKey",
-      "responseType": "AiProviderKeyMutationResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "CreateAiProviderKeyRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/providers/{providerId}/keys/batch",
-      "controller": "AdminAiProviderController.java",
-      "handler": "batchCreateKeys",
-      "responseType": "BatchCreateAiProviderKeysResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "BatchCreateAiProviderKeysRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/v1/admin/ai/providers/{providerId}/keys/{keyId}",
-      "controller": "AdminAiProviderController.java",
-      "handler": "deleteKey",
-      "responseType": "AiSyncResultResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "path",
-          "name": "keyId",
-          "type": "String",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/admin/ai/providers/{providerId}/keys/{keyId}",
-      "controller": "AdminAiProviderController.java",
-      "handler": "updateKey",
-      "responseType": "AiProviderKeyMutationResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "path",
-          "name": "keyId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "UpdateAiProviderKeyRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/admin/ai/providers/{providerId}/models",
-      "controller": "AdminAiProviderController.java",
-      "handler": "saveProviderModels",
-      "responseType": "AiProviderModelCatalogResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "providerId",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "SaveAiProviderModelsRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/admin/ai/routing",
-      "controller": "AdminAiProviderController.java",
-      "handler": "getRouting",
-      "responseType": "AiRoutingOverviewResponseDTO",
-      "inputs": [],
-      "access": "platform-admin",
-      "csrf": false
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/admin/ai/routing/observability",
-      "controller": "AdminAiProviderController.java",
-      "handler": "observability",
-      "responseType": "AiRoutingObservabilityResponseDTO",
-      "inputs": [],
-      "access": "platform-admin",
-      "csrf": false
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/routing/sync",
-      "controller": "AdminAiProviderController.java",
-      "handler": "syncRouting",
-      "responseType": "AiSyncResultResponseDTO",
-      "inputs": [],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "PUT",
-      "path": "/api/v1/admin/ai/routing/{capability}",
-      "controller": "AdminAiProviderController.java",
-      "handler": "updateRouting",
-      "responseType": "AiRoutingMutationResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "capability",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "UpdateAiRoutingPolicyRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/routing/{capability}/playground",
-      "controller": "AdminAiProviderController.java",
-      "handler": "playground",
-      "responseType": "AiRoutingPlaygroundResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "capability",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "AiRoutingPlaygroundRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/admin/ai/routing/{capability}/reset-health",
-      "controller": "AdminAiProviderController.java",
-      "handler": "resetHealth",
-      "responseType": "AiSyncResultResponseDTO",
-      "inputs": [
-        {
-          "in": "path",
-          "name": "capability",
-          "type": "String",
-          "required": true
-        },
-        {
-          "in": "body",
-          "name": "request",
-          "type": "ResetAiHealthRequestDTO",
-          "required": true
-        }
-      ],
-      "access": "platform-admin",
-      "csrf": true
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/admin/audit-logs",
       "controller": "AuditController.java",
       "handler": "adminAuditLogs",
+      "successStatus": 200,
       "responseType": "AuditLogPageResponseDTO",
       "inputs": [
         {
@@ -453,6 +125,7 @@
       "path": "/api/v1/admin/categories",
       "controller": "CatalogController.java",
       "handler": "category",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -470,6 +143,7 @@
       "path": "/api/v1/admin/governance/overview",
       "controller": "PlatformGovernanceController.java",
       "handler": "overview",
+      "successStatus": 200,
       "responseType": "PlatformGovernanceOverviewResponseDTO",
       "inputs": [
         {
@@ -487,6 +161,7 @@
       "path": "/api/v1/admin/merchant-applications",
       "controller": "MerchantApplicationController.java",
       "handler": "pending",
+      "successStatus": 200,
       "responseType": "List<AdmissionResponseDTO>",
       "inputs": [
         {
@@ -518,6 +193,7 @@
       "path": "/api/v1/admin/merchant-applications/page",
       "controller": "MerchantApplicationController.java",
       "handler": "pendingPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<AdmissionResponseDTO>",
       "inputs": [
         {
@@ -556,6 +232,7 @@
       "path": "/api/v1/admin/merchant-applications/{applicationId}/review",
       "controller": "MerchantApplicationController.java",
       "handler": "review",
+      "successStatus": 200,
       "responseType": "MerchantResponseDTO",
       "inputs": [
         {
@@ -579,6 +256,7 @@
       "path": "/api/v1/admin/merchants",
       "controller": "MerchantApplicationController.java",
       "handler": "allMerchants",
+      "successStatus": 200,
       "responseType": "List<MerchantResponseDTO>",
       "inputs": [
         {
@@ -604,6 +282,7 @@
       "path": "/api/v1/admin/merchants/page",
       "controller": "MerchantApplicationController.java",
       "handler": "adminMerchantsPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<MerchantResponseDTO>",
       "inputs": [
         {
@@ -636,6 +315,7 @@
       "path": "/api/v1/admin/merchants/{merchantId}/state",
       "controller": "MerchantApplicationController.java",
       "handler": "merchantState",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -659,6 +339,7 @@
       "path": "/api/v1/admin/observability/snapshot",
       "controller": "ObservabilityController.java",
       "handler": "snapshot",
+      "successStatus": 200,
       "responseType": "ObservabilitySnapshotResponseDTO",
       "inputs": [],
       "access": "platform-admin",
@@ -669,6 +350,7 @@
       "path": "/api/v1/admin/orders",
       "controller": "OrderController.java",
       "handler": "platformOrders",
+      "successStatus": 200,
       "responseType": "List<OrderResponseDTO>",
       "inputs": [
         {
@@ -700,6 +382,7 @@
       "path": "/api/v1/admin/orders/page",
       "controller": "OrderController.java",
       "handler": "platformOrdersPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<OrderResponseDTO>",
       "inputs": [
         {
@@ -738,6 +421,7 @@
       "path": "/api/v1/admin/orders/{orderId}/refund-decision",
       "controller": "AfterSaleController.java",
       "handler": "platformDecide",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -761,6 +445,7 @@
       "path": "/api/v1/admin/products",
       "controller": "CatalogController.java",
       "handler": "adminProducts",
+      "successStatus": 200,
       "responseType": "List<ProductResponseDTO>",
       "inputs": [
         {
@@ -799,6 +484,7 @@
       "path": "/api/v1/admin/products/page",
       "controller": "CatalogController.java",
       "handler": "adminProductPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<ProductResponseDTO>",
       "inputs": [
         {
@@ -837,6 +523,7 @@
       "path": "/api/v1/admin/products/{productId}/unpublish",
       "controller": "CatalogController.java",
       "handler": "forceUnpublish",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -854,6 +541,7 @@
       "path": "/api/v1/admin/redis-telemetry",
       "controller": "DiscoveryController.java",
       "handler": "redisTelemetry",
+      "successStatus": 200,
       "responseType": "RedisTelemetryResponseDTO",
       "inputs": [],
       "access": "platform-admin",
@@ -864,6 +552,7 @@
       "path": "/api/v1/admin/statistics",
       "controller": "OrderController.java",
       "handler": "platformStatistics",
+      "successStatus": 200,
       "responseType": "StatisticsResponseDTO",
       "inputs": [],
       "access": "platform-admin",
@@ -874,6 +563,7 @@
       "path": "/api/v1/admin/statistics/operations",
       "controller": "OrderController.java",
       "handler": "platformOperationsStatistics",
+      "successStatus": 200,
       "responseType": "OperationsStatisticsResponseDTO",
       "inputs": [
         {
@@ -898,6 +588,7 @@
       "path": "/api/v1/ai/chat",
       "controller": "ShoppingAiController.java",
       "handler": "chat",
+      "successStatus": 200,
       "responseType": "ChatResponseDTO",
       "inputs": [
         {
@@ -915,6 +606,7 @@
       "path": "/api/v1/ai/conversations",
       "controller": "ShoppingAiController.java",
       "handler": "conversations",
+      "successStatus": 200,
       "responseType": "List<ConversationResponseDTO>",
       "inputs": [
         {
@@ -940,6 +632,7 @@
       "path": "/api/v1/ai/conversations/{conversationId}",
       "controller": "ShoppingAiController.java",
       "handler": "renameConversation",
+      "successStatus": 200,
       "responseType": "ConversationResponseDTO",
       "inputs": [
         {
@@ -963,6 +656,7 @@
       "path": "/api/v1/ai/conversations/{conversationId}/messages",
       "controller": "ShoppingAiController.java",
       "handler": "history",
+      "successStatus": 200,
       "responseType": "List<MessageResponseDTO>",
       "inputs": [
         {
@@ -980,6 +674,7 @@
       "path": "/api/v1/ai/conversations/{conversationId}/proposals",
       "controller": "ShoppingAiController.java",
       "handler": "proposals",
+      "successStatus": 200,
       "responseType": "List<ProposalResponseDTO>",
       "inputs": [
         {
@@ -997,6 +692,7 @@
       "path": "/api/v1/ai/conversations/{conversationId}/turn/cancel",
       "controller": "ShoppingAiController.java",
       "handler": "cancelTurn",
+      "successStatus": 200,
       "responseType": "ConversationTurnStatusResponseDTO",
       "inputs": [
         {
@@ -1014,6 +710,7 @@
       "path": "/api/v1/ai/conversations/{conversationId}/turn/status",
       "controller": "ShoppingAiController.java",
       "handler": "turnStatus",
+      "successStatus": 200,
       "responseType": "ConversationTurnStatusResponseDTO",
       "inputs": [
         {
@@ -1031,6 +728,7 @@
       "path": "/api/v1/ai/debug/retrieval",
       "controller": "ShoppingAiController.java",
       "handler": "debugRetrieval",
+      "successStatus": 200,
       "responseType": "KnowledgeDebugResponseDTO",
       "inputs": [
         {
@@ -1048,6 +746,7 @@
       "path": "/api/v1/ai/image-search",
       "controller": "ShoppingAiController.java",
       "handler": "imageSearch",
+      "successStatus": 200,
       "responseType": "ImageSearchResponseDTO",
       "inputs": [
         {
@@ -1065,6 +764,7 @@
       "path": "/api/v1/ai/proposals/{proposalId}/confirm",
       "controller": "ShoppingAiController.java",
       "handler": "confirm",
+      "successStatus": 200,
       "responseType": "ProposalResponseDTO",
       "inputs": [
         {
@@ -1088,6 +788,7 @@
       "path": "/api/v1/ai/proposals/{proposalId}/reject",
       "controller": "ShoppingAiController.java",
       "handler": "reject",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1105,6 +806,7 @@
       "path": "/api/v1/auth/csrf",
       "controller": "AuthController.java",
       "handler": "csrf",
+      "successStatus": 200,
       "responseType": "CsrfTokenResponseDTO",
       "inputs": [],
       "access": "anonymous",
@@ -1115,6 +817,7 @@
       "path": "/api/v1/auth/login",
       "controller": "AuthController.java",
       "handler": "login",
+      "successStatus": 200,
       "responseType": "CurrentUserResponseDTO",
       "inputs": [
         {
@@ -1132,6 +835,7 @@
       "path": "/api/v1/auth/logout",
       "controller": "AuthController.java",
       "handler": "logout",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [],
       "access": "authenticated + domain ACL",
@@ -1142,6 +846,7 @@
       "path": "/api/v1/auth/me",
       "controller": "AuthController.java",
       "handler": "me",
+      "successStatus": 200,
       "responseType": "CurrentUserResponseDTO",
       "inputs": [],
       "access": "authenticated + domain ACL",
@@ -1152,6 +857,7 @@
       "path": "/api/v1/auth/register",
       "controller": "AuthController.java",
       "handler": "register",
+      "successStatus": 201,
       "responseType": "RegisterResponseDTO",
       "inputs": [
         {
@@ -1169,6 +875,7 @@
       "path": "/api/v1/cart",
       "controller": "CartController.java",
       "handler": "cart",
+      "successStatus": 200,
       "responseType": "List<CartResponseDTO>",
       "inputs": [],
       "access": "authenticated + domain ACL",
@@ -1179,6 +886,7 @@
       "path": "/api/v1/cart",
       "controller": "CartController.java",
       "handler": "add",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1196,6 +904,7 @@
       "path": "/api/v1/cart",
       "controller": "CartController.java",
       "handler": "set",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1213,6 +922,7 @@
       "path": "/api/v1/cart/{skuId}",
       "controller": "CartController.java",
       "handler": "delete",
+      "successStatus": 204,
       "responseType": "Void",
       "inputs": [
         {
@@ -1230,6 +940,7 @@
       "path": "/api/v1/categories",
       "controller": "CatalogController.java",
       "handler": "categories",
+      "successStatus": 200,
       "responseType": "List<CategoryResponseDTO>",
       "inputs": [],
       "access": "anonymous",
@@ -1240,6 +951,7 @@
       "path": "/api/v1/discovery/home",
       "controller": "DiscoveryController.java",
       "handler": "home",
+      "successStatus": 200,
       "responseType": "DiscoveryHomeResponseDTO",
       "inputs": [],
       "access": "anonymous",
@@ -1250,6 +962,7 @@
       "path": "/api/v1/favorites",
       "controller": "DiscoveryController.java",
       "handler": "favorites",
+      "successStatus": 200,
       "responseType": "List<ProductResponseDTO>",
       "inputs": [],
       "access": "authenticated + domain ACL",
@@ -1260,6 +973,7 @@
       "path": "/api/v1/invitations",
       "controller": "WorkspaceController.java",
       "handler": "invitations",
+      "successStatus": 200,
       "responseType": "List<InvitationResponseDTO>",
       "inputs": [
         {
@@ -1285,6 +999,7 @@
       "path": "/api/v1/invitations/{id}/accept",
       "controller": "WorkspaceController.java",
       "handler": "accept",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1302,6 +1017,7 @@
       "path": "/api/v1/knowledge/bases",
       "controller": "KnowledgeController.java",
       "handler": "bases",
+      "successStatus": 200,
       "responseType": "List<KnowledgeBaseResponseDTO>",
       "inputs": [],
       "access": "authenticated + domain ACL",
@@ -1312,6 +1028,7 @@
       "path": "/api/v1/knowledge/bases",
       "controller": "KnowledgeController.java",
       "handler": "createBase",
+      "successStatus": 201,
       "responseType": "KnowledgeBaseResponseDTO",
       "inputs": [
         {
@@ -1329,6 +1046,7 @@
       "path": "/api/v1/knowledge/bases/{baseId}/documents",
       "controller": "KnowledgeController.java",
       "handler": "documents",
+      "successStatus": 200,
       "responseType": "List<KnowledgeDocumentResponseDTO>",
       "inputs": [
         {
@@ -1360,6 +1078,7 @@
       "path": "/api/v1/knowledge/bases/{baseId}/documents",
       "controller": "KnowledgeController.java",
       "handler": "upload",
+      "successStatus": 201,
       "responseType": "KnowledgeDocumentResponseDTO",
       "inputs": [
         {
@@ -1383,6 +1102,7 @@
       "path": "/api/v1/knowledge/bases/{baseId}/documents/page",
       "controller": "KnowledgeController.java",
       "handler": "documentsPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<KnowledgeDocumentResponseDTO>",
       "inputs": [
         {
@@ -1414,6 +1134,7 @@
       "path": "/api/v1/knowledge/documents/{documentId}",
       "controller": "KnowledgeController.java",
       "handler": "document",
+      "successStatus": 200,
       "responseType": "KnowledgeDocumentResponseDTO",
       "inputs": [
         {
@@ -1431,6 +1152,7 @@
       "path": "/api/v1/knowledge/documents/{documentId}/index",
       "controller": "KnowledgeController.java",
       "handler": "index",
+      "successStatus": 200,
       "responseType": "KnowledgeDocumentResponseDTO",
       "inputs": [
         {
@@ -1448,6 +1170,7 @@
       "path": "/api/v1/knowledge/documents/{documentId}/publish",
       "controller": "KnowledgeController.java",
       "handler": "publish",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1465,6 +1188,7 @@
       "path": "/api/v1/knowledge/documents/{documentId}/withdraw",
       "controller": "KnowledgeController.java",
       "handler": "withdraw",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1482,6 +1206,7 @@
       "path": "/api/v1/merchant-applications",
       "controller": "MerchantApplicationController.java",
       "handler": "submit",
+      "successStatus": 201,
       "responseType": "SubmitMerchantApplicationResponseDTO",
       "inputs": [
         {
@@ -1506,6 +1231,7 @@
       "path": "/api/v1/merchant-applications/mine",
       "controller": "MerchantApplicationController.java",
       "handler": "mine",
+      "successStatus": 200,
       "responseType": "List<AdmissionResponseDTO>",
       "inputs": [
         {
@@ -1531,6 +1257,7 @@
       "path": "/api/v1/merchant-applications/mine/page",
       "controller": "MerchantApplicationController.java",
       "handler": "minePage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<AdmissionResponseDTO>",
       "inputs": [
         {
@@ -1556,6 +1283,7 @@
       "path": "/api/v1/merchants/public",
       "controller": "MerchantApplicationController.java",
       "handler": "publicMerchants",
+      "successStatus": 200,
       "responseType": "List<MerchantResponseDTO>",
       "inputs": [
         {
@@ -1581,6 +1309,7 @@
       "path": "/api/v1/merchants/public/page",
       "controller": "MerchantApplicationController.java",
       "handler": "publicMerchantsPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<MerchantResponseDTO>",
       "inputs": [
         {
@@ -1606,6 +1335,7 @@
       "path": "/api/v1/merchants/public/{merchantId}",
       "controller": "MerchantApplicationController.java",
       "handler": "publicMerchant",
+      "successStatus": 200,
       "responseType": "MerchantResponseDTO",
       "inputs": [
         {
@@ -1623,6 +1353,7 @@
       "path": "/api/v1/merchants/{merchantId}/aftersales",
       "controller": "AfterSaleController.java",
       "handler": "merchantAfterSales",
+      "successStatus": 200,
       "responseType": "List<AfterSaleResponseDTO>",
       "inputs": [
         {
@@ -1660,6 +1391,7 @@
       "path": "/api/v1/merchants/{merchantId}/aftersales/page",
       "controller": "AfterSaleController.java",
       "handler": "merchantAfterSalesPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<AfterSaleResponseDTO>",
       "inputs": [
         {
@@ -1697,6 +1429,7 @@
       "path": "/api/v1/merchants/{merchantId}/audit-logs",
       "controller": "AuditController.java",
       "handler": "merchantAuditLogs",
+      "successStatus": 200,
       "responseType": "AuditLogPageResponseDTO",
       "inputs": [
         {
@@ -1751,6 +1484,7 @@
       "path": "/api/v1/merchants/{merchantId}/images",
       "controller": "CatalogController.java",
       "handler": "image",
+      "successStatus": 200,
       "responseType": "ProductImageUploadDTO",
       "inputs": [
         {
@@ -1774,6 +1508,7 @@
       "path": "/api/v1/merchants/{merchantId}/insights",
       "controller": "MerchantInsightsController.java",
       "handler": "merchantInsights",
+      "successStatus": 200,
       "responseType": "MerchantInsightsResponseDTO",
       "inputs": [
         {
@@ -1798,6 +1533,7 @@
       "path": "/api/v1/merchants/{merchantId}/invitations",
       "controller": "WorkspaceController.java",
       "handler": "invite",
+      "successStatus": 201,
       "responseType": "InvitationResponseDTO",
       "inputs": [
         {
@@ -1821,6 +1557,7 @@
       "path": "/api/v1/merchants/{merchantId}/members",
       "controller": "WorkspaceController.java",
       "handler": "members",
+      "successStatus": 200,
       "responseType": "List<MembershipResponseDTO>",
       "inputs": [
         {
@@ -1838,6 +1575,7 @@
       "path": "/api/v1/merchants/{merchantId}/members/{userId}",
       "controller": "WorkspaceController.java",
       "handler": "revoke",
+      "successStatus": 204,
       "responseType": "Void",
       "inputs": [
         {
@@ -1861,6 +1599,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders",
       "controller": "OrderController.java",
       "handler": "merchantOrders",
+      "successStatus": 200,
       "responseType": "List<OrderResponseDTO>",
       "inputs": [
         {
@@ -1898,6 +1637,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/page",
       "controller": "OrderController.java",
       "handler": "merchantOrdersPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<OrderResponseDTO>",
       "inputs": [
         {
@@ -1949,6 +1689,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/{orderId}/after-sale-history",
       "controller": "AfterSaleController.java",
       "handler": "merchantAfterSaleHistory",
+      "successStatus": 200,
       "responseType": "List<OrderEventResponseDTO>",
       "inputs": [
         {
@@ -1972,6 +1713,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/{orderId}/prepare",
       "controller": "FulfillmentController.java",
       "handler": "prepare",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -1995,6 +1737,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/{orderId}/ready",
       "controller": "FulfillmentController.java",
       "handler": "ready",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2018,6 +1761,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/{orderId}/refund-decision",
       "controller": "AfterSaleController.java",
       "handler": "merchantDecide",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2047,6 +1791,7 @@
       "path": "/api/v1/merchants/{merchantId}/orders/{orderId}/verify",
       "controller": "FulfillmentController.java",
       "handler": "verify",
+      "successStatus": 200,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2076,6 +1821,7 @@
       "path": "/api/v1/merchants/{merchantId}/pickups/quick-verify",
       "controller": "FulfillmentController.java",
       "handler": "quickVerify",
+      "successStatus": 200,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2099,6 +1845,7 @@
       "path": "/api/v1/merchants/{merchantId}/products",
       "controller": "CatalogController.java",
       "handler": "managed",
+      "successStatus": 200,
       "responseType": "List<ProductResponseDTO>",
       "inputs": [
         {
@@ -2130,6 +1877,7 @@
       "path": "/api/v1/merchants/{merchantId}/products",
       "controller": "CatalogController.java",
       "handler": "create",
+      "successStatus": 201,
       "responseType": "ProductResponseDTO",
       "inputs": [
         {
@@ -2153,6 +1901,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/page",
       "controller": "CatalogController.java",
       "handler": "managedPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<ProductResponseDTO>",
       "inputs": [
         {
@@ -2210,6 +1959,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/{productId}",
       "controller": "CatalogController.java",
       "handler": "edit",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2239,6 +1989,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/{productId}/publish",
       "controller": "CatalogController.java",
       "handler": "publish",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2268,6 +2019,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/{productId}/skus",
       "controller": "CatalogController.java",
       "handler": "addSku",
+      "successStatus": 200,
       "responseType": "ProductResponseDTO",
       "inputs": [
         {
@@ -2297,6 +2049,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/{productId}/skus/{skuId}/price",
       "controller": "CatalogController.java",
       "handler": "price",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2332,6 +2085,7 @@
       "path": "/api/v1/merchants/{merchantId}/products/{productId}/skus/{skuId}/status",
       "controller": "CatalogController.java",
       "handler": "skuStatus",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2367,6 +2121,7 @@
       "path": "/api/v1/merchants/{merchantId}/profile",
       "controller": "MerchantApplicationController.java",
       "handler": "updateProfile",
+      "successStatus": 200,
       "responseType": "MerchantResponseDTO",
       "inputs": [
         {
@@ -2390,6 +2145,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/members/{userId}/role",
       "controller": "RoleController.java",
       "handler": "assign",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2419,6 +2175,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/permissions",
       "controller": "RoleController.java",
       "handler": "permissions",
+      "successStatus": 200,
       "responseType": "List<PermissionResponseDTO>",
       "inputs": [
         {
@@ -2436,6 +2193,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/roles",
       "controller": "RoleController.java",
       "handler": "roles",
+      "successStatus": 200,
       "responseType": "List<RoleResponseDTO>",
       "inputs": [
         {
@@ -2453,6 +2211,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/roles",
       "controller": "RoleController.java",
       "handler": "createRole",
+      "successStatus": 201,
       "responseType": "RoleResponseDTO",
       "inputs": [
         {
@@ -2476,6 +2235,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/roles/{code}",
       "controller": "RoleController.java",
       "handler": "deleteRole",
+      "successStatus": 204,
       "responseType": "Void",
       "inputs": [
         {
@@ -2499,6 +2259,7 @@
       "path": "/api/v1/merchants/{merchantId}/rbac/roles/{code}",
       "controller": "RoleController.java",
       "handler": "updateRole",
+      "successStatus": 200,
       "responseType": "RoleResponseDTO",
       "inputs": [
         {
@@ -2528,6 +2289,7 @@
       "path": "/api/v1/merchants/{merchantId}/statistics",
       "controller": "OrderController.java",
       "handler": "merchantStatistics",
+      "successStatus": 200,
       "responseType": "StatisticsResponseDTO",
       "inputs": [
         {
@@ -2545,6 +2307,7 @@
       "path": "/api/v1/merchants/{merchantId}/statistics/operations",
       "controller": "OrderController.java",
       "handler": "merchantOperationsStatistics",
+      "successStatus": 200,
       "responseType": "OperationsStatisticsResponseDTO",
       "inputs": [
         {
@@ -2575,6 +2338,7 @@
       "path": "/api/v1/merchants/{merchantId}/stock-movements",
       "controller": "InventoryController.java",
       "handler": "movements",
+      "successStatus": 200,
       "responseType": "List<StockMovementResponseDTO>",
       "inputs": [
         {
@@ -2613,6 +2377,7 @@
       "path": "/api/v1/merchants/{merchantId}/stock-movements/page",
       "controller": "InventoryController.java",
       "handler": "movementsPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<StockMovementResponseDTO>",
       "inputs": [
         {
@@ -2651,6 +2416,7 @@
       "path": "/api/v1/merchants/{merchantId}/stocks",
       "controller": "InventoryController.java",
       "handler": "stocks",
+      "successStatus": 200,
       "responseType": "List<StockResponseDTO>",
       "inputs": [
         {
@@ -2682,6 +2448,7 @@
       "path": "/api/v1/merchants/{merchantId}/stocks/page",
       "controller": "InventoryController.java",
       "handler": "stocksPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<StockResponseDTO>",
       "inputs": [
         {
@@ -2726,6 +2493,7 @@
       "path": "/api/v1/merchants/{merchantId}/stocks/{skuId}/replenish",
       "controller": "InventoryController.java",
       "handler": "replenish",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2762,6 +2530,7 @@
       "path": "/api/v1/merchants/{merchantId}/store/images",
       "controller": "MerchantApplicationController.java",
       "handler": "storeImage",
+      "successStatus": 200,
       "responseType": "ProductImageUploadDTO",
       "inputs": [
         {
@@ -2785,6 +2554,7 @@
       "path": "/api/v1/orders",
       "controller": "OrderController.java",
       "handler": "mine",
+      "successStatus": 200,
       "responseType": "List<OrderResponseDTO>",
       "inputs": [
         {
@@ -2816,6 +2586,7 @@
       "path": "/api/v1/orders",
       "controller": "OrderController.java",
       "handler": "checkout",
+      "successStatus": 201,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2840,6 +2611,7 @@
       "path": "/api/v1/orders/page",
       "controller": "OrderController.java",
       "handler": "minePage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<OrderResponseDTO>",
       "inputs": [
         {
@@ -2871,6 +2643,7 @@
       "path": "/api/v1/orders/{orderId}",
       "controller": "OrderController.java",
       "handler": "detail",
+      "successStatus": 200,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2888,6 +2661,7 @@
       "path": "/api/v1/orders/{orderId}/appeal",
       "controller": "AfterSaleController.java",
       "handler": "appeal",
+      "successStatus": 200,
       "responseType": "Void",
       "inputs": [
         {
@@ -2905,6 +2679,7 @@
       "path": "/api/v1/orders/{orderId}/cancel",
       "controller": "OrderController.java",
       "handler": "cancel",
+      "successStatus": 200,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2922,6 +2697,7 @@
       "path": "/api/v1/orders/{orderId}/pay",
       "controller": "OrderController.java",
       "handler": "pay",
+      "successStatus": 200,
       "responseType": "OrderResponseDTO",
       "inputs": [
         {
@@ -2946,6 +2722,7 @@
       "path": "/api/v1/orders/{orderId}/pickup-token",
       "controller": "FulfillmentController.java",
       "handler": "token",
+      "successStatus": 200,
       "responseType": "TokenResponseDTO",
       "inputs": [
         {
@@ -2963,6 +2740,7 @@
       "path": "/api/v1/orders/{orderId}/refunds",
       "controller": "AfterSaleController.java",
       "handler": "requestRefund",
+      "successStatus": 201,
       "responseType": "AfterSaleResponseDTO",
       "inputs": [
         {
@@ -2986,6 +2764,7 @@
       "path": "/api/v1/orders/{orderId}/reviews",
       "controller": "OrderController.java",
       "handler": "submitReview",
+      "successStatus": 200,
       "responseType": "List<ProductReviewResponseDTO>",
       "inputs": [
         {
@@ -3009,6 +2788,7 @@
       "path": "/api/v1/products",
       "controller": "CatalogController.java",
       "handler": "products",
+      "successStatus": 200,
       "responseType": "List<ProductResponseDTO>",
       "inputs": [
         {
@@ -3065,6 +2845,7 @@
       "path": "/api/v1/products/page",
       "controller": "CatalogController.java",
       "handler": "productPage",
+      "successStatus": 200,
       "responseType": "PageResponseDTO<ProductResponseDTO>",
       "inputs": [
         {
@@ -3128,6 +2909,7 @@
       "path": "/api/v1/products/{productId}",
       "controller": "CatalogController.java",
       "handler": "detail",
+      "successStatus": 200,
       "responseType": "ProductResponseDTO",
       "inputs": [
         {
@@ -3145,6 +2927,7 @@
       "path": "/api/v1/products/{productId}/favorite",
       "controller": "DiscoveryController.java",
       "handler": "removeFavorite",
+      "successStatus": 204,
       "responseType": "FavoriteStatusResponseDTO",
       "inputs": [
         {
@@ -3162,6 +2945,7 @@
       "path": "/api/v1/products/{productId}/favorite",
       "controller": "DiscoveryController.java",
       "handler": "favoriteStatus",
+      "successStatus": 200,
       "responseType": "FavoriteStatusResponseDTO",
       "inputs": [
         {
@@ -3179,6 +2963,7 @@
       "path": "/api/v1/products/{productId}/favorite",
       "controller": "DiscoveryController.java",
       "handler": "addFavorite",
+      "successStatus": 200,
       "responseType": "FavoriteStatusResponseDTO",
       "inputs": [
         {
@@ -3196,6 +2981,7 @@
       "path": "/api/v1/products/{productId}/recommendations",
       "controller": "DiscoveryController.java",
       "handler": "recommendations",
+      "successStatus": 200,
       "responseType": "ProductRecommendationsResponseDTO",
       "inputs": [
         {
@@ -3213,6 +2999,7 @@
       "path": "/api/v1/products/{productId}/reviews",
       "controller": "CatalogController.java",
       "handler": "reviews",
+      "successStatus": 200,
       "responseType": "ProductReviewSummaryResponseDTO",
       "inputs": [
         {
@@ -3237,6 +3024,7 @@
       "path": "/api/v1/workspace",
       "controller": "WorkspaceController.java",
       "handler": "workspace",
+      "successStatus": 200,
       "responseType": "WorkspaceResponseDTO",
       "inputs": [],
       "access": "authenticated + domain ACL",

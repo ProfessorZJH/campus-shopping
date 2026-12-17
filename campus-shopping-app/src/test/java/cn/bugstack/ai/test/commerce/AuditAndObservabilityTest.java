@@ -25,6 +25,7 @@ import cn.bugstack.ai.trigger.http.ObservabilityMetricsRegistry;
 import cn.bugstack.ai.trigger.http.RequestCorrelationFilter;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import java.security.Principal;
@@ -362,7 +363,9 @@ class AuditAndObservabilityTest {
         AuditQueryCaseImpl queryCase = new AuditQueryCaseImpl(access);
         AuditController controller = new AuditController();
         ReflectionTestUtils.setField(controller, "auditQuery", queryCase);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new ObjectMapper()))
+            .build();
 
         Instant ts = Instant.parse("2026-11-12T08:00:00Z");
         when(access.adminAuditLogs(eq("admin-1"), eq("m-1"), eq("REFUND_APPROVED"), isNull(), any(), any(), isNull(), eq(20))).thenReturn(
@@ -417,15 +420,15 @@ class AuditAndObservabilityTest {
             eq(20)
         );
 
-        // 非法时间格式与超 MySQL DATETIME(3) 范围的时间戳返回业务码 0002
+        // 非法时间格式与超 MySQL DATETIME(3) 范围的时间戳返回 HTTP 400 + 业务码 0002
         for (String badDate : List.of("not-a-date", "0001-01-01", "+10000-01-01T00:00:00Z", "9999-12-31")) {
             mvc.perform(get("/api/v1/admin/audit-logs").param("from", badDate).principal(adminPrincipal))
-                .andExpect(status().isOk())
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("0002"));
         }
 
-        // 未登录拒绝返回 A0004
-        mvc.perform(get("/api/v1/admin/audit-logs")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+        // 未登录拒绝返回 HTTP 401 + A0004
+        mvc.perform(get("/api/v1/admin/audit-logs")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("A0004"));
     }
 
     @Test
@@ -693,7 +696,9 @@ class AuditAndObservabilityTest {
         ReflectionTestUtils.setField(controller, "metrics", registry);
         ObservabilityMetricsEndpoint endpoint = new ObservabilityMetricsEndpoint(access, registry);
 
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller, endpoint)
+            .setControllerAdvice(new cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler(new ObjectMapper()))
+            .build();
         Principal admin = () -> "admin-1";
         Principal student = () -> "student-1";
         Principal disabledAdmin = () -> "disabled-admin";
@@ -707,11 +712,13 @@ class AuditAndObservabilityTest {
             .andExpect(jsonPath("$.data.routes[0].route").value("/api/v1/categories"));
 
         // 非管理员、停用账号与匿名 JSON 快照拒绝
-        mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student)).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0006"));
+        mvc.perform(get("/api/v1/admin/observability/snapshot").principal(student))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("A0006"));
         mvc.perform(get("/api/v1/admin/observability/snapshot").principal(disabledAdmin))
-            .andExpect(status().isOk())
+            .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value(ResponseCode.AUTH_ACCOUNT_DISABLED.getCode()));
-        mvc.perform(get("/api/v1/admin/observability/snapshot")).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("A0004"));
+        mvc.perform(get("/api/v1/admin/observability/snapshot")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("A0004"));
 
         // 管理员 Prometheus 文本抓取
         mvc.perform(get("/api/v1/admin/observability/metrics").principal(admin))

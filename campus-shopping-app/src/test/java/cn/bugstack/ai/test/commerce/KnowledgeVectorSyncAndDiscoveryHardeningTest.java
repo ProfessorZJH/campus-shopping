@@ -11,6 +11,7 @@ import cn.bugstack.ai.api.dto.DocumentUploadRequestDTO;
 import cn.bugstack.ai.cases.catalog.ICatalogQueryCase;
 import cn.bugstack.ai.cases.catalog.impl.DiscoveryCaseImpl;
 import cn.bugstack.ai.cases.catalog.impl.DiscoveryRankingPolicy;
+import cn.bugstack.ai.cases.catalog.impl.ProductVectorMutationSupport;
 import cn.bugstack.ai.cases.catalog.model.ProductCatalogChangedEvent;
 import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.catalog.model.ProductSnapshot;
@@ -29,19 +30,24 @@ import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IAiResourceRepository;
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IKnowledgeRepository;
+import cn.bugstack.ai.domain.shoppingai.adapter.repository.IVectorSyncRepository;
 import cn.bugstack.ai.domain.shoppingai.model.aggregate.KnowledgePublicationAggregate;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeBaseVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeIndexAttemptVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.ProductVectorStateVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.shoppingai.service.impl.KnowledgeServiceImpl;
 import cn.bugstack.ai.trigger.http.KnowledgeController;
-import cn.bugstack.ai.trigger.job.ProductVectorSyncJob;
+import cn.bugstack.ai.trigger.job.VectorSyncCompensator;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.PreDestroy;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Clock;
@@ -74,9 +80,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Wave 5C 综合安全与韧性回归测试：
+ * Wave 5C + Wave 2 综合安全与韧性回归测试：
  * 1. Knowledge ACL 严密隔离、鉴权先于载荷校验、控制字符清洗、版本链不变量与 index_attempt 栅栏；
- * 2. ProductVectorSyncJob 失败绝不推进成功时间、重入互斥、超大批次封顶、日志零泄露与优雅停机；
+ * 2. VectorSyncCompensator + ProductVectorMutationSupport 失败绝不推进成功时间、重入互斥、批次封顶、日志零泄露与优雅停机；
  * 3. DiscoveryRankingPolicy 数值安全/防溢出/稳定破平与 DiscoveryCaseImpl 停业商户/下架商品拦截及降级。
  */
 class KnowledgeVectorSyncAndDiscoveryHardeningTest {
@@ -164,11 +170,26 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("text/html")
             .base64("!!!NOT-VALID-BASE64!!!")
             .build();
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(platformBase.id(), badBase64Req, principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.document(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.index(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.publish(platformDoc.id(), principal("owner-a")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.withdraw(platformDoc.id(), principal("owner-a")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(platformBase.id(), badBase64Req, principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.document(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.index(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.publish(platformDoc.id(), principal("owner-a"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.withdraw(platformDoc.id(), principal("owner-a"))).getCode()
+        );
 
         // 非管理员在 managedBases 与 readableScope 中完全不可见 PLATFORM_INTERNAL；管理员可见
         when(access.memberships("owner-a")).thenReturn(List.of(new MembershipVO("merchant-a", "owner-a", "OWNER", "ACTIVE")));
@@ -218,20 +239,41 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("application/octet-stream")
             .base64("not@base64!")
             .build();
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), malformedReq, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), null, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.publish(pendingDoc.id(), principal("owner-b")).getCode());
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.withdraw(pendingDoc.id(), principal("owner-b")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), null, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.documents(internalBase.id(), -5, 999, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.documentsPage(internalBase.id(), -5, 999, principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.publish(pendingDoc.id(), principal("owner-b"))).getCode()
+        );
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.withdraw(pendingDoc.id(), principal("owner-b"))).getCode()
+        );
 
         // 3) 仅具备 knowledge.read 的店员即使携带坏载荷也不能绕过写权限先得到 UPLOAD_INVALID
-        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), knowledgeController.upload(internalBase.id(), malformedReq, principal("clerk-read")).getCode());
+        assertEquals(
+            ResponseCode.AUTH_FORBIDDEN.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("clerk-read"))).getCode()
+        );
 
         // 4) 已停用账号即使携带畸形载荷或空引用也先返回 AUTH_ACCOUNT_DISABLED
         assertEquals(
             ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(),
-            knowledgeController.upload(internalBase.id(), malformedReq, principal("disabled-user")).getCode()
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), malformedReq, principal("disabled-user"))).getCode()
         );
         assertEquals(
             ResponseCode.AUTH_ACCOUNT_DISABLED.getCode(),
@@ -245,7 +287,10 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
             .contentType("text/plain")
             .base64("!!!invalid-base64!!!")
             .build();
-        assertEquals(ResponseCode.UPLOAD_INVALID.getCode(), knowledgeController.upload(internalBase.id(), authBadBase64, principal("owner-a")).getCode());
+        assertEquals(
+            ResponseCode.UPLOAD_INVALID.getCode(),
+            assertThrows(AppException.class, () -> knowledgeController.upload(internalBase.id(), authBadBase64, principal("owner-a"))).getCode()
+        );
 
         // 6) 跨商户与无成员买家调用 readableScope / citationDocuments 严禁透出 MERCHANT_INTERNAL
         knowledgeCase.index("owner-a", pendingDoc.id());
@@ -391,72 +436,111 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
 
     @Test
     void productVectorSyncFailureAndPartialFailureNeverAdvanceLastSuccessAndNeverLeakSecrets() {
-        var catalog = mock(ICatalogService.class);
+        var repo = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
         var resources = mockResources();
-        var job = new ProductVectorSyncJob(catalog, ai);
-        ReflectionTestUtils.setField(job, "resources", resources);
+        var comp = new VectorSyncCompensator(repo, ai);
+        ReflectionTestUtils.setField(comp, "resources", resources);
+        comp.setJitterEnabled(false);
+
+        byte[] vec = unitVec4d();
+        ProductVectorStateVO initRow = vectorRow("p-init", true, 1L);
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(initRow))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p-init", 1L, initRow.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
+        );
+        when(
+            repo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
 
         // 先建立一次基线成功时间 T1
-        when(catalog.recallByIds(List.of("p-init"))).thenReturn(List.of(aggregate("p-init", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-init", "PRODUCT_PUBLISHED"));
-        job.drainDirty();
-        Instant baselineSuccess = job.lastSuccess();
+        comp.onProductCatalogChanged(new ProductCatalogChangedEvent("p-init", "PRODUCT_PUBLISHED"));
+        assertTrue(comp.runCoordinated());
+        Instant baselineSuccess = comp.lastSuccess();
         assertNotNull(baselineSuccess);
-        assertNull(job.lastFailure());
+        assertNull(comp.lastFailure());
 
-        var logger = (Logger) LoggerFactory.getLogger(ProductVectorSyncJob.class);
+        var logger = (Logger) LoggerFactory.getLogger(VectorSyncCompensator.class);
         var capture = new ListAppender<ILoggingEvent>();
         capture.start();
         logger.addAppender(capture);
         try {
-            // 1) 部分失败：indexProducts 成功但 deleteProducts 抛携带密钥与下游正文的异常 -> 严禁更新 lastSuccess
-            when(catalog.recallByIds(List.of("p-live", "p-stale"))).thenReturn(List.of(aggregate("p-live", "m-1", "PUBLISHED", 100L, "ACTIVE")));
+            // 1) 部分失败：p-live 嵌入落库成功，但 p-stale 驱逐抛携带密钥与下游正文的异常 -> 严禁更新 lastSuccess
+            ProductVectorStateVO liveRow = vectorRow("p-live", true, 1L);
+            ProductVectorStateVO staleRow = vectorRow("p-stale", false, 2L);
+            when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+                .thenReturn(List.of(liveRow, staleRow))
+                .thenReturn(List.of());
+            when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+                new VectorSyncModels.EmbedBatchResult(
+                    "emb@4d",
+                    4,
+                    List.of(new VectorSyncModels.EmbeddedVector("p-live", 1L, liveRow.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+                )
+            );
             doThrow(new IllegalStateException("POST https://user:secret_pass@qdrant.internal/delete token=sk-secret-xyz"))
                 .when(ai)
-                .deleteProducts(List.of("p-stale"));
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-live", "PRODUCT_UPDATED"));
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-stale", "PRODUCT_UNPUBLISHED"));
-            job.drainDirty();
+                .invalidateProductVectors(anyList());
 
-            assertEquals(baselineSuccess, job.lastSuccess());
-            assertNotNull(job.lastFailure());
-            assertEquals(1, job.failures());
-            assertEquals(1, job.incrementalSynced());
-            assertEquals(2, job.pendingDirtyCount());
+            assertFalse(comp.runCoordinated());
+            assertEquals(baselineSuccess, comp.lastSuccess());
+            assertNotNull(comp.lastFailure());
+            assertEquals(1L, comp.failures());
+            assertEquals(2L, comp.syncedProducts());
+            assertEquals(0L, comp.deletedProducts());
 
-            // 2) 全量扫描第 1 页成功、第 2 页失败 -> 严禁更新 lastSuccess 且游标停留在第 1 页末尾
-            List<String> page1 = IntStream.range(0, 40)
-                .mapToObj(i -> String.format("p%04d", i))
+            // 2) 多批次补偿：第 1 批成功、第 2 批嵌入抛携带 Bearer 凭据异常 -> 严禁更新 lastSuccess
+            List<ProductVectorStateVO> batch1 = IntStream.range(0, 32)
+                .mapToObj(i -> vectorRow(String.format("p%04d", i), true, 1L))
                 .toList();
-            List<String> page2 = List.of("p0040");
-            when(catalog.scanIdsAfter("", 40)).thenReturn(page1);
-            when(catalog.scanIdsAfter("p0039", 40)).thenReturn(page2);
-            when(catalog.recallByIds(page1)).thenReturn(
-                page1
-                    .stream()
-                    .map(id -> aggregate(id, "m-1", "PUBLISHED", 100L, "ACTIVE"))
-                    .toList()
+            List<ProductVectorStateVO> batch2 = List.of(vectorRow("p0040", true, 1L));
+            when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+                .thenReturn(batch1)
+                .thenReturn(batch2);
+            when(ai.embedVectors(eq("passage"), argThat(items -> items != null && items.size() == 32))).thenAnswer(inv -> {
+                List<VectorSyncModels.EmbedItem> items = inv.getArgument(1);
+                return new VectorSyncModels.EmbedBatchResult(
+                    "emb@4d",
+                    4,
+                    items
+                        .stream()
+                        .map(it ->
+                            new VectorSyncModels.EmbeddedVector(it.id(), it.sourceVersion(), it.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d)
+                        )
+                        .toList()
+                );
+            });
+            when(ai.embedVectors(eq("passage"), argThat(items -> items != null && items.size() == 1))).thenThrow(
+                new IllegalStateException("Bearer TOP_SECRET_KEY page2 body")
             );
-            when(catalog.recallByIds(page2)).thenReturn(List.of(aggregate("p0040", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-            doNothing()
-                .when(ai)
-                .indexProducts(argThat(items -> items.size() == 40));
-            doThrow(new IllegalStateException("Bearer TOP_SECRET_KEY page2 body"))
-                .when(ai)
-                .indexProducts(argThat(items -> items.size() == 1));
 
-            job.refresh();
-            assertEquals(baselineSuccess, job.lastSuccess());
-            assertNotNull(job.lastFailure());
-            assertEquals(2, job.failures());
-            assertEquals("p0039", resources.productSyncCursor());
+            assertFalse(comp.runCoordinated());
+            assertEquals(baselineSuccess, comp.lastSuccess());
+            assertNotNull(comp.lastFailure());
+            assertEquals(2L, comp.failures());
 
             // 3) 协调器本身抛异常也不得逃逸终止调度线程，且不得推进 lastSuccess
-            doThrow(new IllegalStateException("redis://:REDIS_SECRET@internal:6379")).when(resources).coordinateProductSync(any());
-            assertDoesNotThrow(job::refresh);
-            assertEquals(baselineSuccess, job.lastSuccess());
-            assertEquals(3, job.failures());
+            doThrow(new IllegalStateException("redis://:REDIS_SECRET@internal:6379")).when(resources).coordinateVectorSync(any());
+            assertDoesNotThrow(comp::runCoordinated);
+            assertEquals(baselineSuccess, comp.lastSuccess());
+            assertEquals(3L, comp.failures());
 
             for (ILoggingEvent event : capture.list) {
                 assertNull(event.getThrowableProxy());
@@ -475,116 +559,158 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
 
     @Test
     void productVectorSyncGuardsConcurrentOverlapCapsOversizedBatchesAndSupportsGracefulStop() throws Exception {
-        // 1) 并发重入保护（refresh 与 drainDirty 各自防重入）
-        var catalog = mock(ICatalogService.class);
+        // 1) 并发重入保护（compensateOnce 防重入）
+        var repo = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
-        var job = new ProductVectorSyncJob(catalog, ai);
-        ReflectionTestUtils.setField(job, "resources", mockResources());
+        var comp = new VectorSyncCompensator(repo, ai);
+        ReflectionTestUtils.setField(comp, "resources", mockResources());
+        comp.setJitterEnabled(false);
 
+        byte[] vec = unitVec4d();
+        ProductVectorStateVO p1 = vectorRow("p-1", true, 1L);
         CountDownLatch inFlight = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger scanCalls = new AtomicInteger();
-        when(catalog.scanIdsAfter("", 40)).thenAnswer(inv -> {
-            scanCalls.incrementAndGet();
-            inFlight.countDown();
-            assertTrue(release.await(5, TimeUnit.SECONDS));
-            return List.of("p-1");
+        AtomicInteger claimCalls = new AtomicInteger();
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt())).thenAnswer(inv -> {
+            if (claimCalls.incrementAndGet() == 1) {
+                inFlight.countDown();
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+                return List.of(p1);
+            }
+            return List.of();
         });
-        when(catalog.recallByIds(List.of("p-1"))).thenReturn(List.of(aggregate("p-1", "m-1", "PUBLISHED", 100L, "ACTIVE")));
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p-1", 1L, p1.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
+        );
+        when(
+            repo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
 
         var pool = Executors.newFixedThreadPool(2);
         try {
-            Future<?> firstRefresh = pool.submit(job::refresh);
+            Future<Boolean> firstRun = pool.submit(comp::compensateOnce);
             assertTrue(inFlight.await(5, TimeUnit.SECONDS));
-            // 并发重叠触发必须立刻跳过而不是重叠扫描
-            job.refresh();
-            assertEquals(1, job.overlapSkips());
+            // 并发重叠触发必须立刻跳过而不是重叠领取
+            assertFalse(comp.compensateOnce());
+            assertEquals(1L, comp.overlapSkips());
             release.countDown();
-            firstRefresh.get(5, TimeUnit.SECONDS);
-            assertEquals(1, scanCalls.get());
-
-            // 同样验证 drainDirty 并发重入跳过
-            CountDownLatch drainInFlight = new CountDownLatch(1);
-            CountDownLatch drainRelease = new CountDownLatch(1);
-            when(catalog.recallByIds(List.of("p-d1"))).thenAnswer(inv -> {
-                drainInFlight.countDown();
-                assertTrue(drainRelease.await(5, TimeUnit.SECONDS));
-                return List.of(aggregate("p-d1", "m-1", "PUBLISHED", 100L, "ACTIVE"));
-            });
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-d1", "PRODUCT_UPDATED"));
-            Future<?> firstDrain = pool.submit(job::drainDirty);
-            assertTrue(drainInFlight.await(5, TimeUnit.SECONDS));
-            job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-d2", "PRODUCT_UPDATED"));
-            job.drainDirty();
-            assertEquals(2, job.overlapSkips());
-            drainRelease.countDown();
-            firstDrain.get(5, TimeUnit.SECONDS);
-            assertEquals(1, job.pendingDirtyCount());
+            assertTrue(firstRun.get(5, TimeUnit.SECONDS));
+            assertEquals(1L, comp.syncedProducts());
         } finally {
             pool.shutdownNow();
         }
 
-        // 2) 超大批次（catalog 返回 95 条）必须封顶为 40 条分批处理，且过滤控制字符与 UNPUBLISHED 商品
-        var capCatalog = mock(ICatalogService.class);
+        // 2) batchSize 封顶 <= 64、过滤控制字符 ID，且 ProductVectorMutationSupport 对 UNPUBLISHED 商品原子标记 is_active=false + PENDING_DELETE
+        var capRepo = mock(IVectorSyncRepository.class);
         var capAi = mock(IAiEnginePort.class);
-        var capResources = mockResources();
-        var capJob = new ProductVectorSyncJob(capCatalog, capAi);
-        ReflectionTestUtils.setField(capJob, "resources", capResources);
+        var capComp = new VectorSyncCompensator(capRepo, capAi);
+        capComp.setJitterEnabled(false);
+        capComp.setBatchSize(999);
 
-        List<String> oversized = IntStream.range(0, 95)
-            .mapToObj(i -> String.format("p%04d", i))
-            .toList();
-        when(capCatalog.scanIdsAfter("", 40)).thenReturn(oversized);
-        when(capCatalog.scanIdsAfter("p0039", 40)).thenReturn(List.of("p0040", "bad\r\nid", "p-unpub"));
-        when(capCatalog.recallByIds(anyList())).thenAnswer(inv -> {
-            List<String> chunk = inv.getArgument(0);
-            assertTrue(chunk.size() <= 40, "单批送往 recallByIds 严禁超过 40");
-            List<ProductAggregate> out = new ArrayList<>();
-            for (String id : chunk) {
-                if ("p-unpub".equals(id)) {
-                    out.add(aggregate(id, "m-1", "UNPUBLISHED", 100L, "ACTIVE"));
-                } else {
-                    out.add(aggregate(id, "m-1", "PUBLISHED", 100L, "ACTIVE"));
-                }
+        ProductVectorStateVO validRow = vectorRow("p0040", true, 1L);
+        ProductVectorStateVO badCtrlRow = vectorRow("bad\r\nid", true, 1L);
+        ProductVectorStateVO unpubRow = vectorRow("p-unpub", false, 2L);
+        AtomicInteger capClaimCalls = new AtomicInteger();
+        when(capRepo.claimDueProductVectors(anyInt(), anyString(), anyInt())).thenAnswer(inv -> {
+            int requested = inv.getArgument(0);
+            assertTrue(requested <= 64, "单批领取上限严禁超过 64");
+            if (capClaimCalls.incrementAndGet() == 1) {
+                return List.of(validRow, badCtrlRow, unpubRow);
             }
-            return out;
+            return List.of();
         });
-        capJob.refresh();
-        verify(capCatalog).scanIdsAfter("", 40);
-        verify(capCatalog).scanIdsAfter("p0039", 40);
-        verify(capAi).deleteProducts(List.of("p-unpub"));
-        assertNotNull(capJob.lastSuccess());
+        when(capAi.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p0040", 1L, validRow.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
+        );
+        when(
+            capRepo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
+        when(capRepo.completeProductDeleteCas(eq("p-unpub"), eq(2L), anyString(), eq(false))).thenReturn(true);
 
-        // 3) 优雅停机 (@PreDestroy) 与线程中断处理：不留悬挂队列且中断不推进 lastSuccess
-        Method stopMethod = ProductVectorSyncJob.class.getMethod("stop");
+        assertTrue(capComp.compensateOnce());
+        verify(capAi).embedVectors(eq("passage"), argThat(items -> items.size() == 1 && "p0040".equals(items.get(0).id())));
+        verify(capAi).invalidateProductVectors(argThat(items -> items.size() == 1 && "p-unpub".equals(items.get(0).productId())));
+        assertNotNull(capComp.lastSuccess());
+
+        var unpubAgg = aggregate("p-unpub", "m-1", "PUBLISHED", 100L, "ACTIVE");
+        var draftAgg = aggregate("p-unpub", "m-1", "UNPUBLISHED", 100L, "ACTIVE");
+        when(capRepo.upsertProductMutation(eq("p-unpub"), eq("m-1"), eq("daily"), eq(false), anyString(), anyString(), anyString())).thenReturn(unpubRow);
+        List<VectorSyncModels.ProductVectorInvalidationEvent> invalidations = new ArrayList<>();
+        ProductVectorStateVO recorded = ProductVectorMutationSupport.recordProductMutation(
+            capRepo,
+            ev -> {
+                if (ev instanceof VectorSyncModels.ProductVectorInvalidationEvent inv) {
+                    invalidations.add(inv);
+                }
+            },
+            draftAgg,
+            true
+        );
+        assertFalse(recorded.active());
+        assertEquals(ProductVectorStateVO.STATUS_PENDING_DELETE, recorded.syncStatus());
+        assertNotNull(unpubAgg);
+        assertEquals(1, invalidations.size());
+
+        // 3) 优雅停机 (@PreDestroy) 与线程中断处理：不留悬挂唤醒且中断不推进 lastSuccess
+        Method stopMethod = VectorSyncCompensator.class.getMethod("stop");
         assertNotNull(stopMethod.getAnnotation(PreDestroy.class));
 
-        var stopCatalog = mock(ICatalogService.class);
+        var stopRepo = mock(IVectorSyncRepository.class);
         var stopAi = mock(IAiEnginePort.class);
-        var stopJob = new ProductVectorSyncJob(stopCatalog, stopAi);
-        ReflectionTestUtils.setField(stopJob, "resources", mockResources());
-        stopJob.onProductCatalogChanged(new ProductCatalogChangedEvent("p-pending", "PRODUCT_UPDATED"));
-        stopJob.onProductCatalogChanged(new ProductCatalogChangedEvent("bad\0id", "PRODUCT_UPDATED"));
-        assertEquals(1, stopJob.pendingDirtyCount());
-        stopJob.stop();
-        assertTrue(stopJob.isStopping());
-        assertEquals(0, stopJob.pendingDirtyCount());
-        assertFalse(stopJob.isFullSweepRequested());
-        stopJob.onProductCatalogChanged(new ProductCatalogChangedEvent("p-after-stop", "PRODUCT_UPDATED"));
-        stopJob.drainDirty();
-        stopJob.refresh();
-        assertEquals(0, stopJob.pendingDirtyCount());
-        verifyNoInteractions(stopCatalog, stopAi);
+        var stopComp = new VectorSyncCompensator(stopRepo, stopAi);
+        ReflectionTestUtils.setField(stopComp, "resources", mockResources());
+        stopComp.onProductCatalogChanged(new ProductCatalogChangedEvent("p-pending", "PRODUCT_UPDATED"));
+        stopComp.onProductCatalogChanged(new ProductCatalogChangedEvent("bad\0id", "PRODUCT_UPDATED"));
+        assertTrue(stopComp.hasPendingWakeup());
+        assertEquals(1L, stopComp.afterCommitTriggers());
+        stopComp.stop();
+        assertTrue(stopComp.isStopping());
+        assertFalse(stopComp.hasPendingWakeup());
+        stopComp.onProductCatalogChanged(new ProductCatalogChangedEvent("p-after-stop", "PRODUCT_UPDATED"));
+        assertFalse(stopComp.runCoordinated());
+        assertFalse(stopComp.compensateOnce());
+        assertEquals(1L, stopComp.afterCommitTriggers());
+        verifyNoInteractions(stopRepo, stopAi);
 
-        var interruptCatalog = mock(ICatalogService.class);
+        var interruptRepo = mock(IVectorSyncRepository.class);
         var interruptAi = mock(IAiEnginePort.class);
-        var interruptJob = new ProductVectorSyncJob(interruptCatalog, interruptAi);
-        ReflectionTestUtils.setField(interruptJob, "resources", mockResources());
+        var interruptComp = new VectorSyncCompensator(interruptRepo, interruptAi);
+        ReflectionTestUtils.setField(interruptComp, "resources", mockResources());
         Thread.currentThread().interrupt();
         try {
-            interruptJob.refresh();
-            assertNull(interruptJob.lastSuccess());
-            verifyNoInteractions(interruptCatalog, interruptAi);
+            assertFalse(interruptComp.runCoordinated());
+            assertNull(interruptComp.lastSuccess());
+            verifyNoInteractions(interruptRepo, interruptAi);
         } finally {
             assertTrue(Thread.interrupted());
         }
@@ -818,58 +944,76 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
 
     @Test
     void productVectorSyncResetsInProgressOnErrorBreaksStalledInvalidCursorAndPreservesInterruptsOnStop() {
-        // 1) drainDirty 与 refresh 即使抛出 Error，也必须在 finally 中释放互斥标记且绝不推进 lastSuccess
-        var catalog = mock(ICatalogService.class);
+        // 1) compensateOnce 即使抛出 Error，也必须在 finally 中释放运行互斥标记且绝不推进 lastSuccess
+        var repo = mock(IVectorSyncRepository.class);
         var ai = mock(IAiEnginePort.class);
-        var resources = mockResources();
-        var job = new ProductVectorSyncJob(catalog, ai);
-        ReflectionTestUtils.setField(job, "resources", resources);
+        var comp = new VectorSyncCompensator(repo, ai);
+        ReflectionTestUtils.setField(comp, "resources", mockResources());
+        comp.setJitterEnabled(false);
 
-        when(catalog.recallByIds(List.of("p-err"))).thenReturn(List.of(aggregate("p-err", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-        doThrow(new AssertionError("fatal_drain_error")).when(ai).indexProducts(anyList());
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-err", "PRODUCT_UPDATED"));
-        assertThrows(AssertionError.class, job::drainDirty);
-        assertNull(job.lastSuccess());
-        assertEquals(0, job.overlapSkips());
+        byte[] vec = unitVec4d();
+        ProductVectorStateVO errRow = vectorRow("p-err", true, 1L);
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(errRow))
+            .thenReturn(List.of());
+        doThrow(new AssertionError("fatal_embed_error")).when(ai).embedVectors(eq("passage"), anyList());
+        assertThrows(AssertionError.class, comp::compensateOnce);
+        assertFalse(comp.isRunning());
+        assertNull(comp.lastSuccess());
+        assertEquals(0L, comp.overlapSkips());
 
-        // Error 后互斥锁已释放，后续增量同步可正常执行并成功推进
-        reset(ai);
-        when(catalog.recallByIds(List.of("p-recover"))).thenReturn(List.of(aggregate("p-recover", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-        job.onProductCatalogChanged(new ProductCatalogChangedEvent("p-recover", "PRODUCT_UPDATED"));
-        job.drainDirty();
-        Instant afterDrainSuccess = job.lastSuccess();
-        assertNotNull(afterDrainSuccess);
-        assertEquals(0, job.overlapSkips());
+        // Error 后互斥锁已释放，后续补偿可正常执行并成功推进
+        reset(ai, repo);
+        ProductVectorStateVO recoverRow = vectorRow("p-recover", true, 1L);
+        when(repo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(List.of(recoverRow))
+            .thenReturn(List.of());
+        when(ai.embedVectors(eq("passage"), anyList())).thenReturn(
+            new VectorSyncModels.EmbedBatchResult(
+                "emb@4d",
+                4,
+                List.of(new VectorSyncModels.EmbeddedVector("p-recover", 1L, recoverRow.contentHash(), vec, VectorSyncModels.encodeBase64(vec), 1.0d))
+            )
+        );
+        when(
+            repo.completeProductVectorCas(
+                anyString(),
+                anyLong(),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyInt(),
+                any(),
+                anyDouble(),
+                anyBoolean(),
+                anyString()
+            )
+        ).thenReturn(true);
+        assertTrue(comp.compensateOnce());
+        assertNotNull(comp.lastSuccess());
+        assertEquals(0L, comp.overlapSkips());
 
-        when(catalog.scanIdsAfter("", 40)).thenThrow(new AssertionError("fatal_refresh_error"));
-        assertThrows(AssertionError.class, job::refresh);
-        assertEquals(afterDrainSuccess, job.lastSuccess());
-
-        reset(catalog);
-        when(catalog.scanIdsAfter("", 40)).thenReturn(List.of("p-recover"));
-        when(catalog.recallByIds(List.of("p-recover"))).thenReturn(List.of(aggregate("p-recover", "m-1", "PUBLISHED", 100L, "ACTIVE")));
-        job.refresh();
-        assertEquals(0, job.overlapSkips());
-
-        // 2) 全量扫描整页（40 条）均为非法控制字符导致 nextCursor 为空时，必须立即中断防空转 100 页且不推进 lastSuccess
-        var stallCatalog = mock(ICatalogService.class);
+        // 2) 整页均为非法控制字符 ID 时，安全过滤且立即收敛，绝不传给远程 AI 引擎
+        var stallRepo = mock(IVectorSyncRepository.class);
         var stallAi = mock(IAiEnginePort.class);
-        var stallJob = new ProductVectorSyncJob(stallCatalog, stallAi);
-        ReflectionTestUtils.setField(stallJob, "resources", mockResources());
-        List<String> invalidFullPage = IntStream.range(0, 40)
-            .mapToObj(i -> "bad\r\nid-" + i)
+        var stallComp = new VectorSyncCompensator(stallRepo, stallAi);
+        ReflectionTestUtils.setField(stallComp, "resources", mockResources());
+        stallComp.setJitterEnabled(false);
+        List<ProductVectorStateVO> invalidFullPage = IntStream.range(0, 32)
+            .mapToObj(i -> vectorRow("bad\r\nid-" + i, true, 1L))
             .toList();
-        when(stallCatalog.scanIdsAfter("", 40)).thenReturn(invalidFullPage);
-        stallJob.refresh();
-        verify(stallCatalog, times(1)).scanIdsAfter("", 40);
-        verifyNoInteractions(stallAi);
-        assertNull(stallJob.lastSuccess());
+        when(stallRepo.claimDueProductVectors(anyInt(), anyString(), anyInt()))
+            .thenReturn(invalidFullPage)
+            .thenReturn(List.of());
+        assertTrue(stallComp.compensateOnce());
+        verify(stallAi, never()).embedVectors(anyString(), anyList());
+        verify(stallAi, never()).invalidateProductVectors(anyList());
 
         // 3) @PreDestroy stop() 绝不吞掉当前线程中断标志
         Thread.currentThread().interrupt();
         try {
-            stallJob.stop();
-            assertTrue(stallJob.isStopping());
+            stallComp.stop();
+            assertTrue(stallComp.isStopping());
             assertTrue(Thread.currentThread().isInterrupted());
         } finally {
             assertTrue(Thread.interrupted());
@@ -1045,17 +1189,47 @@ class KnowledgeVectorSyncAndDiscoveryHardeningTest {
         return new ProductReadModel(snapshot, "门店-" + merchantId, Map.of("sku-" + id, availableStock), List.of());
     }
 
+    private static byte[] unitVec4d() {
+        ByteBuffer buf = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putFloat(1.0f).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+        return buf.array();
+    }
+
+    private static ProductVectorStateVO vectorRow(String id, boolean active, long version) {
+        String text = "商品 " + id;
+        return new ProductVectorStateVO(
+            id,
+            "m-1",
+            "daily",
+            active,
+            version,
+            0L,
+            0L,
+            VectorSyncModels.sha256Hex(text),
+            "",
+            text,
+            "{\"minPriceCent\":100,\"attributes\":{}}",
+            "",
+            0,
+            null,
+            0.0d,
+            active ? ProductVectorStateVO.STATUS_PENDING : ProductVectorStateVO.STATUS_PENDING_DELETE,
+            "lease-1",
+            null,
+            0,
+            null,
+            "",
+            null
+        );
+    }
+
     private static IAiResourceRepository mockResources() {
         var resources = mock(IAiResourceRepository.class);
-        var cursor = new AtomicReference<>("");
-        when(resources.productSyncCursor()).thenAnswer(call -> cursor.get());
-        doAnswer(call -> {
-            cursor.set(call.getArgument(0));
-            return null;
-        })
-            .when(resources)
-            .saveProductSyncCursor(anyString());
         when(resources.coordinateProductSync(any())).thenAnswer(call -> {
+            ((Runnable) call.getArgument(0)).run();
+            return true;
+        });
+        when(resources.coordinateVectorSync(any())).thenAnswer(call -> {
             ((Runnable) call.getArgument(0)).run();
             return true;
         });

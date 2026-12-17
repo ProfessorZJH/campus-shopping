@@ -78,9 +78,9 @@ def test_readiness_auth_storage_and_dependency_recovery(tmp_path):
             assert client.get('/ready').json()['dependencies']['knowledge.index']['state'] == 'DEGRADED'
             dependency(False)
             assert client.get('/ready').json()['dependencies']['knowledge.index']['state'] == 'UP'
-            app.state.store.db.close()
+            app.state.store.vector_source.close()
             assert client.get('/ready').status_code == 503
-            # lifespan仍会调用close，SQLite重复close是幂等的。
+            # lifespan仍会调用close，重复close是幂等的。
         finally:
             with lock:
                 counts.clear()
@@ -150,7 +150,7 @@ def test_query_redacts_documents_outside_the_server_egress_allowlist(tmp_path):
 
 
 def test_unapproved_index_skips_configured_milvus_and_embedding(tmp_path, monkeypatch):
-    app = create_app(Settings(KEY, str(tmp_path / 'no-egress.db'), milvus_uri='https://milvus.test', milvus_token='test',
+    app = create_app(Settings(KEY, vector_backend='milvus', milvus_uri='https://milvus.test', milvus_token='test',
                               embedding_url='https://embed.test', embedding_key='test', embedding_model='remote-v1'))
     def forbidden(*args, **kwargs):
         raise AssertionError('private content reached external dependency')

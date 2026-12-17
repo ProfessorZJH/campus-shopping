@@ -13,6 +13,7 @@ import CartMerchantGroupCard, {
 import ConsumerShell from '../components/ConsumerShell.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { api, idempotency } from '../services/api.js';
+import { formatErrorWithTrace } from '../services/api-error.js';
 import { store, go, money, preview, notify } from '../services/store.js';
 import { DEMO_CART } from '../services/pages-demo.js';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
@@ -181,7 +182,7 @@ export default {
           items.value = result || [];
         } catch (e) {
           if (!request.current()) return;
-          error.value = e.message;
+          error.value = formatErrorWithTrace(e);
           items.value = [];
         }
       }
@@ -224,7 +225,7 @@ export default {
         fingerprint.value = '';
         await load();
       } catch (e) {
-        if (current()) notify(e.message);
+        if (current()) notify(formatErrorWithTrace(e));
       } finally {
         if (current()) busy.value = false;
       }
@@ -271,7 +272,7 @@ export default {
         else if (rows.some((i) => !i.sellable || i.available < i.quantity))
           confirmError.value = '部分商品库存不足或已失效，请返回调整后重新确认';
       } catch (e) {
-        if (stamp === confirmVersion && current()) confirmError.value = e.message;
+        if (stamp === confirmVersion && current()) confirmError.value = formatErrorWithTrace(e);
       } finally {
         if (stamp === confirmVersion && current()) confirmLoading.value = false;
       }
@@ -349,8 +350,31 @@ export default {
           const indeterminate =
             ['NETWORK', 'TIMEOUT', 'RESPONSE'].includes(e.code) || Number(e.status) >= 500;
           confirmRetryable.value = indeterminate;
-          confirmError.value = indeterminate ? '' : e.message;
-          if (indeterminate) notify('提交结果未知，可直接重试；同一内容不会重复下单');
+          if (indeterminate) {
+            confirmError.value = '';
+            notify(
+              formatErrorWithTrace(
+                { ...e, message: '提交结果未知，可直接重试；同一内容不会重复下单' },
+                '提交结果未知，可直接重试；同一内容不会重复下单',
+              ),
+            );
+          } else if (e?.code === 'C0002') {
+            orderKey.value = '';
+            fingerprint.value = '';
+            confirmError.value = e?.message || '商品价格或版本已变化，请刷新确认信息后重新下单';
+          } else if (
+            e?.status === 422 ||
+            e?.code === 'I0001' ||
+            e?.code === 'C0001' ||
+            e?.code === 'M0004' ||
+            e?.code === 'T0003'
+          ) {
+            orderKey.value = '';
+            fingerprint.value = '';
+            confirmError.value = e?.message || '部分商品库存不足或不可售，请返回调整';
+          } else {
+            confirmError.value = formatErrorWithTrace(e);
+          }
         }
       } finally {
         if (current()) busy.value = false;

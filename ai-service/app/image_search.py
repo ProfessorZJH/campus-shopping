@@ -15,17 +15,15 @@ from .egress import audit
 from .observability import failure
 from .provider_http import (
     MAX_LLM_RESPONSE_BYTES,
-    _REAL_HTTPX_CLIENT,
-    _is_real_httpx_client,
     build_outbound_headers,
     read_bounded_json,
     remaining_timeout,
     resolve_token_param_name,
     sanitized_http_error,
+    shared_ssl_context,
     tighten_deadline,
     validate_outbound_url,
 )
-from .provider_router import extract_usage_tokens
 
 ALLOWED_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
 MAX_IMAGE_BYTES = 2_000_000
@@ -154,182 +152,26 @@ def vision_analyze_image(
     hint: str = "",
     *,
     clock=time.monotonic,
-    provider_router: Any = None,
 ) -> dict[str, Any] | None:
-    """调用服务端配置的多模态视觉模型识别图片商品；支持多供应商动态路由与故障转移，未配置时返回 None 由上层走显式降级。"""
+    """调用服务端配置的多模态视觉模型识别图片商品；未配置或上游不可用时返回 None 由上层走显式降级。"""
+    vision_url, vision_key, vision_model = settings.resolved_vision_config
+    if not (vision_url and vision_key and vision_model):
+        return None
+
     b64 = base64.b64encode(data).decode("ascii")
     user_text = "请识别这张图片中的商品，输出 JSON 检索信息。"
     clean_hint = _clean_text(hint, 200)
     if clean_hint:
         user_text += f" 用户补充需求：{clean_hint}"
 
-    if provider_router is not None:
-        plan = provider_router.resolve_plan("VISION")
-        if plan.mode == "UNCONFIGURED":
-            return None
-        if plan.mode == "ROUTED":
-            if not plan.candidates:
-                failure("vision.image_search", RuntimeError("视觉模型候选池均处于冷却或熔断状态"))
-                return None
-            max_attempts = max(1, plan.policy.max_attempts)
-            selected = plan.candidates[:max_attempts]
-            max_cand_read = max((max(1.0, float(c.read_timeout_ms) / 1000.0) for c in selected), default=12.0)
-            deadline = tighten_deadline(clock() + max_cand_read, clock=clock)
-            overall_started = time.perf_counter()
-            hops_meta: list[tuple[str, int]] = []
-            failed_cats: list[str] = []
-            last_error: BaseException | None = None
-            for idx, cand in enumerate(selected):
-                remaining = deadline - clock()
-                if remaining <= 0.05:
-                    last_error = httpx.ReadTimeout("vision timeout")
-                    break
-                try:
-                    is_probe, gen = provider_router.acquire_candidate(
-                        cand, lambda: RuntimeError("远端视觉模型软熔断开启")
-                    )
-                except Exception as cb_err:
-                    last_error = cb_err
-                    continue
-
-                recorded_outcome = False
-                attempt_start = time.perf_counter()
-                try:
-                    chat_path = cand.endpoint_paths.get("chatPath") or "/chat/completions"
-                    url = validate_outbound_url(
-                        cand.base_url,
-                        chat_path,
-                        trusted_http_hosts=settings.trusted_http_hosts,
-                        label="Vision",
-                    )
-                    headers = build_outbound_headers(cand.api_key, extra=cand.extra_headers or None)
-                    token_key = resolve_token_param_name(cand.upstream_model, cand.compat_options.get("tokenParam", "AUTO"))
-                    body: dict[str, Any] = {
-                        "model": cand.upstream_model,
-                        "temperature": 0.1,
-                        token_key: 360,
-                        "messages": [
-                            {"role": "system", "content": _VISION_SYSTEM_PROMPT},
-                            {
-                                "role": "user",
-                                "content": [
-                                    {"type": "text", "text": user_text},
-                                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                                ],
-                            },
-                        ],
-                    }
-                    audit(cand.base_url, "vision.image_search", 1, {"model": cand.upstream_model})
-                    cand_connect = max(0.5, float(cand.connect_timeout_ms) / 1000.0)
-                    cand_read = min(remaining, max(1.0, float(cand.read_timeout_ms) / 1000.0))
-                    cand_deadline = min(deadline, clock() + cand_read)
-                    with provider_router.http_client_for(cand, read_timeout=cand_read, client_cls=httpx.Client) as client:
-                        req_kwargs: dict[str, Any] = {"headers": headers, "json": body}
-                        if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(httpx.Client):
-                            rem = max(0.05, cand_deadline - clock())
-                            req_kwargs["timeout"] = httpx.Timeout(
-                                connect=min(cand_connect, rem),
-                                read=rem,
-                                write=rem,
-                                pool=min(cand_connect, rem),
-                            )
-                        result = read_bounded_json(
-                            client,
-                            "POST",
-                            url,
-                            limit=MAX_LLM_RESPONSE_BYTES,
-                            deadline=cand_deadline,
-                            clock=clock,
-                            **req_kwargs,
-                        )
-                    parsed = _parse_vision_response(result)
-                    pt, ct, tt = extract_usage_tokens(result)
-                    elapsed_ms = (time.perf_counter() - attempt_start) * 1000.0
-                    provider_router.record_success(
-                        cand,
-                        is_probe=is_probe,
-                        generation=gen,
-                        ttft_ms=elapsed_ms,
-                        prompt_tokens=pt,
-                        completion_tokens=ct,
-                        total_tokens=tt,
-                    )
-                    recorded_outcome = True
-                    hops_meta.append((cand.provider_name, 200))
-                    failover_occurred = len(hops_meta) > 1
-                    provider_router.record_route_event(
-                        capability=plan.capability,
-                        strategy=plan.policy.strategy,
-                        outcome="FAILOVER_OK" if failover_occurred else "OK",
-                        failover_occurred=failover_occurred,
-                        total_ms=(time.perf_counter() - overall_started) * 1000.0,
-                        ttft_ms=elapsed_ms,
-                        prompt_tokens=pt,
-                        completion_tokens=ct,
-                        winning_provider_name=cand.provider_name,
-                        winning_key_mask=cand.key_mask,
-                        winning_model=cand.upstream_model,
-                        attempts_count=len(hops_meta),
-                        hops=hops_meta,
-                        failed_categories=failed_cats,
-                    )
-                    return parsed
-                except Exception as err:
-                    decision = provider_router.record_failure(cand, err, is_probe=is_probe, generation=gen)
-                    recorded_outcome = True
-                    last_error = err
-                    hops_meta.append((cand.provider_name, decision.http_status))
-                    failed_cats.append(decision.category)
-                    has_more = (idx + 1) < len(selected) and (deadline - clock()) > 0.05
-                    if decision.should_failover and has_more:
-                        provider_router.record_failover(cand)
-                        continue
-                    provider_router.record_route_event(
-                        capability=plan.capability,
-                        strategy=plan.policy.strategy,
-                        outcome="FAILED",
-                        failover_occurred=len(hops_meta) > 1,
-                        total_ms=(time.perf_counter() - overall_started) * 1000.0,
-                        ttft_ms=None,
-                        error_category=decision.category,
-                        attempts_count=len(hops_meta),
-                        hops=hops_meta,
-                        failed_categories=failed_cats,
-                    )
-                    safe_err = sanitized_http_error(err, "vision") if isinstance(err, httpx.HTTPError) else err
-                    failure("vision.image_search", safe_err)
-                    return None
-                finally:
-                    if not recorded_outcome:
-                        provider_router.release_candidate_probe(cand, is_probe=is_probe, generation=gen)
-            provider_router.record_route_event(
-                capability=plan.capability,
-                strategy=plan.policy.strategy,
-                outcome="FAILED",
-                failover_occurred=len(hops_meta) > 1,
-                total_ms=(time.perf_counter() - overall_started) * 1000.0,
-                ttft_ms=None,
-                error_category=failed_cats[-1] if failed_cats else "TRANSIENT",
-                attempts_count=max(1, len(hops_meta)),
-                hops=hops_meta,
-                failed_categories=failed_cats,
-            )
-            if last_error is not None:
-                safe_err = sanitized_http_error(last_error, "vision") if isinstance(last_error, httpx.HTTPError) else last_error
-                failure("vision.image_search", safe_err)
-            return None
-
-    vision_url, vision_key, vision_model = settings.resolved_vision_config
-    if not (vision_url and vision_key and vision_model):
-        return None
-
     url = validate_outbound_url(vision_url, "/chat/completions", trusted_http_hosts=settings.trusted_http_hosts, label="Vision")
     headers = build_outbound_headers(vision_key)
+    token_key = resolve_token_param_name(vision_model)
 
     body = {
         "model": vision_model,
         "temperature": 0.1,
-        "max_tokens": 360,
+        token_key: 360,
         "messages": [
             {"role": "system", "content": _VISION_SYSTEM_PROMPT},
             {
@@ -341,13 +183,16 @@ def vision_analyze_image(
             },
         ],
     }
+    audit(vision_url, "vision.image_search", 1, {"model": vision_model})
 
-    timeout_sec = min(12.0, max(5.0, float(settings.llm_timeout_seconds)))
+    raw_vision_timeout = float(getattr(settings, "vision_timeout_seconds", 25.0) or 25.0)
+    timeout_sec = min(30.0, max(5.0, raw_vision_timeout))
     deadline = tighten_deadline(clock() + timeout_sec, clock=clock)
     client_kwargs: dict[str, Any] = {
-        "timeout": remaining_timeout(deadline, clock=clock, connect_cap=6.0),
+        "timeout": remaining_timeout(deadline, clock=clock, connect_cap=8.0),
         "follow_redirects": False,
         "trust_env": False,
+        "verify": shared_ssl_context(),
     }
     if settings.embedding_proxy and vision_url == settings.embedding_url:
         client_kwargs["proxy"] = settings.embedding_proxy
@@ -535,20 +380,9 @@ def search_products_by_image(
     clean_filename = _clean_text(filename, 200)
     live_offers = offers or []
 
-    router = getattr(provider, "router", None) if provider is not None else None
-    if router is not None:
-        vision_configured = bool(router.is_capability_configured("VISION"))
-        if vision_configured:
-            if router.has_db_routes("VISION"):
-                vision_result = vision_analyze_image(settings, raw_bytes, actual_mime, clean_hint, provider_router=router)
-            else:
-                vision_result = vision_analyze_image(settings, raw_bytes, actual_mime, clean_hint)
-        else:
-            vision_result = None
-    else:
-        vision_url, vision_key, vision_model = settings.resolved_vision_config
-        vision_configured = bool(vision_url and vision_key and vision_model)
-        vision_result = vision_analyze_image(settings, raw_bytes, actual_mime, clean_hint) if vision_configured else None
+    vision_url, vision_key, vision_model = settings.resolved_vision_config
+    vision_configured = bool(vision_url and vision_key and vision_model)
+    vision_result = vision_analyze_image(settings, raw_bytes, actual_mime, clean_hint) if vision_configured else None
 
     if vision_result is not None:
         mode = "VISION_LLM"

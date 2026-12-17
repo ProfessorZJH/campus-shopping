@@ -74,6 +74,7 @@ import {
   summarizeProposalStores,
   type CompareRowWithDiff,
 } from '../services/guide-helpers';
+import { formatOfferAttributeChips } from '../services/product-attributes';
 import { shopName, store } from '../services/store.js';
 
 export interface CanvasProductItem {
@@ -456,6 +457,10 @@ function switchTab(tab: GuideCanvasTab) {
 function customCompareValue(item: CanvasProductItem, key: string, label: string): string {
   return resolveCompareDimensionValue(item, key, label, props.compareBlockProps?.dimensionValues);
 }
+
+const inspectedAttributeChips = computed(() =>
+  formatOfferAttributeChips(props.inspectedItem?.attributes),
+);
 </script>
 
 <template>
@@ -605,6 +610,20 @@ function customCompareValue(item: CanvasProductItem, key: string, label: string)
 
             <h3 class="canvas-detail-title">{{ inspectedItem.title }}</h3>
             <p class="canvas-detail-spec">{{ inspectedItem.specKey || '标准规格' }}</p>
+            <div
+              v-if="inspectedAttributeChips.length"
+              class="canvas-detail-attr-chips"
+              aria-label="商品属性标签"
+            >
+              <span
+                v-for="chip in inspectedAttributeChips"
+                :key="chip.key"
+                class="canvas-detail-attr-chip"
+                :title="chip.group"
+              >
+                {{ chip.label }}
+              </span>
+            </div>
 
             <div class="canvas-detail-price-row">
               <strong class="canvas-detail-price">{{ fixedMoney(inspectedItem.priceCent) }}</strong>

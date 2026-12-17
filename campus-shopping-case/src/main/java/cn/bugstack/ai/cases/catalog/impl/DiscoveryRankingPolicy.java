@@ -1,8 +1,10 @@
 package cn.bugstack.ai.cases.catalog.impl;
 
+import cn.bugstack.ai.cases.catalog.IDiscoveryCase;
 import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.catalog.model.ProductSnapshot;
 import cn.bugstack.ai.domain.catalog.model.entity.ProductSkuEntity;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductAttributesVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductStatusEnumVO;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuStatusEnumVO;
 import java.time.Clock;
@@ -52,8 +54,10 @@ public class DiscoveryRankingPolicy {
     private static final double MYSQL_HOT_WEIGHT = 1.0d;
     private static final double REDIS_TRENDING_WEIGHT = 0.65d;
     private static final double POSITION_DECAY_SLOPE = 0.06d;
-    private static final double DAYPART_PRIMARY_BONUS = 0.26d;
-    private static final double DAYPART_SECONDARY_BONUS = 0.08d;
+    public static final double DAYPART_PRIMARY_BONUS = 0.26d;
+    public static final double DAYPART_SECONDARY_BONUS = 0.08d;
+    private static final Duration NEW_ITEM_WINDOW = Duration.ofDays(14);
+    private static final int MAX_REASON_DETAIL_CHARS = 32;
 
     private static final LocalTime MORNING_START = LocalTime.of(6, 0);
     private static final LocalTime MORNING_END = LocalTime.of(10, 30);
@@ -63,7 +67,8 @@ public class DiscoveryRankingPolicy {
     private static final LocalTime STUDY_END = LocalTime.of(21, 0);
     private static final LocalTime LATE_NIGHT_END = LocalTime.of(2, 0);
 
-    private static final List<String> MORNING_PRIMARY_KEYWORDS = List.of(
+    /** 历史无结构化 scenarios 属性商品的兼容兜底词表；凡已标注 scenarios 的商品一律优先走结构化属性判定。 */
+    private static final List<String> MORNING_FALLBACK_KEYWORDS = List.of(
         "咖啡",
         "拿铁",
         "美式",
@@ -80,14 +85,11 @@ public class DiscoveryRankingPolicy {
         "豆浆",
         "coffee",
         "latte",
-        "espresso",
         "breakfast",
         "milk",
-        "oat",
         "bread"
     );
-
-    private static final List<String> LUNCH_PRIMARY_KEYWORDS = List.of(
+    private static final List<String> LUNCH_FALLBACK_KEYWORDS = List.of(
         "午餐",
         "午饭",
         "便当",
@@ -106,26 +108,20 @@ public class DiscoveryRankingPolicy {
         "果茶",
         "果汁",
         "气泡水",
-        "苏打",
         "矿泉水",
         "meal",
         "lunch",
         "bento",
         "salad",
         "drink",
-        "tea",
-        "juice",
-        "water"
+        "tea"
     );
-
-    private static final List<String> STUDY_PRIMARY_KEYWORDS = List.of(
+    private static final List<String> STUDY_FALLBACK_KEYWORDS = List.of(
         "文具",
         "中性笔",
         "签字笔",
         "荧光笔",
-        "标记笔",
         "笔记本",
-        "活页本",
         "活页",
         "错题",
         "考试",
@@ -135,20 +131,28 @@ public class DiscoveryRankingPolicy {
         "台灯",
         "护眼",
         "学习",
-        "书签",
         "stationery",
         "notebook",
         "pen",
-        "highlighter",
         "lamp",
         "study",
         "book",
         "exam"
     );
-
-    private static final List<String> STUDY_SECONDARY_KEYWORDS = List.of("咖啡", "拿铁", "乌龙", "茶", "饮", "水", "coffee", "latte", "tea", "drink", "water");
-
-    private static final List<String> LATE_NIGHT_PRIMARY_KEYWORDS = List.of(
+    private static final List<String> STUDY_SECONDARY_FALLBACK_KEYWORDS = List.of(
+        "咖啡",
+        "拿铁",
+        "乌龙",
+        "茶",
+        "饮",
+        "水",
+        "coffee",
+        "latte",
+        "tea",
+        "drink",
+        "water"
+    );
+    private static final List<String> LATE_NIGHT_FALLBACK_KEYWORDS = List.of(
         "夜宵",
         "宵夜",
         "泡面",
@@ -156,7 +160,6 @@ public class DiscoveryRankingPolicy {
         "方便面",
         "拉面",
         "拌面",
-        "鲜面",
         "速食",
         "自热",
         "零食",
@@ -167,15 +170,11 @@ public class DiscoveryRankingPolicy {
         "卤味",
         "辣条",
         "海苔",
-        "晚安",
         "snack",
         "noodle",
         "ramen",
         "instant",
-        "chips",
-        "nuts",
-        "cookie",
-        "biscuit"
+        "chips"
     );
 
     /** 校园消费时段（固定按 Asia/Shanghai 本地墙钟划分）。 */
@@ -455,53 +454,269 @@ public class DiscoveryRankingPolicy {
         return CampusDaypart.OFF_PEAK;
     }
 
-    /** 计算商品在指定校园时段下的确定性亲和度加分（主匹配 +0.26、次匹配 +0.08、无匹配 0）。 */
+    /** 计算商品在指定校园时段下的确定性亲和度加分：优先消费结构化 attributes.scenarios，仅对无 scenarios 历史商品回退关键词兜底。 */
     public static double daypartAffinity(ProductReadModel item, CampusDaypart daypart) {
         if (item == null || item.product() == null || daypart == null || daypart == CampusDaypart.OFF_PEAK) {
             return 0.0d;
         }
         ProductSnapshot product = item.product();
         String category = normalizeCategory(product.getCategoryCode());
+        ProductAttributesVO attrs = ProductAttributesVO.nonNull(product.getAttributes());
+        List<String> scenarios = attrs.scenarios();
+        if (!scenarios.isEmpty()) {
+            return switch (daypart) {
+                case MORNING -> {
+                    if (scenarios.contains("morning")) yield DAYPART_PRIMARY_BONUS;
+                    if ("fruit".equals(category)) yield DAYPART_SECONDARY_BONUS;
+                    yield 0.0d;
+                }
+                case LUNCH -> {
+                    if (scenarios.contains("lunch")) yield DAYPART_PRIMARY_BONUS;
+                    if ("drink".equals(category) || "fruit".equals(category)) yield DAYPART_SECONDARY_BONUS;
+                    yield 0.0d;
+                }
+                case STUDY -> {
+                    if (scenarios.contains("study") || scenarios.contains("exam")) yield DAYPART_PRIMARY_BONUS;
+                    if (scenarios.contains("dorm") || "high".equals(attrs.caffeine()) || "drink".equals(category) || "stationery".equals(category)) {
+                        yield DAYPART_SECONDARY_BONUS;
+                    }
+                    yield 0.0d;
+                }
+                case LATE_NIGHT -> {
+                    if (scenarios.contains("late_night")) yield DAYPART_PRIMARY_BONUS;
+                    if (scenarios.contains("dorm") || "food".equals(category)) yield DAYPART_SECONDARY_BONUS;
+                    yield 0.0d;
+                }
+                case OFF_PEAK -> 0.0d;
+            };
+        }
+
         String searchableText = buildSearchableText(product);
         return switch (daypart) {
             case MORNING -> {
-                if (containsAny(searchableText, MORNING_PRIMARY_KEYWORDS)) {
-                    yield DAYPART_PRIMARY_BONUS;
-                }
-                if ("fruit".equals(category)) {
-                    yield DAYPART_SECONDARY_BONUS;
-                }
+                if (containsAny(searchableText, MORNING_FALLBACK_KEYWORDS)) yield DAYPART_PRIMARY_BONUS;
+                if ("fruit".equals(category)) yield DAYPART_SECONDARY_BONUS;
                 yield 0.0d;
             }
             case LUNCH -> {
-                if (containsAny(searchableText, LUNCH_PRIMARY_KEYWORDS)) {
-                    yield DAYPART_PRIMARY_BONUS;
-                }
-                if ("drink".equals(category) || "fruit".equals(category)) {
-                    yield DAYPART_SECONDARY_BONUS;
-                }
+                if (containsAny(searchableText, LUNCH_FALLBACK_KEYWORDS)) yield DAYPART_PRIMARY_BONUS;
+                if ("drink".equals(category) || "fruit".equals(category)) yield DAYPART_SECONDARY_BONUS;
                 yield 0.0d;
             }
             case STUDY -> {
-                if ("stationery".equals(category) || containsAny(searchableText, STUDY_PRIMARY_KEYWORDS)) {
-                    yield DAYPART_PRIMARY_BONUS;
-                }
-                if ("drink".equals(category) || containsAny(searchableText, STUDY_SECONDARY_KEYWORDS)) {
-                    yield DAYPART_SECONDARY_BONUS;
-                }
+                if ("stationery".equals(category) || containsAny(searchableText, STUDY_FALLBACK_KEYWORDS)) yield DAYPART_PRIMARY_BONUS;
+                if ("drink".equals(category) || containsAny(searchableText, STUDY_SECONDARY_FALLBACK_KEYWORDS)) yield DAYPART_SECONDARY_BONUS;
                 yield 0.0d;
             }
             case LATE_NIGHT -> {
-                if (containsAny(searchableText, LATE_NIGHT_PRIMARY_KEYWORDS)) {
-                    yield DAYPART_PRIMARY_BONUS;
-                }
-                if ("food".equals(category)) {
-                    yield DAYPART_SECONDARY_BONUS;
-                }
+                if (containsAny(searchableText, LATE_NIGHT_FALLBACK_KEYWORDS)) yield DAYPART_PRIMARY_BONUS;
+                if ("food".equals(category)) yield DAYPART_SECONDARY_BONUS;
                 yield 0.0d;
             }
             case OFF_PEAK -> 0.0d;
         };
+    }
+
+    /** 为首页推荐与热榜商品实时构建可解释推荐理由（key = productId，绝不硬编码虚假归因）。 */
+    public Map<String, IDiscoveryCase.RecommendationReason> explainHomeRecommendations(
+        List<ProductReadModel> recommended,
+        List<ProductReadModel> hotProducts,
+        List<ProductReadModel> seedProducts,
+        Set<String> hotProductIds,
+        Set<String> coPurchasedIds,
+        boolean anonymousColdStart
+    ) {
+        Map<String, IDiscoveryCase.RecommendationReason> reasons = new LinkedHashMap<>();
+        Instant now = clock.instant();
+        CampusDaypart daypart = daypartOf(now);
+        List<ProductReadModel> safeSeeds = seedProducts == null ? List.of() : seedProducts;
+        Set<String> safeHotIds = hotProductIds == null ? Set.of() : hotProductIds;
+        Set<String> safeCoIds = coPurchasedIds == null ? Set.of() : coPurchasedIds;
+
+        if (recommended != null) {
+            for (ProductReadModel cand : recommended) {
+                if (cand == null || cand.product() == null || !isSafeIdentifier(cand.product().getId())) continue;
+                String pid = cand.product().getId().strip();
+                reasons.put(pid, buildHomeItemReason(cand, safeSeeds, safeHotIds, safeCoIds, anonymousColdStart, now, daypart));
+            }
+        }
+        if (hotProducts != null) {
+            for (ProductReadModel hot : hotProducts) {
+                if (hot == null || hot.product() == null || !isSafeIdentifier(hot.product().getId())) continue;
+                String pid = hot.product().getId().strip();
+                if (!reasons.containsKey(pid)) {
+                    if (daypart != CampusDaypart.OFF_PEAK && daypartAffinity(hot, daypart) >= DAYPART_PRIMARY_BONUS) {
+                        reasons.put(pid, daypartReason(daypart));
+                    } else {
+                        reasons.put(pid, new IDiscoveryCase.RecommendationReason("RECENT_HOT", "近期热门", "校园近期高销量在售热品"));
+                    }
+                }
+            }
+        }
+        return reasons.isEmpty() ? Map.of() : java.util.Collections.unmodifiableMap(reasons);
+    }
+
+    /** 为商详页关联推荐（买了又买 + 同店热销）生成可解释理由。 */
+    public Map<String, IDiscoveryCase.RecommendationReason> explainProductRecommendations(
+        ProductReadModel target,
+        List<ProductReadModel> boughtTogether,
+        List<ProductReadModel> sameStoreHot
+    ) {
+        Map<String, IDiscoveryCase.RecommendationReason> reasons = new LinkedHashMap<>();
+        List<ProductReadModel> targetSeed = target == null ? List.of() : List.of(target);
+        if (boughtTogether != null) {
+            for (ProductReadModel item : boughtTogether) {
+                if (item == null || item.product() == null || !isSafeIdentifier(item.product().getId())) continue;
+                String pid = item.product().getId().strip();
+                AttributeMatch match = findBestAttributeMatch(item, targetSeed);
+                String detail = match != null ? truncateReasonDetail("常一起买且同具「" + match.cnLabel() + "」属性") : "购买过该商品的同学也常一起买";
+                reasons.put(pid, new IDiscoveryCase.RecommendationReason("CO_PURCHASE", "共购相似", detail));
+            }
+        }
+        if (sameStoreHot != null) {
+            for (ProductReadModel item : sameStoreHot) {
+                if (item == null || item.product() == null || !isSafeIdentifier(item.product().getId())) continue;
+                String pid = item.product().getId().strip();
+                if (!reasons.containsKey(pid)) {
+                    AttributeMatch match = findBestAttributeMatch(item, targetSeed);
+                    if (match != null) {
+                        reasons.put(
+                            pid,
+                            new IDiscoveryCase.RecommendationReason(
+                                "ATTRIBUTE_MATCH",
+                                match.shortBadge(),
+                                truncateReasonDetail("同门店在售且匹配「" + match.cnLabel() + "」属性")
+                            )
+                        );
+                    } else {
+                        reasons.put(pid, new IDiscoveryCase.RecommendationReason("RECENT_HOT", "本店热卖", "同门店近期高销量在售热品"));
+                    }
+                }
+            }
+        }
+        return reasons.isEmpty() ? Map.of() : java.util.Collections.unmodifiableMap(reasons);
+    }
+
+    private static IDiscoveryCase.RecommendationReason buildHomeItemReason(
+        ProductReadModel cand,
+        List<ProductReadModel> seeds,
+        Set<String> hotIds,
+        Set<String> coIds,
+        boolean anonymousColdStart,
+        Instant now,
+        CampusDaypart daypart
+    ) {
+        String pid = cand.product().getId().strip();
+        boolean isNewItem = isRecentNewItem(cand, now, hotIds);
+        AttributeMatch attrMatch = seeds.isEmpty() ? null : findBestAttributeMatch(cand, seeds);
+
+        if (isNewItem) {
+            String detail = attrMatch != null ? truncateReasonDetail("近期新上架且契合「" + attrMatch.cnLabel() + "」偏好") : "近期新上架在售校园好物";
+            return new IDiscoveryCase.RecommendationReason("NEW_ITEM_EXPLORE", "新品尝鲜", detail);
+        }
+        if (!anonymousColdStart) {
+            if (attrMatch != null) {
+                return new IDiscoveryCase.RecommendationReason(
+                    "ATTRIBUTE_MATCH",
+                    attrMatch.shortBadge(),
+                    truncateReasonDetail("契合你偏好的「" + attrMatch.cnLabel() + "」属性")
+                );
+            }
+            if (coIds.contains(pid)) {
+                return new IDiscoveryCase.RecommendationReason("CO_PURCHASE", "共购相似", "购买过同类好物的同学也常买");
+            }
+            if (matchesSeedCategory(cand, seeds)) {
+                return new IDiscoveryCase.RecommendationReason("CATEGORY_PREFERENCE", "同品类偏好", "与你常逛或收藏的商品同类目");
+            }
+            if (daypart != CampusDaypart.OFF_PEAK && daypartAffinity(cand, daypart) >= DAYPART_PRIMARY_BONUS) {
+                return daypartReason(daypart);
+            }
+            if (hotIds.contains(pid)) {
+                return new IDiscoveryCase.RecommendationReason("RECENT_HOT", "近期热门", "校园近期高频复购在售商品");
+            }
+            return new IDiscoveryCase.RecommendationReason("CO_PURCHASE", "共购相似", "结合你的历史订单与相似偏好推荐");
+        }
+        if (daypart != CampusDaypart.OFF_PEAK && daypartAffinity(cand, daypart) >= DAYPART_PRIMARY_BONUS) {
+            return daypartReason(daypart);
+        }
+        if (hotIds.contains(pid)) {
+            return new IDiscoveryCase.RecommendationReason("RECENT_HOT", "近期热门", "校园近期高销量在售热品");
+        }
+        return new IDiscoveryCase.RecommendationReason("COLD_START_POPULAR", "校园热选", "校园多品类高人气在售好物");
+    }
+
+    private static boolean isRecentNewItem(ProductReadModel item, Instant now, Set<String> hotIds) {
+        if (item == null || item.product() == null || now == null) return false;
+        Instant createdAt = item.product().getCreatedAt();
+        if (createdAt == null) return false;
+        String pid = item.product().getId() == null ? "" : item.product().getId().strip();
+        if (hotIds != null && hotIds.contains(pid)) return false;
+        Instant cutoff = now.minus(NEW_ITEM_WINDOW);
+        return !createdAt.isBefore(cutoff);
+    }
+
+    private record AttributeMatch(String shortBadge, String cnLabel) {}
+
+    private static AttributeMatch findBestAttributeMatch(ProductReadModel cand, List<ProductReadModel> seeds) {
+        if (cand == null || cand.product() == null || seeds == null || seeds.isEmpty()) return null;
+        ProductAttributesVO ca = ProductAttributesVO.nonNull(cand.product().getAttributes());
+        if (ca.isEmpty()) return null;
+
+        for (ProductReadModel seed : seeds) {
+            if (seed == null || seed.product() == null) continue;
+            ProductAttributesVO sa = ProductAttributesVO.nonNull(seed.product().getAttributes());
+            if (sa.isEmpty()) continue;
+            if (ca.sugarLevel() != null && ca.sugarLevel().equals(sa.sugarLevel())) {
+                String badge = "sugar_free".equals(ca.sugarLevel()) ? "0糖匹配" : "low_sugar".equals(ca.sugarLevel()) ? "低糖匹配" : "甜度契合";
+                return new AttributeMatch(badge, ProductAttributesVO.chineseLabelOf(ca.sugarLevel()));
+            }
+            if (ca.flavor() != null && ca.flavor().equals(sa.flavor())) {
+                return new AttributeMatch("口味契合", ProductAttributesVO.chineseLabelOf(ca.flavor()));
+            }
+            for (String sc : ca.scenarios()) {
+                if (sa.scenarios().contains(sc)) {
+                    return new AttributeMatch("场景契合", ProductAttributesVO.chineseLabelOf(sc));
+                }
+            }
+            for (String tr : ca.traits()) {
+                if (sa.traits().contains(tr)) {
+                    return new AttributeMatch("特点契合", ProductAttributesVO.chineseLabelOf(tr));
+                }
+            }
+            for (String dt : ca.dietaryTags()) {
+                if (sa.dietaryTags().contains(dt)) {
+                    return new AttributeMatch("饮食契合", ProductAttributesVO.chineseLabelOf(dt));
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesSeedCategory(ProductReadModel cand, List<ProductReadModel> seeds) {
+        String cat = normalizeCategory(cand.product().getCategoryCode());
+        if (cat.isEmpty() || seeds == null) return false;
+        for (ProductReadModel seed : seeds) {
+            if (seed != null && seed.product() != null && cat.equals(normalizeCategory(seed.product().getCategoryCode()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static IDiscoveryCase.RecommendationReason daypartReason(CampusDaypart daypart) {
+        return switch (daypart) {
+            case MORNING -> new IDiscoveryCase.RecommendationReason("DAYPART_AFFINITY", "早八优选", "契合早间校园早餐与提神场景");
+            case LUNCH -> new IDiscoveryCase.RecommendationReason("DAYPART_AFFINITY", "午间优选", "契合午间校园简餐与佐餐场景");
+            case STUDY -> new IDiscoveryCase.RecommendationReason("DAYPART_AFFINITY", "自习好物", "契合下午至晚间自习学习场景");
+            case LATE_NIGHT -> new IDiscoveryCase.RecommendationReason("DAYPART_AFFINITY", "深夜补给", "契合晚间宿舍与夜宵补给场景");
+            case OFF_PEAK -> new IDiscoveryCase.RecommendationReason("COLD_START_POPULAR", "校园热选", "校园多品类高人气在售好物");
+        };
+    }
+
+    private static String truncateReasonDetail(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String trimmed = raw.strip();
+        return trimmed.length() <= MAX_REASON_DETAIL_CHARS ? trimmed : trimmed.substring(0, MAX_REASON_DETAIL_CHARS);
     }
 
     /** 实时可售复验：商品须处于已上架状态且至少存在一个启用、正价并有正可用库存的 SKU。 */

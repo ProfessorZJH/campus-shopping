@@ -2,8 +2,8 @@ package cn.bugstack.ai.test.identity;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.bugstack.ai.trigger.http.ApiProtocolExceptionResolver;
 import cn.bugstack.ai.trigger.http.AuthenticationRateFilter;
+import cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,19 +14,32 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class ProtocolBoundaryTest {
 
     @Test
-    void resolverDoesNotHandleBusinessOrUnexpectedRuntimeExceptions() throws Exception {
-        var resolver = new ApiProtocolExceptionResolver(new ObjectMapper());
+    void globalHandlerMapsApiBusinessAndUnexpectedRuntimeExceptionsWithoutLeakingDetails() throws Exception {
+        var mapper = new ObjectMapper();
+        var handler = new GlobalApiExceptionHandler(mapper);
         var request = new MockHttpServletRequest("GET", "/api/v1/orders");
         var response = new MockHttpServletResponse();
-        assertNull(resolver.resolveException(request, response, null, new AppException(ResponseCode.ORDER_STATE_INVALID)));
-        assertNull(resolver.resolveException(request, response, null, new IllegalStateException("private detail")));
-        assertEquals("", response.getContentAsString());
+
+        var business = handler.handleAppException(new AppException(ResponseCode.ORDER_STATE_INVALID), request, response);
+        assertNotNull(business);
+        assertEquals(409, business.getStatusCode().value());
+        assertEquals(ResponseCode.ORDER_STATE_INVALID.getCode(), business.getBody().getCode());
+        assertNull(business.getBody().getData());
+
+        var unexpected = handler.handleUnexpected(new IllegalStateException("private detail"), request, response);
+        assertNotNull(unexpected);
+        assertEquals(500, unexpected.getStatusCode().value());
+        assertEquals(ResponseCode.UN_ERROR.getCode(), unexpected.getBody().getCode());
+        assertFalse(unexpected.getBody().getInfo().contains("private detail"));
+
+        var nonApi = new MockHttpServletRequest("GET", "/media/example.png");
+        assertThrows(IllegalStateException.class, () -> handler.handleUnexpected(new IllegalStateException("non-api"), nonApi, new MockHttpServletResponse()));
     }
 
     @Test
-    void resolverProvidesExplicitPriceFilterMessageOnTypeMismatch() throws Exception {
+    void globalHandlerProvidesExplicitPriceFilterMessageOnTypeMismatch() throws Exception {
         var mapper = new ObjectMapper();
-        var resolver = new ApiProtocolExceptionResolver(mapper);
+        var handler = new GlobalApiExceptionHandler(mapper);
         var priceMismatch = new org.springframework.web.method.annotation.MethodArgumentTypeMismatchException(
             "abc",
             Long.class,
@@ -36,11 +49,11 @@ class ProtocolBoundaryTest {
         );
         var priceRequest = new MockHttpServletRequest("GET", "/api/v1/products");
         var priceResponse = new MockHttpServletResponse();
-        assertNotNull(resolver.resolveException(priceRequest, priceResponse, null, priceMismatch));
-        assertEquals(400, priceResponse.getStatus());
-        var priceJson = mapper.readTree(priceResponse.getContentAsString());
-        assertEquals("0002", priceJson.get("code").asText());
-        assertEquals("价格条件必须为非负整数（单位：分）", priceJson.get("info").asText());
+        var priceEntity = handler.handleProtocolBadRequest(priceMismatch, priceRequest, priceResponse);
+        assertNotNull(priceEntity);
+        assertEquals(400, priceEntity.getStatusCode().value());
+        assertEquals("0002", priceEntity.getBody().getCode());
+        assertEquals("价格条件必须为非负整数（单位：分）", priceEntity.getBody().getInfo());
 
         var sizeMismatch = new org.springframework.web.method.annotation.MethodArgumentTypeMismatchException(
             "abc",
@@ -51,9 +64,10 @@ class ProtocolBoundaryTest {
         );
         var sizeRequest = new MockHttpServletRequest("GET", "/api/v1/products/page");
         var sizeResponse = new MockHttpServletResponse();
-        assertNotNull(resolver.resolveException(sizeRequest, sizeResponse, null, sizeMismatch));
-        assertEquals(400, sizeResponse.getStatus());
-        assertEquals("非法参数", mapper.readTree(sizeResponse.getContentAsString()).get("info").asText());
+        var sizeEntity = handler.handleProtocolBadRequest(sizeMismatch, sizeRequest, sizeResponse);
+        assertNotNull(sizeEntity);
+        assertEquals(400, sizeEntity.getStatusCode().value());
+        assertEquals("非法参数", sizeEntity.getBody().getInfo());
     }
 
     @Test

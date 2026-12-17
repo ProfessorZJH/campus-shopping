@@ -1,6 +1,12 @@
 <script>
 import { ref, onMounted, onUnmounted, watch, computed, defineAsyncComponent } from 'vue';
 import { api } from './services/api.js';
+import {
+  formatErrorWithTrace,
+  isAccountDisabledError,
+  isForbiddenError,
+  isUnauthenticatedError,
+} from './services/api-error.js';
 import Home from './pages/Home.vue';
 import AuthDialog from './components/AuthDialog.vue';
 import NotFound from './components/NotFound.vue';
@@ -18,7 +24,6 @@ const Knowledge = defineAsyncComponent(() => import('./pages/Knowledge.vue'));
 const KnowledgeDebug = defineAsyncComponent(() => import('./pages/KnowledgeDebug.vue'));
 const Platform = defineAsyncComponent(() => import('./pages/Platform.vue'));
 const RoleManager = defineAsyncComponent(() => import('./pages/RoleManager.vue'));
-const AiProviders = defineAsyncComponent(() => import('./pages/AiProviders.vue'));
 import { backofficeRoutes } from './services/backoffice-metadata.js';
 import {
   AUTH_PROMPTS,
@@ -28,6 +33,7 @@ import {
 } from './services/auth-prompt';
 import {
   store,
+  go,
   setRoute,
   loadPublic,
   loadMerchant,
@@ -54,7 +60,6 @@ export default {
     KnowledgeDebug,
     Platform,
     RoleManager,
-    AiProviders,
   },
   setup() {
     const current = computed(() => {
@@ -64,7 +69,6 @@ export default {
       if (r === '/merchant/knowledge' || r === '/admin/knowledge') return 'Knowledge';
       if (r === '/merchant/knowledge/debug' || r === '/admin/knowledge/debug')
         return 'KnowledgeDebug';
-      if (r === '/admin/ai-providers') return 'AiProviders';
       if (backofficeRoutes.includes(r) && r.startsWith('/merchant')) return 'MerchantOps';
       if (backofficeRoutes.includes(r) && r.startsWith('/admin')) return 'Platform';
       if (r.startsWith('/product/') || r.startsWith('/detail/')) return 'ProductDetail';
@@ -77,6 +81,7 @@ export default {
     });
     const ready = ref(false),
       contextError = ref(''),
+      contextForbidden = ref(false),
       authRequired = ref(false),
       loginOpen = ref(false);
     const backoffice = computed(() =>
@@ -87,7 +92,6 @@ export default {
         'Knowledge',
         'KnowledgeDebug',
         'RoleManager',
-        'AiProviders',
       ].includes(current.value),
     );
     let version = 0,
@@ -106,6 +110,7 @@ export default {
               (!store.merchants.length || !store.merchantId))));
       if (needsBlockingGate) ready.value = false;
       contextError.value = '';
+      contextForbidden.value = false;
       authRequired.value = false;
       try {
         if (!preview) {
@@ -139,8 +144,17 @@ export default {
         } else if (preview) await loadPublic();
       } catch (e) {
         if (stamp === version) {
-          if (e.status === 401 || e.code === 'A0004') authRequired.value = true;
-          else contextError.value = e.message;
+          if (isUnauthenticatedError(e)) {
+            authRequired.value = true;
+          } else if (isAccountDisabledError(e)) {
+            contextForbidden.value = true;
+            contextError.value = e?.message || '当前账号已停用，请联系管理员处理';
+          } else if (isForbiddenError(e)) {
+            contextForbidden.value = true;
+            contextError.value = e?.message || '当前账号无权访问此页面';
+          } else {
+            contextError.value = formatErrorWithTrace(e);
+          }
         }
       } finally {
         if (stamp === version) {
@@ -166,10 +180,12 @@ export default {
       current,
       ready,
       contextError,
+      contextForbidden,
       authRequired,
       authModalState,
       openBackofficeLogin,
       closeAuthModal,
+      go,
       refresh,
     };
   },
@@ -187,8 +203,7 @@ export default {
         current === 'Platform' ||
         current === 'Knowledge' ||
         current === 'KnowledgeDebug' ||
-        current === 'RoleManager' ||
-        current === 'AiProviders',
+        current === 'RoleManager',
     }"
   >
     <div v-if="!ready" class="inline-loading" role="status">正在恢复身份与权限…</div>
@@ -198,7 +213,9 @@ export default {
       <button class="teal-button" @click="openBackofficeLogin">登录</button>
     </div>
     <div v-else-if="contextError" class="inline-error">
-      {{ contextError }} <button @click="refresh">重试</button>
+      {{ contextError }}
+      <button v-if="contextForbidden" @click="go('/')">返回首页</button>
+      <button @click="refresh">重试</button>
     </div>
     <component
       v-else

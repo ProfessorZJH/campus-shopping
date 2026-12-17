@@ -51,6 +51,8 @@ _route_latencies: dict[str, deque[float]] = {}
 _tracked_routes: set[str] = set()
 _error_reason_counts: dict[tuple[str, str], int] = {}
 _tracked_stage_labels: set[str] = set()
+_vector_search_counts: dict[tuple[str, str, str, str, str], int] = {}
+_vector_fallback_counts: dict[tuple[str, str], int] = {}
 
 _stage_hist_buckets: dict[str, dict[float, int]] = {
     stage: {le: 0 for le in _STAGE_HISTOGRAM_BUCKETS_MS} for stage in _STAGE_NAMES
@@ -236,6 +238,57 @@ def retrieval_cache_stats() -> dict[str, int]:
         }
 
 
+def record_redis_cache_shed(count: int = 1) -> None:
+    """记录单 Redis 75% 内存水位写熔断跳过非关键缓存写入次数。"""
+    safe_cnt = _safe_nonneg_int(count, default=0)
+    if safe_cnt <= 0:
+        return
+    with lock:
+        counts["redis.cache_shed"] += safe_cnt
+
+
+def redis_cache_shed_total() -> int:
+    with lock:
+        return _safe_nonneg_int(counts.get("redis.cache_shed", 0))
+
+
+def record_vector_search(
+    *,
+    scope: str,
+    configured_backend: str,
+    effective_backend: str,
+    degraded: bool,
+    status: str,
+) -> None:
+    s_lbl = "product" if scope == "product" else "knowledge"
+    cfg_lbl = "milvus" if configured_backend == "milvus" else "exact"
+    eff_lbl = effective_backend if effective_backend in ("exact", "milvus", "bm25_only") else "exact"
+    deg_lbl = "true" if degraded else "false"
+    st_lbl = "error" if status == "error" else "ok"
+    key = (s_lbl, cfg_lbl, eff_lbl, deg_lbl, st_lbl)
+    with lock:
+        _vector_search_counts[key] = _vector_search_counts.get(key, 0) + 1
+        counts[f"vector.search.{s_lbl}.{st_lbl}"] += 1
+        if degraded:
+            counts[f"vector.search.{s_lbl}.degraded"] += 1
+
+
+def record_vector_fallback(*, scope: str, reason: str) -> None:
+    s_lbl = "product" if scope == "product" else "knowledge"
+    allowed_reasons = {
+        "MILVUS_UNAVAILABLE",
+        "MILVUS_CIRCUIT_OPEN",
+        "MILVUS_TIMEOUT",
+        "FALLBACK_PRECHECK_FAILED",
+        "EMBEDDING_UNAVAILABLE",
+    }
+    r_lbl = reason if reason in allowed_reasons else "MILVUS_UNAVAILABLE"
+    key = (s_lbl, r_lbl)
+    with lock:
+        _vector_fallback_counts[key] = _vector_fallback_counts.get(key, 0) + 1
+        counts[f"vector.fallback.{s_lbl}.{r_lbl}"] += 1
+
+
 def record_stage_timings(
     *, retrieval_ms: float, rerank_ms: float, llm_ms: float, total_ms: float
 ) -> dict[str, float]:
@@ -296,7 +349,8 @@ def diagnostics() -> dict[str, Any]:
 
 def render_prometheus_metrics(
     gate_snapshot: dict[str, Any] | None = None,
-    provider_metrics: dict[str, Any] | None = None,
+    *,
+    vector_backlog: dict[tuple[str, str], int] | None = None,
 ) -> str:
     """将当前可公开运维指标渲染为 Prometheus 0.0.4 文本格式，绝不含业务内容或凭据。"""
     with lock:
@@ -309,11 +363,13 @@ def render_prometheus_metrics(
             route_counts_copy=dict(_route_counts),
             route_lat_copy={rt: list(buf) for rt, buf in _route_latencies.items() if buf},
             err_reasons_copy=dict(_error_reason_counts),
+            vector_search_copy=dict(_vector_search_counts),
+            vector_fallback_copy=dict(_vector_fallback_counts),
+            vector_backlog_copy=dict(vector_backlog) if vector_backlog else None,
         )
     return render_prometheus_exposition(
         **snapshot_kwargs,
         gate_snapshot=gate_snapshot,
-        provider_metrics=provider_metrics,
     )
 
 

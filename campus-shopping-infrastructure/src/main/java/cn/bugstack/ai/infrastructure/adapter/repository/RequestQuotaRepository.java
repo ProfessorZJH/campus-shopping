@@ -25,7 +25,7 @@ public class RequestQuotaRepository implements IRequestQuotaRepository {
         String name = policy + ":" + permits + ":" + seconds + ":" + Fingerprints.of(subject);
         RedisClients redis = clients.getIfAvailable();
         if (redis != null) {
-            var limiter = redis.security().getRateLimiter(redis.namespace() + ":rl:v1:" + name);
+            var limiter = redis.client().getRateLimiter(redis.namespace() + ":rl:v1:" + name);
             limiter.trySetRate(RateType.OVERALL, permits, Duration.ofSeconds(seconds), Duration.ofSeconds(Math.max(600, seconds * 2L)));
             return limiter.tryAcquire() ? 0 : seconds;
         }

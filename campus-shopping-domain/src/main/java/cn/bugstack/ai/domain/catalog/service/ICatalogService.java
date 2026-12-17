@@ -11,6 +11,11 @@ public interface ICatalogService extends ICatalogReadService, ICatalogCandidateQ
     ProductAggregate create(String merchant, String store, ProductCreateCommandEntity c);
     ProductAggregate find(String id);
     ProductAggregate addSku(String merchant, String product, String spec, long price);
+
+    default ProductAggregate addSku(String merchant, String product, String spec, long price, SkuSpecAttributesVO specAttributes) {
+        return addSku(merchant, product, spec, price);
+    }
+
     void changeSkuStatus(String merchant, String product, String sku, boolean active, long expectedVersion);
     void changePrice(String merchant, String product, String sku, long price, long expectedVersion);
     void edit(
@@ -23,6 +28,21 @@ public interface ICatalogService extends ICatalogReadService, ICatalogCandidateQ
         java.util.List<String> imageUrls,
         long expectedVersion
     );
+
+    default void edit(
+        String merchant,
+        String product,
+        String title,
+        String desc,
+        String category,
+        String image,
+        java.util.List<String> imageUrls,
+        ProductAttributesVO attributes,
+        long expectedVersion
+    ) {
+        edit(merchant, product, title, desc, category, image, imageUrls, expectedVersion);
+    }
+
     void publish(String merchant, String product, boolean onShelf);
     void forceUnpublish(String product);
     /** 仅供 AI 使用：在全部公开商品中先按关键词召回，非按创建时间截取首页。 */
