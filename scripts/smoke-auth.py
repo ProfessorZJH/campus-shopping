@@ -45,9 +45,9 @@ def main():
     token = call("GET", "/api/v1/auth/csrf")["token"]
     call("GET", "/api/v1/auth/me", expected_http=401, expected_code="A0004")
     payload = {"username": username, "password": password, "displayName": "联调用户"}
-    user = call("POST", "/api/v1/auth/register", payload, token)
-    call("POST", "/api/v1/auth/register", payload, token, expected_code="A0001")
-    call("POST", "/api/v1/auth/login", {"username": username, "password": "wrong-password"}, token, expected_code="A0002")
+    user = call("POST", "/api/v1/auth/register", payload, token, expected_http=201)
+    call("POST", "/api/v1/auth/register", payload, token, expected_http=409, expected_code="A0001")
+    call("POST", "/api/v1/auth/login", {"username": username, "password": "wrong-password"}, token, expected_http=401, expected_code="A0002")
     old_id = next(c.value for c in jar if c.name == "JSESSIONID")
     signed_in = call("POST", "/api/v1/auth/login", {"username": username, "password": password}, token)
     new_id = next(c.value for c in jar if c.name == "JSESSIONID")
@@ -58,8 +58,8 @@ def main():
     token = call("GET", "/api/v1/auth/csrf")["token"]
     assert call("GET", "/api/v1/auth/me")["userId"] == user["userId"]
     key = uuid.uuid4().hex
-    first = call("POST", "/api/v1/merchant-applications", {"merchantName": "联调店铺", "category": "stationery", "contactName": "联调经营者", "contactPhone": "13800000000", "storeName": "测试门店", "location": "校园测试区"}, token, {"Idempotency-Key": key})
-    again = call("POST", "/api/v1/merchant-applications", {"merchantName": "联调店铺", "category": "stationery", "contactName": "联调经营者", "contactPhone": "13800000000", "storeName": "测试门店", "location": "校园测试区"}, token, {"Idempotency-Key": key})
+    first = call("POST", "/api/v1/merchant-applications", {"merchantName": "联调店铺", "category": "stationery", "contactName": "联调经营者", "contactPhone": "13800000000", "storeName": "测试门店", "location": "校园测试区"}, token, {"Idempotency-Key": key}, expected_http=201)
+    again = call("POST", "/api/v1/merchant-applications", {"merchantName": "联调店铺", "category": "stationery", "contactName": "联调经营者", "contactPhone": "13800000000", "storeName": "测试门店", "location": "校园测试区"}, token, {"Idempotency-Key": key}, expected_http=201)
     assert first["applicationId"] == again["applicationId"]
     call("POST", "/api/v1/auth/logout", {}, token)
     call("GET", "/api/v1/auth/me", expected_http=401, expected_code="A0004")
