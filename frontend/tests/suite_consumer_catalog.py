@@ -543,6 +543,7 @@ def case_global_sort():
                 self.queries.append((path,p,size,sort))
                 rows=list(self.products)
                 if sort=='PRICE_ASC':rows.sort(key=lambda x:(min(s['priceCent'] for s in x['skus']),x['productId']))
+                elif sort=='PRICE_DESC':rows.sort(key=lambda x:(-min(s['priceCent'] for s in x['skus']),x['productId']))
                 elif sort=='STOCK_DESC':rows.sort(key=lambda x:(-sum(s['available'] for s in x['skus']),x['productId']))
                 route.fulfill(status=200,json=self.data({'items':rows[(p-1)*size:p*size], 'page':p,
                     'size':size,'total':len(rows),'hasNext':p*size<len(rows)}))
@@ -570,10 +571,11 @@ def case_global_sort():
             expect(page.locator('.home-product').first).to_contain_text('全局价序 021')
             assert f.queries[-1] == ('/products/page',2,20,'PRICE_ASC')
             checks.append('全局价格排序在 SQL 分页之后不是本页再排序，第二页连续接第 21 项')
-            page.get_by_role('button',name='库存',exact=True).click()
+            page.get_by_role('button',name='价格',exact=True).click()
             expect(page.locator('.home-product').first).to_contain_text('全局价序 035')
-            assert f.queries[-1] == ('/products/page',1,20,'STOCK_DESC')
-            checks.append('全局库存排序发出 STOCK_DESC 并重置分页')
+            assert f.queries[-1] == ('/products/page',1,20,'PRICE_DESC')
+            assert page.get_by_role('button',name='库存',exact=True).count() == 0
+            checks.append('再次点击价格切换 PRICE_DESC 并重置分页，且已彻底移除库存排序')
             close_page(page)
             page=browser_page(browser,'/merchant/products',f)
             expect(page.locator('.product-table tbody tr')).to_have_count(9,timeout=12000)

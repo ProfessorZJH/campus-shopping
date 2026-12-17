@@ -3,6 +3,7 @@ import { requestScope } from '../services/request-scope.js';
 import ConsumerShell from '../components/ConsumerShell.vue';
 import ProductGalleryAndSpecs, {
   normalizeGalleryImages,
+  reconcileDetailStateAfterStockRejection,
   resolveDefaultDetailSku,
   splitDetailPrice,
   splitFixedDetailPrice,
@@ -520,16 +521,36 @@ export default {
         productId = product.value.productId,
         skuId = sku.value.skuId;
       busy.value = true;
+      const applyRefreshedProduct = (latest) => {
+        if (!current()) return false;
+        const nextState = reconcileDetailStateAfterStockRejection({
+          product: latest,
+          chosenSkuId: skuId,
+          quantity: requested,
+        });
+        if (nextState.reloadRequired) {
+          void load();
+          return true;
+        }
+        product.value = latest;
+        chosen.value = nextState.chosenSkuId;
+        count.value = nextState.quantity;
+        return false;
+      };
       try {
         const actual = await api('/products/' + pathId(productId));
+        if (current()) product.value = actual;
         const real = actual.skus.find((s) => s.skuId === skuId);
         if (
           actual.status !== 'PUBLISHED' ||
           !real ||
           real.status !== 'ACTIVE' ||
           Number(real.available) < requested
-        )
-          throw Error('商品库存或状态已变化');
+        ) {
+          applyRefreshedProduct(actual);
+          notify('商品库存或状态已变化');
+          return;
+        }
         if (!current()) return;
         await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: requested } });
         if (current()) {
@@ -539,14 +560,17 @@ export default {
         }
       } catch (e) {
         if (current()) {
-          if (
-            e?.status === 409 ||
-            e?.status === 422 ||
-            e?.code === 'I0001' ||
-            e?.code === 'C0001'
-          ) {
-            notify(e?.message || '商品库存或状态已变化');
+          if (e?.code === 'C0001' || e?.code === 'G0001') {
+            notify(formatErrorWithTrace(e));
             void load();
+          } else if (e?.status === 409 || e?.status === 422 || e?.code === 'I0001') {
+            notify(formatErrorWithTrace(e));
+            try {
+              const latest = await api('/products/' + pathId(productId));
+              applyRefreshedProduct(latest);
+            } catch {
+              // 静默同步失败时保留当前视图与用户编辑数量，不粗暴复位
+            }
           } else {
             notify(formatErrorWithTrace(e));
           }

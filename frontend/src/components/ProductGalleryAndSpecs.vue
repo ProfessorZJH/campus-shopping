@@ -149,6 +149,36 @@ export function clampDetailQuantity(next: number, available: unknown): number {
   return Math.max(1, Math.min(99, maxStock, raw));
 }
 
+export function reconcileDetailStateAfterStockRejection({
+  product,
+  chosenSkuId,
+  quantity,
+}: {
+  product?: DetailProduct | null;
+  chosenSkuId?: string | null;
+  quantity: number;
+}): { reloadRequired: boolean; chosenSkuId: string; quantity: number } {
+  if (!product || product.status !== 'PUBLISHED') {
+    return {
+      reloadRequired: true,
+      chosenSkuId: String(chosenSkuId || ''),
+      quantity: Math.max(1, Math.trunc(Number(quantity) || 1)),
+    };
+  }
+  const skus = Array.isArray(product.skus) ? product.skus : [];
+  const requestedSkuId = String(chosenSkuId || '');
+  const matched = skus.find((s) => s.skuId === requestedSkuId) || resolveDefaultDetailSku(product);
+  const nextSkuId = matched?.skuId || requestedSkuId;
+  const avail = Number(matched?.available || 0);
+  const nextQty =
+    matched && matched.status === 'ACTIVE' && avail > 0 ? clampDetailQuantity(quantity, avail) : 1;
+  return {
+    reloadRequired: false,
+    chosenSkuId: nextSkuId,
+    quantity: nextQty,
+  };
+}
+
 export interface MagnifierState {
   lensX: number;
   lensY: number;

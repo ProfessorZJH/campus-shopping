@@ -967,17 +967,22 @@
 
   .consumer-mode-taobao .tb25-ai-hero {
     min-height: 0 !important;
-    padding: 14px 14px 13px !important;
+    padding: 16px 14px 14px !important;
+    gap: 10px;
+  }
+
+  .consumer-mode-taobao .tb25-ai-hero-content {
+    max-width: 100%;
     gap: 10px;
   }
 
   .consumer-mode-taobao .tb25-ai-hero h2 {
-    font-size: 23px !important;
+    font-size: 22px !important;
   }
 
   .consumer-mode-taobao .tb25-ai-hero p.tb25-ai-hero-sub {
     display: block;
-    font-size: 14.5px;
+    font-size: 14px;
   }
 
   .consumer-mode-taobao .tb25-ai-chips {
@@ -1060,23 +1065,34 @@
   }
 
   .home-product.card-taobao {
-    padding: 8px;
+    padding: 0;
+  }
+
+  .home-product.card-taobao .home-product-info {
+    padding: 9px 10px 10px;
+    gap: 5px;
   }
 
   .home-product.card-taobao .home-product-title-line {
-    height: 41px;
-    min-height: 41px;
-    max-height: 41px;
+    height: 38px;
+    min-height: 38px;
+    max-height: 38px;
   }
 
   .home-product.card-taobao .home-product-title-link,
   .home-product.card-taobao .home-product-open {
-    font-size: 14.5px;
-    line-height: 20.5px;
+    font-size: 13.5px;
+    line-height: 19px;
   }
 
   .home-product.card-taobao .rtl-price .int {
-    font-size: 19px;
+    font-size: 18px;
+  }
+
+  .consumer-mode-taobao .feed-bar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   /* 移动端与 768px 平板端底部已有带角标的 5-Tab 购物车，隐藏重复的悬浮购物车胶囊防止遮挡首排商品 */

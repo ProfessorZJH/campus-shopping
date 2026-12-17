@@ -26,12 +26,12 @@ def case_shell_bundle():
 
     from playwright.sync_api import sync_playwright, expect
 
-    from browser_transport import close_browser
+    from browser_transport import close_browser, resolve_built_ui_dir
     check_design_system = case_design_system
 
     ROOT = Path(__file__).resolve().parents[2]
     UI = ROOT / 'frontend'
-    STATIC = ROOT / 'campus-shopping-app/src/main/resources/static'
+    STATIC = resolve_built_ui_dir(UI)
     ERRORS = []
     CONSOLE = []
 
@@ -49,6 +49,21 @@ def case_shell_bundle():
                 "base-uri 'self'; frame-ancestors 'none'",
             )
             super().end_headers()
+
+
+    class OfflineFallbackHandler(StaticHandler):
+        """离线入口 offline.html 保留在 frontend/，打包脚本 ui.bundle.js 与 chunks/ 从构建产物目录提供。"""
+
+        def translate_path(self, path):
+            primary = Path(super().translate_path(path))
+            if primary.exists():
+                return str(primary)
+            clean = urlparse(path).path.lstrip('/')
+            if clean:
+                fallback = (STATIC / clean).resolve()
+                if (STATIC == fallback.parent or STATIC in fallback.parents) and fallback.exists():
+                    return str(fallback)
+            return str(primary)
 
 
     def api_reply(path):
@@ -102,7 +117,7 @@ def case_shell_bundle():
     def main():
         servers = [
             ThreadingHTTPServer(('127.0.0.1', 0), partial(StaticHandler, directory=str(STATIC))),
-            ThreadingHTTPServer(('127.0.0.1', 0), partial(StaticHandler, directory=str(UI))),
+            ThreadingHTTPServer(('127.0.0.1', 0), partial(OfflineFallbackHandler, directory=str(UI))),
         ]
         for server in servers:
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -179,9 +194,10 @@ def case_design_system():
     from urllib.parse import urlparse
 
     from playwright.sync_api import expect, sync_playwright
+    from browser_transport import resolve_built_ui_dir
 
     ROOT = Path(__file__).resolve().parents[2]
-    STATIC = ROOT / 'campus-shopping-app/src/main/resources/static'
+    STATIC = resolve_built_ui_dir(ROOT / 'frontend')
     ROUTES = (
         ('/', '.consumer-shell'),
         ('/cart', '.consumer-shell'),
@@ -555,7 +571,7 @@ def case_status_panel():
             fixture.fail_chat = 1
             page.get_by_label('输入问题').fill('导购失败重试')
             page.get_by_label('发送问题').click()
-            expect(page.locator('.inline-error')).to_contain_text('智能服务暂不可用')
+            expect(page.locator('.inline-error')).to_contain_text('导购服务暂不可用')
             expect(page.get_by_label('输入问题')).to_have_value('导购失败重试')
             expect(page.get_by_label('发送问题')).to_be_enabled()
             page.get_by_label('输入问题').press('Enter')

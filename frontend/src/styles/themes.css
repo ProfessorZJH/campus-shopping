@@ -1317,3 +1317,213 @@ html[data-color-mode='dark'] .app-toast {
   color: #0f172a;
   border-color: rgba(15, 23, 42, 0.12);
 }
+
+/* V11 淘宝/盒马现代零售暗黑模式适配 */
+html[data-color-mode='dark'] .consumer-shell.consumer-mode-taobao {
+  background-color: var(--bg-canvas);
+  background-image: linear-gradient(180deg, #1b1720 0%, var(--bg-canvas) 260px, var(--bg-canvas) 100%);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .bt-utility-bar.bt-utility-taobao {
+  background: transparent;
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .consumer-header {
+  background: rgba(19, 27, 43, 0.96);
+  border-bottom-color: var(--border-default);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-cat-rail,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-card,
+html[data-color-mode='dark'] .home-product.card-taobao {
+  background: var(--bg-surface);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-cat-promo {
+  background: transparent;
+  color: var(--ink-primary);
+  border-bottom-color: var(--border-subtle);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-cat-name,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-copy strong,
+html[data-color-mode='dark'] .tb25-metric-num,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb-feed-title h2,
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-title-link,
+html[data-color-mode='dark'] .home-product.card-taobao .card-step-qty {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-tile.is-tone-amber,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-tile.is-tone-sky,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-tile.is-tone-peach,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-tile.is-tone-mint {
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-head strong {
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-shortcuts {
+  border-top-color: var(--border-subtle);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-shortcuts button,
+html[data-color-mode='dark'] .tb25-metric-label,
+html[data-color-mode='dark'] .instock-switch-btn,
+html[data-color-mode='dark'] .consumer-mode-taobao .price-filter-reset {
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark'] .tb25-metric-cell:hover,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-shortcuts button:hover,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-cat-row:hover,
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-cat-row.active {
+  background: rgba(255, 85, 0, 0.14);
+}
+
+html[data-color-mode='dark'] .tb25-metric-cell.is-highlight .tb25-metric-label,
+html[data-color-mode='dark'] .tb25-metric-cell.is-highlight .tb25-metric-num {
+  color: #ff8547;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .sort-tabs button,
+html[data-color-mode='dark'] .consumer-mode-taobao .price-apply-btn,
+html[data-color-mode='dark'] .consumer-mode-taobao .price-clear-btn,
+html[data-color-mode='dark'] .consumer-mode-taobao .price-filter input {
+  background: var(--bg-elevated);
+  border-color: var(--border-control);
+  color: var(--ink-primary);
+}
+
+html[data-color-mode='dark'] .instock-switch-track {
+  background: #334155;
+}
+
+html[data-color-mode='dark'] .product-micro-tag {
+  background: rgba(255, 85, 0, 0.16);
+  color: #ff9461;
+}
+
+html[data-color-mode='dark'] .product-micro-tag.is-reason {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+html[data-color-mode='dark'] .product-micro-tag.is-scarce {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+html[data-color-mode='dark'] .product-micro-tag.is-muted {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .bt-utility-bar .header-login {
+  background: transparent;
+  background-image: none;
+  color: #ff8547;
+}
+
+html[data-color-mode='dark']
+  .consumer-mode-taobao
+  .desktop-consumer-nav
+  button.nav-ai-featured:not(.selected) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink-secondary);
+}
+
+html[data-color-mode='dark']
+  .consumer-mode-taobao
+  .desktop-consumer-nav
+  button.nav-ai-featured:not(.selected):hover {
+  background: rgba(255, 107, 44, 0.14);
+  color: #ffb08a;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-ai-hero-copy p {
+  color: #b8c4d6;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-thumb img {
+  filter: brightness(0.86) contrast(1.04);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-scene-arrow {
+  color: #94a3b8;
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-cta {
+  background: linear-gradient(90deg, #ff7a18 0%, #ff5000 100%);
+  border: none;
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(255, 80, 0, 0.34);
+}
+
+html[data-color-mode='dark'] .consumer-mode-taobao .tb25-user-cta:hover {
+  background: linear-gradient(90deg, #ff6d10 0%, #e64500 100%);
+  color: #ffffff;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-photo:has(img.is-placeholder) {
+  background: #1e2533;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .home-product-photo img.is-placeholder {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  filter: invert(0.88) hue-rotate(180deg) saturate(0.45) brightness(0.92);
+  opacity: 0.72;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .rtl-plus-btn.is-instant-add:not(.is-soldout-btn),
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn) {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border: none;
+  background: #ff5500;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(255, 85, 0, 0.34);
+}
+
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-soldout-btn):hover:not(:disabled),
+html[data-color-mode='dark']
+  .home-product.card-taobao
+  .rtl-plus-btn.is-instant-add:not(.is-spec):not(.is-soldout-btn):hover:not(:disabled) {
+  background: #e64a00;
+  border: none;
+  color: #ffffff;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .card-inline-stepper {
+  background: rgba(255, 85, 0, 0.14);
+  border-color: rgba(255, 130, 70, 0.45);
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .card-step-btn {
+  color: #ff9461;
+}
+
+html[data-color-mode='dark'] .home-product.card-taobao .card-step-btn:hover:not(:disabled) {
+  background: rgba(255, 85, 0, 0.24);
+}
