@@ -199,7 +199,7 @@ def _parse_single_quantity(raw: str) -> tuple[int | None, str]:
         except ValueError: return None, 'INVALID'
     return (val, 'VALID') if 1 <= val <= 99 else (None, 'INVALID')
 
-_DESCRIPTIVE_COUNT_RE, _NESTED_PACK_RE = re.compile(r'(?:一|两|二|三|四|五|\d+)\s*(?:款|种|样|类)'), re.compile(r'([0-9一二两三四五六七八九十]+' + QUANTITY_UNIT + r')\s*\d+[包袋盒瓶支只颗筒条](?:(?:整?[盒箱袋瓶筒包]|畅享|家庭|组合|独立|便携|分享)?[装盒箱袋包])?')
+_DESCRIPTIVE_COUNT_RE, _NESTED_PACK_RE = re.compile(r'(?:一|两|二|三|四|五|\d+)\s*(?:款|种|样|类)'), re.compile(r'([0-9一二两三四五六七八九十]+' + QUANTITY_UNIT + r')\s*\d+[包袋盒瓶支只颗筒条](?:(?:整?[盒箱袋瓶筒包]|畅享|家庭|组合|独立|便携|分享|补充|旅行|科目|提|大袋|小袋|替换|备用)?[装盒箱袋包筒])?')
 _QTY_OVERRIDE_OLD_RE, _SERVICE_TAIL_RE = re.compile(r'从\s*' + NUMBER + r'\s*' + QUANTITY_UNIT + r'\s*(?:改成|改为|换成|调成)|(?:不要|不用|别要|不买)\s*' + NUMBER + r'\s*' + QUANTITY_UNIT + r'了?\s*[,，]?\s*(?=(?:改成|改为|换成|调成|买|要))'), re.compile(r'[，,。；;！？!?]\s*(?:顺便|另外)?[^，,。；;！？!?]*(?:退款|退货|自提|取货|售后|核销)')
 
 def quantity_intent(question: str) -> tuple[int | None, str]:
@@ -426,16 +426,28 @@ def extract_canvas_add_clause(question: str) -> str:
     if not (m := (_CANVAS_ADD_RE.search(clean_q := _sanitize_text(question)) if _sanitize_text(question) else None)): return ''
     return re.sub(r'(?:总价|预算).*$', '', re.sub(r'^[一二两三四五六七八九十\d]+\s*(?:款|种|样|' + QUANTITY_UNIT + r')\s*', '', _PUNCT_SPLIT_RE.split(clean_q[m.end():], 1)[0]).strip()).strip(' ，,。；;的')
 
+_COMBO_CONN_RE = re.compile(r'[、和与]|以及|加上|再配|加(?![热班油厚大速工分购])|配(?![置送方件色])')
+_DIRECT_LIST_CONN_RE = re.compile(r'和|以及|与|加上|再配|加(?![热班油厚大速工分购])|配(?![置送方件色])')
+_COMBO_SPLIT_CONN_RE = re.compile(r'[、]|(?<!或)和|以及|加上|再配|与|加(?![热班油厚大速工分购])|配(?![置送方件色])')
+
+
 def extract_combo_clauses(question: str, *, is_comparison: bool = False) -> tuple[str, ...]:
     if not (clean_q := _sanitize_text(question)) or is_comparison: return ()
     if m_pkg := re.fullmatch(r'([\u3400-\u9fff]{4})(?:套餐|组合|搭配)', clean_q): return (m_pkg.group(1)[:2], m_pkg.group(1)[2:])
-    if not (re.search(r'[、和与及]|加上|再配|加(?![热班油厚大速工分购])|配(?![置送方件色])', clean_q) and (COMBO_INTENT.search(clean_q) or re.search(r'买|推荐|要|来', clean_q))): return ()
+    has_explicit_combo = bool(COMBO_INTENT.search(clean_q))
+    if not ((has_explicit_combo and _COMBO_CONN_RE.search(clean_q)) or (_DIRECT_LIST_CONN_RE.search(clean_q) and re.search(r'买|推荐|要|来', clean_q))): return ()
     clauses = [c.strip() for c in re.split(r'[，,。；;！？!?]', clean_q) if c.strip()]
-    if not (target := next((c for c in clauses if re.search(r'[、和与及]|加上|再配|加(?![热班油厚大速工分购])|配(?![置送方件色])', c) and not NEGATIVE_RE.match(c)), '')): return ()
-    target = re.sub(r'^.*?(?:帮我|给我)?(?:配齐|搭一份|搭一套|配一份|配一套|凑一套|搭配|组合|同时买|想买|推荐|配|搭|买|要)\s*', '', re.sub(r'^.*?(?:预算[^，,]*?(?:以内|以下|内)|\d+\s*(?:元|块)(?:到|\-|~)\d+\s*(?:元|块))\s*', '', target))
-    target = re.split(r'\s*(?:这\s*[一二两三四五\d]+\s*样.*|当(?:早餐|夜宵|午餐|下午茶).*|总?预算.*|各来?一.*|各\s*1\s*.*|同店.*|要同店.*)$', re.sub(r'^[\u3400-\u9fff]{2,6}吃的', '', target), 1)[0]
-    valid = [p for raw in re.split(r'[、]|(?<!或)和|以及|加上|与|及|加(?![热班油厚大速工分购])|配(?![置送方件色])', target) if 2 <= len(p := re.sub(r'^[一二两三四五六七八九十\d]+\s*(?:款|种|样|' + QUANTITY_UNIT + r')', '', raw).strip(' 的')) <= 24 and not NEGATIVE_RE.search(p)]
-    return tuple(dict.fromkeys(valid))[:4] if len(valid) >= 2 else ()
+    ordered = (
+        [c for c in reversed(clauses) if COMBO_INTENT.search(c) and _COMBO_CONN_RE.search(c) and not NEGATIVE_RE.match(c)]
+        + [c for c in reversed(clauses) if _DIRECT_LIST_CONN_RE.search(c) and not COMBO_INTENT.search(c) and not NEGATIVE_RE.match(c)]
+    )
+    for target in ordered:
+        body = re.sub(r'^.*?(?:帮我|给我)?(?:配齐|搭一份|搭一套|配一份|配一套|凑一套|搭配|组合|同时买|想买|推荐|配|搭|买|要)\s*', '', re.sub(r'^.*?(?:预算[^，,]*?(?:以内|以下|内)|\d+\s*(?:元|块)(?:到|\-|~)\d+\s*(?:元|块))\s*', '', target))
+        body = re.split(r'\s*(?:这\s*[一二两三四五\d]+\s*样.*|当(?:早餐|夜宵|午餐|下午茶).*|总?预算.*|各来?一.*|各\s*1\s*.*|同店.*|要同店.*)$', re.sub(r'^[\u3400-\u9fff]{2,6}吃的', '', body), 1)[0]
+        valid = [p for raw in _COMBO_SPLIT_CONN_RE.split(body) if 2 <= len(p := re.sub(r'^[一二两三四五六七八九十\d]+\s*(?:款|种|样|' + QUANTITY_UNIT + r')', '', raw).strip(' 的')) <= 24 and not NEGATIVE_RE.search(p)]
+        if len(valid) >= 2:
+            return tuple(dict.fromkeys(valid))[:4]
+    return ()
 
 def extract_requested_item_count(question: str) -> int | None:
     if not (m := re.search(r'([2-6二两三四五六])\s*(?:款|种|样)', _sanitize_text(question))): return None

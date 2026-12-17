@@ -115,6 +115,8 @@ jobs:
           npm ci --prefix frontend --no-audit --no-fund
       - name: API, schema, supply-chain and DDD contract gates
         run: |
+          python scripts/build-ui-bundle.py
+          python scripts/build-ui-bundle.py --check
           python scripts/generate-ts-api.py --check
           python scripts/schema_contract.py --check
           python scripts/verify-supply-chain.py
@@ -495,6 +497,7 @@ jobs:
           python -m pip install --require-hashes -r ai-service/requirements-dev.lock
           bash scripts/install-playwright-ci.sh
           npm ci --prefix frontend --no-audit --no-fund
+          python scripts/build-ui-bundle.py
           python scripts/build-ui-bundle.py --check
       - name: Domain-grouped browser contract suites
         shell: bash

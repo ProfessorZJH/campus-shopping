@@ -143,7 +143,7 @@ class ShoppingEvaluationMySqlTest {
             .when(engine)
             .recall(anyString(), anyList());
 
-        doAnswer(call -> {
+        java.util.function.Supplier<List<SemanticProductRankVO>> stubbedSemanticRanks = () -> {
             long t0 = System.nanoTime();
             List<String> ids = strings(current.get().path("semanticIds"));
             List<SemanticProductRankVO> ranks = new ArrayList<>();
@@ -153,9 +153,14 @@ class ShoppingEvaluationMySqlTest {
             }
             javaSemanticMs.add((System.nanoTime() - t0) / 1_000_000.0);
             return List.copyOf(ranks);
-        })
+        };
+
+        doAnswer(call -> stubbedSemanticRanks.get())
             .when(engine)
             .semanticProductRanks(anyString(), anyInt());
+        doAnswer(call -> new VectorSyncModels.SemanticSearchResult(stubbedSemanticRanks.get(), "EXACT", null))
+            .when(engine)
+            .semanticProductSearch(anyString(), anyInt());
 
         doAnswer(call -> {
             AiQueryEntity q = call.getArgument(0);

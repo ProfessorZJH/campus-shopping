@@ -312,3 +312,38 @@ def test_exact_backend_deterministic_tie_breaking_and_l2_normalization() -> None
     backend.build(corpus)
     hits = backend.search(corpus.vectors[0], FilterSpec(only_active=True), top_k=2)
     assert [h[0] for h in hits] == sorted([corpus.ids[0], corpus.ids[1]])
+
+
+def test_vector_bench_works_without_psutil(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from evaluation.vector_bench import _sysinfo
+
+    monkeypatch.setattr(_sysinfo, "psutil", None)
+    total_b, avail_b = _sysinfo.virtual_memory_bytes()
+    assert total_b > 0
+    assert avail_b >= 0
+    logical, _ = _sysinfo.cpu_counts()
+    assert logical is not None and logical >= 1
+    rss_mb, peak_mb, cpu_ms = _sysinfo.process_snapshot()
+    assert rss_mb > 0.0
+    assert peak_mb >= rss_mb
+    assert cpu_ms >= 0.0
+
+    out_dir = tmp_path / "no-psutil-smoke"
+    cfg = BenchmarkConfig(
+        track="synthetic_scale",
+        scales=(100,),
+        dim=32,
+        backends=("exact",),
+        top_k_values=(5,),
+        concurrencies=(1,),
+        warmup_queries=1,
+        min_latency_samples=5,
+        num_synthetic_queries=5,
+        qps_duration_sec=0.05,
+        output_dir=out_dir,
+        run_id="test-no-psutil",
+    )
+    outcome = run_benchmark(cfg)
+    assert outcome["manifest"]["hardware"]["totalRamMb"] > 0
+    tier_exact = outcome["results"]["tracks"]["synthetic_scale"]["scales"]["100"]["tiers"]["unfiltered"]["backends"]["exact"]
+    assert tier_exact["resourceUsage"]["peakRssMb"] > 0.0

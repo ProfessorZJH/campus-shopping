@@ -8,7 +8,8 @@ import os
 from typing import Any
 
 import numpy as np
-import psutil
+
+from ._sysinfo import virtual_memory_bytes
 
 from .models import (
     DATA_ORIGIN_SYNTHETIC,
@@ -70,9 +71,7 @@ def check_memory_preflight(
     multiplier: float = 1.8,
 ) -> MemoryPreflightResult:
     """Check host available RAM before allocating synthetic scale vectors to prevent OOM."""
-    vm = psutil.virtual_memory()
-    os_avail_bytes = int(vm.available)
-    total_bytes = int(vm.total)
+    total_bytes, os_avail_bytes = virtual_memory_bytes()
     env_cap = os.environ.get("VECTOR_BENCH_MAX_MEMORY_MB", "").strip()
     effective_cap_mb = max_memory_mb
     if effective_cap_mb is None and env_cap:

@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 from typing import Any
 
-import psutil
+from ._sysinfo import cpu_counts, process_snapshot
 
 from .backends import (
     ExactVectorBenchBackend,
@@ -67,13 +67,7 @@ class BenchmarkConfig:
 
 
 def _process_snapshot() -> tuple[float, float, float]:
-    proc = psutil.Process()
-    mem = proc.memory_info()
-    rss_mb = mem.rss / (1024 * 1024)
-    peak_mb = getattr(mem, "peak_wset", mem.rss) / (1024 * 1024)
-    cpu = proc.cpu_times()
-    cpu_ms = (cpu.user + cpu.system) * 1000.0
-    return rss_mb, max(rss_mb, peak_mb), cpu_ms
+    return process_snapshot()
 
 
 def _measure_queries_and_qps(
@@ -160,7 +154,7 @@ def _measure_queries_and_qps(
     wall_sec = max(1e-6, time.perf_counter() - wall_t0)
     rss_after, peak_after, cpu_after = _process_snapshot()
     cpu_delta_ms = max(0.0, cpu_after - cpu_before)
-    logical_cores = max(1, psutil.cpu_count(logical=True) or 1)
+    logical_cores = max(1, (cpu_counts()[0] or 1))
     avg_cpu_pct = (cpu_delta_ms / (wall_sec * 1000.0)) * 100.0 / logical_cores
 
     resource_usage = {

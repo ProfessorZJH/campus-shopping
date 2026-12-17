@@ -9,7 +9,8 @@ import subprocess
 from typing import Any
 
 import numpy as np
-import psutil
+
+from ._sysinfo import cpu_counts, virtual_memory_bytes
 
 
 def _git_commit_sha(cwd: Path | None = None) -> str:
@@ -36,15 +37,16 @@ def _package_version(name: str) -> str:
 
 def collect_hardware_and_env_snapshot() -> tuple[dict[str, Any], dict[str, Any]]:
     """Capture host CPU/RAM specs and runtime package versions for reproducibility."""
-    vm = psutil.virtual_memory()
+    total_bytes, avail_bytes = virtual_memory_bytes()
+    logical_cores, physical_cores = cpu_counts()
     hardware = {
         "os": platform.platform(),
         "machine": platform.machine(),
         "processor": platform.processor(),
-        "cpuLogicalCores": psutil.cpu_count(logical=True),
-        "cpuPhysicalCores": psutil.cpu_count(logical=False),
-        "totalRamMb": round(vm.total / (1024 * 1024), 2),
-        "availableRamMb": round(vm.available / (1024 * 1024), 2),
+        "cpuLogicalCores": logical_cores,
+        "cpuPhysicalCores": physical_cores,
+        "totalRamMb": round(total_bytes / (1024 * 1024), 2),
+        "availableRamMb": round(avail_bytes / (1024 * 1024), 2),
     }
     env = {
         "python": platform.python_version(),

@@ -31,7 +31,7 @@ SERVICE_KEY_HEADER_RE = re.compile(r'(?i)(X-AI-Service-Key\s*[:=]\s*)([^\s"\',;]
 ENV_SECRET_ASSIGN_RE = re.compile(
     r'(?i)\b(REDISCLI_AUTH|MYSQL_PWD|DB_PASSWORD|MYSQL_ROOT_PASSWORD|ADMIN_PASSWORD|'
     r'AI_SERVICE_KEY|QDRANT_API_KEY|REDIS_SECURITY_PASSWORD|REDIS_CACHE_PASSWORD|'
-    r'AI_REDIS_PASSWORD|LLM_API_KEY|EMBEDDING_API_KEY|MILVUS_TOKEN)(\s*[:=]\s*)([^\s"\',;]+)'
+    r'REDIS_PASSWORD|AI_MYSQL_RO_PASSWORD|AI_REDIS_PASSWORD|LLM_API_KEY|EMBEDDING_API_KEY|MILVUS_TOKEN)(\s*[:=]\s*)([^\s"\',;]+)'
 )
 INTERNAL_DOC_SECRET_RE = re.compile(r'内部采购口令_[A-Za-z0-9_-]+')
 BASE64_PAYLOAD_RE = re.compile(r'("base64"\s*:\s*")([^"]+)(")', re.IGNORECASE)
@@ -187,21 +187,36 @@ def main():
     # 不继承开发机上的付费供应商、数据库或管理员配置。
     compose_keys = set(re.findall(r'\$\{([A-Z_]+)', (ROOT/'compose.yml').read_text('utf-8')))
     for name in tuple(env):
-        if name in compose_keys or name.startswith(('LLM_', 'EMBEDDING_', 'MILVUS_', 'QDRANT_', 'DB_', 'ADMIN_', 'AI_SERVICE_', 'COMPOSE_')):
+        if name in compose_keys or name.startswith(('LLM_', 'EMBEDDING_', 'MILVUS_', 'QDRANT_', 'DB_', 'ADMIN_', 'AI_SERVICE_', 'COMPOSE_', 'REDIS_', 'AI_MYSQL_RO_')):
             env.pop(name)
     with tempfile.TemporaryDirectory(prefix='campus-container-check-') as directory:
         config = Path(directory)/'compose.env'
-        values = {'REDIS_SECURITY_PASSWORD': secrets.token_hex(24), 'REDIS_CACHE_PASSWORD': secrets.token_hex(24), 'APP_PORT': str(port), 'DB_PASSWORD': secrets.token_hex(24),
-                  'MYSQL_ROOT_PASSWORD': secrets.token_hex(24), 'AI_SERVICE_KEY': secrets.token_hex(32),
+        values = {'REDIS_PASSWORD': secrets.token_hex(24), 'APP_PORT': str(port), 'DB_PASSWORD': secrets.token_hex(24),
+                  'MYSQL_ROOT_PASSWORD': secrets.token_hex(24), 'AI_MYSQL_RO_PASSWORD': secrets.token_hex(24),
+                  'AI_MYSQL_RO_SSL_MODE': 'DISABLED', 'AI_SERVICE_KEY': secrets.token_hex(32),
                   'ADMIN_USERNAME': 'container_admin', 'ADMIN_PASSWORD': secrets.token_hex(24),
-                  'BOOTSTRAP_ADMIN': 'true', 'SESSION_COOKIE_SECURE': 'false', 'AI_PRODUCT_VECTOR_SYNC_ENABLED': 'false',
-                  'QDRANT_API_KEY': secrets.token_hex(24)}
+                  'BOOTSTRAP_ADMIN': 'true', 'SESSION_COOKIE_SECURE': 'false',
+                  'VECTOR_BACKEND': 'exact', 'VECTOR_SYNC_ENABLED': 'true'}
         config.write_text(''.join(f'{key}={value}\n' for key,value in values.items()), encoding='utf-8')
         command = ['docker', 'compose', '--project-name', project, '--env-file', str(config), '-f', str(ROOT/'compose.yml'), '-f', str(ROOT/'compose.local.yml')]
         http_report_path = report_path.parent/'container-http.json'
         failed_exc = None
         try:
             subprocess.run(command+['up', '--build', '--wait', '--wait-timeout', '240'], cwd=ROOT, env=env, check=True)
+            ro_password = values['AI_MYSQL_RO_PASSWORD']
+            ro_sql = (
+                f"CREATE USER IF NOT EXISTS 'campus_ai_ro'@'%' IDENTIFIED BY '{ro_password}'; "
+                f"ALTER USER 'campus_ai_ro'@'%' IDENTIFIED BY '{ro_password}'; "
+                "REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'campus_ai_ro'@'%'; "
+                "GRANT SELECT ON campus_shopping.ai_product_vector TO 'campus_ai_ro'@'%'; "
+                "GRANT SELECT ON campus_shopping.ai_knowledge_chunk TO 'campus_ai_ro'@'%'; "
+                "GRANT SELECT ON campus_shopping.ai_vector_index_meta TO 'campus_ai_ro'@'%'; "
+                "FLUSH PRIVILEGES;\n"
+            )
+            subprocess.run(
+                command + ['exec', '-T', 'mysql', 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot'],
+                cwd=ROOT, env=env, input=ro_sql, text=True, check=True,
+            )
             subprocess.run([sys.executable, '-X', 'utf8', str(ROOT/'scripts/smoke-full.py'),
                             '--base-url', f'http://127.0.0.1:{port}', '--env-file', str(config),
                             '--output', str(http_report_path), '--check-contract'],
