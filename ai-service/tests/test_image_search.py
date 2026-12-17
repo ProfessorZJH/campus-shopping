@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
+import time
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+import pytest
 
 from app.config import Settings
-from app.image_search import detect_image_mime, search_products_by_image
+from app.image_search import detect_image_mime, search_products_by_image, vision_analyze_image
 from app.main import create_app
+from app.provider_http import request_deadline_mono, shared_ssl_context
 
 TINY_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -139,3 +142,83 @@ def test_image_search_endpoint_auth_validation_and_local_fallback(tmp_path: Path
     assert body["recognizedCategory"] == "stationery"
     assert body["productIds"][0] == "prod-pen"
     assert body["warning"]
+
+
+def test_vision_timeout_seconds_config_and_validation(monkeypatch):
+    default_settings = Settings(api_key=SERVICE_KEY)
+    assert default_settings.vision_timeout_seconds == 25.0
+    default_settings.validate()
+
+    monkeypatch.setenv("AI_SERVICE_KEY", SERVICE_KEY)
+    monkeypatch.setenv("VISION_TIMEOUT_SECONDS", "28.5")
+    env_settings = Settings.from_env()
+    assert env_settings.vision_timeout_seconds == 28.5
+    env_settings.validate()
+
+    for bad_timeout in (4.9, 60.1, True, float("nan")):
+        with pytest.raises(ValueError, match="VISION_TIMEOUT_SECONDS"):
+            Settings(api_key=SERVICE_KEY, vision_timeout_seconds=bad_timeout).validate()
+
+
+def test_vision_analyze_image_reuses_shared_ssl_context_and_respects_timeout_and_deadline():
+    captured_kwargs: list[dict] = []
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            captured_kwargs.append(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    fake_response = {
+        "choices": [
+            {
+                "message": {
+                    "content": '{"itemName":"冰镇乌龙茶","categoryCode":"drink","keywords":["乌龙茶","无糖"],"summary":"瓶装无糖茶饮"}'
+                }
+            }
+        ]
+    }
+    settings = Settings(
+        api_key=SERVICE_KEY,
+        embedding_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        embedding_key="fake-gemini-key-for-test",
+        embedding_model="gemini-embedding-001",
+        embedding_proxy="http://127.0.0.1:7890",
+        vision_timeout_seconds=45.0,
+    )
+
+    with (
+        patch("app.image_search.httpx.Client", side_effect=lambda **kw: _FakeClient(**kw)),
+        patch("app.image_search.read_bounded_json", return_value=fake_response),
+    ):
+        result = vision_analyze_image(settings, TINY_PNG, "image/png", hint="无糖茶")
+
+    assert result is not None
+    assert result["recognizedName"] == "冰镇乌龙茶"
+    assert len(captured_kwargs) == 1
+    kwargs = captured_kwargs[0]
+    assert kwargs["verify"] is shared_ssl_context()
+    assert kwargs["trust_env"] is False
+    assert kwargs["follow_redirects"] is False
+    assert kwargs["proxy"] == "http://127.0.0.1:7890"
+    assert 25.0 < kwargs["timeout"].read <= 30.0
+
+    # 上游 X-Deadline-Ms（request_deadline_mono）必须严格收紧视觉请求截止时间
+    captured_kwargs.clear()
+    token = request_deadline_mono.set(time.monotonic() + 7.0)
+    try:
+        with (
+            patch("app.image_search.httpx.Client", side_effect=lambda **kw: _FakeClient(**kw)),
+            patch("app.image_search.read_bounded_json", return_value=fake_response),
+        ):
+            tightened = vision_analyze_image(settings, TINY_PNG, "image/png")
+    finally:
+        request_deadline_mono.reset(token)
+
+    assert tightened is not None
+    assert len(captured_kwargs) == 1
+    assert captured_kwargs[0]["timeout"].read <= 7.5

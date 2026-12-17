@@ -20,6 +20,7 @@ from .provider_http import (
     remaining_timeout,
     resolve_token_param_name,
     sanitized_http_error,
+    shared_ssl_context,
     tighten_deadline,
     validate_outbound_url,
 )
@@ -184,12 +185,14 @@ def vision_analyze_image(
     }
     audit(vision_url, "vision.image_search", 1, {"model": vision_model})
 
-    timeout_sec = min(12.0, max(5.0, float(settings.llm_timeout_seconds)))
+    raw_vision_timeout = float(getattr(settings, "vision_timeout_seconds", 25.0) or 25.0)
+    timeout_sec = min(30.0, max(5.0, raw_vision_timeout))
     deadline = tighten_deadline(clock() + timeout_sec, clock=clock)
     client_kwargs: dict[str, Any] = {
-        "timeout": remaining_timeout(deadline, clock=clock, connect_cap=6.0),
+        "timeout": remaining_timeout(deadline, clock=clock, connect_cap=8.0),
         "follow_redirects": False,
         "trust_env": False,
+        "verify": shared_ssl_context(),
     }
     if settings.embedding_proxy and vision_url == settings.embedding_url:
         client_kwargs["proxy"] = settings.embedding_proxy

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from ipaddress import ip_address
 import logging
+import math
 import os
 import re
 from typing import Any
@@ -109,6 +110,7 @@ class Settings:
     vision_url: str = ""
     vision_key: str = ""
     vision_model: str = ""
+    vision_timeout_seconds: float = 25.0
 
     def __init__(self, api_key: str = "", _legacy_storage_arg: str | None = None, **kwargs: Any):
         del _legacy_storage_arg
@@ -270,6 +272,7 @@ class Settings:
             vision_url=os.getenv("VISION_BASE_URL", "").rstrip("/"),
             vision_key=os.getenv("VISION_API_KEY", ""),
             vision_model=os.getenv("VISION_MODEL", ""),
+            vision_timeout_seconds=float(os.getenv("VISION_TIMEOUT_SECONDS", "25.0") or "25.0"),
         )
 
     def validate(self) -> None:
@@ -279,6 +282,12 @@ class Settings:
             raise ValueError("必须设置至少24位 AI_SERVICE_KEY，且与 Java 端一致")
         if isinstance(self.llm_timeout_seconds, bool) or not 5 <= self.llm_timeout_seconds <= 60:
             raise ValueError("LLM_TIMEOUT_SECONDS 必须为5至60秒，保留 Java 网关的检索超时余量")
+        if (
+            isinstance(self.vision_timeout_seconds, bool)
+            or not math.isfinite(float(self.vision_timeout_seconds))
+            or not 5.0 <= float(self.vision_timeout_seconds) <= 60.0
+        ):
+            raise ValueError("VISION_TIMEOUT_SECONDS 必须为5至60秒")
         if self.vector_backend not in ("exact", "milvus"):
             raise ValueError("VECTOR_BACKEND 必须是 exact 或 milvus")
         if self.vector_milvus_failure_policy not in ("fail_fast", "fallback_to_exact"):
