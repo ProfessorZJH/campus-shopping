@@ -252,3 +252,13 @@ flowchart TB
    - **答**：我们在 ADR-026 和 ADR-027 中专门做过工程权衡：第一，7 模块 DDD 边界已经过长期打磨且有 `ArchitectureFitnessTest` 与 `verify-release.py` 守卫，`types`/`api` 零 Spring 依赖非常干净，强行合一反而破坏分层清晰度且产生大面积无收益改动；第二，保留 Milvus 并新增 Exact 模式作为平等基线（`VECTOR_BACKEND=exact|milvus`），既保证了本地/答辩现场零 Milvus 依赖开箱即用，又保留了 10 万～百万级 ANN 扩展能力和论文第 5 章 Exact vs Milvus 对照实验价值。
 3. **Q：你们把 AI 导购从 2 万多行精简下来，核心逻辑怎么保证不丢准确率？**
    - **答**：Wave 3 并不是简单删功能，而是把以前脆弱的硬编码中文正则词表升级为“**商品/SKU 两级受控结构化属性 + 2,263 行神经符号 v2 核心**”。商品属性在入库时就通过领域值对象校验为规范字典（如 `sugarLevel=sugar_free`、`netVolumeMl=500`），导购阶段用确定性符号核验器和分支定界求解器做硬约束校验，再由 Java/MySQL 实时复验价格与库存；同时用 567 项 Python 单元测试与隔离全栈端到端测试兜底，代码更精简但语义更严格。
+
+---
+
+## 五、分支统一与 `codex/genui-x` 归档决议（2026-12-17）
+
+> 完整审计台账、原主工作区未追踪开题资料保护清单与收口命令见 [BRANCH-CONSOLIDATION-20261217.md](../architecture/BRANCH-CONSOLIDATION-20261217.md)。
+
+1. **唯一演进主线**：确立 `refactor/first-principles-v4` 为唯一开发与发布主线。经实测，`main`（`d9c7d0d8`）与 `codex/commercial-instant-retail-v3`（`03f7e897`）均严格为 `refactor/first-principles-v4` 的直系祖先（`main...v4` 计数为 `0 / 44`），可在并行 Lane A 样式移植与浏览器 E2E 汇合后，通过 `git merge --ff-only` 无损合入 `main`。
+2. **`codex/genui-x` 归档不回并**：`codex/genui-x`（`f3849bf6`，worktree `G:/develop/campus-shopping-genui-x`）自 `a7a88b36`（PR #122，早于 `167f727e`）分叉，包含 5 个竞争性 PoC 实验提交（`86efb9ef`、`74c8b7d1`、`fcbb7ece`、`9a2d9a52`、`f3849bf6`），落后 `v4` 63 个提交且仍修改已废弃的 `Guide.js` 与已移出 Git 的 `static/` 副本；其生产能力已由主线 GenUI v2（`genui_stream.py` + `GenUiBlockHydrator` + `frontend/src/components/genui/*`）精简覆盖。决议打附注归档标签 `archive/genui-x-pre-v4` 永久留痕研究过程后移除临时 worktree 与冗余分支，**不回并主线**。
+3. **主工作区开题资料零误删红线**：`G:/develop/campus-shopping` 为主仓库 `.git` 目录所在处，包含 `docs/thesis/` 下未追踪的开题答辩 PPT、逐字稿与本地私有配置；收口切回 `main` 时严禁删除该目录或执行 `git clean -fd`/`-fdx`，仅按精确路径清理已移植完成的 15 个已追踪脏文件。
