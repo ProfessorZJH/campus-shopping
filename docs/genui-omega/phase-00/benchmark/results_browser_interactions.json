@@ -1,0 +1,180 @@
+{
+  "schemaVersion": "phase-00.1-browser-v1",
+  "generatedAt": "2026-12-21T03:42:38.871566+00:00",
+  "scope": "Real Chromium (Playwright 1440x900) + Real Isolated MySQL 8.0 + Real Java Spring Boot + Real Python FastAPI + Real Remote LLM (Zero Mock, Zero Sleep Faking)",
+  "environment": {
+    "os": "Windows-10-10.0.22631-SP0",
+    "python": "3.11.9",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "provider": "deepseek",
+    "configuredModel": "deepseek-chat",
+    "viewport": "1440x900",
+    "vectorBackend": "exact",
+    "redisEnabled": false
+  },
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "pageErrors": [],
+  "allInteractionsBusinessVerified": true,
+  "interactions": [
+    {
+      "interaction": "initial_streaming_bundle",
+      "actionType": "initial_prompt_stream",
+      "triggeredLlm": true,
+      "triggeredBackendApi": true,
+      "apiRequestCount": 2,
+      "apiEndpoints": [
+        "POST /api/v1/ai/chat/stream (200)",
+        "GET /api/v1/ai/conversations?page=1&size=20 (200)"
+      ],
+      "llmCalls": 1,
+      "primaryLlmCalls": 1,
+      "auxLlmCalls": 0,
+      "totalTokens": 1811,
+      "metricsMs": {
+        "timeToFirstTextDelta": 1073.4,
+        "timeToFirstPreviewEvent": 207.1,
+        "timeToFirstGenUiBlock": 1519.6,
+        "timeToFirstRenderedUi": 235.7,
+        "timeToInteractive": 5334.3,
+        "fullResponseLatency": 2397.8,
+        "userInteractionLatency": 5334.3
+      },
+      "latencyBreakdownMs": {
+        "browserRenderOverhead": 2936.5,
+        "firstUiDomPaintAfterSseEvent": 28.6,
+        "nonSseNetworkApi": 11.9,
+        "sseBackendAndLlmInference": 2340.1
+      },
+      "businessStateVerified": true,
+      "businessStateDetail": "proposalItems=2, totalCent=1790 (<=2500)"
+    },
+    {
+      "interaction": "quantity_increment_stepper",
+      "actionType": "quantity_modify",
+      "triggeredLlm": false,
+      "triggeredBackendApi": false,
+      "apiRequestCount": 0,
+      "apiEndpoints": [],
+      "llmCalls": 0,
+      "primaryLlmCalls": 0,
+      "auxLlmCalls": 0,
+      "totalTokens": null,
+      "metricsMs": {
+        "timeToFirstTextDelta": null,
+        "timeToFirstPreviewEvent": null,
+        "timeToFirstGenUiBlock": null,
+        "timeToFirstRenderedUi": 28.9,
+        "timeToInteractive": 28.9,
+        "fullResponseLatency": 28.9,
+        "userInteractionLatency": 28.9
+      },
+      "latencyBreakdownMs": {
+        "browserRenderOverhead": 28.9,
+        "firstUiDomPaintAfterSseEvent": 28.9,
+        "nonSseNetworkApi": 0.0,
+        "sseBackendAndLlmInference": null
+      },
+      "businessStateVerified": true,
+      "businessStateDetail": "qty: 1 -> 2; totalChanged=True; playwrightDispatchMs=252.3"
+    },
+    {
+      "interaction": "canvas_swap_item_button",
+      "actionType": "item_swap",
+      "triggeredLlm": true,
+      "triggeredBackendApi": true,
+      "apiRequestCount": 2,
+      "apiEndpoints": [
+        "POST /api/v1/ai/chat/stream (200)",
+        "GET /api/v1/ai/conversations?page=1&size=20 (200)"
+      ],
+      "llmCalls": 3,
+      "primaryLlmCalls": 1,
+      "auxLlmCalls": 2,
+      "totalTokens": 2929,
+      "metricsMs": {
+        "timeToFirstTextDelta": 3490.1,
+        "timeToFirstPreviewEvent": 3189.0,
+        "timeToFirstGenUiBlock": 4789.5,
+        "timeToFirstRenderedUi": 60.6,
+        "timeToInteractive": 5044.6,
+        "fullResponseLatency": 4992.2,
+        "userInteractionLatency": 5044.6
+      },
+      "latencyBreakdownMs": {
+        "browserRenderOverhead": 52.4,
+        "firstUiDomPaintAfterSseEvent": 0.0,
+        "nonSseNetworkApi": 10.9,
+        "sseBackendAndLlmInference": 4953
+      },
+      "businessStateVerified": true,
+      "businessStateDetail": "mode=LLM, proposalItems=2, totalCent=2390"
+    },
+    {
+      "interaction": "budget_adjustment_followup",
+      "actionType": "budget_adjust",
+      "triggeredLlm": true,
+      "triggeredBackendApi": true,
+      "apiRequestCount": 2,
+      "apiEndpoints": [
+        "POST /api/v1/ai/chat/stream (200)",
+        "GET /api/v1/ai/conversations?page=1&size=20 (200)"
+      ],
+      "llmCalls": 2,
+      "primaryLlmCalls": 1,
+      "auxLlmCalls": 1,
+      "totalTokens": 1821,
+      "metricsMs": {
+        "timeToFirstTextDelta": 1111.8,
+        "timeToFirstPreviewEvent": 515.3,
+        "timeToFirstGenUiBlock": 1610.3,
+        "timeToFirstRenderedUi": 69.1,
+        "timeToInteractive": 1703.8,
+        "fullResponseLatency": 1642.5,
+        "userInteractionLatency": 1703.8
+      },
+      "latencyBreakdownMs": {
+        "browserRenderOverhead": 61.3,
+        "firstUiDomPaintAfterSseEvent": 0.0,
+        "nonSseNetworkApi": 11,
+        "sseBackendAndLlmInference": 1592.2
+      },
+      "businessStateVerified": true,
+      "businessStateDetail": "proposalItems=1, totalCent=600 (<=1000)"
+    },
+    {
+      "interaction": "confirm_proposal_to_cart",
+      "actionType": "commerce_confirm",
+      "triggeredLlm": false,
+      "triggeredBackendApi": true,
+      "apiRequestCount": 2,
+      "apiEndpoints": [
+        "POST /api/v1/ai/proposals/e4cf669d-7420-43ed-ab9c-3b3588cccd89/confirm (200)",
+        "GET /api/v1/cart (200)"
+      ],
+      "llmCalls": 0,
+      "primaryLlmCalls": 0,
+      "auxLlmCalls": 0,
+      "totalTokens": null,
+      "metricsMs": {
+        "timeToFirstTextDelta": null,
+        "timeToFirstPreviewEvent": null,
+        "timeToFirstGenUiBlock": null,
+        "timeToFirstRenderedUi": 107.9,
+        "timeToInteractive": 107.9,
+        "fullResponseLatency": 107.9,
+        "userInteractionLatency": 107.9
+      },
+      "latencyBreakdownMs": {
+        "browserRenderOverhead": 32.3,
+        "firstUiDomPaintAfterSseEvent": 32.3,
+        "nonSseNetworkApi": 28.1,
+        "sseBackendAndLlmInference": null
+      },
+      "businessStateVerified": true,
+      "businessStateDetail": "confirmApi200=True, cartFeedbackVisible=True"
+    }
+  ]
+}
