@@ -427,6 +427,10 @@ class GenUiBlockStreamParser:
         self.blocks: list[dict[str, Any]] = []
         self._plain_segments: list[str] = []
         self._collected_badges: dict[str, str] = {}
+        self.dropped_block_count: int = 0
+        self.parse_errors: list[str] = []
+        self._ui_skip_malformed_header: bool = False
+        self._ui_skip_bytes: int = 0
 
     def _component_allowed(self, comp: str) -> bool:
         if comp not in ALLOWED_UI_COMPONENTS:
@@ -603,6 +607,8 @@ class GenUiBlockStreamParser:
                     status='done',
                 ))
             else:
+                self.dropped_block_count += 1
+                self.parse_errors.append(f'INVALID_JSON:{comp}')
                 events.append(StreamBlockEvent(
                     event_type='block_end',
                     block_id=block_id,
@@ -648,6 +654,8 @@ class GenUiBlockStreamParser:
                             status='done',
                         ))
                     else:
+                        self.dropped_block_count += 1
+                        self.parse_errors.append(f'INVALID_JSON:{comp}')
                         events.append(StreamBlockEvent(
                             event_type='block_end',
                             block_id=block_id,
@@ -658,11 +666,30 @@ class GenUiBlockStreamParser:
                         ))
                 else:
                     self._reset_ui_state()
+                self._ui_skip_malformed_header = False
+                self._ui_skip_bytes = 0
                 self._state = 'MARKDOWN'
                 self._at_line_start = True
                 return
 
             if self._state == 'UI_SKIP':
+                if self._ui_skip_malformed_header:
+                    stripped = line.strip()
+                    # 畸形指令头未闭合时，遇到空行、新的非 JSON 自然语言正文或超出块字节上限即退出吞噬态，避免吞掉整段回答
+                    if not stripped or (not stripped.startswith(('{', '[', '"', '}', ']')) and not _is_known_directive_prefix(stripped)):
+                        self._ui_skip_malformed_header = False
+                        self._ui_skip_bytes = 0
+                        self._state = 'MARKDOWN'
+                        self._at_line_start = True
+                        if stripped:
+                            md_acc.append(line + '\n')
+                        return
+                self._ui_skip_bytes += len(line.encode('utf-8', errors='replace')) + 1
+                if self._ui_skip_bytes > self._max_ui_bytes * 2:
+                    self._ui_skip_malformed_header = False
+                    self._ui_skip_bytes = 0
+                    self._state = 'MARKDOWN'
+                    self._at_line_start = True
                 return
 
             line_bytes = len(line.encode('utf-8', errors='replace')) + 1
@@ -673,6 +700,10 @@ class GenUiBlockStreamParser:
                 comp = self._active_ui_component
                 self._reset_ui_state()
                 self._state = 'UI_SKIP'
+                self._ui_skip_malformed_header = False
+                self._ui_skip_bytes = 0
+                self.dropped_block_count += 1
+                self.parse_errors.append(f'BLOCK_BYTES_EXCEEDED:{comp}')
                 if block_id is not None:
                     events.append(StreamBlockEvent(
                         event_type='block_end',
@@ -796,10 +827,18 @@ class GenUiBlockStreamParser:
                             # 未知或禁止组件（如 order_status）、空证据 citation_cards 或超出单回合配额：静默吞掉整段，绝不泄漏裸 JSON
                             self._reset_ui_state()
                             self._state = 'UI_SKIP'
+                            self._ui_skip_malformed_header = False
+                            self._ui_skip_bytes = 0
+                            if comp not in ALLOWED_UI_COMPONENTS:
+                                self.parse_errors.append(f'FORBIDDEN_COMPONENT:{comp}')
                     elif _is_known_directive_prefix(header):
-                        # 畸形指令头：直接吞掉至闭合围栏，防止裸 JSON 泄露
+                        # 畸形指令头：记录解析错误并仅在后续行确为 JSON 体时吞噬，遇空行或自然语言立即恢复，避免吞噬整篇回答
                         self._reset_ui_state()
                         self._state = 'UI_SKIP'
+                        self._ui_skip_malformed_header = True
+                        self._ui_skip_bytes = 0
+                        self.dropped_block_count += 1
+                        self.parse_errors.append('MALFORMED_DIRECTIVE_HEADER')
                     else:
                         md_acc.append(header + '\n')
                         self._state = 'MARKDOWN'
@@ -862,6 +901,8 @@ class GenUiBlockStreamParser:
                 comp = self._active_ui_component
                 self._reset_ui_state()
                 self._state = 'MARKDOWN'
+                self.dropped_block_count += 1
+                self.parse_errors.append(f'UNCLOSED_DIRECTIVE:{comp}')
                 if block_id is not None:
                     events.append(StreamBlockEvent(
                         event_type='block_end',

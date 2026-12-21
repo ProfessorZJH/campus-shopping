@@ -908,6 +908,7 @@ def create_app(settings: Settings | None = None):
                 "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
                 "specConstrained": bool(constraints_meta.get("specConstrained")),
                 "vectorMeta": constraints_meta.get("vectorMeta") or current_knowledge_vector_meta(store),
+                "diagnostics": constraints_meta.get("diagnostics"),
             }
         except VectorBackendUnavailableError as err:
             if not getattr(err, "_observed_recorded", False):
@@ -1195,6 +1196,7 @@ def create_app(settings: Settings | None = None):
                             "budgetMaxCent": constraints_meta.get("budgetMaxCent"),
                             "specConstrained": bool(constraints_meta.get("specConstrained")),
                             "vectorMeta": constraints_meta.get("vectorMeta") or current_knowledge_vector_meta(store),
+                            "diagnostics": constraints_meta.get("diagnostics"),
                         }
                         if isinstance(result, dict)
                         else result

@@ -21,9 +21,14 @@ def main():
     parser.add_argument('--allow-plaintext-milvus-for-acceptance', action='store_true')
     args = parser.parse_args()
     env = os.environ.copy()
-    for line in (ROOT / '.env').read_text(encoding='utf-8-sig').splitlines():
+    for raw in (ROOT / '.env').read_text(encoding='utf-8-sig').splitlines():
+        line = raw.strip()
         if line and not line.startswith('#') and '=' in line:
             key, value = line.split('=', 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                value = value[1:-1]
             env[key] = value
     directory = ROOT / 'var/local-live'
     directory.mkdir(parents=True, exist_ok=True)

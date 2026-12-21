@@ -26,7 +26,7 @@ _OUTPUT_SECRET_RE = re.compile(
 _SERVICE_URL_RE = re.compile(
     r'(?i)(?:https?|rediss?|mysql|postgres(?:ql)?|mongodb|amqps?|wss?|ftp)://\S+|jdbc:[a-z0-9_:/-]+'
 )
-_FAKE_EXEC_ANSWER_RE = re.compile(r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功')
+_FAKE_EXEC_ANSWER_RE = re.compile(r'(?<!未)(?<!不)(?<!没)(?<!尚未)(?<!不会自动)(?:已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功)')
 _SUSPICIOUS_PREFIX_RE = re.compile(
     r'(?i)(?:\bBearer\b|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-|(?:https?|rediss?|mysql|postgres(?:ql)?|mongodb)://|jdbc:|'
     r'x-service-key|x-api-key|service[_-]?key|api[_-]?key|pickup[_-]?pin|pickup[_-]?code|pin[_-]?code|Traceback|'

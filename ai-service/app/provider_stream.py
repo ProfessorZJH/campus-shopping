@@ -51,6 +51,7 @@ class StreamDelta:
     done: bool = False
     tool_calls: list[dict[str, Any]] | None = None
     reasoning_content: str = ""
+    model: str | None = None
 
 
 def _contains_surrogate(obj: Any) -> bool:
@@ -405,14 +406,16 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         return StreamDelta()
 
     usage = chunk.get("usage") if isinstance(chunk.get("usage"), dict) else None
+    raw_model = chunk.get("model")
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
     choices = chunk.get("choices")
     if not isinstance(choices, list) or not choices:
-        return StreamDelta(usage=usage)
+        return StreamDelta(usage=usage, model=model)
     choice = choices[0]
     if not isinstance(choice, dict):
         if strict:
             raise ValueError("模型流式数据无效")
-        return StreamDelta(usage=usage)
+        return StreamDelta(usage=usage, model=model)
 
     raw_reason = choice.get("finish_reason")
     finish_reason = None if raw_reason in (None, "") else str(raw_reason)
@@ -420,7 +423,7 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
     if raw_delta is not None and not isinstance(raw_delta, dict):
         if strict:
             raise ValueError("模型流式数据无效")
-        return StreamDelta(finish_reason=finish_reason, usage=usage)
+        return StreamDelta(finish_reason=finish_reason, usage=usage, model=model)
     delta_map = raw_delta or {}
     raw_content = delta_map.get("content")
     content = "" if raw_content is None else raw_content
@@ -443,6 +446,7 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         done=False,
         tool_calls=tool_calls,
         reasoning_content=reasoning_content,
+        model=model,
     )
 
 
@@ -457,7 +461,10 @@ def iter_openai_chat_stream(
     max_total_bytes: int = MAX_STREAM_RESPONSE_BYTES,
     max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
     usage_sink: dict[str, Any] | None = None,
+    meta_sink: dict[str, Any] | None = None,
     on_first_activity: Callable[[], None] | None = None,
+    on_reasoning_activity: Callable[[int], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> Iterator[str]:
     """消费 OpenAI 兼容 SSE 流，产出有界内容增量并强制校验 finish_reason=='stop' 与 [DONE]。"""
     total = 0
@@ -475,6 +482,9 @@ def iter_openai_chat_stream(
         total_error=lambda: ValueError("供应商响应超过容量限制"),
         timeout_error=timeout_error,
     ):
+        if cancel_check is not None and cancel_check():
+            _close_stream_response(response)
+            return
         if not line or line.startswith(":"):
             continue
         if not line.startswith("data:"):
@@ -486,18 +496,24 @@ def iter_openai_chat_stream(
         if delta.done:
             saw_done = True
             break
+        if delta.model and meta_sink is not None:
+            meta_sink["model"] = delta.model
         if delta.usage is not None and usage_sink is not None:
             usage_sink.clear()
             usage_sink.update(delta.usage)
         if delta.finish_reason is not None:
+            if meta_sink is not None:
+                meta_sink["finishReason"] = delta.finish_reason
             if delta.finish_reason != "stop":
-                raise ValueError("模型流式未正常结束")
+                raise ValueError(f"模型流式未正常结束:{delta.finish_reason}")
             finish_reason = delta.finish_reason
         if delta.reasoning_content:
             if not saw_activity:
                 saw_activity = True
                 if on_first_activity is not None:
                     on_first_activity()
+            if on_reasoning_activity is not None:
+                on_reasoning_activity(len(delta.reasoning_content.encode("utf-8", errors="replace")))
         if delta.content:
             if not saw_activity:
                 saw_activity = True

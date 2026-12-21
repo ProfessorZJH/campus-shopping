@@ -762,7 +762,14 @@ def build_chat_request_payload(
     supports_stream_usage: bool = False,
 ) -> dict[str, Any]:
     """构造并校验 OpenAI 兼容聊天补全请求体（支持 json_schema Structured Output 与 json_object）。"""
-    eff_tokens = 2048 if max_completion_tokens is None else max(64, min(2048, int(max_completion_tokens)))
+    clean_model = (model or "").strip().lower()
+    is_reasoning_model = (
+        clean_model.startswith("deepseek-reasoner")
+        or bool(_REASONING_TOKEN_PARAM_RE.match(clean_model))
+        or clean_model.endswith("-reasoner")
+    )
+    default_tokens = 4096 if is_reasoning_model else 2048
+    eff_tokens = default_tokens if max_completion_tokens is None else max(64, min(4096, int(max_completion_tokens)))
     token_key = resolve_token_param_name(model, token_param)
     data: dict[str, Any] = {
         "model": model,
@@ -773,9 +780,10 @@ def build_chat_request_payload(
             {"role": "user", "content": json.dumps(clean_payload, ensure_ascii=False)},
         ],
     }
-    # 纯文本解说流（json_mode=False）、关闭 JSON 模式与星火兼容接口不强制 response_format；结构化解析支持 json_schema 或 json_object。
-    if json_mode and supports_json_mode and not model.startswith("spark-"):
-        if isinstance(response_schema, dict) and response_schema:
+    # 纯文本解说流（json_mode=False）、关闭 JSON 模式、星火与 deepseek-reasoner 不强制 response_format；
+    # deepseek-chat 优先使用 json_object 规避 strict json_schema 兼容差异。
+    if json_mode and supports_json_mode and not model.startswith("spark-") and not clean_model.startswith("deepseek-reasoner"):
+        if isinstance(response_schema, dict) and response_schema and not clean_model.startswith("deepseek-"):
             data["response_format"] = {"type": "json_schema", "json_schema": response_schema}
         else:
             data["response_format"] = {"type": "json_object"}
@@ -900,10 +908,11 @@ def open_stream_with_retry(
 class EndpointHttpPool:
     """管理嵌入与聊天端点的 httpx 连接池，并在单测替换 httpx.Client 时自动退回临时客户端。"""
 
-    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0, embed_proxy: str = ""):
+    def __init__(self, *, llm_timeout_seconds: float = 60.0, embed_timeout_seconds: float = 25.0, embed_proxy: str = "", llm_proxy: str = ""):
         self._llm_timeout_seconds = float(llm_timeout_seconds)
         self._embed_timeout_seconds = float(embed_timeout_seconds)
         self._embed_proxy = (embed_proxy or "").strip()
+        self._llm_proxy = (llm_proxy or "").strip()
         self._lock = threading.Lock()
         self.embed_client: httpx.Client | None = None
         self.llm_client: httpx.Client | None = None
@@ -938,13 +947,16 @@ class EndpointHttpPool:
                     client = self.embed_client
                 else:
                     if self.llm_client is None or self.llm_client.is_closed:
-                        self.llm_client = cls(
-                            timeout=httpx.Timeout(8.0, read=eff_llm_timeout),
-                            follow_redirects=False,
-                            trust_env=False,
-                            verify=ssl_verify,
-                            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
-                        )
+                        llm_kwargs: dict[str, Any] = {
+                            "timeout": httpx.Timeout(8.0, read=eff_llm_timeout),
+                            "follow_redirects": False,
+                            "trust_env": False,
+                            "verify": ssl_verify,
+                            "limits": httpx.Limits(max_connections=32, max_keepalive_connections=16, keepalive_expiry=20.0),
+                        }
+                        if self._llm_proxy:
+                            llm_kwargs["proxy"] = self._llm_proxy
+                        self.llm_client = cls(**llm_kwargs)
                     client = self.llm_client
             yield client
             return

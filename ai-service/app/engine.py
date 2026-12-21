@@ -1,8 +1,10 @@
 """神经符号导购 v2 · Stage 4 总控与接地解释引擎（瘦身重写）。"""
 from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
-import contextvars, inspect, re, threading, time
+import contextvars, inspect, logging, re, threading, time
 from typing import Any
+from urllib.parse import urlsplit
+import httpx
 from .egress import PII_PATTERN
 from .genui_stream import GenUiBlockStreamParser, StreamBlockEvent, build_deterministic_blocks, sanitize_inline_chips
 from .hybrid_retriever import CrossEncoderReranker, LightweightAttributeReranker, build_offer_index_text, filter_offers_by_structured_attributes, hybrid_retrieve_offers, reconcile_citations, retrieve_authorized_knowledge
@@ -37,7 +39,9 @@ MAX_LLM_STREAM_BYTES = 131_072
 _PICKUP_PIN_RE = re.compile(r"""(?i)(?:["']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["']?\s*(?:[:=]\s*["']?[A-Za-z0-9-]{4,16}["']?|\s+\d{6}\b)|(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b))""")
 _PREF_KEY_TOKEN_RE, _TRACEBACK_RE = re.compile(r'(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}'), re.compile(r'Traceback \(most recent call last\):|\bFile "[^"\r\n]+\.py", line \d+')
 _OUTPUT_SECRET_RE = re.compile(r'(?i)\bBearer\s+\S+|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-[A-Za-z0-9._-]{4,}|[a-z][a-z0-9+.-]*://[^/\s@]+@|["\']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)["\']?\s*[:=]\s*\S+|["\']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["\']?\s*(?:[:=]\s*["\']?[A-Za-z0-9-]{4,16}["\']?|\s+\d{6}\b)|(?:取件码|自提码|核销码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)')
-FAKE_EXEC_REASON, FAKE_EXEC_ANSWER = re.compile(r'已下单|已付款|已支付|已扣款|已退款|已自动'), re.compile(r'已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功')
+_logger = logging.getLogger('uvicorn.error')
+FAKE_EXEC_REASON = re.compile(r'已下单|已付款|已支付|已扣款|已退款|已自动')
+FAKE_EXEC_ANSWER = re.compile(r'(?<!未)(?<!不)(?<!没)(?<!尚未)(?<!不会自动)(?:已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功)')
 CLOSED_MERCHANT_EXCLUSIVE = re.compile(r'(?:只买|只要|只看|只选|仅买|仅看)[^，。！？,!?未没不非]{0,14}(?:停业|歇业|关店|已关闭|倒闭|注销)|(?<!未)(?<!没)(?<!不)(?<!非)(?:停业|歇业|关店|已关闭|倒闭|注销)[^，。！？,!?]{0,16}(?:这一家|这家|门店).{0,16}(?:别的|其他).{0,8}(?:不看|不买|不要)')
 SERVICE_TOPIC = re.compile(r'退款|退货|售后|自提|取货|营业|配送|快递|邮寄|寄送|支付|付款|发票|保修|质保|换新|使用|备货|到货|分单|限电|功率|用电|温控|保质|服务说明|售后说明|风控|仲裁|隐私|核销|(?i:sop)|安全库存|库存预警|库存补货|交接班')
 SHOPPING_CLAUSE = re.compile(r'(?:买(?!了|过|的|完|后|到)|购买(?!了|过|的|后)|推荐|挑选|选购|配齐|搭一份|搭一套|入一|对比|比一下|比比|横向比|(?:挑|选)(?:一款|一个|最|便宜|实惠|划算|低价)|来(?=[一二两三四五六七八九十\d])|有没有[^，,。；;！？!?]{1,28}(?:东西|穿戴|用品|工具|神器|款式|替代|卖))')
@@ -122,10 +126,47 @@ def _chat_enabled(store: Any) -> bool:
     settings = getattr(store, 'settings', None)
     return bool(getattr(settings, 'llm_key', '') or '') if settings is not None else bool(getattr(getattr(getattr(store, 'provider', None), 'settings', None), 'llm_key', '') or '')
 
+def _is_reasoning_model_name(model_name: str) -> bool:
+    clean = (model_name or '').strip().lower()
+    return clean.startswith(('deepseek-reasoner', 'o1', 'o3', 'o4')) or clean.endswith('-reasoner')
+
+def _classify_upstream_fallback(exc: BaseException, llm_meta: dict[str, Any]) -> tuple[str, int | None]:
+    status = llm_meta.get('upstreamHttpStatus')
+    if status is None and isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        status = int(exc.response.status_code)
+    if isinstance(status, int):
+        if status in (400, 401, 403, 404, 422, 429):
+            return f'UPSTREAM_HTTP_{status}', status
+        if status >= 500:
+            return 'UPSTREAM_HTTP_5XX', status
+        return f'UPSTREAM_HTTP_{status}', status
+    name = type(exc).__name__
+    if name == 'LlmCircuitOpenError':
+        return 'LLM_CIRCUIT_OPEN', None
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)) or 'Timeout' in name or 'Deadline' in name:
+        return 'UPSTREAM_TIMEOUT', None
+    if isinstance(exc, (httpx.ConnectError, httpx.NetworkError)) or 'Connect' in name:
+        return 'UPSTREAM_CONNECT_ERROR', None
+    msg = str(exc)
+    if '流式未正常结束' in msg:
+        return 'UPSTREAM_STREAM_INCOMPLETE', None
+    if '回答格式错误' in msg or '输出无效' in msg:
+        return 'UPSTREAM_EMPTY_RESPONSE', None
+    return 'UPSTREAM_CALL_FAILED', None
+
 def _fast_aux_complete(provider: Any, system: str, payload: dict[str, Any], *, timeout_seconds: float = 2.0, max_completion_tokens: int = 160) -> Any:
+    model_name = str(getattr(getattr(provider, 'settings', None), 'llm_model', '') or '')
+    if _is_reasoning_model_name(model_name):
+        return {}
     try: params = inspect.signature(provider.complete).parameters
     except (TypeError, ValueError): params = {}
-    return provider.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=0, max_completion_tokens=max_completion_tokens) if 'timeout_seconds' in params else provider.complete(system, payload)
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs: dict[str, Any] = {}
+    if has_var_kw or 'timeout_seconds' in params:
+        kwargs.update(timeout_seconds=timeout_seconds, max_retries=0, max_completion_tokens=max_completion_tokens)
+    if has_var_kw or 'affect_circuit_breaker' in params:
+        kwargs['affect_circuit_breaker'] = False
+    return provider.complete(system, payload, **kwargs) if kwargs else provider.complete(system, payload)
 
 def query_rewrite(question: str, history: list[dict], store: KnowledgeStore) -> str:
     clean_q, clean_h = sanitize_user_text(question, max_chars=MAX_QUESTION_CHARS), sanitize_history(history)
@@ -228,7 +269,7 @@ def _collect_non_public_titles(store: KnowledgeStore, egress_ids: set[str]) -> s
         if isinstance(title, str) and len(title.strip()) >= 2 and title.strip() != INTERNAL_TITLE: (pub if doc_id in egress_ids else non_pub).add(title.strip())
     return non_pub - pub
 
-def _emit_verified_deltas(final_answer: str, emitted_so_far: str, stream_delta, *, stream_reset=None, stream_block=None, final_blocks: list[dict[str, Any]] | None = None, reset_reason: str = 'STREAM_RECONCILED', clear_preview: bool = True, force_reset: bool = False, appended_suffix: str = '', cancel_event: threading.Event | None = None) -> None:
+def _emit_verified_deltas(final_answer: str, emitted_so_far: str, stream_delta, *, stream_reset=None, stream_block=None, final_blocks: list[dict[str, Any]] | None = None, reset_reason: str = 'STREAM_RECONCILED', clear_preview: bool = True, force_reset: bool = False, appended_suffix: str = '', emitted_any_block: bool = False, cancel_event: threading.Event | None = None) -> None:
     _check_cancelled(cancel_event)
     if (stream_delta is None and stream_reset is None and stream_block is None) or not final_answer: return
     if emitted_so_far and not force_reset:
@@ -251,7 +292,7 @@ def _emit_verified_deltas(final_answer: str, emitted_so_far: str, stream_delta, 
                 for chunk in iter_answer_chunks('\n\n' + appended_suffix.strip()):
                     if stream_delta(chunk, False): raise StreamCancelled()
             return
-    need_reset = bool(emitted_so_far)
+    need_reset = bool(emitted_so_far or emitted_any_block)
     if need_reset and stream_reset is not None:
         try: cancelled = stream_reset(final_answer, reset_reason, clear_preview, final_blocks)
         except TypeError: cancelled = stream_reset(final_answer, reset_reason, clear_preview)
@@ -287,15 +328,40 @@ def _supports_plain_stream(provider: Any) -> bool:
         cur = getattr(cur, 'inner', None) if hasattr(cur, 'inner') else (getattr(cur, '_core', None) if hasattr(cur, '_core') else None)
     return True
 
-def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow_live_passthrough: bool, plain_text_stream: bool = False, stream_blocks: bool = False, question: str = '', allow_citation_cards: bool = True, allow_product_cards: bool = True, valid_sku_ids: set[str] | None = None, valid_doc_ids: set[str] | None = None, non_public_titles: set[str], forbidden_terms: tuple[str, ...] = (), stream_progress, stream_delta, stream_block=None, stream_state: dict[str, Any], cancel_event: threading.Event | None = None) -> Any:
+def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow_live_passthrough: bool, plain_text_stream: bool = False, stream_blocks: bool = False, question: str = '', allow_citation_cards: bool = True, allow_product_cards: bool = True, valid_sku_ids: set[str] | None = None, valid_doc_ids: set[str] | None = None, non_public_titles: set[str], forbidden_terms: tuple[str, ...] = (), stream_progress, stream_delta, stream_block=None, stream_state: dict[str, Any], cancel_event: threading.Event | None = None, llm_meta: dict[str, Any] | None = None) -> Any:
     _check_cancelled(cancel_event)
-    if stream_progress is None and stream_delta is None and stream_block is None: return store.provider.complete(ANSWER_SYSTEM, model_payload)
+    if llm_meta is not None:
+        llm_meta['llmCalls'] = int(llm_meta.get('llmCalls') or 0) + 1
+    if stream_progress is None and stream_delta is None and stream_block is None:
+        try: c_params = inspect.signature(store.provider.complete).parameters
+        except (TypeError, ValueError): c_params = {}
+        if llm_meta is not None and ('meta_sink' in c_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in c_params.values())):
+            return store.provider.complete(ANSWER_SYSTEM, model_payload, meta_sink=llm_meta)
+        return store.provider.complete(ANSWER_SYSTEM, model_payload)
     fragments, total_bytes, streamed_any = [], 0, False
     use_genui = bool(stream_blocks and plain_text_stream and stream_block is not None)
     block_parser = GenUiBlockStreamParser(question=question, allow_citation_cards=allow_citation_cards, allow_product_cards=allow_product_cards, valid_sku_ids=valid_sku_ids, valid_doc_ids=valid_doc_ids) if use_genui else None
     live_extractor = None if (plain_text_stream or not allow_live_passthrough) else IncrementalAnswerExtractor(lookahead=0, guard_pattern=None)
     sec_buf = StreamSecurityBuffer(non_public_titles=non_public_titles, forbidden_terms=forbidden_terms, lookahead_chars=16, lookahead_max_bytes=64) if allow_live_passthrough else None
-    raw_stream = store.provider.stream_complete(EXPLAIN_GENUI_SYSTEM, model_payload, json_mode=False) if use_genui else (store.provider.stream_complete(EXPLAIN_PLAIN_SYSTEM, model_payload, json_mode=False) if plain_text_stream else store.provider.stream_complete(ANSWER_SYSTEM, model_payload))
+    try: s_params = inspect.signature(store.provider.stream_complete).parameters
+    except (TypeError, ValueError): s_params = {}
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in s_params.values())
+    stream_kwargs: dict[str, Any] = {}
+    if llm_meta is not None and (has_var_kw or 'meta_sink' in s_params):
+        stream_kwargs['meta_sink'] = llm_meta
+    if cancel_event is not None and (has_var_kw or 'cancel_check' in s_params):
+        stream_kwargs['cancel_check'] = cancel_event.is_set
+    if stream_progress is not None and (has_var_kw or 'on_reasoning_activity' in s_params):
+        def _on_reasoning(nbytes: int) -> None:
+            if not streamed_any and stream_progress(nbytes):
+                raise StreamCancelled()
+        stream_kwargs['on_reasoning_activity'] = _on_reasoning
+    if use_genui:
+        raw_stream = store.provider.stream_complete(EXPLAIN_GENUI_SYSTEM, model_payload, json_mode=False, **stream_kwargs)
+    elif plain_text_stream:
+        raw_stream = store.provider.stream_complete(EXPLAIN_PLAIN_SYSTEM, model_payload, json_mode=False, **stream_kwargs)
+    else:
+        raw_stream = store.provider.stream_complete(ANSWER_SYSTEM, model_payload, **stream_kwargs)
     stream_iter = iter(raw_stream)
 
     def _dispatch_events(events: list[StreamBlockEvent]) -> None:
@@ -320,6 +386,7 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
                 if stream_block is not None and stream_block(ev.event_type, ev.to_payload()): raise StreamCancelled()
             else:
                 streamed_any = True
+                stream_state['emitted_block'] = True
                 if stream_block is not None and stream_block(ev.event_type, ev.to_payload()): raise StreamCancelled()
 
     try:
@@ -352,6 +419,8 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
     raw_joined = ''.join(fragments)
     if block_parser is not None:
         stream_state['blocks'] = list(block_parser.blocks)
+        stream_state['dropped_blocks'] = int(block_parser.dropped_block_count)
+        stream_state['parse_errors'] = list(block_parser.parse_errors)
         return {'answer': block_parser.plain_text, 'recommendations': model_payload.get('solvedRecommendations') or [], 'blocks': list(block_parser.blocks)}
     return {'answer': raw_joined, 'recommendations': model_payload.get('solvedRecommendations') or []} if plain_text_stream else store.provider.parse_json_content(raw_joined)
 
@@ -409,7 +478,7 @@ def answer(
         if _constraints is not None: _constraints['vectorMeta'] = dict(kb_vector_meta)
         kb_done = True
 
-    def _early_return(ans_text: str, warn_text: str, *, clarify_hint: bool = False, skip_knowledge: bool = False, clear_budget_meta: bool = False) -> dict:
+    def _early_return(ans_text: str, warn_text: str, *, clarify_hint: bool = False, skip_knowledge: bool = False, clear_budget_meta: bool = False, fast_path_reason: str = 'RULE_FAST_PATH') -> dict:
         if not skip_knowledge: _ensure_knowledge()
         elif _constraints is not None: _constraints['vectorMeta'] = dict(kb_vector_meta)
         eff_budget = None if clear_budget_meta else model.budget_cent
@@ -421,28 +490,42 @@ def answer(
         total_ms = (time.perf_counter() - started) * 1000.0
         rec_t = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)
         if _timings is not None: _timings.update(rec_t)
+        diag = {
+            'answerSource': 'RULE_FAST_PATH' if _chat_enabled(store) else 'LLM_UNCONFIGURED',
+            'fallbackReason': fast_path_reason if _chat_enabled(store) else 'LLM_UNCONFIGURED',
+            'genUiParseStatus': 'NOT_APPLICABLE',
+            'droppedBlockCount': 0,
+            'providerHost': None,
+            'model': None,
+            'promptTokens': None,
+            'completionTokens': None,
+            'totalTokens': None,
+            'upstreamHttpStatus': None,
+            'llmCalls': 0,
+        }
+        if _constraints is not None: _constraints['diagnostics'] = diag
         payload: dict[str, Any] = {'answer': ans_text, 'mode': 'LOCAL_RETRIEVAL_DEMO', 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warn_text, 'citations': evidence, 'recommendations': [], 'latencyMs': round(total_ms)}
         if stream_blocks: payload['blocks'] = early_blocks
         return payload
 
-    if privacy_refusal: return _early_return('抱歉，出于账号与隐私保护要求，我只能协助查看您本人当前登录账号的相关信息，无法查询其他用户、管理员数据或手机号等隐私内容。', '', clarify_hint=False, skip_knowledge=True)
-    if chitchat_turn: return _early_return('收到！我是校园智能导购，可以帮你按预算搭配零食饮料、对比校内现货性价比，或查询你的订单进度。直接告诉我预算和想买什么就好~', '', clarify_hint=True, skip_knowledge=True)
-    if order_inquiry_turn: return _early_return('订单实时状态、备货进度与自提核销码请直接点击页面顶部“我的订单”查看；如需了解自提时间或售后规则，也可以直接问我。', '', clarify_hint=False, skip_knowledge=True)
+    if privacy_refusal: return _early_return('抱歉，出于账号与隐私保护要求，我只能协助查看您本人当前登录账号的相关信息，无法查询其他用户、管理员数据或手机号等隐私内容。', '', clarify_hint=False, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_PRIVACY')
+    if chitchat_turn: return _early_return('收到！我是校园智能导购，可以帮你按预算搭配零食饮料、对比校内现货性价比，或查询你的订单进度。直接告诉我预算和想买什么就好~', '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_CHITCHAT')
+    if order_inquiry_turn: return _early_return('订单实时状态、备货进度与自提核销码请直接点击页面顶部“我的订单”查看；如需了解自提时间或售后规则，也可以直接问我。', '', clarify_hint=False, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_ORDER')
     if not knowledge_only and (ooc_term := find_ooc_product_term(question, offers)) is not None:
         ooc_msg = f'当前校内商城暂未上架{ooc_term}类商品，校内主要提供零食饮料、水果早餐、学习文具与宿舍日用百货。如果需要宿舍好物或学习配件，可以告诉我预算和需求。' if ooc_term in ('大型家电交通工具', '奢侈品') else f'当前校内商城暂未上架 {ooc_term} 等大型数码整机，校内主要提供零食饮料、水果早餐、学习文具与宿舍日用百货。如果需要宿舍好物或学习配件，可以告诉我预算和需求。'
-        return _early_return(ooc_msg, '', clarify_hint=True, skip_knowledge=True)
-    if model.budget_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确预算金额（元），再为你推荐。', '预算金额不明确。', clarify_hint=True)
-    if model.quantity_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确单项购买数量（1 至 99），再为你推荐。', '购买数量不明确。', clarify_hint=True)
-    if not knowledge_only and model.unresolved_reference and not semantic_sku_ids: return _early_return('请明确需要购买的具体商品名称或品类，再为你推荐。', '商品指代不明确。', clarify_hint=True)
-    if not knowledge_only and CLOSED_MERCHANT_EXCLUSIVE.search(question): return _early_return('没有找到该门店当前正常营业且可售的商品，请更换正常营业门店或补充其他需求。', '指定门店已停业或不可售。')
+        return _early_return(ooc_msg, '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_OOC')
+    if model.budget_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确预算金额（元），再为你推荐。', '预算金额不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
+    if model.quantity_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确单项购买数量（1 至 99），再为你推荐。', '购买数量不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
+    if not knowledge_only and model.unresolved_reference and not semantic_sku_ids: return _early_return('请明确需要购买的具体商品名称或品类，再为你推荐。', '商品指代不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
+    if not knowledge_only and CLOSED_MERCHANT_EXCLUSIVE.search(question): return _early_return('没有找到该门店当前正常营业且可售的商品，请更换正常营业门店或补充其他需求。', '指定门店已停业或不可售。', fast_path_reason='RULE_FAST_PATH_CLOSED_MERCHANT')
 
     accepted_flags = [specs.accepts_offer_values(o, vals) and specs.accepts_offer_corpus(o) for o, vals in zip(offers, precomputed_vals)] if not knowledge_only else []
     if bool(specs.required or specs.forbidden or specs.ambiguous) and (specs.ambiguous or not any(accepted_flags)):
-        return _early_return('无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。', '规格要求冲突或无法核实。', clarify_hint=True)
+        return _early_return('无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。', '规格要求冲突或无法核实。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_SPEC_CONFLICT')
 
     def _price_floor_reply() -> dict:
         hint = f'（当前在售单品最低 {_format_yuan(min_offer_cent)}）' if min_offer_cent > 0 else (f'（单件最低约 {_format_yuan(floor_ref_cent)}）' if floor_ref_cent > 0 else '')
-        return _early_return(f'当前搭配合计 {_format_yuan(model.prior_total_cent)}，已接近校内现货最低价区间{hint}，暂无法再整体便宜约 {_format_yuan(model.relative_budget_delta_cent)}。如果你想调整口味、减少件数或换成其他单品，可以直接告诉我预算或偏好。', '', clarify_hint=True, skip_knowledge=True, clear_budget_meta=True)
+        return _early_return(f'当前搭配合计 {_format_yuan(model.prior_total_cent)}，已接近校内现货最低价区间{hint}，暂无法再整体便宜约 {_format_yuan(model.relative_budget_delta_cent)}。如果你想调整口味、减少件数或换成其他单品，可以直接告诉我预算或偏好。', '', clarify_hint=True, skip_knowledge=True, clear_budget_meta=True, fast_path_reason='RULE_FAST_PATH_PRICE_FLOOR')
 
     if _is_price_floor_hit(): return _price_floor_reply()
     if needs_full_kb and offers and not knowledge_only and allowed_list:
@@ -517,6 +600,23 @@ def answer(
     has_non_public_citation, non_public_titles = any(c['documentId'] not in egress for c in evidence), _collect_non_public_titles(store, egress)
     forbidden_spec_terms = tuple(sorted({t.strip() for t in (specs.forbidden | specs.corpus_free_of) if isinstance(t, str) and t.strip()}))
     zero_product_match = bool(offers and not knowledge_only and not candidates and not has_service_inquiry(question))
+    eff_settings = getattr(store, 'settings', None) or getattr(getattr(store, 'provider', None), 'settings', None)
+    cfg_llm_url = str(getattr(eff_settings, 'llm_url', '') or '')
+    cfg_llm_model = str(getattr(eff_settings, 'llm_model', '') or '')
+    llm_meta: dict[str, Any] = {
+        'providerHost': (urlsplit(cfg_llm_url).hostname or None) if cfg_llm_url else None,
+        'model': cfg_llm_model or None,
+        'promptTokens': None,
+        'completionTokens': None,
+        'totalTokens': None,
+        'upstreamHttpStatus': None,
+        'llmCalls': 0,
+    }
+    answer_source = 'LLM_UNCONFIGURED'
+    fallback_reason: str | None = 'LLM_UNCONFIGURED'
+    genui_parse_status = 'NOT_APPLICABLE'
+    dropped_block_count = 0
+    emitted_any_block = False
 
     if _chat_enabled(store) and answer_preview and not zero_product_match:
         try:
@@ -549,7 +649,7 @@ def answer(
             for opt_k, opt_v in (('priorProposal', prior_payload), ('userCanvasState', user_canvas_state), ('avoidedTastes', avoided_tastes or None)):
                 if opt_v is not None: model_payload[opt_k] = opt_v
 
-            t_llm, stream_state = time.perf_counter(), {'emitted': '', 'abort_reason': '', 'blocks': []}
+            t_llm, stream_state = time.perf_counter(), {'emitted': '', 'abort_reason': '', 'blocks': [], 'dropped_blocks': 0, 'parse_errors': [], 'emitted_block': False}
             try:
                 allow_live = (_stream_delta is not None or _stream_block is not None) and not has_non_public_citation
                 locked_by_solver = bool(local_recommendations) and (solve_result.solved_mode in ('BUNDLE_BNB', 'SINGLE_OPTIMAL', 'SWAP_LOCKED', 'CANVAS_ADD_LOCKED') or locked_merchant is not None or specs.active)
@@ -561,9 +661,11 @@ def answer(
                     llm_payload = {'question': question, 'history': clean_history[-2:], 'authorizedEvidence': [e for e in evidence if e['documentId'] in egress][:2], 'candidates': [s for s in slim_candidates if s['skuId'] in solved_ids] if only_solved else slim_candidates[:max(4, len(solved_ids))], 'solvedRecommendations': local_recommendations, 'budgetYuan': budget_yuan, 'totalYuan': total_yuan, 'sameStoreOnly': model.same_store_only, 'sameStoreSatisfied': solve_result.same_store_satisfied}
                     for opt_k, opt_v in (('priorProposal', prior_payload), ('userCanvasState', user_canvas_state), ('avoidedTastes', avoided_tastes or None)):
                         if opt_v is not None: llm_payload[opt_k] = opt_v
-                result = _run_llm_step(store, llm_payload, allow_live_passthrough=allow_live, plain_text_stream=use_plain_stream, stream_blocks=use_genui_blocks, question=question, allow_citation_cards=bool([e for e in evidence if e['documentId'] in egress]), allow_product_cards=bool(local_recommendations), valid_sku_ids={c['skuId'] for c in candidates}, valid_doc_ids=egress, non_public_titles=non_public_titles, forbidden_terms=forbidden_spec_terms, stream_progress=_stream_progress, stream_delta=_stream_delta, stream_block=_stream_block if use_genui_blocks else None, stream_state=stream_state, cancel_event=cancel_event)
+                result = _run_llm_step(store, llm_payload, allow_live_passthrough=allow_live, plain_text_stream=use_plain_stream, stream_blocks=use_genui_blocks, question=question, allow_citation_cards=bool([e for e in evidence if e['documentId'] in egress]), allow_product_cards=bool(local_recommendations), valid_sku_ids={c['skuId'] for c in candidates}, valid_doc_ids=egress, non_public_titles=non_public_titles, forbidden_terms=forbidden_spec_terms, stream_progress=_stream_progress, stream_delta=_stream_delta, stream_block=_stream_block if use_genui_blocks else None, stream_state=stream_state, cancel_event=cancel_event, llm_meta=llm_meta)
             finally:
                 emitted_live_text, live_abort_reason = str(stream_state.get('emitted') or ''), str(stream_state.get('abort_reason') or '')
+                dropped_block_count = int(stream_state.get('dropped_blocks') or 0)
+                emitted_any_block = bool(stream_state.get('emitted_block'))
                 llm_ms += (time.perf_counter() - t_llm) * 1000.0
 
             if not isinstance(result, dict) or not isinstance(result.get('recommendations', []), list): raise ValueError('模型返回格式错误')
@@ -578,7 +680,13 @@ def answer(
                 recommendations = [{**rec, 'reason': r_by_sku.get(rec['skuId'], _sanitize_reason(None, lookup[rec['skuId']], allow_model=False))} if rec['skuId'] in lookup else rec for rec in local_recommendations]
             elif filtered: recommendations = filtered
 
+            raw_blocks = result.get('blocks') if isinstance(result.get('blocks'), list) else []
+            has_valid_ui_block = any(isinstance(b, dict) and b.get('kind') == 'ui' for b in raw_blocks)
             cand_text = result.get('answer', '')
+            if isinstance(cand_text, str) and not cand_text.strip() and has_valid_ui_block:
+                # 真实 LLM 仅输出合法 GenUI 块时不得误判为远端模型故障；按已核验推荐/块标题补齐简短导语。
+                first_title = next((str((b.get('props') or {}).get('title') or '').strip() for b in raw_blocks if isinstance(b, dict) and b.get('kind') == 'ui' and (b.get('props') or {}).get('title')), '')
+                cand_text = f'已为你整理{first_title or "推荐方案"}，请查看下方实时核验卡片。'
             if not isinstance(cand_text, str) or not cand_text.strip() or len(cand_text) > 8000: raise ValueError('回答格式错误')
             cleaned_ans = sanitize_inline_chips(_redact_output_text(cand_text), valid_sku_ids={c['skuId'] for c in candidates}, valid_doc_ids=egress, allow_citation_cards=bool([e for e in evidence if e['documentId'] in egress]))
             final_violation = detect_sensitive_violation(cleaned_ans, non_public_titles, forbidden_spec_terms)
@@ -589,18 +697,60 @@ def answer(
                     text, prepended_service_notice = svc_prefix + '\n\n' + text, True
                 if recommendations and ('不会自动下单' not in text and '确认后只加入购物车' not in text):
                     appended_disclaimer_text = '确认后只加入购物车，不会自动下单或付款。'; text += '\n\n' + appended_disclaimer_text
-                if isinstance(result.get('blocks'), list) and result['blocks']:
-                    llm_blocks = _sync_blocks_with_post_adjustments(result['blocks'], prefix=svc_prefix, suffix=appended_disclaimer_text, valid_sku_ids={c['skuId'] for c in candidates})
+                if raw_blocks:
+                    llm_blocks = _sync_blocks_with_post_adjustments(raw_blocks, prefix=svc_prefix, suffix=appended_disclaimer_text, valid_sku_ids={c['skuId'] for c in candidates})
+                mode, warning = 'LLM', ''
+                if use_genui_blocks:
+                    has_surviving_ui = any(isinstance(b, dict) and b.get('kind') == 'ui' for b in llm_blocks)
+                    if dropped_block_count > 0 and not has_surviving_ui:
+                        genui_parse_status = 'FALLBACK_BLOCKS'
+                        answer_source = 'REAL_LLM_PARSE_FALLBACK'
+                        fallback_reason = 'GENUI_PARSE_FAILED'
+                        warning = '真实模型已生成导购说明，部分结构化 UI 块解析失败，已使用实时权威卡片兜底展示。'
+                    elif dropped_block_count > 0:
+                        genui_parse_status = 'PARTIAL_DROPPED'
+                        answer_source = 'REAL_LLM'
+                        fallback_reason = None
+                    elif has_surviving_ui:
+                        genui_parse_status = 'OK'
+                        answer_source = 'REAL_LLM'
+                        fallback_reason = None
+                    else:
+                        genui_parse_status = 'FALLBACK_BLOCKS'
+                        answer_source = 'REAL_LLM'
+                        fallback_reason = None
+                else:
+                    genui_parse_status = 'NOT_APPLICABLE'
+                    answer_source = 'REAL_LLM'
+                    fallback_reason = None
             else:
-                live_abort_reason = live_abort_reason or final_violation or ('SOLVER_OVERRIDE_RECONCILED' if solver_overrode_llm else '')
+                live_abort_reason = live_abort_reason or final_violation or ('SOLVER_OVERRIDE_RECONCILED' if solver_overrode_llm else 'GUARDRAIL_TEXT_REWRITE')
                 text, llm_blocks = '', []
-            mode, warning = 'LLM', ''
+                mode = 'LLM'
+                answer_source = 'GUARDRAIL_REWRITE'
+                fallback_reason = 'SOLVER_OVERRIDE_REWRITE' if solver_overrode_llm else ('GUARDRAIL_SENSITIVE_REWRITE' if final_violation else 'GUARDRAIL_TEXT_REWRITE')
+                genui_parse_status = 'FALLBACK_BLOCKS' if use_genui_blocks else 'NOT_APPLICABLE'
+                warning = '模型输出未通过实时合规或库存复验，已切换为本地核验结果；未执行任何购物操作。'
         except StreamCancelled: raise
-        except Exception:
-            live_abort_reason = live_abort_reason or 'UPSTREAM_STREAM_FALLBACK'
+        except Exception as llm_exc:
+            fb_code, fb_http = _classify_upstream_fallback(llm_exc, llm_meta)
+            if fb_http is not None:
+                llm_meta['upstreamHttpStatus'] = fb_http
+            live_abort_reason = live_abort_reason or fb_code
             text, recommendations, mode, llm_blocks = '', list(local_recommendations), 'LOCAL_FALLBACK', []
-            warning = '远程模型不可用或未提供有效建议，已降级为本地检索；未执行任何购物操作。'
-    elif _chat_enabled(store) and zero_product_match: warning = ''
+            answer_source = 'LOCAL_FALLBACK'
+            fallback_reason = fb_code
+            genui_parse_status = 'FALLBACK_BLOCKS' if stream_blocks else 'NOT_APPLICABLE'
+            warning = f'远程模型调用失败（{fb_code}），已降级为本地检索推荐；未执行任何购物操作。'
+    elif _chat_enabled(store) and zero_product_match:
+        warning = ''
+        answer_source = 'RULE_FAST_PATH'
+        fallback_reason = 'RULE_FAST_PATH_ZERO_MATCH'
+        genui_parse_status = 'NOT_APPLICABLE'
+    elif not _chat_enabled(store):
+        answer_source = 'LLM_UNCONFIGURED'
+        fallback_reason = 'LLM_UNCONFIGURED'
+        genui_parse_status = 'NOT_APPLICABLE'
 
     recommendations = reconcile_recommendations(recommendations, candidates, model=model, accepts_fn=specs.accepts, sanitize_reason_fn=lambda raw, o: _sanitize_reason(raw, o, allow_model=True, max_len=120), locked_merchant_id=locked_merchant)
     if model.same_store_only and not solve_result.same_store_satisfied and recommendations:
@@ -628,12 +778,34 @@ def answer(
 
     clarify_active = bool(not recommendations and not knowledge_only and (not evidence or not has_service_inquiry(question) or model.clarify_needed))
     final_blocks = llm_blocks if (llm_blocks and any(isinstance(b, dict) and b.get('kind') == 'ui' for b in llm_blocks)) else build_deterministic_blocks(text, recommendations, budget_cent=limit, citations=evidence, question=question, clarify_hint=clarify_active)
-    _emit_verified_deltas(text, emitted_live_text, _stream_delta, stream_reset=_stream_reset, stream_block=_stream_block if stream_blocks else None, final_blocks=final_blocks, reset_reason=live_abort_reason or 'POST_VERIFICATION_RECONCILED', clear_preview=True, force_reset=bool(live_abort_reason or solver_overrode_llm or prepended_service_notice), appended_suffix=appended_disclaimer_text, cancel_event=cancel_event)
+    _emit_verified_deltas(text, emitted_live_text, _stream_delta, stream_reset=_stream_reset, stream_block=_stream_block if stream_blocks else None, final_blocks=final_blocks, reset_reason=live_abort_reason or 'POST_VERIFICATION_RECONCILED', clear_preview=True, force_reset=bool(live_abort_reason or solver_overrode_llm or prepended_service_notice or (emitted_any_block and not emitted_live_text)), appended_suffix=appended_disclaimer_text, emitted_any_block=emitted_any_block, cancel_event=cancel_event)
     total_ms = (time.perf_counter() - started) * 1000.0
     rec_timings = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)
     if _timings is not None: _timings.update(rec_timings)
     if _trace is not None: _trace['selected'] = [r['skuId'] for r in recommendations]
-    if _constraints is not None: _constraints['vectorMeta'] = dict(kb_vector_meta)
+    diagnostics = {
+        'answerSource': answer_source,
+        'fallbackReason': fallback_reason,
+        'genUiParseStatus': genui_parse_status,
+        'droppedBlockCount': dropped_block_count,
+        'providerHost': llm_meta.get('providerHost') if llm_meta.get('llmCalls') else None,
+        'model': llm_meta.get('model') if llm_meta.get('llmCalls') else None,
+        'promptTokens': llm_meta.get('promptTokens'),
+        'completionTokens': llm_meta.get('completionTokens'),
+        'totalTokens': llm_meta.get('totalTokens'),
+        'upstreamHttpStatus': llm_meta.get('upstreamHttpStatus'),
+        'llmCalls': int(llm_meta.get('llmCalls') or 0),
+    }
+    if _constraints is not None:
+        _constraints['vectorMeta'] = dict(kb_vector_meta)
+        _constraints['diagnostics'] = diagnostics
+    _logger.info(
+        'ai_turn_outcome mode=%s answer_source=%s fallback_reason=%s genui_parse_status=%s dropped_blocks=%d model=%s provider_host=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s upstream_http=%s llm_calls=%d latency_ms=%d',
+        mode, answer_source, fallback_reason or 'none', genui_parse_status, dropped_block_count,
+        diagnostics['model'] or 'none', diagnostics['providerHost'] or 'none',
+        diagnostics['promptTokens'], diagnostics['completionTokens'], diagnostics['totalTokens'],
+        diagnostics['upstreamHttpStatus'], diagnostics['llmCalls'], round(total_ms),
+    )
     response_payload: dict[str, Any] = {'answer': text, 'mode': mode, 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warning, 'citations': evidence, 'recommendations': recommendations, 'latencyMs': round(total_ms)}
     if stream_blocks: response_payload['blocks'] = final_blocks
     return response_payload

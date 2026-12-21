@@ -718,12 +718,17 @@ def parse_and_merge_intent_draft(raw: Any, model: PurchaseConstraintModel, *, qu
 
 _INTENT_CACHE_LOCK, _INTENT_CACHE, _INTENT_CACHE_TTL_SECONDS = threading.Lock(), {}, 600.0
 
+def _is_slow_reasoning_model(model_name: str) -> bool:
+    clean = (model_name or '').strip().lower()
+    return clean.startswith(('deepseek-reasoner', 'o1', 'o3', 'o4')) or clean.endswith('-reasoner')
+
 def _call_fast_complete(complete_fn: Any, system: str, payload: dict[str, Any]) -> Any:
     try: params = inspect.signature(complete_fn).parameters
     except (TypeError, ValueError): params = {}
     has_var_kw, kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()), {}
     if has_var_kw or 'timeout_seconds' in params: kwargs.update(timeout_seconds=2.5, max_retries=0, max_completion_tokens=320)
     if has_var_kw or 'response_schema' in params: kwargs['response_schema'] = INTENT_RESPONSE_SCHEMA
+    if has_var_kw or 'affect_circuit_breaker' in params: kwargs['affect_circuit_breaker'] = False
     return complete_fn(system, payload, **kwargs) if kwargs else complete_fn(system, payload)
 
 def assist_intent_constraints(
@@ -731,7 +736,8 @@ def assist_intent_constraints(
     model: PurchaseConstraintModel, *, knowledge_only: bool = False, retrieval_query: str = '', prior_proposal: dict[str, Any] | None = None,
 ) -> tuple[PurchaseConstraintModel, str, str | None]:
     settings, provider = getattr(store, 'settings', None), getattr(store, 'provider', None)
-    chat_ready = bool(getattr(settings, 'llm_key', '')) if settings is not None else bool(getattr(getattr(provider, 'settings', None), 'llm_key', ''))
+    eff_settings = settings if settings is not None else getattr(provider, 'settings', None)
+    chat_ready = bool(getattr(eff_settings, 'llm_key', '')) and not _is_slow_reasoning_model(str(getattr(eff_settings, 'llm_model', '') or ''))
     trigger = should_invoke_intent_llm(question, model, offers, offer_texts, knowledge_only=knowledge_only, retrieval_query=retrieval_query) if chat_ready else None
     if trigger is None or not callable(complete_fn := getattr(provider, 'complete', None)): return model, '', None
     digest = hashlib.sha256(json.dumps([trigger, question.strip(), [(str(h.get('role', '')), str(h.get('content', ''))[:160]) for h in (history or [])[-4:] if isinstance(h, dict)]], ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()

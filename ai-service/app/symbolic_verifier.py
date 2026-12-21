@@ -69,8 +69,10 @@ def solve_bundle_branch_and_bound(eligible: list[dict[str, Any]], offer_texts: l
             if len(idxs) < len(model.required_groups): continue
             sr = solve_bundle_branch_and_bound([eligible[i] for i in idxs], [offer_texts[i] for i in idxs], relaxed, local_reranker, max_nodes=max_nodes, semantic_sku_ids=semantic_sku_ids)
             nodes_acc, pruned_acc = nodes_acc + sr.nodes_explored, pruned_acc + sr.pruned_branches
-            if sr.recommendations and (best_rk is None or (rk := (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent)) < best_rk):
-                best_rk, best_res, best_mid = (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent), sr, mid
+            if sr.recommendations:
+                rk = (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent)
+                if best_rk is None or rk < best_rk:
+                    best_rk, best_res, best_mid = rk, sr, mid
         if best_res is not None and best_mid is not None:
             return replace(best_res, solved_mode='BUNDLE_BNB', nodes_explored=nodes_acc, pruned_branches=pruned_acc, solve_ms=(time.perf_counter() - t0) * 1000.0, same_store_satisfied=True, same_store_merchant_id=best_mid)
         cross = solve_bundle_branch_and_bound(eligible, offer_texts, relaxed, local_reranker, max_nodes=max_nodes, semantic_sku_ids=semantic_sku_ids)
@@ -130,8 +132,10 @@ def solve_ranked_candidates(eligible: list[dict[str, Any]], ordered_results: lis
         relaxed, best_mid, best_res, best_rk = replace(model, same_store_only=False), None, None, None
         for mid, sub_r in by_m.items():
             sr = solve_ranked_candidates(eligible, sub_r, rerank_map, relaxed, question=question, has_semantic=has_semantic)
-            if sr.recommendations and (best_rk is None or (rk := (-min(2, len(sr.recommendations)), -round(sum(rerank_map[rec['skuId']].score for rec in sr.recommendations if rec['skuId'] in rerank_map), 4), sr.total_price_cent)) < best_rk):
-                best_rk, best_res, best_mid = rk, sr, mid
+            if sr.recommendations:
+                rk = (-min(2, len(sr.recommendations)), -round(sum(rerank_map[rec['skuId']].score for rec in sr.recommendations if rec['skuId'] in rerank_map), 4), sr.total_price_cent)
+                if best_rk is None or rk < best_rk:
+                    best_rk, best_res, best_mid = rk, sr, mid
         if best_res is not None and best_mid is not None:
             return replace(best_res, solve_ms=(time.perf_counter() - t0) * 1000.0, same_store_satisfied=True, same_store_merchant_id=best_mid)
 
