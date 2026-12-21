@@ -274,7 +274,6 @@ public class AiStreamEndpoint implements SmartLifecycle {
             } catch (RuntimeException ignored) {
                 // 连接已关闭时静默收尾
             } finally {
-                active.clientGone.set(true);
                 unregister(active);
                 completeOnce(active);
             }
