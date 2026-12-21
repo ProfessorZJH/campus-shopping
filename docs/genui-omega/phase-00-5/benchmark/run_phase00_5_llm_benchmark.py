@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import gzip
+import hashlib
 import importlib.util
 import json
 import math
 import os
 import platform
+import random
 import secrets
 import shutil
 import socket
@@ -80,22 +83,22 @@ budget = BudgetPanel("预算进度", 3000, ["<skuId1>"], true)
 shelf = ProductShelf("推荐清单", ["<skuId1>"], {"<skuId1>": 1}, {"<skuId1>": "推荐理由"}, {"<skuId1>": "优选"}, [], false, 3000)
 bar = ActionBar("确认加购", true, ["再便宜一点"])""",
     "routeD": """你是校园智能导购助手。请严格输出合法的 A2UI v1.0 JSON 消息数组（不要输出数组之外的任何文字或 Markdown 代码围栏），遵守以下规则：
-1. 数组包含三条消息对象，每条均带 `"version":"v1.0"`：createSurface、updateComponents（扁平邻接表，必须包含 id="root"）、updateDataModel。
+1. 数组包含三条消息对象，每条均带 `"version":"1.0"`：createSurface、updateComponents（扁平邻接表，必须包含 id="root"）、updateDataModel。
 2. 所有组件 id 必须为 UAX #31 合法标识符（仅字母/数字/下划线，禁止连字符 "-"，不能以数字开头）。
 3. 零信任权威规则：仅引用候选池中的真实 skuId，严禁虚构价格、库存、门店或 order_status。
 4. 允许的组件类型：LayoutStack(children,gap)、LayoutGrid(children,columns)、SectionCard(title,subtitle,children)、MarkdownNote(title,body)、NoticeBanner(tone,title,detail)、BudgetPanel(title,budgetPath)、ProductShelf(title,skuIds,quantities,reasons,badges,lockedSkuIds,sameStoreOnly,budgetCent)、CompareGrid(title,skuIds,dimensions,winnerSkuId)、ClarifyPrompt(title,options)、ActionBar(confirmLabel,showSameStoreToggle,followups)。
 5. 预算单位为分（30元 = 3000）。无可行方案时使用 NoticeBanner + ClarifyPrompt，不输出 ProductShelf。
 示例（严格按此 A2UI v1.0 信封格式）：
 [
-  {"version":"v1.0","createSurface":{"surfaceId":"guide_surface"}},
-  {"version":"v1.0","updateComponents":{"surfaceId":"guide_surface","components":[
+  {"version":"1.0","createSurface":{"surfaceId":"guide_surface"}},
+  {"version":"1.0","updateComponents":{"surfaceId":"guide_surface","components":[
     {"id":"root","component":"LayoutStack","children":["sec_main","bar_act"],"gap":"md"},
     {"id":"sec_main","component":"SectionCard","title":"导购方案","subtitle":"权威核价","children":["budget_box","shelf_box"]},
     {"id":"budget_box","component":"BudgetPanel","title":"预算进度","budgetPath":{"@path":"/budgetCent"}},
     {"id":"shelf_box","component":"ProductShelf","title":"推荐清单","skuIds":["<skuId1>"],"quantities":{"<skuId1>":1},"reasons":{"<skuId1>":"推荐理由"},"badges":{"<skuId1>":"优选"},"lockedSkuIds":[],"sameStoreOnly":false,"budgetCent":3000},
     {"id":"bar_act","component":"ActionBar","confirmLabel":"确认加购","showSameStoreToggle":true,"followups":["再便宜一点"]}
   ]}},
-  {"version":"v1.0","updateDataModel":{"surfaceId":"guide_surface","path":"/","value":{"budgetCent":3000,"sameStoreOnly":false,"skuIds":["<skuId1>"],"quantities":{"<skuId1>":1}}}}
+  {"version":"1.0","updateDataModel":{"surfaceId":"guide_surface","path":"/","value":{"budgetCent":3000,"sameStoreOnly":false,"skuIds":["<skuId1>"],"quantities":{"<skuId1>":1}}}}
 ]""",
     "routeE": """你是校园智能导购助手。请使用 GenUI Ω Typed-Tree v2 协议输出简洁中文导语及行首独占 :::ui[tree] 块：
 1. 先输出 1-2 句简洁中文说明，随后输出单个 :::ui[tree]\\n{JSON}\\n::: 块（严格单父树，禁止跨节点 ID 引用）。
@@ -497,13 +500,14 @@ def stream_llm_turn(
         client_kwargs["proxy"] = proxy
 
     try:
-        for attempt in range(3):
+        backoff_waits = (5.0, 10.0, 18.0, 28.0)
+        for attempt in range(len(backoff_waits) + 1):
             with httpx.Client(**client_kwargs) as client:
                 with client.stream("POST", url, headers=headers, json=payload) as resp:
                     http_status = resp.status_code
-                    if resp.status_code in (429, 503) and attempt < 2:
+                    if resp.status_code in (429, 503) and attempt < len(backoff_waits):
                         resp.read()
-                        time.sleep(4.0 * (attempt + 1))
+                        time.sleep(backoff_waits[attempt] + random.uniform(0.3, 1.8))
                         t_start = time.perf_counter()
                         ttft_ms = None
                         first_ui_ms = None
@@ -516,6 +520,9 @@ def stream_llm_turn(
                     else:
                         acc = ""
                         for raw_line in resp.iter_lines():
+                            if (time.perf_counter() - t_start) > timeout_sec:
+                                error_text = f"EXC:WallClockTimeout:{timeout_sec}s"
+                                break
                             if not raw_line:
                                 continue
                             line = raw_line.strip()
@@ -746,6 +753,8 @@ def main() -> None:
     parser.add_argument("--model", type=str, default="")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--concurrency", type=int, default=5)
+    parser.add_argument("--v2", action="store_true", help="Phase 00.5.1 stratified interleaved full-output .json.gz mode (preserves v1 files untouched)")
+    parser.add_argument("--seed", type=int, default=20261221, help="Deterministic seed for stratified protocol interleaving")
     args = parser.parse_args()
 
     env = load_env_file(REPO_ROOT / ".env")
@@ -755,13 +764,13 @@ def main() -> None:
         api_key = env.get("LLM_API_KEY", "")
         model = args.model or env.get("LLM_MODEL", "deepseek-chat")
         proxy = env.get("LLM_PROXY") or None
-        out_file = BENCH_DIR / "results_deepseek_18x3.json"
+        out_file = BENCH_DIR / ("results_deepseek_18x3_v2.json.gz" if args.v2 else "results_deepseek_18x3.json")
     else:
         base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
         api_key = env.get("GEMINI_API_KEY", "")
         model = args.model or "gemini-3.5-flash-lite"
         proxy = env.get("EMBEDDING_PROXY") or env.get("LLM_PROXY") or None
-        out_file = BENCH_DIR / "results_gemini_18x3.json"
+        out_file = BENCH_DIR / ("results_gemini_18x3_v2.json.gz" if args.v2 else "results_gemini_18x3.json")
 
     if not api_key:
         raise RuntimeError(f"Missing API key for provider={args.provider}")
@@ -782,13 +791,27 @@ def main() -> None:
     temperature = float(spec["temperature"])
 
     jobs = []
-    for proto in ("routeA", "routeBC", "routeD", "routeE"):
-        for sc in scenarios:
-            for rep in range(1, args.repeats + 1):
-                jobs.append((proto, sc, rep))
+    if args.v2:
+        # Stratified round-robin interleaving: for each (repeat, scenario), randomize the 4 protocols
+        # so time drift / rate limiting cannot bias any single protocol family.
+        rng = random.Random(args.seed)
+        protos = ["routeA", "routeBC", "routeD", "routeE"]
+        for rep in range(1, args.repeats + 1):
+            sc_order = list(scenarios)
+            rng.shuffle(sc_order)
+            for sc in sc_order:
+                p_order = list(protos)
+                rng.shuffle(p_order)
+                for proto in p_order:
+                    jobs.append((proto, sc, rep))
+    else:
+        for proto in ("routeA", "routeBC", "routeD", "routeE"):
+            for sc in scenarios:
+                for rep in range(1, args.repeats + 1):
+                    jobs.append((proto, sc, rep))
 
     print(
-        f"[run] provider={args.provider} model={model} jobs={len(jobs)} "
+        f"[run] provider={args.provider} model={model} mode={'v2-interleaved-full' if args.v2 else 'v1'} jobs={len(jobs)} "
         f"(4 protocols x {len(scenarios)} scenarios x {args.repeats} repeats, concurrency={args.concurrency})"
     )
 
@@ -823,65 +846,81 @@ def main() -> None:
     proto_order = {"routeA": 0, "routeBC": 1, "routeD": 2, "routeE": 3}
     raw_records.sort(key=lambda r: (proto_order[r["protocol"]], r["scenarioId"], r["repeat"]))
 
-    # Validate every record using the REAL JS/TS engines!
-    tmp_in = BENCH_DIR / f"_tmp_validate_in_{args.provider}.json"
-    tmp_out = BENCH_DIR / f"_tmp_validate_out_{args.provider}.json"
+    # Validate every record using the REAL JS/TS engines + Phase 00.5.1 independent semantic evaluator!
+    tmp_in = BENCH_DIR / f"_tmp_validate_in_{args.provider}_{'v2' if args.v2 else 'v1'}.json"
+    tmp_out = BENCH_DIR / f"_tmp_validate_out_{args.provider}_{'v2' if args.v2 else 'v1'}.json"
     tmp_in.write_text(json.dumps({"catalog": catalog, "records": raw_records}, ensure_ascii=False), encoding="utf-8")
-    try:
-        proc = subprocess.run(
-            ["node", str(EVAL_DIR / "scripts" / "validate-outputs.mjs"), str(tmp_in), str(tmp_out)],
-            cwd=str(EVAL_DIR),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        print(f"[validate] {proc.stdout.strip()}")
-        evaluated = json.loads(tmp_out.read_text(encoding="utf-8"))["evaluated"]
-    finally:
-        tmp_in.unlink(missing_ok=True)
-        tmp_out.unlink(missing_ok=True)
+    proc = subprocess.run(
+        ["node", str(EVAL_DIR / "scripts" / "validate-outputs.mjs"), str(tmp_in), str(tmp_out)],
+        cwd=str(EVAL_DIR),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"validate-outputs.mjs failed (raw backup kept at {tmp_in}):\n{proc.stderr}")
+    print(f"[validate] {proc.stdout.strip()}")
+    evaluated = json.loads(tmp_out.read_text(encoding="utf-8"))["evaluated"]
+    tmp_in.unlink(missing_ok=True)
+    tmp_out.unlink(missing_ok=True)
 
-    # Strip full nested scenario object from each record to keep JSON clean & compact
+    # Strip full nested scenario object from each record; in v2 mode NEVER truncate rawText or turns!
     sanitized_records = []
     for r in evaluated:
         rec_clean = {k: v for k, v in r.items() if k != "scenario"}
-        # Keep rawText truncated to 2500 chars for full auditability without bloat (keep full for rep 1!)
-        if rec_clean.get("repeat", 1) > 1 and len(rec_clean.get("rawText", "")) > 1200:
-            rec_clean["rawTextPreview"] = rec_clean["rawText"][:1200]
-            rec_clean.pop("rawText", None)
-        if "turns" in rec_clean:
-            for t in rec_clean["turns"]:
-                if len(t.get("rawText", "")) > 800:
-                    t["rawTextPreview"] = t["rawText"][:800]
-                    t.pop("rawText", None)
+        if not args.v2:
+            if rec_clean.get("repeat", 1) > 1 and len(rec_clean.get("rawText", "")) > 1200:
+                rec_clean["rawTextPreview"] = rec_clean["rawText"][:1200]
+                rec_clean.pop("rawText", None)
+            if "turns" in rec_clean:
+                for t in rec_clean["turns"]:
+                    if len(t.get("rawText", "")) > 800:
+                        t["rawTextPreview"] = t["rawText"][:800]
+                        t.pop("rawText", None)
         sanitized_records.append(rec_clean)
+
+    catalog_sha = hashlib.sha256(json.dumps(catalog, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    prompt_hashes = {
+        k: hashlib.sha256(v.encode("utf-8")).hexdigest()[:16] for k, v in PROTOCOL_PROMPTS.items()
+    }
 
     summary = summarize_by_protocol(evaluated)
     final_doc = {
         "meta": {
-            "phase": "00.5",
+            "phase": "00.5.1" if args.v2 else "00.5",
+            "evaluatorVersion": "phase-00.5.1-semantic-v2",
             "provider": args.provider,
             "configuredModel": model,
             "providerHost": httpx.URL(base_url).host,
             "proxyUsed": bool(proxy),
             "catalogSkuCount": len(catalog["list"]),
+            "catalogSha256": catalog_sha,
             "scenarioCount": len(scenarios),
             "repeatsPerScenario": args.repeats,
             "totalEvaluatedRuns": len(evaluated),
             "maxOutputTokens": max_tokens,
             "temperature": temperature,
+            "interleaved": bool(args.v2),
+            "interleavingSeed": args.seed if args.v2 else None,
+            "rawTextTruncated": not bool(args.v2),
             "wallClockSec": round(time.perf_counter() - t0, 2),
             "environment": {
                 "os": platform.platform(),
                 "python": platform.python_version(),
             },
             "protocolSystemPromptChars": {k: len(v) for k, v in PROTOCOL_PROMPTS.items()},
+            "protocolPromptSha256Prefix": prompt_hashes,
+            "protocolSystemPrompts": PROTOCOL_PROMPTS if args.v2 else None,
         },
         "summaryByProtocol": summary,
         "records": sanitized_records,
     }
-    out_file.write_text(json.dumps(final_doc, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[done] saved {out_file} in {time.perf_counter()-t0:.1f}s")
+    serialized = json.dumps(final_doc, ensure_ascii=False, indent=2)
+    if str(out_file).endswith(".gz"):
+        with gzip.open(out_file, "wt", encoding="utf-8", compresslevel=9) as gz:
+            gz.write(serialized)
+    else:
+        out_file.write_text(serialized, encoding="utf-8")
+    print(f"[done] saved {out_file} ({out_file.stat().st_size} bytes) in {time.perf_counter()-t0:.1f}s")
     for proto, st in summary.items():
         print(
             f"  {proto:7s} | valid={st['protocolValidRate']*100:5.1f}% | render={st['renderSuccessRate']*100:5.1f}% "

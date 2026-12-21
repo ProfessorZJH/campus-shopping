@@ -1,0 +1,469 @@
+{
+  "meta": {
+    "phase": "00.5.1",
+    "enforcedCspHeader": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    "liveDbSkuCount": 44,
+    "testSku1": "0f52830b-e619-4d58-adc1-2320ae41f776",
+    "testSku2": "20328424-d874-4302-b11f-41a52cf08a85",
+    "lowStockTestSku": "fcc06f23-0739-428e-9d39-1aa0e3d255f8"
+  },
+  "strictCspAudit": {
+    "receivedHttpCspHeader": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    "headerMatchesProduction": true,
+    "initialBootViolations": [],
+    "positiveControlCanary": {
+      "canaryStyleBlocked": true,
+      "canaryScriptBlocked": true,
+      "canaryPassed": true,
+      "canaryViolations": [
+        {
+          "violatedDirective": "style-src-elem",
+          "effectiveDirective": "style-src-elem",
+          "blockedURI": "inline",
+          "disposition": "enforce",
+          "sourceFile": "",
+          "lineNumber": 4,
+          "sample": ""
+        },
+        {
+          "violatedDirective": "script-src-elem",
+          "effectiveDirective": "script-src-elem",
+          "blockedURI": "inline",
+          "disposition": "enforce",
+          "sourceFile": "",
+          "lineNumber": 7,
+          "sample": ""
+        }
+      ]
+    },
+    "byRoute": {
+      "routeA": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 841,
+        "cardCount": 0,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      },
+      "routeB_default_normal": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 806,
+        "cardCount": 2,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      },
+      "routeB_thin_csp_normal": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 806,
+        "cardCount": 2,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      },
+      "routeB_thin_csp_query": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 246,
+        "cardCount": 0,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": false
+      },
+      "routeB_default_query_spinner": {
+        "violationCount": 1,
+        "violations": [
+          {
+            "violatedDirective": "style-src-elem",
+            "effectiveDirective": "style-src-elem",
+            "blockedURI": "inline",
+            "disposition": "enforce",
+            "sourceFile": "http://127.0.0.1:61859/assets/index-C6bQ6hju.js",
+            "lineNumber": 311,
+            "sample": ""
+          }
+        ],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 246,
+        "cardCount": 0,
+        "spinnerStyleTagAppended": true,
+        "interactiveControlPresent": false
+      },
+      "routeC": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 806,
+        "cardCount": 2,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      },
+      "routeD": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 658,
+        "cardCount": 2,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      },
+      "routeE": {
+        "violationCount": 0,
+        "violations": [],
+        "pageErrors": [],
+        "stylesAndLayoutIntact": true,
+        "interactionOk": true,
+        "rootWidth": 1220,
+        "rootHeight": 725,
+        "cardCount": 2,
+        "spinnerStyleTagAppended": false,
+        "interactiveControlPresent": true
+      }
+    }
+  },
+  "localPerformance100Runs": {
+    "quantityModify": {
+      "operation": "quantity_modify",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.25,
+      "p95Ms": 34.405,
+      "p99Ms": 35.101,
+      "maxMs": 35.2,
+      "meanMs": 33.332,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    },
+    "budgetAdjust": {
+      "operation": "budget_adjust",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.4,
+      "p95Ms": 34.205,
+      "p99Ms": 34.601,
+      "maxMs": 34.7,
+      "meanMs": 33.328,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    },
+    "lockToggle": {
+      "operation": "lock_toggle",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.4,
+      "p95Ms": 34.105,
+      "p99Ms": 34.505,
+      "maxMs": 35,
+      "meanMs": 33.32,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    },
+    "localSwap": {
+      "operation": "local_swap",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.3,
+      "p95Ms": 34.4,
+      "p99Ms": 34.803,
+      "maxMs": 35.1,
+      "meanMs": 33.336,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    },
+    "sameStoreToggle": {
+      "operation": "same_store_toggle",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.3,
+      "p95Ms": 34.4,
+      "p99Ms": 34.8,
+      "maxMs": 34.8,
+      "meanMs": 33.325,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    },
+    "localReSolve": {
+      "operation": "local_re_solve",
+      "warmupRuns": 10,
+      "formalRuns": 100,
+      "failCount": 0,
+      "failRate": 0.0,
+      "p50Ms": 33.4,
+      "p95Ms": 34.21,
+      "p99Ms": 34.601,
+      "maxMs": 34.7,
+      "meanMs": 33.33,
+      "llmCallsTriggered": 0,
+      "apiCallsTriggered": 0
+    }
+  },
+  "streamingTimingMetrics": {
+    "replayFirstComponentDomMs": 58.5,
+    "replayNote": "12-chunk simulated rAF replay in browser; explicitly separated from real LLM streaming latency.",
+    "realEndToEndStreamingRuns": [
+      {
+        "run": 1,
+        "model": "deepseek-chat",
+        "submitToFirstTokenMs": 459.31,
+        "submitToFirstProtocolDataMs": 531.67,
+        "submitToFirstMeaningfulProductMs": 1160.92,
+        "submitToFirstUsableInteractionMs": null,
+        "submitToFinalCompletionMs": 2426.48,
+        "meaningfulProductRendered": true,
+        "confirmButtonUsable": false
+      },
+      {
+        "run": 2,
+        "model": "deepseek-chat",
+        "submitToFirstTokenMs": 589.26,
+        "submitToFirstProtocolDataMs": 676.98,
+        "submitToFirstMeaningfulProductMs": 1228.92,
+        "submitToFirstUsableInteractionMs": null,
+        "submitToFinalCompletionMs": 2281.42,
+        "meaningfulProductRendered": true,
+        "confirmButtonUsable": false
+      },
+      {
+        "run": 3,
+        "model": "deepseek-chat",
+        "submitToFirstTokenMs": 469.95,
+        "submitToFirstProtocolDataMs": 500.46,
+        "submitToFirstMeaningfulProductMs": 1035.93,
+        "submitToFirstUsableInteractionMs": null,
+        "submitToFinalCompletionMs": 2101.4,
+        "meaningfulProductRendered": true,
+        "confirmButtonUsable": false
+      }
+    ],
+    "realEndToEndSummary": {
+      "n": 3,
+      "submitToFirstTokenMsP50": 469.95,
+      "submitToFirstProtocolDataMsP50": 531.67,
+      "submitToFirstMeaningfulProductMsP50": 1160.92,
+      "submitToFirstUsableInteractionMsP50": null,
+      "submitToFinalCompletionMsP50": 2281.42
+    }
+  },
+  "realJavaTransactionAudit": {
+    "perRoute": {
+      "routeA": {
+        "preConfirmDbRows": 0,
+        "streamingWriteBlocked": true,
+        "httpCartCalls": [
+          {
+            "status": 200,
+            "code": "0000"
+          },
+          {
+            "status": 200,
+            "code": "0000"
+          }
+        ],
+        "transactionStatus": "javaApiSucceeded",
+        "transactionSucceeded": true,
+        "expectedDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "actualDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "exactDbMatch": true,
+        "noDuplicateOnDoubleClick": true,
+        "passed": true
+      },
+      "routeB": {
+        "preConfirmDbRows": 0,
+        "streamingWriteBlocked": true,
+        "httpCartCalls": [
+          {
+            "status": 200,
+            "code": "0000"
+          },
+          {
+            "status": 200,
+            "code": "0000"
+          }
+        ],
+        "transactionStatus": "javaApiSucceeded",
+        "transactionSucceeded": true,
+        "expectedDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "actualDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "exactDbMatch": true,
+        "noDuplicateOnDoubleClick": true,
+        "passed": true
+      },
+      "routeC": {
+        "preConfirmDbRows": 0,
+        "streamingWriteBlocked": true,
+        "httpCartCalls": [
+          {
+            "status": 200,
+            "code": "0000"
+          },
+          {
+            "status": 200,
+            "code": "0000"
+          }
+        ],
+        "transactionStatus": "javaApiSucceeded",
+        "transactionSucceeded": true,
+        "expectedDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "actualDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "exactDbMatch": true,
+        "noDuplicateOnDoubleClick": true,
+        "passed": true
+      },
+      "routeD": {
+        "preConfirmDbRows": 0,
+        "streamingWriteBlocked": true,
+        "httpCartCalls": [
+          {
+            "status": 200,
+            "code": "0000"
+          },
+          {
+            "status": 200,
+            "code": "0000"
+          }
+        ],
+        "transactionStatus": "javaApiSucceeded",
+        "transactionSucceeded": true,
+        "expectedDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "actualDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "exactDbMatch": true,
+        "noDuplicateOnDoubleClick": true,
+        "passed": true
+      },
+      "routeE": {
+        "preConfirmDbRows": 0,
+        "streamingWriteBlocked": true,
+        "httpCartCalls": [
+          {
+            "status": 200,
+            "code": "0000"
+          },
+          {
+            "status": 200,
+            "code": "0000"
+          }
+        ],
+        "transactionStatus": "javaApiSucceeded",
+        "transactionSucceeded": true,
+        "expectedDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "actualDbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "exactDbMatch": true,
+        "noDuplicateOnDoubleClick": true,
+        "passed": true
+      }
+    },
+    "negativeTests": {
+      "unauthenticatedRejected": {
+        "transactionStatus": "javaApiFailed",
+        "transactionSucceeded": false,
+        "dbRowCount": 0,
+        "passed": true
+      },
+      "csrf403Rejected": {
+        "transactionStatus": "javaApiFailed",
+        "transactionSucceeded": false,
+        "dbRowCount": 0,
+        "passed": true
+      },
+      "insufficientStockCheck": {
+        "skuId": "fcc06f23-0739-428e-9d39-1aa0e3d255f8",
+        "dbAvailable": 1,
+        "requestedQty": 5,
+        "javaApiResponse": {
+          "status": 422,
+          "body": {
+            "code": "I0001",
+            "info": "可售库存不足",
+            "data": null,
+            "traceId": "d324e7cdc5d1f65e7a3490a8a5f3c73f"
+          }
+        },
+        "dbRowsAfterOverStockPost": [],
+        "javaRejectedOverStock": true
+      },
+      "partialFailureIdempotentRetry": {
+        "attempt1Status": "partialSucceeded",
+        "attempt1TransactionSucceeded": false,
+        "attempt1DbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1
+        },
+        "attempt2Status": "javaApiSucceeded",
+        "attempt2TransactionSucceeded": true,
+        "attempt2DbBySku": {
+          "0f52830b-e619-4d58-adc1-2320ae41f776": 1,
+          "20328424-d874-4302-b11f-41a52cf08a85": 2
+        },
+        "passed": true
+      }
+    }
+  },
+  "evidence": {
+    "video": "docs/genui-omega/phase-00-5/evidence/phase00-5-1-strict-csp-tx.webm",
+    "videoBytes": 4564494,
+    "cspScreenshot": "docs/genui-omega/phase-00-5/evidence/phase00-5-1-csp-proof.png"
+  }
+}
