@@ -563,8 +563,18 @@ class GenUiBlockStreamParser:
                     status='dropped',
                 ))
 
+        def _record_rejected_component(comp: str) -> None:
+            self.dropped_block_count += 1
+            if comp not in ALLOWED_UI_COMPONENTS:
+                self.parse_errors.append(f'FORBIDDEN_COMPONENT:{comp}')
+            elif self._ui_blocks_emitted >= self._max_ui_blocks:
+                self.parse_errors.append(f'QUOTA_EXCEEDED:{comp}')
+            else:
+                self.parse_errors.append(f'DISALLOWED_COMPONENT:{comp}')
+
         def _emit_single_line_ui(comp: str, raw_body: str) -> None:
             if not self._component_allowed(comp):
+                _record_rejected_component(comp)
                 return
             _close_md_block()
             idx = self._next_index
@@ -675,8 +685,22 @@ class GenUiBlockStreamParser:
             if self._state == 'UI_SKIP':
                 if self._ui_skip_malformed_header:
                     stripped = line.strip()
-                    # 畸形指令头未闭合时，遇到空行、新的非 JSON 自然语言正文或超出块字节上限即退出吞噬态，避免吞掉整段回答
-                    if not stripped or (not stripped.startswith(('{', '[', '"', '}', ']')) and not _is_known_directive_prefix(stripped)):
+                    # 畸形指令头未闭合时，仅当后续行明确不是 JSON/键值/敏感协议载荷时才恢复正文，绝不泄漏非法 JSON 或敏感字段
+                    looks_like_payload = bool(
+                        stripped
+                        and (
+                            stripped.startswith(('{', '[', '"', '}', ']', ',', ':'))
+                            or _is_known_directive_prefix(stripped)
+                            or re.match(r'^(?:true|false|null|-?\d+(?:\.\d+)?)\s*,?$', stripped, re.IGNORECASE)
+                            or re.match(r'^[A-Za-z_][A-Za-z0-9_.-]{0,40}\s*:', stripped)
+                            or re.search(
+                                r'(?:"?(?:skuId|priceCent|available|merchantId|proposalId|commitReady|apiKey|authorization|systemPrompt)"?\s*:|\{\s*"[A-Za-z_])',
+                                stripped,
+                                re.IGNORECASE,
+                            )
+                        )
+                    )
+                    if not stripped or not looks_like_payload:
                         self._ui_skip_malformed_header = False
                         self._ui_skip_bytes = 0
                         self._state = 'MARKDOWN'
@@ -824,13 +848,12 @@ class GenUiBlockStreamParser:
                                 status='skeleton',
                             ))
                         else:
-                            # 未知或禁止组件（如 order_status）、空证据 citation_cards 或超出单回合配额：静默吞掉整段，绝不泄漏裸 JSON
+                            # 未知或禁止组件（如 order_status）、空证据 citation_cards 或超出单回合配额：静默吞掉整段并计入解析失败统计
                             self._reset_ui_state()
                             self._state = 'UI_SKIP'
                             self._ui_skip_malformed_header = False
                             self._ui_skip_bytes = 0
-                            if comp not in ALLOWED_UI_COMPONENTS:
-                                self.parse_errors.append(f'FORBIDDEN_COMPONENT:{comp}')
+                            _record_rejected_component(comp)
                     elif _is_known_directive_prefix(header):
                         # 畸形指令头：记录解析错误并仅在后续行确为 JSON 体时吞噬，遇空行或自然语言立即恢复，避免吞噬整篇回答
                         self._reset_ui_state()
@@ -856,6 +879,10 @@ class GenUiBlockStreamParser:
                             self._pending_header = ''
                             self._reset_ui_state()
                             self._state = 'UI_SKIP'
+                            self._ui_skip_malformed_header = True
+                            self._ui_skip_bytes = 0
+                            self.dropped_block_count += 1
+                            self.parse_errors.append('HEADER_BYTES_EXCEEDED')
                         else:
                             md_acc.append(cur)
                             self._pending_header = ''

@@ -11,6 +11,7 @@ from .hybrid_retriever import CrossEncoderReranker, LightweightAttributeReranker
 from .intent_parser import FOLLOWUP, INTENT_PARSE_SYSTEM, MAX_HISTORY_TURN_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel, assist_intent_constraints, budget_intent, find_ooc_product_term, is_chitchat_or_emoji, is_order_inquiry_only, is_privacy_or_security_refusal, parse_purchase_constraints, quantity_intent, resolve_ui_canvas_state, sanitize_history, sanitize_user_text, track_slots
 from .observability import record_stage_timings, redact_sensitive_text
 from .provider import IncrementalAnswerExtractor
+from .provider_http import finalize_llm_call_ledger, new_llm_call_ledger, record_llm_call_result
 from .retrieval import INTERNAL_TITLE, KnowledgeStore, _last_knowledge_vector_meta, current_knowledge_vector_meta
 from .stream_security import StreamSecurityBuffer, detect_sensitive_violation
 from .symbolic_verifier import SolveResult, offer_category_code, reconcile_recommendations, solve_bundle_branch_and_bound, solve_canvas_add, solve_ranked_candidates, solve_targeted_swap
@@ -154,26 +155,40 @@ def _classify_upstream_fallback(exc: BaseException, llm_meta: dict[str, Any]) ->
         return 'UPSTREAM_EMPTY_RESPONSE', None
     return 'UPSTREAM_CALL_FAILED', None
 
-def _fast_aux_complete(provider: Any, system: str, payload: dict[str, Any], *, timeout_seconds: float = 2.0, max_completion_tokens: int = 160) -> Any:
+def _fast_aux_complete(
+    provider: Any,
+    system: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float = 2.0,
+    max_completion_tokens: int = 160,
+    meta_sink: dict[str, Any] | None = None,
+) -> Any:
     model_name = str(getattr(getattr(provider, 'settings', None), 'llm_model', '') or '')
     if _is_reasoning_model_name(model_name):
         return {}
-    try: params = inspect.signature(provider.complete).parameters
-    except (TypeError, ValueError): params = {}
+    try:
+        params = inspect.signature(provider.complete).parameters
+    except (TypeError, ValueError):
+        params = {}
     has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     kwargs: dict[str, Any] = {}
     if has_var_kw or 'timeout_seconds' in params:
         kwargs.update(timeout_seconds=timeout_seconds, max_retries=0, max_completion_tokens=max_completion_tokens)
     if has_var_kw or 'affect_circuit_breaker' in params:
         kwargs['affect_circuit_breaker'] = False
+    if meta_sink is not None and (has_var_kw or 'meta_sink' in params):
+        kwargs['meta_sink'] = meta_sink
+    if meta_sink is not None and (has_var_kw or 'call_role' in params):
+        kwargs['call_role'] = 'aux'
     return provider.complete(system, payload, **kwargs) if kwargs else provider.complete(system, payload)
 
-def query_rewrite(question: str, history: list[dict], store: KnowledgeStore) -> str:
+def query_rewrite(question: str, history: list[dict], store: KnowledgeStore, *, llm_meta: dict[str, Any] | None = None) -> str:
     clean_q, clean_h = sanitize_user_text(question, max_chars=MAX_QUESTION_CHARS), sanitize_history(history)
     slot = track_slots(clean_q, clean_h); query = slot.clean_retrieval_query
     if slot.is_followup and query != clean_q and _chat_enabled(store):
         try:
-            cand = _fast_aux_complete(store.provider, INTENT_SYSTEM, {'history': clean_h[-4:], 'question': clean_q}).get('query', '')
+            cand = _fast_aux_complete(store.provider, INTENT_SYSTEM, {'history': clean_h[-4:], 'question': clean_q}, meta_sink=llm_meta).get('query', '')
             if isinstance(cand, str) and 0 < len(cand := sanitize_user_text(cand, max_chars=MAX_QUESTION_CHARS, strip_delimiters=True)) <= 2000 and set(re.findall(r'\d+', cand)) <= set(re.findall(r'\d+', query)): query = cand
         except Exception: pass
     return query
@@ -187,7 +202,7 @@ def _tokenize_literal_clause(clause: str) -> list[str]:
                 if (bg := word[i:i + 2]) not in tokens: tokens.append(bg)
     return tokens
 
-def recall_terms(store: KnowledgeStore, question: str, history: list[dict], *, prior_proposal: dict[str, Any] | None = None, exclude_sku_ids: list[str] | None = None, ui_state: dict[str, Any] | None = None) -> dict:
+def recall_terms(store: KnowledgeStore, question: str, history: list[dict], *, prior_proposal: dict[str, Any] | None = None, exclude_sku_ids: list[str] | None = None, ui_state: dict[str, Any] | None = None, _llm_meta: dict[str, Any] | None = None) -> dict:
     clean_q, clean_h = sanitize_user_text(question, max_chars=MAX_QUESTION_CHARS), sanitize_history(history)
     slot = track_slots(clean_q, clean_h, prior_proposal=prior_proposal, exclude_sku_ids=exclude_sku_ids or (), ui_state=ui_state)
     previous, add_clause = [h['content'] for h in clean_h][-3:], (slot.canvas_add_clause.strip() if slot.is_canvas_add else '')
@@ -209,7 +224,7 @@ def recall_terms(store: KnowledgeStore, question: str, history: list[dict], *, p
     local, model_terms = _tokenize_literal_clause(_RECALL_FILLER_RE.sub(' ', context)), []
     if _chat_enabled(store) and not (slot.is_canvas_add and priority_terms) and (followup or (not local and not priority_terms)):
         try:
-            res = _fast_aux_complete(store.provider, RECALL_SYSTEM, {'question': clean_q, 'recentUserQuestions': [] if slot.is_canvas_add else previous})
+            res = _fast_aux_complete(store.provider, RECALL_SYSTEM, {'question': clean_q, 'recentUserQuestions': [] if slot.is_canvas_add else previous}, meta_sink=_llm_meta)
             rw = sanitize_user_text(res.get('query'), max_chars=MAX_QUESTION_CHARS, strip_delimiters=True) if isinstance(res.get('query'), str) else ''
             if followup and not slot.is_canvas_add and 0 < len(rw) <= 2000 and set(re.findall(r'\d+', rw)) <= set(re.findall(r'\d+', context)): query = rw
             if isinstance(res.get('terms'), list): model_terms = res['terms'][:8]
@@ -330,14 +345,25 @@ def _supports_plain_stream(provider: Any) -> bool:
 
 def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow_live_passthrough: bool, plain_text_stream: bool = False, stream_blocks: bool = False, question: str = '', allow_citation_cards: bool = True, allow_product_cards: bool = True, valid_sku_ids: set[str] | None = None, valid_doc_ids: set[str] | None = None, non_public_titles: set[str], forbidden_terms: tuple[str, ...] = (), stream_progress, stream_delta, stream_block=None, stream_state: dict[str, Any], cancel_event: threading.Event | None = None, llm_meta: dict[str, Any] | None = None) -> Any:
     _check_cancelled(cancel_event)
-    if llm_meta is not None:
-        llm_meta['llmCalls'] = int(llm_meta.get('llmCalls') or 0) + 1
+    before_primary = int(llm_meta.get('primaryLlmCalls') or 0) if llm_meta is not None else 0
     if stream_progress is None and stream_delta is None and stream_block is None:
         try: c_params = inspect.signature(store.provider.complete).parameters
         except (TypeError, ValueError): c_params = {}
-        if llm_meta is not None and ('meta_sink' in c_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in c_params.values())):
-            return store.provider.complete(ANSWER_SYSTEM, model_payload, meta_sink=llm_meta)
-        return store.provider.complete(ANSWER_SYSTEM, model_payload)
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in c_params.values())
+        call_kwargs: dict[str, Any] = {}
+        if llm_meta is not None and (has_var_kw or 'meta_sink' in c_params):
+            call_kwargs['meta_sink'] = llm_meta
+        if llm_meta is not None and (has_var_kw or 'call_role' in c_params):
+            call_kwargs['call_role'] = 'primary'
+        try:
+            res = store.provider.complete(ANSWER_SYSTEM, model_payload, **call_kwargs) if call_kwargs else store.provider.complete(ANSWER_SYSTEM, model_payload)
+            if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
+                record_llm_call_result(llm_meta, call_role='primary', succeeded=True)
+            return res
+        except Exception:
+            if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
+                record_llm_call_result(llm_meta, call_role='primary', succeeded=False)
+            raise
     fragments, total_bytes, streamed_any = [], 0, False
     use_genui = bool(stream_blocks and plain_text_stream and stream_block is not None)
     block_parser = GenUiBlockStreamParser(question=question, allow_citation_cards=allow_citation_cards, allow_product_cards=allow_product_cards, valid_sku_ids=valid_sku_ids, valid_doc_ids=valid_doc_ids) if use_genui else None
@@ -349,6 +375,8 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
     stream_kwargs: dict[str, Any] = {}
     if llm_meta is not None and (has_var_kw or 'meta_sink' in s_params):
         stream_kwargs['meta_sink'] = llm_meta
+    if llm_meta is not None and (has_var_kw or 'call_role' in s_params):
+        stream_kwargs['call_role'] = 'primary'
     if cancel_event is not None and (has_var_kw or 'cancel_check' in s_params):
         stream_kwargs['cancel_check'] = cancel_event.is_set
     if stream_progress is not None and (has_var_kw or 'on_reasoning_activity' in s_params):
@@ -411,11 +439,17 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
                         stream_state['emitted'] += safe_p
             if not streamed_any and stream_progress is not None and stream_progress(fb): raise StreamCancelled()
         if block_parser is not None and (sec_buf is None or not sec_buf.aborted): _dispatch_events(block_parser.finalize())
+    except Exception:
+        if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
+            record_llm_call_result(llm_meta, call_role='primary', succeeded=False)
+        raise
     finally:
         for obj in ((stream_iter, raw_stream) if raw_stream is not stream_iter else (stream_iter,)):
             if callable(cfn := getattr(obj, 'close', None)):
                 try: cfn()
                 except BaseException: pass
+    if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
+        record_llm_call_result(llm_meta, call_role='primary', succeeded=True)
     raw_joined = ''.join(fragments)
     if block_parser is not None:
         stream_state['blocks'] = list(block_parser.blocks)
@@ -454,9 +488,17 @@ def answer(
         raw_t = model.prior_total_cent - model.relative_budget_delta_cent
         return bool(raw_t <= 0 or (floor_ref_cent > 0 and raw_t < floor_ref_cent) or (not offers and raw_t > 0))
 
+    eff_settings = getattr(store, 'settings', None) or getattr(getattr(store, 'provider', None), 'settings', None)
+    cfg_llm_url = str(getattr(eff_settings, 'llm_url', '') or '')
+    cfg_llm_model = str(getattr(eff_settings, 'llm_model', '') or '')
+    llm_meta = new_llm_call_ledger(
+        provider_host=(urlsplit(cfg_llm_url).hostname or None) if cfg_llm_url else None,
+        model=cfg_llm_model or None,
+    )
+
     price_floor_early = not (privacy_refusal or chitchat_turn or order_inquiry_turn) and _is_price_floor_hit()
     _check_cancelled(cancel_event)
-    query = retrieval_query or (query_rewrite(question, clean_history, store) if (model.is_followup and not (privacy_refusal or chitchat_turn or order_inquiry_turn or price_floor_early)) else model.clean_retrieval_query)
+    query = retrieval_query or (query_rewrite(question, clean_history, store, llm_meta=llm_meta) if (model.is_followup and not (privacy_refusal or chitchat_turn or order_inquiry_turn or price_floor_early)) else model.clean_retrieval_query)
     if _trace is not None: _trace.update(offers=[o['skuId'] for o in offers], eligible=[], candidates=[], selected=[])
 
     needs_full_kb = bool(not offers or knowledge_only or SERVICE_TOPIC.search(question) or has_service_inquiry(question))
@@ -490,18 +532,13 @@ def answer(
         total_ms = (time.perf_counter() - started) * 1000.0
         rec_t = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)
         if _timings is not None: _timings.update(rec_t)
+        ledger = finalize_llm_call_ledger(llm_meta)
         diag = {
             'answerSource': 'RULE_FAST_PATH' if _chat_enabled(store) else 'LLM_UNCONFIGURED',
             'fallbackReason': fast_path_reason if _chat_enabled(store) else 'LLM_UNCONFIGURED',
             'genUiParseStatus': 'NOT_APPLICABLE',
             'droppedBlockCount': 0,
-            'providerHost': None,
-            'model': None,
-            'promptTokens': None,
-            'completionTokens': None,
-            'totalTokens': None,
-            'upstreamHttpStatus': None,
-            'llmCalls': 0,
+            **ledger,
         }
         if _constraints is not None: _constraints['diagnostics'] = diag
         payload: dict[str, Any] = {'answer': ans_text, 'mode': 'LOCAL_RETRIEVAL_DEMO', 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warn_text, 'citations': evidence, 'recommendations': [], 'latencyMs': round(total_ms)}
@@ -537,7 +574,7 @@ def answer(
     try:
         if offers and not knowledge_only:
             t_i = time.perf_counter()
-            model, intent_extra_query, intent_trigger = assist_intent_constraints(store, question, clean_history, offers, [build_offer_index_text(o) for o in offers], model, knowledge_only=knowledge_only, retrieval_query=retrieval_query, prior_proposal=prior_proposal)
+            model, intent_extra_query, intent_trigger = assist_intent_constraints(store, question, clean_history, offers, [build_offer_index_text(o) for o in offers], model, knowledge_only=knowledge_only, retrieval_query=retrieval_query, prior_proposal=prior_proposal, llm_meta=llm_meta)
             if intent_trigger is not None:
                 llm_ms += (time.perf_counter() - t_i) * 1000.0
                 if _constraints is not None: _constraints.update({'budgetMaxCent': model.budget_cent, 'purchaseMode': model.purchase_mode, 'intentLlmTrigger': intent_trigger})
@@ -600,18 +637,6 @@ def answer(
     has_non_public_citation, non_public_titles = any(c['documentId'] not in egress for c in evidence), _collect_non_public_titles(store, egress)
     forbidden_spec_terms = tuple(sorted({t.strip() for t in (specs.forbidden | specs.corpus_free_of) if isinstance(t, str) and t.strip()}))
     zero_product_match = bool(offers and not knowledge_only and not candidates and not has_service_inquiry(question))
-    eff_settings = getattr(store, 'settings', None) or getattr(getattr(store, 'provider', None), 'settings', None)
-    cfg_llm_url = str(getattr(eff_settings, 'llm_url', '') or '')
-    cfg_llm_model = str(getattr(eff_settings, 'llm_model', '') or '')
-    llm_meta: dict[str, Any] = {
-        'providerHost': (urlsplit(cfg_llm_url).hostname or None) if cfg_llm_url else None,
-        'model': cfg_llm_model or None,
-        'promptTokens': None,
-        'completionTokens': None,
-        'totalTokens': None,
-        'upstreamHttpStatus': None,
-        'llmCalls': 0,
-    }
     answer_source = 'LLM_UNCONFIGURED'
     fallback_reason: str | None = 'LLM_UNCONFIGURED'
     genui_parse_status = 'NOT_APPLICABLE'
@@ -783,28 +808,25 @@ def answer(
     rec_timings = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)
     if _timings is not None: _timings.update(rec_timings)
     if _trace is not None: _trace['selected'] = [r['skuId'] for r in recommendations]
+    ledger = finalize_llm_call_ledger(llm_meta)
     diagnostics = {
         'answerSource': answer_source,
         'fallbackReason': fallback_reason,
         'genUiParseStatus': genui_parse_status,
         'droppedBlockCount': dropped_block_count,
-        'providerHost': llm_meta.get('providerHost') if llm_meta.get('llmCalls') else None,
-        'model': llm_meta.get('model') if llm_meta.get('llmCalls') else None,
-        'promptTokens': llm_meta.get('promptTokens'),
-        'completionTokens': llm_meta.get('completionTokens'),
-        'totalTokens': llm_meta.get('totalTokens'),
-        'upstreamHttpStatus': llm_meta.get('upstreamHttpStatus'),
-        'llmCalls': int(llm_meta.get('llmCalls') or 0),
+        **ledger,
     }
     if _constraints is not None:
         _constraints['vectorMeta'] = dict(kb_vector_meta)
         _constraints['diagnostics'] = diagnostics
     _logger.info(
-        'ai_turn_outcome mode=%s answer_source=%s fallback_reason=%s genui_parse_status=%s dropped_blocks=%d model=%s provider_host=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s upstream_http=%s llm_calls=%d latency_ms=%d',
+        'ai_turn_outcome mode=%s answer_source=%s fallback_reason=%s genui_parse_status=%s dropped_blocks=%d model=%s provider_host=%s prompt_tokens=%s completion_tokens=%s reasoning_tokens=%s total_tokens=%s usage_status=%s usage_missing=%d upstream_http=%s primary_calls=%d aux_calls=%d http_reqs=%d retries=%d latency_ms=%d',
         mode, answer_source, fallback_reason or 'none', genui_parse_status, dropped_block_count,
         diagnostics['model'] or 'none', diagnostics['providerHost'] or 'none',
-        diagnostics['promptTokens'], diagnostics['completionTokens'], diagnostics['totalTokens'],
-        diagnostics['upstreamHttpStatus'], diagnostics['llmCalls'], round(total_ms),
+        diagnostics['promptTokens'], diagnostics['completionTokens'], diagnostics['reasoningTokens'], diagnostics['totalTokens'],
+        diagnostics['usageStatus'], diagnostics['usageMissingCalls'],
+        diagnostics['upstreamHttpStatus'], diagnostics['primaryLlmCalls'], diagnostics['auxLlmCalls'],
+        diagnostics['upstreamHttpRequests'], diagnostics['retryCount'], round(total_ms),
     )
     response_payload: dict[str, Any] = {'answer': text, 'mode': mode, 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warning, 'citations': evidence, 'recommendations': recommendations, 'latencyMs': round(total_ms)}
     if stream_blocks: response_payload['blocks'] = final_blocks

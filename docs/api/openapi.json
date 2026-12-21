@@ -28568,7 +28568,7 @@
                 "type": "null"
               }
             ],
-            "description": "远端模型返回的输入 Token 数（不可用时为 null）"
+            "description": "远端模型返回的输入 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
           },
           "completionTokens": {
             "anyOf": [
@@ -28580,7 +28580,19 @@
                 "type": "null"
               }
             ],
-            "description": "远端模型返回的输出 Token 数（不可用时为 null）"
+            "description": "远端模型返回的输出 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
+          },
+          "reasoningTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "推理模型返回的思考 Token 数（仅供应商返回时有值，否则为 null）"
           },
           "totalTokens": {
             "anyOf": [
@@ -28592,7 +28604,7 @@
                 "type": "null"
               }
             ],
-            "description": "远端模型返回的总 Token 数（不可用时为 null）"
+            "description": "远端模型返回的总 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
           },
           "upstreamHttpStatus": {
             "anyOf": [
@@ -28609,7 +28621,113 @@
           "llmCalls": {
             "type": "integer",
             "format": "int32",
-            "description": "本轮实际发起的远端主模型请求次数"
+            "description": "本轮逻辑 LLM 调用总次数（主模型 + 辅助模型）"
+          },
+          "primaryLlmCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮主模型逻辑调用次数"
+          },
+          "auxLlmCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮辅助模型逻辑调用次数（如召回改写、意图结构化解析）"
+          },
+          "upstreamHttpRequests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮实际发往上游供应商的 HTTP 请求总次数（含重试）"
+          },
+          "retryCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮上游 HTTP 重试次数（含 400/422 兼容回退重试）"
+          },
+          "succeededCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮成功的逻辑 LLM 调用次数"
+          },
+          "failedCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮失败的逻辑 LLM 调用次数"
+          },
+          "usageMissingCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮成功但供应商未返回 usage 字段的调用次数"
+          },
+          "usageStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token 用量完整度状态（COMPLETE / PARTIAL / UNKNOWN / NOT_APPLICABLE）"
+          },
+          "usageSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token 用量来源标注（PROVIDER_USAGE / UNKNOWN / NOT_APPLICABLE）"
           },
           "mode": {
             "anyOf": [
@@ -28666,9 +28784,19 @@
           "model",
           "promptTokens",
           "completionTokens",
+          "reasoningTokens",
           "totalTokens",
           "upstreamHttpStatus",
           "llmCalls",
+          "primaryLlmCalls",
+          "auxLlmCalls",
+          "upstreamHttpRequests",
+          "retryCount",
+          "succeededCalls",
+          "failedCalls",
+          "usageMissingCalls",
+          "usageStatus",
+          "usageSource",
           "mode",
           "warning",
           "vectorDegraded",
@@ -28680,8 +28808,18 @@
           "model",
           "promptTokens",
           "completionTokens",
+          "reasoningTokens",
           "totalTokens",
           "upstreamHttpStatus",
+          "primaryLlmCalls",
+          "auxLlmCalls",
+          "upstreamHttpRequests",
+          "retryCount",
+          "succeededCalls",
+          "failedCalls",
+          "usageMissingCalls",
+          "usageStatus",
+          "usageSource",
           "mode",
           "warning",
           "vectorDegraded",

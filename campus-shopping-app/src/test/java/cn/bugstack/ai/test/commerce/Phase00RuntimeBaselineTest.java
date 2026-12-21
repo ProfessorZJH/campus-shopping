@@ -101,4 +101,75 @@ class Phase00RuntimeBaselineTest {
         assertEquals(Boolean.TRUE, updated.vectorDegraded());
         assertEquals("MILVUS_TIMEOUT", updated.vectorDegradeReason());
     }
+
+    @Test
+    void diagnosticsMergeAuxLedgerDistinguishesPrimaryAuxRetriesAndMissingUsage() {
+        AiTurnDiagnosticsVO primary = new AiTurnDiagnosticsVO(
+            "REAL_LLM",
+            null,
+            "OK",
+            0,
+            "api.deepseek.com",
+            "deepseek-reasoner",
+            300,
+            120,
+            420,
+            null,
+            1,
+            "LLM",
+            null,
+            false,
+            null,
+            1,
+            0,
+            2,
+            1,
+            1,
+            0,
+            40,
+            0,
+            "COMPLETE",
+            "PROVIDER_USAGE"
+        );
+        AiTurnDiagnosticsVO recallAuxMissingUsage = new AiTurnDiagnosticsVO(
+            "REAL_LLM",
+            null,
+            "NOT_APPLICABLE",
+            0,
+            "api.deepseek.com",
+            "deepseek-reasoner",
+            null,
+            null,
+            null,
+            null,
+            1,
+            null,
+            null,
+            null,
+            null,
+            0,
+            1,
+            1,
+            0,
+            1,
+            0,
+            null,
+            1,
+            "UNKNOWN",
+            "UNKNOWN"
+        );
+        AiTurnDiagnosticsVO merged = primary.mergeAuxLedger(recallAuxMissingUsage);
+        assertEquals(1, merged.primaryLlmCalls());
+        assertEquals(1, merged.auxLlmCalls());
+        assertEquals(2, merged.llmCalls());
+        assertEquals(3, merged.upstreamHttpRequests());
+        assertEquals(1, merged.retryCount());
+        assertEquals(2, merged.succeededCalls());
+        assertEquals(0, merged.failedCalls());
+        assertEquals(420, merged.totalTokens());
+        assertEquals(40, merged.reasoningTokens());
+        assertEquals(1, merged.usageMissingCalls());
+        assertEquals("PARTIAL", merged.usageStatus());
+        assertEquals("PROVIDER_USAGE", merged.usageSource());
+    }
 }

@@ -5,7 +5,7 @@ import re
 # 格式为 (非空字段, 可空字段)；新增/删除 DTO 字段必须人工决定语义。
 FIELDS = {
     'AdmissionResponseDTO': ('applicationId merchantName status', 'category contactName contactPhone storeName location rejectionReason merchantId'),
-    'AiTurnDiagnosticsResponseDTO': ('answerSource genUiParseStatus droppedBlockCount llmCalls', 'fallbackReason providerHost model promptTokens completionTokens totalTokens upstreamHttpStatus mode warning vectorDegraded vectorDegradeReason'),
+    'AiTurnDiagnosticsResponseDTO': ('answerSource genUiParseStatus droppedBlockCount llmCalls', 'fallbackReason providerHost model promptTokens completionTokens reasoningTokens totalTokens upstreamHttpStatus primaryLlmCalls auxLlmCalls upstreamHttpRequests retryCount succeededCalls failedCalls usageMissingCalls usageStatus usageSource mode warning vectorDegraded vectorDegradeReason'),
     'AfterSaleResponseDTO': ('id orderId merchantId status reason decisionReason createdAt evidenceImageUrl', ''),
     'AuditLogPageResponseDTO': ('items size hasNext', 'nextCursor'),
     'AuditLogResponseDTO': ('id actorUserId action targetId detail createdAt', 'merchantId'),

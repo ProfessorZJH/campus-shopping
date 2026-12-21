@@ -101,7 +101,7 @@ public class AiEnginePort implements IAiEnginePort {
                 .allMatch(t -> text(t, 20) && t.length() >= 2 && t.matches("[\\p{L}\\p{N}_-]+")),
             ResponseCode.AI_UNAVAILABLE
         );
-        return new AiRecallVO(response.query(), List.copyOf(response.terms()));
+        return new AiRecallVO(response.query(), List.copyOf(response.terms()), toDiagnostics(response.llmMeta(), null, null));
     }
 
     public AiAnswerVO query(AiQueryEntity query) {
@@ -539,11 +539,47 @@ public class AiEnginePort implements IAiEnginePort {
         String model = optional(raw.model(), 128) ? raw.model() : null;
         Integer pt = raw.promptTokens() != null && raw.promptTokens() >= 0 ? raw.promptTokens() : null;
         Integer ct = raw.completionTokens() != null && raw.completionTokens() >= 0 ? raw.completionTokens() : null;
+        Integer rt = raw.reasoningTokens() != null && raw.reasoningTokens() >= 0 ? raw.reasoningTokens() : null;
         Integer tt = raw.totalTokens() != null && raw.totalTokens() >= 0 ? raw.totalTokens() : null;
         Integer httpStatus =
             raw.upstreamHttpStatus() != null && raw.upstreamHttpStatus() >= 100 && raw.upstreamHttpStatus() <= 599 ? raw.upstreamHttpStatus() : null;
-        int calls = raw.llmCalls() == null ? 0 : Math.max(0, Math.min(32, raw.llmCalls()));
-        return new AiTurnDiagnosticsVO(source, fb, parseStatus, dropped, host, model, pt, ct, tt, httpStatus, calls, mode, warning, null, null);
+        int calls = raw.llmCalls() == null ? 0 : Math.max(0, Math.min(64, raw.llmCalls()));
+        Integer primaryCalls = raw.primaryLlmCalls() != null && raw.primaryLlmCalls() >= 0 ? Math.min(32, raw.primaryLlmCalls()) : null;
+        Integer auxCalls = raw.auxLlmCalls() != null && raw.auxLlmCalls() >= 0 ? Math.min(32, raw.auxLlmCalls()) : null;
+        Integer httpReqs = raw.upstreamHttpRequests() != null && raw.upstreamHttpRequests() >= 0 ? Math.min(128, raw.upstreamHttpRequests()) : null;
+        Integer retries = raw.retryCount() != null && raw.retryCount() >= 0 ? Math.min(128, raw.retryCount()) : null;
+        Integer succeeded = raw.succeededCalls() != null && raw.succeededCalls() >= 0 ? Math.min(64, raw.succeededCalls()) : null;
+        Integer failed = raw.failedCalls() != null && raw.failedCalls() >= 0 ? Math.min(64, raw.failedCalls()) : null;
+        Integer missing = raw.usageMissingCalls() != null && raw.usageMissingCalls() >= 0 ? Math.min(64, raw.usageMissingCalls()) : null;
+        String usageStatus = optional(raw.usageStatus(), 32) ? raw.usageStatus() : null;
+        String usageSource = optional(raw.usageSource(), 32) ? raw.usageSource() : null;
+        return new AiTurnDiagnosticsVO(
+            source,
+            fb,
+            parseStatus,
+            dropped,
+            host,
+            model,
+            pt,
+            ct,
+            tt,
+            httpStatus,
+            calls,
+            mode,
+            warning,
+            null,
+            null,
+            primaryCalls,
+            auxCalls,
+            httpReqs,
+            retries,
+            succeeded,
+            failed,
+            rt,
+            missing,
+            usageStatus,
+            usageSource
+        );
     }
 
     private List<MessageBlockVO> toMessageBlocks(List<AiGatewayDTO.MessageBlock> rawBlocks) {

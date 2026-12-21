@@ -866,9 +866,13 @@ def create_app(settings: Settings | None = None):
                 recall_kwargs["exclude_sku_ids"] = request.excludeSkuIds
             if request.uiState is not None:
                 recall_kwargs["ui_state"] = request.uiState.model_dump()
-            if recall_kwargs:
-                return recall_terms(store, request.question, hist, **recall_kwargs)
-            return recall_terms(store, request.question, hist)
+            recall_meta: dict[str, Any] = {}
+            recall_kwargs["_llm_meta"] = recall_meta
+            from .provider_http import call_with_compatible_kwargs, finalize_llm_call_ledger
+            res = call_with_compatible_kwargs(recall_terms, store, request.question, hist, **recall_kwargs)
+            if isinstance(res, dict) and recall_meta:
+                res = {**res, "llmMeta": finalize_llm_call_ledger(recall_meta)}
+            return res
         except Exception as error:
             failure("recall", error)
             raise HTTPException(503, "检索意图暂不可用") from None

@@ -155,7 +155,7 @@
 
 ### `AiTurnDiagnosticsResponseDTO`
 
-`answerSource`、`fallbackReason`、`genUiParseStatus`、`droppedBlockCount`、`providerHost`、`model`、`promptTokens`、`completionTokens`、`totalTokens`、`upstreamHttpStatus`、`llmCalls`、`mode`、`warning`、`vectorDegraded`、`vectorDegradeReason`
+`answerSource`、`fallbackReason`、`genUiParseStatus`、`droppedBlockCount`、`providerHost`、`model`、`promptTokens`、`completionTokens`、`reasoningTokens`、`totalTokens`、`upstreamHttpStatus`、`llmCalls`、`primaryLlmCalls`、`auxLlmCalls`、`upstreamHttpRequests`、`retryCount`、`succeededCalls`、`failedCalls`、`usageMissingCalls`、`usageStatus`、`usageSource`、`mode`、`warning`、`vectorDegraded`、`vectorDegradeReason`
 
 ### `AuditLogPageResponseDTO`
 

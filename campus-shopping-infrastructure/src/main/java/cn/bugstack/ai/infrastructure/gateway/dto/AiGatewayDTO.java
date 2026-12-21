@@ -246,7 +246,12 @@ public final class AiGatewayDTO {
         }
     }
 
-    public record RecallResponse(String query, List<String> terms) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RecallResponse(String query, List<String> terms, Diagnostics llmMeta) {
+        public RecallResponse(String query, List<String> terms) {
+            this(query, terms, null);
+        }
+    }
 
     public record ProductIndex(String productId, String merchantId, String title, String description, String categoryCode, List<String> specs) {}
 
@@ -418,10 +423,58 @@ public final class AiGatewayDTO {
         String model,
         Integer promptTokens,
         Integer completionTokens,
+        Integer reasoningTokens,
         Integer totalTokens,
         Integer upstreamHttpStatus,
-        Integer llmCalls
-    ) {}
+        Integer llmCalls,
+        Integer primaryLlmCalls,
+        Integer auxLlmCalls,
+        Integer upstreamHttpRequests,
+        Integer retryCount,
+        Integer succeededCalls,
+        Integer failedCalls,
+        Integer usageMissingCalls,
+        String usageStatus,
+        String usageSource
+    ) {
+        public Diagnostics(
+            String answerSource,
+            String fallbackReason,
+            String genUiParseStatus,
+            Integer droppedBlockCount,
+            String providerHost,
+            String model,
+            Integer promptTokens,
+            Integer completionTokens,
+            Integer totalTokens,
+            Integer upstreamHttpStatus,
+            Integer llmCalls
+        ) {
+            this(
+                answerSource,
+                fallbackReason,
+                genUiParseStatus,
+                droppedBlockCount,
+                providerHost,
+                model,
+                promptTokens,
+                completionTokens,
+                null,
+                totalTokens,
+                upstreamHttpStatus,
+                llmCalls,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+            );
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Answer(

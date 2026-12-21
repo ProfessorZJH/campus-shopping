@@ -723,6 +723,7 @@ export function createGuideConversationTransport({
               replacementText,
             );
             streamedText = replacementText;
+            seenLegacyDelta = false;
             blocks = replacementBlocks;
             if (clearPreview) latestPreview = null;
             emitBlocksSnapshot();

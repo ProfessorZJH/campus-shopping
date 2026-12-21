@@ -634,7 +634,7 @@ final class ShoppingAiTurnCoordinator {
                 : safe.vectorMeta() != null
                   ? safe.vectorMeta().degradeReason()
                   : null;
-        AiTurnDiagnosticsVO finalDiagnostics = finalizeDiagnostics(safe, productDegraded || knowledgeDegraded, degradeReason);
+        AiTurnDiagnosticsVO finalDiagnostics = finalizeDiagnostics(safe, context.recallLlmMeta(), productDegraded || knowledgeDegraded, degradeReason);
         ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, safe.blocks(), context.fingerprint(), finalDiagnostics);
         List<MessageBlockVO> committedBlocks = GenUiBlockHydrator.bindCommittedProposal(safe.blocks(), proposal);
         AiAnswerVO finalAnswer = new AiAnswerVO(
@@ -655,7 +655,7 @@ final class ShoppingAiTurnCoordinator {
         reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
         if (finalDiagnostics != null) {
             log.info(
-                "ai_turn_completed conversationId={} mode={} answerSource={} fallbackReason={} genUiParseStatus={} droppedBlocks={} model={} totalTokens={} llmCalls={} vectorDegraded={} latencyMs={}",
+                "ai_turn_completed conversationId={} mode={} answerSource={} fallbackReason={} genUiParseStatus={} droppedBlocks={} model={} totalTokens={} reasoningTokens={} usageStatus={} primaryCalls={} auxCalls={} httpReqs={} retries={} vectorDegraded={} latencyMs={}",
                 safeLogId(conversation),
                 finalAnswer.mode(),
                 finalDiagnostics.answerSource(),
@@ -664,7 +664,12 @@ final class ShoppingAiTurnCoordinator {
                 finalDiagnostics.droppedBlockCount(),
                 finalDiagnostics.model() == null ? "none" : finalDiagnostics.model(),
                 finalDiagnostics.totalTokens(),
-                finalDiagnostics.llmCalls(),
+                finalDiagnostics.reasoningTokens(),
+                finalDiagnostics.usageStatus() == null ? "UNKNOWN" : finalDiagnostics.usageStatus(),
+                finalDiagnostics.primaryLlmCalls(),
+                finalDiagnostics.auxLlmCalls(),
+                finalDiagnostics.upstreamHttpRequests(),
+                finalDiagnostics.retryCount(),
                 finalDiagnostics.vectorDegraded(),
                 finalAnswer.latencyMs()
             );
@@ -679,12 +684,18 @@ final class ShoppingAiTurnCoordinator {
         );
     }
 
-    private static AiTurnDiagnosticsVO finalizeDiagnostics(AiAnswerVO safe, boolean vectorDegraded, String vectorDegradeReason) {
+    private static AiTurnDiagnosticsVO finalizeDiagnostics(
+        AiAnswerVO safe,
+        AiTurnDiagnosticsVO recallLlmMeta,
+        boolean vectorDegraded,
+        String vectorDegradeReason
+    ) {
         AiTurnDiagnosticsVO base = safe.diagnostics();
         if (base == null) {
             String source = "LLM".equals(safe.mode()) ? "REAL_LLM" : "LOCAL_FALLBACK".equals(safe.mode()) ? "LOCAL_FALLBACK" : "LLM_UNCONFIGURED";
             String fb = "LLM".equals(safe.mode()) ? null : source;
-            return new AiTurnDiagnosticsVO(
+            int calls = "LLM".equals(safe.mode()) ? 1 : 0;
+            base = new AiTurnDiagnosticsVO(
                 source,
                 fb,
                 "NOT_APPLICABLE",
@@ -695,14 +706,25 @@ final class ShoppingAiTurnCoordinator {
                 null,
                 null,
                 null,
-                "LLM".equals(safe.mode()) ? 1 : 0,
+                calls,
                 safe.mode(),
                 safe.warning(),
                 vectorDegraded,
-                vectorDegradeReason
+                vectorDegradeReason,
+                calls,
+                0,
+                calls,
+                0,
+                calls,
+                0,
+                null,
+                calls,
+                calls > 0 ? "UNKNOWN" : "NOT_APPLICABLE",
+                calls > 0 ? "UNKNOWN" : "NOT_APPLICABLE"
             );
+            return base.mergeAuxLedger(recallLlmMeta);
         }
-        return base.withOutcome(null, null, safe.mode(), safe.warning(), vectorDegraded, vectorDegradeReason);
+        return base.withOutcome(null, null, safe.mode(), safe.warning(), vectorDegraded, vectorDegradeReason).mergeAuxLedger(recallLlmMeta);
     }
 
     private static void emitStage(
@@ -800,7 +822,8 @@ final class ShoppingAiTurnCoordinator {
             authorityMetadata,
             aiQuery,
             ShoppingAnswerPolicy.knowledgeQuestion(question),
-            ShoppingAnswerPolicy.personalOrderInquiry(question)
+            ShoppingAnswerPolicy.personalOrderInquiry(question),
+            recall.llmMeta()
         );
     }
 
@@ -1411,7 +1434,7 @@ final class ShoppingAiTurnCoordinator {
         if (javaRewroteLlm) {
             nextDiagnostics =
                 nextDiagnostics != null
-                    ? nextDiagnostics.withOutcome("GUARDRAIL_REWRITE", javaRewriteReason, answer.mode(), effectiveWarning, null, null)
+                    ? nextDiagnostics.withOutcome("GUARDRAIL_REWRITE", javaRewriteReason, "FALLBACK_BLOCKS", answer.mode(), effectiveWarning, null, null)
                     : new AiTurnDiagnosticsVO(
                           "GUARDRAIL_REWRITE",
                           javaRewriteReason,
@@ -2139,6 +2162,7 @@ final class ShoppingAiTurnCoordinator {
         GenUiBlockHydrator.AuthorityMetadata authorityMetadata,
         AiQueryEntity aiQuery,
         boolean knowledgeOnly,
-        boolean personalOrderInquiry
+        boolean personalOrderInquiry,
+        AiTurnDiagnosticsVO recallLlmMeta
     ) {}
 }

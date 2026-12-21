@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import inspect
 from ipaddress import IPv4Address, IPv6Address, ip_address
 import json
 import math
@@ -719,19 +720,425 @@ def _safe_nonneg_int(val: Any) -> int:
     return max(0, int(val))
 
 
-def extract_usage_tokens(body_or_usage: Any) -> tuple[int, int, int]:
-    """从响应体或 usage 字典安全提取 (prompt_tokens, completion_tokens, total_tokens)。"""
+def extract_usage_details(body_or_usage: Any) -> tuple[int, int, int, int | None, bool]:
+    """提取 (prompt_tokens, completion_tokens, total_tokens, reasoning_tokens, usage_present)。"""
     usage = body_or_usage
     if isinstance(body_or_usage, Mapping) and isinstance(body_or_usage.get("usage"), Mapping):
         usage = body_or_usage.get("usage")
     if not isinstance(usage, Mapping):
-        return (0, 0, 0)
+        return (0, 0, 0, None, False)
+    has_any = any(
+        key in usage
+        for key in ("prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens")
+    )
+    if not has_any:
+        return (0, 0, 0, None, False)
     pt = _safe_nonneg_int(usage.get("prompt_tokens") if "prompt_tokens" in usage else usage.get("input_tokens"))
     ct = _safe_nonneg_int(usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens"))
     tt = _safe_nonneg_int(usage.get("total_tokens"))
     if tt == 0 and (pt > 0 or ct > 0):
         tt = pt + ct
+    reasoning: int | None = None
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, Mapping) and "reasoning_tokens" in details and details.get("reasoning_tokens") is not None:
+        reasoning = _safe_nonneg_int(details.get("reasoning_tokens"))
+    elif "reasoning_tokens" in usage and usage.get("reasoning_tokens") is not None:
+        reasoning = _safe_nonneg_int(usage.get("reasoning_tokens"))
+    return (pt, ct, tt, reasoning, True)
+
+
+def extract_usage_tokens(body_or_usage: Any) -> tuple[int, int, int]:
+    """从响应体或 usage 字典安全提取 (prompt_tokens, completion_tokens, total_tokens)。"""
+    pt, ct, tt, _reasoning, _present = extract_usage_details(body_or_usage)
     return (pt, ct, tt)
+
+
+def new_llm_call_ledger(*, provider_host: str | None = None, model: str | None = None) -> dict[str, Any]:
+    """创建单轮 LLM 调用与 Token 账本（明确区分主/辅助调用、重试、成功/失败与 usage 缺失）。"""
+    return {
+        "providerHost": provider_host or None,
+        "model": model or None,
+        "primaryLlmCalls": 0,
+        "auxLlmCalls": 0,
+        "llmCalls": 0,
+        "upstreamHttpRequests": 0,
+        "retryCount": 0,
+        "succeededCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": None,
+        "completionTokens": None,
+        "reasoningTokens": None,
+        "totalTokens": None,
+        "usageMissingCalls": 0,
+        "usageStatus": "NOT_APPLICABLE",
+        "usageSource": "NOT_APPLICABLE",
+        "upstreamHttpStatus": None,
+        "_usagePresentCalls": 0,
+    }
+
+
+def _ensure_ledger_fields(meta_sink: dict[str, Any]) -> None:
+    defaults = new_llm_call_ledger()
+    for key, val in defaults.items():
+        if key not in meta_sink:
+            meta_sink[key] = val
+
+
+def record_llm_http_attempt(meta_sink: dict[str, Any] | None, *, is_retry: bool = False) -> None:
+    if meta_sink is None:
+        return
+    _ensure_ledger_fields(meta_sink)
+    meta_sink["upstreamHttpRequests"] = int(meta_sink.get("upstreamHttpRequests") or 0) + 1
+    if is_retry:
+        meta_sink["retryCount"] = int(meta_sink.get("retryCount") or 0) + 1
+
+
+def record_llm_call_result(
+    meta_sink: dict[str, Any] | None,
+    *,
+    call_role: str = "primary",
+    succeeded: bool,
+    body_or_usage: Any = None,
+    model: str | None = None,
+    provider_host: str | None = None,
+    http_status: int | None = None,
+) -> None:
+    if meta_sink is None:
+        return
+    _ensure_ledger_fields(meta_sink)
+    if provider_host:
+        meta_sink["providerHost"] = provider_host
+    if model and (call_role == "primary" or not meta_sink.get("model")):
+        meta_sink["model"] = model
+    if http_status is not None:
+        meta_sink["upstreamHttpStatus"] = int(http_status)
+    if call_role == "aux":
+        meta_sink["auxLlmCalls"] = int(meta_sink.get("auxLlmCalls") or 0) + 1
+    else:
+        meta_sink["primaryLlmCalls"] = int(meta_sink.get("primaryLlmCalls") or 0) + 1
+    meta_sink["llmCalls"] = int(meta_sink.get("primaryLlmCalls") or 0) + int(meta_sink.get("auxLlmCalls") or 0)
+    if succeeded:
+        meta_sink["succeededCalls"] = int(meta_sink.get("succeededCalls") or 0) + 1
+        pt, ct, tt, reasoning, present = extract_usage_details(body_or_usage)
+        if present:
+            meta_sink["_usagePresentCalls"] = int(meta_sink.get("_usagePresentCalls") or 0) + 1
+            meta_sink["promptTokens"] = int(meta_sink.get("promptTokens") or 0) + pt
+            meta_sink["completionTokens"] = int(meta_sink.get("completionTokens") or 0) + ct
+            meta_sink["totalTokens"] = int(meta_sink.get("totalTokens") or 0) + tt
+            if reasoning is not None:
+                meta_sink["reasoningTokens"] = int(meta_sink.get("reasoningTokens") or 0) + reasoning
+        else:
+            meta_sink["usageMissingCalls"] = int(meta_sink.get("usageMissingCalls") or 0) + 1
+    else:
+        meta_sink["failedCalls"] = int(meta_sink.get("failedCalls") or 0) + 1
+
+
+def finalize_llm_call_ledger(meta_sink: dict[str, Any] | None) -> dict[str, Any]:
+    """收口单轮模型调用账本；usage 缺失时明确标记 UNKNOWN，严禁伪造为 0。"""
+    if not isinstance(meta_sink, Mapping):
+        out = new_llm_call_ledger()
+        out.pop("_usagePresentCalls", None)
+        return out
+    primary = int(meta_sink.get("primaryLlmCalls") or 0)
+    aux = int(meta_sink.get("auxLlmCalls") or 0)
+    total_calls = max(int(meta_sink.get("llmCalls") or 0), primary + aux)
+    succeeded = int(meta_sink.get("succeededCalls") or 0)
+    failed = int(meta_sink.get("failedCalls") or 0)
+    http_reqs = int(meta_sink.get("upstreamHttpRequests") or 0)
+    retries = int(meta_sink.get("retryCount") or 0)
+    missing = int(meta_sink.get("usageMissingCalls") or 0)
+    present_calls = int(meta_sink.get("_usagePresentCalls") or 0)
+    has_tokens = present_calls > 0 or (
+        meta_sink.get("totalTokens") is not None
+        or meta_sink.get("promptTokens") is not None
+        or meta_sink.get("completionTokens") is not None
+    )
+    if succeeded <= 0 and not has_tokens:
+        usage_status = "NOT_APPLICABLE"
+        usage_source = "NOT_APPLICABLE"
+    elif has_tokens and missing == 0:
+        usage_status = "COMPLETE"
+        usage_source = "PROVIDER_USAGE"
+    elif has_tokens and missing > 0:
+        usage_status = "PARTIAL"
+        usage_source = "PROVIDER_USAGE"
+    else:
+        usage_status = "UNKNOWN"
+        usage_source = "UNKNOWN"
+    return {
+        "providerHost": meta_sink.get("providerHost") if total_calls > 0 else None,
+        "model": meta_sink.get("model") if total_calls > 0 else None,
+        "primaryLlmCalls": primary,
+        "auxLlmCalls": aux,
+        "llmCalls": total_calls,
+        "upstreamHttpRequests": http_reqs,
+        "retryCount": retries,
+        "succeededCalls": succeeded,
+        "failedCalls": failed,
+        "promptTokens": meta_sink.get("promptTokens") if has_tokens else None,
+        "completionTokens": meta_sink.get("completionTokens") if has_tokens else None,
+        "reasoningTokens": meta_sink.get("reasoningTokens") if has_tokens else None,
+        "totalTokens": meta_sink.get("totalTokens") if has_tokens else None,
+        "usageMissingCalls": missing,
+        "usageStatus": usage_status,
+        "usageSource": usage_source,
+        "upstreamHttpStatus": meta_sink.get("upstreamHttpStatus"),
+    }
+
+
+def build_embedding_request_payload(
+    model_name: str,
+    items: list[str],
+    *,
+    dims: int = 0,
+    input_type: str = "passage",
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"model": model_name, "input": items}
+    if dims > 0:
+        body["dimensions"] = dims
+    if model_name.startswith("nvidia/"):
+        body.update(input_type=input_type, truncate="END")
+    return body
+
+
+def dedupe_embedding_requests(
+    missing: list[tuple[int, str, str | None]],
+) -> list[tuple[str, str | None, list[int]]]:
+    unique_order: list[tuple[str, str | None, list[int]]] = []
+    unique_lookup: dict[str, int] = {}
+    for orig_idx, text, cache_key in missing:
+        pos = unique_lookup.get(text)
+        if pos is None:
+            unique_lookup[text] = len(unique_order)
+            unique_order.append((text, cache_key, [orig_idx]))
+        else:
+            unique_order[pos][2].append(orig_idx)
+    return unique_order
+
+
+def fetch_embedding_batch_with_fallback(
+    *,
+    batch: list[str],
+    primary_model: str,
+    fallback_model: str,
+    dims: int,
+    input_type: str,
+    embedding_url: str,
+    real_http: bool,
+    deadline: float,
+    clock: Callable[[], float],
+    audit_fn: Callable[[str, str, int, Any], None],
+    post_embed_fn: Callable[..., list[dict[str, Any]]],
+) -> tuple[list[list[float]], bool]:
+    """执行单批向量嵌入并在 413/422/500 或主模型异常时按策略逐条降级或切换备选模型。"""
+
+    def _fetch(model_name: str) -> list[list[float]]:
+        body = build_embedding_request_payload(model_name, batch, dims=dims, input_type=input_type)
+        audit_fn(embedding_url, "embedding." + input_type, len(batch), body)
+        try:
+            data = post_embed_fn(body, allow_retry=real_http and len(batch) == 1, deadline=deadline)
+            return extract_embedding_vectors(data, len(batch))
+        except httpx.HTTPStatusError as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            if fallback_model and model_name == primary_model and status == 500:
+                raise
+            if len(batch) <= 1 or status not in (413, 422, 500):
+                raise
+            out: list[list[float]] = []
+            for text in batch:
+                single_body = build_embedding_request_payload(model_name, [text], dims=dims, input_type=input_type)
+                audit_fn(embedding_url, "embedding." + input_type, 1, single_body)
+                single_data = post_embed_fn(single_body, allow_retry=real_http, deadline=deadline)
+                out.extend(extract_embedding_vectors(single_data, 1))
+            return out
+
+    try:
+        return _fetch(primary_model), False
+    except (httpx.HTTPError, ValueError):
+        if not fallback_model or clock() >= deadline:
+            raise
+        return _fetch(fallback_model), True
+
+
+def resolve_cached_embeddings(
+    prepared: list[str],
+    *,
+    real_http: bool,
+    cache_key_fn: Callable[[str], str],
+    redis_cache: Any,
+    record_cache_fn: Callable[..., None],
+) -> tuple[list[list[float] | None], list[tuple[int, str, str | None]]]:
+    """批量查 Redis 嵌入缓存，返回 (已解析列表, 缺失列表)。"""
+    resolved: list[list[float] | None] = [None] * len(prepared)
+    if not real_http:
+        return resolved, [(idx, text, None) for idx, text in enumerate(prepared)]
+    cache_keys = [cache_key_fn(text) for text in prepared]
+    cached_map = redis_cache.get_embedding_many(cache_keys)
+    missing: list[tuple[int, str, str | None]] = []
+    hits = 0
+    for idx, (text, key) in enumerate(zip(prepared, cache_keys)):
+        cached = cached_map.get(key)
+        if is_valid_vector(cached):
+            resolved[idx] = cached
+            hits += 1
+        else:
+            missing.append((idx, text, key))
+    record_cache_fn(hits=hits, misses=len(missing))
+    return resolved, missing
+
+
+def execute_chat_completion_http(
+    *,
+    http_client_fn: Callable[[float], Any],
+    bounded_json_fn: Callable[..., Any],
+    is_real_client_fn: Callable[[Any], bool],
+    url: str,
+    headers: Mapping[str, str],
+    model: str,
+    system: str,
+    clean_payload: dict[str, Any],
+    response_schema: dict[str, Any] | None,
+    max_completion_tokens: int | None,
+    deadline: float,
+    max_retries: int,
+    base_delay: float,
+    max_delay: float,
+    clock: Callable[[], float],
+    sleeper: Callable[[float], None],
+    on_attempt: Callable[[], None],
+    run_retry_fn: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """执行非流式 chat/completions 请求并在 400/422 时降级移除 response_schema 重试。"""
+    data = build_chat_request_payload(
+        model,
+        system,
+        clean_payload,
+        stream=False,
+        response_schema=response_schema,
+        max_completion_tokens=max_completion_tokens,
+    )
+
+    def _send_body(req_body: dict[str, Any], remaining: float) -> dict[str, Any]:
+        with http_client_fn(remaining) as client:
+            req_kwargs: dict[str, Any] = {"headers": headers, "json": req_body}
+            if is_real_client_fn(client):
+                req_kwargs["timeout"] = remaining_timeout(deadline, clock=clock, connect_cap=8.0)
+            return bounded_json_fn(
+                client,
+                "POST",
+                url,
+                limit=MAX_LLM_RESPONSE_BYTES,
+                deadline=deadline,
+                clock=clock,
+                **req_kwargs,
+            )
+
+    def _send(remaining: float) -> dict[str, Any]:
+        try:
+            return _send_body(data, remaining)
+        except httpx.HTTPStatusError as status_err:
+            code = getattr(getattr(status_err, "response", None), "status_code", None)
+            if response_schema and code in (400, 422) and clock() < deadline:
+                on_attempt()
+                fb = build_chat_request_payload(
+                    model,
+                    system,
+                    clean_payload,
+                    stream=False,
+                    response_schema=None,
+                    max_completion_tokens=max_completion_tokens,
+                )
+                return _send_body(fb, max(0.05, deadline - clock()))
+            raise
+
+    eff_retry = run_with_retry if run_retry_fn is None else run_retry_fn
+    return eff_retry(
+        _send,
+        deadline=deadline,
+        max_retries=max_retries,
+        base_delay=base_delay,
+        max_delay=max_delay,
+        operation="llm",
+        clock=clock,
+        sleeper=sleeper,
+        on_attempt=on_attempt,
+    )
+
+
+def open_chat_stream_with_usage_fallback(
+    *,
+    http_client_fn: Callable[[float], Any],
+    is_real_client_fn: Callable[[Any], bool],
+    url: str,
+    headers: Mapping[str, str],
+    model: str,
+    system: str,
+    clean_payload: dict[str, Any],
+    json_mode: bool,
+    want_usage: bool,
+    deadline: float,
+    max_retries: int,
+    base_delay: float,
+    max_delay: float,
+    max_response_bytes: int,
+    clock: Callable[[], float],
+    sleeper: Callable[[float], None],
+    on_attempt: Callable[[], None],
+    open_stream_fn: Callable[..., Any] | None = None,
+):
+    """打开 OpenAI 兼容流式连接；若上游拒绝 stream_options.include_usage (400/422)，自动退回不带该字段重试。"""
+    eff_open_stream = open_stream_with_retry if open_stream_fn is None else open_stream_fn
+
+    def _open(include_stream_usage: bool):
+        req_body = build_chat_request_payload(
+            model,
+            system,
+            clean_payload,
+            stream=True,
+            json_mode=json_mode,
+            supports_stream_usage=include_stream_usage,
+        )
+        return eff_open_stream(
+            http_client_fn,
+            method="POST",
+            url=url,
+            headers=headers,
+            json_body=req_body,
+            deadline=deadline,
+            max_retries=max_retries,
+            base_delay=base_delay,
+            max_delay=max_delay,
+            max_response_bytes=max_response_bytes,
+            operation="llm",
+            clock=clock,
+            sleeper=sleeper,
+            on_attempt=on_attempt,
+            use_real_timeout=is_real_client_fn,
+        )
+
+    try:
+        cm = _open(want_usage)
+        return cm, cm.__enter__()
+    except httpx.HTTPStatusError as status_err:
+        code = getattr(getattr(status_err, "response", None), "status_code", None)
+        if want_usage and code in (400, 422) and clock() < deadline:
+            cm = _open(False)
+            return cm, cm.__enter__()
+        raise
+
+
+def call_with_compatible_kwargs(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """兼容单测中仅声明窄参数签名的 monkeypatch 函数，只透传目标接受的关键字参数。"""
+    if not kwargs:
+        return fn(*args)
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return fn(*args)
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return fn(*args, **kwargs)
+    filtered = {k: v for k, v in kwargs.items() if k in params}
+    return fn(*args, **filtered)
 
 
 def resolve_token_param_name(model: str, token_param: str = "AUTO") -> str:

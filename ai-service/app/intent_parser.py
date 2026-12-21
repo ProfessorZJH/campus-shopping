@@ -722,18 +722,35 @@ def _is_slow_reasoning_model(model_name: str) -> bool:
     clean = (model_name or '').strip().lower()
     return clean.startswith(('deepseek-reasoner', 'o1', 'o3', 'o4')) or clean.endswith('-reasoner')
 
-def _call_fast_complete(complete_fn: Any, system: str, payload: dict[str, Any]) -> Any:
-    try: params = inspect.signature(complete_fn).parameters
-    except (TypeError, ValueError): params = {}
-    has_var_kw, kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()), {}
-    if has_var_kw or 'timeout_seconds' in params: kwargs.update(timeout_seconds=2.5, max_retries=0, max_completion_tokens=320)
-    if has_var_kw or 'response_schema' in params: kwargs['response_schema'] = INTENT_RESPONSE_SCHEMA
-    if has_var_kw or 'affect_circuit_breaker' in params: kwargs['affect_circuit_breaker'] = False
+def _call_fast_complete(
+    complete_fn: Any,
+    system: str,
+    payload: dict[str, Any],
+    *,
+    meta_sink: dict[str, Any] | None = None,
+) -> Any:
+    try:
+        params = inspect.signature(complete_fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs: dict[str, Any] = {}
+    if has_var_kw or 'timeout_seconds' in params:
+        kwargs.update(timeout_seconds=2.5, max_retries=0, max_completion_tokens=320)
+    if has_var_kw or 'response_schema' in params:
+        kwargs['response_schema'] = INTENT_RESPONSE_SCHEMA
+    if has_var_kw or 'affect_circuit_breaker' in params:
+        kwargs['affect_circuit_breaker'] = False
+    if meta_sink is not None and (has_var_kw or 'meta_sink' in params):
+        kwargs['meta_sink'] = meta_sink
+    if meta_sink is not None and (has_var_kw or 'call_role' in params):
+        kwargs['call_role'] = 'aux'
     return complete_fn(system, payload, **kwargs) if kwargs else complete_fn(system, payload)
 
 def assist_intent_constraints(
     store: Any, question: str, history: list[dict[str, Any]], offers: list[dict[str, Any]], offer_texts: list[str],
     model: PurchaseConstraintModel, *, knowledge_only: bool = False, retrieval_query: str = '', prior_proposal: dict[str, Any] | None = None,
+    llm_meta: dict[str, Any] | None = None,
 ) -> tuple[PurchaseConstraintModel, str, str | None]:
     settings, provider = getattr(store, 'settings', None), getattr(store, 'provider', None)
     eff_settings = settings if settings is not None else getattr(provider, 'settings', None)
@@ -750,8 +767,22 @@ def assist_intent_constraints(
         try: raw = got if isinstance(got := redis_cache.get_json_many([redis_key]).get(redis_key), dict) else None
         except Exception: raw = None
     if raw is None:
-        try: raw = _call_fast_complete(complete_fn, INTENT_PARSE_SYSTEM, {'intentParsing': True, 'schemaVersion': 'v2', 'trigger': trigger, 'question': question, 'history': [h for h in (history or [])[-4:] if isinstance(h, dict)], 'ruleDraft': model.to_dict()})
-        except Exception: return model, '', None
+        try:
+            raw = _call_fast_complete(
+                complete_fn,
+                INTENT_PARSE_SYSTEM,
+                {
+                    'intentParsing': True,
+                    'schemaVersion': 'v2',
+                    'trigger': trigger,
+                    'question': question,
+                    'history': [h for h in (history or [])[-4:] if isinstance(h, dict)],
+                    'ruleDraft': model.to_dict(),
+                },
+                meta_sink=llm_meta,
+            )
+        except Exception:
+            return model, '', None
         if isinstance(raw, dict) and 'recommendations' not in raw:
             with _INTENT_CACHE_LOCK:
                 if len(_INTENT_CACHE) >= 256: _INTENT_CACHE.clear()

@@ -186,9 +186,19 @@ public class ConversationRepository implements IConversationRepository {
                 if (diagnostics.model() != null) meta.put("model", diagnostics.model());
                 if (diagnostics.promptTokens() != null) meta.put("promptTokens", diagnostics.promptTokens());
                 if (diagnostics.completionTokens() != null) meta.put("completionTokens", diagnostics.completionTokens());
+                if (diagnostics.reasoningTokens() != null) meta.put("reasoningTokens", diagnostics.reasoningTokens());
                 if (diagnostics.totalTokens() != null) meta.put("totalTokens", diagnostics.totalTokens());
                 if (diagnostics.upstreamHttpStatus() != null) meta.put("upstreamHttpStatus", diagnostics.upstreamHttpStatus());
                 meta.put("llmCalls", diagnostics.llmCalls());
+                if (diagnostics.primaryLlmCalls() != null) meta.put("primaryLlmCalls", diagnostics.primaryLlmCalls());
+                if (diagnostics.auxLlmCalls() != null) meta.put("auxLlmCalls", diagnostics.auxLlmCalls());
+                if (diagnostics.upstreamHttpRequests() != null) meta.put("upstreamHttpRequests", diagnostics.upstreamHttpRequests());
+                if (diagnostics.retryCount() != null) meta.put("retryCount", diagnostics.retryCount());
+                if (diagnostics.succeededCalls() != null) meta.put("succeededCalls", diagnostics.succeededCalls());
+                if (diagnostics.failedCalls() != null) meta.put("failedCalls", diagnostics.failedCalls());
+                if (diagnostics.usageMissingCalls() != null) meta.put("usageMissingCalls", diagnostics.usageMissingCalls());
+                if (diagnostics.usageStatus() != null) meta.put("usageStatus", diagnostics.usageStatus());
+                if (diagnostics.usageSource() != null) meta.put("usageSource", diagnostics.usageSource());
                 if (diagnostics.mode() != null) meta.put("mode", diagnostics.mode());
                 if (diagnostics.warning() != null) meta.put("warning", diagnostics.warning());
                 if (diagnostics.vectorDegraded() != null) meta.put("vectorDegraded", diagnostics.vectorDegraded());
@@ -223,7 +233,17 @@ public class ConversationRepository implements IConversationRepository {
                 nullableText(meta, "mode"),
                 nullableText(meta, "warning"),
                 meta.has("vectorDegraded") && meta.get("vectorDegraded").isBoolean() ? meta.get("vectorDegraded").asBoolean() : null,
-                nullableText(meta, "vectorDegradeReason")
+                nullableText(meta, "vectorDegradeReason"),
+                nullableInt(meta, "primaryLlmCalls"),
+                nullableInt(meta, "auxLlmCalls"),
+                nullableInt(meta, "upstreamHttpRequests"),
+                nullableInt(meta, "retryCount"),
+                nullableInt(meta, "succeededCalls"),
+                nullableInt(meta, "failedCalls"),
+                nullableInt(meta, "reasoningTokens"),
+                nullableInt(meta, "usageMissingCalls"),
+                nullableText(meta, "usageStatus"),
+                nullableText(meta, "usageSource")
             );
         } catch (Exception ignored) {
             return null;

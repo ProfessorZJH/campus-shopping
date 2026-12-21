@@ -331,3 +331,128 @@ def test_six_state_diagnostics_distinguish_llm_parse_failure_provider_error_and_
     assert c3["diagnostics"]["fallbackReason"] == "UPSTREAM_HTTP_429"
     assert c3["diagnostics"]["upstreamHttpStatus"] == 429
     assert "UPSTREAM_HTTP_429" in c3["warning"]
+
+
+def test_p104_usage_ledger_tracks_primary_aux_retries_reasoning_and_unknown_usage():
+    """P1-04：完整区分主/辅助调用、HTTP 重试、推理 Token 及 usage 缺失标记（严禁按 0 统计）。"""
+    from app.provider_http import (
+        finalize_llm_call_ledger,
+        new_llm_call_ledger,
+        record_llm_call_result,
+        record_llm_http_attempt,
+    )
+
+    # Case 1: Primary (1 retry + reasoning tokens) + Aux (missing usage) -> PARTIAL
+    ledger = new_llm_call_ledger(provider_host="api.deepseek.com", model="deepseek-reasoner")
+    record_llm_http_attempt(ledger, is_retry=False)
+    record_llm_call_result(ledger, call_role="aux", succeeded=True, body_or_usage={}, model="deepseek-reasoner", provider_host="api.deepseek.com")
+    record_llm_http_attempt(ledger, is_retry=False)
+    record_llm_http_attempt(ledger, is_retry=True)
+    record_llm_call_result(
+        ledger,
+        call_role="primary",
+        succeeded=True,
+        body_or_usage={
+            "usage": {
+                "prompt_tokens": 200,
+                "completion_tokens": 120,
+                "total_tokens": 320,
+                "completion_tokens_details": {"reasoning_tokens": 45},
+            }
+        },
+        model="deepseek-reasoner",
+        provider_host="api.deepseek.com",
+    )
+    out = finalize_llm_call_ledger(ledger)
+    assert out["primaryLlmCalls"] == 1
+    assert out["auxLlmCalls"] == 1
+    assert out["llmCalls"] == 2
+    assert out["upstreamHttpRequests"] == 3
+    assert out["retryCount"] == 1
+    assert out["succeededCalls"] == 2
+    assert out["failedCalls"] == 0
+    assert out["promptTokens"] == 200
+    assert out["completionTokens"] == 120
+    assert out["reasoningTokens"] == 45
+    assert out["totalTokens"] == 320
+    assert out["usageMissingCalls"] == 1
+    assert out["usageStatus"] == "PARTIAL"
+    assert out["usageSource"] == "PROVIDER_USAGE"
+
+    # Case 2: Succeeded call with NO usage -> usageStatus=UNKNOWN, tokens=None (NOT 0!)
+    missing_ledger = new_llm_call_ledger(provider_host="llm.example.test", model="custom-model")
+    record_llm_http_attempt(missing_ledger, is_retry=False)
+    record_llm_call_result(missing_ledger, call_role="primary", succeeded=True, body_or_usage=None)
+    missing_out = finalize_llm_call_ledger(missing_ledger)
+    assert missing_out["succeededCalls"] == 1
+    assert missing_out["usageMissingCalls"] == 1
+    assert missing_out["usageStatus"] == "UNKNOWN"
+    assert missing_out["usageSource"] == "UNKNOWN"
+    assert missing_out["promptTokens"] is None
+    assert missing_out["completionTokens"] is None
+    assert missing_out["totalTokens"] is None
+
+
+def test_p201_genui_parser_blocks_sensitive_payload_leak_and_counts_forbidden_quota_unclosed():
+    """P2-01：畸形头后的敏感键值不得泄漏为 Markdown；禁止/未知/超限/未闭合组件均准确计入失败统计。"""
+    parser = GenUiBlockStreamParser(valid_sku_ids={"sku-tea-1"}, max_ui_blocks=1)
+    stream = (
+        "推荐说明如下：\n"
+        ":::ui[proposal_cards] malformed header\n"
+        "priceCent: 99999\n"
+        "skuId: sku-fake-999\n"
+        "apiKey: sk-must-never-leak\n"
+        "\n"
+        "安全正文段。\n"
+        ":::ui[order_status] {\"orders\":[]}:::\n"
+        ":::ui[unknown_widget]\n"
+        "{\"a\":1}\n"
+        ":::\n"
+        ":::ui[proposal_cards]\n"
+        "{\"title\":\"合法卡\",\"skuIds\":[\"sku-tea-1\"]}\n"
+        ":::\n"
+        ":::ui[budget_meter]\n"
+        "{\"title\":\"超配额块\"}\n"
+        ":::\n"
+    )
+    parser.feed(stream)
+    parser.finalize()
+
+    assert "安全正文段。" in parser.plain_text
+    assert "priceCent" not in parser.plain_text
+    assert "sku-fake-999" not in parser.plain_text
+    assert "sk-must-never-leak" not in parser.plain_text
+    assert parser.dropped_block_count == 4
+    assert "MALFORMED_DIRECTIVE_HEADER" in parser.parse_errors
+    assert "FORBIDDEN_COMPONENT:order_status" in parser.parse_errors
+    assert "FORBIDDEN_COMPONENT:unknown_widget" in parser.parse_errors
+    assert "QUOTA_EXCEEDED:budget_meter" in parser.parse_errors
+
+
+def test_p201_llm_proxy_preserves_ssrf_and_outbound_security():
+    """P2-01：启用 LLM_PROXY 后仍严格执行出站 TLS 与 SSRF 元数据地址拦截，不绕过原有安全边界。"""
+    plain_http = Settings(
+        api_key=KEY,
+        llm_url="http://169.254.169.254/v1",
+        llm_key="sk-test-proxy-ssrf-check",
+        llm_model="deepseek-chat",
+        llm_proxy="http://127.0.0.1:7890",
+    )
+    with pytest.raises(ValueError, match="TLS|内网 HTTP"):
+        plain_http.validate()
+
+    https_metadata = Settings(
+        api_key=KEY,
+        llm_url="https://169.254.169.254/v1",
+        llm_key="sk-test-proxy-ssrf-check",
+        llm_model="deepseek-chat",
+        llm_proxy="http://127.0.0.1:7890",
+    )
+    https_metadata.validate()
+    provider = Provider(https_metadata)
+    try:
+        with pytest.raises(ValueError, match="不允许|私网|保留|SSRF|环回|链路"):
+            provider.complete("sys", {"q": "test"})
+    finally:
+        provider.close()
+
