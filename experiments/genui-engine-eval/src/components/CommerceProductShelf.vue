@@ -76,6 +76,9 @@ function money(cent: number): string {
           </span>
         </div>
 
+        <p v-if="item.stockConflictNote" class="price-drift-tag" :data-testid="`stock-conflict-${item.slotId}`">
+          {{ item.stockConflictNote }}
+        </p>
         <p v-if="item.reason" class="sku-reason">{{ item.reason }}</p>
 
         <div class="sku-actions">
@@ -116,9 +119,19 @@ function money(cent: number): string {
             class="mini-btn"
             :disabled="item.locked"
             :data-testid="`swap-${item.skuId}`"
-            @click="store.dispatchAction('swap_local', { skuId: item.skuId })"
+            @click="store.dispatchAction('swap_local', { slotId: item.slotId, skuId: item.skuId })"
           >
             换一款(0 LLM)
+          </button>
+
+          <button
+            v-if="item.swapHistory && item.swapHistory.length > 1"
+            type="button"
+            class="mini-btn"
+            :data-testid="`undo-swap-${item.slotId}`"
+            @click="store.dispatchAction('undo_swap', { slotId: item.slotId })"
+          >
+            撤销换款
           </button>
         </div>
       </article>

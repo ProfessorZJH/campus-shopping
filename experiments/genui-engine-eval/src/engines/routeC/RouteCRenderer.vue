@@ -137,7 +137,14 @@ defineExpose({
 </script>
 
 <template>
-  <section class="route-shell route-c" data-route="C" data-testid="route-c-root">
+  <section
+    class="route-shell route-c"
+    data-route="C"
+    data-testid="route-c-root"
+    :data-parse-error-count="parsed.parseErrors.length"
+    :data-dropped-nodes="parsed.droppedNodes"
+    :data-parse-errors="JSON.stringify(parsed.parseErrors.slice(0, 8))"
+  >
     <header class="route-banner">
       <span class="pill">Route C · @openuidev/lang-core@1.3.1 + 中央权威水合薄适配层</span>
       <span class="meta">

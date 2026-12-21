@@ -5,18 +5,27 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
-const outfile = path.join(root, 'dist', 'engine-compatibility.test.mjs');
 
-await build({
-  entryPoints: [path.join(root, 'tests', 'engine-compatibility.test.mjs')],
-  outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  alias: {
-    '@campus': path.resolve(root, '../../frontend/src'),
-  },
-});
+const testEntries = [
+  'engine-compatibility.test.mjs',
+  'semantic-evaluator.test.mjs',
+];
 
-execFileSync(process.execPath, ['--test', outfile], { stdio: 'inherit' });
+const outfiles = [];
+for (const file of testEntries) {
+  const outfile = path.join(root, 'dist', file);
+  await build({
+    entryPoints: [path.join(root, 'tests', file)],
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    packages: 'external',
+    alias: {
+      '@campus': path.resolve(root, '../../frontend/src'),
+    },
+  });
+  outfiles.push(outfile);
+}
+
+execFileSync(process.execPath, ['--test', ...outfiles], { stdio: 'inherit' });

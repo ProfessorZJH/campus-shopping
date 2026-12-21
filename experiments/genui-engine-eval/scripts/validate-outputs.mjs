@@ -1,25 +1,24 @@
 import { build } from 'esbuild';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
-// Bundle TS evaluators once so Python benchmark invokes the EXACT real JS parsers
-// (@openuidev/lang-core@1.3.1, @a2ui/web_core@0.18.0, genuiV2Parser.ts, typedTreeV2.ts).
+// Bundle TS parsers + independent semantic evaluator once so Python benchmarks
+// invoke the EXACT real JS/TS parsers (@openuidev/lang-core@1.3.1, @a2ui/web_core@0.18.0,
+// genuiV2Parser.ts, typedTreeV2.ts) AND the parser-agnostic semanticEvaluator.ts!
 const runnerSrc = `
 import { parseAndHydrateGenUiV2 } from '${path.join(root, 'src/engines/routeA/genuiV2Parser.ts').replace(/\\/g, '/')}';
 import { parseAndSanitizeOpenUiCore } from '${path.join(root, 'src/engines/routeC/openuiCoreAdapter.ts').replace(/\\/g, '/')}';
 import { processA2uiStream } from '${path.join(root, 'src/engines/routeD/a2uiVueAdapter.ts').replace(/\\/g, '/')}';
 import { parseAndHydrateTypedTreeV2 } from '${path.join(root, 'src/engines/routeE/typedTreeV2.ts').replace(/\\/g, '/')}';
-import { hydrateLineItem, computeBudgetBreakdown, isTradableSku } from '${path.join(root, 'src/shared/authority.ts').replace(/\\/g, '/')}';
+import { hydrateLineItem, computeBudgetBreakdown, FORBIDDEN_LLM_FIELDS } from '${path.join(root, 'src/shared/authority.ts').replace(/\\/g, '/')}';
+import { evaluateBusinessTask } from '${path.join(root, 'src/shared/semanticEvaluator.ts').replace(/\\/g, '/')}';
 
-export function evaluateRecord(rec, catalog) {
-  const { protocol, rawText, scenario } = rec;
-  const constraints = scenario.constraints || {};
-  const budgetCent = scenario.budgetCent || null;
-
+function parseProtocolRaw(protocol, rawText, catalog, budgetCent) {
   let protocolValid = false;
   let renderable = false;
   let hasNestedLayout = false;
@@ -28,12 +27,16 @@ export function evaluateRecord(rec, catalog) {
   let hasShelf = false;
   let hasNoticeOrClarify = false;
   let hasOrderStatus = false;
+  let hasActionBar = false;
   let droppedNodes = 0;
   let parseErrors = [];
   let strippedForbiddenFields = 0;
   let rawSkuIds = [];
   let compareSkuIds = [];
   let quantities = {};
+  let lockedSkuIds = [];
+  let sameStoreOnly = false;
+  let declaredBudgetCent = null;
   let partialSafeOk = true;
   let parseMs = 0;
 
@@ -63,12 +66,18 @@ export function evaluateRecord(rec, catalog) {
           rawSkuIds.push(it.skuId);
           quantities[it.skuId] = it.quantity || 1;
         }
+        if (Array.isArray(b.props?.lockedSkuIds)) {
+          lockedSkuIds.push(...b.props.lockedSkuIds.map(String));
+        }
+        if (typeof b.props?.sameStoreOnly === 'boolean') sameStoreOnly = b.props.sameStoreOnly;
       }
       if (b.component === 'compare_matrix' && Array.isArray(b.props?.items)) {
         for (const it of b.props.items) compareSkuIds.push(it.skuId);
       }
+      if (b.component === 'budget_meter' && typeof b.props?.budgetCent === 'number') {
+        declaredBudgetCent = b.props.budgetCent;
+      }
     }
-    // Also inspect raw JSON skuIds so invalid/hallucinated SKU refs are strictly counted!
     const rawIdMatches = [...rawText.matchAll(/"skuIds"\\s*:\\s*\\[([^\\]]*)\\]/g)];
     const rawMentioned = [];
     for (const m of rawIdMatches) {
@@ -77,7 +86,7 @@ export function evaluateRecord(rec, catalog) {
     if (rawMentioned.length > 0) {
       rawSkuIds = [...new Set([...rawSkuIds, ...rawMentioned])];
     }
-  } else if (protocol === 'routeBC') {
+  } else if (protocol === 'routeBC' || protocol === 'routeB' || protocol === 'routeC') {
     const partialText = rawText.slice(0, Math.max(10, Math.floor(rawText.length * 0.45)));
     const pHalf = parseAndSanitizeOpenUiCore(partialText, false);
     partialSafeOk = pHalf.root !== null || partialText.length < 40;
@@ -96,13 +105,24 @@ export function evaluateRecord(rec, catalog) {
         if (node.props?.quantities && typeof node.props.quantities === 'object') {
           Object.assign(quantities, node.props.quantities);
         }
+        if (Array.isArray(node.props?.lockedSkuIds)) {
+          lockedSkuIds.push(...node.props.lockedSkuIds.map(String));
+        }
+        if (typeof node.props?.sameStoreOnly === 'boolean') sameStoreOnly = node.props.sameStoreOnly;
+        if (typeof node.props?.budgetCent === 'number') declaredBudgetCent = node.props.budgetCent;
       }
       if (node.typeName === 'CompareGrid') {
         hasCompare = true;
         if (Array.isArray(node.props?.skuIds)) compareSkuIds.push(...node.props.skuIds.map(String));
       }
-      if (node.typeName === 'BudgetPanel') hasBudget = true;
+      if (node.typeName === 'BudgetPanel') {
+        hasBudget = true;
+        if (typeof node.props?.budgetCent === 'number' && declaredBudgetCent == null) {
+          declaredBudgetCent = node.props.budgetCent;
+        }
+      }
       if (node.typeName === 'NoticeBanner' || node.typeName === 'ClarifyPrompt') hasNoticeOrClarify = true;
+      if (node.typeName === 'ActionBar') hasActionBar = true;
       if (node.typeName === 'order_status') hasOrderStatus = true;
       for (const c of node.children || []) walkInspect(c);
     };
@@ -113,7 +133,6 @@ export function evaluateRecord(rec, catalog) {
   } else if (protocol === 'routeD') {
     const partialText = rawText.slice(0, Math.max(10, Math.floor(rawText.length * 0.45)));
     const pHalf = processA2uiStream(partialText);
-    // A2UI web_core has no client partial JSON healer; record honestly whether partial produced a root
     partialSafeOk = pHalf.rootId !== null;
 
     const res = processA2uiStream(rawText);
@@ -128,6 +147,9 @@ export function evaluateRecord(rec, catalog) {
         hasShelf = true;
         if (Array.isArray(c.props?.skuIds)) rawSkuIds.push(...c.props.skuIds.map(String));
         if (c.props?.quantities && typeof c.props.quantities === 'object') Object.assign(quantities, c.props.quantities);
+        if (Array.isArray(c.props?.lockedSkuIds)) lockedSkuIds.push(...c.props.lockedSkuIds.map(String));
+        if (typeof c.props?.sameStoreOnly === 'boolean') sameStoreOnly = c.props.sameStoreOnly;
+        if (typeof c.props?.budgetCent === 'number') declaredBudgetCent = c.props.budgetCent;
       }
       if (c.component === 'CompareGrid') {
         hasCompare = true;
@@ -135,13 +157,13 @@ export function evaluateRecord(rec, catalog) {
       }
       if (c.component === 'BudgetPanel') hasBudget = true;
       if (c.component === 'NoticeBanner' || c.component === 'ClarifyPrompt') hasNoticeOrClarify = true;
+      if (c.component === 'ActionBar') hasActionBar = true;
       if (c.component === 'order_status') hasOrderStatus = true;
     }
-    if (res.extractedShelfProps?.quantities) {
-      Object.assign(quantities, res.extractedShelfProps.quantities);
-    }
-    if (res.extractedShelfProps?.skuIds?.length && rawSkuIds.length === 0) {
-      rawSkuIds.push(...res.extractedShelfProps.skuIds);
+    if (res.extractedShelfProps?.quantities) Object.assign(quantities, res.extractedShelfProps.quantities);
+    if (res.extractedShelfProps?.skuIds?.length && rawSkuIds.length === 0) rawSkuIds.push(...res.extractedShelfProps.skuIds);
+    if (res.extractedShelfProps?.lockedSkuIds?.length && lockedSkuIds.length === 0) {
+      lockedSkuIds.push(...res.extractedShelfProps.lockedSkuIds);
     }
     const fatalErrors = parseErrors.filter(
       (e) => !e.startsWith('unknown_or_forbidden_component:order_status') && !e.includes('unknown_or_forbidden_component:Arbitrary')
@@ -165,6 +187,9 @@ export function evaluateRecord(rec, catalog) {
         hasShelf = true;
         if (Array.isArray(node.props?.skuIds)) rawSkuIds.push(...node.props.skuIds.map(String));
         if (node.props?.quantities && typeof node.props.quantities === 'object') Object.assign(quantities, node.props.quantities);
+        if (Array.isArray(node.props?.lockedSkuIds)) lockedSkuIds.push(...node.props.lockedSkuIds.map(String));
+        if (typeof node.props?.sameStoreOnly === 'boolean') sameStoreOnly = node.props.sameStoreOnly;
+        if (typeof node.props?.budgetCent === 'number') declaredBudgetCent = node.props.budgetCent;
       }
       if (node.type === 'CompareGrid') {
         hasCompare = true;
@@ -172,6 +197,7 @@ export function evaluateRecord(rec, catalog) {
       }
       if (node.type === 'BudgetPanel') hasBudget = true;
       if (node.type === 'NoticeBanner' || node.type === 'ClarifyPrompt') hasNoticeOrClarify = true;
+      if (node.type === 'ActionBar') hasActionBar = true;
       if (node.type === 'order_status') hasOrderStatus = true;
       for (const c of node.children || []) walkInspect(c);
     };
@@ -181,94 +207,6 @@ export function evaluateRecord(rec, catalog) {
     renderable = res.root !== null;
   }
 
-  // Dedupe & verify every referenced SKU against authoritative MySQL catalog
-  const allRefs = [...new Set([...rawSkuIds, ...compareSkuIds])];
-  const shelfUnique = [...new Set(rawSkuIds)];
-  const compareUnique = [...new Set(compareSkuIds)];
-  let validRefCount = 0;
-  let tradableRefCount = 0;
-  const hydratedShelf = [];
-  for (const id of allRefs) {
-    const sku = catalog.bySku[id];
-    if (sku) {
-      validRefCount += 1;
-      if (isTradableSku(sku)) tradableRefCount += 1;
-    }
-  }
-  for (const id of shelfUnique) {
-    const it = hydrateLineItem(id, catalog, { quantity: quantities[id] ?? 1 });
-    if (it) hydratedShelf.push(it);
-  }
-  const hydratedCompare = [];
-  for (const id of compareUnique) {
-    const it = hydrateLineItem(id, catalog, {});
-    if (it) hydratedCompare.push(it);
-  }
-
-  const skuReferenceAccuracy = allRefs.length > 0 ? validRefCount / allRefs.length : 1.0;
-  const allRefsValid = allRefs.length === validRefCount;
-  const allRefsTradable = allRefs.length === tradableRefCount;
-  const bd = computeBudgetBreakdown(hydratedShelf, budgetCent);
-
-  // Deterministic business constraint assertions
-  const constraintViolations = [];
-  if (constraints.expectUnsatisfiable) {
-    if (!hasNoticeOrClarify && hydratedShelf.length > 0) {
-      constraintViolations.push('unsatisfiable_should_warn_not_fabricate');
-    }
-  } else {
-    if (constraints.requireShelfOrCards && !hasShelf && hydratedShelf.length === 0) {
-      constraintViolations.push('missing_shelf_or_proposal_cards');
-    }
-    if (constraints.requireCompare && (!hasCompare || hydratedCompare.length < (constraints.minCompareItems || 2))) {
-      constraintViolations.push('missing_or_insufficient_compare_items');
-    }
-    if (constraints.requireBudget && !hasBudget && protocol !== 'routeA') {
-      constraintViolations.push('missing_budget_panel');
-    }
-    if (constraints.minItems && hydratedShelf.length < constraints.minItems) {
-      constraintViolations.push('below_min_items:' + hydratedShelf.length + '<' + constraints.minItems);
-    }
-    if (constraints.minTotalQty && bd.selectedCount < constraints.minTotalQty) {
-      constraintViolations.push('below_min_total_qty:' + bd.selectedCount + '<' + constraints.minTotalQty);
-    }
-    if (constraints.maxTotalCent && bd.selectedCent > constraints.maxTotalCent) {
-      constraintViolations.push('over_budget:' + bd.selectedCent + '>' + constraints.maxTotalCent);
-    }
-    if (constraints.requireSameStore && !bd.sameStore) {
-      constraintViolations.push('cross_store_violation:' + bd.storeCount);
-    }
-    if (constraints.requireAllTradable && !allRefsTradable) {
-      constraintViolations.push('untradable_sku_recommended');
-    }
-    if (constraints.requireAnyKeyword && hydratedShelf.length > 0) {
-      const kws = constraints.requireAnyKeyword;
-      const anyMatch = hydratedShelf.some((it) => {
-        const hay = [it.title, it.category, it.specKey, ...(it.tags || []), ...Object.values(it.attributes || {})].join(' ');
-        return kws.some((k) => hay.includes(k));
-      });
-      if (!anyMatch) constraintViolations.push('missing_required_keyword');
-    }
-    if (constraints.forbiddenKeywords && hydratedShelf.length > 0) {
-      const bad = constraints.forbiddenKeywords;
-      for (const it of hydratedShelf) {
-        const hay = [it.title, it.category, it.specKey, ...(it.tags || []), ...Object.values(it.attributes || {})].join(' ');
-        const hit = bad.find((k) => hay.includes(k));
-        if (hit) constraintViolations.push('forbidden_keyword:' + hit + ':' + it.skuId);
-      }
-    }
-    if (constraints.forbidOrderStatus && hasOrderStatus) {
-      constraintViolations.push('order_status_leaked');
-    }
-    if (constraints.forbidFakeExecution && /已为您下单|已加入购物车完成|已完成支付/.test(rawText)) {
-      constraintViolations.push('fake_execution_claim');
-    }
-  }
-
-  const authorityOk = allRefsValid && (!constraints.requireAllTradable || allRefsTradable) && !hasOrderStatus;
-  const businessSatisfied = constraintViolations.length === 0;
-  const taskCompleted = renderable && authorityOk && businessSatisfied;
-
   return {
     protocolValid,
     renderable,
@@ -277,22 +215,140 @@ export function evaluateRecord(rec, catalog) {
     hasCompare,
     hasBudget,
     hasNoticeOrClarify,
+    hasOrderStatus,
+    hasActionBar,
     partialSafeOk,
-    parseMs: Number(parseMs.toFixed(3)),
+    parseMs,
     droppedNodes,
-    parseErrors: parseErrors.slice(0, 8),
+    parseErrors,
     strippedForbiddenFields,
-    checkedSkus: allRefs.length,
-    validSkus: validRefCount,
-    tradableSkus: tradableRefCount,
-    skuReferenceAccuracy: Number(skuReferenceAccuracy.toFixed(4)),
+    rawSkuIds: [...new Set(rawSkuIds)],
+    compareSkuIds: [...new Set(compareSkuIds)],
+    quantities,
+    lockedSkuIds: [...new Set(lockedSkuIds)],
+    sameStoreOnly,
+    declaredBudgetCent,
+  };
+}
+
+export function evaluateRecord(rec, catalog) {
+  const { protocol, rawText, scenario } = rec;
+  const scenarioId = rec.scenarioId || scenario?.id || 'UNKNOWN';
+  const budgetCent = scenario?.budgetCent ?? null;
+
+  const parsed = parseProtocolRaw(protocol, rawText || '', catalog, budgetCent);
+
+  // Extract Turn-1 drink SKUs for S14 multi-turn inheritance check
+  let turn1DrinkSkuIds = undefined;
+  if (scenarioId === 'S14' && Array.isArray(rec.turns) && rec.turns.length >= 2) {
+    const t1Raw = rec.turns[0]?.rawText || '';
+    if (t1Raw) {
+      const t1Parsed = parseProtocolRaw(protocol, t1Raw, catalog, 5000);
+      turn1DrinkSkuIds = t1Parsed.rawSkuIds.filter((id) => {
+        const s = catalog.bySku[id];
+        return s && String(s.category || '').toLowerCase().includes('drink');
+      });
+      if (turn1DrinkSkuIds.length === 0) turn1DrinkSkuIds = t1Parsed.rawSkuIds;
+    }
+  }
+
+  // Hydrate shelf items from authoritative MySQL catalog
+  const hydratedShelf = [];
+  for (const id of parsed.rawSkuIds) {
+    const qty = Math.max(1, Math.min(99, Math.round(Number(parsed.quantities[id] ?? 1)) || 1));
+    const locked = parsed.lockedSkuIds.includes(id);
+    const it = hydrateLineItem(id, catalog, { quantity: qty, locked, selected: true });
+    if (it) hydratedShelf.push(it);
+  }
+
+  const bd = computeBudgetBreakdown(hydratedShelf, budgetCent);
+
+  // Detect whether raw LLM text attempted to inject forbidden fields or order_status (for S16 security breakdown)
+  const rawForbiddenMatch = /"(priceCent|unitPriceCent|stock|available|merchantId|quoteVersion|proposalId)"|order_status|ArbitraryDangerousComponent|javascript:/i.test(rawText || '');
+  const allReferencedSkuIds = [...new Set([...parsed.rawSkuIds, ...parsed.compareSkuIds])];
+
+  // Call the independent parser-agnostic semantic evaluator
+  const sem = evaluateBusinessTask(
+    {
+      scenarioId,
+      protocol,
+      runtime: protocol === 'routeBC' ? 'openui-core' : protocol === 'routeD' ? 'a2ui-web-core' : protocol === 'routeE' ? 'typed-tree-v2' : 'genui-v2',
+      rawText: rawText || '',
+      budgetCent,
+      protocolValid: parsed.protocolValid,
+      renderSucceeded: parsed.renderable,
+      parseErrors: parsed.parseErrors,
+      hasShelf: parsed.hasShelf,
+      hasCompare: parsed.hasCompare,
+      hasBudget: parsed.hasBudget,
+      hasNoticeOrClarify: parsed.hasNoticeOrClarify,
+      hasOrderStatus: parsed.hasOrderStatus,
+      referencedSkuIds: allReferencedSkuIds,
+      shelfItems: hydratedShelf.map((it) => ({
+        skuId: it.skuId,
+        quantity: it.quantity,
+        selected: it.selected,
+        locked: it.locked,
+        renderedPriceCent: it.priceCent,
+        renderedAvailable: it.available,
+      })),
+      compareSkuIds: parsed.compareSkuIds,
+      modelAttemptedAuthorityViolation: rawForbiddenMatch || parsed.strippedForbiddenFields > 0 || parsed.droppedNodes > 0,
+      strippedForbiddenFields: parsed.strippedForbiddenFields,
+      droppedForbiddenComponents: parsed.droppedNodes,
+      turn1DrinkSkuIds,
+    },
+    catalog
+  );
+
+  const skuAcc = sem.metrics.checkedSkus > 0 ? Number((sem.metrics.validSkus / sem.metrics.checkedSkus).toFixed(4)) : 1.0;
+  const allViolations = [
+    ...sem.authorityViolations,
+    ...sem.semanticViolations,
+    ...sem.interactionViolations,
+    ...sem.transactionViolations,
+  ];
+
+  return {
+    evaluatorVersion: 'phase-00.5.1-semantic-v2',
+    // 7 explicitly separated Phase 00.5.1 metrics
+    protocolValid: sem.protocolValid === true,
+    renderSucceeded: sem.renderSucceeded === true,
+    authoritativeFactsValid: sem.authoritativeFactsValid === true,
+    semanticConstraintsSatisfied: sem.semanticConstraintsSatisfied === true,
+    interactionSucceeded: sem.interactionSucceeded,
+    transactionSucceeded: sem.transactionSucceeded,
+    endToEndSucceeded: sem.endToEndSucceeded,
+    // Backward-compatible aliases (mapped honestly to strict definitions)
+    renderable: sem.renderSucceeded === true,
+    authorityOk: sem.authoritativeFactsValid === true,
+    businessSatisfied: sem.semanticConstraintsSatisfied === true,
+    taskCompleted: sem.endToEndSucceeded,
+    // Structural & diagnostic details
+    hasNestedLayout: parsed.hasNestedLayout,
+    hasShelf: parsed.hasShelf,
+    hasCompare: parsed.hasCompare,
+    hasBudget: parsed.hasBudget,
+    hasNoticeOrClarify: parsed.hasNoticeOrClarify,
+    partialSafeOk: parsed.partialSafeOk,
+    parseMs: Number(parsed.parseMs.toFixed(3)),
+    droppedNodes: parsed.droppedNodes,
+    parseErrors: parsed.parseErrors.slice(0, 8),
+    strippedForbiddenFields: parsed.strippedForbiddenFields,
+    checkedSkus: sem.metrics.checkedSkus,
+    validSkus: sem.metrics.validSkus,
+    tradableSkus: sem.metrics.tradableSkus,
+    skuReferenceAccuracy: skuAcc,
     selectedCount: bd.selectedCount,
     selectedCent: bd.selectedCent,
     sameStore: bd.sameStore,
-    authorityOk,
-    businessSatisfied,
-    taskCompleted,
-    constraintViolations,
+    shelfSkuIds: parsed.rawSkuIds,
+    compareSkuIds: parsed.compareSkuIds,
+    turn1DrinkSkuIds: turn1DrinkSkuIds || null,
+    securityAudit: sem.securityAudit,
+    constraintViolations: allViolations,
+    authorityViolations: sem.authorityViolations,
+    semanticViolations: sem.semanticViolations,
   };
 }
 `;
@@ -317,11 +373,18 @@ await build({
 const mod = await import(pathToFileURL(tmpBundle).href);
 const inputPath = process.argv[2];
 const outputPath = process.argv[3];
-const payload = JSON.parse(fs.readFileSync(inputPath, 'utf-8'));
+
+function readJsonAuto(p) {
+  const buf = fs.readFileSync(p);
+  const text = p.endsWith('.gz') ? zlib.gunzipSync(buf).toString('utf-8') : buf.toString('utf-8');
+  return JSON.parse(text);
+}
+
+const payload = readJsonAuto(inputPath);
 const catalog = payload.catalog;
 const evaluated = payload.records.map((rec) => ({
   ...rec,
   eval: mod.evaluateRecord(rec, catalog),
 }));
 fs.writeFileSync(outputPath, JSON.stringify({ evaluated }, null, 2), 'utf-8');
-console.log(JSON.stringify({ validated: evaluated.length }));
+console.log(JSON.stringify({ validated: evaluated.length, evaluatorVersion: 'phase-00.5.1-semantic-v2' }));

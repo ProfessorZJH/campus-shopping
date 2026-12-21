@@ -20,10 +20,10 @@ const parsed = computed(() =>
 
 let lastSyncSig = '';
 watch(
-  () => [props.rawResponse, props.store.state.value.catalog.version] as const,
+  () => props.rawResponse,
   () => {
     const items = parsed.value.hydratedItems;
-    const sig = `${props.store.state.value.catalog.version}:${items.map((i) => i.skuId).join(',')}`;
+    const sig = items.map((i) => `${i.skuId}:${i.quantity}`).join(',');
     if (items.length > 0 && sig !== lastSyncSig) {
       lastSyncSig = sig;
       const qtyMap: Record<string, number> = {};
@@ -36,7 +36,7 @@ watch(
       }
       props.store.syncAuthoritativeItems(
         items.map((i) => i.skuId),
-        { quantities: qtyMap, reasons: reasonMap, badges: badgeMap }
+        { quantities: qtyMap, reasons: reasonMap, badges: badgeMap, isStreaming: props.streaming }
       );
     }
   },
@@ -102,8 +102,14 @@ defineExpose({
         >
           {{ item.title.slice(0, 8) }} +1 ({{ item.quantity }})
         </button>
-        <button type="button" class="primary-btn" data-testid="confirm-cart-btn" @click="onConfirm">
-          确认加购
+        <button
+          type="button"
+          class="primary-btn"
+          data-testid="confirm-cart-btn"
+          :disabled="streaming || store.state.value.confirming || store.breakdown.value.selectedCount <= 0"
+          @click="onConfirm"
+        >
+          {{ streaming ? '生成中...' : '确认加购' }}
         </button>
       </div>
     </div>

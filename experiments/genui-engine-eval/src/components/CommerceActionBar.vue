@@ -16,12 +16,22 @@ const props = defineProps<{
         type="button"
         class="primary-btn"
         data-testid="confirm-cart-btn"
-        :disabled="store.breakdown.value.selectedCount <= 0"
+        :disabled="
+          store.state.value.streaming ||
+          store.state.value.confirming ||
+          store.breakdown.value.selectedCount <= 0
+        "
         @click="store.dispatchAction('confirm_cart', {})"
       >
-        {{ confirmLabel || '确认方案并加入购物车' }}（¥{{
-          (store.breakdown.value.selectedCent / 100).toFixed(2)
-        }}）
+        {{
+          store.state.value.streaming
+            ? '生成中，完成后可加购'
+            : store.state.value.confirming
+              ? '正在核验并提交加购...'
+              : store.state.value.priceDriftRequiresReconfirm
+                ? '价格已更新 · 重新确认加购'
+                : confirmLabel || '确认方案并加入购物车'
+        }}（¥{{ (store.breakdown.value.selectedCent / 100).toFixed(2) }}）
       </button>
 
       <label v-if="showSameStoreToggle !== false" class="same-store-toggle">

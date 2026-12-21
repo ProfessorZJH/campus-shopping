@@ -33,6 +33,9 @@ export interface AuthorityCatalog {
 }
 
 export interface HydratedLineItem {
+  slotId: string;
+  originalSkuId: string;
+  currentSkuId: string;
   skuId: string;
   productId: string;
   merchantId: string;
@@ -53,6 +56,32 @@ export interface HydratedLineItem {
   attributes: Record<string, string>;
   tradable: boolean;
   priceChangedFromCent?: number;
+  stockConflictNote?: string;
+  swapHistory: string[];
+  userModified: {
+    quantity?: boolean;
+    selected?: boolean;
+    locked?: boolean;
+    swap?: boolean;
+  };
+}
+
+export type TransactionStatus =
+  | 'idle'
+  | 'previewOnly'
+  | 'localVerified'
+  | 'javaApiSucceeded'
+  | 'javaApiFailed'
+  | 'partialSucceeded';
+
+export interface CartConfirmResult {
+  ok: boolean;
+  status: TransactionStatus;
+  transactionSucceeded: boolean;
+  addedCount: number;
+  succeededSkus: Array<{ skuId: string; quantity: number }>;
+  failedSkus: Array<{ skuId: string; quantity: number; reason: string }>;
+  detail: string;
 }
 
 export interface AuthorityAuditCounters {
@@ -124,6 +153,8 @@ export const ALLOWED_ACTION_TYPES = new Set([
   'set_qty',
   'toggle_lock',
   'swap_local',
+  'undo_swap',
+  're_solve',
   'set_budget',
   'toggle_same_store',
   'toggle_diff_only',
@@ -196,12 +227,16 @@ export function hydrateLineItem(
   skuId: string,
   catalog: AuthorityCatalog,
   opts: {
+    slotId?: string;
+    originalSkuId?: string;
     quantity?: number;
     selected?: boolean;
     locked?: boolean;
     reason?: string;
     badge?: string;
     previousPriceCent?: number;
+    swapHistory?: string[];
+    userModified?: HydratedLineItem['userModified'];
   } = {},
   counters?: AuthorityAuditCounters
 ): HydratedLineItem | null {
@@ -215,6 +250,12 @@ export function hydrateLineItem(
   if (tradable && counters) counters.tradableSkus += 1;
   const requestedQty = Math.max(1, Math.min(99, Number(opts.quantity ?? 1) || 1));
   const clampedQty = auth.available > 0 ? Math.min(requestedQty, auth.available) : 0;
+  const stockConflictNote =
+    auth.available > 0 && requestedQty > auth.available
+      ? `请求数量 ${requestedQty} 超过实时库存 ${auth.available}，已安全调整为 ${clampedQty}`
+      : auth.available <= 0
+        ? '当前库存不足（0 件）'
+        : undefined;
   const priceDrifted =
     typeof opts.previousPriceCent === 'number' &&
     opts.previousPriceCent > 0 &&
@@ -222,7 +263,11 @@ export function hydrateLineItem(
   if (priceDrifted && counters) {
     counters.priceDriftDetected += 1;
   }
+  const orig = opts.originalSkuId || auth.skuId;
   return {
+    slotId: opts.slotId || `slot-${orig}`,
+    originalSkuId: orig,
+    currentSkuId: auth.skuId,
     skuId: auth.skuId,
     productId: auth.productId,
     merchantId: auth.merchantId,
@@ -243,6 +288,9 @@ export function hydrateLineItem(
     attributes: auth.attributes,
     tradable,
     priceChangedFromCent: priceDrifted ? opts.previousPriceCent : undefined,
+    stockConflictNote,
+    swapHistory: opts.swapHistory && opts.swapHistory.length > 0 ? [...opts.swapHistory] : [orig],
+    userModified: opts.userModified ? { ...opts.userModified } : {},
   };
 }
 
@@ -282,6 +330,17 @@ export function computeBudgetBreakdown(items: HydratedLineItem[], budgetCent: nu
  * Deterministic zero-LLM local swap: replaces `targetSkuId` while preserving all `lockedIds`,
  * avoiding already-selected SKUs, honoring `sameStoreOnly`, `excludeTerms`, and `maxPriceCent`.
  */
+function normalizeCategoryGroup(cat: string): string {
+  const c = String(cat || '').trim().toLowerCase();
+  if (c === 'drink' || c === '饮品' || c === '饮料') return 'drink';
+  if (c === 'food' || c === '零食' || c === '食品') return 'food';
+  if (c === 'fruit' || c === '水果') return 'fruit';
+  if (c === 'daily' || c === '日用') return 'daily';
+  if (c === 'stationery' || c === '文具') return 'stationery';
+  if (c === 'digital' || c === '数码') return 'digital';
+  return c || 'other';
+}
+
 export function findLocalSwapCandidate(
   targetSkuId: string,
   currentItems: HydratedLineItem[],
@@ -294,31 +353,53 @@ export function findLocalSwapCandidate(
 ): AuthoritativeSku | null {
   const target = currentItems.find((i) => i.skuId === targetSkuId);
   if (!target || target.locked) return null;
+  const targetCatGroup = normalizeCategoryGroup(target.category);
   const existingIds = new Set(currentItems.map((i) => i.skuId));
   const lockedMerchants = new Set(
     currentItems.filter((i) => i.locked && i.selected).map((i) => i.merchantId)
   );
-  const anchorMerchant =
-    lockedMerchants.size === 1
+  // Only enforce anchor merchant when sameStoreOnly is explicitly enabled!
+  const anchorMerchant = constraints.sameStoreOnly
+    ? lockedMerchants.size === 1
       ? [...lockedMerchants][0]
-      : constraints.sameStoreOnly
-        ? target.merchantId
-        : null;
+      : target.merchantId
+    : null;
   const excludes = (constraints.excludeTerms || []).map((t) => t.toLowerCase()).filter(Boolean);
   const otherSelectedCent = currentItems
     .filter((i) => i.skuId !== targetSkuId && i.selected && i.tradable)
     .reduce((acc, i) => acc + i.priceCent * i.quantity, 0);
 
-  const baseCandidates = catalog.list.filter((sku) => {
-    if (!isTradableSku(sku)) return false;
-    if (existingIds.has(sku.skuId)) return false;
-    if (anchorMerchant && sku.merchantId !== anchorMerchant) return false;
-    const text = `${sku.title} ${sku.category} ${sku.specKey} ${sku.tags.join(' ')} ${Object.values(
-      sku.attributes
-    ).join(' ')}`.toLowerCase();
-    if (excludes.some((ex) => text.includes(ex))) return false;
-    return true;
-  });
+  const filterPool = (enforceSameStore: boolean, enforceSameCategory: boolean) =>
+    catalog.list.filter((sku) => {
+      if (!isTradableSku(sku)) return false;
+      if (existingIds.has(sku.skuId)) return false;
+      if (enforceSameStore && anchorMerchant && sku.merchantId !== anchorMerchant) return false;
+      if (enforceSameCategory && normalizeCategoryGroup(sku.category) !== targetCatGroup) return false;
+      const rawText = `${sku.title} ${sku.category} ${sku.specKey} ${sku.tags.join(' ')} ${Object.values(
+        sku.attributes
+      ).join(' ')}`.toLowerCase();
+      for (const ex of excludes) {
+        if (ex === '辣') {
+          const cleaned = rawText.replace(/不辣|非辣|无辣|免辣|微甜不辣/g, '');
+          if (cleaned.includes('辣')) return false;
+        } else if (rawText.includes(ex)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+  // Strict priority cascade:
+  //   1. Same category + (same store if requested)
+  //   2. Same category (relaxed store ONLY if zero same-store same-category candidates exist)
+  //   3. Cross-category fallback ONLY if zero same-category tradable items exist
+  let baseCandidates = filterPool(Boolean(anchorMerchant), true);
+  if (baseCandidates.length === 0 && anchorMerchant) {
+    baseCandidates = filterPool(false, true);
+  }
+  if (baseCandidates.length === 0) {
+    baseCandidates = filterPool(Boolean(anchorMerchant), false);
+  }
 
   // Prefer within-budget candidates first; if cart is already over budget, pick cheapest tradable alternative
   const withinBudget =
@@ -328,26 +409,39 @@ export function findLocalSwapCandidate(
   const candidates = withinBudget.length > 0 ? withinBudget : baseCandidates;
 
   if (candidates.length === 0) return null;
-  // Prefer same category first, then closest price to original target
-  candidates.sort((a, b) => {
-    const aSameCat = a.category === target.category ? 0 : 1;
-    const bSameCat = b.category === target.category ? 0 : 1;
-    if (aSameCat !== bSameCat) return aSameCat - bSameCat;
-    return Math.abs(a.priceCent - target.priceCent) - Math.abs(b.priceCent - target.priceCent);
-  });
+  candidates.sort((a, b) => Math.abs(a.priceCent - target.priceCent) - Math.abs(b.priceCent - target.priceCent));
   return candidates[0];
 }
 
 /** Per-message isolated local state snapshot storage (for reload recovery). */
 const STORAGE_PREFIX = 'genui_eval_msg_state_v1:';
 
+export interface PersistedSlotState {
+  slotId: string;
+  originalSkuId: string;
+  currentSkuId: string;
+  quantity: number;
+  selected: boolean;
+  locked: boolean;
+  swapHistory: string[];
+  userModified: {
+    quantity?: boolean;
+    selected?: boolean;
+    locked?: boolean;
+    swap?: boolean;
+  };
+}
+
 export interface PersistedMessageUiState {
+  version: 2;
   budgetCent: number | null;
+  budgetUserModified?: boolean;
   sameStoreOnly: boolean;
+  sameStoreUserModified?: boolean;
   diffOnly: boolean;
-  items: Record<string, { quantity: number; selected: boolean; locked: boolean }>;
-  swaps: Record<string, string>;
+  slots: Record<string, PersistedSlotState>;
   confirmedCartCount: number;
+  transactionStatus: TransactionStatus;
 }
 
 export function saveMessageUiState(messageId: string, state: PersistedMessageUiState): void {

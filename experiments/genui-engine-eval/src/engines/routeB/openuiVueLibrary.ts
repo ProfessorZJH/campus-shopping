@@ -179,11 +179,11 @@ const ProductShelfComp = defineComponent({
       const store = inject(OPENUI_STORE_KEY)!;
       let lastSig = '';
       watch(
-        () => [p.props.skuIds, store.state.value.catalog.version] as const,
+        () => [JSON.stringify(p.props.skuIds || []), JSON.stringify(p.props.quantities || {})] as const,
         () => {
           const safe = stripUntrustedFields(p.props, store.state.value.audit);
           const skuIds = Array.isArray(safe.skuIds) ? safe.skuIds.map(String) : [];
-          const sig = `${store.state.value.catalog.version}:${skuIds.join(',')}`;
+          const sig = `${skuIds.join(',')}|${JSON.stringify(safe.quantities || {})}`;
           if (skuIds.length > 0 && sig !== lastSig) {
             lastSig = sig;
             store.syncAuthoritativeItems(skuIds, {

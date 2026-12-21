@@ -5,7 +5,7 @@ import RouteBRenderer from './engines/routeB/RouteBRenderer.vue';
 import RouteCRenderer from './engines/routeC/RouteCRenderer.vue';
 import RouteDRenderer from './engines/routeD/RouteDRenderer.vue';
 import RouteERenderer from './engines/routeE/RouteERenderer.vue';
-import type { AuthorityCatalog, HydratedLineItem } from './shared/authority';
+import type { AuthorityCatalog, CartConfirmResult, HydratedLineItem } from './shared/authority';
 import { createScopedMessageStore, type ScopedMessageStore } from './shared/messageStore';
 
 type EngineKey = 'a' | 'b' | 'c' | 'd' | 'e';
@@ -15,6 +15,8 @@ interface EvalMessageEntry {
   route: EngineKey;
   rawResponse: string;
   streaming: boolean;
+  thinCspMode?: boolean;
+  queryLoadingDemo?: boolean;
   store: ScopedMessageStore;
 }
 
@@ -37,45 +39,138 @@ const routeLabels: Record<EngineKey, string> = {
   e: 'Route E · Zero-Dep Typed-Tree v2',
 };
 
-async function confirmToRealJavaCart(items: HydratedLineItem[]) {
+async function confirmToRealJavaCart(
+  items: HydratedLineItem[],
+  alreadyCommittedSkus: Set<string> = new Set()
+): Promise<CartConfirmResult> {
+  const toCommit = items.filter((i) => !alreadyCommittedSkus.has(i.skuId));
+  if (toCommit.length === 0) {
+    return {
+      ok: true,
+      status: 'javaApiSucceeded',
+      transactionSucceeded: true,
+      addedCount: 0,
+      succeededSkus: [],
+      failedSkus: [],
+      detail: '所有已选商品已完成真实加购（幂等跳过重复写入）',
+    };
+  }
+  const succeededSkus: Array<{ skuId: string; quantity: number }> = [];
+  const failedSkus: Array<{ skuId: string; quantity: number; reason: string }> = [];
   try {
-    // Use real Java /api/v1/auth/csrf + /api/v1/cart/items when running against live campus-shopping backend
+    // 1. Verify authenticated session & CSRF token strictly — NEVER report ok=true on auth/CSRF failure!
+    const meResp = await fetch('/api/v1/auth/me', { credentials: 'include' });
+    if (!meResp.ok) {
+      return {
+        ok: false,
+        status: 'javaApiFailed',
+        transactionSucceeded: false,
+        addedCount: 0,
+        succeededSkus: [],
+        failedSkus: toCommit.map((i) => ({ skuId: i.skuId, quantity: i.quantity, reason: `UNAUTHENTICATED_HTTP_${meResp.status}` })),
+        detail: `未登录或会话失效（HTTP ${meResp.status}），已拒绝伪造加购成功`,
+      };
+    }
     const csrfResp = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
     if (!csrfResp.ok) {
       return {
-        ok: true,
-        addedCount: items.reduce((a, i) => a + i.quantity, 0),
-        mode: 'local-verified',
-        detail: `已通过本地权威核价确认 ${items.length} 项商品（未登录实盘后端）`,
+        ok: false,
+        status: 'javaApiFailed',
+        transactionSucceeded: false,
+        addedCount: 0,
+        succeededSkus: [],
+        failedSkus: toCommit.map((i) => ({ skuId: i.skuId, quantity: i.quantity, reason: `CSRF_HTTP_${csrfResp.status}` })),
+        detail: `CSRF 令牌获取失败（HTTP ${csrfResp.status}），未写入真实购物车`,
       };
     }
     const csrfJson = await csrfResp.json();
     const headerName = csrfJson?.data?.headerName || 'X-CSRF-TOKEN';
     const token = csrfJson?.data?.token || '';
+    if (!token) {
+      return {
+        ok: false,
+        status: 'javaApiFailed',
+        transactionSucceeded: false,
+        addedCount: 0,
+        succeededSkus: [],
+        failedSkus: toCommit.map((i) => ({ skuId: i.skuId, quantity: i.quantity, reason: 'EMPTY_CSRF_TOKEN' })),
+        detail: 'CSRF 令牌为空，未写入真实购物车',
+      };
+    }
+
     let added = 0;
-    for (const item of items) {
+    for (const item of toCommit) {
       const resp = await fetch('/api/v1/cart', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { [headerName]: token } : {}),
+          [headerName]: token,
         },
         body: JSON.stringify({ skuId: item.skuId, quantity: item.quantity }),
       });
-      if (!resp.ok) {
-        return { ok: false, addedCount: added, mode: 'java-api', detail: `HTTP ${resp.status}` };
+      let bodyJson: any = null;
+      try {
+        bodyJson = await resp.json();
+      } catch {
+        bodyJson = null;
       }
+      const bizCode = bodyJson?.code;
+      if (!resp.ok || (bizCode !== undefined && bizCode !== '0000')) {
+        failedSkus.push({
+          skuId: item.skuId,
+          quantity: item.quantity,
+          reason: `HTTP_${resp.status}_${bizCode || 'ERR'}`,
+        });
+        continue;
+      }
+      succeededSkus.push({ skuId: item.skuId, quantity: item.quantity });
       added += item.quantity;
     }
+
+    if (failedSkus.length === 0) {
+      return {
+        ok: true,
+        status: 'javaApiSucceeded',
+        transactionSucceeded: true,
+        addedCount: added,
+        succeededSkus,
+        failedSkus: [],
+        detail: `已通过真实 Java 购物车接口加购 ${succeededSkus.length} 款共 ${added} 件权威商品`,
+      };
+    }
+    if (succeededSkus.length > 0) {
+      return {
+        ok: false,
+        status: 'partialSucceeded',
+        transactionSucceeded: false,
+        addedCount: added,
+        succeededSkus,
+        failedSkus,
+        detail: `部分加购成功：${succeededSkus.length} 款成功，${failedSkus.length} 款失败（重试仅提交未成功商品）`,
+      };
+    }
     return {
-      ok: true,
-      addedCount: added,
-      mode: 'java-api',
-      detail: `已通过真实 Java 购物车接口加购 ${added} 件权威商品`,
+      ok: false,
+      status: 'javaApiFailed',
+      transactionSucceeded: false,
+      addedCount: 0,
+      succeededSkus: [],
+      failedSkus,
+      detail: `真实 Java 加购失败：${failedSkus.map((f) => `${f.skuId}:${f.reason}`).join(', ')}`,
     };
   } catch (err: any) {
-    return { ok: false, addedCount: 0, mode: 'error', detail: String(err?.message || err) };
+    return {
+      ok: false,
+      status: succeededSkus.length > 0 ? 'partialSucceeded' : 'javaApiFailed',
+      transactionSucceeded: false,
+      addedCount: succeededSkus.reduce((a, i) => a + i.quantity, 0),
+      succeededSkus,
+      failedSkus: toCommit
+        .filter((i) => !succeededSkus.some((s) => s.skuId === i.skuId))
+        .map((i) => ({ skuId: i.skuId, quantity: i.quantity, reason: String(err?.message || err) })),
+      detail: `加购异常：${String(err?.message || err)}`,
+    };
   }
 }
 
@@ -105,12 +200,17 @@ function mountTurn(opts: {
   sameStoreOnly?: boolean;
   excludeTerms?: string[];
   append?: boolean;
+  thinCspMode?: boolean;
+  queryLoadingDemo?: boolean;
 }) {
   activeRoute.value = opts.route;
   const existing = messages.value.find((m) => m.id === opts.messageId);
   if (existing) {
     existing.rawResponse = opts.rawResponse;
     existing.streaming = Boolean(opts.streaming);
+    existing.thinCspMode = Boolean(opts.thinCspMode);
+    existing.queryLoadingDemo = Boolean(opts.queryLoadingDemo);
+    existing.store.setStreaming(Boolean(opts.streaming));
     messages.value = [...messages.value];
     return existing;
   }
@@ -120,6 +220,7 @@ function mountTurn(opts: {
     initialBudgetCent: opts.budgetCent ?? null,
     initialSameStoreOnly: Boolean(opts.sameStoreOnly),
     excludeTerms: opts.excludeTerms || [],
+    initialStreaming: Boolean(opts.streaming),
     onFollowupPrompt: (q) => {
       lastFollowup.value = q;
     },
@@ -130,10 +231,18 @@ function mountTurn(opts: {
     route: opts.route,
     rawResponse: opts.rawResponse,
     streaming: Boolean(opts.streaming),
+    thinCspMode: Boolean(opts.thinCspMode),
+    queryLoadingDemo: Boolean(opts.queryLoadingDemo),
     store,
   };
   messages.value = opts.append ? [...messages.value, entry] : [entry];
   return entry;
+}
+
+function dispatchStoreAction(messageId: string, type: string, payload: Record<string, any> = {}) {
+  const target = messages.value.find((m) => m.id === messageId);
+  if (!target) return false;
+  return target.store.dispatchAction(type, payload);
 }
 
 function updateTurnStream(messageId: string, rawResponse: string, streaming: boolean) {
@@ -141,6 +250,7 @@ function updateTurnStream(messageId: string, rawResponse: string, streaming: boo
   if (!target) return;
   target.rawResponse = rawResponse;
   target.streaming = streaming;
+  target.store.setStreaming(streaming);
   messages.value = [...messages.value];
 }
 
@@ -155,6 +265,9 @@ function getSnapshot() {
       route: m.route,
       streaming: m.streaming,
       items: m.store.state.value.items.map((i) => ({
+        slotId: i.slotId,
+        originalSkuId: i.originalSkuId,
+        currentSkuId: i.currentSkuId,
         skuId: i.skuId,
         title: i.title,
         priceCent: i.priceCent,
@@ -164,10 +277,17 @@ function getSnapshot() {
         locked: i.locked,
         merchantId: i.merchantId,
         priceChangedFromCent: i.priceChangedFromCent,
+        stockConflictNote: i.stockConflictNote,
+        swapHistory: i.swapHistory,
       })),
       breakdown: m.store.breakdown.value,
       confirmedCartCount: m.store.state.value.confirmedCartCount,
+      transactionStatus: m.store.state.value.transactionStatus,
+      transactionSucceeded: m.store.state.value.transactionSucceeded,
+      confirming: m.store.state.value.confirming,
+      lastConfirmResult: m.store.state.value.lastConfirmResult,
       lastConfirmMessage: m.store.state.value.lastConfirmMessage,
+      priceDriftRequiresReconfirm: m.store.state.value.priceDriftRequiresReconfirm,
       audit: m.store.state.value.audit,
       actionCount: m.store.state.value.lastActionLog.length,
       llmCalls: m.store.state.value.llmCalls,
@@ -183,6 +303,7 @@ onMounted(() => {
     setCatalog,
     mountTurn,
     updateTurnStream,
+    dispatchStoreAction,
     getSnapshot,
     switchRoute: (r: EngineKey) => {
       activeRoute.value = r;
@@ -233,6 +354,8 @@ onMounted(() => {
           v-else-if="msg.route === 'b'"
           :raw-response="msg.rawResponse"
           :streaming="msg.streaming"
+          :thin-csp-mode="msg.thinCspMode"
+          :query-loading-demo="msg.queryLoadingDemo"
           :store="msg.store"
         />
         <RouteCRenderer
