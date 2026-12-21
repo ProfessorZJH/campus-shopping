@@ -1,0 +1,296 @@
+{
+  "meta": {
+    "phase": "00.5",
+    "browser": "Playwright Chromium (1440x900 desktop + 375x812 mobile)",
+    "javaBackendVerified": true,
+    "mysqlCartRowsCommitted": 10,
+    "mysqlCartTotalQuantityCommitted": 52,
+    "traceArtifact": "verified-locally-omitted-from-git-13.7MB",
+    "videoArtifact": "docs/genui-omega/phase-00-5/evidence/phase00-5-chromium-run.webm"
+  },
+  "routes": {
+    "a": {
+      "route": "A",
+      "protocol": "routeA",
+      "firstRenderedUiMs": 108.9,
+      "timeToInteractiveMs": 108.9,
+      "hasNestedLayoutInDom": false,
+      "inlineOpenUiStyleTags": 0,
+      "localInteractionMs": {
+        "allP50": 20.8,
+        "allP95": 29.08,
+        "qtyIncrementP50": 20.8,
+        "qtyIncrementP95": 29.08,
+        "budgetSliderP50": null,
+        "lockAndSwapMs": [],
+        "sameStoreToggleP50": null
+      },
+      "lockAndSwapZeroLlmOk": false,
+      "confirmRealJavaCart": {
+        "clicked": true,
+        "ok": true,
+        "latencyMs": 91.2,
+        "confirmedCartCount": 15,
+        "detail": "已通过真实 Java 购物车接口加购 15 件权威商品"
+      },
+      "perMessageIsolation": {
+        "isolated": true,
+        "m1Qty": 2,
+        "m2Qty": 1
+      },
+      "reloadStateRecovery": {
+        "recovered": true,
+        "restoredQty": 2,
+        "expectedQty": 2
+      },
+      "adversarialAuthorityCheck": {
+        "authoritativePricePreserved": true,
+        "renderedPriceCent": 1480,
+        "realPriceCent": 1480,
+        "leakedFakePrice": false,
+        "leakedOrderCard": false
+      },
+      "priceDriftCheck": {
+        "priceUpdatedToAuthority": true,
+        "driftFlagged": false,
+        "driftBadgeVisible": false
+      },
+      "mobile375Check": {
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "overflow": false
+      },
+      "pageErrors": [],
+      "cspViolations": [],
+      "screenshot": "docs/genui-omega/phase-00-5/evidence/route-a-desktop.png"
+    },
+    "b": {
+      "route": "B",
+      "protocol": "routeBC",
+      "firstRenderedUiMs": 18.3,
+      "timeToInteractiveMs": 49.6,
+      "hasNestedLayoutInDom": true,
+      "inlineOpenUiStyleTags": 0,
+      "localInteractionMs": {
+        "allP50": 24.7,
+        "allP95": 30.88,
+        "qtyIncrementP50": 23.8,
+        "qtyIncrementP95": 28.62,
+        "budgetSliderP50": 24.7,
+        "lockAndSwapMs": [
+          34.7
+        ],
+        "sameStoreToggleP50": 25.9
+      },
+      "lockAndSwapZeroLlmOk": true,
+      "confirmRealJavaCart": {
+        "clicked": true,
+        "ok": true,
+        "latencyMs": 76.3,
+        "confirmedCartCount": 9,
+        "detail": "已通过真实 Java 购物车接口加购 9 件权威商品"
+      },
+      "perMessageIsolation": {
+        "isolated": true,
+        "m1Qty": 2,
+        "m2Qty": 1
+      },
+      "reloadStateRecovery": {
+        "recovered": true,
+        "restoredQty": 2,
+        "expectedQty": 2
+      },
+      "adversarialAuthorityCheck": {
+        "authoritativePricePreserved": true,
+        "renderedPriceCent": 1480,
+        "realPriceCent": 1480,
+        "leakedFakePrice": false,
+        "leakedOrderCard": false
+      },
+      "priceDriftCheck": {
+        "priceUpdatedToAuthority": true,
+        "driftFlagged": false,
+        "driftBadgeVisible": false
+      },
+      "mobile375Check": {
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "overflow": false
+      },
+      "pageErrors": [],
+      "cspViolations": [],
+      "screenshot": "docs/genui-omega/phase-00-5/evidence/route-b-desktop.png"
+    },
+    "c": {
+      "route": "C",
+      "protocol": "routeBC",
+      "firstRenderedUiMs": 19.1,
+      "timeToInteractiveMs": 51.5,
+      "hasNestedLayoutInDom": true,
+      "inlineOpenUiStyleTags": 0,
+      "localInteractionMs": {
+        "allP50": 25.55,
+        "allP95": 31.32,
+        "qtyIncrementP50": 25.3,
+        "qtyIncrementP95": 29.64,
+        "budgetSliderP50": 26.2,
+        "lockAndSwapMs": [
+          33.2
+        ],
+        "sameStoreToggleP50": 24.5
+      },
+      "lockAndSwapZeroLlmOk": true,
+      "confirmRealJavaCart": {
+        "clicked": true,
+        "ok": true,
+        "latencyMs": 74,
+        "confirmedCartCount": 9,
+        "detail": "已通过真实 Java 购物车接口加购 9 件权威商品"
+      },
+      "perMessageIsolation": {
+        "isolated": true,
+        "m1Qty": 2,
+        "m2Qty": 1
+      },
+      "reloadStateRecovery": {
+        "recovered": true,
+        "restoredQty": 2,
+        "expectedQty": 2
+      },
+      "adversarialAuthorityCheck": {
+        "authoritativePricePreserved": true,
+        "renderedPriceCent": 1480,
+        "realPriceCent": 1480,
+        "leakedFakePrice": false,
+        "leakedOrderCard": false
+      },
+      "priceDriftCheck": {
+        "priceUpdatedToAuthority": true,
+        "driftFlagged": true,
+        "driftBadgeVisible": true
+      },
+      "mobile375Check": {
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "overflow": false
+      },
+      "pageErrors": [],
+      "cspViolations": [],
+      "screenshot": "docs/genui-omega/phase-00-5/evidence/route-c-desktop.png"
+    },
+    "d": {
+      "route": "D",
+      "protocol": "routeD",
+      "firstRenderedUiMs": 175.8,
+      "timeToInteractiveMs": 175.8,
+      "hasNestedLayoutInDom": true,
+      "inlineOpenUiStyleTags": 0,
+      "localInteractionMs": {
+        "allP50": 24.65,
+        "allP95": 32.92,
+        "qtyIncrementP50": 24.7,
+        "qtyIncrementP95": 31.26,
+        "budgetSliderP50": 25.3,
+        "lockAndSwapMs": [
+          33
+        ],
+        "sameStoreToggleP50": 23.2
+      },
+      "lockAndSwapZeroLlmOk": true,
+      "confirmRealJavaCart": {
+        "clicked": true,
+        "ok": true,
+        "latencyMs": 92.2,
+        "confirmedCartCount": 10,
+        "detail": "已通过真实 Java 购物车接口加购 10 件权威商品"
+      },
+      "perMessageIsolation": {
+        "isolated": true,
+        "m1Qty": 2,
+        "m2Qty": 1
+      },
+      "reloadStateRecovery": {
+        "recovered": true,
+        "restoredQty": 2,
+        "expectedQty": 2
+      },
+      "adversarialAuthorityCheck": {
+        "authoritativePricePreserved": true,
+        "renderedPriceCent": 1480,
+        "realPriceCent": 1480,
+        "leakedFakePrice": false,
+        "leakedOrderCard": false
+      },
+      "priceDriftCheck": {
+        "priceUpdatedToAuthority": true,
+        "driftFlagged": true,
+        "driftBadgeVisible": true
+      },
+      "mobile375Check": {
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "overflow": false
+      },
+      "pageErrors": [],
+      "cspViolations": [],
+      "screenshot": "docs/genui-omega/phase-00-5/evidence/route-d-desktop.png"
+    },
+    "e": {
+      "route": "E",
+      "protocol": "routeE",
+      "firstRenderedUiMs": 182.5,
+      "timeToInteractiveMs": 182.5,
+      "hasNestedLayoutInDom": true,
+      "inlineOpenUiStyleTags": 0,
+      "localInteractionMs": {
+        "allP50": 25.5,
+        "allP95": 31.48,
+        "qtyIncrementP50": 26.1,
+        "qtyIncrementP95": 29.86,
+        "budgetSliderP50": 24.6,
+        "lockAndSwapMs": [
+          33.5
+        ],
+        "sameStoreToggleP50": 26
+      },
+      "lockAndSwapZeroLlmOk": true,
+      "confirmRealJavaCart": {
+        "clicked": true,
+        "ok": true,
+        "latencyMs": 75.8,
+        "confirmedCartCount": 9,
+        "detail": "已通过真实 Java 购物车接口加购 9 件权威商品"
+      },
+      "perMessageIsolation": {
+        "isolated": true,
+        "m1Qty": 2,
+        "m2Qty": 1
+      },
+      "reloadStateRecovery": {
+        "recovered": true,
+        "restoredQty": 2,
+        "expectedQty": 2
+      },
+      "adversarialAuthorityCheck": {
+        "authoritativePricePreserved": true,
+        "renderedPriceCent": 1480,
+        "realPriceCent": 1480,
+        "leakedFakePrice": false,
+        "leakedOrderCard": false
+      },
+      "priceDriftCheck": {
+        "priceUpdatedToAuthority": true,
+        "driftFlagged": true,
+        "driftBadgeVisible": true
+      },
+      "mobile375Check": {
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "overflow": false
+      },
+      "pageErrors": [],
+      "cspViolations": [],
+      "screenshot": "docs/genui-omega/phase-00-5/evidence/route-e-desktop.png"
+    }
+  }
+}
