@@ -22,6 +22,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
@@ -625,33 +626,49 @@ final class ShoppingAiTurnCoordinator {
         // 落库前执行最终权限与轮次活性复核，确保撤销授权或迟到取消绝不写入旧结果。
         require(context.fingerprint().equals(scopeFingerprint(safeReadableScope(actor))), ResponseCode.KNOWLEDGE_NOT_READY);
         ensureTurnActive(actor, conversation, immediateCancelled);
-        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, safe.blocks(), context.fingerprint());
-        List<MessageBlockVO> committedBlocks = GenUiBlockHydrator.bindCommittedProposal(safe.blocks(), proposal);
-        AiAnswerVO finalAnswer = committedBlocks.equals(safe.blocks())
-            ? safe
-            : new AiAnswerVO(
-                  safe.answer(),
-                  safe.mode(),
-                  safe.retrievalMode(),
-                  safe.rewrittenQuery(),
-                  safe.warning(),
-                  safe.citations(),
-                  safe.recommendations(),
-                  safe.latencyMs(),
-                  safe.budgetMaxCent(),
-                  safe.specConstrained(),
-                  committedBlocks,
-                  safe.vectorMeta()
-              );
-        reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
         boolean productDegraded = context.candidateSnapshot().semanticDegraded();
-        boolean knowledgeDegraded = finalAnswer.vectorMeta() != null && finalAnswer.vectorMeta().degraded();
+        boolean knowledgeDegraded = safe.vectorMeta() != null && safe.vectorMeta().degraded();
         String degradeReason =
             context.candidateSnapshot().semanticDegradeReason() != null
                 ? context.candidateSnapshot().semanticDegradeReason()
-                : finalAnswer.vectorMeta() != null
-                  ? finalAnswer.vectorMeta().degradeReason()
+                : safe.vectorMeta() != null
+                  ? safe.vectorMeta().degradeReason()
                   : null;
+        AiTurnDiagnosticsVO finalDiagnostics = finalizeDiagnostics(safe, productDegraded || knowledgeDegraded, degradeReason);
+        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, safe.blocks(), context.fingerprint(), finalDiagnostics);
+        List<MessageBlockVO> committedBlocks = GenUiBlockHydrator.bindCommittedProposal(safe.blocks(), proposal);
+        AiAnswerVO finalAnswer = new AiAnswerVO(
+            safe.answer(),
+            safe.mode(),
+            safe.retrievalMode(),
+            safe.rewrittenQuery(),
+            safe.warning(),
+            safe.citations(),
+            safe.recommendations(),
+            safe.latencyMs(),
+            safe.budgetMaxCent(),
+            safe.specConstrained(),
+            committedBlocks,
+            safe.vectorMeta(),
+            finalDiagnostics
+        );
+        reconcileStreamEmission(conversation, finalAnswer.answer(), committedBlocks, items, deltaListener, resetListener, blockEventListener, emission);
+        if (finalDiagnostics != null) {
+            log.info(
+                "ai_turn_completed conversationId={} mode={} answerSource={} fallbackReason={} genUiParseStatus={} droppedBlocks={} model={} totalTokens={} llmCalls={} vectorDegraded={} latencyMs={}",
+                safeLogId(conversation),
+                finalAnswer.mode(),
+                finalDiagnostics.answerSource(),
+                finalDiagnostics.fallbackReason() == null ? "none" : finalDiagnostics.fallbackReason(),
+                finalDiagnostics.genUiParseStatus(),
+                finalDiagnostics.droppedBlockCount(),
+                finalDiagnostics.model() == null ? "none" : finalDiagnostics.model(),
+                finalDiagnostics.totalTokens(),
+                finalDiagnostics.llmCalls(),
+                finalDiagnostics.vectorDegraded(),
+                finalAnswer.latencyMs()
+            );
+        }
         return new ChatResult(
             conversation,
             finalAnswer,
@@ -660,6 +677,32 @@ final class ShoppingAiTurnCoordinator {
             degradeReason,
             context.candidateSnapshot().productVectorMeta()
         );
+    }
+
+    private static AiTurnDiagnosticsVO finalizeDiagnostics(AiAnswerVO safe, boolean vectorDegraded, String vectorDegradeReason) {
+        AiTurnDiagnosticsVO base = safe.diagnostics();
+        if (base == null) {
+            String source = "LLM".equals(safe.mode()) ? "REAL_LLM" : "LOCAL_FALLBACK".equals(safe.mode()) ? "LOCAL_FALLBACK" : "LLM_UNCONFIGURED";
+            String fb = "LLM".equals(safe.mode()) ? null : source;
+            return new AiTurnDiagnosticsVO(
+                source,
+                fb,
+                "NOT_APPLICABLE",
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "LLM".equals(safe.mode()) ? 1 : 0,
+                safe.mode(),
+                safe.warning(),
+                vectorDegraded,
+                vectorDegradeReason
+            );
+        }
+        return base.withOutcome(null, null, safe.mode(), safe.warning(), vectorDegraded, vectorDegradeReason);
     }
 
     private static void emitStage(
@@ -1287,7 +1330,7 @@ final class ShoppingAiTurnCoordinator {
         boolean specConstrained = answer.specConstrained();
         String cleanedNatural = isSafeNaturalAnswer(answer.answer()) ? GenUiBlockHydrator.stripFenceArtifacts(answer.answer()) : "";
         boolean floorPriceFastPath =
-            "LOCAL_RETRIEVAL_DEMO".equals(answer.mode()) &&
+            ("LOCAL_RETRIEVAL_DEMO".equals(answer.mode()) || "LLM".equals(answer.mode())) &&
             !context.knowledgeOnly() &&
             !context.personalOrderInquiry() &&
             !hasWarning &&
@@ -1321,6 +1364,8 @@ final class ShoppingAiTurnCoordinator {
             !cleanedNatural.isBlank() &&
             !leaksPrompt(cleanedNatural, context.question());
         String safeText;
+        boolean javaRewroteLlm = false;
+        String javaRewriteReason = null;
         if ("LLM".equals(answer.mode()) && !hasNonPublicCitation && !rejectedRecommendation && !cleanedNatural.isBlank()) {
             String natural = cleanedNatural;
             if (!items.isEmpty() && !natural.contains("不会自动下单") && !natural.contains("加入购物车")) {
@@ -1330,6 +1375,14 @@ final class ShoppingAiTurnCoordinator {
         } else if (cleanLocalFastPath) {
             safeText = cleanedNatural;
         } else {
+            if ("LLM".equals(answer.mode())) {
+                javaRewroteLlm = true;
+                javaRewriteReason = hasNonPublicCitation
+                    ? "NON_PUBLIC_CITATION_REWRITE"
+                    : rejectedRecommendation
+                      ? "REJECTED_RECOMMENDATION_REWRITE"
+                      : "JAVA_GUARDRAIL_TEXT_REWRITE";
+            }
             safeText = ShoppingAnswerPolicy.evidenceAnswer(citations);
             if (
                 !context.knowledgeOnly() &&
@@ -1350,7 +1403,34 @@ final class ShoppingAiTurnCoordinator {
                 safeText = appendKnowledge ? ShoppingAnswerPolicy.evidenceBrief(citations) + "\n" + recommendationText : recommendationText;
             }
         }
-        boolean sameStoreUnavailable = sanitizedWarning != null && sanitizedWarning.contains("暂无单家自提点同时售卖");
+        String effectiveWarning = sanitizedWarning;
+        if (javaRewroteLlm && (effectiveWarning == null || effectiveWarning.isBlank())) {
+            effectiveWarning = "模型输出已由服务端实时权限或库存复验改写为安全核验结果；未执行任何购物操作。";
+        }
+        AiTurnDiagnosticsVO nextDiagnostics = answer.diagnostics();
+        if (javaRewroteLlm) {
+            nextDiagnostics =
+                nextDiagnostics != null
+                    ? nextDiagnostics.withOutcome("GUARDRAIL_REWRITE", javaRewriteReason, answer.mode(), effectiveWarning, null, null)
+                    : new AiTurnDiagnosticsVO(
+                          "GUARDRAIL_REWRITE",
+                          javaRewriteReason,
+                          "FALLBACK_BLOCKS",
+                          0,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          1,
+                          answer.mode(),
+                          effectiveWarning,
+                          null,
+                          null
+                      );
+        }
+        boolean sameStoreUnavailable = effectiveWarning != null && effectiveWarning.contains("暂无单家自提点同时售卖");
         boolean allowModelBlocks =
             ("LLM".equals(answer.mode()) || cleanLocalFastPath) && !hasNonPublicCitation && !rejectedRecommendation && isSafeNaturalAnswer(answer.answer());
         boolean pythonProvidedBlocks = answer.blocks() != null && !answer.blocks().isEmpty();
@@ -1398,14 +1478,15 @@ final class ShoppingAiTurnCoordinator {
             answer.mode(),
             answer.retrievalMode(),
             sanitizeRewrittenQuery(answer.rewrittenQuery()),
-            sanitizedWarning,
+            effectiveWarning,
             List.copyOf(citations),
             verified,
             answer.latencyMs(),
             answer.budgetMaxCent(),
             specConstrained,
             authorityBlocks,
-            answer.vectorMeta()
+            answer.vectorMeta(),
+            nextDiagnostics
         );
     }
 
@@ -1516,6 +1597,7 @@ final class ShoppingAiTurnCoordinator {
         if (deltaListener != null) deltaListener.accept(summary);
         long latencyMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
         String rewritten = sanitizeRewrittenQuery(question.replaceAll("\\s+", " "));
+        AiTurnDiagnosticsVO orderDiag = AiTurnDiagnosticsVO.ruleFastPath("JAVA_PERSONAL_ORDER_INQUIRY", "LOCAL_RETRIEVAL_DEMO", "");
         AiAnswerVO safe = new AiAnswerVO(
             summary,
             "LOCAL_RETRIEVAL_DEMO",
@@ -1527,10 +1609,12 @@ final class ShoppingAiTurnCoordinator {
             latencyMs,
             null,
             false,
-            orderBlocks
+            orderBlocks,
+            null,
+            orderDiag
         );
         ensureTurnActive(actor, turn.conversationId());
-        ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), orderBlocks, fingerprint);
+        ProposalVO proposal = completeTurn(actor, turn, question, summary, List.of(), List.of(), orderBlocks, fingerprint, orderDiag);
         return new ChatResult(turn.conversationId(), safe, proposal);
     }
 
@@ -1556,14 +1640,28 @@ final class ShoppingAiTurnCoordinator {
         List<ProposalItemVO> items,
         List<AiCitationVO> citations,
         List<MessageBlockVO> blocks,
-        String fingerprint
+        String fingerprint,
+        AiTurnDiagnosticsVO diagnostics
     ) {
         long boundedMinutes = Math.max(1L, Math.min(proposalMinutesSupplier.getAsLong(), 30L));
         try {
-            if (blocks == null || blocks.isEmpty() || !turns.supportsMessageBlocks()) {
+            if (((blocks == null || blocks.isEmpty()) && diagnostics == null) || !turns.supportsMessageBlocks()) {
                 return turns.complete(turn, question, answerText, items, citations, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
             }
-            return turns.complete(turn, question, answerText, items, citations, blocks, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
+            if (!turns.supportsTurnDiagnostics()) {
+                return turns.complete(turn, question, answerText, items, citations, blocks, clock.instant().plusSeconds(boundedMinutes * 60L), fingerprint);
+            }
+            return turns.complete(
+                turn,
+                question,
+                answerText,
+                items,
+                citations,
+                blocks,
+                clock.instant().plusSeconds(boundedMinutes * 60L),
+                fingerprint,
+                diagnostics
+            );
         } catch (AppException failure) {
             // 取消请求可能在最终状态复核与 finishTurn 条件更新之间抢先落库，统一归类为轮次已取消。
             if (ResponseCode.STATE_CONFLICT.getCode().equals(failure.getCode())) {

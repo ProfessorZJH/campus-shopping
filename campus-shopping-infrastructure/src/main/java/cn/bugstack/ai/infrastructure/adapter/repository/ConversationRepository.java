@@ -2,6 +2,7 @@ package cn.bugstack.ai.infrastructure.adapter.repository;
 
 import cn.bugstack.ai.domain.shoppingai.adapter.repository.IConversationRepository;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnStatusVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationTurnVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ConversationVO;
@@ -75,7 +76,8 @@ public class ConversationRepository implements IConversationRepository {
                     citations.getOrDefault(p.getId(), List.of()),
                     p.isCitationsRecorded(),
                     true,
-                    deserializeBlocks(p.getBlocksJson())
+                    deserializeBlocks(p.getBlocksJson()),
+                    deserializeDiagnostics(p.getBlocksJson())
                 )
             )
             .toList();
@@ -88,7 +90,7 @@ public class ConversationRepository implements IConversationRepository {
                 .conversationId(m.conversationId())
                 .role(m.role())
                 .content(m.content())
-                .blocksJson(serializeBlocks(m.blocks()))
+                .blocksJson(serializeBlocks(m.blocks(), m.diagnostics()))
                 .createdAt(m.createdAt())
                 .accessFingerprint(m.accessFingerprint())
                 .citationsRecorded(m.citationsRecorded())
@@ -149,29 +151,95 @@ public class ConversationRepository implements IConversationRepository {
         return p == null ? null : new ConversationVO(p.getId(), p.getUserId(), p.getTitle(), p.getCreatedAt(), p.getLastActiveAt(), p.getSummary());
     }
 
-    private static String serializeBlocks(List<MessageBlockVO> blocks) {
-        if (blocks == null || blocks.isEmpty()) return null;
+    private static String serializeBlocks(List<MessageBlockVO> blocks, AiTurnDiagnosticsVO diagnostics) {
+        boolean hasBlocks = blocks != null && !blocks.isEmpty();
+        if (!hasBlocks && diagnostics == null) return null;
         try {
-            List<Map<String, Object>> serialized = new ArrayList<>(blocks.size());
-            for (MessageBlockVO block : blocks) {
-                if (block == null) continue;
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", block.id());
-                item.put("kind", block.kind());
-                item.put("status", block.status());
-                if (block.isMarkdown()) {
-                    item.put("text", block.text());
-                } else {
-                    item.put("component", block.component());
-                    item.put("props", block.props());
+            List<Map<String, Object>> serialized = new ArrayList<>(hasBlocks ? blocks.size() : 0);
+            if (hasBlocks) {
+                for (MessageBlockVO block : blocks) {
+                    if (block == null) continue;
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", block.id());
+                    item.put("kind", block.kind());
+                    item.put("status", block.status());
+                    if (block.isMarkdown()) {
+                        item.put("text", block.text());
+                    } else {
+                        item.put("component", block.component());
+                        item.put("props", block.props());
+                    }
+                    serialized.add(item);
                 }
-                serialized.add(item);
             }
-            if (serialized.isEmpty()) return null;
-            return BLOCKS_MAPPER.writeValueAsString(Map.of("v", 1, "blocks", serialized));
+            if (serialized.isEmpty() && diagnostics == null) return null;
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            envelope.put("v", 1);
+            envelope.put("blocks", serialized);
+            if (diagnostics != null) {
+                Map<String, Object> meta = new LinkedHashMap<>();
+                meta.put("answerSource", diagnostics.answerSource());
+                if (diagnostics.fallbackReason() != null) meta.put("fallbackReason", diagnostics.fallbackReason());
+                meta.put("genUiParseStatus", diagnostics.genUiParseStatus());
+                meta.put("droppedBlockCount", diagnostics.droppedBlockCount());
+                if (diagnostics.providerHost() != null) meta.put("providerHost", diagnostics.providerHost());
+                if (diagnostics.model() != null) meta.put("model", diagnostics.model());
+                if (diagnostics.promptTokens() != null) meta.put("promptTokens", diagnostics.promptTokens());
+                if (diagnostics.completionTokens() != null) meta.put("completionTokens", diagnostics.completionTokens());
+                if (diagnostics.totalTokens() != null) meta.put("totalTokens", diagnostics.totalTokens());
+                if (diagnostics.upstreamHttpStatus() != null) meta.put("upstreamHttpStatus", diagnostics.upstreamHttpStatus());
+                meta.put("llmCalls", diagnostics.llmCalls());
+                if (diagnostics.mode() != null) meta.put("mode", diagnostics.mode());
+                if (diagnostics.warning() != null) meta.put("warning", diagnostics.warning());
+                if (diagnostics.vectorDegraded() != null) meta.put("vectorDegraded", diagnostics.vectorDegraded());
+                if (diagnostics.vectorDegradeReason() != null) meta.put("vectorDegradeReason", diagnostics.vectorDegradeReason());
+                envelope.put("meta", meta);
+            }
+            return BLOCKS_MAPPER.writeValueAsString(envelope);
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static AiTurnDiagnosticsVO deserializeDiagnostics(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) return null;
+        try {
+            JsonNode root = BLOCKS_MAPPER.readTree(rawJson);
+            if (root == null || !root.isObject()) return null;
+            JsonNode meta = root.get("meta");
+            if (meta == null || !meta.isObject()) return null;
+            return new AiTurnDiagnosticsVO(
+                meta.path("answerSource").asText("LLM_UNCONFIGURED"),
+                nullableText(meta, "fallbackReason"),
+                meta.path("genUiParseStatus").asText("NOT_APPLICABLE"),
+                meta.path("droppedBlockCount").asInt(0),
+                nullableText(meta, "providerHost"),
+                nullableText(meta, "model"),
+                nullableInt(meta, "promptTokens"),
+                nullableInt(meta, "completionTokens"),
+                nullableInt(meta, "totalTokens"),
+                nullableInt(meta, "upstreamHttpStatus"),
+                meta.path("llmCalls").asInt(0),
+                nullableText(meta, "mode"),
+                nullableText(meta, "warning"),
+                meta.has("vectorDegraded") && meta.get("vectorDegraded").isBoolean() ? meta.get("vectorDegraded").asBoolean() : null,
+                nullableText(meta, "vectorDegradeReason")
+            );
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String nullableText(JsonNode node, String field) {
+        JsonNode val = node.get(field);
+        if (val == null || val.isNull()) return null;
+        String text = val.asText("");
+        return text.isBlank() ? null : text;
+    }
+
+    private static Integer nullableInt(JsonNode node, String field) {
+        JsonNode val = node.get(field);
+        return val != null && val.isIntegralNumber() ? val.asInt() : null;
     }
 
     @SuppressWarnings("unchecked")

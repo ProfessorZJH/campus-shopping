@@ -409,6 +409,21 @@ public final class AiGatewayDTO {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Diagnostics(
+        String answerSource,
+        String fallbackReason,
+        String genUiParseStatus,
+        Integer droppedBlockCount,
+        String providerHost,
+        String model,
+        Integer promptTokens,
+        Integer completionTokens,
+        Integer totalTokens,
+        Integer upstreamHttpStatus,
+        Integer llmCalls
+    ) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record Answer(
         String answer,
         String mode,
@@ -421,7 +436,8 @@ public final class AiGatewayDTO {
         Long budgetMaxCent,
         Boolean specConstrained,
         List<MessageBlock> blocks,
-        VectorMeta vectorMeta
+        VectorMeta vectorMeta,
+        Diagnostics diagnostics
     ) {
         public Answer {
             blocks = blocks == null ? List.of() : List.copyOf(blocks);
@@ -438,9 +454,54 @@ public final class AiGatewayDTO {
             long latencyMs,
             Long budgetMaxCent,
             Boolean specConstrained,
+            List<MessageBlock> blocks,
+            VectorMeta vectorMeta
+        ) {
+            this(
+                answer,
+                mode,
+                retrievalMode,
+                rewrittenQuery,
+                warning,
+                citations,
+                recommendations,
+                latencyMs,
+                budgetMaxCent,
+                specConstrained,
+                blocks,
+                vectorMeta,
+                null
+            );
+        }
+
+        public Answer(
+            String answer,
+            String mode,
+            String retrievalMode,
+            String rewrittenQuery,
+            String warning,
+            List<Citation> citations,
+            List<Recommendation> recommendations,
+            long latencyMs,
+            Long budgetMaxCent,
+            Boolean specConstrained,
             List<MessageBlock> blocks
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, blocks, null);
+            this(
+                answer,
+                mode,
+                retrievalMode,
+                rewrittenQuery,
+                warning,
+                citations,
+                recommendations,
+                latencyMs,
+                budgetMaxCent,
+                specConstrained,
+                blocks,
+                null,
+                null
+            );
         }
 
         public Answer(
@@ -455,7 +516,21 @@ public final class AiGatewayDTO {
             Long budgetMaxCent,
             Boolean specConstrained
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, budgetMaxCent, specConstrained, List.of(), null);
+            this(
+                answer,
+                mode,
+                retrievalMode,
+                rewrittenQuery,
+                warning,
+                citations,
+                recommendations,
+                latencyMs,
+                budgetMaxCent,
+                specConstrained,
+                List.of(),
+                null,
+                null
+            );
         }
 
         public Answer(
@@ -468,7 +543,7 @@ public final class AiGatewayDTO {
             List<Recommendation> recommendations,
             long latencyMs
         ) {
-            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null, List.of(), null);
+            this(answer, mode, retrievalMode, rewrittenQuery, warning, citations, recommendations, latencyMs, null, null, List.of(), null, null);
         }
     }
 

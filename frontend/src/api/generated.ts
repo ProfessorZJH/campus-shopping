@@ -33,6 +33,24 @@ export interface AfterSaleResponseDTO {
   evidenceImageUrl: string;
 }
 
+export interface AiTurnDiagnosticsResponseDTO {
+  answerSource: string;
+  fallbackReason: string | null;
+  genUiParseStatus: string;
+  droppedBlockCount: number;
+  providerHost: string | null;
+  model: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+  upstreamHttpStatus: number | null;
+  llmCalls: number;
+  mode: string | null;
+  warning: string | null;
+  vectorDegraded: boolean | null;
+  vectorDegradeReason: string | null;
+}
+
 export interface AuditLogPageResponseDTO {
   items: AuditLogResponseDTO[];
   size: number;
@@ -103,6 +121,7 @@ export interface ChatResponseDTO {
   latencyMs: number;
   budgetMaxCent: number | null;
   blocks: MessageBlockResponseDTO[] | null;
+  diagnostics: AiTurnDiagnosticsResponseDTO | null;
 }
 
 export interface CheckoutItemDTO {
@@ -374,6 +393,7 @@ export interface MessageResponseDTO {
   citations: CitationResponseDTO[];
   citationStatus: 'AVAILABLE' | 'NONE' | 'MISSING' | 'HIDDEN';
   blocks: MessageBlockResponseDTO[] | null;
+  diagnostics: AiTurnDiagnosticsResponseDTO | null;
 }
 
 export interface ObservabilitySnapshotResponseDTO {

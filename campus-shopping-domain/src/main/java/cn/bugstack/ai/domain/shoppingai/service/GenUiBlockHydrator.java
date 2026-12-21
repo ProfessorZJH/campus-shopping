@@ -1361,7 +1361,7 @@ public final class GenUiBlockHydrator {
         if (sameStoreBundle) {
             return "同店现货";
         }
-        return "同店现货";
+        return "校内现货";
     }
 
     private static Set<String> extractCitationDocIds(List<AiCitationVO> citations) {

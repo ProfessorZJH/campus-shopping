@@ -5,12 +5,13 @@ import re
 # 格式为 (非空字段, 可空字段)；新增/删除 DTO 字段必须人工决定语义。
 FIELDS = {
     'AdmissionResponseDTO': ('applicationId merchantName status', 'category contactName contactPhone storeName location rejectionReason merchantId'),
+    'AiTurnDiagnosticsResponseDTO': ('answerSource genUiParseStatus droppedBlockCount llmCalls', 'fallbackReason providerHost model promptTokens completionTokens totalTokens upstreamHttpStatus mode warning vectorDegraded vectorDegradeReason'),
     'AfterSaleResponseDTO': ('id orderId merchantId status reason decisionReason createdAt evidenceImageUrl', ''),
     'AuditLogPageResponseDTO': ('items size hasNext', 'nextCursor'),
     'AuditLogResponseDTO': ('id actorUserId action targetId detail createdAt', 'merchantId'),
     'CartResponseDTO': ('merchantId merchantName skuId title specKey imageUrl priceCent quoteVersion quantity available sellable', ''),
     'CategoryResponseDTO': ('code name active', ''),
-    'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal budgetMaxCent blocks'),
+    'ChatResponseDTO': ('conversationId answer mode retrievalMode citations latencyMs', 'warning proposal budgetMaxCent blocks diagnostics'),
     'CitationResponseDTO': ('documentId title snippet', ''),
     'ConversationResponseDTO': ('id title createdAt lastActiveAt summary', ''),
     'ConversationTurnStatusResponseDTO': ('conversationId status', 'cancelRequestedAt'),
@@ -30,7 +31,7 @@ FIELDS = {
     'MerchantInsightsResponseDTO': ('merchantId merchantName windowDays generatedAt healthStatus totalOrders paidOrders completedOrders refundedOrders completedAmountCent pendingPickupCount readyPickupCount openAfterSaleCount activeSkuCount zeroStockSkuCount lowStockSkuCount truncated restockAlerts actionHints', 'refundRate'),
     'MerchantResponseDTO': ('merchantId name category status storeId storeName location description businessHours imageUrl', ''),
     'MessageBlockResponseDTO': ('id kind status', 'text component props'),
-    'MessageResponseDTO': ('id role content createdAt citations citationStatus', 'blocks'),
+    'MessageResponseDTO': ('id role content createdAt citations citationStatus', 'blocks diagnostics'),
     'OrderEventResponseDTO': ('eventId type occurredAt actorRole reason', ''),
     'OrderItemResponseDTO': ('skuId title specKey imageUrl unitPriceCent quantity', ''),
     'OrderResponseDTO': ('orderId buyerId merchantId merchantName storeId pickupStoreName pickupLocation buyerRemark pickupSlot paymentChannel paymentTradeNo reviewed status totalCent deadline createdAt items events', 'pickup afterSale'),

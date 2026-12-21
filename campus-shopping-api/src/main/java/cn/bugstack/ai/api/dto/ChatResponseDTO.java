@@ -21,4 +21,5 @@ public class ChatResponseDTO {
     private Long latencyMs;
     private Long budgetMaxCent;
     private List<MessageBlockResponseDTO> blocks;
+    private AiTurnDiagnosticsResponseDTO diagnostics;
 }

@@ -36,6 +36,19 @@ public interface IConversationService {
         appendTurn(turn, question, answer, citations, accessFingerprint);
     }
 
+    /** 在同一事务内先完成租约 CAS 校验再通过回调生成最终绑定了提案元数据的 blocks[]，并持久化脱敏诊断元数据。 */
+    default void appendTurn(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO> citations,
+        String accessFingerprint,
+        java.util.function.Supplier<java.util.List<cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO>> blocksAfterTurnClaimed,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO diagnostics
+    ) {
+        appendTurn(turn, question, answer, citations, accessFingerprint, blocksAfterTurnClaimed);
+    }
+
     /** 在同一事务内先完成租约 CAS 校验再通过回调生成最终绑定了提案元数据的 blocks[]，确保过期/取消令牌零脏写。 */
     default void appendTurn(
         ConversationTurnVO turn,

@@ -13,6 +13,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
@@ -519,8 +520,30 @@ public class AiEnginePort implements IAiEnginePort {
             response.budgetMaxCent(),
             Boolean.TRUE.equals(response.specConstrained()),
             toMessageBlocks(response.blocks()),
-            vectorMeta
+            vectorMeta,
+            toDiagnostics(response.diagnostics(), response.mode(), response.warning())
         );
+    }
+
+    private AiTurnDiagnosticsVO toDiagnostics(AiGatewayDTO.Diagnostics raw, String mode, String warning) {
+        if (raw == null) return null;
+        String source =
+            optional(raw.answerSource(), 40) && raw.answerSource() != null && !raw.answerSource().isBlank() ? raw.answerSource().strip() : "LLM_UNCONFIGURED";
+        String fb = optional(raw.fallbackReason(), 64) ? raw.fallbackReason() : null;
+        String parseStatus =
+            optional(raw.genUiParseStatus(), 32) && raw.genUiParseStatus() != null && !raw.genUiParseStatus().isBlank()
+                ? raw.genUiParseStatus().strip()
+                : "NOT_APPLICABLE";
+        int dropped = raw.droppedBlockCount() == null ? 0 : Math.max(0, Math.min(64, raw.droppedBlockCount()));
+        String host = optional(raw.providerHost(), 128) ? raw.providerHost() : null;
+        String model = optional(raw.model(), 128) ? raw.model() : null;
+        Integer pt = raw.promptTokens() != null && raw.promptTokens() >= 0 ? raw.promptTokens() : null;
+        Integer ct = raw.completionTokens() != null && raw.completionTokens() >= 0 ? raw.completionTokens() : null;
+        Integer tt = raw.totalTokens() != null && raw.totalTokens() >= 0 ? raw.totalTokens() : null;
+        Integer httpStatus =
+            raw.upstreamHttpStatus() != null && raw.upstreamHttpStatus() >= 100 && raw.upstreamHttpStatus() <= 599 ? raw.upstreamHttpStatus() : null;
+        int calls = raw.llmCalls() == null ? 0 : Math.max(0, Math.min(32, raw.llmCalls()));
+        return new AiTurnDiagnosticsVO(source, fb, parseStatus, dropped, host, model, pt, ct, tt, httpStatus, calls, mode, warning, null, null);
     }
 
     private List<MessageBlockVO> toMessageBlocks(List<AiGatewayDTO.MessageBlock> rawBlocks) {

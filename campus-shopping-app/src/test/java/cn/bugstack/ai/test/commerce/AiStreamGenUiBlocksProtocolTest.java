@@ -1072,7 +1072,7 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals("drink", coffeeRow.get("categoryCode"));
         assertEquals("现磨饮品", coffeeRow.get("categoryName"));
         assertEquals("仅剩 4 件", coffeeRow.get("stockText"));
-        assertEquals("同店现货", coffeeRow.get("badge"), "含 XSS 的 badge 必须回退到安全确定性兜底标签");
+        assertEquals("校内现货", coffeeRow.get("badge"), "跨店商品含 XSS 的 badge 必须回退到安全确定性兜底标签（非误标同店现货）");
         Map<String, String> coffeeAttrs = (Map<String, String>) coffeeRow.get("attributes");
         assertEquals("¥8.50", coffeeAttrs.get("单价"));
         assertEquals("仅剩 4 件", coffeeAttrs.get("余量"));
@@ -1369,7 +1369,7 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals(3, proposalItems.size());
         assertEquals("综合最优", proposalItems.get(0).get("badge"), "compare_matrix 的权衡徽章必须传播到 proposal_cards");
         assertEquals("提神担当", proposalItems.get(1).get("badge"), "compare_matrix 的权衡徽章必须传播到 proposal_cards");
-        assertEquals("同店现货", proposalItems.get(2).get("badge"), "LLM 未提供 badge 的 SKU 必须回退到确定性非空权衡标签");
+        assertEquals("校内现货", proposalItems.get(2).get("badge"), "跨店组合中 LLM 未提供 badge 的 SKU 必须回退到确定性非空权衡标签（非误标同店现货）");
 
         // 反向验证：proposal_cards 提供 badgeBySku 而 compare_matrix 未提供，且最低价单品未提供 badge 时回退“性价比优选”
         List<MessageBlockVO> reverseBlocks = GenUiBlockHydrator.buildFinalAuthorityBlocks(
@@ -1419,7 +1419,7 @@ class AiStreamGenUiBlocksProtocolTest {
         List<Map<String, Object>> boundItems = (List<Map<String, Object>>) boundCard.props().get("items");
         assertEquals("综合最优", boundItems.get(0).get("badge"));
         assertEquals("提神担当", boundItems.get(1).get("badge"));
-        assertEquals("同店现货", boundItems.get(2).get("badge"));
+        assertEquals("校内现货", boundItems.get(2).get("badge"));
 
         // 买家取消勾选 sku-cake，并将 sku-tea 数量改为 2 后确认加购
         var aggregate = new cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate(pending);

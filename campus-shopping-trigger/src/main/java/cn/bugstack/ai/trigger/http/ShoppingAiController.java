@@ -6,6 +6,7 @@ import static cn.bugstack.ai.types.common.Checks.require;
 import static cn.bugstack.ai.types.common.Checks.text;
 
 import cn.bugstack.ai.api.IShoppingAiApi;
+import cn.bugstack.ai.api.dto.AiTurnDiagnosticsResponseDTO;
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
 import cn.bugstack.ai.api.dto.ChatResponseDTO;
 import cn.bugstack.ai.api.dto.CitationResponseDTO;
@@ -82,6 +83,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .latencyMs(answer.latencyMs())
                 .budgetMaxCent(answer.budgetMaxCent())
                 .blocks(messageBlocks(answer.blocks()))
+                .diagnostics(diagnosticsDto(answer.diagnostics()))
                 .build()
         );
     }
@@ -196,10 +198,32 @@ public class ShoppingAiController implements IShoppingAiApi {
                         )
                         .citationStatus(citationStatus(m))
                         .blocks(messageBlocks(m.blocks()))
+                        .diagnostics(diagnosticsDto(m.diagnostics()))
                         .build();
                 })
                 .toList()
         );
+    }
+
+    private static AiTurnDiagnosticsResponseDTO diagnosticsDto(cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO d) {
+        if (d == null) return null;
+        return AiTurnDiagnosticsResponseDTO.builder()
+            .answerSource(d.answerSource())
+            .fallbackReason(d.fallbackReason())
+            .genUiParseStatus(d.genUiParseStatus())
+            .droppedBlockCount(d.droppedBlockCount())
+            .providerHost(d.providerHost())
+            .model(d.model())
+            .promptTokens(d.promptTokens())
+            .completionTokens(d.completionTokens())
+            .totalTokens(d.totalTokens())
+            .upstreamHttpStatus(d.upstreamHttpStatus())
+            .llmCalls(d.llmCalls())
+            .mode(d.mode())
+            .warning(d.warning())
+            .vectorDegraded(d.vectorDegraded())
+            .vectorDegradeReason(d.vectorDegradeReason())
+            .build();
     }
 
     /** 查询本人当前会话轮次状态；租约令牌只留在服务端。 */

@@ -3,6 +3,7 @@ package cn.bugstack.ai.trigger.http;
 import static cn.bugstack.ai.trigger.http.RequestInputs.actor;
 import static cn.bugstack.ai.trigger.http.RequestInputs.required;
 
+import cn.bugstack.ai.api.dto.AiTurnDiagnosticsResponseDTO;
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
 import cn.bugstack.ai.api.dto.ChatResponseDTO;
 import cn.bugstack.ai.api.dto.CitationResponseDTO;
@@ -255,7 +256,11 @@ public class AiStreamEndpoint implements SmartLifecycle {
         String actor = actor(principal);
         String question = Checks.text(request.getQuestion(), "问题", 2000);
         request.setQuestion(question);
-        request.setConversationId(Checks.optional(request.getConversationId(), 128));
+        String convId = Checks.optional(request.getConversationId(), 64);
+        if (convId != null && convId.chars().anyMatch(c -> c < 32 || c == 127)) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER);
+        }
+        request.setConversationId(convId);
 
         SseEmitter emitter = createEmitter(120_000L);
         ActiveStream active = new ActiveStream(actor, emitter);
@@ -264,8 +269,14 @@ public class AiStreamEndpoint implements SmartLifecycle {
             unregister(active);
         });
         emitter.onTimeout(() -> {
-            unregister(active);
-            completeOnce(active);
+            try {
+                sendError(active, "error", convId, ResponseCode.AI_UNAVAILABLE.getCode());
+            } catch (RuntimeException ignored) {
+                // 连接已关闭时静默收尾
+            } finally {
+                unregister(active);
+                completeOnce(active);
+            }
         });
         emitter.onError(error -> {
             active.clientGone.set(true);
@@ -604,6 +615,28 @@ public class AiStreamEndpoint implements SmartLifecycle {
             .latencyMs(answer.latencyMs())
             .budgetMaxCent(answer.budgetMaxCent())
             .blocks(messageBlocks(answer.blocks()))
+            .diagnostics(diagnosticsDto(answer.diagnostics()))
+            .build();
+    }
+
+    private static AiTurnDiagnosticsResponseDTO diagnosticsDto(cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO d) {
+        if (d == null) return null;
+        return AiTurnDiagnosticsResponseDTO.builder()
+            .answerSource(d.answerSource())
+            .fallbackReason(d.fallbackReason())
+            .genUiParseStatus(d.genUiParseStatus())
+            .droppedBlockCount(d.droppedBlockCount())
+            .providerHost(d.providerHost())
+            .model(d.model())
+            .promptTokens(d.promptTokens())
+            .completionTokens(d.completionTokens())
+            .totalTokens(d.totalTokens())
+            .upstreamHttpStatus(d.upstreamHttpStatus())
+            .llmCalls(d.llmCalls())
+            .mode(d.mode())
+            .warning(d.warning())
+            .vectorDegraded(d.vectorDegraded())
+            .vectorDegradeReason(d.vectorDegradeReason())
             .build();
     }
 

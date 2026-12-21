@@ -88,7 +88,7 @@ campus:
       failure-threshold: ${AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD:5}
       sliding-window-seconds: ${AI_CIRCUIT_BREAKER_SLIDING_WINDOW_SECONDS:30}
       open-duration-seconds: ${AI_CIRCUIT_BREAKER_OPEN_DURATION_SECONDS:15}
-      slow-call-threshold-ms: ${AI_CIRCUIT_BREAKER_SLOW_CALL_THRESHOLD_MS:15000}
+      slow-call-threshold-ms: ${AI_CIRCUIT_BREAKER_SLOW_CALL_THRESHOLD_MS:75000}
   uploads: ${UPLOAD_DIR:./var/uploads}
   images:
     # 默认 LOCAL，历史本地图片路由保持不变；显式选择 QINIU 才启用云上传。

@@ -28509,6 +28509,186 @@
         "x-nullable-fields": [],
         "title": "售后退款/争议单详情响应"
       },
+      "AiTurnDiagnosticsResponseDTO": {
+        "type": "object",
+        "properties": {
+          "answerSource": {
+            "type": "string",
+            "description": "本轮回答来源分类（REAL_LLM / REAL_LLM_PARSE_FALLBACK / GUARDRAIL_REWRITE / LOCAL_FALLBACK / RULE_FAST_PATH / LLM_UNCONFIGURED）"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "降级、解析失败或护栏改写的受控原因编码（正常真实模型成功时为 null）"
+          },
+          "genUiParseStatus": {
+            "type": "string",
+            "description": "GenUI 流式块解析状态（OK / PARTIAL_DROPPED / FALLBACK_BLOCKS / NOT_APPLICABLE）"
+          },
+          "droppedBlockCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "流式解析中被丢弃的畸形或非法 UI 块数量"
+          },
+          "providerHost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "脱敏上游模型主机名（不含路径与凭据，未调用远端模型时为 null）"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "实际执行的远端模型名称（未调用远端模型时为 null）"
+          },
+          "promptTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的输入 Token 数（不可用时为 null）"
+          },
+          "completionTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的输出 Token 数（不可用时为 null）"
+          },
+          "totalTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的总 Token 数（不可用时为 null）"
+          },
+          "upstreamHttpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上游供应商返回异常时的脱敏 HTTP 状态码（正常时为 null）"
+          },
+          "llmCalls": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本轮实际发起的远端主模型请求次数"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮执行模式快照（LLM / LOCAL_FALLBACK / LOCAL_RETRIEVAL_DEMO）"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮降级或改写告警提示快照（无告警时为 null）"
+          },
+          "vectorDegraded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮向量检索是否发生降级（true/false）"
+          },
+          "vectorDegradeReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "向量检索降级原因编码（未降级时为 null）"
+          }
+        },
+        "description": "导购单轮模型来源、GenUI 解析与降级诊断元数据（脱敏）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiTurnDiagnosticsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "answerSource",
+          "fallbackReason",
+          "genUiParseStatus",
+          "droppedBlockCount",
+          "providerHost",
+          "model",
+          "promptTokens",
+          "completionTokens",
+          "totalTokens",
+          "upstreamHttpStatus",
+          "llmCalls",
+          "mode",
+          "warning",
+          "vectorDegraded",
+          "vectorDegradeReason"
+        ],
+        "x-nullable-fields": [
+          "fallbackReason",
+          "providerHost",
+          "model",
+          "promptTokens",
+          "completionTokens",
+          "totalTokens",
+          "upstreamHttpStatus",
+          "mode",
+          "warning",
+          "vectorDegraded",
+          "vectorDegradeReason"
+        ],
+        "title": "导购单轮模型来源、GenUI 解析与降级诊断元数据（脱敏）"
+      },
       "AuditLogPageResponseDTO": {
         "type": "object",
         "properties": {
@@ -28913,6 +29093,17 @@
               }
             ],
             "description": "有序穿插的生成式 UI 内容块列表（Markdown 文本块与服务端水合组件块；旧端可继续只读 answer 与 proposal）"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnDiagnosticsResponseDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导购单轮模型来源、GenUI 解析状态与降级归因元数据（脱敏，不含凭据或提示词）"
           }
         },
         "description": "AI 智能导购问答结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ChatResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -28926,13 +29117,15 @@
           "proposal",
           "latencyMs",
           "budgetMaxCent",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "x-nullable-fields": [
           "warning",
           "proposal",
           "budgetMaxCent",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "title": "AI 智能导购问答结果响应"
       },
@@ -30392,6 +30585,17 @@
               }
             ],
             "description": "持久化还原的有序内容块列表（历史旧消息或撤权隐藏时为空数组或 null）"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnDiagnosticsResponseDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "持久化还原的导购单轮模型来源、GenUI 解析与降级归因元数据（旧历史消息为 null）"
           }
         },
         "description": "导购会话单条消息响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MessageResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -30402,10 +30606,12 @@
           "createdAt",
           "citations",
           "citationStatus",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "x-nullable-fields": [
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "title": "导购会话单条消息响应"
       },

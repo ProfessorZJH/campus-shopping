@@ -22,7 +22,9 @@ public final class ShoppingAnswerPolicy {
         "(?:退款|退货|售后|发票|保修|规则|政策|流程|说明|须知|怎么(?!样)|如何|怎样|能否|是否|能不能).{0,12}(?:退款|退货|售后|发票|保修|规则|政策|流程|说明|须知)" +
             "|(?:退款|退货|售后|发票|保修|营业|配送|支付|付款|自提|取货).{0,8}(?:怎么(?!样)|如何|怎样|流程|规则|政策|说明|须知|多久|什么时候|哪里|能否|是否|能不能)"
     );
-    private static final Pattern FAKE_EXECUTION = Pattern.compile("已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|已自动加购|已帮你下单");
+    private static final Pattern FAKE_EXECUTION = Pattern.compile(
+        "(?<!未)(?<!不)(?<!没)(?<!尚未)(?<!不会自动)(?:已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|已自动加购|已帮你下单)"
+    );
 
     private ShoppingAnswerPolicy() {}
 

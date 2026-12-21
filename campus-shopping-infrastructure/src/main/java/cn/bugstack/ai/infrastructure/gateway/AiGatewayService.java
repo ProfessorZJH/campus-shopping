@@ -71,8 +71,8 @@ public class AiGatewayService {
     @Value("${campus.ai.circuit-breaker.open-duration-seconds:15}")
     private int circuitBreakerOpenDurationSeconds = 15;
 
-    @Value("${campus.ai.circuit-breaker.slow-call-threshold-ms:15000}")
-    private long circuitBreakerSlowCallThresholdMs = 15_000L;
+    @Value("${campus.ai.circuit-breaker.slow-call-threshold-ms:75000}")
+    private long circuitBreakerSlowCallThresholdMs = 75_000L;
 
     @Resource
     private ObjectMapper mapper;

@@ -18,4 +18,5 @@ public class MessageResponseDTO {
     private List<CitationResponseDTO> citations;
     private String citationStatus;
     private List<MessageBlockResponseDTO> blocks;
+    private AiTurnDiagnosticsResponseDTO diagnostics;
 }

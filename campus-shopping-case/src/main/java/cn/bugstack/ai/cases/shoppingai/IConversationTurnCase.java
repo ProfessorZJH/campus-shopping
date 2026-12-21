@@ -25,6 +25,11 @@ public interface IConversationTurnCase {
         return false;
     }
 
+    /** 是否原生支持单轮脱敏诊断元数据持久化；默认 false 以向后兼容仅 mock 8 参重载的历史测试。 */
+    default boolean supportsTurnDiagnostics() {
+        return false;
+    }
+
     default ProposalVO complete(
         ConversationTurnVO turn,
         String question,
@@ -36,6 +41,20 @@ public interface IConversationTurnCase {
         String fingerprint
     ) {
         return complete(turn, question, answer, items, citations, expiresAt, fingerprint);
+    }
+
+    default ProposalVO complete(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        List<ProposalItemVO> items,
+        List<AiCitationVO> citations,
+        List<MessageBlockVO> blocks,
+        Instant expiresAt,
+        String fingerprint,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO diagnostics
+    ) {
+        return complete(turn, question, answer, items, citations, blocks, expiresAt, fingerprint);
     }
 
     default ProposalVO complete(ConversationTurnVO turn, String question, String answer, List<ProposalItemVO> items, Instant expiresAt, String fingerprint) {

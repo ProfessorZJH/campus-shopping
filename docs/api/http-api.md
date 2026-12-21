@@ -153,6 +153,10 @@
 
 `id`、`orderId`、`merchantId`、`status`、`reason`、`decisionReason`、`createdAt`、`evidenceImageUrl`
 
+### `AiTurnDiagnosticsResponseDTO`
+
+`answerSource`、`fallbackReason`、`genUiParseStatus`、`droppedBlockCount`、`providerHost`、`model`、`promptTokens`、`completionTokens`、`totalTokens`、`upstreamHttpStatus`、`llmCalls`、`mode`、`warning`、`vectorDegraded`、`vectorDegradeReason`
+
 ### `AuditLogPageResponseDTO`
 
 `items`、`size`、`hasNext`、`nextCursor`
@@ -187,7 +191,7 @@
 
 ### `ChatResponseDTO`
 
-`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`、`budgetMaxCent`、`blocks`
+`conversationId`、`answer`、`mode`、`retrievalMode`、`warning`、`citations`、`proposal`、`latencyMs`、`budgetMaxCent`、`blocks`、`diagnostics`
 
 ### `CheckoutItemDTO`
 
@@ -311,7 +315,7 @@
 
 ### `MessageResponseDTO`
 
-`id`、`role`、`content`、`createdAt`、`citations`、`citationStatus`、`blocks`
+`id`、`role`、`content`、`createdAt`、`citations`、`citationStatus`、`blocks`、`diagnostics`
 
 ### `ObservabilitySnapshotResponseDTO`
 

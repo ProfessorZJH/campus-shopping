@@ -115,6 +115,11 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
     }
 
     @Override
+    public boolean supportsTurnDiagnostics() {
+        return true;
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public ProposalVO complete(
         ConversationTurnVO turn,
@@ -125,6 +130,22 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         List<MessageBlockVO> blocks,
         Instant expiresAt,
         String fingerprint
+    ) {
+        return complete(turn, question, answer, items, citations, blocks, expiresAt, fingerprint, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ProposalVO complete(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        List<ProposalItemVO> items,
+        List<AiCitationVO> citations,
+        List<MessageBlockVO> blocks,
+        Instant expiresAt,
+        String fingerprint,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO diagnostics
     ) {
         ConversationTurnVO canonicalTurn = cleanTurn(turn);
         String cleanQuestion = cleanPrompt(question, "问题", MAX_QUESTION_LENGTH);
@@ -138,19 +159,27 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         // 将已落库 proposalId/commitReady/expiresAt/COMMITTED 回填到 proposal_cards 块，再写入用户/助手消息与引用；
         // 任一步骤失败触发 @Transactional 整体回滚，保证消息 blocks_json、提案与租约状态严格原子一致。
         if (safeItems.isEmpty()) {
-            if (safeBlocks.isEmpty()) {
+            if (safeBlocks.isEmpty() && diagnostics == null) {
                 conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint);
             } else {
-                conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, safeBlocks, cleanFingerprint);
+                conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint, () -> safeBlocks, diagnostics);
             }
             return null;
         }
         AtomicReference<ProposalVO> createdProposal = new AtomicReference<>();
-        conversations.appendTurn(canonicalTurn, cleanQuestion, cleanAnswer, safeCitations, cleanFingerprint, () -> {
-            ProposalVO proposal = proposals.create(canonicalTurn.userId(), canonicalTurn.conversationId(), safeItems, expiresAt);
-            createdProposal.set(proposal);
-            return GenUiBlockHydrator.bindCommittedProposal(safeBlocks, proposal);
-        });
+        conversations.appendTurn(
+            canonicalTurn,
+            cleanQuestion,
+            cleanAnswer,
+            safeCitations,
+            cleanFingerprint,
+            () -> {
+                ProposalVO proposal = proposals.create(canonicalTurn.userId(), canonicalTurn.conversationId(), safeItems, expiresAt);
+                createdProposal.set(proposal);
+                return GenUiBlockHydrator.bindCommittedProposal(safeBlocks, proposal);
+            },
+            diagnostics
+        );
         return createdProposal.get();
     }
 
