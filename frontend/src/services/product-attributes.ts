@@ -641,10 +641,35 @@ export function formatOfferAttributeChips(raw: unknown): ProductAttributeChip[] 
 export const DEFAULT_LOCAL_RETRIEVAL_NOTICE =
   '当前处于基础检索降级模式（未接入大语言模型）：仅基于关键词、商品属性标签与库存/预算规则提供确定性筛选结果。';
 
-export function resolveGuideDegradedNotice(mode: unknown, warning?: unknown): string {
+export const DEFAULT_LOCAL_FALLBACK_NOTICE =
+  '远程模型本轮调用异常，已自动降级为本地检索推荐；未执行任何购物操作。';
+
+export function resolveGuideDegradedNotice(
+  mode: unknown,
+  warning?: unknown,
+  diagnostics?: {
+    answerSource?: string | null;
+    fallbackReason?: string | null;
+    genUiParseStatus?: string | null;
+  } | null,
+): string {
   const m = String(mode || '').trim();
   const w = String(warning || '').trim();
-  if (m === 'LOCAL_RETRIEVAL_DEMO') {
+  const source = String(diagnostics?.answerSource || '').trim();
+  if (source === 'RULE_FAST_PATH') {
+    return w;
+  }
+  if (source === 'GUARDRAIL_REWRITE') {
+    return w || '模型输出未通过实时权限或库存复验，已切换为服务端核验结果。';
+  }
+  if (source === 'REAL_LLM_PARSE_FALLBACK') {
+    return w || '真实模型已生成导购说明，部分结构化 UI 块解析失败，已使用实时权威卡片兜底展示。';
+  }
+  if (m === 'LOCAL_FALLBACK' || source === 'LOCAL_FALLBACK') {
+    if (!w) return DEFAULT_LOCAL_FALLBACK_NOTICE;
+    return w.includes('降级') || w.includes('兜底') ? w : `本地检索兜底：${w}`;
+  }
+  if (m === 'LOCAL_RETRIEVAL_DEMO' || source === 'LLM_UNCONFIGURED') {
     if (!w) return DEFAULT_LOCAL_RETRIEVAL_NOTICE;
     return w.includes('降级') || w.includes('基础检索') ? w : `基础检索降级模式：${w}`;
   }

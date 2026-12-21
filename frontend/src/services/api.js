@@ -310,27 +310,43 @@ export async function stream(
         throw fail('流式响应超过大小限制', 'RESPONSE', response.status);
     }
   };
+  const idleTimeoutMs = 95_000;
   try {
     while (true) {
+      if (signal?.aborted) break;
       let chunk;
+      let idleTimer = null;
       try {
-        chunk = await reader.read();
+        chunk = await Promise.race([
+          reader.read(),
+          new Promise((_, reject) => {
+            idleTimer = setTimeout(
+              () => reject(fail('流式响应超时，请稍后重试', 'TIMEOUT', 0)),
+              idleTimeoutMs,
+            );
+          }),
+        ]);
       } catch (err) {
         requireIdentity(stamp, expectedActor);
-        if (err?.name === 'AbortError') throw err;
+        if (err?.name === 'AbortError' || err?.code === 'TIMEOUT') throw err;
         throw fail('流式连接中断，请稍后重试', 'NETWORK', 0);
+      } finally {
+        if (idleTimer !== null) clearTimeout(idleTimer);
       }
       buffer += decoder.decode(chunk.value || new Uint8Array(), { stream: !chunk.done });
       let end;
       while ((end = buffer.indexOf('\n')) >= 0) {
+        if (signal?.aborted) break;
         const line = buffer.slice(0, end).replace(/\r$/, '');
         buffer = buffer.slice(end + 1);
         await consume(line);
       }
-      if (chunk.done) break;
+      if (chunk.done || signal?.aborted) break;
     }
-    if (buffer) await consume(buffer.replace(/\r$/, ''));
-    await dispatch();
+    if (!signal?.aborted) {
+      if (buffer) await consume(buffer.replace(/\r$/, ''));
+      await dispatch();
+    }
   } finally {
     await reader.cancel().catch(() => {});
   }

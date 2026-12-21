@@ -268,6 +268,7 @@ export default {
     const proposal = ref(null);
     const mode = ref('');
     const modeWarning = ref('');
+    const modeDiagnostics = ref(null);
     const error = ref('');
     const historyOpen = ref(false);
     const conversations = ref([]);
@@ -288,6 +289,7 @@ export default {
     const streamingText = ref('');
     const displayedStreamingText = ref('');
     const streamingGenUiBlocks = ref([]);
+    const liveHasPendingProposalUi = ref(false);
     const previewItems = ref([]);
     const previewCitations = ref([]);
     const reconnecting = ref(false);
@@ -530,6 +532,7 @@ export default {
       streamingText.value = '';
       displayedStreamingText.value = '';
       streamingGenUiBlocks.value = [];
+      liveHasPendingProposalUi.value = false;
       previewItems.value = [];
       previewCitations.value = [];
       reconnecting.value = false;
@@ -714,6 +717,7 @@ export default {
       proposalFeedback.value = '';
       mode.value = '';
       modeWarning.value = '';
+      modeDiagnostics.value = null;
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
@@ -977,6 +981,7 @@ export default {
           : []
         : finalBlocks;
 
+      modeDiagnostics.value = answer.diagnostics || null;
       const assistantMsg = {
         id: answer.messageId || nextMessageId('assistant'),
         role: 'assistant',
@@ -994,6 +999,11 @@ export default {
           latencyMs: answer.latencyMs,
           mode: answer.mode,
           retrievalMode: answer.retrievalMode,
+          answerSource: answer.diagnostics?.answerSource ?? null,
+          fallbackReason: answer.diagnostics?.fallbackReason ?? null,
+          genUiParseStatus: answer.diagnostics?.genUiParseStatus ?? null,
+          model: answer.diagnostics?.model ?? null,
+          totalTokens: answer.diagnostics?.totalTokens ?? null,
           itemCount: nextProposal?.items?.length || 0,
           candidateCount: capturedStageSnapshot?.candidateCount ?? null,
           merchantCount: capturedStageSnapshot?.merchantCount ?? null,
@@ -1103,15 +1113,46 @@ export default {
       const preservePriorOnEmpty = Boolean(options?.preservePriorOnEmpty);
       store.conversationId = id;
       persistActiveConversationId(id, currentActorId());
-      const mappedMessages = snapshot.messages.map((m, idx) => ({
-        id: m.id || `hist-${id}-${idx}`,
-        role: m.role,
-        content: m.content,
-        blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
-        citations: citationsOf(m),
-        citationStatus: m.citationStatus || 'NONE',
-        time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
-      }));
+      const mappedMessages = snapshot.messages.map((m, idx) => {
+        const diag = m.diagnostics && typeof m.diagnostics === 'object' ? m.diagnostics : null;
+        return {
+          id: m.id || `hist-${id}-${idx}`,
+          role: m.role,
+          content: m.content,
+          blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
+          warning: m.role === 'assistant' ? diag?.warning || '' : '',
+          citations: citationsOf(m),
+          citationStatus: m.citationStatus || 'NONE',
+          time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
+          traceMeta:
+            m.role === 'assistant' && diag
+              ? {
+                  mode: diag.mode || undefined,
+                  answerSource: diag.answerSource ?? null,
+                  fallbackReason: diag.fallbackReason ?? null,
+                  genUiParseStatus: diag.genUiParseStatus ?? null,
+                  model: diag.model ?? null,
+                  totalTokens: diag.totalTokens ?? null,
+                }
+              : undefined,
+        };
+      });
+      const lastAssistantSnap = [...snapshot.messages]
+        .reverse()
+        .find((m) => m.role === 'assistant');
+      const lastDiag =
+        lastAssistantSnap?.diagnostics && typeof lastAssistantSnap.diagnostics === 'object'
+          ? lastAssistantSnap.diagnostics
+          : null;
+      if (lastDiag) {
+        mode.value = lastDiag.mode || '';
+        modeWarning.value = lastDiag.warning || '';
+        modeDiagnostics.value = lastDiag;
+      } else if (!preservePriorOnEmpty || snapshot.messages.length > 0) {
+        mode.value = '';
+        modeWarning.value = '';
+        modeDiagnostics.value = null;
+      }
       const lastUser = [...snapshot.messages].reverse().find((m) => m.role === 'user');
       lastQuestionText.value = lastUser?.content || '';
       const snapProposal = snapshot.proposal;
@@ -1409,6 +1450,7 @@ export default {
       const stamp = ++conversationEpoch;
       const identity = store.identityVersion;
       const actor = currentActorId();
+      const hadConversationBeforeTurn = Boolean(store.conversationId);
       const knownCount = messages.value.length;
       const knownLastMessage = messages.value[messages.value.length - 1] || null;
       input.value = '';
@@ -1528,6 +1570,17 @@ export default {
           },
           onBlocksChange: (nextBlocks) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
+            if (
+              Array.isArray(nextBlocks) &&
+              nextBlocks.some(
+                (b) =>
+                  b &&
+                  b.kind === 'ui' &&
+                  (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+              )
+            ) {
+              liveHasPendingProposalUi.value = true;
+            }
             liveBlockPacer.pushBlocks(nextBlocks || []);
           },
           onDelta: (_chunk, accumulated) => {
@@ -1539,21 +1592,28 @@ export default {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             const replacement = resetEvent?.streamedText ?? '';
             const reason = String(resetEvent?.reason || '');
-            const hasReplacementBlocks =
-              Array.isArray(resetEvent?.replacementBlocks) &&
-              resetEvent.replacementBlocks.length > 0;
+            const replacementBlocks = Array.isArray(resetEvent?.replacementBlocks)
+              ? resetEvent.replacementBlocks
+              : [];
+            liveHasPendingProposalUi.value = replacementBlocks.some(
+              (b) =>
+                b &&
+                b.kind === 'ui' &&
+                (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+            );
+            const hasReplacementBlocks = replacementBlocks.length > 0;
             const isReconcileReset =
               (Boolean(replacement) || hasReplacementBlocks) && !reason.includes('ABORTED');
             streamingText.value = replacement;
             if (isReconcileReset) {
               livePacer.pushTarget(replacement);
               if (Array.isArray(resetEvent?.replacementBlocks)) {
-                liveBlockPacer.reconcile(resetEvent.replacementBlocks);
+                liveBlockPacer.reconcile(replacementBlocks);
               }
             } else {
               livePacer.reset(replacement);
               if (Array.isArray(resetEvent?.replacementBlocks)) {
-                liveBlockPacer.reset(resetEvent.replacementBlocks);
+                liveBlockPacer.reset(replacementBlocks);
               } else {
                 liveBlockPacer.reset([]);
               }
@@ -1638,6 +1698,10 @@ export default {
           error.value = formatGuideTurnError(err);
           lastFailedQuestion.value = rawText;
           removeMessageById(userMsgId);
+          if (!hadConversationBeforeTurn && messages.value.length === 0 && store.conversationId) {
+            store.conversationId = '';
+            persistActiveConversationId('', actor);
+          }
           input.value = rawText;
           restoreRetryFocus = true;
           if (isUnauthenticatedError(err)) {
@@ -1909,6 +1973,7 @@ export default {
       proposalFeedback.value = '';
       mode.value = '';
       modeWarning.value = '';
+      modeDiagnostics.value = null;
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
@@ -2350,11 +2415,19 @@ export default {
         .map((id) => GUIDE_QUICK_ATTRIBUTE_FILTERS.find((f) => f.id === id)?.queryPhrase || '')
         .filter(Boolean),
     );
-    const degradedNotice = computed(() =>
-      mode.value === 'LOCAL_RETRIEVAL_DEMO'
-        ? resolveGuideDegradedNotice(mode.value, modeWarning.value)
-        : '',
-    );
+    const degradedNotice = computed(() => {
+      const source = modeDiagnostics.value?.answerSource || '';
+      if (
+        mode.value === 'LOCAL_RETRIEVAL_DEMO' ||
+        mode.value === 'LOCAL_FALLBACK' ||
+        source === 'GUARDRAIL_REWRITE' ||
+        source === 'REAL_LLM_PARSE_FALLBACK' ||
+        source === 'LOCAL_FALLBACK'
+      ) {
+        return resolveGuideDegradedNotice(mode.value, modeWarning.value, modeDiagnostics.value);
+      }
+      return '';
+    });
     const hasActiveConstraints = computed(
       () =>
         (activeBudgetCent.value && activeBudgetCent.value > 0) ||
@@ -2598,6 +2671,7 @@ export default {
       streamingText,
       displayedStreamingText,
       streamingGenUiBlocks,
+      liveHasPendingProposalUi,
       previewItems,
       previewCitations,
       reconnecting,
@@ -2867,6 +2941,7 @@ export default {
             :stage-trail="stageTrail"
             :streaming-text="displayedStreamingText"
             :streaming-gen-ui-blocks="streamingGenUiBlocks"
+            :live-has-pending-proposal-ui="liveHasPendingProposalUi"
             :error="error"
             :preview="preview"
             :preview-items="previewItems"

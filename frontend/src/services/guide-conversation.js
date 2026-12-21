@@ -530,6 +530,7 @@ export function createGuideConversationTransport({
     let latestPreview = null;
     let activeRevision = 1;
     let seenBlockEvents = false;
+    let seenLegacyDelta = false;
     let blocks = [];
     const cloneBlocks = () =>
       blocks.map((b) => ({
@@ -587,16 +588,21 @@ export function createGuideConversationTransport({
           }
           const incomingRevision = extractRevision(safePayload, safeData);
           if (event === 'stage') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             const stageMeta = normalizeStageEvent(safePayload, safeData);
             if (isCurrent() && !signal?.aborted) {
               onStage?.(stageMeta.stage, stageMeta.label, stageMeta);
             }
           } else if (event === 'progress') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             const rawBytes = Number(safeData?.bytes ?? safePayload.bytes ?? 0);
             const safeBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
             if (isCurrent() && !signal?.aborted) onProgress?.(safeBytes);
           } else if (event === 'proposal_preview') {
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
             latestPreview = normalizeProposalPreview(safePayload);
             if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
           } else if (
@@ -653,6 +659,12 @@ export function createGuideConversationTransport({
                     text: chunk,
                     props: null,
                   });
+                }
+                if (!seenLegacyDelta) {
+                  streamedText = blocks
+                    .filter((b) => b && b.kind === 'markdown')
+                    .map((b) => b.text || '')
+                    .join('\n\n');
                 }
                 emitBlocksSnapshot();
               }
@@ -766,6 +778,7 @@ export function createGuideConversationTransport({
             }
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
+              seenLegacyDelta = true;
               streamedText += chunk;
               if (!seenBlockEvents) {
                 const existing = blocks.find((b) => b.id === 'blk-md-0');
@@ -790,6 +803,7 @@ export function createGuideConversationTransport({
               onDelta?.(chunk, streamedText);
             }
           } else if (event === 'completed') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             completed = true;
             const reconciled = reconcileStreamedAnswer(streamedText, safeData || {});
             const finalBlocks = normalizeMessageBlocks(
@@ -805,9 +819,11 @@ export function createGuideConversationTransport({
               });
             }
           } else if (event === 'cancelled') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             cancelled = true;
             if (isCurrent() && !signal?.aborted) onCancelled?.();
           } else if (event === 'error' || event === 'failed') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             throw failedEventError(safePayload);
           }
         },

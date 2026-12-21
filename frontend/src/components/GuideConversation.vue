@@ -42,6 +42,11 @@ export interface TraceMeta {
   latencyMs?: number;
   mode?: string;
   retrievalMode?: string;
+  answerSource?: string | null;
+  fallbackReason?: string | null;
+  genUiParseStatus?: string | null;
+  model?: string | null;
+  totalTokens?: number | null;
   itemCount?: number;
   candidateCount?: number | null;
   merchantCount?: number | null;
@@ -149,6 +154,7 @@ const props = withDefaults(
     multiStore?: boolean;
     budgetMaxCent?: number | null;
     proposalExpiresAt?: string | null;
+    liveHasPendingProposalUi?: boolean;
     isMobile?: boolean;
   }>(),
   {
@@ -176,6 +182,7 @@ const props = withDefaults(
     multiStore: false,
     budgetMaxCent: null,
     proposalExpiresAt: null,
+    liveHasPendingProposalUi: false,
     isMobile: false,
   },
 );
@@ -390,18 +397,24 @@ function formatLatency(ms?: number): string {
   return `${(num / 1000).toFixed(1)}s`;
 }
 
-function modeBadgeText(mode?: string): string {
-  if (!mode || mode === 'LLM') return '';
-  if (mode === 'LOCAL_RETRIEVAL_DEMO') return '基础检索降级模式';
-  if (mode === 'LOCAL_FALLBACK') return '基础检索兜底';
+function modeBadgeText(metaOrMode?: TraceMeta | string): string {
+  const mode = typeof metaOrMode === 'string' ? metaOrMode : metaOrMode?.mode;
+  const source = typeof metaOrMode === 'string' ? '' : String(metaOrMode?.answerSource || '');
+  const parseStatus =
+    typeof metaOrMode === 'string' ? '' : String(metaOrMode?.genUiParseStatus || '');
+  if (source === 'LOCAL_FALLBACK' || mode === 'LOCAL_FALLBACK') return '模型故障·本地兜底';
+  if (source === 'GUARDRAIL_REWRITE') return '实时核验改写';
+  if (source === 'REAL_LLM_PARSE_FALLBACK' || parseStatus === 'FALLBACK_BLOCKS') {
+    return mode === 'LLM' ? '模型文本·兜底卡片' : '基础检索降级模式';
+  }
+  if (source === 'RULE_FAST_PATH') return '规则快路径';
+  if (mode === 'LOCAL_RETRIEVAL_DEMO' || source === 'LLM_UNCONFIGURED') return '基础检索降级模式';
+  if (source === 'REAL_LLM' && parseStatus === 'PARTIAL_DROPPED') return '部分UI块已跳过';
   return '';
 }
 
-function friendlyWarning(raw?: string, mode?: string): string {
-  if (mode === 'LOCAL_RETRIEVAL_DEMO') {
-    return resolveGuideDegradedNotice(mode, raw);
-  }
-  return String(raw || '').trim();
+function friendlyWarning(raw?: string, mode?: string, traceMeta?: TraceMeta): string {
+  return resolveGuideDegradedNotice(mode, raw, traceMeta || null);
 }
 
 const liveStreamingMarkdownBlock = computed<GenUiBlock>(() => ({
@@ -466,6 +479,7 @@ function completedTracePillText(message: Message): string {
 
 function shouldShowCompletedTrace(message: Message): boolean {
   if (message.role === 'user' || !message.traceMeta) return false;
+  if (modeBadgeText(message.traceMeta)) return true;
   return (
     Number(message.traceMeta.itemCount || 0) > 0 ||
     Number(message.traceMeta.candidateCount || 0) > 0 ||
@@ -475,13 +489,14 @@ function shouldShowCompletedTrace(message: Message): boolean {
 
 const liveStreamingHasProposalUi = computed(
   () =>
-    hasLiveInterleavedBlocks.value &&
-    props.streamingGenUiBlocks.some(
-      (b) =>
-        b &&
-        b.kind === 'ui' &&
-        (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
-    ),
+    props.liveHasPendingProposalUi ||
+    (hasLiveInterleavedBlocks.value &&
+      props.streamingGenUiBlocks.some(
+        (b) =>
+          b &&
+          b.kind === 'ui' &&
+          (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+      )),
 );
 
 function hasStructuredBlocks(message: Message): boolean {
@@ -981,8 +996,8 @@ watch(
                 <Icon name="check" :size="10" :stroke="2.5" />
               </span>
               <span class="guide-thinking-label">{{ completedTracePillText(message) }}</span>
-              <span v-if="modeBadgeText(message.traceMeta?.mode)" class="guide-mode-pill">
-                {{ modeBadgeText(message.traceMeta?.mode) }}
+              <span v-if="modeBadgeText(message.traceMeta)" class="guide-mode-pill">
+                {{ modeBadgeText(message.traceMeta) }}
               </span>
               <span class="guide-thinking-caret" aria-hidden="true">
                 <Icon name="chevronDown" :size="13" />
@@ -1153,11 +1168,12 @@ watch(
 
           <div
             v-if="
-              !message.streamingReveal && friendlyWarning(message.warning, message.traceMeta?.mode)
+              !message.streamingReveal &&
+              friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta)
             "
             class="message-warning"
           >
-            {{ friendlyWarning(message.warning, message.traceMeta?.mode) }}
+            {{ friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta) }}
           </div>
 
           <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards 块时渲染（如演示预览或旧后端） -->
