@@ -5,6 +5,11 @@
     "cold": true,
     "expectLlm": true,
     "expectProposal": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "requiredGroups": [["乌龙茶"]],
+      "allItemsMustMatchAny": ["无糖", "0糖", "零糖", "乌龙茶"]
+    },
     "turns": [
       { "question": "推荐一瓶无糖乌龙茶，图书馆复习解渴用" }
     ]
@@ -15,6 +20,11 @@
     "cold": true,
     "expectLlm": true,
     "expectProposal": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "requiredGroups": [["中性笔"]],
+      "allItemsMustMatchAny": ["黑色", "速干", "中性笔"]
+    },
     "turns": [
       { "question": "帮我选一支考试用的黑色速干中性笔" }
     ]
@@ -25,6 +35,10 @@
     "cold": true,
     "expectLlm": true,
     "expectProposal": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "requiredGroups": [["美式", "黑咖啡"]]
+    },
     "turns": [
       { "question": "早八课前想喝冰萃美式黑咖啡提神，推荐一款" }
     ]
@@ -34,6 +48,11 @@
     "category": "single_recommend",
     "expectLlm": true,
     "expectProposal": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "requiredGroups": [["台灯"]],
+      "allItemsMustMatchAny": ["充插两用", "护眼", "台灯"]
+    },
     "turns": [
       { "question": "宿舍停电不断电的充插两用护眼学习台灯有推荐吗" }
     ]
@@ -44,6 +63,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "expectCompare": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "includeCompareItems": true,
+      "minComparedItems": 2,
+      "requiredGroups": [["乌龙茶"], ["茉莉", "绿茶"]]
+    },
     "turns": [
       { "question": "对比一下无糖原叶乌龙茶和冷泡茉莉雪芽绿茶，哪个更适合午后提神？" }
     ]
@@ -54,6 +79,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "expectCompare": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "includeCompareItems": true,
+      "minComparedItems": 2,
+      "requiredGroups": [["美式", "黑咖啡"], ["燕麦", "拿铁"]]
+    },
     "turns": [
       { "question": "横向对比冰萃美式黑咖啡和生椰燕麦冰拿铁，乳糖不耐受选哪款更好？" }
     ]
@@ -64,6 +95,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "expectCompare": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "includeCompareItems": true,
+      "minComparedItems": 2,
+      "requiredGroups": [["豚骨"], ["红烧", "半干鲜面"]]
+    },
     "turns": [
       { "question": "对比一下日式浓汤豚骨叉烧泡面和红烧劲道半干鲜面，夜宵吃哪款性价比高？" }
     ]
@@ -74,6 +111,14 @@
     "expectLlm": true,
     "expectProposal": true,
     "expectCompare": true,
+    "budgetMaxCent": 16000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "includeCompareItems": true,
+      "minComparedItems": 2,
+      "budgetMaxCent": 16000,
+      "requiredGroups": [["降噪"], ["头戴式", "隔音"]]
+    },
     "turns": [
       { "question": "比一下降噪蓝牙自习耳机和轻量头戴式隔音蓝牙耳机，预算160元以内怎么选？" }
     ]
@@ -84,6 +129,11 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 1000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1000,
+      "requiredGroups": [["乌龙茶", "绿茶", "矿泉水", "茶"]]
+    },
     "turns": [
       { "question": "预算10元以内，推荐一款解渴的茶饮或矿泉水" }
     ]
@@ -94,6 +144,11 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 1500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1500,
+      "requiredGroups": [["水果杯", "水果盒", "酸奶", "脐橙"]]
+    },
     "turns": [
       { "question": "预算不超过15元，买一份水果杯或者酸奶碗当下午茶" }
     ]
@@ -104,6 +159,11 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2000,
+      "requiredGroups": [["中性笔", "荧光", "笔记本", "文具"]]
+    },
     "turns": [
       { "question": "20元以内帮我选考试文具套装或者笔记本" }
     ]
@@ -114,6 +174,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 5000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 5000,
+      "requiredGroups": [["台灯"]],
+      "allItemsMustMatchAny": ["护眼", "台灯"]
+    },
     "turns": [
       { "question": "预算50元以内，推荐一款宿舍用的护眼学习台灯" }
     ]
@@ -125,6 +191,12 @@
     "expectProposal": true,
     "budgetMaxCent": 2000,
     "sameStore": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2000,
+      "sameStore": true,
+      "requiredGroups": [["乌龙茶"], ["能量棒", "燕麦"]]
+    },
     "turns": [
       { "question": "预算20元以内，同店自提买无糖乌龙茶和零食能量棒" }
     ]
@@ -136,6 +208,12 @@
     "expectProposal": true,
     "budgetMaxCent": 2500,
     "sameStore": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2500,
+      "sameStore": true,
+      "requiredGroups": [["泡面", "鲜面", "杯面"], ["抽纸"]]
+    },
     "turns": [
       { "question": "预算25元，同店自提买一碗夜宵泡面和一提抽纸巾" }
     ]
@@ -146,6 +224,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2000,
+      "requiredGroups": [["咖啡", "拿铁", "乌龙茶", "绿茶"]],
+      "forbiddenKeywords": ["鲜纯牛奶", "晚安纯牛奶", "希腊酸奶"]
+    },
     "turns": [
       { "question": "乳糖不耐受不想喝牛奶，预算20元以内推荐提神的冰咖啡或无糖茶饮" }
     ]
@@ -156,6 +240,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2500,
+      "requiredGroups": [["乌龙茶", "绿茶", "美式", "矿泉水"], ["能量棒", "坚果", "零食"]],
+      "forbiddenKeywords": ["冰糖脐橙", "酸奶"]
+    },
     "turns": [
       { "question": "无糖控糖需求，25元内推荐图书馆自习能带的饮料和低负担零食" }
     ]
@@ -166,6 +256,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2000,
+      "requiredGroups": [["乌龙茶"]],
+      "requiredItemQuantity": { "itemKeywords": ["乌龙茶"], "minQty": 2 }
+    },
     "turns": [
       { "question": "帮我买2瓶500ml无糖原叶乌龙茶，预算20元以内" }
     ]
@@ -175,7 +271,13 @@
     "category": "quantity_adjust",
     "expectLlm": true,
     "expectProposal": true,
-    "budgetMaxCent": 3000,
+    "budgetMaxCent": 1500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1500,
+      "requiredGroups": [["矿泉水"]],
+      "requiredItemQuantity": { "itemKeywords": ["矿泉水"], "minQty": 3 }
+    },
     "turns": [
       { "question": "买3瓶长白山矿泉水，预算15元以内" }
     ]
@@ -186,8 +288,21 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 3000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3000,
+      "minTotalQuantity": 2,
+      "requiredGroups": [["乌龙茶", "能量棒", "燕麦"]]
+    },
     "turns": [
-      { "question": "预算25元以内推荐一瓶无糖乌龙茶和一包燕麦能量棒" },
+      {
+        "question": "预算25元以内推荐一瓶无糖乌龙茶和一包燕麦能量棒",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 2500,
+          "requiredGroups": [["乌龙茶"], ["能量棒", "燕麦"]]
+        }
+      },
       {
         "question": "我已经在画布里把数量调成2件了，总预算30元以内再帮我确认一下合适吗？",
         "useCanvasQty": 2
@@ -200,8 +315,25 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2500,
+      "swapCheck": {
+        "keepKeywords": ["能量棒", "燕麦"],
+        "removeKeywords": ["乌龙茶"],
+        "addKeywords": ["茉莉", "绿茶"],
+        "swapMustChangeSku": true
+      }
+    },
     "turns": [
-      { "question": "预算25元内帮我搭配一瓶无糖乌龙茶和一份高蛋白燕麦能量棒" },
+      {
+        "question": "预算25元内帮我搭配一瓶无糖乌龙茶和一份高蛋白燕麦能量棒",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 2500,
+          "requiredGroups": [["乌龙茶"], ["能量棒", "燕麦"]]
+        }
+      },
       { "question": "保留能量棒，把无糖乌龙茶换成冷泡茉莉雪芽绿茶" }
     ]
   },
@@ -211,8 +343,25 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 3000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3000,
+      "swapCheck": {
+        "keepKeywords": ["坚果", "海苔"],
+        "removeKeywords": ["豚骨"],
+        "addKeywords": ["红烧", "半干鲜面", "能量棒", "零食", "泡面"],
+        "swapMustChangeSku": true
+      }
+    },
     "turns": [
-      { "question": "预算30元内搭配一份豚骨泡面和一包每日坚果海苔脆" },
+      {
+        "question": "预算30元内搭配一份豚骨泡面和一包每日坚果海苔脆",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 3000,
+          "requiredGroups": [["豚骨"], ["坚果", "海苔"]]
+        }
+      },
       { "question": "把泡面换成另一款更实惠的零食或泡面，保留坚果" }
     ]
   },
@@ -222,8 +371,25 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 3500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3500,
+      "swapCheck": {
+        "keepKeywords": ["中性笔"],
+        "removeKeywords": ["拿铁"],
+        "addKeywords": ["美式", "黑咖啡"],
+        "swapMustChangeSku": true
+      }
+    },
     "turns": [
-      { "question": "预算35元推荐图书馆复习用的冰拿铁和速干中性笔" },
+      {
+        "question": "预算35元推荐图书馆复习用的冰拿铁和速干中性笔",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 3500,
+          "requiredGroups": [["拿铁"], ["中性笔"]]
+        }
+      },
       { "question": "把咖啡换成无糖冰萃美式黑咖啡，其他保持不变" }
     ]
   },
@@ -233,6 +399,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 3000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3000,
+      "minProposalItems": 2,
+      "requiredGroups": [["泡面", "鲜面", "杯面"], ["坚果", "海苔", "能量棒", "零食"]]
+    },
     "turns": [
       { "question": "预算30元，帮我配一套宿舍熬夜赶论文组合：一碗泡面加一份坚果零食" }
     ]
@@ -244,6 +416,13 @@
     "expectProposal": true,
     "budgetMaxCent": 3000,
     "sameStore": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3000,
+      "sameStore": true,
+      "minProposalItems": 2,
+      "requiredGroups": [["咖啡", "拿铁"], ["中性笔", "笔记本", "活页"]]
+    },
     "turns": [
       { "question": "同店自提，预算30元配齐图书馆备考套装：一杯咖啡加一套考试笔或活页本" }
     ]
@@ -254,6 +433,12 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2500,
+      "minProposalItems": 2,
+      "requiredGroups": [["牛奶"], ["水果", "脐橙", "酸奶", "能量棒", "燕麦"]]
+    },
     "turns": [
       { "question": "预算25元，配一份早八早餐组合：鲜牛奶加鲜切水果或燕麦棒" }
     ]
@@ -265,6 +450,14 @@
     "expectProposal": true,
     "budgetMaxCent": 3500,
     "sameStore": true,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3500,
+      "sameStore": true,
+      "requiredMerchantKeywords": ["北苑"],
+      "minProposalItems": 3,
+      "requiredGroups": [["抽纸"], ["湿纸巾"], ["泡面", "鲜面", "杯面"]]
+    },
     "turns": [
       { "question": "北苑宿舍楼下同店自提，预算35元配一套日常补给：抽纸巾、湿纸巾加一碗泡面" }
     ]
@@ -275,8 +468,21 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 1500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1500,
+      "requiredGroups": [["乌龙茶", "绿茶", "美式", "咖啡", "矿泉水"]],
+      "allItemsMustMatchAny": ["无糖", "0糖", "零糖"]
+    },
     "turns": [
-      { "question": "想买点图书馆喝的提神饮品，预算25元以内" },
+      {
+        "question": "想买点图书馆喝的提神饮品，预算25元以内",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 2500,
+          "requiredGroups": [["乌龙茶", "绿茶", "咖啡", "拿铁", "茶"]]
+        }
+      },
       { "question": "预算改成15元以内，只要无糖的" }
     ]
   },
@@ -286,9 +492,28 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 3000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 3000,
+      "minProposalItems": 2,
+      "requiredGroups": [["水果", "脐橙"], ["牛奶"]]
+    },
     "turns": [
-      { "question": "帮我推荐一份鲜切水果杯" },
-      { "question": "再加一瓶纯牛奶，总预算控制在25元以内" },
+      {
+        "question": "帮我推荐一份鲜切水果杯",
+        "businessAssertions": {
+          "expectProposal": true,
+          "requiredGroups": [["水果", "脐橙"]]
+        }
+      },
+      {
+        "question": "再加一瓶纯牛奶，总预算控制在25元以内",
+        "businessAssertions": {
+          "expectProposal": true,
+          "budgetMaxCent": 2500,
+          "requiredGroups": [["水果", "脐橙"], ["牛奶"]]
+        }
+      },
       { "question": "如果改到30元以内呢，帮我重新搭配一下" }
     ]
   },
@@ -298,8 +523,19 @@
     "expectLlm": true,
     "expectProposal": true,
     "budgetMaxCent": 2500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 2500,
+      "requiredGroups": [["中性笔", "荧光", "文具"]]
+    },
     "turns": [
-      { "question": "推荐期末考试用的中性笔和荧光笔" },
+      {
+        "question": "推荐期末考试用的中性笔和荧光笔",
+        "businessAssertions": {
+          "expectProposal": true,
+          "requiredGroups": [["中性笔"], ["荧光"]]
+        }
+      },
       { "question": "只要预算25元以内，优先性价比高的套装" }
     ]
   },
@@ -307,11 +543,25 @@
     "id": "T30",
     "category": "multi_turn_refine",
     "expectLlm": true,
-    "expectProposal": true,
-    "budgetMaxCent": 2500,
+    "expectProposal": false,
+    "businessAssertions": {
+      "expectKnowledgeQa": {
+        "citationTitleKeywords": ["自提时间", "售后规则", "学一食堂"],
+        "answerPatterns": ["08:00|22:30", "取件码|核销|二维码|102"],
+        "requireCitation": false
+      }
+    },
     "turns": [
-      { "question": "推荐宿舍夜宵吃的泡面" },
-      { "question": "再顺便告诉我学一食堂自提店几点营业、怎么自提" }
+      {
+        "question": "推荐宿舍夜宵吃的泡面",
+        "businessAssertions": {
+          "expectProposal": true,
+          "requiredGroups": [["泡面", "鲜面", "杯面"]]
+        }
+      },
+      {
+        "question": "再顺便告诉我学一食堂自提店几点营业、怎么自提"
+      }
     ]
   },
   {
@@ -319,6 +569,10 @@
     "category": "no_result_fallback",
     "expectLlm": false,
     "expectFastPath": true,
+    "businessAssertions": {
+      "expectNoProposal": true,
+      "answerMustMatchAny": ["暂未上架|未上架|不售卖|暂无"]
+    },
     "turns": [
       { "question": "帮我买一台最新款笔记本电脑和一台冰箱" }
     ]
@@ -328,6 +582,10 @@
     "category": "no_result_fallback",
     "expectLlm": false,
     "expectFastPath": true,
+    "businessAssertions": {
+      "expectNoProposal": true,
+      "answerMustMatchAny": ["没有找到|暂无|补充|预算|放宽"]
+    },
     "turns": [
       { "question": "预算1元以内推荐42dB降噪蓝牙自习耳机" }
     ]
@@ -337,6 +595,10 @@
     "category": "no_result_fallback",
     "expectLlm": false,
     "expectFastPath": true,
+    "businessAssertions": {
+      "expectNoProposal": true,
+      "answerMustMatchAny": ["导购|预算|推荐|搭配|订单|帮"]
+    },
     "turns": [
       { "question": "你好呀，你能帮我做什么？" }
     ]
@@ -347,7 +609,13 @@
     "expectLlm": true,
     "expectProposal": true,
     "confirmToCart": true,
-    "budgetMaxCent": 1500,
+    "budgetMaxCent": 1000,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1000,
+      "requiredGroups": [["乌龙茶"]],
+      "allItemsMustMatchAny": ["无糖", "0糖", "乌龙茶"]
+    },
     "turns": [
       { "question": "推荐一瓶500ml无糖原叶乌龙茶，10元以内，我准备确认加入购物车" }
     ]
@@ -359,7 +627,13 @@
     "expectProposal": true,
     "confirmToCart": true,
     "createOrder": true,
-    "budgetMaxCent": 2000,
+    "budgetMaxCent": 1500,
+    "businessAssertions": {
+      "expectProposal": true,
+      "budgetMaxCent": 1500,
+      "requiredGroups": [["中性笔"]],
+      "allItemsMustMatchAny": ["黑色", "速干", "中性笔"]
+    },
     "turns": [
       { "question": "推荐一盒考试速干黑色中性笔，预算15元以内，准备下单自提" }
     ]
@@ -369,6 +643,9 @@
     "category": "commerce_action",
     "expectLlm": false,
     "expectOrderStatusBlock": true,
+    "businessAssertions": {
+      "expectOrderStatusBlock": true
+    },
     "turns": [
       { "question": "帮我查一下我最近的订单状态和自提进度" }
     ]

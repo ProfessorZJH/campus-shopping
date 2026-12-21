@@ -42,6 +42,9 @@ ROOT = Path(__file__).resolve().parents[4]
 BENCH_DIR = Path(__file__).resolve().parent
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+if str(BENCH_DIR) not in sys.path:
+    sys.path.insert(0, str(BENCH_DIR))
+from phase00_evaluator import COMPONENT_AUTHORITY_SPEC, evaluate_task, verify_authoritative_facts
 FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
@@ -331,10 +334,14 @@ def fetch_authoritative_catalog(conn) -> dict[str, dict]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT s.id, s.product_id, p.merchant_id, p.title, s.spec_key, s.price_cent,
-                   s.status, p.status, COALESCE(i.on_hand - i.reserved, 0) AS available
+            SELECT s.id, s.product_id, p.merchant_id, m.name, COALESCE(st.name, ''), m.status,
+                   p.title, p.description, p.category_code, s.spec_key, s.price_cent,
+                   s.status, p.status, COALESCE(i.on_hand - i.reserved, 0) AS available,
+                   COALESCE(CAST(p.attributes_json AS CHAR), '')
             FROM cat_sku s
             JOIN cat_product p ON p.id = s.product_id
+            JOIN mer_merchant m ON m.id = p.merchant_id
+            LEFT JOIN mer_store st ON st.merchant_id = p.merchant_id
             LEFT JOIN inv_stock_balance i ON i.sku_id = s.id
             """
         )
@@ -343,50 +350,37 @@ def fetch_authoritative_catalog(conn) -> dict[str, dict]:
                 "skuId": row[0],
                 "productId": row[1],
                 "merchantId": row[2],
-                "title": row[3],
-                "specKey": row[4],
-                "priceCent": int(row[5]),
-                "skuStatus": row[6],
-                "productStatus": row[7],
-                "available": int(row[8]),
+                "merchantName": row[3] or "",
+                "storeName": row[4] or "",
+                "merchantStatus": row[5] or "ACTIVE",
+                "title": row[6] or "",
+                "description": row[7] or "",
+                "categoryCode": row[8] or "",
+                "specKey": row[9] or "",
+                "priceCent": int(row[10]),
+                "skuStatus": row[11],
+                "productStatus": row[12],
+                "available": int(row[13]),
+                "attributesText": row[14] or "",
             }
     return sku_map
 
 
-def verify_authoritative_facts(completed: dict | None, auth_catalog: dict[str, dict]) -> dict:
-    if not completed:
-        return {"checkedSkus": 0, "validSkus": 0, "priceMismatches": 0, "stockMismatches": 0}
-    checked = valid = price_bad = stock_bad = 0
-    proposal = completed.get("proposal")
-    if isinstance(proposal, dict) and isinstance(proposal.get("items"), list):
-        for it in proposal["items"]:
-            sid = it.get("skuId")
-            checked += 1
-            truth = auth_catalog.get(sid)
-            if truth and truth["skuStatus"] == "ACTIVE" and truth["productStatus"] == "PUBLISHED":
-                valid += 1
-                if int(it.get("priceCent", -1)) != truth["priceCent"]:
-                    price_bad += 1
-                if it.get("available") is not None and int(it["available"]) != truth["available"]:
-                    stock_bad += 1
-    for blk in completed.get("blocks") or []:
-        if blk.get("kind") == "ui" and isinstance(blk.get("props"), dict):
-            for it in blk["props"].get("items") or []:
-                sid = it.get("skuId")
-                if not sid:
-                    continue
-                checked += 1
-                truth = auth_catalog.get(sid)
-                if truth and truth["skuStatus"] == "ACTIVE" and truth["productStatus"] == "PUBLISHED":
-                    valid += 1
-                    if int(it.get("priceCent", -1)) != truth["priceCent"]:
-                        price_bad += 1
-    return {
-        "checkedSkus": checked,
-        "validSkus": valid,
-        "priceMismatches": price_bad,
-        "stockMismatches": stock_bad,
-    }
+def fetch_public_document_ids(conn) -> set[str]:
+    doc_ids: set[str] = set()
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.id
+            FROM ai_document d
+            JOIN ai_knowledge_base b ON b.id = d.base_id
+            WHERE b.visibility = 'PUBLIC'
+            """
+        )
+        for row in cur.fetchall():
+            if row and row[0]:
+                doc_ids.add(str(row[0]))
+    return doc_ids
 
 
 def main() -> int:
@@ -426,7 +420,7 @@ def main() -> int:
         tasks = [t for t in tasks if t["id"] in pick_ids]
 
     out_path = Path(args.output) if args.output else (
-        BENCH_DIR / (f"results_{args.provider}_{len(tasks)}.json")
+        BENCH_DIR / (f"results_{args.provider}_{len(tasks)}_v2.json")
     )
 
     mysqld = find_mysqld()
@@ -587,8 +581,12 @@ def main() -> int:
         seed_mod.smoke_mod.Client.call = _wave4_seed_call
         seed_summary = seed_mod.seed_showcase(base_url, admin_user, admin_pwd)
         auth_catalog = fetch_authoritative_catalog(db_conn)
-        published_skus = [v for v in auth_catalog.values() if v["skuStatus"] == "ACTIVE" and v["productStatus"] == "PUBLISHED"]
-        print(f"      Seeded {len(published_skus)} active published SKUs across 4 stores.", flush=True)
+        allowed_public_doc_ids = fetch_public_document_ids(db_conn)
+        published_skus = [
+            v for v in auth_catalog.values()
+            if v["skuStatus"] == "ACTIVE" and v["productStatus"] == "PUBLISHED" and v["merchantStatus"] == "ACTIVE"
+        ]
+        print(f"      Seeded {len(published_skus)} active published SKUs across 4 stores ({len(allowed_public_doc_ids)} public docs).", flush=True)
 
         buyer = BuyerSession(base_url)
         buyer.register_and_login(f"p00_buyer_{secrets.token_hex(4)}", "BenchPass!" + secrets.token_hex(6), "Phase00 评测买家")
@@ -597,32 +595,64 @@ def main() -> int:
         print(f"[5/5] Executing {len(tasks)} real end-to-end tasks against {args.provider} ({llm_model}) ...", flush=True)
         task_results: list[dict] = []
         all_llm_ttft: list[float] = []
-        all_llm_first_ui: list[float] = []
+        all_llm_first_preview: list[float] = []
         all_llm_first_ui_block: list[float] = []
+        all_llm_first_ui_event: list[float] = []
         all_llm_total: list[float] = []
         cold_totals: list[float] = []
         warm_totals: list[float] = []
         commerce_action_ms: list[float] = []
+
+        # P1-04 complete call & usage counters
         total_llm_calls = 0
+        total_primary_llm_calls = 0
+        total_aux_llm_calls = 0
+        total_upstream_http_reqs = 0
+        total_retries = 0
+        total_succeeded_calls = 0
+        total_failed_calls = 0
+        total_usage_missing_calls = 0
         total_prompt_tokens = 0
         total_completion_tokens = 0
+        total_reasoning_tokens = 0
         total_tokens_sum = 0
+        any_reasoning_tokens = False
+        usage_status_counts: dict[str, int] = {}
+
+        # P1-01 five separated metric counters
+        protocol_ok_tasks = 0
+        real_llm_expected_turns = 0
+        real_llm_succeeded_turns = 0
         genui_ok_turns = 0
+        genui_partial_turns = 0
+        genui_fallback_turns = 0
         genui_llm_turns = 0
+        business_ok_tasks = 0
+        completed_tasks = 0
+        authoritative_ok_tasks = 0
+        failure_category_counts: dict[str, int] = {}
+
+        # P1-02 authoritative fact counters
         checked_skus_sum = 0
         valid_skus_sum = 0
+        tradable_skus_sum = 0
         price_mismatch_sum = 0
         stock_mismatch_sum = 0
+        quantity_violation_sum = 0
+        status_violation_sum = 0
+        aggregate_mismatch_sum = 0
+        unknown_component_sum = 0
+        citation_violation_sum = 0
+
         fallback_turns = 0
         error_turns = 0
         history_roundtrip_verified = 0
-        completed_tasks = 0
 
         for idx, task in enumerate(tasks, 1):
             conv_id: str | None = None
             last_proposal: dict | None = None
             turn_records: list[dict] = []
-            task_ok = True
+            turn_completed_payloads: list[dict | None] = []
 
             for t_idx, turn in enumerate(task["turns"]):
                 ui_state = None
@@ -637,66 +667,89 @@ def main() -> int:
                 res = buyer.stream_chat(turn["question"], conversation_id=conv_id, ui_state=ui_state)
                 if res.get("conversationId"):
                     conv_id = res["conversationId"]
-                comp = res.get("completed") or {}
+                comp = res.get("completed") if isinstance(res.get("completed"), dict) else {}
+                turn_completed_payloads.append(comp if comp else None)
                 diag = comp.get("diagnostics") if isinstance(comp.get("diagnostics"), dict) else {}
                 mode = comp.get("mode")
                 ans_source = diag.get("answerSource")
                 parse_status = diag.get("genUiParseStatus")
                 last_proposal = comp.get("proposal") if isinstance(comp.get("proposal"), dict) else last_proposal
 
-                auth_check = verify_authoritative_facts(comp, auth_catalog)
+                auth_check = verify_authoritative_facts(comp, auth_catalog, allowed_public_doc_ids=allowed_public_doc_ids)
                 checked_skus_sum += auth_check["checkedSkus"]
                 valid_skus_sum += auth_check["validSkus"]
+                tradable_skus_sum += auth_check["tradableSkus"]
                 price_mismatch_sum += auth_check["priceMismatches"]
                 stock_mismatch_sum += auth_check["stockMismatches"]
+                quantity_violation_sum += auth_check["quantityViolations"]
+                status_violation_sum += auth_check["statusViolations"]
+                aggregate_mismatch_sum += auth_check["aggregateMismatches"]
+                unknown_component_sum += auth_check["unknownComponentViolations"]
+                citation_violation_sum += auth_check["citationViolations"]
 
                 if res.get("terminalEvent") != "completed":
                     error_turns += 1
-                    task_ok = False
                 if mode == "LOCAL_FALLBACK" or ans_source == "LOCAL_FALLBACK":
                     fallback_turns += 1
 
                 calls = int(diag.get("llmCalls") or 0)
+                p_calls = int(diag.get("primaryLlmCalls") if diag.get("primaryLlmCalls") is not None else calls)
+                a_calls = int(diag.get("auxLlmCalls") or 0)
                 total_llm_calls += calls
-                if diag.get("promptTokens"):
+                total_primary_llm_calls += p_calls
+                total_aux_llm_calls += a_calls
+                total_upstream_http_reqs += int(diag.get("upstreamHttpRequests") if diag.get("upstreamHttpRequests") is not None else calls)
+                total_retries += int(diag.get("retryCount") or 0)
+                total_succeeded_calls += int(diag.get("succeededCalls") if diag.get("succeededCalls") is not None else (calls if mode == "LLM" else 0))
+                total_failed_calls += int(diag.get("failedCalls") or 0)
+                total_usage_missing_calls += int(diag.get("usageMissingCalls") or 0)
+                u_status = str(diag.get("usageStatus") or "NOT_APPLICABLE")
+                usage_status_counts[u_status] = usage_status_counts.get(u_status, 0) + 1
+                if diag.get("promptTokens") is not None:
                     total_prompt_tokens += int(diag["promptTokens"])
-                if diag.get("completionTokens"):
+                if diag.get("completionTokens") is not None:
                     total_completion_tokens += int(diag["completionTokens"])
-                if diag.get("totalTokens"):
+                if diag.get("reasoningTokens") is not None:
+                    any_reasoning_tokens = True
+                    total_reasoning_tokens += int(diag["reasoningTokens"])
+                if diag.get("totalTokens") is not None:
                     total_tokens_sum += int(diag["totalTokens"])
 
-                if task.get("expectLlm"):
-                    if mode == "LLM" and calls >= 1:
+                if task.get("expectLlm") and turn.get("expectLlm", True):
+                    real_llm_expected_turns += 1
+                    if mode == "LLM" and ans_source in ("REAL_LLM", "REAL_LLM_PARSE_FALLBACK") and p_calls >= 1:
+                        real_llm_succeeded_turns += 1
                         genui_llm_turns += 1
                         if parse_status == "OK":
                             genui_ok_turns += 1
+                        elif parse_status == "PARTIAL_DROPPED":
+                            genui_partial_turns += 1
+                        elif parse_status == "FALLBACK_BLOCKS":
+                            genui_fallback_turns += 1
                         if res.get("ttftMs") is not None:
                             all_llm_ttft.append(float(res["ttftMs"]))
-                        if res.get("firstUiMs") is not None:
-                            all_llm_first_ui.append(float(res["firstUiMs"]))
+                        if res.get("firstPreviewMs") is not None:
+                            all_llm_first_preview.append(float(res["firstPreviewMs"]))
                         if res.get("firstUiBlockMs") is not None:
                             all_llm_first_ui_block.append(float(res["firstUiBlockMs"]))
+                        if res.get("firstUiMs") is not None:
+                            all_llm_first_ui_event.append(float(res["firstUiMs"]))
                         all_llm_total.append(float(res["totalMs"]))
                         if task.get("cold") and t_idx == 0:
                             cold_totals.append(float(res["totalMs"]))
                         else:
                             warm_totals.append(float(res["totalMs"]))
-                    else:
-                        task_ok = False
-
-                if auth_check["priceMismatches"] > 0 or auth_check["stockMismatches"] > 0:
-                    task_ok = False
 
                 turn_records.append(
                     {
                         "turnIndex": t_idx,
                         "question": turn["question"],
                         "terminalEvent": res.get("terminalEvent"),
-                        "ttftMs": res.get("ttftMs"),
-                        "firstPreviewMs": res.get("firstPreviewMs"),
-                        "firstUiBlockMs": res.get("firstUiBlockMs"),
-                        "firstUiMs": res.get("firstUiMs"),
-                        "totalMs": res.get("totalMs"),
+                        "timeToFirstTextDeltaMs": res.get("ttftMs"),
+                        "timeToFirstPreviewEventMs": res.get("firstPreviewMs"),
+                        "timeToFirstGenUiBlockMs": res.get("firstUiBlockMs"),
+                        "firstUiEventMs": res.get("firstUiMs"),
+                        "fullResponseMs": res.get("totalMs"),
                         "mode": mode,
                         "warning": comp.get("warning") or "",
                         "diagnostics": diag,
@@ -714,73 +767,91 @@ def main() -> int:
                     }
                 )
 
-            # Verify final task expectations
-            last_turn = turn_records[-1]
-            if task.get("expectProposal") and last_turn["proposalItemCount"] == 0:
-                task_ok = False
-            if task.get("budgetMaxCent") and last_turn["proposalTotalCent"] > int(task["budgetMaxCent"]):
-                task_ok = False
-            if task.get("expectOrderStatusBlock") and "order_status" not in last_turn["blockComponents"]:
-                task_ok = False
-            if task.get("expectFastPath") and last_turn["diagnostics"].get("answerSource") != "RULE_FAST_PATH":
-                task_ok = False
-
             # Real commerce action verification (proposal confirm -> cart -> optional checkout)
             commerce_meta = None
-            if task.get("confirmToCart") and isinstance(last_proposal, dict) and last_proposal.get("id"):
-                try:
-                    t_c0 = time.perf_counter()
-                    sku_ids = [it["skuId"] for it in last_proposal["items"]]
-                    buyer.post_json(
-                        f"/api/v1/ai/proposals/{last_proposal['id']}/confirm",
-                        {"selectedSkuIds": sku_ids},
-                    )
-                    confirm_ms = round((time.perf_counter() - t_c0) * 1000.0, 1)
-                    commerce_action_ms.append(confirm_ms)
-                    cart_resp = buyer.get_json("/api/v1/cart")
-                    cart_items = cart_resp.get("data") or []
-                    cart_skus = {c["skuId"] for c in cart_items}
-                    if not set(sku_ids).issubset(cart_skus):
-                        task_ok = False
-                    commerce_meta = {"proposalId": last_proposal["id"], "confirmMs": confirm_ms, "cartItemCount": len(cart_items)}
-                    if task.get("createOrder"):
-                        first_item = next((c for c in cart_items if c["skuId"] in set(sku_ids)), None)
-                        if first_item is not None:
-                            merchant_id = first_item["merchantId"]
-                            checkout_items = [
-                                {
-                                    "skuId": c["skuId"],
-                                    "quantity": int(c["quantity"]),
-                                    "expectedPriceCent": int(c["priceCent"]),
-                                    "expectedVersion": int(c["quoteVersion"]),
-                                }
-                                for c in cart_items
-                                if c["merchantId"] == merchant_id and c["skuId"] in set(sku_ids)
-                            ]
-                            t_o0 = time.perf_counter()
-                            order_resp = buyer.post_json(
-                                "/api/v1/orders",
-                                {
-                                    "merchantId": merchant_id,
-                                    "items": checkout_items,
-                                    "buyerRemark": "Phase 00 benchmark checkout",
-                                },
-                                idempotency_key=uuid.uuid4().hex,
-                            )
-                            order_ms = round((time.perf_counter() - t_o0) * 1000.0, 1)
-                            commerce_action_ms.append(order_ms)
-                            created_order = order_resp.get("data")
-                            commerce_meta["orderMs"] = order_ms
-                            commerce_meta["orderId"] = created_order.get("orderId") if isinstance(created_order, dict) else None
-                            if not commerce_meta["orderId"]:
-                                task_ok = False
-                    # Refresh authoritative catalog snapshot after stock reservation
-                    auth_catalog = fetch_authoritative_catalog(db_conn)
-                except Exception as c_exc:
-                    task_ok = False
-                    commerce_meta = {"error": type(c_exc).__name__, "detail": str(c_exc)[:200]}
+            commerce_ok = True
+            if task.get("confirmToCart"):
+                if isinstance(last_proposal, dict) and last_proposal.get("id") and last_proposal.get("items"):
+                    try:
+                        t_c0 = time.perf_counter()
+                        sku_ids = [it["skuId"] for it in last_proposal["items"]]
+                        buyer.post_json(
+                            f"/api/v1/ai/proposals/{last_proposal['id']}/confirm",
+                            {"selectedSkuIds": sku_ids},
+                        )
+                        confirm_ms = round((time.perf_counter() - t_c0) * 1000.0, 1)
+                        commerce_action_ms.append(confirm_ms)
+                        cart_resp = buyer.get_json("/api/v1/cart")
+                        cart_items = cart_resp.get("data") or []
+                        cart_skus = {c["skuId"] for c in cart_items}
+                        if not set(sku_ids).issubset(cart_skus):
+                            commerce_ok = False
+                        commerce_meta = {"proposalId": last_proposal["id"], "confirmMs": confirm_ms, "cartItemCount": len(cart_items)}
+                        if task.get("createOrder"):
+                            first_item = next((c for c in cart_items if c["skuId"] in set(sku_ids)), None)
+                            if first_item is not None:
+                                merchant_id = first_item["merchantId"]
+                                checkout_items = [
+                                    {
+                                        "skuId": c["skuId"],
+                                        "quantity": int(c["quantity"]),
+                                        "expectedPriceCent": int(c["priceCent"]),
+                                        "expectedVersion": int(c["quoteVersion"]),
+                                    }
+                                    for c in cart_items
+                                    if c["merchantId"] == merchant_id and c["skuId"] in set(sku_ids)
+                                ]
+                                t_o0 = time.perf_counter()
+                                order_resp = buyer.post_json(
+                                    "/api/v1/orders",
+                                    {
+                                        "merchantId": merchant_id,
+                                        "items": checkout_items,
+                                        "buyerRemark": "Phase 00.1 benchmark checkout",
+                                    },
+                                    idempotency_key=uuid.uuid4().hex,
+                                )
+                                order_ms = round((time.perf_counter() - t_o0) * 1000.0, 1)
+                                commerce_action_ms.append(order_ms)
+                                created_order = order_resp.get("data")
+                                commerce_meta["orderMs"] = order_ms
+                                commerce_meta["orderId"] = created_order.get("orderId") if isinstance(created_order, dict) else None
+                                if not commerce_meta["orderId"]:
+                                    commerce_ok = False
+                            else:
+                                commerce_ok = False
+                    except Exception as c_exc:
+                        commerce_ok = False
+                        commerce_meta = {"error": type(c_exc).__name__, "detail": str(c_exc)[:200]}
+                else:
+                    commerce_ok = False
+                    commerce_meta = {"error": "NO_PROPOSAL_TO_CONFIRM"}
 
-            # Verify history diagnostics roundtrip on MySQL persistence (sample every 5th task + all fallback/commerce tasks)
+            ev = evaluate_task(
+                task,
+                turn_completed_payloads,
+                turn_records,
+                auth_catalog,
+                commerce_ok=commerce_ok,
+                allowed_public_doc_ids=allowed_public_doc_ids,
+            )
+            # Refresh authoritative catalog snapshot AFTER evaluating current task (so order stock reservation applies to subsequent tasks)
+            if task.get("createOrder") and commerce_ok:
+                auth_catalog = fetch_authoritative_catalog(db_conn)
+            if ev["protocolOk"]:
+                protocol_ok_tasks += 1
+            if ev["authoritativeOk"]:
+                authoritative_ok_tasks += 1
+            if ev["businessOk"]:
+                business_ok_tasks += 1
+            if ev["endToEndOk"]:
+                completed_tasks += 1
+            elif ev["failureCategory"]:
+                fc = ev["failureCategory"]
+                failure_category_counts[fc] = failure_category_counts.get(fc, 0) + 1
+
+            # Verify history diagnostics roundtrip on MySQL persistence
+            last_turn = turn_records[-1]
             history_checked = False
             if conv_id and (idx % 5 == 1 or task["category"] in ("commerce_action", "no_result_fallback")):
                 hist_resp = buyer.get_json(f"/api/v1/ai/conversations/{conv_id}/messages")
@@ -792,14 +863,13 @@ def main() -> int:
                         history_checked = True
                         history_roundtrip_verified += 1
 
-            if task_ok:
-                completed_tasks += 1
             print(
                 f"  [{idx:02d}/{len(tasks):02d}] {task['id']} ({task['category']}) "
-                f"ok={task_ok} mode={last_turn['mode']} src={last_turn['diagnostics'].get('answerSource')} "
-                f"parse={last_turn['diagnostics'].get('genUiParseStatus')} "
-                f"ttft={last_turn['ttftMs']}ms ui={last_turn['firstUiMs']}ms total={last_turn['totalMs']}ms "
-                f"tok={last_turn['diagnostics'].get('totalTokens')}",
+                f"e2e={ev['endToEndOk']} biz={ev['businessOk']} auth={ev['authoritativeOk']} "
+                f"src={last_turn['diagnostics'].get('answerSource')} parse={last_turn['diagnostics'].get('genUiParseStatus')} "
+                f"ttft={last_turn['timeToFirstTextDeltaMs']}ms total={last_turn['fullResponseMs']}ms "
+                f"tok={last_turn['diagnostics'].get('totalTokens')} calls={last_turn['diagnostics'].get('primaryLlmCalls')}+{last_turn['diagnostics'].get('auxLlmCalls')} "
+                f"{('FAIL=' + str(ev['failureCategory'])) if not ev['endToEndOk'] else ''}",
                 flush=True,
             )
             task_results.append(
@@ -807,7 +877,18 @@ def main() -> int:
                     "id": task["id"],
                     "category": task["category"],
                     "cold": bool(task.get("cold")),
-                    "passed": task_ok,
+                    "passed": ev["endToEndOk"],
+                    "evaluation": {
+                        "protocolOk": ev["protocolOk"],
+                        "realLlmOk": ev["realLlmOk"],
+                        "authoritativeOk": ev["authoritativeOk"],
+                        "businessOk": ev["businessOk"],
+                        "endToEndOk": ev["endToEndOk"],
+                        "modeFailures": ev["modeFailures"],
+                        "businessFailures": ev["businessFailures"],
+                        "failureCategory": ev["failureCategory"],
+                        "failureDetail": ev["failureDetail"],
+                    },
                     "historyDiagnosticsPersisted": history_checked,
                     "commerceAction": commerce_meta,
                     "turns": turn_records,
@@ -820,7 +901,6 @@ def main() -> int:
             "帮我详细对比无糖乌龙茶、冷泡茉莉绿茶、冰萃美式黑咖啡和生椰燕麦拿铁四款饮品的口感和适用场景",
             cancel_after_first_event=True,
         )
-        # Also spin up a tiny 1-request bad-key Python check through direct local FastAPI? Even better: test bad-key on separate port!
         bad_ai_port = free_port()
         bad_ai_env = ai_env.copy()
         bad_ai_env["LLM_API_KEY"] = "sk-invalid-phase00-probe-key-000000"
@@ -862,8 +942,9 @@ def main() -> int:
 
         total_turns = sum(len(r["turns"]) for r in task_results)
         report = {
+            "schemaVersion": "phase-00.1-v2",
             "generatedAt": datetime.now(timezone.utc).isoformat(),
-            "scope": "Real isolated MySQL 8.0 + Real Java Spring Boot + Real Python FastAPI + Real Remote LLM Provider (Zero Mock LLM)",
+            "scope": "Real isolated MySQL 8.0 + Real Java Spring Boot + Real Python FastAPI + Real Remote LLM Provider (Zero Mock LLM; Phase 00.1 semantic + schema-aware authoritative evaluator)",
             "environment": {
                 "os": platform.platform(),
                 "python": platform.python_version(),
@@ -877,46 +958,88 @@ def main() -> int:
                 "redisNote": "Isolated local benchmark disables Redis because no local redis-server binary is installed; Redis shared-state/security paths are separately verified by unit/CI suites.",
                 "candidateSkuCount": len(published_skus),
                 "merchantCount": 4,
+                "publicDocCount": len(allowed_public_doc_ids),
                 "taskCount": len(tasks),
                 "turnCount": total_turns,
             },
             "statisticalCaveat": (
                 f"Sample size N={len(all_llm_total)} real LLM turns (cold={len(cold_totals)}, warm={len(warm_totals)}). "
-                "P95/P99 on small samples (N<100) are empirical order statistics sensitive to single network/provider tail spikes and should not be extrapolated as large-scale production SLA."
+                "P95/P99 on small samples (N<100) are empirical order statistics sensitive to single network/provider tail spikes and should not be extrapolated as large-scale production SLA. "
+                "SSE arrival latencies measure backend/network transport only; browser DOM render and interactive timings are measured separately in results_browser_interactions.json."
             ),
+            "componentAuthoritySpec": COMPONENT_AUTHORITY_SPEC,
             "summary": {
-                "taskCompletionRate": round(completed_tasks / max(1, len(tasks)), 4),
+                # P1-01 Five Strictly Separated Metrics
+                "protocolExecutionSuccessRate": round(protocol_ok_tasks / max(1, len(tasks)), 4),
+                "protocolOkTasks": protocol_ok_tasks,
+                "realLlmCallSuccessRate": round(real_llm_succeeded_turns / max(1, real_llm_expected_turns), 4),
+                "realLlmSucceededTurns": real_llm_succeeded_turns,
+                "realLlmExpectedTurns": real_llm_expected_turns,
+                "genUiGenerationSuccessRate": round(genui_ok_turns / max(1, genui_llm_turns), 4),
+                "genUiOkTurns": genui_ok_turns,
+                "genUiPartialDroppedTurns": genui_partial_turns,
+                "genUiFallbackBlocksTurns": genui_fallback_turns,
+                "genUiLlmTurns": genui_llm_turns,
+                "businessRequirementSatisfactionRate": round(business_ok_tasks / max(1, len(tasks)), 4),
+                "businessOkTasks": business_ok_tasks,
+                "endToEndTaskCompletionRate": round(completed_tasks / max(1, len(tasks)), 4),
                 "completedTasks": completed_tasks,
                 "totalTasks": len(tasks),
                 "totalTurns": total_turns,
-                "totalLlmRequests": total_llm_calls,
+                "failureCategoryCounts": failure_category_counts,
+                # P1-04 Complete Model Call & Usage Accounting
+                "llmCallAccounting": {
+                    "primaryLlmCalls": total_primary_llm_calls,
+                    "auxLlmCalls": total_aux_llm_calls,
+                    "totalLogicalLlmCalls": total_llm_calls,
+                    "upstreamHttpRequests": total_upstream_http_reqs,
+                    "retryCount": total_retries,
+                    "succeededCalls": total_succeeded_calls,
+                    "failedCalls": total_failed_calls,
+                    "usageMissingCalls": total_usage_missing_calls,
+                    "usageStatusCounts": usage_status_counts,
+                },
                 "tokens": {
                     "promptTotal": total_prompt_tokens,
                     "completionTotal": total_completion_tokens,
+                    "reasoningTotal": total_reasoning_tokens if any_reasoning_tokens else None,
                     "total": total_tokens_sum,
-                    "meanPerLlmTurn": round(total_tokens_sum / max(1, genui_llm_turns), 1),
+                    "meanPerLogicalCall": round(total_tokens_sum / max(1, total_succeeded_calls - total_usage_missing_calls), 1)
+                    if (total_succeeded_calls - total_usage_missing_calls) > 0
+                    else None,
+                    "usageSource": "PROVIDER_USAGE" if total_tokens_sum > 0 else "UNKNOWN",
                 },
-                "genUiParseSuccessRate": round(genui_ok_turns / max(1, genui_llm_turns), 4),
-                "genUiOkTurns": genui_ok_turns,
-                "genUiLlmTurns": genui_llm_turns,
-                "productReferenceValidityRate": round(valid_skus_sum / max(1, checked_skus_sum), 4),
-                "checkedSkus": checked_skus_sum,
-                "validSkus": valid_skus_sum,
-                "authoritativePriceMismatches": price_mismatch_sum,
-                "authoritativeStockMismatches": stock_mismatch_sum,
+                # P1-02 Authoritative Fact Closed-Loop
+                "authoritativeFacts": {
+                    "authoritativeOkTasks": authoritative_ok_tasks,
+                    "checkedSkus": checked_skus_sum,
+                    "validSkus": valid_skus_sum,
+                    "tradableSkus": tradable_skus_sum,
+                    "productReferenceValidityRate": round(valid_skus_sum / max(1, checked_skus_sum), 4),
+                    "productTradabilityRate": round(tradable_skus_sum / max(1, checked_skus_sum), 4),
+                    "priceMismatches": price_mismatch_sum,
+                    "stockMismatches": stock_mismatch_sum,
+                    "quantityViolations": quantity_violation_sum,
+                    "statusViolations": status_violation_sum,
+                    "aggregateMismatches": aggregate_mismatch_sum,
+                    "unknownComponentViolations": unknown_component_sum,
+                    "citationViolations": citation_violation_sum,
+                },
                 "fallbackRate": round(fallback_turns / max(1, total_turns), 4),
                 "fallbackTurns": fallback_turns,
                 "errorRate": round(error_turns / max(1, total_turns), 4),
                 "errorTurns": error_turns,
                 "historyDiagnosticsRoundtripVerified": history_roundtrip_verified,
-                "latencyMs": {
-                    "ttft": summarize_series(all_llm_ttft),
-                    "firstValidUi": summarize_series(all_llm_first_ui),
-                    "firstGenUiBlock": summarize_series(all_llm_first_ui_block),
-                    "fullResponse": summarize_series(all_llm_total),
-                    "coldFullResponse": summarize_series(cold_totals),
-                    "warmFullResponse": summarize_series(warm_totals),
-                    "commerceAction": summarize_series(commerce_action_ms),
+                # P1-03 Accurately Named SSE Transport Latencies (Browser DOM render measured separately)
+                "sseTransportLatencyMs": {
+                    "timeToFirstTextDelta": summarize_series(all_llm_ttft),
+                    "timeToFirstPreviewEvent": summarize_series(all_llm_first_preview),
+                    "timeToFirstGenUiBlock": summarize_series(all_llm_first_ui_block),
+                    "timeToFirstUiEvent_legacyFirstValidUi": summarize_series(all_llm_first_ui_event),
+                    "fullResponseLatency": summarize_series(all_llm_total),
+                    "coldFullResponseLatency": summarize_series(cold_totals),
+                    "warmFullResponseLatency": summarize_series(warm_totals),
+                    "commerceActionApiLatency": summarize_series(commerce_action_ms),
                 },
             },
             "sixStateProbes": {
