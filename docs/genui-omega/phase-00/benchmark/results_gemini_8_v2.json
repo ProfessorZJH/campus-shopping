@@ -1,0 +1,1026 @@
+{
+  "schemaVersion": "phase-00.1-v2",
+  "generatedAt": "2026-12-21T03:46:44.817354+00:00",
+  "scope": "Real isolated MySQL 8.0 + Real Java Spring Boot + Real Python FastAPI + Real Remote LLM Provider (Zero Mock LLM; Phase 00.1 semantic + schema-aware authoritative evaluator)",
+  "environment": {
+    "os": "Windows-10-10.0.22631-SP0",
+    "python": "3.11.9",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "provider": "gemini",
+    "configuredModel": "gemini-3.5-flash-lite",
+    "providerHost": "generativelanguage.googleapis.com",
+    "proxyUsed": true,
+    "vectorBackend": "exact",
+    "redisEnabled": false,
+    "redisNote": "Isolated local benchmark disables Redis because no local redis-server binary is installed; Redis shared-state/security paths are separately verified by unit/CI suites.",
+    "candidateSkuCount": 44,
+    "merchantCount": 4,
+    "publicDocCount": 2,
+    "taskCount": 8,
+    "turnCount": 9
+  },
+  "statisticalCaveat": "Sample size N=7 real LLM turns (cold=1, warm=6). P95/P99 on small samples (N<100) are empirical order statistics sensitive to single network/provider tail spikes and should not be extrapolated as large-scale production SLA. SSE arrival latencies measure backend/network transport only; browser DOM render and interactive timings are measured separately in results_browser_interactions.json.",
+  "componentAuthoritySpec": {
+    "proposal_cards": {
+      "productFactsApplicable": true,
+      "itemListField": "items",
+      "requireAvailableField": true,
+      "requirePriceField": true,
+      "requireQuantityField": true,
+      "checkTotalCent": true,
+      "description": "提案商品卡片：须核验每个 SKU 存在、可交易、单价、库存、数量与总价。"
+    },
+    "compare_matrix": {
+      "productFactsApplicable": true,
+      "itemListField": "items",
+      "requireAvailableField": true,
+      "requirePriceField": true,
+      "requireQuantityField": false,
+      "checkMatrixRefs": true,
+      "description": "横向对比矩阵：须核验对比项 SKU、单价、库存及 winnerSkuId/lowestPriceSkuId/highestStockSkuId。"
+    },
+    "budget_meter": {
+      "productFactsApplicable": true,
+      "itemListField": "items",
+      "requireAvailableField": false,
+      "requirePriceField": true,
+      "requireQuantityField": true,
+      "checkBudgetSubtotals": true,
+      "description": "预算进度条：须核验条目 SKU、单价、数量、小计 subtotalCent 与 selectedCent；无库存字段。"
+    },
+    "citation_cards": {
+      "productFactsApplicable": false,
+      "description": "公开知识引用卡：无商品/价格/库存字段，仅核验文档来源不越权。"
+    },
+    "clarify_selector": {
+      "productFactsApplicable": false,
+      "description": "偏好澄清选择器：无商品/价格/库存字段。"
+    },
+    "order_status": {
+      "productFactsApplicable": false,
+      "description": "个人订单状态卡：由 Java 订单直查生成，无商品报价/库存字段。"
+    }
+  },
+  "summary": {
+    "protocolExecutionSuccessRate": 1.0,
+    "protocolOkTasks": 8,
+    "realLlmCallSuccessRate": 0.875,
+    "realLlmSucceededTurns": 7,
+    "realLlmExpectedTurns": 8,
+    "genUiGenerationSuccessRate": 1.0,
+    "genUiOkTurns": 7,
+    "genUiPartialDroppedTurns": 0,
+    "genUiFallbackBlocksTurns": 0,
+    "genUiLlmTurns": 7,
+    "businessRequirementSatisfactionRate": 0.75,
+    "businessOkTasks": 6,
+    "endToEndTaskCompletionRate": 0.75,
+    "completedTasks": 6,
+    "totalTasks": 8,
+    "totalTurns": 9,
+    "failureCategoryCounts": {
+      "BUSINESS_CONSTRAINT_UNMET": 1,
+      "INSUFFICIENT_PRODUCT_DATA": 1
+    },
+    "llmCallAccounting": {
+      "primaryLlmCalls": 7,
+      "auxLlmCalls": 1,
+      "totalLogicalLlmCalls": 8,
+      "upstreamHttpRequests": 8,
+      "retryCount": 0,
+      "succeededCalls": 7,
+      "failedCalls": 1,
+      "usageMissingCalls": 0,
+      "usageStatusCounts": {
+        "COMPLETE": 7,
+        "NOT_APPLICABLE": 2
+      }
+    },
+    "tokens": {
+      "promptTotal": 12356,
+      "completionTotal": 3382,
+      "reasoningTotal": null,
+      "total": 15738,
+      "meanPerLogicalCall": 2248.3,
+      "usageSource": "PROVIDER_USAGE"
+    },
+    "authoritativeFacts": {
+      "authoritativeOkTasks": 8,
+      "checkedSkus": 34,
+      "validSkus": 34,
+      "tradableSkus": 34,
+      "productReferenceValidityRate": 1.0,
+      "productTradabilityRate": 1.0,
+      "priceMismatches": 0,
+      "stockMismatches": 0,
+      "quantityViolations": 0,
+      "statusViolations": 0,
+      "aggregateMismatches": 0,
+      "unknownComponentViolations": 0,
+      "citationViolations": 0
+    },
+    "fallbackRate": 0.0,
+    "fallbackTurns": 0,
+    "errorRate": 0.0,
+    "errorTurns": 0,
+    "historyDiagnosticsRoundtripVerified": 1,
+    "sseTransportLatencyMs": {
+      "timeToFirstTextDelta": {
+        "count": 7,
+        "min": 1027.5,
+        "mean": 3598.9,
+        "p50": 3236.2,
+        "p95": 7259.8,
+        "p99": 7399.1,
+        "max": 7433.9
+      },
+      "timeToFirstPreviewEvent": {
+        "count": 7,
+        "min": 27.5,
+        "mean": 360.5,
+        "p50": 32.0,
+        "p95": 1608.0,
+        "p99": 2116.9,
+        "max": 2244.1
+      },
+      "timeToFirstGenUiBlock": {
+        "count": 7,
+        "min": 1661.6,
+        "mean": 4199.5,
+        "p50": 3869.9,
+        "p95": 7890.9,
+        "p99": 8197.8,
+        "max": 8274.5
+      },
+      "timeToFirstUiEvent_legacyFirstValidUi": {
+        "count": 7,
+        "min": 27.5,
+        "mean": 360.5,
+        "p50": 32.0,
+        "p95": 1608.0,
+        "p99": 2116.9,
+        "max": 2244.1
+      },
+      "fullResponseLatency": {
+        "count": 7,
+        "min": 1716.4,
+        "mean": 4482.5,
+        "p50": 4120.0,
+        "p95": 8285.5,
+        "p99": 8434.1,
+        "max": 8471.2
+      },
+      "coldFullResponseLatency": {
+        "count": 1,
+        "min": 1716.4,
+        "mean": 1716.4,
+        "p50": 1716.4,
+        "p95": 1716.4,
+        "p99": 1716.4,
+        "max": 1716.4
+      },
+      "warmFullResponseLatency": {
+        "count": 6,
+        "min": 1754.7,
+        "mean": 4943.5,
+        "p50": 4790.3,
+        "p95": 8316.5,
+        "p99": 8440.2,
+        "max": 8471.2
+      },
+      "commerceActionApiLatency": {
+        "count": 0,
+        "min": null,
+        "mean": null,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  },
+  "sixStateProbes": {
+    "userCancelProbe": {
+      "terminalEvent": "cancelled",
+      "errorCode": "AI0007",
+      "totalMs": 29.6
+    },
+    "invalidKeyProviderFailureProbe": {
+      "mode": "LOCAL_FALLBACK",
+      "warning": "远程模型调用失败（UPSTREAM_HTTP_400），已降级为本地检索推荐；未执行任何购物操作。",
+      "diagnostics": {
+        "answerSource": "LOCAL_FALLBACK",
+        "fallbackReason": "UPSTREAM_HTTP_400",
+        "genUiParseStatus": "FALLBACK_BLOCKS",
+        "droppedBlockCount": 0,
+        "providerHost": "generativelanguage.googleapis.com",
+        "model": "gemini-3.5-flash-lite",
+        "primaryLlmCalls": 1,
+        "auxLlmCalls": 0,
+        "llmCalls": 1,
+        "upstreamHttpRequests": 1,
+        "retryCount": 0,
+        "succeededCalls": 0,
+        "failedCalls": 1,
+        "promptTokens": null,
+        "completionTokens": null,
+        "reasoningTokens": null,
+        "totalTokens": null,
+        "usageMissingCalls": 0,
+        "usageStatus": "NOT_APPLICABLE",
+        "usageSource": "NOT_APPLICABLE",
+        "upstreamHttpStatus": 400
+      }
+    }
+  },
+  "tasks": [
+    {
+      "id": "T01",
+      "category": "single_recommend",
+      "cold": true,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "推荐一瓶无糖乌龙茶，图书馆复习解渴用",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 1245.8,
+          "timeToFirstPreviewEventMs": 123.8,
+          "timeToFirstGenUiBlockMs": 1661.6,
+          "firstUiEventMs": 123.8,
+          "fullResponseMs": 1716.4,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1811,
+            "completionTokens": 239,
+            "reasoningTokens": null,
+            "totalTokens": 2050,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 600,
+          "blockComponents": [
+            "proposal_cards",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 2,
+            "validSkus": 2,
+            "tradableSkus": 2,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "proposal_cards"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T05",
+      "category": "multi_compare",
+      "cold": false,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "对比一下无糖原叶乌龙茶和冷泡茉莉雪芽绿茶，哪个更适合午后提神？",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 1027.5,
+          "timeToFirstPreviewEventMs": 36.3,
+          "timeToFirstGenUiBlockMs": 1724.4,
+          "firstUiEventMs": 36.3,
+          "fullResponseMs": 1754.7,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1947,
+            "completionTokens": 439,
+            "reasoningTokens": null,
+            "totalTokens": 2386,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 3,
+          "proposalTotalCent": 3310,
+          "blockComponents": [
+            "compare_matrix",
+            "proposal_cards",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 8,
+            "validSkus": 8,
+            "tradableSkus": 8,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "compare_matrix",
+              "proposal_cards"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T09",
+      "category": "budget_constraint",
+      "cold": false,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算10元以内，推荐一款解渴的茶饮或矿泉水",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 6853.6,
+          "timeToFirstPreviewEventMs": 30.5,
+          "timeToFirstGenUiBlockMs": 6995.9,
+          "firstUiEventMs": 30.5,
+          "fullResponseMs": 7852.2,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1800,
+            "completionTokens": 528,
+            "reasoningTokens": null,
+            "totalTokens": 2328,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 200,
+          "blockComponents": [
+            "budget_meter",
+            "proposal_cards",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 3,
+            "validSkus": 3,
+            "tradableSkus": 3,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "budget_meter",
+              "proposal_cards"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T13",
+      "category": "multi_filter",
+      "cold": false,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算20元以内，同店自提买无糖乌龙茶和零食能量棒",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 1118.9,
+          "timeToFirstPreviewEventMs": 32.0,
+          "timeToFirstGenUiBlockMs": 1775.2,
+          "firstUiEventMs": 32.0,
+          "fullResponseMs": 2002.4,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1568,
+            "completionTokens": 518,
+            "reasoningTokens": null,
+            "totalTokens": 2086,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 1790,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "tradableSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "proposal_cards",
+              "budget_meter"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "item_swap",
+      "cold": false,
+      "passed": false,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": false,
+        "endToEndOk": false,
+        "modeFailures": [],
+        "businessFailures": [
+          "final:SWAP_NEW_ITEM_MISSING:['茉莉', '绿茶']"
+        ],
+        "failureCategory": "BUSINESS_CONSTRAINT_UNMET",
+        "failureDetail": "Swap/lock business assertion unmet: [\"final:SWAP_NEW_ITEM_MISSING:['茉莉', '绿茶']\"]"
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算25元内帮我搭配一瓶无糖乌龙茶和一份高蛋白燕麦能量棒",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 3236.2,
+          "timeToFirstPreviewEventMs": 27.5,
+          "timeToFirstGenUiBlockMs": 3869.9,
+          "firstUiEventMs": 27.5,
+          "fullResponseMs": 4120.0,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1571,
+            "completionTokens": 513,
+            "reasoningTokens": null,
+            "totalTokens": 2084,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 1790,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "tradableSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "proposal_cards",
+              "budget_meter"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        },
+        {
+          "turnIndex": 1,
+          "question": "保留能量棒，把无糖乌龙茶换成冷泡茉莉雪芽绿茶",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 7433.9,
+          "timeToFirstPreviewEventMs": 2244.1,
+          "timeToFirstGenUiBlockMs": 8274.5,
+          "firstUiEventMs": 2244.1,
+          "fullResponseMs": 8471.2,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 2071,
+            "completionTokens": 535,
+            "reasoningTokens": null,
+            "totalTokens": 2606,
+            "upstreamHttpStatus": null,
+            "llmCalls": 2,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 1,
+            "upstreamHttpRequests": 2,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 1,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 2190,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 3,
+            "validSkus": 3,
+            "tradableSkus": 3,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "proposal_cards",
+              "budget_meter"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T24",
+      "category": "bundle_recommend",
+      "cold": false,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "同店自提，预算30元配齐图书馆备考套装：一杯咖啡加一套考试笔或活页本",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 4276.6,
+          "timeToFirstPreviewEventMs": 29.4,
+          "timeToFirstGenUiBlockMs": 5095.2,
+          "firstUiEventMs": 29.4,
+          "fullResponseMs": 5460.6,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1588,
+            "completionTokens": 610,
+            "reasoningTokens": null,
+            "totalTokens": 2198,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "primaryLlmCalls": 1,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 1,
+            "retryCount": 0,
+            "succeededCalls": 1,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "COMPLETE",
+            "usageSource": "PROVIDER_USAGE",
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 2670,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "tradableSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [
+              "proposal_cards",
+              "budget_meter"
+            ],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T31",
+      "category": "no_result_fallback",
+      "cold": false,
+      "passed": true,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": true,
+        "authoritativeOk": true,
+        "businessOk": true,
+        "endToEndOk": true,
+        "modeFailures": [],
+        "businessFailures": [],
+        "failureCategory": null,
+        "failureDetail": null
+      },
+      "historyDiagnosticsPersisted": true,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "帮我买一台最新款笔记本电脑和一台冰箱",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 26.2,
+          "timeToFirstPreviewEventMs": null,
+          "timeToFirstGenUiBlockMs": 29.2,
+          "firstUiEventMs": 29.2,
+          "fullResponseMs": 43.8,
+          "mode": "LOCAL_RETRIEVAL_DEMO",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "RULE_FAST_PATH",
+            "fallbackReason": "RULE_FAST_PATH_OOC",
+            "genUiParseStatus": "NOT_APPLICABLE",
+            "droppedBlockCount": 0,
+            "providerHost": null,
+            "model": null,
+            "promptTokens": null,
+            "completionTokens": null,
+            "reasoningTokens": null,
+            "totalTokens": null,
+            "upstreamHttpStatus": null,
+            "llmCalls": 0,
+            "primaryLlmCalls": 0,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 0,
+            "retryCount": 0,
+            "succeededCalls": 0,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "NOT_APPLICABLE",
+            "usageSource": "NOT_APPLICABLE",
+            "mode": "LOCAL_RETRIEVAL_DEMO",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 0,
+          "proposalTotalCent": 0,
+          "blockComponents": [
+            "clarify_selector"
+          ],
+          "authCheck": {
+            "checkedSkus": 0,
+            "validSkus": 0,
+            "tradableSkus": 0,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [],
+            "skippedNonProductComponents": [
+              "clarify_selector"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "T34",
+      "category": "commerce_action",
+      "cold": false,
+      "passed": false,
+      "evaluation": {
+        "protocolOk": true,
+        "realLlmOk": false,
+        "authoritativeOk": true,
+        "businessOk": false,
+        "endToEndOk": false,
+        "modeFailures": [
+          "turn[0]:NOT_REAL_LLM:mode=LOCAL_RETRIEVAL_DEMO:src=RULE_FAST_PATH:reason=RULE_FAST_PATH_SPEC_CONFLICT"
+        ],
+        "businessFailures": [
+          "final:MISSING_PROPOSAL",
+          "final:REQUIRED_GROUP_MISSING[0]:['乌龙茶']"
+        ],
+        "failureCategory": "INSUFFICIENT_PRODUCT_DATA",
+        "failureDetail": "Strict symbolic spec check conflicted with seeded product spec metadata (RULE_FAST_PATH_SPEC_CONFLICT)"
+      },
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": {
+        "error": "NO_PROPOSAL_TO_CONFIRM"
+      },
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "推荐一瓶500ml无糖原叶乌龙茶，10元以内，我准备确认加入购物车",
+          "terminalEvent": "completed",
+          "timeToFirstTextDeltaMs": 29.3,
+          "timeToFirstPreviewEventMs": null,
+          "timeToFirstGenUiBlockMs": 32.7,
+          "firstUiEventMs": 32.7,
+          "fullResponseMs": 56.4,
+          "mode": "LOCAL_RETRIEVAL_DEMO",
+          "warning": "规格要求冲突或无法核实。",
+          "diagnostics": {
+            "answerSource": "RULE_FAST_PATH",
+            "fallbackReason": "RULE_FAST_PATH_SPEC_CONFLICT",
+            "genUiParseStatus": "NOT_APPLICABLE",
+            "droppedBlockCount": 0,
+            "providerHost": null,
+            "model": null,
+            "promptTokens": null,
+            "completionTokens": null,
+            "reasoningTokens": null,
+            "totalTokens": null,
+            "upstreamHttpStatus": null,
+            "llmCalls": 0,
+            "primaryLlmCalls": 0,
+            "auxLlmCalls": 0,
+            "upstreamHttpRequests": 0,
+            "retryCount": 0,
+            "succeededCalls": 0,
+            "failedCalls": 0,
+            "usageMissingCalls": 0,
+            "usageStatus": "NOT_APPLICABLE",
+            "usageSource": "NOT_APPLICABLE",
+            "mode": "LOCAL_RETRIEVAL_DEMO",
+            "warning": "规格要求冲突或无法核实。",
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [
+            "BLOCKS_RECONCILED"
+          ],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 0,
+          "proposalTotalCent": 0,
+          "blockComponents": [
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 0,
+            "validSkus": 0,
+            "tradableSkus": 0,
+            "priceMismatches": 0,
+            "stockMismatches": 0,
+            "quantityViolations": 0,
+            "statusViolations": 0,
+            "aggregateMismatches": 0,
+            "unknownComponentViolations": 0,
+            "citationViolations": 0,
+            "checkedComponents": [],
+            "skippedNonProductComponents": [
+              "citation_cards"
+            ],
+            "violations": [],
+            "authoritativeOk": true
+          }
+        }
+      ]
+    }
+  ]
+}
