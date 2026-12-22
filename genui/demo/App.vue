@@ -14,6 +14,7 @@ import {
 import { StreamCompileClient } from '../server/client.ts';
 import { SandboxWorkerClient, type RuntimeTelemetry, type WorkerLane } from '../runtime/scheduler.ts';
 import GenUiHost, { type HostReconcileTelemetry } from '../reference/renderer/GenUiHost.vue';
+import ChatWorkbench from './ChatWorkbench.vue';
 import { PHASE03_MESSAGES, type RuntimeMessageTemplate } from '../examples/runtimeScenarios.ts';
 import { PHASE04_SCENARIOS } from '../examples/reconcilerScenarios.ts';
 
@@ -69,6 +70,11 @@ const telemetry = reactive<RuntimeTelemetry>({
 const logs = ref<LogRow[]>([]);
 const stressSummary = ref<string>('');
 const customSource = ref<string>(PHASE03_MESSAGES.unknownConverter.source);
+const activeView = ref<'lab' | 'chat'>(
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'chat'
+    ? 'chat'
+    : 'lab',
+);
 
 let instSeq = 0;
 let logSeq = 0;
@@ -248,12 +254,14 @@ function onEvent(_card: MessageCard, _evt: EventDispatch) {
 }
 
 onMounted(async () => {
-  await mountCompiledMessage(PHASE03_MESSAGES.alpha);
-  await mountCompiledMessage(PHASE03_MESSAGES.beta);
   // Expose lightweight host-handle lookup for Playwright dead-event / gap recovery assertions
   (window as unknown as Record<string, unknown>).__genuiHosts = hostRefs;
   (window as unknown as Record<string, unknown>).__genuiClient = runtimeClient;
   telemetryTimer = setInterval(refreshTelemetry, 500);
+  if (activeView.value === 'lab') {
+    await mountCompiledMessage(PHASE03_MESSAGES.alpha);
+    await mountCompiledMessage(PHASE03_MESSAGES.beta);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -266,14 +274,32 @@ onBeforeUnmount(() => {
   <div class="p3-shell">
     <header class="p3-header">
       <div>
-        <span class="p3-badge">Phase 04</span>
-        <h1>GenUI Ω Rebuild · Reconciler &amp; Incremental Patch Workbench</h1>
+        <span class="p3-badge">Phase 05</span>
+        <h1>GenUI Ω Rebuild · End-to-End Streaming Generation Workbench</h1>
         <p class="p3-sub">
           <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
-          P0-01 Causal Coalescing Barrier · Atomic Copy-on-Write PatchOp Reconciler · Vue 3 Keyed Reuse
+          OpenAI/DeepSeek Streaming · Formal SSE Lifecycle &amp; Resume · QuickJS Worker · Copy-on-Write Reconciler
         </p>
+        <div style="display: flex; gap: 6px; margin-top: 8px">
+          <button
+            class="iui-btn iui-btn--sm"
+            :class="activeView === 'chat' ? 'iui-btn--primary' : 'iui-btn--ghost'"
+            data-testid="tab-chat-workbench"
+            @click="activeView = 'chat'"
+          >
+            Conversational Workbench (Phase 05)
+          </button>
+          <button
+            class="iui-btn iui-btn--sm"
+            :class="activeView === 'lab' ? 'iui-btn--primary' : 'iui-btn--ghost'"
+            data-testid="tab-runtime-lab"
+            @click="activeView = 'lab'"
+          >
+            Runtime &amp; Reconciler Lab (Phase 03–04)
+          </button>
+        </div>
       </div>
-      <div class="p3-actions">
+      <div v-if="activeView === 'lab'" class="p3-actions">
         <!-- Phase 03 preserved regression buttons -->
         <button class="iui-btn iui-btn--sm" data-testid="btn-add-timeout" @click="mountCompiledMessage(PHASE03_MESSAGES.timeoutBomb)">
           Inject CPU Timeout (B)
@@ -333,6 +359,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <ChatWorkbench v-if="activeView === 'chat'" :client="runtimeClient" />
+
+    <template v-else>
     <div class="p3-telemetry" data-testid="telemetry-bar">
       <span><strong>Workers:</strong> {{ telemetry.activeWorkers }}/2</span>
       <span><strong>Gen (I/S):</strong> {{ telemetry.workerGenerations.interactive }}/{{ telemetry.workerGenerations.streaming }}</span>
@@ -388,6 +417,7 @@ onBeforeUnmount(() => {
         <span>{{ row.text }}</span>
       </div>
     </section>
+    </template>
   </div>
 </template>
 

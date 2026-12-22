@@ -24,6 +24,9 @@ import {
   IncrementalCompilerSession,
 } from '../compiler/index.ts';
 import { PHASE02_STREAMING_EXAMPLES } from '../examples/streaming.ts';
+import { GenerationSessionService } from './generationService.ts';
+import { ProviderStreamError } from './providers.ts';
+import type { GenerationStartRequest } from '../generation/sessionProtocol.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
@@ -176,12 +179,14 @@ export interface CompileServerHandle {
   close: () => Promise<void>;
 }
 
-export function createCompileServer(): {
+export function createCompileServer(options?: { generationService?: GenerationSessionService }): {
   server: http.Server;
+  generationService: GenerationSessionService;
   getStats: () => { activeSessions: number; totalCreated: number; totalDisposed: number };
   cleanupAll: () => void;
 } {
   const activeSessions = new Map<string, ActiveSessionEntry>();
+  const generationService = options?.generationService ?? new GenerationSessionService();
   let totalCreated = 0;
   let totalDisposed = 0;
 
@@ -205,6 +210,7 @@ export function createCompileServer(): {
     for (const entry of Array.from(activeSessions.values())) {
       disposeSession(entry);
     }
+    generationService.disposeAll();
   }
 
   function serveStatic(reqPath: string, res: http.ServerResponse): boolean {
@@ -231,10 +237,79 @@ export function createCompileServer(): {
     if (method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
         'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
       });
       res.end();
+      return;
+    }
+
+    if (method === 'GET' && urlPath === '/api/generate/config') {
+      sendJson(res, 200, generationService.getPublicConfig());
+      return;
+    }
+
+    if (method === 'POST' && urlPath === '/api/generate/start') {
+      try {
+        const body = (await readJsonBody(req)) as GenerationStartRequest;
+        const summary = generationService.startSession(body);
+        sendJson(res, 201, { ok: true, session: summary });
+      } catch (err) {
+        if (err instanceof ProviderStreamError) {
+          const status =
+            err.code === 'MAX_SESSIONS_EXCEEDED'
+              ? 429
+              : err.code === 'PROVIDER_UNCONFIGURED'
+                ? 503
+                : 400;
+          sendJson(res, status, { ok: false, errorCode: err.code, message: err.message });
+          return;
+        }
+        sendJson(res, 400, {
+          ok: false,
+          errorCode: 'INTERNAL_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    const genStreamMatch = /^\/api\/generate\/stream\/([A-Za-z0-9-]+)$/.exec(urlPath);
+    if (method === 'GET' && genStreamMatch) {
+      const fullUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const queryAfter = Number(fullUrl.searchParams.get('afterSeq') ?? '0');
+      const headerLastId = Number(req.headers['last-event-id'] ?? '0');
+      const afterSeq = Math.max(
+        0,
+        Number.isFinite(queryAfter) ? Math.floor(queryAfter) : 0,
+        Number.isFinite(headerLastId) ? Math.floor(headerLastId) : 0,
+      );
+      const attached = generationService.attachSubscriber(genStreamMatch[1], res, afterSeq);
+      if (!attached) {
+        sendJson(res, 404, { ok: false, errorCode: 'SESSION_NOT_FOUND', message: 'Generation session not found.' });
+      }
+      return;
+    }
+
+    const genSessionMatch = /^\/api\/generate\/session\/([A-Za-z0-9-]+)$/.exec(urlPath);
+    if (method === 'GET' && genSessionMatch) {
+      const debug = generationService.getSessionDebug(genSessionMatch[1]);
+      if (!debug) {
+        sendJson(res, 404, { ok: false, errorCode: 'SESSION_NOT_FOUND', message: 'Generation session not found.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, ...debug });
+      return;
+    }
+
+    const genCancelMatch = /^\/api\/generate\/cancel\/([A-Za-z0-9-]+)$/.exec(urlPath);
+    if (method === 'POST' && genCancelMatch) {
+      const summary = generationService.cancelSession(genCancelMatch[1]);
+      if (!summary) {
+        sendJson(res, 404, { ok: false, errorCode: 'SESSION_NOT_FOUND', message: 'Generation session not found.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, session: summary });
       return;
     }
 
@@ -524,6 +599,7 @@ export function createCompileServer(): {
 
   return {
     server,
+    generationService,
     getStats: () => ({ activeSessions: activeSessions.size, totalCreated, totalDisposed }),
     cleanupAll,
   };
