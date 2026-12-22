@@ -24,8 +24,8 @@ import type { VNode } from '../shared/protocol.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXP_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(EXP_ROOT, '../..');
-// Phase 00.1 writes to a separate directory so Phase 00 historical evidence stays untouched!
-const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-1');
+// Phase 00.2 writes to its own directory so Phase 00 & Phase 00.1 historical evidence stay untouched!
+const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-2');
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -298,7 +298,7 @@ async function main() {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    phase: 'Phase 00.1 (Fair Route B vs Route C Comparison)',
+    phase: 'Phase 00.2 (Fair Route B vs Route C Comparison)',
     environment: {
       nodeVersion: process.version,
       platform: process.platform,
@@ -334,9 +334,9 @@ async function main() {
     bundleStats,
   };
 
-  const outPath = path.join(OUT_DIR, 'benchmarks-phase00-1.json');
+  const outPath = path.join(OUT_DIR, 'benchmarks-phase00-2.json');
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
-  console.log(`Saved Phase 00.1 benchmark raw data to ${outPath}`);
+  console.log(`Saved Phase 00.2 benchmark raw data to ${outPath}`);
   console.log(
     JSON.stringify(
       {

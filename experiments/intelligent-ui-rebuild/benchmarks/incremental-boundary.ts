@@ -19,7 +19,7 @@ import { utf8ByteLength } from '../shared/validator.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const OUT_PATH = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-1', 'incremental-boundaries.json');
+const OUT_PATH = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-2', 'incremental-boundaries.json');
 
 function buildSyntheticProgram(numStates: number, numComponentsPerGroup: number): { source: string; semanticBlocks: string[] } {
   const blocks: string[] = [];

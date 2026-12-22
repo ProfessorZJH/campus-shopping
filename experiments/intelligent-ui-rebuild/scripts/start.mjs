@@ -24,10 +24,9 @@ async function main() {
   }
   const port = process.env.PORT || '4188';
   console.log(`[start] Launching Intelligent UI compiler + workbench server on http://127.0.0.1:${port}`);
-  const server = spawn('npx', ['tsx', 'server/index.ts'], {
+  const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     cwd: root,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
     env: { ...process.env, PORT: port },
   });
   const stop = () => {

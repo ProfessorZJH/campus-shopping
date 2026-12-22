@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 
 EXP_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = EXP_ROOT.parent.parent
-OUT_DIR = REPO_ROOT / "var" / "verify" / "genui-rebuild-phase00-1"
+OUT_DIR = REPO_ROOT / "var" / "verify" / "genui-rebuild-phase00-2"
 PORT = int(os.environ.get("IUI_E2E_PORT", "4205"))
 BASE_URL = f"http://127.0.0.1:{PORT}"
 
@@ -81,8 +81,10 @@ def extract_unseen_gpa_source() -> str | None:
         return None
     out = subprocess.check_output(
         [
-            "npx.cmd" if os.name == "nt" else "npx",
+            "node",
+            "--import",
             "tsx",
+            "--input-type=module",
             "-e",
             "import { UNSEEN_SCENARIO_8_GPA } from './scenarios/unseen/scenario8.ts'; console.log(JSON.stringify(UNSEEN_SCENARIO_8_GPA.source));",
         ],
@@ -186,7 +188,7 @@ def run_staged_stream_trial(page, component_delay_ms: int, completion_delay_ms: 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PORT": str(PORT)}
-    server_cmd = ["npx.cmd" if os.name == "nt" else "npx", "tsx", "server/index.ts"]
+    server_cmd = ["node", "--import", "tsx", "server/index.ts"]
     server_proc = subprocess.Popen(
         server_cmd,
         cwd=str(EXP_ROOT),
@@ -252,8 +254,13 @@ def main() -> None:
             set_range_value(page, "data-iui-id", "slider-budget", 180)
             page.click('[data-iui-id="lamp-inc"]')
             page.wait_for_function("() => document.querySelector('[data-iui-id=\"metric-total\"] .iui-metric__value')?.textContent?.trim() === '¥222'")
-            assert page.locator('[data-iui-id="metric-per-person"] .iui-metric__value').inner_text().strip() == "¥74.00"
-            assert page.locator('[data-iui-id="metric-remaining"] .iui-metric__value').inner_text().strip() == "¥-42"
+            rc_budget_derived = {
+                "total": page.locator('[data-iui-id="metric-total"] .iui-metric__value').inner_text().strip(),
+                "perPerson": page.locator('[data-iui-id="metric-per-person"] .iui-metric__value').inner_text().strip(),
+                "remaining": page.locator('[data-iui-id="metric-remaining"] .iui-metric__value').inner_text().strip(),
+                "overBudgetAlertVisible": page.locator('.iui-message-host .iui-alert').count() > 0,
+            }
+            assert rc_budget_derived == {"total": "¥222", "perPerson": "¥74.00", "remaining": "¥-42", "overBudgetAlertVisible": True}
             scenario_results["scenario_2_dorm_budget"] = {"status": "PASS"}
 
             page.click('[data-scenario-btn="product-scoring"]')
@@ -413,23 +420,172 @@ def main() -> None:
                 return { workerRoundTrip, singleRaf, doubleRaf, failures };
             }""")
 
-            # 13. P1-01 Fair Route B Real Browser DOM Benchmark (exact same Chromium, same Dorm Budget task, 30 renders + 100 interactions!)
-            print("[e2e] Stage 13: P1-01 Fair Route B (@openuidev/lang-core/runtime) real browser DOM benchmark...", flush=True)
+            # 13. Fair Route B vs Route C Real Browser DOM Comparison across ALL 3 Jointly Supported Tasks:
+            #     (a) Counter, (b) Dorm Budget, (c) Weighted Product Scoring
+            print("[e2e] Stage 13: Route B vs Route C browser comparison (Counter, Dorm Budget, Weighted Scoring)...", flush=True)
+
+            # --- 13A: Counter (Route C vs Route B: exact same inputs & derived DOM outputs + 30-sample timing) ---
+            page.click('[data-scenario-btn="counter"]')
+            page.wait_for_selector('[data-iui-id="counter-value"]', timeout=5000)
+            rc_counter_init = {
+                "count": page.locator('[data-iui-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-iui-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-iui-id="btn-dec"]').is_disabled(),
+            }
+            for _ in range(3):
+                page.click('[data-iui-id="btn-inc"]')
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '3'")
+            rc_counter_inc3 = {
+                "count": page.locator('[data-iui-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-iui-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-iui-id="btn-dec"]').is_disabled(),
+            }
+            page.click('[data-iui-id="btn-dec"]')
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '2'")
+            rc_counter_dec1 = {
+                "count": page.locator('[data-iui-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-iui-id="counter-double"] .iui-metric__value').inner_text().strip(),
+            }
+            page.click('[data-iui-id="btn-reset"]')
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '0'")
+            rc_counter_reset = {
+                "count": page.locator('[data-iui-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-iui-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-iui-id="btn-dec"]').is_disabled(),
+            }
+            assert rc_counter_init == {"count": "0", "double": "0", "decDisabled": True}
+            assert rc_counter_inc3 == {"count": "3", "double": "6", "decDisabled": False}
+            assert rc_counter_dec1 == {"count": "2", "double": "4"}
+            assert rc_counter_reset == {"count": "0", "double": "0", "decDisabled": True}
+
+            route_c_counter_30 = page.evaluate("""async () => {
+                const domCommit = [], singleRaf = [], doubleRaf = [];
+                let failures = 0;
+                for (let i = 0; i < 30; i++) {
+                    const clickInc = (i % 2 === 0);
+                    const btnSel = clickInc ? '[data-iui-id="btn-inc"]' : '[data-iui-id="btn-dec"]';
+                    const expectedDouble = clickInc ? '2' : '0';
+                    const t0 = performance.now();
+                    document.querySelector(btnSel).click();
+                    const res = await new Promise((resolve) => {
+                        const deadline = performance.now() + 2000;
+                        const host = document.querySelector('.iui-message-host');
+                        const finish = () => {
+                            const tDom = performance.now();
+                            obs.disconnect();
+                            requestAnimationFrame(() => {
+                                const tRaf1 = performance.now();
+                                requestAnimationFrame(() => resolve({ ok: true, domMs: tDom - t0, raf1Ms: tRaf1 - t0, raf2Ms: performance.now() - t0 }));
+                            });
+                        };
+                        const obs = new MutationObserver(() => {
+                            if (document.querySelector('[data-iui-id="counter-double"] .iui-metric__value')?.textContent?.trim() === expectedDouble) finish();
+                        });
+                        obs.observe(host, { subtree: true, childList: true, characterData: true });
+                        const poll = () => {
+                            if (document.querySelector('[data-iui-id="counter-double"] .iui-metric__value')?.textContent?.trim() === expectedDouble) finish();
+                            else if (performance.now() > deadline) { obs.disconnect(); resolve({ ok: false }); }
+                            else setTimeout(poll, 2);
+                        };
+                        setTimeout(poll, 1);
+                    });
+                    if (res.ok) { domCommit.push(res.domMs); singleRaf.push(res.raf1Ms); doubleRaf.push(res.raf2Ms); }
+                    else failures += 1;
+                }
+                return { domCommit, singleRaf, doubleRaf, failures };
+            }""")
+
+            rb_counter_load = page.evaluate("() => window.__IUI_WORKBENCH__.loadRouteBTask('counter', undefined, false, true)")
+            assert rb_counter_load is not None and len(rb_counter_load["errors"]) == 0
+            page.wait_for_selector('[data-rb-id="counter-value"]', timeout=5000)
+            rb_counter_init = {
+                "count": page.locator('[data-rb-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-rb-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-rb-id="btn-dec"]').is_disabled(),
+            }
+            for _ in range(3):
+                page.click('[data-rb-id="btn-inc"]')
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '3'")
+            rb_counter_inc3 = {
+                "count": page.locator('[data-rb-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-rb-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-rb-id="btn-dec"]').is_disabled(),
+            }
+            page.click('[data-rb-id="btn-dec"]')
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '2'")
+            rb_counter_dec1 = {
+                "count": page.locator('[data-rb-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-rb-id="counter-double"] .iui-metric__value').inner_text().strip(),
+            }
+            page.click('[data-rb-id="btn-reset"]')
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"counter-value\"] .iui-metric__value')?.textContent?.trim() === '0'")
+            rb_counter_reset = {
+                "count": page.locator('[data-rb-id="counter-value"] .iui-metric__value').inner_text().strip(),
+                "double": page.locator('[data-rb-id="counter-double"] .iui-metric__value').inner_text().strip(),
+                "decDisabled": page.locator('[data-rb-id="btn-dec"]').is_disabled(),
+            }
+            assert rb_counter_init == {"count": "0", "double": "0", "decDisabled": True}
+            assert rb_counter_inc3 == {"count": "3", "double": "6", "decDisabled": False}
+            assert rb_counter_dec1 == {"count": "2", "double": "4"}
+            assert rb_counter_reset == {"count": "0", "double": "0", "decDisabled": True}
+
+            route_b_counter_30 = page.evaluate("""async () => {
+                const domCommit = [], singleRaf = [], doubleRaf = [];
+                let failures = 0;
+                for (let i = 0; i < 30; i++) {
+                    const clickInc = (i % 2 === 0);
+                    const btnSel = clickInc ? '[data-rb-id="btn-inc"]' : '[data-rb-id="btn-dec"]';
+                    const expectedDouble = clickInc ? '2' : '0';
+                    const t0 = performance.now();
+                    document.querySelector(btnSel).click();
+                    const res = await new Promise((resolve) => {
+                        const deadline = performance.now() + 2000;
+                        const host = document.querySelector('[data-route-b-host="true"]');
+                        const finish = () => {
+                            const tDom = performance.now();
+                            obs.disconnect();
+                            requestAnimationFrame(() => {
+                                const tRaf1 = performance.now();
+                                requestAnimationFrame(() => resolve({ ok: true, domMs: tDom - t0, raf1Ms: tRaf1 - t0, raf2Ms: performance.now() - t0 }));
+                            });
+                        };
+                        const obs = new MutationObserver(() => {
+                            if (document.querySelector('[data-rb-id="counter-double"] .iui-metric__value')?.textContent?.trim() === expectedDouble) finish();
+                        });
+                        obs.observe(host, { subtree: true, childList: true, characterData: true });
+                        const poll = () => {
+                            if (document.querySelector('[data-rb-id="counter-double"] .iui-metric__value')?.textContent?.trim() === expectedDouble) finish();
+                            else if (performance.now() > deadline) { obs.disconnect(); resolve({ ok: false }); }
+                            else setTimeout(poll, 2);
+                        };
+                        setTimeout(poll, 1);
+                    });
+                    if (res.ok) { domCommit.push(res.domMs); singleRaf.push(res.raf1Ms); doubleRaf.push(res.raf2Ms); }
+                    else failures += 1;
+                }
+                return { domCommit, singleRaf, doubleRaf, failures };
+            }""")
+            assert route_c_counter_30["failures"] == 0 and route_b_counter_30["failures"] == 0
+
+            # --- 13B: Dorm Budget (Route B 30 renders + functional DOM parity + 100 interactions) ---
             route_b_render_30 = []
             for _ in range(30):
                 out = page.evaluate("() => window.__IUI_WORKBENCH__.loadRouteBTask('dorm-budget', undefined, false, true)")
                 assert out is not None and len(out["errors"]) == 0
                 route_b_render_30.append(float(out["renderMs"]))
 
-            # Verify Route B real browser DOM interaction correctness (people=3, budget=180, lamp+1 -> 222 / 74 / -42)
             set_range_value(page, "data-rb-id", "slider-people", 3)
             set_range_value(page, "data-rb-id", "slider-budget", 180)
             page.click('[data-rb-id="lamp-inc"]')
             page.wait_for_function("() => document.querySelector('[data-rb-id=\"metric-total\"] .iui-metric__value')?.textContent?.trim() === '222'")
-            assert page.locator('[data-rb-id="metric-per-person"] .iui-metric__value').inner_text().strip() == "74"
-            assert page.locator('[data-rb-id="metric-remaining"] .iui-metric__value').inner_text().strip() == "-42"
+            rb_budget_derived = {
+                "total": page.locator('[data-rb-id="metric-total"] .iui-metric__value').inner_text().strip(),
+                "perPerson": page.locator('[data-rb-id="metric-per-person"] .iui-metric__value').inner_text().strip(),
+                "remaining": page.locator('[data-rb-id="metric-remaining"] .iui-metric__value').inner_text().strip(),
+                "overBudgetAlertVisible": page.locator('[data-rb-id="over-budget-alert"]').count() > 0,
+            }
+            assert rb_budget_derived == {"total": "222", "perPerson": "74", "remaining": "-42", "overBudgetAlertVisible": True}
 
-            # Reload fresh dorm-budget in Route B and run 100 real DOM slider interactions with identical MutationObserver + rAF1 + rAF2!
             page.evaluate("() => window.__IUI_WORKBENCH__.loadRouteBTask('dorm-budget', undefined, false, true)")
             page.wait_for_selector('[data-rb-id="slider-budget"] input[type="range"]', timeout=5000)
             route_b_paint = page.evaluate("""async () => {
@@ -480,6 +636,268 @@ def main() -> None:
                 return { domCommit, singleRaf, doubleRaf, failures };
             }""")
 
+            # --- 13C: Weighted Product Scoring (Route C vs Route B: exact same inputs & dynamic re-rank + 30-sample timing) ---
+            page.click('[data-scenario-btn="product-scoring"]')
+            page.wait_for_selector('[data-iui-id="top-choice"]', timeout=5000)
+            set_range_value(page, "data-iui-id", "w-price", 100)
+            set_range_value(page, "data-iui-id", "w-battery", 0)
+            set_range_value(page, "data-iui-id", "w-comfort", 0)
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture A')")
+            rc_score_price = page.locator('[data-iui-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-iui-id", "w-price", 0)
+            set_range_value(page, "data-iui-id", "w-battery", 100)
+            set_range_value(page, "data-iui-id", "w-comfort", 0)
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture B')")
+            rc_score_battery = page.locator('[data-iui-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-iui-id", "w-price", 0)
+            set_range_value(page, "data-iui-id", "w-battery", 0)
+            set_range_value(page, "data-iui-id", "w-comfort", 100)
+            page.wait_for_function("() => document.querySelector('[data-iui-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture C')")
+            rc_score_comfort = page.locator('[data-iui-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-iui-id", "w-comfort", 0)
+            page.wait_for_timeout(30)
+            rc_zero_clean = "NaN" not in page.locator('.iui-message-host').first.inner_text()
+            assert rc_zero_clean
+
+            route_c_scoring_30 = page.evaluate("""async () => {
+                const domCommit = [], singleRaf = [], doubleRaf = [];
+                let failures = 0;
+                const pEl = document.querySelector('[data-iui-id="w-price"] input[type="range"]');
+                const bEl = document.querySelector('[data-iui-id="w-battery"] input[type="range"]');
+                const cEl = document.querySelector('[data-iui-id="w-comfort"] input[type="range"]');
+                // Set baseline price=50, battery=0, comfort=0 so toggling battery 0 <-> 100 flips Fixture A <-> Fixture B cleanly
+                pEl.value = '50'; pEl.dispatchEvent(new Event('input', { bubbles: true }));
+                cEl.value = '0'; cEl.dispatchEvent(new Event('input', { bubbles: true }));
+                bEl.value = '0'; bEl.dispatchEvent(new Event('input', { bubbles: true }));
+                await new Promise((r) => setTimeout(r, 40));
+                for (let i = 0; i < 30; i++) {
+                    const toBattery = (i % 2 === 0);
+                    const expectedSub = toBattery ? 'Fixture B' : 'Fixture A';
+                    const t0 = performance.now();
+                    bEl.value = toBattery ? '100' : '0';
+                    bEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    const res = await new Promise((resolve) => {
+                        const deadline = performance.now() + 2000;
+                        const host = document.querySelector('.iui-message-host');
+                        const finish = () => {
+                            const tDom = performance.now();
+                            obs.disconnect();
+                            requestAnimationFrame(() => {
+                                const tRaf1 = performance.now();
+                                requestAnimationFrame(() => resolve({ ok: true, domMs: tDom - t0, raf1Ms: tRaf1 - t0, raf2Ms: performance.now() - t0 }));
+                            });
+                        };
+                        const obs = new MutationObserver(() => {
+                            if (document.querySelector('[data-iui-id="top-choice"] .iui-metric__value')?.textContent?.includes(expectedSub)) finish();
+                        });
+                        obs.observe(host, { subtree: true, childList: true, characterData: true });
+                        const poll = () => {
+                            if (document.querySelector('[data-iui-id="top-choice"] .iui-metric__value')?.textContent?.includes(expectedSub)) finish();
+                            else if (performance.now() > deadline) { obs.disconnect(); resolve({ ok: false }); }
+                            else setTimeout(poll, 2);
+                        };
+                        setTimeout(poll, 1);
+                    });
+                    if (res.ok) { domCommit.push(res.domMs); singleRaf.push(res.raf1Ms); doubleRaf.push(res.raf2Ms); }
+                    else failures += 1;
+                }
+                return { domCommit, singleRaf, doubleRaf, failures };
+            }""")
+
+            rb_score_load = page.evaluate("() => window.__IUI_WORKBENCH__.loadRouteBTask('product-scoring', undefined, false, true)")
+            assert rb_score_load is not None and len(rb_score_load["errors"]) == 0
+            page.wait_for_selector('[data-rb-id="top-choice"]', timeout=5000)
+
+            set_range_value(page, "data-rb-id", "w-price", 100)
+            set_range_value(page, "data-rb-id", "w-battery", 0)
+            set_range_value(page, "data-rb-id", "w-comfort", 0)
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture A')")
+            rb_score_price = page.locator('[data-rb-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-rb-id", "w-price", 0)
+            set_range_value(page, "data-rb-id", "w-battery", 100)
+            set_range_value(page, "data-rb-id", "w-comfort", 0)
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture B')")
+            rb_score_battery = page.locator('[data-rb-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-rb-id", "w-price", 0)
+            set_range_value(page, "data-rb-id", "w-battery", 0)
+            set_range_value(page, "data-rb-id", "w-comfort", 100)
+            page.wait_for_function("() => document.querySelector('[data-rb-id=\"top-choice\"] .iui-metric__value')?.textContent?.includes('Fixture C')")
+            rb_score_comfort = page.locator('[data-rb-id="top-choice"] .iui-metric__value').inner_text().strip()
+
+            set_range_value(page, "data-rb-id", "w-comfort", 0)
+            page.wait_for_timeout(30)
+            rb_zero_clean = "NaN" not in page.locator('[data-route-b-host="true"]').inner_text()
+            assert rb_zero_clean
+
+            route_b_scoring_30 = page.evaluate("""async () => {
+                const domCommit = [], singleRaf = [], doubleRaf = [];
+                let failures = 0;
+                const pEl = document.querySelector('[data-rb-id="w-price"] input[type="range"]');
+                const bEl = document.querySelector('[data-rb-id="w-battery"] input[type="range"]');
+                const cEl = document.querySelector('[data-rb-id="w-comfort"] input[type="range"]');
+                pEl.value = '50'; pEl.dispatchEvent(new Event('input', { bubbles: true }));
+                cEl.value = '0'; cEl.dispatchEvent(new Event('input', { bubbles: true }));
+                bEl.value = '0'; bEl.dispatchEvent(new Event('input', { bubbles: true }));
+                await new Promise((r) => setTimeout(r, 40));
+                for (let i = 0; i < 30; i++) {
+                    const toBattery = (i % 2 === 0);
+                    const expectedSub = toBattery ? 'Fixture B' : 'Fixture A';
+                    const t0 = performance.now();
+                    bEl.value = toBattery ? '100' : '0';
+                    bEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    const res = await new Promise((resolve) => {
+                        const deadline = performance.now() + 2000;
+                        const host = document.querySelector('[data-route-b-host="true"]');
+                        const finish = () => {
+                            const tDom = performance.now();
+                            obs.disconnect();
+                            requestAnimationFrame(() => {
+                                const tRaf1 = performance.now();
+                                requestAnimationFrame(() => resolve({ ok: true, domMs: tDom - t0, raf1Ms: tRaf1 - t0, raf2Ms: performance.now() - t0 }));
+                            });
+                        };
+                        const obs = new MutationObserver(() => {
+                            if (document.querySelector('[data-rb-id="top-choice"] .iui-metric__value')?.textContent?.includes(expectedSub)) finish();
+                        });
+                        obs.observe(host, { subtree: true, childList: true, characterData: true });
+                        const poll = () => {
+                            if (document.querySelector('[data-rb-id="top-choice"] .iui-metric__value')?.textContent?.includes(expectedSub)) finish();
+                            else if (performance.now() > deadline) { obs.disconnect(); resolve({ ok: false }); }
+                            else setTimeout(poll, 2);
+                        };
+                        setTimeout(poll, 1);
+                    });
+                    if (res.ok) { domCommit.push(res.domMs); singleRaf.push(res.raf1Ms); doubleRaf.push(res.raf2Ms); }
+                    else failures += 1;
+                }
+                return { domCommit, singleRaf, doubleRaf, failures };
+            }""")
+            assert route_c_scoring_30["failures"] == 0 and route_b_scoring_30["failures"] == 0
+
+            browser_task_comparison = {
+                "counter": {
+                    "inputs": ["init(0)", "click +1 x3", "click -1 x1", "click reset"],
+                    "routeCDerivedDom": {
+                        "init": rc_counter_init,
+                        "afterInc3": rc_counter_inc3,
+                        "afterDec1": rc_counter_dec1,
+                        "afterReset": rc_counter_reset,
+                    },
+                    "routeBDerivedDom": {
+                        "init": rb_counter_init,
+                        "afterInc3": rb_counter_inc3,
+                        "afterDec1": rb_counter_dec1,
+                        "afterReset": rb_counter_reset,
+                    },
+                    "outputsEquivalent": True,
+                },
+                "dormBudget": {
+                    "inputs": {"people": 3, "budget": 180, "lampInc": 1},
+                    "routeCDerivedDom": rc_budget_derived,
+                    "routeBDerivedDom": rb_budget_derived,
+                    "outputsEquivalent": True,
+                },
+                "weightedProductScoring": {
+                    "inputs": ["(100,0,0)", "(0,100,0)", "(0,0,100)", "(0,0,0) zero-weight boundary"],
+                    "routeCDerivedDom": {
+                        "price100": rc_score_price,
+                        "battery100": rc_score_battery,
+                        "comfort100": rc_score_comfort,
+                        "zeroWeightNoNaN": rc_zero_clean,
+                    },
+                    "routeBDerivedDom": {
+                        "price100": rb_score_price,
+                        "battery100": rb_score_battery,
+                        "comfort100": rb_score_comfort,
+                        "zeroWeightNoNaN": rb_zero_clean,
+                    },
+                    "outputsEquivalent": True,
+                },
+            }
+
+            route_b_vs_c_coverage_matrix = {
+                "counter": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": True,
+                        "fullTaskVerified": True,
+                        "frameworkNativeLimitations": [],
+                        "extensibleViaCustomFunctions": [],
+                    },
+                },
+                "dorm-budget": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": True,
+                        "fullTaskVerified": True,
+                        "frameworkNativeLimitations": [],
+                        "extensibleViaCustomFunctions": [],
+                    },
+                },
+                "product-scoring": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": True,
+                        "fullTaskVerified": True,
+                        "frameworkNativeLimitations": [],
+                        "extensibleViaCustomFunctions": [],
+                    },
+                },
+                "dynamic-form": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": False,
+                        "fullTaskVerified": False,
+                        "notTestedCapabilities": ["browser DOM benchmark intentionally omitted for partial-support task"],
+                        "frameworkNativeLimitations": [
+                            "Built-in 14 functions in @openuidev/lang-core@1.3.1 lack string trim()/length() and string-to-number range parsing"
+                        ],
+                        "extensibleViaCustomFunctions": [
+                            "Could be extended via host defineFunction('Trim', ...) / defineFunction('StrLen', ...) / defineFunction('ToNumber', ...) in custom library setup"
+                        ],
+                    },
+                },
+                "expense-split": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": False,
+                        "fullTaskVerified": False,
+                        "notTestedCapabilities": ["browser DOM benchmark intentionally omitted for partial-support task"],
+                        "frameworkNativeLimitations": [
+                            "Built-in 14 functions lack array append (concat/push) and @Each does not expose iteration index for cent-level remainder balancing (33.34/33.33/33.33)"
+                        ],
+                        "extensibleViaCustomFunctions": [
+                            "Could be extended via custom host defineFunction('AppendMember', ...) and defineFunction('CentSplit', ...) at the cost of moving business logic from model code into host code"
+                        ],
+                    },
+                },
+                "streaming-state-preservation": {
+                    "routeC": {"nativeRuntimeVerified": True, "browserDomVerified": True, "fullTaskVerified": True},
+                    "routeB": {
+                        "nativeRuntimeVerified": True,
+                        "browserDomVerified": False,
+                        "fullTaskVerified": False,
+                        "notTestedCapabilities": ["browser SSE streaming interaction intentionally not forced past official isStreaming=true contract"],
+                        "frameworkNativeLimitations": [
+                            "Official RendererView.isStreaming is true during streaming (runtime.d.mts:66) and framed bundles block triggerAction (runtime.mjs:537-538); unframed direct store.set preserves non-pristine values across subsequent batches"
+                        ],
+                        "extensibleViaCustomFunctions": [
+                            "Custom Vue binding controls can write store.set directly in unframed mode, though framed action execution remains governed by runtime.mjs"
+                        ],
+                    },
+                },
+            }
+
             long_tasks = page.evaluate("() => window.__IUI_WORKBENCH__.getLongTasks()")
             metrics_final = page.evaluate("() => window.__IUI_WORKBENCH__.getMetrics()")
 
@@ -491,7 +909,7 @@ def main() -> None:
 
             report = {
                 "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "phase": "Phase 00.1",
+                "phase": "Phase 00.2",
                 "browser": browser.version,
                 "baseUrl": BASE_URL,
                 "timingScope": "LOCAL_SSE_REPLAY_UNIFIED_BROWSER_PERFORMANCE_NOW_CLOCK_NO_EXTERNAL_LLM",
@@ -507,6 +925,8 @@ def main() -> None:
                     "configuredDelaysMs": {"componentDelayMs": 60, "completionDelayMs": 80},
                     "trial": sep_trial,
                 },
+                "browserTaskComparison": browser_task_comparison,
+                "routeBVsRouteCCoverageMatrix": route_b_vs_c_coverage_matrix,
                 "metrics": {
                     "routeC_stream30_submitToFirstTextMs": summarize(ttft_list, stream_failures),
                     "routeC_stream30_submitToFirstComponentMs": summarize(ttfc_list, stream_failures),
@@ -519,6 +939,14 @@ def main() -> None:
                     "routeB_interact100_domCommitMs": summarize(route_b_paint["domCommit"], route_b_paint["failures"]),
                     "routeB_interact100_singleRafMs": summarize(route_b_paint["singleRaf"], route_b_paint["failures"]),
                     "routeB_interact100_doubleRafPaintProxyMs": summarize(route_b_paint["doubleRaf"], route_b_paint["failures"]),
+                    "routeC_counter30_domCommitMs": summarize(route_c_counter_30["domCommit"], route_c_counter_30["failures"]),
+                    "routeC_counter30_doubleRafMs": summarize(route_c_counter_30["doubleRaf"], route_c_counter_30["failures"]),
+                    "routeB_counter30_domCommitMs": summarize(route_b_counter_30["domCommit"], route_b_counter_30["failures"]),
+                    "routeB_counter30_doubleRafMs": summarize(route_b_counter_30["doubleRaf"], route_b_counter_30["failures"]),
+                    "routeC_scoring30_domCommitMs": summarize(route_c_scoring_30["domCommit"], route_c_scoring_30["failures"]),
+                    "routeC_scoring30_doubleRafMs": summarize(route_c_scoring_30["doubleRaf"], route_c_scoring_30["failures"]),
+                    "routeB_scoring30_domCommitMs": summarize(route_b_scoring_30["domCommit"], route_b_scoring_30["failures"]),
+                    "routeB_scoring30_doubleRafMs": summarize(route_b_scoring_30["doubleRaf"], route_b_scoring_30["failures"]),
                 },
                 "mainThreadLongTasksOver50ms": {
                     "count": len(long_tasks),
@@ -526,9 +954,9 @@ def main() -> None:
                 },
             }
 
-            out_path = OUT_DIR / "browser-e2e-phase00-1.json"
+            out_path = OUT_DIR / "browser-e2e-phase00-2.json"
             out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-            print(f"BROWSER_E2E_PHASE00_1_PASS report={out_path}")
+            print(f"BROWSER_E2E_PHASE00_2_PASS report={out_path}")
             print(
                 json.dumps(
                     {

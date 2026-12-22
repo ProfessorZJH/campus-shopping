@@ -7,15 +7,15 @@
   "scripts": {
     "build:client": "vite build",
     "dev:client": "vite --host 127.0.0.1 --port 5188",
-    "start:server": "tsx server/index.ts",
+    "start:server": "node --import tsx server/index.ts",
     "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run tests/compiler.test.ts tests/runtime-scenarios.test.ts",
     "test:security": "vitest run tests/security.test.ts",
     "test:unseen": "vitest run tests/unseen-scenario8.test.ts",
     "test": "vitest run",
-    "bench": "tsx benchmarks/run-benchmarks.ts",
-    "bench:incremental": "tsx benchmarks/incremental-boundary.ts",
+    "bench": "node --import tsx benchmarks/run-benchmarks.ts",
+    "bench:incremental": "node --import tsx benchmarks/incremental-boundary.ts",
     "bench:recompute": "node benchmarks/recompute-stats.mjs",
     "e2e": "python e2e/browser_e2e.py",
     "eval:live": "node scripts/eval-live-llm.mjs"
