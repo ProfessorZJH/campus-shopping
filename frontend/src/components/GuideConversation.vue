@@ -196,7 +196,7 @@ const emit = defineEmits<{
   'swap-item': [item: ProposalSnapshotItem];
   'like-item': [item: ProposalSnapshotItem];
   reject: [];
-  confirm: [];
+  confirm: [payload?: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
   cart: [];
   'open-canvas': [tab: 'proposal' | 'compare' | 'bag'];
   'inspect-sku': [skuId: string, label: string];
@@ -289,27 +289,33 @@ const activeProposalOwnerIndex = computed(() => {
           (b) =>
             b &&
             b.kind === 'ui' &&
-            b.component === 'proposal_cards' &&
-            String(b.props?.proposalId || '') === pid,
+            ((b.component === 'proposal_cards' && String(b.props?.proposalId || '') === pid) ||
+              (b.component === 'omega_ui' && String(b.props?.authority?.proposalId || '') === pid)),
         );
       if (blockMatch) return i;
     }
   }
   for (let i = props.messages.length - 1; i >= 0; i -= 1) {
     const msg = props.messages[i];
-    if (!msg || msg.role !== 'assistant' || !messageHasUiComponent(msg, 'proposal_cards')) continue;
+    if (
+      !msg ||
+      msg.role !== 'assistant' ||
+      (!messageHasUiComponent(msg, 'proposal_cards') && !messageHasUiComponent(msg, 'omega_ui'))
+    )
+      continue;
     if (pid) {
       const hasConflictingPid =
         Array.isArray(msg.blocks) &&
-        msg.blocks.some(
-          (b) =>
-            b &&
-            b.kind === 'ui' &&
-            b.component === 'proposal_cards' &&
-            b.status !== 'dropped' &&
-            String(b.props?.proposalId || '').trim() &&
-            String(b.props?.proposalId || '').trim() !== pid,
-        );
+        msg.blocks.some((b) => {
+          if (!b || b.kind !== 'ui' || b.status === 'dropped') return false;
+          const bPid =
+            b.component === 'proposal_cards'
+              ? String(b.props?.proposalId || '').trim()
+              : b.component === 'omega_ui'
+                ? String(b.props?.authority?.proposalId || '').trim()
+                : '';
+          return Boolean(bPid) && bPid !== pid;
+        });
       if (hasConflictingPid) continue;
     }
     return i;
@@ -495,7 +501,9 @@ const liveStreamingHasProposalUi = computed(
         (b) =>
           b &&
           b.kind === 'ui' &&
-          (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+          (b.component === 'proposal_cards' ||
+            b.component === 'compare_matrix' ||
+            b.component === 'omega_ui'),
       )),
 );
 
@@ -636,6 +644,7 @@ function canOpenCanvasForMessage(message: Message, index: number): boolean {
   return (
     messageHasUiComponent(message, 'proposal_cards') ||
     messageHasUiComponent(message, 'compare_matrix') ||
+    messageHasUiComponent(message, 'omega_ui') ||
     isMessageActiveProposalOwner(index) ||
     Boolean(message.proposalSnapshot?.items?.length)
   );
@@ -1146,7 +1155,7 @@ watch(
             @like-item="$emit('like-item', $event)"
             @prompt="$emit('prompt', $event)"
             @reject="$emit('reject')"
-            @confirm="$emit('confirm')"
+            @confirm="$emit('confirm', $event)"
             @cart="$emit('cart')"
             @open-orders="$emit('open-orders')"
             @open-order="$emit('open-order', $event)"
@@ -1176,11 +1185,12 @@ watch(
             {{ friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta) }}
           </div>
 
-          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards 块时渲染（如演示预览或旧后端） -->
+          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards / omega_ui 块时渲染（如演示预览或旧后端） -->
           <div
             v-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
+              !messageHasUiComponent(message, 'omega_ui') &&
               isMessageActiveProposalOwner(index)
             "
             class="genui-inline-block guide-inline-proposal-wrap is-breakout-wide"
@@ -1223,6 +1233,7 @@ watch(
             v-else-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
+              !messageHasUiComponent(message, 'omega_ui') &&
               message.proposalSnapshot?.items?.length
             "
             class="genui-history-snapshot"

@@ -1576,7 +1576,9 @@ export default {
                 (b) =>
                   b &&
                   b.kind === 'ui' &&
-                  (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+                  (b.component === 'proposal_cards' ||
+                    b.component === 'compare_matrix' ||
+                    b.component === 'omega_ui'),
               )
             ) {
               liveHasPendingProposalUi.value = true;
@@ -1599,7 +1601,9 @@ export default {
               (b) =>
                 b &&
                 b.kind === 'ui' &&
-                (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
+                (b.component === 'proposal_cards' ||
+                  b.component === 'compare_matrix' ||
+                  b.component === 'omega_ui'),
             );
             const hasReplacementBlocks = replacementBlocks.length > 0;
             const isReconcileReset =
@@ -2278,26 +2282,36 @@ export default {
 
     const currentRequest = (stamp, identity, actor) => isTurnCurrent(stamp, identity, actor);
 
-    async function confirm() {
+    async function confirm(selectionOverride = null) {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
         identity = store.identityVersion,
         actor = currentActorId(),
         proposalId = proposal.value.id,
-        chosen = [...selectedIds.value];
-      if (!selectedIds.value.length) {
+        overrideIds = Array.isArray(selectionOverride?.selectedSkuIds)
+          ? selectionOverride.selectedSkuIds
+          : null,
+        overrideQuantities =
+          selectionOverride?.itemQuantities && typeof selectionOverride.itemQuantities === 'object'
+            ? selectionOverride.itemQuantities
+            : null,
+        chosen = overrideIds && overrideIds.length ? [...overrideIds] : [...selectedIds.value],
+        effectiveQtyMap = overrideQuantities
+          ? { ...itemQuantities.value, ...overrideQuantities }
+          : itemQuantities.value;
+      if (!chosen.length) {
         notify('至少选择一件商品');
         return;
       }
-      const confirmPayload = buildConfirmProposalPayload(chosen, itemQuantities.value);
+      const confirmPayload = buildConfirmProposalPayload(chosen, effectiveQtyMap);
       const chosenSet = new Set(chosen);
       const confirmedItems = (proposal.value?.items || [])
         .filter((item) => chosenSet.has(item.skuId))
         .map((item) => ({
           ...item,
           quantity: clampItemQuantity(
-            Object.prototype.hasOwnProperty.call(itemQuantities.value, item.skuId)
-              ? itemQuantities.value[item.skuId]
+            Object.prototype.hasOwnProperty.call(effectiveQtyMap, item.skuId)
+              ? effectiveQtyMap[item.skuId]
               : item.quantity || 1,
             item.available,
           ),

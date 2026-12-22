@@ -157,9 +157,9 @@ export function normalizeProposalPreview(payload) {
 }
 
 const GENUI_DIRECTIVE_BLOCK_RE =
-  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*?:::/g;
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui)(?:\])?[\s\S]*?:::/g;
 const GENUI_DIRECTIVE_UNCLOSED_RE =
-  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*$/g;
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui)(?:\])?[\s\S]*$/g;
 
 /**
  * 防御性清洗残留或格式异常的 :::...::: GenUI 原始指令，避免原始 JSON 泄露到学生对话气泡。

@@ -1,4 +1,4 @@
-import type { Component } from 'vue';
+import { defineAsyncComponent, type Component } from 'vue';
 import GenUiBudgetMeterBlock from './GenUiBudgetMeterBlock.vue';
 import GenUiCitationBlock from './GenUiCitationBlock.vue';
 import GenUiClarifyBlock from './GenUiClarifyBlock.vue';
@@ -8,6 +8,11 @@ import GenUiOrderStatusBlock from './GenUiOrderStatusBlock.vue';
 import GenUiProposalCardsBlock from './GenUiProposalCardsBlock.vue';
 import GenUiSkeletonBlock from './GenUiSkeletonBlock.vue';
 import type { GenUiBlock, GenUiComponentType } from './types';
+
+/** 按需懒加载 GenUI Ω 运行时（@openuidev/lang-core@1.3.1），首页/购物车/商家后台零包体增加。 */
+const GenUiOmegaBlock = defineAsyncComponent(
+  () => import('../../genui/runtime/GenUiOmegaBlock.vue'),
+);
 
 /**
  * Vue 3 受控白名单 GenUI 组件注册表：
@@ -21,6 +26,7 @@ export const GENUI_COMPONENT_REGISTRY: Readonly<Record<GenUiComponentType, Compo
     clarify_selector: GenUiClarifyBlock,
     order_status: GenUiOrderStatusBlock,
     citation_cards: GenUiCitationBlock,
+    omega_ui: GenUiOmegaBlock,
   });
 
 export function resolveGenUiComponent(block: GenUiBlock | null | undefined): Component | null {
