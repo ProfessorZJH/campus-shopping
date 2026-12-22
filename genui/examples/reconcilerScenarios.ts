@@ -236,4 +236,64 @@ const [memo, setMemo] = useState("");
 
 ` + Array.from({ length: 30 }, (_, i) => `Long response section ${i + 1}: Ongoing prose streaming produces incremental program versions continuously while interactive controls remain responsive and isolated.`).join('\n\n') + `\n\nLONG_STREAM_DONE`,
   },
+
+  localItemCards: {
+    id: 'p4-item-cards',
+    title: 'P04-J · Local Component Instance State',
+    lane: 'interactive',
+    source: `## Local Component Instances
+
+:::js
+const [order, setOrder] = useState("ab");
+const [showA, setShowA] = useState(true);
+function ItemCard({ title }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row gap={8} align="center">
+      <Text>{title + "=" + qty}</Text>
+      <Button size="sm" onClick={() => setQty(qty + 1)}>{"Add " + title}</Button>
+    </Row>
+  );
+}
+const list = order === "ab" ? ["A", "B"] : ["B", "A"];
+:::
+
+<Stack variant="card" padding={14} gap={8}>
+  <Row gap={8}>
+    <Button size="sm" onClick={() => setOrder(order === "ab" ? "ba" : "ab")}>Swap Order</Button>
+    <Button size="sm" variant="ghost" onClick={() => setShowA(!showA)}>Toggle A</Button>
+  </Row>
+  <Stack gap={6}>
+    {list.filter((name) => name !== "A" || showA).map((name) => (
+      <ItemCard key={name} title={name} />
+    ))}
+  </Stack>
+</Stack>`,
+  },
+
+  localItemCards100: {
+    id: 'p4-item-cards-100',
+    title: 'P04-K · 100 Local ItemCard Instances',
+    lane: 'interactive',
+    source: `## 100 Local Component Instances
+
+:::js
+function ItemCard({ id }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row gap={8} align="center" justify="space-between">
+      <Text>{id + "=" + qty}</Text>
+      <Button size="sm" onClick={() => setQty(qty + 1)}>{"Add " + id}</Button>
+    </Row>
+  );
+}
+const items = Array.from({ length: 100 }, (_, i) => "item-" + i);
+:::
+
+<Stack variant="card" padding={12} gap={4}>
+  {items.map((id) => (
+    <ItemCard key={id} id={id} />
+  ))}
+</Stack>`,
+  },
 };

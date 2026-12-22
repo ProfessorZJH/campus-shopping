@@ -106,6 +106,21 @@ export function buildSemanticStateKey(variableName: string, disambiguator?: numb
   return disambiguator && disambiguator > 0 ? `${base}#${disambiguator}` : base;
 }
 
+export const SCOPED_STATE_KEY_PREFIX = 'scope::';
+
+/**
+ * Instance-scoped state key combining a component instance scope path (with stable key)
+ * and the hook's declared state identity. Uses JSON-encoded scopeId so user keys containing
+ * `::` or `/` can never collide or spoof another instance's state slot.
+ */
+export function buildScopedStateKey(scopeId: string, hookKey: string): string {
+  return `${SCOPED_STATE_KEY_PREFIX}${JSON.stringify(scopeId)}::${hookKey}`;
+}
+
+export function isScopedStateKey(key: string): boolean {
+  return key.startsWith(SCOPED_STATE_KEY_PREFIX);
+}
+
 /** Stable component node identity anchored to blockId + component + semantic key. */
 export function buildNodeIdentity(blockId: string, component: string, semanticKey: string): string {
   return `${blockId}:${component}:${semanticKey}`;

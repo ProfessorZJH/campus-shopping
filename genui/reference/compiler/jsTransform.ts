@@ -235,7 +235,22 @@ function compileJsxElement(
       propProperties.push(t.objectProperty(t.identifier(attrName), valueExpr));
     }
 
-    const callSiteId = buildNodeIdExpr(blockId, rawTagName, explicitKeyExpr, inheritedKeyExpr, pathSuffix);
+    // Anchor explicitly-keyed local component instances to their semantic key
+    // (NOT sibling AST index) so conditional/streaming sibling insertion or removal
+    // never shifts a surviving component's instance state scope.
+    const callSiteId = explicitKeyExpr
+      ? t.callExpression(t.identifier('__scopeKey'), [
+          t.stringLiteral(blockId),
+          t.stringLiteral(rawTagName),
+          inheritedKeyExpr
+            ? t.binaryExpression(
+                '+',
+                t.binaryExpression('+', t.callExpression(t.identifier('__txt'), [inheritedKeyExpr]), t.stringLiteral(':')),
+                t.callExpression(t.identifier('__txt'), [explicitKeyExpr]),
+              )
+            : explicitKeyExpr,
+        ])
+      : buildNodeIdExpr(blockId, rawTagName, null, inheritedKeyExpr, pathSuffix);
     const compiledChildren = compileJsxChildren(
       el.children,
       blockId,

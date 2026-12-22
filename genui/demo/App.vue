@@ -321,6 +321,12 @@ onBeforeUnmount(() => {
         <button class="iui-btn iui-btn--sm" data-testid="btn-p4-long-stream" @click="mountCompiledMessage(PHASE04_SCENARIOS.longStreamConcurrent, { charsPerChunk: 45, delayMs: 25 })">
           P04-H Long Stream
         </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-item-cards" @click="mountCompiledMessage(PHASE04_SCENARIOS.localItemCards)">
+          P04-J ItemCard A/B
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-item-cards-100" @click="mountCompiledMessage(PHASE04_SCENARIOS.localItemCards100)">
+          P04-K 100 ItemCards
+        </button>
       </div>
     </header>
 

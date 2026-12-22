@@ -85,3 +85,18 @@ python -X utf8 scripts/verify-release.py
 3. **动态表单兄弟按键路径消歧**：由于未改动服务端编译器（遵守本阶段边界），`quickjsSandbox.ts` 对同一 `<Row key={fid}>` 下共享 AST `fallbackPath` 的极少数兄弟 `<Button>`（如 Scenario F 中的 `v22:blk-2:Button:fieldB@1.1.0#1:onClick`）使用 `#seq` 序号消歧；若未来增删中间兄弟，推荐在 JSX 中为同级控件显式指定独立 `key`。
 4. **未覆盖范围**：本阶段未引入浏览器内真实多分钟内存曲线与 GC 回收量化，未接入校园商城正式业务，未提前开展 Phase 05。
 5. **归属声明**：本项目自定义协调器、`MessageCausalQueue` 与 `RenderPatchEnvelope` 均对齐 OpenAI 公开架构原则，非官方源码。
+
+---
+
+## 6. 第一轮独立审查整改（组件实例状态隔离与生命周期）
+
+- **根因（基线 `820ec176`）**：`__useState` 忽略 `__scopeStack`，多个 `<ItemCard />` 实例共享全局 `var:qty`；同时，显式 `key` 的局部组件调用点若混入兄弟 AST 索引（`@0.1`），条件增删或流式暂缺会导致存活兄弟作用域漂移。
+- **修复**：
+  - `genui/protocol/identity.ts`：新增 `SCOPED_STATE_KEY_PREFIX`、`buildScopedStateKey(scopeId, hookKey)`（JSON 编码防分隔符碰撞）与 `isScopedStateKey`。
+  - `genui/runtime/quickjsSandbox.ts`：局部组件内 `__useState` 按当前实例作用域隔离（顶层 `:::js` 保持 `var:*` 不变）；新增同作用域重复 hook 辅助调用防护（`#callN`）；基于 `ProgramUpdate.completed` 区分流式暂缺与完整提交——**仅完整程序提交及完整程序事件/资源重渲染清理未访问的 `scope::*` 键**，出错回滚完整恢复；新增 `__scopeKey`。
+  - `genui/reference/compiler/jsTransform.ts`、`genui/reference/compiler/index.ts`、`genui/compiler/delta.ts`：显式 `key` 的局部组件调用点改用 `__scopeKey(blockId, comp, effectiveKey)`，不随兄弟插入/移除漂移（普通原语节点仍保留 `__key` + `fallbackPath` 防同键多控件碰撞）。
+- **验证结果**：
+  - `npm test`：**11 文件 / 78 测试 PASS**（含新增 [component-instance-state.test.ts](../../../genui/tests/component-instance-state.test.ts) 9 项：A/B 独立、100 实例改 #37、重排序、嵌套同名状态、卸载重挂载、流式暂缺不误删、检查点/休眠/崩溃恢复/回滚、跨消息隔离）。
+  - `python genui/e2e/instance_state_e2e.py`：**5/5 PASS**（0 控制台/页面错误；`A=1, B=0`、交换顺序 `B=2, A=1`、卸载重挂载 `A=0, B=2`、Worker 崩溃恢复 `B=3, A=0`、100 个局部 `ItemCard` `sameRows=100`、`appliedOps=1`、`unmountedNodes=0`；截图 [`09-scenario-j-itemcard-isolated.png`](screenshots/09-scenario-j-itemcard-isolated.png)）。
+  - 全量回归：`phase04_e2e.py` **9/9 PASS**（Scenario B `4,835 B` vs `80,017 B` = **-94.0%**）、`click_race_e2e.py` **240/240 PASS**、`race_stress_e2e.py` **30/30 PASS**、`bench:reconciler` 与 `verify-release.py` **PASS**。
+- **PR #149 基线 CI 失败排查（run `51024934945`）**：7 项通过（`Actual delivery images`、`Chromium browser contracts`、`Frontend CI`、`Java Unit & Contract`、`Python CI`、`Quick quality gates`），唯一失败项 `Java MySQL & Single Redis Integration` 在 MySQL 8.0 容器启动阶段报 `ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/run/mysqld/mysqld.sock' (2)`（容器就绪竞态，与本次 `genui/` / `docs/` 改动无关）。

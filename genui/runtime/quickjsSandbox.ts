@@ -117,10 +117,14 @@ const SANDBOX_BOOTSTRAP_JS = `
   var __handlers = Object.create(null);
   var __activeEventIds = [];
   var __activeVersion = 0;
+  var __activeCompleted = false;
   var __currentProgram = null;
   var __staged = null;
   var __scopeStack = [];
   var __renderSeenIds = Object.create(null);
+  var __renderSeenHooks = Object.create(null);
+  var __visitedStateKeys = Object.create(null);
+  var __SCOPED_STATE_PREFIX = "scope::";
 
   function __txt(v) {
     if (v === null || v === undefined) return "";
@@ -146,6 +150,19 @@ const SANDBOX_BOOTSTRAP_JS = `
     return baseId;
   }
 
+  function __scopeKey(blockId, comp, explicitKey) {
+    // Stable instance scope anchored strictly to explicit semantic key (never sibling AST index).
+    var prefix = __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] + "/" : "";
+    var baseId = prefix + blockId + ":" + comp + ":" + String(explicitKey);
+    if (__hasOwn.call(__renderSeenIds, baseId)) {
+      var dupSeq = __renderSeenIds[baseId] + 1;
+      __renderSeenIds[baseId] = dupSeq;
+      return baseId + "#" + dupSeq;
+    }
+    __renderSeenIds[baseId] = 0;
+    return baseId;
+  }
+
   function __withScope(scopeId, fn) {
     __scopeStack.push(String(scopeId));
     try {
@@ -155,18 +172,39 @@ const SANDBOX_BOOTSTRAP_JS = `
     }
   }
 
+  function __currentScope() {
+    return __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] : null;
+  }
+
+  function __scopedStateKey(scopeId, hookKey) {
+    return __SCOPED_STATE_PREFIX + __jsonStringify(String(scopeId)) + "::" + String(hookKey);
+  }
+
   function __useState(key, initThunk) {
-    if (!__hasOwn.call(__state, key)) {
-      __state[key] = typeof initThunk === "function" ? initThunk() : initThunk;
+    var activeScope = __currentScope();
+    // Top-level :::js state stays at its exact legacy key (shared message state).
+    // Local component state is isolated by full instance scope path + stable key + hook identity.
+    var baseKey = activeScope !== null ? __scopedStateKey(activeScope, key) : key;
+    var resolvedKey = baseKey;
+    if (__hasOwn.call(__renderSeenHooks, baseKey)) {
+      var callSeq = __renderSeenHooks[baseKey] + 1;
+      __renderSeenHooks[baseKey] = callSeq;
+      resolvedKey = baseKey + "#call" + callSeq;
+    } else {
+      __renderSeenHooks[baseKey] = 0;
+    }
+    __visitedStateKeys[resolvedKey] = true;
+    if (!__hasOwn.call(__state, resolvedKey)) {
+      __state[resolvedKey] = typeof initThunk === "function" ? initThunk() : initThunk;
     }
     var setter = function (nextVal) {
       if (typeof nextVal === "function") {
-        __state[key] = nextVal(__state[key]);
+        __state[resolvedKey] = nextVal(__state[resolvedKey]);
       } else {
-        __state[key] = nextVal;
+        __state[resolvedKey] = nextVal;
       }
     };
-    return [__state[key], setter];
+    return [__state[resolvedKey], setter];
   }
 
   function __flattenChildren(rawChildren, out, parentId) {
@@ -260,6 +298,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       __h: __h,
       __evt: __evt,
       __key: __key,
+      __scopeKey: __scopeKey,
       __txt: __txt,
       __withScope: __withScope,
       invokeCapability: invokeCapability,
@@ -283,15 +322,29 @@ const SANDBOX_BOOTSTRAP_JS = `
     __resources = fresh;
   }
 
-  function __stageRender(targetVersion, programFn, savedStateJson, savedResourcesJson) {
+  function __stageRender(targetVersion, programFn, savedStateJson, savedResourcesJson, isCompleteProgram) {
     __scopeStack = [];
     __renderSeenIds = Object.create(null);
+    __renderSeenHooks = Object.create(null);
+    __visitedStateKeys = Object.create(null);
+    var shouldPrune = Boolean(isCompleteProgram);
     var nextHandlers = Object.create(null);
     var nextEventIds = [];
     var nextWarnings = [];
     var rt = __makeRuntimeForPass(targetVersion, nextHandlers, nextEventIds, nextWarnings);
     try {
       var tree = programFn(rt);
+      // Only prune unvisited instance-scoped state keys on COMPLETE programs so
+      // temporarily incomplete streaming frames never discard live component state.
+      if (shouldPrune) {
+        var existingKeys = __objectKeys(__state);
+        for (var kIdx = 0; kIdx < existingKeys.length; kIdx++) {
+          var sk = existingKeys[kIdx];
+          if (sk.indexOf(__SCOPED_STATE_PREFIX) === 0 && !__hasOwn.call(__visitedStateKeys, sk)) {
+            delete __state[sk];
+          }
+        }
+      }
       var snapshot = __jsonStringify({
         tree: tree,
         activeEventIds: nextEventIds,
@@ -300,6 +353,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       });
       __staged = {
         version: targetVersion,
+        completed: shouldPrune,
         programFn: programFn,
         handlers: nextHandlers,
         eventIds: nextEventIds,
@@ -320,14 +374,14 @@ const SANDBOX_BOOTSTRAP_JS = `
   Object.freeze(Array.prototype);
 
   return Object.freeze({
-    stageProgram: function (version, programFn) {
+    stageProgram: function (version, programFn, isCompleteProgram) {
       if (typeof version !== "number" || version <= __activeVersion) {
         throw new Error("VERSION_REGRESSION: cannot stage version " + version + " over active " + __activeVersion);
       }
       if (typeof programFn !== "function") {
         throw new Error("RUNTIME_ERROR: compiled program did not evaluate to a function");
       }
-      return __stageRender(version, programFn, __jsonStringify(__state), null);
+      return __stageRender(version, programFn, __jsonStringify(__state), null, isCompleteProgram === true);
     },
     stageEvent: function (version, eventId, payloadJson) {
       if (version !== __activeVersion) {
@@ -347,7 +401,7 @@ const SANDBOX_BOOTSTRAP_JS = `
         __restoreStateFromJson(savedStateJson);
         throw err;
       }
-      return __stageRender(__activeVersion, __currentProgram, savedStateJson, null);
+      return __stageRender(__activeVersion, __currentProgram, savedStateJson, null, __activeCompleted);
     },
     stageResourcePatch: function (patchJson) {
       var patch = __jsonParse(patchJson);
@@ -357,6 +411,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       if (typeof __currentProgram !== "function") {
         __staged = {
           version: __activeVersion,
+          completed: __activeCompleted,
           programFn: null,
           handlers: __handlers,
           eventIds: __activeEventIds,
@@ -365,7 +420,7 @@ const SANDBOX_BOOTSTRAP_JS = `
         };
         return null;
       }
-      return __stageRender(__activeVersion, __currentProgram, savedStateJson, savedResourcesJson);
+      return __stageRender(__activeVersion, __currentProgram, savedStateJson, savedResourcesJson, __activeCompleted);
     },
     seedCheckpoint: function (stateJson, resourcesJson) {
       if (typeof stateJson === "string") __restoreStateFromJson(stateJson);
@@ -376,6 +431,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       if (!__staged) return false;
       if (__staged.programFn !== null) {
         __activeVersion = __staged.version;
+        __activeCompleted = Boolean(__staged.completed);
         __currentProgram = __staged.programFn;
         __handlers = __staged.handlers;
         __activeEventIds = __staged.eventIds;
@@ -932,8 +988,9 @@ export class QuickJsSandboxHost {
     const progFn = evalProg.value;
     const stageFn = isolate.vm.getProp(isolate.hostBridge, 'stageProgram');
     const verHandle = isolate.vm.newNumber(update.programVersion);
+    const completedHandle = update.completed === true ? isolate.vm.true : isolate.vm.false;
 
-    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, progFn);
+    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, progFn, completedHandle);
     isolate.deadlineMs = Number.POSITIVE_INFINITY;
 
     verHandle.dispose();
