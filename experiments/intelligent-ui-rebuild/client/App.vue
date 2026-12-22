@@ -3,7 +3,9 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { SandboxWorkerClient } from '../runtime/workerClient.ts';
 import type { AsyncResourcePatch, ProgramUpdate } from '../shared/protocol.ts';
 import IuiMessageHost, { type TimelineEntry } from './components/IuiMessageHost.vue';
+import OpenUiRouteBHost from './components/OpenUiRouteBHost.vue';
 import { SCENARIOS } from '../scenarios/index.ts';
+import { OPENUI_COMPARISON_TASKS } from '../comparison/scenarios-openui.ts';
 
 const workerClient = new SandboxWorkerClient();
 
@@ -29,7 +31,9 @@ const lastMetrics = ref({
 
 const mainHostRef = ref<InstanceType<typeof IuiMessageHost> | null>(null);
 const secondaryHostRef = ref<InstanceType<typeof IuiMessageHost> | null>(null);
+const routeBHostRef = ref<InstanceType<typeof OpenUiRouteBHost> | null>(null);
 const showIsolationDemo = ref(false);
+const showRouteBPanel = ref(false);
 
 let currentEventSource: EventSource | null = null;
 const longTaskDurations: number[] = [];
@@ -90,7 +94,11 @@ async function selectScenario(scenarioId: string) {
   }
 }
 
-async function startStreamingScenario(scenarioId: string, useBarrier: boolean) {
+async function startStreamingScenario(
+  scenarioId: string,
+  useBarrier: boolean,
+  opts?: { componentDelayMs?: number; completionDelayMs?: number; asyncLatencyMs?: number },
+) {
   closeStream();
   timeline.value = [];
   const prevMsgId = activeMessageId.value;
@@ -112,8 +120,11 @@ async function startStreamingScenario(scenarioId: string, useBarrier: boolean) {
     streamId,
     messageId,
     barrier: String(useBarrier),
-    chunkDelayMs: '40',
+    chunkDelayMs: String(opts?.completionDelayMs ?? 40),
   });
+  if (opts?.componentDelayMs !== undefined) qs.set('componentDelayMs', String(opts.componentDelayMs));
+  if (opts?.completionDelayMs !== undefined) qs.set('completionDelayMs', String(opts.completionDelayMs));
+  if (opts?.asyncLatencyMs !== undefined) qs.set('asyncLatencyMs', String(opts.asyncLatencyMs));
   const es = new EventSource(`/api/stream?${qs.toString()}`);
   currentEventSource = es;
 
@@ -214,19 +225,34 @@ onMounted(async () => {
   sandboxInitMs.value = await workerClient.init();
   sandboxReady.value = true;
 
+  async function loadRouteBTask(taskId: string, overrideSource?: string, isStreaming = false, resetSession = true) {
+    showRouteBPanel.value = true;
+    await new Promise((r) => setTimeout(r, 20));
+    const found = OPENUI_COMPARISON_TASKS.find((t) => t.id === taskId);
+    const src = overrideSource ?? found?.source ?? '';
+    return routeBHostRef.value?.loadTaskSource(taskId, src, isStreaming, resetSession) ?? null;
+  }
+
   // Expose read-only E2E benchmark & unseen-source hook on host window (NEVER accessible from QuickJS WASM!)
   (window as unknown as Record<string, unknown>).__IUI_WORKBENCH__ = {
     compileAndLoadSource,
     startStreamingScenario,
     releaseStreamBarrier,
     triggerIsolationFaultTest,
+    loadRouteBTask,
+    getRouteBMetrics: () => routeBHostRef.value?.getMetrics() ?? null,
+    simulateWorkerCrash: () => {
+      workerClient.simulateWorkerCrashForTest();
+      return workerClient.workerGeneration;
+    },
+    getWorkerGeneration: () => workerClient.workerGeneration,
     getStreamStatus: () => streamStatus.value,
     getActiveMessageId: () => activeMessageId.value,
     getTimeline: () => [...timeline.value],
     getMetrics: () => ({ ...lastMetrics.value, sandboxInitMs: sandboxInitMs.value }),
     getLongTasks: () => [...longTaskDurations],
     getState: (msgId?: string) => workerClient.getState(msgId ?? activeMessageId.value),
-    runSecurityProbe: (code: string) => workerClient.evalSecurityProbe('sec-probe-browser', code),
+    runSecurityProbe: (code: string) => workerClient.evalSecurityProbe(`sec-probe-${Date.now()}`, code),
   };
 
   await selectScenario('counter');
@@ -349,6 +375,10 @@ onBeforeUnmount(() => {
             title="独立隔离消息区（Isolate B — 故障注入）"
             @timeline="pushTimeline"
           />
+        </div>
+
+        <div v-if="showRouteBPanel" class="wb-panel" data-testid="route-b-panel">
+          <OpenUiRouteBHost ref="routeBHostRef" />
         </div>
 
         <div class="wb-panel">

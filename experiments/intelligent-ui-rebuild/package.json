@@ -15,6 +15,7 @@
     "test:unseen": "vitest run tests/unseen-scenario8.test.ts",
     "test": "vitest run",
     "bench": "tsx benchmarks/run-benchmarks.ts",
+    "bench:incremental": "tsx benchmarks/incremental-boundary.ts",
     "bench:recompute": "node benchmarks/recompute-stats.mjs",
     "e2e": "python e2e/browser_e2e.py",
     "eval:live": "node scripts/eval-live-llm.mjs"

@@ -464,6 +464,73 @@ const statusHint = remaining >= 0 ? "覆盖基础采购" : "尚有缺口";
   <AsyncResource id="async-dorm-tip" resourceId="dorm-tip" query="dorm-budget-tips" label="宿舍预算异步提示" />
 </Stack>`,
   },
+  {
+    id: 'streaming-staged-timing',
+    number: 8,
+    title: '场景 7B：三阶段分时流式测量（TTFT / TTFC / TTFI / Completion）',
+    category: 'streaming',
+    description:
+      'Batch 0 仅输出可见文本（测 TTFT）；Batch 1 到达首个滑块与独立派生指标（测 TTFC 与真实交互 TTFI）；Batch 2 到达最终统计并完成（测 Completion）。',
+    batches: [
+      `## 宿舍预算三阶段流式测量
+
+正在生成交互式宿舍预算工具，首批说明文本已先于交互控件到达。
+`,
+      `
+:::js
+const [budget, setBudget] = useState(100);
+const targetGap = 250 - budget;
+:::
+
+<Stack id="staged-card-top" variant="card" gap={10}>
+  <Slider id="staged-budget-slider" label="宿舍总预算" min={50} max={400} step={10} unit="元" value={budget} onChange={(v) => setBudget(v)} />
+  <Metric id="staged-derived-gap" label="距目标 ¥250 差额（独立派生）" value={"¥" + targetGap} />
+</Stack>
+`,
+      `
+:::js
+const [members, setMembers] = useState(4);
+const perPerson = Math.round((budget / members) * 100) / 100;
+const remaining = budget - 120;
+:::
+
+<Stack id="staged-card-final" variant="card" gap={10}>
+  <Grid columns={3} gap={10}>
+    <Metric id="staged-final-budget" label="最终继承预算" value={"¥" + budget} />
+    <Metric id="staged-final-per-person" label="人均预算" value={"¥" + perPerson.toFixed(2)} />
+    <Metric id="staged-final-remaining" label="扣除基础项结余" value={"¥" + remaining} />
+  </Grid>
+</Stack>
+`,
+    ],
+    source: `## 宿舍预算三阶段流式测量
+
+正在生成交互式宿舍预算工具，首批说明文本已先于交互控件到达。
+
+:::js
+const [budget, setBudget] = useState(100);
+const targetGap = 250 - budget;
+:::
+
+<Stack id="staged-card-top" variant="card" gap={10}>
+  <Slider id="staged-budget-slider" label="宿舍总预算" min={50} max={400} step={10} unit="元" value={budget} onChange={(v) => setBudget(v)} />
+  <Metric id="staged-derived-gap" label="距目标 ¥250 差额（独立派生）" value={"¥" + targetGap} />
+</Stack>
+
+:::js
+const [members, setMembers] = useState(4);
+const perPerson = Math.round((budget / members) * 100) / 100;
+const remaining = budget - 120;
+:::
+
+<Stack id="staged-card-final" variant="card" gap={10}>
+  <Grid columns={3} gap={10}>
+    <Metric id="staged-final-budget" label="最终继承预算" value={"¥" + budget} />
+    <Metric id="staged-final-per-person" label="人均预算" value={"¥" + perPerson.toFixed(2)} />
+    <Metric id="staged-final-remaining" label="扣除基础项结余" value={"¥" + remaining} />
+  </Grid>
+</Stack>`,
+  },
 ];
 
 export function getScenarioById(id: string): ScenarioDefinition | undefined {

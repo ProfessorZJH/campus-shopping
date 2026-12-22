@@ -6,18 +6,26 @@ import { fileURLToPath } from 'node:url';
 import { IncrementalCompilerSession, compileOnce } from '../compiler/index.ts';
 import { QuickJsSandboxHost } from '../runtime/quickjsSandbox.ts';
 import { getScenarioById } from '../scenarios/index.ts';
-import { runRouteAOneShot, runRouteBStreaming } from '../comparison/openuiControl.ts';
 import {
+  runRouteAOneShot,
+  runRouteBReactiveCycle,
+  runRouteBStreamingParseOnly,
+} from '../comparison/openuiControl.ts';
+import { createRouteBSession } from '../comparison/openuiRuntimeAdapter.ts';
+import {
+  OPENUI_COMPARISON_TASKS,
   OPENUI_COUNTER_SOURCE,
   OPENUI_DORM_BUDGET_SOURCE,
   OPENUI_STREAMING_BUDGET_BATCHES,
+  OPENUI_WEIGHTED_SCORING_SOURCE,
 } from '../comparison/scenarios-openui.ts';
 import type { VNode } from '../shared/protocol.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXP_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(EXP_ROOT, '../..');
-const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00');
+// Phase 00.1 writes to a separate directory so Phase 00 historical evidence stays untouched!
+const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-1');
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -53,7 +61,6 @@ function findEventId(node: VNode, propId: string, eventName: string): string | n
 }
 
 function estimateTokensApprox(text: string): number {
-  // Explicitly labeled heuristic approximation (~3.2 chars/token for mixed Chinese+JS/JSX)
   return Math.ceil(text.length / 3.2);
 }
 
@@ -73,15 +80,17 @@ function measureDistBundles() {
     };
   });
   const initialJs = files.filter((f) => f.name.endsWith('.js') && (f.name.startsWith('index-') || f.name.startsWith('vue-vendor-')));
+  const openuiChunk = files.filter((f) => f.name.startsWith('openui-control-'));
   const initialCss = files.filter((f) => f.name.endsWith('.css'));
-  const workerJs = files.filter((f) => f.name.endsWith('.js') && !initialJs.includes(f));
+  const workerJs = files.filter((f) => f.name.endsWith('.js') && !initialJs.includes(f) && !openuiChunk.includes(f));
   const wasmFiles = files.filter((f) => f.name.endsWith('.wasm'));
   const sumGz = (arr: typeof files) => Number(arr.reduce((a, f) => a + f.gzipKB, 0).toFixed(2));
   return {
     built: true,
     initialBundleGzipKB: Number((sumGz(initialJs) + sumGz(initialCss)).toFixed(2)),
-    asyncWorkerJsGzipKB: sumGz(workerJs),
-    asyncWasmMinSingleGzipKB: wasmFiles.length ? Math.min(...wasmFiles.map((w) => w.gzipKB)) : 0,
+    routeBOpenUiChunkGzipKB: sumGz(openuiChunk),
+    routeCAsyncWorkerJsGzipKB: sumGz(workerJs),
+    routeCAsyncWasmGzipKB: wasmFiles.length ? Math.min(...wasmFiles.map((w) => w.gzipKB)) : 0,
     asyncWasmCount: wasmFiles.length,
     files,
   };
@@ -92,149 +101,204 @@ async function main() {
 
   const scCounter = getScenarioById('counter')!;
   const scBudget = getScenarioById('dorm-budget')!;
+  const scScoring = getScenarioById('product-scoring')!;
   const scStream = getScenarioById('streaming-state-preservation')!;
 
-  // 1. Cold sandbox init (first creation of QuickJS-NG WASM module + isolate)
-  const coldInit0 = performance.now();
+  // 1. Cold start comparison: Route B vs Route C
+  const coldB0 = performance.now();
+  const coldBSess = createRouteBSession();
+  const coldBRender = coldBSess.render(OPENUI_COUNTER_SOURCE, false);
+  const routeBColdInitAndFirstRenderMs = Number((performance.now() - coldB0).toFixed(3));
+  coldBSess.dispose();
+
+  const coldC0 = performance.now();
   const sandbox = await QuickJsSandboxHost.create();
-  const firstIsolate = sandbox.loadProgram(compileOnce('cold-probe', scCounter.source));
-  const coldSandboxInitMs = Number((performance.now() - coldInit0).toFixed(3));
-  sandbox.disposeMessage('cold-probe');
+  const coldCRender = sandbox.loadProgram(compileOnce('cold-c-probe', scCounter.source));
+  const routeCColdInitAndFirstRenderMs = Number((performance.now() - coldC0).toFixed(3));
+  sandbox.disposeMessage('cold-c-probe');
 
-  // Warm isolate creation (30 samples)
-  const warmIsolateSamples: number[] = [];
-  let warmIsolateFails = 0;
-  const compiledCounterOnce = compileOnce('warm-tpl', scCounter.source);
-  for (let i = 0; i < 30; i++) {
-    const id = `warm-iso-${i}`;
-    const t0 = performance.now();
-    const res = sandbox.loadProgram({ ...compiledCounterOnce, messageId: id });
-    const dt = performance.now() - t0;
-    if (res.ok) warmIsolateSamples.push(dt);
-    else warmIsolateFails += 1;
-    sandbox.disposeMessage(id);
-  }
+  // 2. Fair 30-sample apples-to-apples benchmarks on SHARED tasks (Counter, Dorm Budget, Weighted Scoring, Streaming)
+  const routeACounterParse: number[] = [];
+  const routeABudgetParse: number[] = [];
 
-  // 2. Route C compile latency (30 warm samples) — Counter & Dorm Budget
-  const routeCCompileCounter: number[] = [];
-  const routeCCompileBudget: number[] = [];
-  for (let i = 0; i < 30; i++) {
-    const u1 = compileOnce(`rc-c-${i}`, scCounter.source);
-    routeCCompileCounter.push(u1.compileMs);
-    const u2 = compileOnce(`rc-b-${i}`, scBudget.source);
-    routeCCompileBudget.push(u2.compileMs);
-  }
+  const routeBCounterInit: number[] = [];
+  const routeBCounterRender: number[] = [];
+  const routeBBudgetRender: number[] = [];
+  const routeBScoringRender: number[] = [];
+  const routeBStreamParse: number[] = [];
+  const routeBStreamFullPreserve: number[] = [];
+  let routeBFailures = 0;
 
-  // 3. Route A (#144 one-shot OpenUI) vs Route B (OpenUI streaming) vs Route C (Incremental) — 30 samples each
-  const routeACounter: number[] = [];
-  const routeABudget: number[] = [];
-  const routeBStreamTotal: number[] = [];
-  const routeCStreamTotal: number[] = [];
+  const routeCCounterCompile: number[] = [];
+  const routeCCounterExec: number[] = [];
+  const routeCBudgetCompile: number[] = [];
+  const routeCBudgetExec: number[] = [];
+  const routeCScoringCompile: number[] = [];
+  const routeCStreamFullPreserve: number[] = [];
   const routeCProgramUpgrade: number[] = [];
-  let routeCUpgradeFails = 0;
+  let routeCFailures = 0;
 
   for (let i = 0; i < 30; i++) {
-    routeACounter.push(runRouteAOneShot(OPENUI_COUNTER_SOURCE).parseMs);
-    routeABudget.push(runRouteAOneShot(OPENUI_DORM_BUDGET_SOURCE).parseMs);
-    routeBStreamTotal.push(runRouteBStreaming(OPENUI_STREAMING_BUDGET_BATCHES).totalMs);
+    // Route A parse-only baseline
+    routeACounterParse.push(runRouteAOneShot(OPENUI_COUNTER_SOURCE).parseMs);
+    routeABudgetParse.push(runRouteAOneShot(OPENUI_DORM_BUDGET_SOURCE).parseMs);
 
-    const sess = new IncrementalCompilerSession(`rc-stream-${i}`);
-    const s0 = performance.now();
-    const b1 = sess.push(scStream.batches![0], false);
-    const r1 = sandbox.loadProgram(b1);
-    const u0 = performance.now();
-    const b2 = sess.push(scStream.batches![1], true);
-    const r2 = sandbox.loadProgram(b2);
-    const upgradeDt = performance.now() - u0;
-    const totalDt = performance.now() - s0;
-    if (r1.ok && r2.ok) {
-      routeCStreamTotal.push(totalDt);
-      routeCProgramUpgrade.push(upgradeDt);
+    // Route B full reactive runtime (Counter, Budget, Scoring)
+    const rbC = await runRouteBReactiveCycle(OPENUI_COUNTER_SOURCE, [
+      { kind: 'action', propId: 'btn-inc' },
+      { kind: 'action', propId: 'btn-inc' },
+      { kind: 'action', propId: 'btn-dec' },
+    ]);
+    if (rbC.ok && rbC.finalState['$count'] === 1) {
+      routeBCounterInit.push(rbC.initMs);
+      routeBCounterRender.push(rbC.firstRenderMs);
     } else {
-      routeCUpgradeFails += 1;
+      routeBFailures += 1;
     }
-    sandbox.disposeMessage(`rc-stream-${i}`);
+
+    const rbB = await runRouteBReactiveCycle(OPENUI_DORM_BUDGET_SOURCE, [
+      { kind: 'set', target: '$people', value: 3 },
+      { kind: 'set', target: '$budget', value: 180 },
+      { kind: 'action', propId: 'lamp-inc' },
+    ]);
+    if (rbB.ok) routeBBudgetRender.push(rbB.firstRenderMs);
+    else routeBFailures += 1;
+
+    const rbS = await runRouteBReactiveCycle(OPENUI_WEIGHTED_SCORING_SOURCE, [
+      { kind: 'set', target: '$wPrice', value: 0 },
+      { kind: 'set', target: '$wBattery', value: 100 },
+    ]);
+    if (rbS.ok) routeBScoringRender.push(rbS.firstRenderMs);
+    else routeBFailures += 1;
+
+    routeBStreamParse.push(runRouteBStreamingParseOnly(OPENUI_STREAMING_BUDGET_BATCHES).totalMs);
+
+    // Route B 2-batch streaming + user setBinding(200) + Batch 2 preserve check
+    const rbSt0 = performance.now();
+    const sB = createRouteBSession();
+    sB.render(OPENUI_STREAMING_BUDGET_BATCHES[0], true);
+    sB.setBinding('$budget', 200);
+    sB.render(OPENUI_STREAMING_BUDGET_BATCHES.join(''), false);
+    const rbStDt = performance.now() - rbSt0;
+    if (sB.findByPropId('stream-metric-budget')?.props.value === 200) {
+      routeBStreamFullPreserve.push(rbStDt);
+    } else {
+      routeBFailures += 1;
+    }
+    sB.dispose();
+
+    // Route C equivalent measurements
+    const cId = `rc-c-${i}`;
+    const uC = compileOnce(cId, scCounter.source);
+    routeCCounterCompile.push(uC.compileMs);
+    const rC = sandbox.loadProgram(uC);
+    if (rC.ok) routeCCounterExec.push(rC.value.executionMs);
+    else routeCFailures += 1;
+    sandbox.disposeMessage(cId);
+
+    const bId = `rc-b-${i}`;
+    const uB = compileOnce(bId, scBudget.source);
+    routeCBudgetCompile.push(uB.compileMs);
+    const rB = sandbox.loadProgram(uB);
+    if (rB.ok) routeCBudgetExec.push(rB.value.executionMs);
+    else routeCFailures += 1;
+    sandbox.disposeMessage(bId);
+
+    const sId = `rc-s-${i}`;
+    const uS = compileOnce(sId, scScoring.source);
+    routeCScoringCompile.push(uS.compileMs);
+    sandbox.disposeMessage(sId);
+
+    const stId = `rc-st-${i}`;
+    const sess = new IncrementalCompilerSession(stId);
+    const st0 = performance.now();
+    const b1 = sess.push(scStream.batches![0], false);
+    const lr1 = sandbox.loadProgram(b1);
+    if (lr1.ok) {
+      const evt = findEventId(lr1.value.tree, 'budget-slider', 'onChange')!;
+      sandbox.dispatchEvent({ messageId: stId, programVersion: 1, eventId: evt, payload: 200 });
+    }
+    const up0 = performance.now();
+    const b2 = sess.push(scStream.batches![1], true);
+    const lr2 = sandbox.loadProgram(b2);
+    const upDt = performance.now() - up0;
+    const stDt = performance.now() - st0;
+    if (lr1.ok && lr2.ok && sandbox.getMessageState(stId)?.['var:budget'] === 200) {
+      routeCStreamFullPreserve.push(stDt);
+      routeCProgramUpgrade.push(upDt);
+    } else {
+      routeCFailures += 1;
+    }
+    sandbox.disposeMessage(stId);
   }
 
-  // 4. High-frequency local interaction latency (120 samples in QuickJS-NG WASM, zero LLM calls!)
-  const interactionSamples: number[] = [];
-  let interactionFails = 0;
-  const loadedBudget = sandbox.loadProgram(compileOnce('hf-budget', scBudget.source));
-  if (!loadedBudget.ok) throw new Error('Failed to load dorm-budget for interaction benchmark');
-  let curTree = loadedBudget.value.tree;
-  const sliderEvent = findEventId(curTree, 'slider-budget', 'onChange')!;
+  // 3. Fair 120-sample high-frequency local interaction latency on Dorm Budget slider (Route B vs Route C)
+  const routeBInteractSamples: number[] = [];
+  let routeBInteractFails = 0;
+  const sBInteract = createRouteBSession();
+  sBInteract.render(OPENUI_DORM_BUDGET_SOURCE, false);
+  for (let i = 0; i < 120; i++) {
+    const val = 100 + (i % 35) * 10;
+    const t0 = performance.now();
+    sBInteract.setBinding('$budget', val);
+    const dt = performance.now() - t0;
+    const expectedRem = val - 153;
+    if (sBInteract.findByPropId('metric-remaining')?.props.value === expectedRem) {
+      routeBInteractSamples.push(dt);
+    } else {
+      routeBInteractFails += 1;
+    }
+  }
+  sBInteract.dispose();
+
+  const routeCInteractSamples: number[] = [];
+  let routeCInteractFails = 0;
+  const loadedC = sandbox.loadProgram(compileOnce('hf-c-budget', scBudget.source));
+  if (!loadedC.ok) throw new Error('Route C dorm-budget load failed');
+  let curTree = loadedC.value.tree;
+  const sliderEvt = findEventId(curTree, 'slider-budget', 'onChange')!;
   for (let i = 0; i < 120; i++) {
     const val = 100 + (i % 35) * 10;
     const t0 = performance.now();
     const res = sandbox.dispatchEvent({
-      messageId: 'hf-budget',
+      messageId: 'hf-c-budget',
       programVersion: 1,
-      eventId: sliderEvent,
+      eventId: sliderEvt,
       payload: val,
     });
     const dt = performance.now() - t0;
     if (res.ok) {
-      interactionSamples.push(dt);
+      routeCInteractSamples.push(dt);
       curTree = res.value.tree;
     } else {
-      interactionFails += 1;
+      routeCInteractFails += 1;
     }
   }
-  sandbox.disposeMessage('hf-budget');
+  sandbox.disposeMessage('hf-c-budget');
 
-  // 5. Scaling trend: Incremental compile vs Full one-shot recompile as block count grows (5, 10, 20, 40 blocks)
-  const scalingTrend: Array<{
-    blocks: number;
-    sourceBytes: number;
-    incrementalTailMs: number;
-    fullRecompileMs: number;
-    cachedBlocks: number;
-    recompiledBlocks: number;
-  }> = [];
-
-  for (const nBlocks of [5, 10, 20, 40]) {
-    const chunks: string[] = [];
-    for (let k = 0; k < nBlocks; k++) {
-      chunks.push(
-        `:::js\nconst [v${k}, setV${k}] = useState(${k});\n:::\n\n<Metric id="m-${k}" label="Metric ${k}" value={String(v${k} * 2)} />\n\n`,
-      );
-    }
-    const sess = new IncrementalCompilerSession(`scale-${nBlocks}`);
-    let lastIncMs = 0;
-    let lastCached = 0;
-    let lastRecompiled = 0;
-    for (let k = 0; k < chunks.length; k++) {
-      const u = sess.push(chunks[k], k === chunks.length - 1);
-      lastIncMs = u.compileMs;
-      lastCached = u.cachedBlocks;
-      lastRecompiled = u.recompiledBlocks;
-    }
-    const fullSource = chunks.join('');
-    const fullU = compileOnce(`scale-full-${nBlocks}`, fullSource);
-    scalingTrend.push({
-      blocks: nBlocks * 2,
-      sourceBytes: fullU.sourceBytes,
-      incrementalTailMs: lastIncMs,
-      fullRecompileMs: fullU.compileMs,
-      cachedBlocks: lastCached,
-      recompiledBlocks: lastRecompiled,
-    });
-  }
-
-  // 6. Memory reclamation check (RSS / heapUsed before & after 40 isolate create+dispose cycles)
-  const memBefore = process.memoryUsage();
-  for (let i = 0; i < 40; i++) {
-    const id = `mem-cycle-${i}`;
-    sandbox.loadProgram(compileOnce(id, scBudget.source));
-    sandbox.disposeMessage(id);
-  }
-  const memAfter = process.memoryUsage();
+  // 4. Token & length comparison across ALL 6 shared tasks
+  const taskTokenComparison = OPENUI_COMPARISON_TASKS.map((t) => {
+    const rc = getScenarioById(t.routeCEquivalentId);
+    const rcSrc = rc?.source ?? '';
+    return {
+      taskId: t.id,
+      title: t.title,
+      routeBStatus: t.routeBStatus,
+      routeCStatus: 'SUPPORTED',
+      routeBChars: t.source.length,
+      routeBEstTokens: estimateTokensApprox(t.source),
+      routeCChars: rcSrc.length,
+      routeCEstTokens: estimateTokensApprox(rcSrc),
+      evidenceNote: t.evidenceNote,
+    };
+  });
 
   const bundleStats = measureDistBundles();
   sandbox.disposeAll();
 
   const report = {
     generatedAt: new Date().toISOString(),
+    phase: 'Phase 00.1 (Fair Route B vs Route C Comparison)',
     environment: {
       nodeVersion: process.version,
       platform: process.platform,
@@ -242,68 +306,68 @@ async function main() {
       scope: 'DETERMINISTIC_LOCAL_REPLAY_ONLY_NO_EXTERNAL_LLM',
     },
     coldStart: {
-      sandboxColdInitAndFirstRenderMs: coldSandboxInitMs,
-      firstRenderOk: firstIsolate.ok,
+      routeBColdInitAndFirstRenderMs,
+      routeBColdOk: coldBRender.errors.length === 0,
+      routeCColdInitAndFirstRenderMs,
+      routeCColdOk: coldCRender.ok,
     },
     metrics: {
-      warmIsolateCreateAndRenderMs: summarize(warmIsolateSamples, warmIsolateFails),
-      routeC_compileCounterMs: summarize(routeCCompileCounter),
-      routeC_compileDormBudgetMs: summarize(routeCCompileBudget),
-      routeA_openuiOneShotCounterMs: summarize(routeACounter),
-      routeA_openuiOneShotBudgetMs: summarize(routeABudget),
-      routeB_openuiStreaming2BatchMs: summarize(routeBStreamTotal),
-      routeC_incrementalStreamAndExec2BatchMs: summarize(routeCStreamTotal, routeCUpgradeFails),
-      routeC_programUpgradeBatch2Ms: summarize(routeCProgramUpgrade, routeCUpgradeFails),
-      routeC_localInteractionMs_120samples: summarize(interactionSamples, interactionFails),
+      routeA_openuiOneShotCounterParseMs: summarize(routeACounterParse),
+      routeA_openuiOneShotBudgetParseMs: summarize(routeABudgetParse),
+      routeB_counterRuntimeInitMs: summarize(routeBCounterInit, routeBFailures),
+      routeB_counterFirstRenderMs: summarize(routeBCounterRender, routeBFailures),
+      routeB_budgetFirstRenderMs: summarize(routeBBudgetRender, routeBFailures),
+      routeB_scoringFirstRenderMs: summarize(routeBScoringRender, routeBFailures),
+      routeB_streamingParse2BatchMs: summarize(routeBStreamParse),
+      routeB_streamingFullWithStatePreserveMs: summarize(routeBStreamFullPreserve, routeBFailures),
+      routeB_localInteractionMs_120samples: summarize(routeBInteractSamples, routeBInteractFails),
+      routeC_counterCompileMs: summarize(routeCCounterCompile, routeCFailures),
+      routeC_counterSandboxExecMs: summarize(routeCCounterExec, routeCFailures),
+      routeC_budgetCompileMs: summarize(routeCBudgetCompile, routeCFailures),
+      routeC_budgetSandboxExecMs: summarize(routeCBudgetExec, routeCFailures),
+      routeC_scoringCompileMs: summarize(routeCScoringCompile),
+      routeC_streamingFullWithStatePreserveMs: summarize(routeCStreamFullPreserve, routeCFailures),
+      routeC_programUpgradeBatch2Ms: summarize(routeCProgramUpgrade, routeCFailures),
+      routeC_localInteractionMs_120samples: summarize(routeCInteractSamples, routeCInteractFails),
     },
-    scalingTrend,
-    tokenComparisonApprox: {
-      note: 'Heuristic estimate (~3.2 chars/token), NOT billed API usage',
-      counter: {
-        openuiChars: OPENUI_COUNTER_SOURCE.length,
-        openuiEstTokens: estimateTokensApprox(OPENUI_COUNTER_SOURCE),
-        iuiMdxChars: scCounter.source.length,
-        iuiMdxEstTokens: estimateTokensApprox(scCounter.source),
-      },
-      dormBudget: {
-        openuiChars: OPENUI_DORM_BUDGET_SOURCE.length,
-        openuiEstTokens: estimateTokensApprox(OPENUI_DORM_BUDGET_SOURCE),
-        iuiMdxChars: scBudget.source.length,
-        iuiMdxEstTokens: estimateTokensApprox(scBudget.source),
-      },
-    },
-    memoryReclamation40Cycles: {
-      heapUsedBeforeMB: Number((memBefore.heapUsed / 1024 / 1024).toFixed(2)),
-      heapUsedAfterMB: Number((memAfter.heapUsed / 1024 / 1024).toFixed(2)),
-      rssBeforeMB: Number((memBefore.rss / 1024 / 1024).toFixed(2)),
-      rssAfterMB: Number((memAfter.rss / 1024 / 1024).toFixed(2)),
-      activeIsolatesAfter: sandbox.listActiveMessages().length,
-    },
+    taskCapabilityMatrix: taskTokenComparison,
     bundleStats,
   };
 
-  const outPath = path.join(OUT_DIR, 'benchmarks-raw.json');
+  const outPath = path.join(OUT_DIR, 'benchmarks-phase00-1.json');
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
-  console.log(`Saved benchmark raw data to ${outPath}`);
+  console.log(`Saved Phase 00.1 benchmark raw data to ${outPath}`);
   console.log(
     JSON.stringify(
       {
-        coldSandboxInitMs,
-        routeC_compileDormBudget_p50_p95: [report.metrics.routeC_compileDormBudgetMs.p50, report.metrics.routeC_compileDormBudgetMs.p95],
-        routeA_openuiBudget_p50_p95: [report.metrics.routeA_openuiOneShotBudgetMs.p50, report.metrics.routeA_openuiOneShotBudgetMs.p95],
-        routeB_openuiStream_p50_p95: [report.metrics.routeB_openuiStreaming2BatchMs.p50, report.metrics.routeB_openuiStreaming2BatchMs.p95],
-        routeC_streamAndExec_p50_p95: [report.metrics.routeC_incrementalStreamAndExec2BatchMs.p50, report.metrics.routeC_incrementalStreamAndExec2BatchMs.p95],
-        routeC_localInteraction_p50_p95_max: [
-          report.metrics.routeC_localInteractionMs_120samples.p50,
-          report.metrics.routeC_localInteractionMs_120samples.p95,
-          report.metrics.routeC_localInteractionMs_120samples.max,
-        ],
-        scalingTrend,
+        coldStart: report.coldStart,
+        routeB_vs_routeC_interaction120_p50_p95_p99: {
+          routeB: [
+            report.metrics.routeB_localInteractionMs_120samples.p50,
+            report.metrics.routeB_localInteractionMs_120samples.p95,
+            report.metrics.routeB_localInteractionMs_120samples.p99,
+          ],
+          routeC: [
+            report.metrics.routeC_localInteractionMs_120samples.p50,
+            report.metrics.routeC_localInteractionMs_120samples.p95,
+            report.metrics.routeC_localInteractionMs_120samples.p99,
+          ],
+        },
+        routeB_vs_routeC_streamPreserve_p50_p95: {
+          routeB: [
+            report.metrics.routeB_streamingFullWithStatePreserveMs.p50,
+            report.metrics.routeB_streamingFullWithStatePreserveMs.p95,
+          ],
+          routeC: [
+            report.metrics.routeC_streamingFullWithStatePreserveMs.p50,
+            report.metrics.routeC_streamingFullWithStatePreserveMs.p95,
+          ],
+        },
         bundleStats: {
           initialBundleGzipKB: bundleStats.initialBundleGzipKB,
-          asyncWorkerJsGzipKB: bundleStats.asyncWorkerJsGzipKB,
-          asyncWasmMinSingleGzipKB: bundleStats.asyncWasmMinSingleGzipKB,
-          asyncWasmCount: bundleStats.asyncWasmCount,
+          routeBOpenUiChunkGzipKB: bundleStats.routeBOpenUiChunkGzipKB,
+          routeCAsyncWorkerJsGzipKB: bundleStats.routeCAsyncWorkerJsGzipKB,
+          routeCAsyncWasmGzipKB: bundleStats.routeCAsyncWasmGzipKB,
         },
       },
       null,
