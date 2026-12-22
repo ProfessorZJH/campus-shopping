@@ -1,0 +1,37 @@
+{
+  "name": "@campus-shopping/genui-rebuild-phase-01",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Project GenUI Omega Rebuild Phase 01: Formal response language (genui-mdx/1.0), versioned protocol (genui-proto/1.0.0), executable reference implementation (QuickJS-NG WASM sandbox + Vue 3 primitive renderer), and standalone demo workbench.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5190",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4190",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:protocol": "vitest run tests/protocol.test.ts",
+    "test:language": "vitest run tests/language.test.ts",
+    "test:runtime": "vitest run tests/reference-runtime.test.ts",
+    "e2e": "python e2e/browser_e2e.py",
+    "eval:live": "node scripts/eval-live-llm.mjs"
+  },
+  "dependencies": {
+    "@babel/generator": "8.1.9",
+    "@babel/parser": "8.1.9",
+    "@babel/traverse": "8.1.8",
+    "@babel/types": "8.1.8",
+    "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
+    "marked": "18.4.2",
+    "quickjs-emscripten-core": "0.32.0",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "@vitejs/plugin-vue": "5.2.4",
+    "tsx": "4.20.3",
+    "typescript": "5.8.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.4"
+  }
+}
