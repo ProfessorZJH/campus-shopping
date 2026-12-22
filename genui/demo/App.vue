@@ -5,6 +5,7 @@ import {
   CURRENT_PROTOCOL_VERSION,
   RESPONSE_FORMAT_VERSION,
   type EventDispatch,
+  type PatchDeliveryMode,
   type ProgramUpdate,
   type RenderInstruction,
   type RuntimeError,
@@ -12,16 +13,19 @@ import {
 } from '../protocol/index.ts';
 import { StreamCompileClient } from '../server/client.ts';
 import { SandboxWorkerClient, type RuntimeTelemetry, type WorkerLane } from '../runtime/scheduler.ts';
-import GenUiHost from '../reference/renderer/GenUiHost.vue';
+import GenUiHost, { type HostReconcileTelemetry } from '../reference/renderer/GenUiHost.vue';
 import { PHASE03_MESSAGES, type RuntimeMessageTemplate } from '../examples/runtimeScenarios.ts';
+import { PHASE04_SCENARIOS } from '../examples/reconcilerScenarios.ts';
 
 interface MessageCard {
   key: string;
   title: string;
   lane: WorkerLane;
+  deliveryMode: PatchDeliveryMode;
   identity: StateIdentity;
   lastError: string | null;
   status: 'loading' | 'ready' | 'error' | 'streaming';
+  reconcile: HostReconcileTelemetry | null;
 }
 
 interface LogRow {
@@ -50,8 +54,17 @@ const telemetry = reactive<RuntimeTelemetry>({
   crashRecoveries: 0,
   lastRecoveryMs: 0,
   lastRestoredCount: 0,
+  lastFailedRestoreCount: 0,
   maxActiveIsolatesPerWorker: 16,
   recycledWorkers: 0,
+  ipcStats: {
+    snapshotsReceived: 0,
+    patchesReceived: 0,
+    snapshotBytes: 0,
+    patchBytes: 0,
+    lastPayloadBytes: 0,
+    lastDeliveryKind: null,
+  },
 });
 const logs = ref<LogRow[]>([]);
 const stressSummary = ref<string>('');
@@ -74,10 +87,13 @@ function setHostRef(key: string, el: unknown) {
   else hostRefs.delete(key);
 }
 
-async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { charsPerChunk?: number; delayMs?: number; sourceOverride?: string }) {
+async function mountCompiledMessage(
+  template: RuntimeMessageTemplate,
+  opts?: { charsPerChunk?: number; delayMs?: number; sourceOverride?: string; deliveryMode?: PatchDeliveryMode },
+) {
   const key = `${template.id}-${++instSeq}`;
   const identity = createStateIdentity({
-    conversationId: 'p03-workbench',
+    conversationId: 'p04-workbench',
     messageId: key,
     instanceId: `inst-${instSeq}`,
     stateNamespace: `ns-${key}`,
@@ -87,9 +103,11 @@ async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { c
     key,
     title: template.title,
     lane: template.lane,
+    deliveryMode: opts?.deliveryMode ?? 'patch',
     identity,
     lastError: null,
     status: 'streaming',
+    reconcile: null,
   };
   cards.value = [...cards.value, card];
 
@@ -110,7 +128,6 @@ async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { c
         applyChain = applyChain.then(async () => {
           const cur = cards.value.find((c) => c.key === card.key);
           if (!cur || cur.status === 'error') return;
-          // Ensure GenUiHost component ref is mounted before single authoritative commit
           let host = hostRefs.get(card.key);
           if (!host) {
             await nextTick();
@@ -210,8 +227,14 @@ async function runStress30Messages() {
 function onInstruction(_card: MessageCard, inst: RenderInstruction) {
   refreshTelemetry();
   if (inst.executionStats?.mode === 'cached_event_rerender') {
-    pushLog('event', `[${_card.title}] event rerender in ${inst.executionMs}ms (reusedCompiledProgram=true)`);
+    pushLog('event', `[${_card.title}] ${inst.patchMode ?? 'snapshot'} seq=${inst.renderSequence} in ${inst.executionMs}ms`);
   }
+}
+
+function onReconciled(card: MessageCard, stats: HostReconcileTelemetry) {
+  const target = cards.value.find((c) => c.key === card.key);
+  if (target) target.reconcile = stats;
+  refreshTelemetry();
 }
 
 function onError(card: MessageCard, err: RuntimeError) {
@@ -227,6 +250,9 @@ function onEvent(_card: MessageCard, _evt: EventDispatch) {
 onMounted(async () => {
   await mountCompiledMessage(PHASE03_MESSAGES.alpha);
   await mountCompiledMessage(PHASE03_MESSAGES.beta);
+  // Expose lightweight host-handle lookup for Playwright dead-event / gap recovery assertions
+  (window as unknown as Record<string, unknown>).__genuiHosts = hostRefs;
+  (window as unknown as Record<string, unknown>).__genuiClient = runtimeClient;
   telemetryTimer = setInterval(refreshTelemetry, 500);
 });
 
@@ -240,14 +266,15 @@ onBeforeUnmount(() => {
   <div class="p3-shell">
     <header class="p3-header">
       <div>
-        <span class="p3-badge">Phase 03</span>
-        <h1>GenUI Ω Rebuild · Isolated Client Runtime Workbench</h1>
+        <span class="p3-badge">Phase 04</span>
+        <h1>GenUI Ω Rebuild · Reconciler &amp; Incremental Patch Workbench</h1>
         <p class="p3-sub">
           <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
-          2-Lane Bounded Worker Pool (QuickJS-NG WASM) · Priority Scheduler · Crash Recovery
+          P0-01 Causal Coalescing Barrier · Atomic Copy-on-Write PatchOp Reconciler · Vue 3 Keyed Reuse
         </p>
       </div>
       <div class="p3-actions">
+        <!-- Phase 03 preserved regression buttons -->
         <button class="iui-btn iui-btn--sm" data-testid="btn-add-timeout" @click="mountCompiledMessage(PHASE03_MESSAGES.timeoutBomb)">
           Inject CPU Timeout (B)
         </button>
@@ -269,6 +296,31 @@ onBeforeUnmount(() => {
         <button class="iui-btn iui-btn--sm iui-btn--primary" data-testid="btn-add-unknown" @click="mountCompiledMessage(PHASE03_MESSAGES.unknownConverter, { sourceOverride: customSource })">
           Add Custom Card (H)
         </button>
+        <!-- Phase 04 Reconciler & State Continuity scenarios -->
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-budget-confirm" @click="mountCompiledMessage(PHASE04_SCENARIOS.budgetConfirm)">
+          P04-A Budget Confirm
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-products-100" @click="mountCompiledMessage(PHASE04_SCENARIOS.products100, { deliveryMode: 'patch' })">
+          P04-B 100 Items (Patch)
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-products-100-snap" @click="mountCompiledMessage(PHASE04_SCENARIOS.products100, { deliveryMode: 'snapshot' })">
+          P04-B 100 Items (Snap)
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-reorder" @click="mountCompiledMessage(PHASE04_SCENARIOS.productReorder)">
+          P04-C Reorder
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-ime-form" @click="mountCompiledMessage(PHASE04_SCENARIOS.imeFormStream, { charsPerChunk: 45, delayMs: 25 })">
+          P04-D IME Stream
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-budget-partial" @click="mountCompiledMessage(PHASE04_SCENARIOS.budgetPartial)">
+          P04-E Scoped Budget
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-dynamic-form" @click="mountCompiledMessage(PHASE04_SCENARIOS.dynamicForm)">
+          P04-F Dynamic Form
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-long-stream" @click="mountCompiledMessage(PHASE04_SCENARIOS.longStreamConcurrent, { charsPerChunk: 45, delayMs: 25 })">
+          P04-H Long Stream
+        </button>
       </div>
     </header>
 
@@ -280,6 +332,7 @@ onBeforeUnmount(() => {
       <span><strong>Tombstones:</strong> {{ telemetry.disposedTombstones }}</span>
       <span><strong>Recoveries:</strong> {{ telemetry.crashRecoveries }} ({{ telemetry.lastRecoveryMs }}ms, {{ telemetry.lastRestoredCount }} restored)</span>
       <span><strong>Coalesced:</strong> {{ telemetry.coalescedUpdates }}</span>
+      <span><strong>IPC:</strong> {{ telemetry.ipcStats.snapshotsReceived }} snap ({{ telemetry.ipcStats.snapshotBytes }}B) / {{ telemetry.ipcStats.patchesReceived }} patch ({{ telemetry.ipcStats.patchBytes }}B)</span>
     </div>
 
     <div v-if="stressSummary" class="iui-alert iui-alert--success" style="margin: 0 20px" data-testid="stress-summary">
@@ -287,14 +340,21 @@ onBeforeUnmount(() => {
     </div>
 
     <main class="p3-grid" data-testid="messages-grid">
-      <section v-for="card in cards" :key="card.key" class="p3-card" :data-testid="`card-${card.identity.messageId.split('-').slice(0, 2).join('-')}`" :data-lane="card.lane">
+      <section v-for="card in cards" :key="card.key" class="p3-card" :data-card-key="card.key" :data-testid="`card-${card.identity.messageId.split('-').slice(0, 2).join('-')}`" :data-lane="card.lane">
         <div class="p3-card__head">
           <div>
             <strong>{{ card.title }}</strong>
             <span class="p3-lane">{{ card.lane }}</span>
+            <span class="p3-lane">{{ card.deliveryMode }}</span>
             <span class="p3-status" :class="`is-${card.status}`">{{ card.status }}</span>
           </div>
           <button class="iui-btn iui-btn--sm iui-btn--ghost" @click="removeCard(card)">Dispose</button>
+        </div>
+        <div v-if="card.reconcile" class="p4-stats" data-testid="card-reconcile-stats">
+          seq={{ card.reconcile.renderSequence }} · kind={{ card.reconcile.lastKind }} · ops={{ card.reconcile.appliedOps }} ·
+          wire={{ card.reconcile.lastWireBytes }}B · apply={{ card.reconcile.patchApplyMs }}ms ·
+          m/u/d={{ card.reconcile.mountedNodes }}/{{ card.reconcile.updatedNodes }}/{{ card.reconcile.unmountedNodes }} ·
+          deadBlocked={{ card.reconcile.rejectedDeadEvents }} · recover={{ card.reconcile.snapshotRecoveries }}
         </div>
         <div v-if="card.lastError" class="iui-alert iui-alert--error" style="margin-bottom: 10px" data-testid="card-error">
           <div class="iui-alert__text">{{ card.lastError }}</div>
@@ -303,7 +363,9 @@ onBeforeUnmount(() => {
           :ref="(el) => setHostRef(card.key, el)"
           :identity="card.identity"
           :client="runtimeClient"
+          :delivery-mode="card.deliveryMode"
           @instruction="(i) => onInstruction(card, i)"
+          @reconciled="(r) => onReconciled(card, r)"
           @event="(e) => onEvent(card, e)"
           @error="(e) => onError(card, e)"
         />
@@ -330,31 +392,33 @@ onBeforeUnmount(() => {
 }
 .p3-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  flex-wrap: wrap;
   gap: 12px;
-  padding: 14px 20px;
-  background: #fff;
-  border-bottom: 1px solid var(--g-border);
-}
-.p3-header h1 {
-  display: inline;
-  margin: 0 0 0 8px;
-  font-size: 16px;
+  padding: 16px 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
 }
 .p3-badge {
-  background: var(--g-accent-soft);
-  color: var(--g-accent);
+  display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  padding: 3px 8px;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 8px;
   border-radius: 999px;
+  margin-bottom: 4px;
+}
+.p3-header h1 {
+  margin: 0;
+  font-size: 18px;
+  color: #0f172a;
 }
 .p3-sub {
   margin: 4px 0 0;
   font-size: 12px;
-  color: var(--g-subtle);
+  color: #475569;
 }
 .p3-actions {
   display: flex;
@@ -363,89 +427,110 @@ onBeforeUnmount(() => {
 }
 .p3-telemetry {
   margin: 0 20px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  font-size: 12px;
-  background: #fff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius-sm);
-  padding: 8px 14px;
-  color: var(--g-muted);
+  gap: 12px;
 }
 .p3-grid {
-  margin: 0 20px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   gap: 14px;
+  padding: 0 20px;
 }
 .p3-card {
-  background: #fff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius);
-  padding: 14px;
-  box-shadow: var(--g-shadow);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 620px;
+  overflow: auto;
 }
 .p3-card__head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
   gap: 8px;
 }
 .p3-lane {
+  display: inline-block;
   margin-left: 6px;
-  font-size: 10.5px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--g-surface-soft);
-  color: var(--g-muted);
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
 }
 .p3-status {
+  display: inline-block;
   margin-left: 6px;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--g-accent);
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  background: #e2e8f0;
+}
+.p3-status.is-ready {
+  background: #dcfce7;
+  color: #166534;
+}
+.p3-status.is-streaming {
+  background: #fef3c7;
+  color: #92400e;
 }
 .p3-status.is-error {
-  color: var(--g-danger);
+  background: #fee2e2;
+  color: #991b1b;
+}
+.p4-stats {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 .p3-logs {
   margin: 0 20px;
-  background: #fff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius-sm);
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
 }
 .p3-section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  color: var(--g-subtle);
+  color: #334155;
+  margin-bottom: 6px;
 }
 .p3-log-row {
-  display: grid;
-  grid-template-columns: 78px 1fr;
+  display: flex;
   gap: 8px;
-  font-family: var(--g-mono);
-  font-size: 11.5px;
-  color: var(--g-muted);
+  font-size: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid #f1f5f9;
 }
 .p3-log-kind {
   font-weight: 700;
   text-transform: uppercase;
+  font-size: 10px;
+  min-width: 60px;
+  color: #64748b;
 }
-.p3-log-row.is-fault {
-  color: var(--g-danger);
+.p3-log-row.is-fault .p3-log-kind {
+  color: #dc2626;
 }
-.p3-log-row.is-recovery {
-  color: var(--g-accent);
+.p3-log-row.is-recovery .p3-log-kind {
+  color: #0284c7;
 }
-.p3-log-row.is-event {
-  color: var(--g-info);
+.p3-log-row.is-event .p3-log-kind {
+  color: #16a34a;
 }
 </style>

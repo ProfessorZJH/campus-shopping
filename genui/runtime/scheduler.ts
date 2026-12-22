@@ -22,12 +22,16 @@ import {
   isSameStateIdentity,
   isolateKeyOf,
   PROTOCOL_LIMITS,
+  utf8ByteLength,
   validateRenderInstruction,
+  validateRenderPatchEnvelope,
   validateStateIdentity,
   type AsyncResourcePatch,
   type EventDispatch,
+  type PatchDeliveryMode,
   type ProgramUpdate,
   type RenderInstruction,
+  type RenderPatchEnvelope,
   type RuntimeError,
   type RuntimeLimits,
   type StateIdentity,
@@ -46,6 +50,15 @@ export interface SchedulerOptions {
   readonly workerWatchdogMs?: number;
 }
 
+export interface IpcWireStats {
+  readonly snapshotsReceived: number;
+  readonly patchesReceived: number;
+  readonly snapshotBytes: number;
+  readonly patchBytes: number;
+  readonly lastPayloadBytes: number;
+  readonly lastDeliveryKind: PatchDeliveryMode | null;
+}
+
 export interface RuntimeTelemetry {
   readonly activeWorkers: number;
   readonly workerGenerations: Record<WorkerLane, number>;
@@ -59,12 +72,14 @@ export interface RuntimeTelemetry {
   readonly lastFailedRestoreCount: number;
   readonly maxActiveIsolatesPerWorker: number;
   readonly recycledWorkers: number;
+  readonly ipcStats: IpcWireStats;
 }
 
 type WorkerPayload = WorkerRequest extends infer U ? (U extends WorkerRequest ? Omit<U, 'id'> : never) : never;
 
 interface QueuedTask {
   reqId: number;
+  orderSeq: number;
   priority: 0 | 1 | 2;
   payload: WorkerPayload;
   identity: StateIdentity;
@@ -100,6 +115,7 @@ interface ManagedMessageRecord {
   lastProgram: ProgramUpdate | null;
   checkpoint: IsolateStateCheckpoint | null;
   lastEventSequence: number;
+  lastRenderSequence: number;
   lastUsedAt: number;
   hibernated: boolean;
   consecutiveRecoveryFailures: number;
@@ -120,6 +136,7 @@ export class SandboxWorkerClient {
 
   private slots: Record<WorkerLane, WorkerSlot>;
   private reqSeq = 1;
+  private orderSeq = 1;
   private disposedKeys = new Set<string>();
   private messages = new Map<string, ManagedMessageRecord>();
 
@@ -129,6 +146,12 @@ export class SandboxWorkerClient {
   private lastRestoredCount = 0;
   private lastFailedRestoreCount = 0;
   private recycledWorkers = 0;
+  private snapshotsReceived = 0;
+  private patchesReceived = 0;
+  private snapshotBytes = 0;
+  private patchBytes = 0;
+  private lastPayloadBytes = 0;
+  private lastDeliveryKind: PatchDeliveryMode | null = null;
 
   constructor(options: SchedulerOptions = {}) {
     this.maxWorkers = Math.max(1, Math.min(4, options.maxWorkers ?? 2));
@@ -197,8 +220,9 @@ export class SandboxWorkerClient {
 
   private pumpSlot(slot: WorkerSlot): void {
     if (slot.recovering || slot.inFlight || slot.queue.length === 0) return;
-    // Strict priority sort: 0 (events) > 1 (control/resource) > 2 (streaming loads), FIFO within tier
-    slot.queue.sort((a, b) => a.priority - b.priority || a.enqueuedAt - b.enqueuedAt);
+    // Strict priority sort: 0 (events) > 1 (control/resource) > 2 (streaming loads),
+    // immutable monotonic orderSeq FIFO within each tier (never clock-dependent).
+    slot.queue.sort((a, b) => a.priority - b.priority || a.orderSeq - b.orderSeq);
     const next = slot.queue.shift()!;
     const worker = this.ensureWorker(slot);
     const timer = setTimeout(() => {
@@ -223,6 +247,13 @@ export class SandboxWorkerClient {
     worker.postMessage({ ...next.payload, id: next.reqId } as WorkerRequest);
   }
 
+  private findLastQueuedIndexForIdentity(queue: QueuedTask[], identityKey: string): number {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].identityKey === identityKey) return i;
+    }
+    return -1;
+  }
+
   private enqueue<T>(
     slot: WorkerSlot,
     priority: 0 | 1 | 2,
@@ -232,16 +263,14 @@ export class SandboxWorkerClient {
     coalesceKey?: string,
   ): Promise<T> {
     const identityKey = isolateKeyOf(identity);
-    // Coalesce superseded queued loadProgram updates for the SAME StateIdentity
+    // Coalesce superseded queued loadProgram updates ONLY if no other task for the same
+    // StateIdentity intervened since the previous loadProgram (causal barrier).
     if (priority === 2 && payload.type === 'loadProgram') {
-      const idx = slot.queue.findIndex(
-        (t) => t.priority === 2 && t.payload.type === 'loadProgram' && t.identityKey === identityKey,
-      );
-      if (idx !== -1) {
+      const idx = this.findLastQueuedIndexForIdentity(slot.queue, identityKey);
+      if (idx !== -1 && slot.queue[idx].priority === 2 && slot.queue[idx].payload.type === 'loadProgram') {
         const replaced = slot.queue[idx];
         this.coalescedUpdates += 1;
         replaced.payload = payload;
-        replaced.enqueuedAt = nowMs();
         return new Promise<T>((resolve, reject) => {
           const prevResolve = replaced.resolve;
           replaced.resolve = (v) => {
@@ -257,39 +286,44 @@ export class SandboxWorkerClient {
       }
     }
 
-    // Coalesce ONLY explicitly marked continuous input events (latest value wins); NEVER coalesce discrete clicks!
+    // Coalesce ONLY an immediately adjacent queued continuous input event for the SAME
+    // (StateIdentity, coalesceKey, programVersion). NEVER coalesce across discrete clicks,
+    // another input control, a program update, or any control/resource barrier (P0-01 fix).
     if (priority === 0 && payload.type === 'dispatchEvent' && coalesceKey) {
-      const idx = slot.queue.findIndex(
-        (t) =>
-          t.priority === 0 &&
-          t.payload.type === 'dispatchEvent' &&
-          t.identityKey === identityKey &&
-          t.coalesceKey === coalesceKey,
-      );
+      const idx = this.findLastQueuedIndexForIdentity(slot.queue, identityKey);
       if (idx !== -1) {
-        const replaced = slot.queue[idx];
-        this.coalescedUpdates += 1;
-        replaced.payload = payload;
-        replaced.enqueuedAt = nowMs();
-        return new Promise<T>((resolve, reject) => {
-          const prevResolve = replaced.resolve;
-          replaced.resolve = (v) => {
-            prevResolve(v);
-            resolve(v as T);
-          };
-          const prevReject = replaced.reject;
-          replaced.reject = (e) => {
-            prevReject(e);
-            reject(e);
-          };
-        });
+        const prev = slot.queue[idx];
+        if (
+          prev.priority === 0 &&
+          prev.payload.type === 'dispatchEvent' &&
+          prev.coalesceKey === coalesceKey &&
+          prev.payload.dispatch.programVersion === payload.dispatch.programVersion
+        ) {
+          this.coalescedUpdates += 1;
+          prev.payload = payload;
+          // Preserve prev.orderSeq and prev.enqueuedAt so queue ordering never shifts.
+          return new Promise<T>((resolve, reject) => {
+            const prevResolve = prev.resolve;
+            prev.resolve = (v) => {
+              prevResolve(v);
+              resolve(v as T);
+            };
+            const prevReject = prev.reject;
+            prev.reject = (e) => {
+              prevReject(e);
+              reject(e);
+            };
+          });
+        }
       }
     }
 
     const reqId = this.reqSeq++;
+    const orderSeq = this.orderSeq++;
     return new Promise<T>((resolve, reject) => {
       slot.queue.push({
         reqId,
+        orderSeq,
         priority,
         payload,
         identity,
@@ -386,13 +420,21 @@ export class SandboxWorkerClient {
           checkpointHash: computeCheckpointHash(baseFallback),
         };
         try {
-          await this.enqueue<RenderInstruction>(
+          const restoredInst = await this.enqueue<RenderInstruction>(
             slot,
             0,
-            { type: 'restoreCheckpoint', checkpoint, program: rec.lastProgram },
+            {
+              type: 'restoreCheckpoint',
+              checkpoint,
+              program: rec.lastProgram,
+              minRenderSequence: rec.lastRenderSequence,
+            },
             rec.identity,
             5000,
           );
+          if (restoredInst?.renderSequence) {
+            rec.lastRenderSequence = Math.max(rec.lastRenderSequence, restoredInst.renderSequence);
+          }
           // Confirmed healthy restore -> reset consecutive failure counter!
           rec.consecutiveRecoveryFailures = 0;
           rec.totalCrashRecoveries += 1;
@@ -509,6 +551,36 @@ export class SandboxWorkerClient {
     return valid.value;
   }
 
+  private validateReturnedEnvelope(raw: RenderPatchEnvelope, expectedIdentity: StateIdentity): RenderPatchEnvelope {
+    const expected = this.requireCanonicalIdentity(expectedIdentity);
+    const valid = validateRenderPatchEnvelope(raw);
+    if (!valid.ok) {
+      throw createRuntimeError({
+        identity: expected.identity,
+        errorCode: valid.code,
+        message: `Host rejected malformed RenderPatchEnvelope: ${valid.reason}`,
+      });
+    }
+    if (!isSameStateIdentity(valid.value.identity, expected.identity)) {
+      throw createRuntimeError({
+        identity: expected.identity,
+        errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+        message: 'Host rejected RenderPatchEnvelope with mismatched StateIdentity.',
+      });
+    }
+    const bytes = utf8ByteLength(JSON.stringify(valid.value));
+    this.lastPayloadBytes = bytes;
+    this.lastDeliveryKind = valid.value.kind;
+    if (valid.value.kind === 'snapshot') {
+      this.snapshotsReceived += 1;
+      this.snapshotBytes += bytes;
+    } else {
+      this.patchesReceived += 1;
+      this.patchBytes += bytes;
+    }
+    return valid.value;
+  }
+
   private async captureCheckpointQuietly(slot: WorkerSlot, rec: ManagedMessageRecord): Promise<void> {
     if (this.disposedKeys.has(isolateKeyOf(rec.identity))) return;
     try {
@@ -531,11 +603,12 @@ export class SandboxWorkerClient {
     await this.enqueue<{ ready: boolean }>(slot, 1, { type: 'init', limits }, canonical, 5000);
   }
 
-  async loadProgram(
+  private async runLoadProgram<T>(
     update: ProgramUpdate,
+    deliveryMode: PatchDeliveryMode,
     limits?: RuntimeLimits,
     options?: { lane?: WorkerLane; captureCheckpoint?: boolean },
-  ): Promise<RenderInstruction> {
+  ): Promise<T> {
     const { key, identity } = this.requireCanonicalIdentity(update.identity);
     if (this.disposedKeys.has(key)) {
       throw createRuntimeError({
@@ -555,12 +628,12 @@ export class SandboxWorkerClient {
       await this.maybeHibernateLru(slot, key);
     }
 
-    let raw: RenderInstruction;
+    let raw: unknown;
     try {
-      raw = await this.enqueue<RenderInstruction>(
+      raw = await this.enqueue<unknown>(
         slot,
         2,
-        { type: 'loadProgram', update: { ...update, identity }, limits },
+        { type: 'loadProgram', update: { ...update, identity }, limits, deliveryMode },
         identity,
         5000,
       );
@@ -572,19 +645,24 @@ export class SandboxWorkerClient {
       }
       throw err;
     }
-    const validated = this.validateReturnedInstruction(raw, identity);
+    const validated =
+      deliveryMode === 'patch'
+        ? this.validateReturnedEnvelope(raw as RenderPatchEnvelope, identity)
+        : this.validateReturnedInstruction(raw as RenderInstruction, identity);
     const rec: ManagedMessageRecord = existing ?? {
       identity,
       lane: targetLane,
       lastProgram: null,
       checkpoint: null,
       lastEventSequence: 0,
+      lastRenderSequence: 0,
       lastUsedAt: Date.now(),
       hibernated: false,
       consecutiveRecoveryFailures: 0,
       totalCrashRecoveries: 0,
     };
     rec.lastProgram = { ...update, identity };
+    rec.lastRenderSequence = Math.max(rec.lastRenderSequence, validated.renderSequence);
     rec.lastUsedAt = Date.now();
     rec.hibernated = false;
     this.messages.set(key, rec);
@@ -592,13 +670,30 @@ export class SandboxWorkerClient {
     if (options?.captureCheckpoint !== false) {
       await this.captureCheckpointQuietly(slot, rec);
     }
-    return validated;
+    return validated as T;
   }
 
-  async dispatchEvent(
-    dispatch: EventDispatch,
-    options?: { coalesceKey?: string },
+  async loadProgram(
+    update: ProgramUpdate,
+    limits?: RuntimeLimits,
+    options?: { lane?: WorkerLane; captureCheckpoint?: boolean },
   ): Promise<RenderInstruction> {
+    return this.runLoadProgram<RenderInstruction>(update, 'snapshot', limits, options);
+  }
+
+  async loadProgramEnvelope(
+    update: ProgramUpdate,
+    limits?: RuntimeLimits,
+    options?: { lane?: WorkerLane; captureCheckpoint?: boolean },
+  ): Promise<RenderPatchEnvelope> {
+    return this.runLoadProgram<RenderPatchEnvelope>(update, 'patch', limits, options);
+  }
+
+  private async runDispatchEvent<T>(
+    dispatch: EventDispatch,
+    deliveryMode: PatchDeliveryMode,
+    options?: { coalesceKey?: string },
+  ): Promise<T> {
     const { key, identity } = this.requireCanonicalIdentity(dispatch.identity);
     if (this.disposedKeys.has(key)) {
       throw createRuntimeError({
@@ -615,22 +710,30 @@ export class SandboxWorkerClient {
 
     // Wake hibernated isolate transparently before dispatching user interaction
     if (rec && rec.hibernated && rec.lastProgram && rec.checkpoint) {
-      await this.enqueue<RenderInstruction>(
+      const woken = await this.enqueue<RenderInstruction>(
         slot,
         1,
-        { type: 'restoreCheckpoint', checkpoint: rec.checkpoint, program: rec.lastProgram },
+        {
+          type: 'restoreCheckpoint',
+          checkpoint: rec.checkpoint,
+          program: rec.lastProgram,
+          minRenderSequence: rec.lastRenderSequence,
+        },
         identity,
         5000,
       );
+      if (woken?.renderSequence) {
+        rec.lastRenderSequence = Math.max(rec.lastRenderSequence, woken.renderSequence);
+      }
       rec.hibernated = false;
     }
 
-    let raw: RenderInstruction;
+    let raw: unknown;
     try {
-      raw = await this.enqueue<RenderInstruction>(
+      raw = await this.enqueue<unknown>(
         slot,
         0,
-        { type: 'dispatchEvent', dispatch: { ...dispatch, identity } },
+        { type: 'dispatchEvent', dispatch: { ...dispatch, identity }, deliveryMode },
         identity,
         this.defaultWatchdogMs,
         options?.coalesceKey,
@@ -643,16 +746,37 @@ export class SandboxWorkerClient {
       }
       throw err;
     }
-    const validated = this.validateReturnedInstruction(raw, identity);
+    const validated =
+      deliveryMode === 'patch'
+        ? this.validateReturnedEnvelope(raw as RenderPatchEnvelope, identity)
+        : this.validateReturnedInstruction(raw as RenderInstruction, identity);
     if (rec) {
       rec.lastEventSequence = Math.max(rec.lastEventSequence, dispatch.eventSequence);
+      rec.lastRenderSequence = Math.max(rec.lastRenderSequence, validated.renderSequence);
       rec.lastUsedAt = Date.now();
       await this.captureCheckpointQuietly(slot, rec);
     }
-    return validated;
+    return validated as T;
   }
 
-  async patchAsyncResource(patch: AsyncResourcePatch): Promise<RenderInstruction | null> {
+  async dispatchEvent(
+    dispatch: EventDispatch,
+    options?: { coalesceKey?: string },
+  ): Promise<RenderInstruction> {
+    return this.runDispatchEvent<RenderInstruction>(dispatch, 'snapshot', options);
+  }
+
+  async dispatchEventEnvelope(
+    dispatch: EventDispatch,
+    options?: { coalesceKey?: string },
+  ): Promise<RenderPatchEnvelope> {
+    return this.runDispatchEvent<RenderPatchEnvelope>(dispatch, 'patch', options);
+  }
+
+  private async runPatchAsyncResource<T>(
+    patch: AsyncResourcePatch,
+    deliveryMode: PatchDeliveryMode,
+  ): Promise<T | null> {
     const { key, identity } = this.requireCanonicalIdentity(patch.identity);
     if (this.disposedKeys.has(key)) {
       throw createRuntimeError({
@@ -666,17 +790,59 @@ export class SandboxWorkerClient {
     if (slot.recoveryPromise) {
       await slot.recoveryPromise;
     }
-    const raw = await this.enqueue<RenderInstruction | null>(
+    const raw = await this.enqueue<unknown | null>(
       slot,
       1,
-      { type: 'patchAsyncResource', patch: { ...patch, identity } },
+      { type: 'patchAsyncResource', patch: { ...patch, identity }, deliveryMode },
       identity,
     );
     if (!raw) return null;
-    const validated = this.validateReturnedInstruction(raw, identity);
+    const validated =
+      deliveryMode === 'patch'
+        ? this.validateReturnedEnvelope(raw as RenderPatchEnvelope, identity)
+        : this.validateReturnedInstruction(raw as RenderInstruction, identity);
     if (rec) {
+      rec.lastRenderSequence = Math.max(rec.lastRenderSequence, validated.renderSequence);
       rec.lastUsedAt = Date.now();
       await this.captureCheckpointQuietly(slot, rec);
+    }
+    return validated as T;
+  }
+
+  async patchAsyncResource(patch: AsyncResourcePatch): Promise<RenderInstruction | null> {
+    return this.runPatchAsyncResource<RenderInstruction>(patch, 'snapshot');
+  }
+
+  async patchAsyncResourceEnvelope(patch: AsyncResourcePatch): Promise<RenderPatchEnvelope | null> {
+    return this.runPatchAsyncResource<RenderPatchEnvelope>(patch, 'patch');
+  }
+
+  /** Requests an authoritative full baseline snapshot envelope for gap/mismatch/recovery sync. */
+  async requestSnapshot(identity: StateIdentity): Promise<RenderPatchEnvelope> {
+    const { key, identity: canonical } = this.requireCanonicalIdentity(identity);
+    if (this.disposedKeys.has(key)) {
+      throw createRuntimeError({
+        identity: canonical,
+        errorCode: 'MESSAGE_DISPOSED',
+        message: `Isolate "${key}" was disposed and cannot provide snapshots.`,
+      });
+    }
+    const rec = this.messages.get(key);
+    const slot = this.slots[rec?.lane ?? 'interactive'];
+    if (slot.recoveryPromise) {
+      await slot.recoveryPromise;
+    }
+    const raw = await this.enqueue<RenderPatchEnvelope>(
+      slot,
+      1,
+      { type: 'requestSnapshot', identity: canonical },
+      canonical,
+      2000,
+    );
+    const validated = this.validateReturnedEnvelope(raw, canonical);
+    if (rec) {
+      rec.lastRenderSequence = Math.max(rec.lastRenderSequence, validated.renderSequence);
+      rec.lastUsedAt = Date.now();
     }
     return validated;
   }
@@ -734,6 +900,14 @@ export class SandboxWorkerClient {
       lastFailedRestoreCount: this.lastFailedRestoreCount,
       maxActiveIsolatesPerWorker: this.maxActiveIsolatesPerWorker,
       recycledWorkers: this.recycledWorkers,
+      ipcStats: {
+        snapshotsReceived: this.snapshotsReceived,
+        patchesReceived: this.patchesReceived,
+        snapshotBytes: this.snapshotBytes,
+        patchBytes: this.patchBytes,
+        lastPayloadBytes: this.lastPayloadBytes,
+        lastDeliveryKind: this.lastDeliveryKind,
+      },
     };
   }
 

@@ -22,8 +22,10 @@ import {
 } from 'quickjs-emscripten-core';
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync';
 import {
+  buildPatchEnvelope,
   checkProtocolCompatibility,
   computeContentHash,
+  computeTreeHash,
   createRuntimeError,
   CURRENT_PROTOCOL_VERSION,
   diffTrees,
@@ -43,6 +45,7 @@ import {
   type ExecutionStats,
   type ProgramUpdate,
   type RenderInstruction,
+  type RenderPatchEnvelope,
   type RuntimeError,
   type RuntimeErrorCode,
   type RuntimeLimits,
@@ -117,6 +120,7 @@ const SANDBOX_BOOTSTRAP_JS = `
   var __currentProgram = null;
   var __staged = null;
   var __scopeStack = [];
+  var __renderSeenIds = Object.create(null);
 
   function __txt(v) {
     if (v === null || v === undefined) return "";
@@ -125,9 +129,21 @@ const SANDBOX_BOOTSTRAP_JS = `
   }
 
   function __key(blockId, comp, explicitKey, fallbackPath) {
-    var k = explicitKey === undefined || explicitKey === null ? fallbackPath : String(explicitKey);
+    // Combine explicit/inherited key with AST fallbackPath so multiple sibling nodes
+    // sharing a keyed parent (e.g. Ping & Delete buttons inside <Row key={fid}>)
+    // NEVER collide on node.id or overwrite each other's event handlers.
+    // Unkeyed static nodes (explicitKey === null) keep the exact legacy format.
+    var hasExplicit = explicitKey !== undefined && explicitKey !== null;
+    var k = hasExplicit ? String(explicitKey) + "@" + fallbackPath : fallbackPath;
     var prefix = __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] + "/" : "";
-    return prefix + blockId + ":" + comp + ":" + k;
+    var baseId = prefix + blockId + ":" + comp + ":" + k;
+    if (__hasOwn.call(__renderSeenIds, baseId)) {
+      var dupSeq = __renderSeenIds[baseId] + 1;
+      __renderSeenIds[baseId] = dupSeq;
+      return baseId + "#" + dupSeq;
+    }
+    __renderSeenIds[baseId] = 0;
+    return baseId;
   }
 
   function __withScope(scopeId, fn) {
@@ -269,6 +285,7 @@ const SANDBOX_BOOTSTRAP_JS = `
 
   function __stageRender(targetVersion, programFn, savedStateJson, savedResourcesJson) {
     __scopeStack = [];
+    __renderSeenIds = Object.create(null);
     var nextHandlers = Object.create(null);
     var nextEventIds = [];
     var nextWarnings = [];
@@ -409,6 +426,7 @@ interface MessageIsolate {
   lastEventSequence: number;
   renderSequence: number;
   lastTree: VNode | null;
+  lastTreeHash: string | null;
   lastCommittedInstruction: RenderInstruction | null;
   resourceVersions: Map<string, AppliedResourceRecord>;
   disposed: boolean;
@@ -561,6 +579,7 @@ export class QuickJsSandboxHost {
       lastEventSequence: 0,
       renderSequence: 0,
       lastTree: null,
+      lastTreeHash: null,
       lastCommittedInstruction: null,
       resourceVersions: new Map<string, AppliedResourceRecord>(),
       disposed: false,
@@ -665,11 +684,17 @@ export class QuickJsSandboxHost {
     this.callLifecycle(isolate, 'commitStaged');
 
     const validTree = treeRes.value;
-    const { patches, stats } = diffTrees(isolate.lastTree, validTree);
+    const baseTree = isolate.lastTree;
+    const baseRenderSequence = isolate.renderSequence;
+    const baseTreeHash = isolate.lastTreeHash;
+    const { patches, stats } = diffTrees(baseTree, validTree);
+    const treeHash = computeTreeHash(validTree);
+    const patchMode = baseTree === null || mode === 'snapshot_restored' ? 'snapshot' : 'patch';
     const validateMs = Number((nowMs() - valStart).toFixed(3));
     const totalExecMs = Number((evalMs + renderMs + validateMs).toFixed(3));
 
     isolate.lastTree = validTree;
+    isolate.lastTreeHash = treeHash;
     isolate.activeVersion = programVersion;
     isolate.renderSequence += 1;
     if (codeHash !== null) isolate.activeCodeHash = codeHash;
@@ -680,6 +705,10 @@ export class QuickJsSandboxHost {
       identity: isolate.identity,
       programVersion,
       renderSequence: isolate.renderSequence,
+      baseRenderSequence: patchMode === 'snapshot' ? 0 : baseRenderSequence,
+      patchMode,
+      baseTreeHash: patchMode === 'snapshot' ? null : baseTreeHash,
+      treeHash,
       idempotentReplay: false,
       ...(skippedVersions && skippedVersions.length > 0 ? { skippedVersions } : {}),
       tree: validTree,
@@ -941,6 +970,7 @@ export class QuickJsSandboxHost {
     checkpoint: IsolateStateCheckpoint,
     program: ProgramUpdate,
     limitsOverride?: RuntimeLimits,
+    options?: { minRenderSequence?: number },
   ): SandboxResult<RenderInstruction> {
     const idCheck = validateStateIdentity(checkpoint.identity);
     if (!idCheck.ok) {
@@ -1060,6 +1090,9 @@ export class QuickJsSandboxHost {
     }
 
     const isolate = this.getOrCreateIsolate(canonical, limitsOverride);
+    if (options?.minRenderSequence && options.minRenderSequence > isolate.renderSequence) {
+      isolate.renderSequence = options.minRenderSequence;
+    }
     const seedFn = isolate.vm.getProp(isolate.hostBridge, 'seedCheckpoint');
     const sHandle = isolate.vm.newString(checkpoint.stateJson || '{}');
     const rHandle = isolate.vm.newString(checkpoint.resourcesJson || '{}');
@@ -1081,15 +1114,46 @@ export class QuickJsSandboxHost {
       checkpoint.resourceVersions.map((rv) => [rv.resourceId, { version: rv.version, status: rv.status }]),
     );
 
+    const restoredInstruction: RenderInstruction = {
+      ...loaded.value,
+      baseRenderSequence: 0,
+      patchMode: 'snapshot',
+      baseTreeHash: null,
+      executionStats: {
+        ...(loaded.value.executionStats ?? { evalMs: 0, renderMs: 0, validateMs: 0, reusedCompiledProgram: false }),
+        mode: 'snapshot_restored',
+      },
+    };
+    isolate.lastCommittedInstruction = restoredInstruction;
+
     return {
       ok: true,
-      value: {
-        ...loaded.value,
-        executionStats: {
-          ...(loaded.value.executionStats ?? { evalMs: 0, renderMs: 0, validateMs: 0, reusedCompiledProgram: false }),
-          mode: 'snapshot_restored',
-        },
-      },
+      value: restoredInstruction,
+    };
+  }
+
+  getSnapshotEnvelope(identity: StateIdentity): SandboxResult<RenderPatchEnvelope> {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({ identity, errorCode: idCheck.code, message: idCheck.reason }),
+      };
+    }
+    const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
+    if (!isolate || isolate.disposed || !isolate.lastCommittedInstruction || !isSameStateIdentity(isolate.identity, idCheck.value)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: idCheck.value,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: `No active snapshot available for StateIdentity "${isolateKeyOf(idCheck.value)}".`,
+        }),
+      };
+    }
+    return {
+      ok: true,
+      value: buildPatchEnvelope(isolate.lastCommittedInstruction, { forceSnapshot: true }),
     };
   }
 

@@ -1,8 +1,10 @@
 import {
+  buildPatchEnvelope,
   createRuntimeError,
   createStateIdentity,
   type AsyncResourcePatch,
   type EventDispatch,
+  type PatchDeliveryMode,
   type ProgramUpdate,
   type RenderInstruction,
   type RuntimeError,
@@ -14,12 +16,21 @@ import { QuickJsSandboxHost, type IsolateStateCheckpoint, type SandboxResult } f
 export type WorkerRequest =
   | { id: number; type: 'init'; limits?: RuntimeLimits }
   | { id: number; type: 'ping' }
-  | { id: number; type: 'loadProgram'; update: ProgramUpdate; limits?: RuntimeLimits }
-  | { id: number; type: 'dispatchEvent'; dispatch: EventDispatch }
-  | { id: number; type: 'patchAsyncResource'; patch: AsyncResourcePatch }
+  | { id: number; type: 'loadProgram'; update: ProgramUpdate; limits?: RuntimeLimits; deliveryMode?: PatchDeliveryMode }
+  | { id: number; type: 'dispatchEvent'; dispatch: EventDispatch; deliveryMode?: PatchDeliveryMode }
+  | { id: number; type: 'patchAsyncResource'; patch: AsyncResourcePatch; deliveryMode?: PatchDeliveryMode }
+  | { id: number; type: 'requestSnapshot'; identity: StateIdentity }
   | { id: number; type: 'getState'; identity: StateIdentity }
   | { id: number; type: 'exportCheckpoint'; identity: StateIdentity }
-  | { id: number; type: 'restoreCheckpoint'; checkpoint: IsolateStateCheckpoint; program: ProgramUpdate; limits?: RuntimeLimits }
+  | {
+      id: number;
+      type: 'restoreCheckpoint';
+      checkpoint: IsolateStateCheckpoint;
+      program: ProgramUpdate;
+      limits?: RuntimeLimits;
+      minRenderSequence?: number;
+      deliveryMode?: PatchDeliveryMode;
+    }
   | { id: number; type: 'hibernate'; identity: StateIdentity }
   | { id: number; type: 'dispose'; identity: StateIdentity };
 
@@ -78,19 +89,38 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       case 'loadProgram': {
         const res: SandboxResult<RenderInstruction> = host.loadProgram(req.update, req.limits);
         const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
-        if (res.ok) reply({ id: req.id, ok: true, data: res.value, workerStats: updatedStats });
-        else reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        if (res.ok) {
+          const data = req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
+          reply({ id: req.id, ok: true, data, workerStats: updatedStats });
+        } else {
+          reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        }
         break;
       }
       case 'dispatchEvent': {
         const res = host.dispatchEvent(req.dispatch);
         const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
-        if (res.ok) reply({ id: req.id, ok: true, data: res.value, workerStats: updatedStats });
-        else reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        if (res.ok) {
+          const data = req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
+          reply({ id: req.id, ok: true, data, workerStats: updatedStats });
+        } else {
+          reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        }
         break;
       }
       case 'patchAsyncResource': {
         const res = host.patchAsyncResource(req.patch);
+        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        if (res.ok) {
+          const data = res.value && req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
+          reply({ id: req.id, ok: true, data, workerStats: updatedStats });
+        } else {
+          reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        }
+        break;
+      }
+      case 'requestSnapshot': {
+        const res = host.getSnapshotEnvelope(req.identity);
         const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
         if (res.ok) reply({ id: req.id, ok: true, data: res.value, workerStats: updatedStats });
         else reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
@@ -105,10 +135,19 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
         break;
       }
       case 'restoreCheckpoint': {
-        const res = host.restoreFromCheckpoint(req.checkpoint, req.program, req.limits);
+        const res = host.restoreFromCheckpoint(req.checkpoint, req.program, req.limits, {
+          minRenderSequence: req.minRenderSequence,
+        });
         const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
-        if (res.ok) reply({ id: req.id, ok: true, data: res.value, workerStats: updatedStats });
-        else reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        if (res.ok) {
+          const data =
+            req.deliveryMode === 'patch'
+              ? buildPatchEnvelope(res.value, { forceSnapshot: true })
+              : res.value;
+          reply({ id: req.id, ok: true, data, workerStats: updatedStats });
+        } else {
+          reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
+        }
         break;
       }
       case 'hibernate': {

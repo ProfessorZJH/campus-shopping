@@ -15,8 +15,10 @@ import { isValidIdentitySegment, type StateIdentity } from './identity.ts';
 import type {
   AsyncResourcePatch,
   EventDispatch,
+  PatchOp,
   ProgramUpdate,
   RenderInstruction,
+  RenderPatchEnvelope,
   ResponseSource,
   RuntimeError,
   RuntimeErrorCode,
@@ -516,6 +518,91 @@ export function validateRenderInstruction(
       ...(rec as unknown as RenderInstruction),
       identity: idRes.value,
       tree: treeRes.value,
+    },
+  };
+}
+
+const VALID_PATCH_OPS = new Set([
+  'REPLACE_ROOT',
+  'UPDATE_PROPS',
+  'REPLACE_NODE',
+  'INSERT_CHILD',
+  'REMOVE_CHILD',
+  'REORDER_CHILDREN',
+]);
+
+export function validatePatchOp(raw: unknown, path = 'patch'): ValidationResult<PatchOp> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: `PatchOp must be an object at ${path}`, path };
+  }
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.op !== 'string' || !VALID_PATCH_OPS.has(rec.op)) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: `Unsupported PatchOp "${String(rec.op)}" at ${path}`, path };
+  }
+  return { ok: true, value: rec as unknown as PatchOp };
+}
+
+export function validateRenderPatchEnvelope(
+  raw: unknown,
+  options: { allowFutureMinor?: boolean } = {},
+): ValidationResult<RenderPatchEnvelope> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope must be an object' };
+  }
+  const rec = raw as Record<string, unknown>;
+  const verRes = validateVersionField(
+    rec.protocolVersion,
+    'RenderPatchEnvelope.protocolVersion',
+    CURRENT_PROTOCOL_VERSION,
+    options.allowFutureMinor,
+  );
+  if (!verRes.ok) return verRes;
+  const idRes = validateStateIdentity(rec.identity, 'RenderPatchEnvelope.identity');
+  if (!idRes.ok) return idRes;
+  if (rec.kind !== 'snapshot' && rec.kind !== 'patch') {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.kind must be snapshot or patch' };
+  }
+  if (typeof rec.programVersion !== 'number' || !Number.isInteger(rec.programVersion) || rec.programVersion < 1) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.programVersion must be a positive integer' };
+  }
+  if (typeof rec.renderSequence !== 'number' || !Number.isInteger(rec.renderSequence) || rec.renderSequence < 1) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.renderSequence must be a positive integer' };
+  }
+  if (typeof rec.baseRenderSequence !== 'number' || !Number.isInteger(rec.baseRenderSequence) || rec.baseRenderSequence < 0) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.baseRenderSequence must be a non-negative integer' };
+  }
+  if (typeof rec.treeHash !== 'string' || rec.treeHash.length === 0) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.treeHash must be a non-empty string' };
+  }
+  if (rec.kind === 'snapshot') {
+    const treeRes = validateRenderTree(rec.tree);
+    if (!treeRes.ok) return treeRes;
+  } else if (rec.tree !== undefined) {
+    const treeRes = validateRenderTree(rec.tree);
+    if (!treeRes.ok) return treeRes;
+  }
+  if (!Array.isArray(rec.activeEventIds) || !rec.activeEventIds.every((x) => typeof x === 'string')) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.activeEventIds must be a string array' };
+  }
+  if (rec.activeEventIds.length > PROTOCOL_LIMITS.maxEventsPerMessage) {
+    return {
+      ok: false,
+      code: 'INVALID_PROP_VALUE',
+      reason: `activeEventIds count ${rec.activeEventIds.length} exceeds cap ${PROTOCOL_LIMITS.maxEventsPerMessage}`,
+    };
+  }
+  if (!Array.isArray(rec.patches)) {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderPatchEnvelope.patches must be an array' };
+  }
+  for (let i = 0; i < rec.patches.length; i++) {
+    const pRes = validatePatchOp(rec.patches[i], `RenderPatchEnvelope.patches[${i}]`);
+    if (!pRes.ok) return pRes;
+  }
+  return {
+    ok: true,
+    value: {
+      ...(rec as unknown as RenderPatchEnvelope),
+      identity: idRes.value,
     },
   };
 }

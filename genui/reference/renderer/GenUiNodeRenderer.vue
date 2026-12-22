@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onErrorCaptured, ref } from 'vue';
+import { inject, onBeforeUnmount, onErrorCaptured, onMounted, onUpdated, ref } from 'vue';
 import type { SafePropValue, VNode } from '../../protocol/index.ts';
+import { RENDER_METRICS_KEY } from './renderMetrics.ts';
 import IuiStack from './primitives/IuiStack.vue';
 import IuiRow from './primitives/IuiRow.vue';
 import IuiGrid from './primitives/IuiGrid.vue';
@@ -19,7 +20,7 @@ import IuiDivider from './primitives/IuiDivider.vue';
 import IuiAlert from './primitives/IuiAlert.vue';
 import IuiAsyncResource from './primitives/IuiAsyncResource.vue';
 
-defineProps<{
+const props = defineProps<{
   node: VNode;
 }>();
 
@@ -28,6 +29,19 @@ const emit = defineEmits<{
 }>();
 
 const localError = ref<string | null>(null);
+const metrics = inject(RENDER_METRICS_KEY, null);
+
+onMounted(() => {
+  metrics?.onMount(props.node.id, props.node.component);
+});
+
+onUpdated(() => {
+  metrics?.onUpdate(props.node.id, props.node.component);
+});
+
+onBeforeUnmount(() => {
+  metrics?.onUnmount(props.node.id, props.node.component);
+});
 
 onErrorCaptured((err) => {
   localError.value = err instanceof Error ? err.message : String(err);

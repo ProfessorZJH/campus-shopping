@@ -19,9 +19,11 @@
     "test:server": "vitest run tests/compile-server.test.ts",
     "bench": "node --import tsx benchmarks/run-benchmarks.ts",
     "bench:runtime": "node --import tsx benchmarks/runtime-benchmarks.ts",
+    "bench:reconciler": "node --import tsx benchmarks/reconciler-benchmarks.ts",
     "e2e": "python e2e/browser_e2e.py",
     "e2e:streaming": "python e2e/streaming_e2e.py",
     "e2e:runtime": "python e2e/runtime_e2e.py",
+    "e2e:phase04": "python e2e/phase04_e2e.py",
     "eval:live": "node scripts/eval-live-llm.mjs"
   },
   "dependencies": {

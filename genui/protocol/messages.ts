@@ -111,6 +111,8 @@ export type PatchOp =
   | { op: 'REMOVE_CHILD'; parentId: string; nodeId: string }
   | { op: 'REORDER_CHILDREN'; parentId: string; order: string[] };
 
+export type PatchDeliveryMode = 'snapshot' | 'patch';
+
 export interface ReconcileStats {
   totalNodes: number;
   reusedNodes: number;
@@ -143,6 +145,11 @@ export interface RenderInstruction {
   identity: StateIdentity;
   programVersion: number;
   renderSequence: number;
+  /** Optional additive Phase 04 incremental baseline metadata (backward-compatible with genui-proto/1.0.0). */
+  baseRenderSequence?: number;
+  patchMode?: PatchDeliveryMode;
+  baseTreeHash?: string | null;
+  treeHash?: string;
   idempotentReplay?: boolean;
   skippedVersions?: number[];
   tree: VNode;
@@ -151,6 +158,35 @@ export interface RenderInstruction {
   reconcileStats: ReconcileStats;
   executionMs: number;
   /** Optional additive Phase 03 execution telemetry (backward-compatible with genui-proto/1.0.0). */
+  executionStats?: ExecutionStats;
+  stateKeys: string[];
+  warnings: string[];
+}
+
+/**
+ * Compact incremental render envelope used between Worker and Host.
+ * - `kind === 'snapshot'`: carries full `tree` baseline (initial render, crash recovery, or gap recovery).
+ * - `kind === 'patch'`: omits full `tree` and carries ONLY `patches` anchored to `(baseRenderSequence, baseTreeHash)`.
+ *
+ * NOTE (Attribution): This envelope schema is our project's engineering design,
+ * NOT claimed to be an OpenAI internal wire protocol.
+ */
+export interface RenderPatchEnvelope {
+  protocolVersion: ProtocolVersionTag;
+  identity: StateIdentity;
+  kind: PatchDeliveryMode;
+  programVersion: number;
+  baseRenderSequence: number;
+  renderSequence: number;
+  baseTreeHash: string | null;
+  treeHash: string;
+  idempotentReplay?: boolean;
+  skippedVersions?: number[];
+  tree?: VNode;
+  patches: PatchOp[];
+  activeEventIds: string[];
+  reconcileStats: ReconcileStats;
+  executionMs: number;
   executionStats?: ExecutionStats;
   stateKeys: string[];
   warnings: string[];
