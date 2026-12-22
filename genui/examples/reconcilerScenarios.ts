@@ -296,4 +296,36 @@ const items = Array.from({ length: 100 }, (_, i) => "item-" + i);
   ))}
 </Stack>`,
   },
+
+  sameKeyDifferentParents: {
+    id: 'p4-same-key-parents',
+    title: 'P04-L · Same Key Across Different Parents',
+    lane: 'interactive',
+    source: `## Same Key Different Parents
+
+:::js
+const [show, setShow] = useState(true);
+function ItemCard({ title }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row gap={8} align="center">
+      <Text>{title + "=" + qty}</Text>
+      <Button size="sm" onClick={() => setQty(qty + 1)}>
+        Add {title}
+      </Button>
+    </Row>
+  );
+}
+:::
+
+<Stack variant="card" padding={14} gap={8}>
+  <Stack>
+    {show ? <ItemCard key="sku1" title="A" /> : null}
+  </Stack>
+  <Stack>
+    <ItemCard key="sku1" title="B" />
+  </Stack>
+  <Button size="sm" variant="ghost" onClick={() => setShow(!show)}>Toggle</Button>
+</Stack>`,
+  },
 };

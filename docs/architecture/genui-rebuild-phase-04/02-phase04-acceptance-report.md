@@ -100,3 +100,18 @@ python -X utf8 scripts/verify-release.py
   - `python genui/e2e/instance_state_e2e.py`：**5/5 PASS**（0 控制台/页面错误；`A=1, B=0`、交换顺序 `B=2, A=1`、卸载重挂载 `A=0, B=2`、Worker 崩溃恢复 `B=3, A=0`、100 个局部 `ItemCard` `sameRows=100`、`appliedOps=1`、`unmountedNodes=0`；截图 [`09-scenario-j-itemcard-isolated.png`](screenshots/09-scenario-j-itemcard-isolated.png)）。
   - 全量回归：`phase04_e2e.py` **9/9 PASS**（Scenario B `4,835 B` vs `80,017 B` = **-94.0%**）、`click_race_e2e.py` **240/240 PASS**、`race_stress_e2e.py` **30/30 PASS**、`bench:reconciler` 与 `verify-release.py` **PASS**。
 - **PR #149 基线 CI 失败排查（run `51024934945`）**：7 项通过（`Actual delivery images`、`Chromium browser contracts`、`Frontend CI`、`Java Unit & Contract`、`Python CI`、`Quick quality gates`），唯一失败项 `Java MySQL & Single Redis Integration` 在 MySQL 8.0 容器启动阶段报 `ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/run/mysqld/mysqld.sock' (2)`（容器就绪竞态，与本次 `genui/` / `docs/` 改动无关）。
+
+---
+
+## 7. 第二轮独立审查整改（不同父容器下相同 `key` 状态隔离）
+
+- **根因（基线 `b25f4252`）**：`compileJsxChildren` 将条件/映射表达式推入原始 `vnodes` 后再由 Babel 遍历，导致 `__scopeKey(blockId, comp, explicitKey)` 未携带原生布局父容器路径；两个不同 `<Stack>` 内的 `<ItemCard key="sku1" />` 依赖 `__renderSeenIds` 生成 `#1` 后缀，前者卸载后后者退回首个出现位并错误复用前者状态。
+- **修复**：
+  - `genui/reference/compiler/jsTransform.ts`、`genui/reference/compiler/index.ts`、`genui/compiler/delta.ts`：为原生容器（`Stack` / `Row` / `Grid` / `Fragment`）的非空子节点求值包裹 `__withContainer(explicitKey ?? pathSuffix, hasExplicitKey, () => [...])`；局部组件调用统一通过 `__scopeKey` 计算身份。
+  - `genui/runtime/quickjsSandbox.ts`：新增独立 `__containerStack`（不污染静态原语 `nodeId` 与 `eventBinding.ts` 兼容格式），`__scopeKey` 组合 `(enclosingComponentScope + containerPath + blockId + comp + key)`；进入 `__withScope` 时隔离/恢复 `__containerStack`，确保 `key` 仅需在同一父容器兄弟间唯一。
+- **验证结果**：
+  - `npm run typecheck`：**PASS**（0 错误）；`npm run build`：**PASS**（924ms）。
+  - `npm test`：**11 文件 / 81 测试 PASS**（含新增 3 项：不同原生父容器同 `key="sku1"` 卸载/重挂载、嵌套列表父/子重排序与父级条件删除、共享辅助函数跨容器同 `key` 渲染）。
+  - `python genui/e2e/instance_state_e2e.py`：**6/6 PASS**（`sameKeyDifferentParents`: 隐藏 `A` 后 `B=0`、重挂载 `A` 后 `A=0, B=0`；100 局部 `ItemCard` `sameRows=100`、`appliedOps=1`、`unmountedNodes=0`）。
+  - 回归：`click_race_e2e.py` **240/240 PASS**、`race_stress_e2e.py` **30/30 PASS**、`verify-release.py` **PASS**。
+- **CI 检查备注**：前序提交 `b25f4252` 的 run `51027657725` 在检查时 5 项必选已过（`Frontend CI`、`Java Unit & Contract`、`Python CI`、`Quick quality gates`、`Chromium browser contracts`），`Actual delivery images / isolated Compose transaction chain` 失败，`Java MySQL & Single Redis Integration` 仍在 `pending`（运行尚未结束，日志待完成后可读）。本次推送新提交将触发新一轮 CI。

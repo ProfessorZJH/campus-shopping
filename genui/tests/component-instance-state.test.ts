@@ -559,4 +559,241 @@ function ItemCard({ title }) {
     const m2State = host.getStateSnapshot(m2.identity);
     expect(Object.values(m2State)).toEqual([0]);
   });
+
+  it('Round-2 Repro: isolates identical key="sku1" across different native parent containers when first parent toggles off', async () => {
+    const host = await QuickJsSandboxHost.create();
+    hosts.push(host);
+
+    const src = `:::js
+const [show, setShow] = useState(true);
+function ItemCard({ title }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row>
+      <Text>{title + "=" + qty}</Text>
+      <Button onClick={() => setQty(qty + 1)}>
+        Add {title}
+      </Button>
+    </Row>
+  );
+}
+:::
+
+<Stack>
+  <Stack>
+    {show ? <ItemCard key="sku1" title="A" /> : null}
+  </Stack>
+  <Stack>
+    <ItemCard key="sku1" title="B" />
+  </Stack>
+  <Button onClick={() => setShow(!show)}>Toggle</Button>
+</Stack>`;
+
+    const { identity, prog } = compileSrc(src, 'r2-repro-diff-parents');
+    const r1 = host.loadProgram(prog);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(collectTexts(r1.value.tree)).toContain('A=0');
+    expect(collectTexts(r1.value.tree)).toContain('B=0');
+
+    // No #1 duplicate-occurrence suffix should be used for distinct parents!
+    const scopedKeysBefore = Object.keys(host.getStateSnapshot(identity)).filter(isScopedStateKey);
+    expect(scopedKeysBefore.length).toBe(2);
+    expect(scopedKeysBefore.some((k) => k.includes('#1'))).toBe(false);
+
+    // Click Add A -> A=1, B=0
+    const addA = findNode(r1.value.tree, (n) => n.component === 'Button' && n.props.label === 'Add A')!;
+    const r2 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: addA.events!.onClick,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+    });
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    expect(collectTexts(r2.value.tree)).toContain('A=1');
+    expect(collectTexts(r2.value.tree)).toContain('B=0');
+
+    // Click Toggle (remove A) -> B MUST stay 0, A's scoped state pruned!
+    const toggle1 = findNode(r2.value.tree, (n) => n.component === 'Button' && n.props.label === 'Toggle')!;
+    const r3 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: toggle1.events!.onClick,
+      eventSequence: 2,
+      dispatchedAt: Date.now(),
+    });
+    expect(r3.ok).toBe(true);
+    if (!r3.ok) return;
+    expect(collectTexts(r3.value.tree)).not.toContain('A=1');
+    expect(collectTexts(r3.value.tree)).toContain('B=0');
+    expect(Object.keys(host.getStateSnapshot(identity)).filter(isScopedStateKey).length).toBe(1);
+
+    // Remount A -> A starts fresh at 0, B stays 0!
+    const toggle2 = findNode(r3.value.tree, (n) => n.component === 'Button' && n.props.label === 'Toggle')!;
+    const r4 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: toggle2.events!.onClick,
+      eventSequence: 3,
+      dispatchedAt: Date.now(),
+    });
+    expect(r4.ok).toBe(true);
+    if (!r4.ok) return;
+    expect(collectTexts(r4.value.tree)).toContain('A=0');
+    expect(collectTexts(r4.value.tree)).toContain('B=0');
+  });
+
+  it('isolates same SKU keys across nested lists, parent reorder, child reorder, and parent conditional deletion', async () => {
+    const host = await QuickJsSandboxHost.create();
+    hosts.push(host);
+
+    const src = `:::js
+const [groupsOrder, setGroupsOrder] = useState(["g1", "g2"]);
+const [showG1, setShowG1] = useState(true);
+const [reverseItems, setReverseItems] = useState(false);
+function ItemCard({ label }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row>
+      <Text>{label + "=" + qty}</Text>
+      <Button onClick={() => setQty(qty + 1)}>{"Inc " + label}</Button>
+    </Row>
+  );
+}
+const items = reverseItems ? ["sku2", "sku1"] : ["sku1", "sku2"];
+const visibleGroups = groupsOrder.filter((g) => g !== "g1" || showG1);
+:::
+
+<Stack>
+  <Row>
+    <Button onClick={() => setGroupsOrder(groupsOrder[0] === "g1" ? ["g2", "g1"] : ["g1", "g2"])}>Swap Groups</Button>
+    <Button onClick={() => setReverseItems(!reverseItems)}>Reverse Items</Button>
+    <Button onClick={() => setShowG1(!showG1)}>Toggle G1</Button>
+  </Row>
+  <Stack>
+    {visibleGroups.map((gid) => (
+      <Stack key={gid}>
+        {items.map((sku) => (
+          <ItemCard key={sku} label={gid + ":" + sku} />
+        ))}
+      </Stack>
+    ))}
+  </Stack>
+</Stack>`;
+
+    const { identity, prog } = compileSrc(src, 'r2-nested-lists');
+    const r1 = host.loadProgram(prog);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+
+    let cur = r1.value;
+    let seq = 0;
+    const click = (label: string) => {
+      const btn = findNode(cur.tree, (n) => n.component === 'Button' && n.props.label === label)!;
+      const res = host.dispatchEvent({
+        protocolVersion: PROTOCOL_VERSION_TAG,
+        identity,
+        programVersion: 1,
+        eventId: btn.events!.onClick,
+        eventSequence: ++seq,
+        dispatchedAt: Date.now(),
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) cur = res.value;
+    };
+
+    click('Inc g1:sku1');
+    click('Inc g1:sku1');
+    click('Inc g2:sku1');
+    click('Inc g2:sku2');
+
+    // Swap parent groups + reverse inner items -> every entity keeps its exact qty!
+    click('Swap Groups');
+    click('Reverse Items');
+    let texts = collectTexts(cur.tree);
+    expect(texts).toContain('g1:sku1=2');
+    expect(texts).toContain('g1:sku2=0');
+    expect(texts).toContain('g2:sku1=1');
+    expect(texts).toContain('g2:sku2=1');
+
+    // Delete parent group g1 -> g1 keys pruned, g2 keys completely untouched!
+    click('Toggle G1');
+    texts = collectTexts(cur.tree);
+    expect(texts).not.toContain('g1:sku1=2');
+    expect(texts).toContain('g2:sku1=1');
+    expect(texts).toContain('g2:sku2=1');
+    expect(Object.keys(host.getStateSnapshot(identity)).filter(isScopedStateKey).length).toBe(2);
+
+    // Remount g1 -> fresh 0s while g2 keeps 1s!
+    click('Toggle G1');
+    texts = collectTexts(cur.tree);
+    expect(texts).toContain('g1:sku1=0');
+    expect(texts).toContain('g1:sku2=0');
+    expect(texts).toContain('g2:sku1=1');
+    expect(texts).toContain('g2:sku2=1');
+  });
+
+  it('isolates same key returned by a shared helper rendered inside two different native containers', async () => {
+    const host = await QuickJsSandboxHost.create();
+    hosts.push(host);
+
+    const src = `:::js
+const [showTop, setShowTop] = useState(true);
+function ItemCard({ tag }) {
+  const [qty, setQty] = useState(0);
+  return (
+    <Row>
+      <Text>{tag + "=" + qty}</Text>
+      <Button onClick={() => setQty(qty + 1)}>{"Add " + tag}</Button>
+    </Row>
+  );
+}
+function renderSku(tag) {
+  return <ItemCard key="same-sku" tag={tag} />;
+}
+:::
+
+<Stack>
+  {showTop ? <Stack>{renderSku("Rec")}</Stack> : null}
+  <Stack>{renderSku("Cart")}</Stack>
+  <Button onClick={() => setShowTop(!showTop)}>Toggle Top</Button>
+</Stack>`;
+
+    const { identity, prog } = compileSrc(src, 'r2-shared-helper');
+    const r1 = host.loadProgram(prog);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+
+    const addRec = findNode(r1.value.tree, (n) => n.component === 'Button' && n.props.label === 'Add Rec')!;
+    const r2 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: addRec.events!.onClick,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+    });
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    expect(collectTexts(r2.value.tree)).toContain('Rec=1');
+    expect(collectTexts(r2.value.tree)).toContain('Cart=0');
+
+    const toggle = findNode(r2.value.tree, (n) => n.component === 'Button' && n.props.label === 'Toggle Top')!;
+    const r3 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: toggle.events!.onClick,
+      eventSequence: 2,
+      dispatchedAt: Date.now(),
+    });
+    expect(r3.ok).toBe(true);
+    if (!r3.ok) return;
+    expect(collectTexts(r3.value.tree)).toContain('Cart=0');
+  });
 });

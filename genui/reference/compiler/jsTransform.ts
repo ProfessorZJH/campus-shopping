@@ -33,6 +33,8 @@ const COMPILER_FORBIDDEN_GLOBALS = new Set([
   '__proto__',
 ]);
 
+const CONTAINER_COMPONENTS: ReadonlySet<AllowedComponentName> = new Set(['Stack', 'Row', 'Grid']);
+
 const TEXT_CHILD_PROP_BY_COMPONENT: Partial<Record<AllowedComponentName, string>> = {
   Heading: 'text',
   Text: 'text',
@@ -189,11 +191,19 @@ function compileJsxElement(
       asyncResources,
     ).vnodes;
     const nodeIdExpr = buildNodeIdExpr(blockId, 'Frag', null, inheritedKeyExpr, pathSuffix);
+    const wrappedChildren =
+      childExprs.length > 0
+        ? t.callExpression(t.identifier('__withContainer'), [
+            t.stringLiteral(`f:${pathSuffix}`),
+            t.booleanLiteral(false),
+            t.arrowFunctionExpression([], t.arrayExpression(childExprs)),
+          ])
+        : t.arrayExpression([]);
     return t.callExpression(t.identifier('__h'), [
       t.stringLiteral('Stack'),
       nodeIdExpr,
       t.objectExpression([t.objectProperty(t.identifier('gap'), t.numericLiteral(8))]),
-      t.arrayExpression(childExprs),
+      wrappedChildren,
     ]);
   }
 
@@ -235,22 +245,29 @@ function compileJsxElement(
       propProperties.push(t.objectProperty(t.identifier(attrName), valueExpr));
     }
 
-    // Anchor explicitly-keyed local component instances to their semantic key
-    // (NOT sibling AST index) so conditional/streaming sibling insertion or removal
-    // never shifts a surviving component's instance state scope.
-    const callSiteId = explicitKeyExpr
-      ? t.callExpression(t.identifier('__scopeKey'), [
-          t.stringLiteral(blockId),
-          t.stringLiteral(rawTagName),
-          inheritedKeyExpr
-            ? t.binaryExpression(
-                '+',
-                t.binaryExpression('+', t.callExpression(t.identifier('__txt'), [inheritedKeyExpr]), t.stringLiteral(':')),
-                t.callExpression(t.identifier('__txt'), [explicitKeyExpr]),
-              )
-            : explicitKeyExpr,
-        ])
-      : buildNodeIdExpr(blockId, rawTagName, null, inheritedKeyExpr, pathSuffix);
+    // Anchor local component instances to (parent container stack + enclosing component
+    // scope + semantic key or AST path). Keys only need to be unique among siblings of
+    // the same parent; identical keys under different native/local parents NEVER collide.
+    const effectiveCallKey = explicitKeyExpr
+      ? inheritedKeyExpr
+        ? t.binaryExpression(
+            '+',
+            t.binaryExpression('+', t.callExpression(t.identifier('__txt'), [inheritedKeyExpr]), t.stringLiteral(':')),
+            t.callExpression(t.identifier('__txt'), [explicitKeyExpr]),
+          )
+        : explicitKeyExpr
+      : inheritedKeyExpr
+        ? t.binaryExpression(
+            '+',
+            t.binaryExpression('+', t.callExpression(t.identifier('__txt'), [inheritedKeyExpr]), t.stringLiteral('@')),
+            t.stringLiteral(pathSuffix),
+          )
+        : t.stringLiteral(pathSuffix);
+    const callSiteId = t.callExpression(t.identifier('__scopeKey'), [
+      t.stringLiteral(blockId),
+      t.stringLiteral(rawTagName),
+      effectiveCallKey,
+    ]);
     const compiledChildren = compileJsxChildren(
       el.children,
       blockId,
@@ -420,11 +437,20 @@ function compileJsxElement(
         )
       : t.nullLiteral();
 
+  const childrenArg =
+    finalChildVnodes.length > 0 && CONTAINER_COMPONENTS.has(component)
+      ? t.callExpression(t.identifier('__withContainer'), [
+          explicitKeyExpr ?? t.stringLiteral(pathSuffix),
+          t.booleanLiteral(explicitKeyExpr !== null),
+          t.arrowFunctionExpression([], t.arrayExpression(finalChildVnodes)),
+        ])
+      : t.arrayExpression(finalChildVnodes);
+
   return t.callExpression(t.identifier('__h'), [
     t.stringLiteral(component),
     nodeIdExpr,
     t.objectExpression(propProperties),
-    t.arrayExpression(finalChildVnodes),
+    childrenArg,
     eventsObjExpr,
   ]);
 }

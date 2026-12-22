@@ -179,6 +179,26 @@ def main() -> int:
             }
             card_k.get_by_role("button", name="Dispose").click()
 
+            # 3. Round-2 Repro: same key="sku1" in two different native Stack containers
+            page.get_by_test_id("btn-p4-same-key-parents").click()
+            card_l = page.locator("section.p3-card").last
+            card_l.get_by_role("button", name="Add A").wait_for(state="visible", timeout=10000)
+
+            card_l.get_by_role("button", name="Add A").click()
+            card_l.locator("text=A=1").wait_for(timeout=10000)
+            card_l.get_by_role("button", name="Toggle").click()
+            page.wait_for_timeout(150)
+            t_hidden = card_l.inner_text()
+            card_l.get_by_role("button", name="Toggle").click()
+            card_l.locator("text=A=0").wait_for(timeout=10000)
+            t_restored = card_l.inner_text()
+            results["sameKeyDifferentParents"] = {
+                "bStayed0AfterHideA": "A=" not in t_hidden and "B=0" in t_hidden,
+                "aReset0AndBStayed0": "A=0" in t_restored and "B=0" in t_restored,
+                "passed": "A=" not in t_hidden and "B=0" in t_hidden and "A=0" in t_restored and "B=0" in t_restored,
+            }
+            card_l.get_by_role("button", name="Dispose").click()
+
             browser.close()
     finally:
         proc.terminate()

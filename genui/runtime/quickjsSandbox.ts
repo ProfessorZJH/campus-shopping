@@ -121,6 +121,7 @@ const SANDBOX_BOOTSTRAP_JS = `
   var __currentProgram = null;
   var __staged = null;
   var __scopeStack = [];
+  var __containerStack = [];
   var __renderSeenIds = Object.create(null);
   var __renderSeenHooks = Object.create(null);
   var __visitedStateKeys = Object.create(null);
@@ -150,10 +151,25 @@ const SANDBOX_BOOTSTRAP_JS = `
     return baseId;
   }
 
+  function __withContainer(segOrKey, isKeyed, fn) {
+    // Track native layout container ancestry (Stack/Row/Grid/Fragment) separately so
+    // unkeyed primitive nodeIds remain unchanged while local component instance scopes
+    // stay strictly isolated per parent container (even with identical sibling keys).
+    var seg = isKeyed ? "k:" + __jsonStringify(String(segOrKey)) : String(segOrKey);
+    __containerStack.push(seg);
+    try {
+      return fn();
+    } finally {
+      __containerStack.pop();
+    }
+  }
+
   function __scopeKey(blockId, comp, explicitKey) {
-    // Stable instance scope anchored strictly to explicit semantic key (never sibling AST index).
-    var prefix = __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] + "/" : "";
-    var baseId = prefix + blockId + ":" + comp + ":" + String(explicitKey);
+    // Stable instance scope = enclosing local component scope + parent container path + key.
+    // Keys only need uniqueness among siblings of the same parent (never globally).
+    var compPrefix = __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] + "/" : "";
+    var containerPrefix = __containerStack.length > 0 ? "c:" + __containerStack.join("/") + "/" : "";
+    var baseId = compPrefix + containerPrefix + blockId + ":" + comp + ":" + String(explicitKey);
     if (__hasOwn.call(__renderSeenIds, baseId)) {
       var dupSeq = __renderSeenIds[baseId] + 1;
       __renderSeenIds[baseId] = dupSeq;
@@ -164,11 +180,14 @@ const SANDBOX_BOOTSTRAP_JS = `
   }
 
   function __withScope(scopeId, fn) {
+    var savedContainers = __containerStack;
+    __containerStack = [];
     __scopeStack.push(String(scopeId));
     try {
       return fn();
     } finally {
       __scopeStack.pop();
+      __containerStack = savedContainers;
     }
   }
 
@@ -299,6 +318,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       __evt: __evt,
       __key: __key,
       __scopeKey: __scopeKey,
+      __withContainer: __withContainer,
       __txt: __txt,
       __withScope: __withScope,
       invokeCapability: invokeCapability,
@@ -324,6 +344,7 @@ const SANDBOX_BOOTSTRAP_JS = `
 
   function __stageRender(targetVersion, programFn, savedStateJson, savedResourcesJson, isCompleteProgram) {
     __scopeStack = [];
+    __containerStack = [];
     __renderSeenIds = Object.create(null);
     __renderSeenHooks = Object.create(null);
     __visitedStateKeys = Object.create(null);
@@ -363,6 +384,7 @@ const SANDBOX_BOOTSTRAP_JS = `
       return snapshot;
     } catch (err) {
       __scopeStack = [];
+      __containerStack = [];
       __restoreStateFromJson(savedStateJson);
       if (savedResourcesJson !== null) __restoreResourcesFromJson(savedResourcesJson);
       __staged = null;

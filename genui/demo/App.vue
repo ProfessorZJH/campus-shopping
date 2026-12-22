@@ -327,6 +327,9 @@ onBeforeUnmount(() => {
         <button class="iui-btn iui-btn--sm" data-testid="btn-p4-item-cards-100" @click="mountCompiledMessage(PHASE04_SCENARIOS.localItemCards100)">
           P04-K 100 ItemCards
         </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-p4-same-key-parents" @click="mountCompiledMessage(PHASE04_SCENARIOS.sameKeyDifferentParents)">
+          P04-L Same Key Parents
+        </button>
       </div>
     </header>
 

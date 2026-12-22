@@ -135,6 +135,7 @@ export function wrapAssembledProgram(messageId: string, orderedCodeParts: readon
     '  var __evt = __rt.__evt;',
     '  var __key = __rt.__key;',
     '  var __scopeKey = __rt.__scopeKey;',
+    '  var __withContainer = __rt.__withContainer;',
     '  var __txt = __rt.__txt;',
     '  var __withScope = __rt.__withScope;',
     '  var invokeCapability = __rt.invokeCapability;',
