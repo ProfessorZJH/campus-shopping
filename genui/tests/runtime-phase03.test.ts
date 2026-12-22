@@ -11,6 +11,7 @@ import {
 } from '../protocol/index.ts';
 import { compileCompleteSource } from '../compiler/index.ts';
 import { QuickJsSandboxHost } from '../runtime/quickjsSandbox.ts';
+import { SandboxWorkerClient } from '../runtime/scheduler.ts';
 import { PHASE03_MESSAGES } from '../examples/runtimeScenarios.ts';
 
 function compile(source: string, messageId: string, stateNamespace = 'ns-1') {
@@ -194,22 +195,22 @@ describe('Phase 03 Formal Isolated Runtime', () => {
     if (rRecover.ok) expect(textDump(rRecover.value.tree)).toContain('Safe Count: 3');
   });
 
-  it('isolates CPU timeout, OOM bomb, and stack overflow without harming sibling messages', async () => {
+  it('isolates CPU timeout, OOM bomb, and stack overflow deterministically under production limits', async () => {
     const host = await makeHost();
     const { identity: healthyId, prog: healthyProg } = compile(PHASE03_MESSAGES.alpha.source, 'healthy-sib');
     expect(host.loadProgram(healthyProg).ok).toBe(true);
 
-    // Timeout bomb
+    // Timeout bomb — exact EXECUTION_TIMEOUT under production limits (16MB / 150ms)
     const timeoutProg = compile(PHASE03_MESSAGES.timeoutBomb.source, 'boom-cpu').prog;
-    const tRes = host.loadProgram(timeoutProg, { cpuBudgetMs: 60 });
+    const tRes = host.loadProgram(timeoutProg);
     expect(tRes.ok).toBe(false);
     if (!tRes.ok) expect(tRes.error.errorCode).toBe('EXECUTION_TIMEOUT');
 
-    // Memory bomb
+    // Memory bomb (exponential string doubling) — exact MEMORY_LIMIT_EXCEEDED under production limits (16MB / 150ms)
     const oomProg = compile(PHASE03_MESSAGES.memoryBomb.source, 'boom-oom').prog;
-    const mRes = host.loadProgram(oomProg, { memoryLimitBytes: 4 * 1024 * 1024, cpuBudgetMs: 250 });
+    const mRes = host.loadProgram(oomProg);
     expect(mRes.ok).toBe(false);
-    if (!mRes.ok) expect(['MEMORY_LIMIT_EXCEEDED', 'EXECUTION_TIMEOUT']).toContain(mRes.error.errorCode);
+    if (!mRes.ok) expect(mRes.error.errorCode).toBe('MEMORY_LIMIT_EXCEEDED');
 
     // Deep recursion / stack overflow
     const recId = createStateIdentity({ conversationId: 'p03-test', messageId: 'boom-stack', stateNamespace: 'ns-1' });
@@ -219,6 +220,94 @@ describe('Phase 03 Formal Isolated Runtime', () => {
     // Healthy sibling stays 100% intact
     expect(host.isDisposed(healthyId)).toBe(false);
     expect(host.getStateSnapshot(healthyId)).toEqual({ 'var:n': 10 });
+  });
+
+  it('prevents event replay & stale async resource regression after checkpoint restore and hibernation', async () => {
+    const host = await makeHost();
+    const { identity, prog } = compile(PHASE03_MESSAGES.alpha.source, 'replay-guard');
+
+    const r1 = host.loadProgram(prog);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+
+    const btn = findBtn(r1.value.tree, 'Sell A');
+    const rEvt1 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: btn.events!.onClick,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+    });
+    expect(rEvt1.ok).toBe(true);
+    if (!rEvt1.ok) return;
+    expect(textDump(rEvt1.value.tree)).toContain('$22');
+
+    // Apply async resource v2 before hibernating
+    const patchV2 = host.patchAsyncResource({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      resourceId: 'banner',
+      resourceVersion: 2,
+      status: 'ready',
+      data: { note: 'v2-data' },
+    });
+    expect(patchV2.ok).toBe(true);
+
+    // Hibernate & restore (simulates both LRU wake-up and Worker crash recovery)
+    const cp = host.hibernate(identity)!;
+    expect(cp.lastEventSequence).toBe(1);
+    expect(cp.resourceVersions).toEqual([{ resourceId: 'banner', version: 2, status: 'ready' }]);
+    expect(cp.programCodeHash).toBe(prog.codeHash);
+
+    // Tampered checkpoint hash / version MUST be rejected
+    expect(host.restoreFromCheckpoint({ ...cp, lastEventSequence: 0 }, prog).ok).toBe(false);
+    expect(host.restoreFromCheckpoint({ ...cp, programVersion: 99 }, prog).ok).toBe(false);
+    expect(host.restoreFromCheckpoint({ ...cp, programCodeHash: 'bad-hash' }, prog).ok).toBe(false);
+
+    // Valid restore succeeds preserving state ($22 / n=11)
+    const restored = host.restoreFromCheckpoint(cp, prog);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(textDump(restored.value.tree)).toContain('$22');
+
+    // Replaying eventSequence=1 MUST be rejected (state stays 11, NOT 12!)
+    const replay = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: btn.events!.onClick,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+    });
+    expect(replay.ok).toBe(false);
+    if (!replay.ok) expect(replay.error.errorCode).toBe('EVENT_SEQUENCE_REGRESSION');
+    expect(host.getStateSnapshot(identity)).toEqual({ 'var:n': 11 });
+
+    // Stale async resource v1 MUST be rejected after restore
+    const staleRes = host.patchAsyncResource({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      resourceId: 'banner',
+      resourceVersion: 1,
+      status: 'ready',
+      data: { note: 'stale-v1' },
+    });
+    expect(staleRes.ok).toBe(false);
+    if (!staleRes.ok) expect(staleRes.error.errorCode).toBe('STALE_ASYNC_RESOURCE');
+
+    // New eventSequence=2 advances cleanly 11 -> 12 ($24)
+    const freshBtn = findBtn(restored.value.tree, 'Sell A');
+    const rEvt2 = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity,
+      programVersion: 1,
+      eventId: freshBtn.events!.onClick,
+      eventSequence: 2,
+      dispatchedAt: Date.now(),
+    });
+    expect(rEvt2.ok).toBe(true);
+    if (rEvt2.ok) expect(textDump(rEvt2.value.tree)).toContain('$24');
   });
 
   it('enforces maxEventsPerMessage cap in protocol validator', () => {
@@ -246,5 +335,63 @@ describe('Phase 03 Formal Isolated Runtime', () => {
       expect(shim).toContain(`../../runtime/${name}`);
       expect(shim.length).toBeLessThan(200);
     }
+  });
+
+  it('resets consecutiveRecoveryFailures on healthy restore (5x crash recovery) and enforces crash-loop cap on persistent failures', async () => {
+    const client = new SandboxWorkerClient({ maxWorkers: 2, maxRecoveryRetries: 2 });
+    const { identity, prog } = compile(PHASE03_MESSAGES.alpha.source, 'rec-5x');
+
+    const internal = client as unknown as {
+      slots: { interactive: { worker: { terminate: () => void } | null; generation: number; recovering: boolean; recoveryPromise: Promise<void> | null } };
+      messages: Map<string, { identity: typeof identity; lane: 'interactive'; lastProgram: typeof prog; checkpoint: null; lastEventSequence: number; lastUsedAt: number; hibernated: boolean; consecutiveRecoveryFailures: number; totalCrashRecoveries: number }>;
+      enqueue: (slot: unknown, priority: number, payload: { type: string }) => Promise<unknown>;
+    };
+
+    internal.slots.interactive.worker = { terminate: () => {} };
+    internal.messages.set(
+      JSON.stringify([null, identity.conversationId, identity.messageId, identity.instanceId, identity.stateNamespace]),
+      {
+        identity,
+        lane: 'interactive',
+        lastProgram: prog,
+        checkpoint: null,
+        lastEventSequence: 1,
+        lastUsedAt: Date.now(),
+        hibernated: false,
+        consecutiveRecoveryFailures: 0,
+        totalCrashRecoveries: 0,
+      },
+    );
+
+    // 5 consecutive successful crash recoveries -> restoredMessages === 1 every time!
+    internal.enqueue = async () => ({ restored: true });
+    for (let i = 1; i <= 5; i++) {
+      const res = await client.simulateWorkerCrash('interactive');
+      expect(res.restoredMessages).toBe(1);
+      expect(res.failedMessages).toBe(0);
+    }
+
+    // Persistent failure hits maxRecoveryRetries=2 and stops retrying cleanly (never fakes success)
+    internal.enqueue = async () => {
+      throw new Error('persistent crash');
+    };
+    const f1 = await client.simulateWorkerCrash('interactive');
+    expect(f1.restoredMessages).toBe(0);
+    expect(f1.failedMessages).toBe(1);
+
+    const f2 = await client.simulateWorkerCrash('interactive');
+    expect(f2.restoredMessages).toBe(0);
+    expect(f2.failedMessages).toBe(1);
+
+    let calledOnThird = false;
+    internal.enqueue = async () => {
+      calledOnThird = true;
+      return { restored: true };
+    };
+    const f3 = await client.simulateWorkerCrash('interactive');
+    expect(f3.restoredMessages).toBe(0);
+    expect(f3.failedMessages).toBe(1);
+    expect(calledOnThird).toBe(false);
+    client.terminate();
   });
 });

@@ -32,7 +32,7 @@ import {
   type RuntimeLimits,
   type StateIdentity,
 } from '../protocol/index.ts';
-import type { IsolateStateCheckpoint } from './quickjsSandbox.ts';
+import { computeCheckpointHash, type IsolateStateCheckpoint } from './quickjsSandbox.ts';
 import type { WorkerRequest, WorkerResponse } from './sandbox.worker.ts';
 
 export type WorkerLane = 'interactive' | 'streaming';
@@ -56,6 +56,7 @@ export interface RuntimeTelemetry {
   readonly crashRecoveries: number;
   readonly lastRecoveryMs: number;
   readonly lastRestoredCount: number;
+  readonly lastFailedRestoreCount: number;
   readonly maxActiveIsolatesPerWorker: number;
   readonly recycledWorkers: number;
 }
@@ -89,6 +90,7 @@ interface WorkerSlot {
   cumulativeIsolates: number;
   lastUsedAt: number;
   recovering: boolean;
+  recoveryPromise: Promise<void> | null;
 }
 
 interface ManagedMessageRecord {
@@ -96,9 +98,11 @@ interface ManagedMessageRecord {
   lane: WorkerLane;
   lastProgram: ProgramUpdate | null;
   checkpoint: IsolateStateCheckpoint | null;
+  lastEventSequence: number;
   lastUsedAt: number;
   hibernated: boolean;
-  recoveryAttempts: number;
+  consecutiveRecoveryFailures: number;
+  totalCrashRecoveries: number;
 }
 
 function nowMs(): number {
@@ -122,6 +126,7 @@ export class SandboxWorkerClient {
   private crashRecoveries = 0;
   private lastRecoveryMs = 0;
   private lastRestoredCount = 0;
+  private lastFailedRestoreCount = 0;
   private recycledWorkers = 0;
 
   constructor(options: SchedulerOptions = {}) {
@@ -153,6 +158,7 @@ export class SandboxWorkerClient {
       cumulativeIsolates: 0,
       lastUsedAt: Date.now(),
       recovering: false,
+      recoveryPromise: null,
     };
   }
 
@@ -266,101 +272,126 @@ export class SandboxWorkerClient {
     });
   }
 
-  private async handleWorkerCrash(
+  private handleWorkerCrash(
     slot: WorkerSlot,
     reason: string,
     offendingKey: string | null,
   ): Promise<void> {
-    if (slot.recovering) return;
-    slot.recovering = true;
-    const t0 = nowMs();
+    if (slot.recoveryPromise) return slot.recoveryPromise;
+    const run = (async () => {
+      slot.recovering = true;
+      const t0 = nowMs();
 
-    if (slot.worker) {
-      slot.worker.terminate();
-      slot.worker = null;
-    }
-    if (slot.inFlight) {
-      clearTimeout(slot.inFlight.timer);
-      const inflightTask = slot.inFlight.task;
-      slot.inFlight = null;
-      inflightTask.reject(
-        createRuntimeError({
-          identity: inflightTask.identity,
-          errorCode: 'WORKER_CRASHED',
-          message: reason,
-          severity: 'fatal_worker',
-          preservedLastValid: false,
-        }),
-      );
-    }
-    const pendingToFail = slot.queue.splice(0, slot.queue.length);
-    for (const q of pendingToFail) {
-      q.reject(
-        createRuntimeError({
-          identity: q.identity,
-          errorCode: 'WORKER_CRASHED',
-          message: reason,
-          severity: 'fatal_worker',
-          preservedLastValid: false,
-        }),
-      );
-    }
-
-    // Collect healthy surviving messages belonging to this lane (excluding poisoned offendingKey)
-    const survivors: ManagedMessageRecord[] = [];
-    for (const [key, rec] of Array.from(this.messages.entries())) {
-      if (rec.lane !== slot.lane || this.disposedKeys.has(key)) continue;
-      if (offendingKey && key === offendingKey) {
-        this.disposedKeys.add(key);
-        this.messages.delete(key);
-        continue;
+      if (slot.worker) {
+        slot.worker.terminate();
+        slot.worker = null;
       }
-      if (rec.lastProgram && !rec.hibernated && rec.recoveryAttempts < this.maxRecoveryRetries) {
-        rec.recoveryAttempts += 1;
-        survivors.push(rec);
-      }
-    }
-
-    slot.activeIsolates = 0;
-    slot.cumulativeIsolates = 0;
-    slot.recovering = false;
-
-    let restored = 0;
-    for (const rec of survivors) {
-      if (!rec.lastProgram) continue;
-      const checkpoint: IsolateStateCheckpoint = rec.checkpoint ?? {
-        identity: rec.identity,
-        programVersion: rec.lastProgram.programVersion,
-        stateJson: '{}',
-        resourcesJson: '{}',
-      };
-      try {
-        await this.enqueue<RenderInstruction>(
-          slot,
-          1,
-          { type: 'restoreCheckpoint', checkpoint, program: rec.lastProgram },
-          rec.identity,
-          5000,
+      if (slot.inFlight) {
+        clearTimeout(slot.inFlight.timer);
+        const inflightTask = slot.inFlight.task;
+        slot.inFlight = null;
+        inflightTask.reject(
+          createRuntimeError({
+            identity: inflightTask.identity,
+            errorCode: 'WORKER_CRASHED',
+            message: reason,
+            severity: 'fatal_worker',
+            preservedLastValid: false,
+          }),
         );
-        restored += 1;
-      } catch {
-        // Bounded failure — do NOT retry infinitely
       }
-    }
+      const pendingToFail = slot.queue.splice(0, slot.queue.length);
+      for (const q of pendingToFail) {
+        q.reject(
+          createRuntimeError({
+            identity: q.identity,
+            errorCode: 'WORKER_CRASHED',
+            message: reason,
+            severity: 'fatal_worker',
+            preservedLastValid: false,
+          }),
+        );
+      }
 
-    this.crashRecoveries += 1;
-    this.lastRestoredCount = restored;
-    this.lastRecoveryMs = Number((nowMs() - t0).toFixed(2));
+      // Collect healthy surviving messages belonging to this lane (excluding poisoned offendingKey)
+      const survivors: ManagedMessageRecord[] = [];
+      let failed = 0;
+      for (const [key, rec] of Array.from(this.messages.entries())) {
+        if (rec.lane !== slot.lane || this.disposedKeys.has(key)) continue;
+        if (offendingKey && key === offendingKey) {
+          this.disposedKeys.add(key);
+          this.messages.delete(key);
+          continue;
+        }
+        if (rec.lastProgram && !rec.hibernated) {
+          if (rec.consecutiveRecoveryFailures >= this.maxRecoveryRetries) {
+            failed += 1;
+            continue;
+          }
+          survivors.push(rec);
+        }
+      }
+
+      slot.activeIsolates = 0;
+      slot.cumulativeIsolates = 0;
+      // Allow ONLY restoreCheckpoint tasks while slot.recoveryPromise gates external callers!
+      slot.recovering = false;
+
+      let restored = 0;
+      for (const rec of survivors) {
+        if (!rec.lastProgram) continue;
+        const baseFallback = {
+          identity: rec.identity,
+          programVersion: rec.lastProgram.programVersion,
+          programCodeHash: rec.lastProgram.codeHash,
+          lastEventSequence: rec.lastEventSequence,
+          resourceVersions: [] as const,
+          stateJson: '{}',
+          resourcesJson: '{}',
+        };
+        const checkpoint: IsolateStateCheckpoint = rec.checkpoint ?? {
+          ...baseFallback,
+          checkpointHash: computeCheckpointHash(baseFallback),
+        };
+        try {
+          await this.enqueue<RenderInstruction>(
+            slot,
+            0,
+            { type: 'restoreCheckpoint', checkpoint, program: rec.lastProgram },
+            rec.identity,
+            5000,
+          );
+          // Confirmed healthy restore -> reset consecutive failure counter!
+          rec.consecutiveRecoveryFailures = 0;
+          rec.totalCrashRecoveries += 1;
+          restored += 1;
+        } catch {
+          rec.consecutiveRecoveryFailures += 1;
+          failed += 1;
+        }
+      }
+
+      this.crashRecoveries += 1;
+      this.lastRestoredCount = restored;
+      this.lastFailedRestoreCount = failed;
+      this.lastRecoveryMs = Number((nowMs() - t0).toFixed(2));
+    })().finally(() => {
+      slot.recoveryPromise = null;
+      slot.recovering = false;
+    });
+    slot.recoveryPromise = run;
+    return run;
   }
 
   /**
    * Simulates an abrupt Worker termination (for Scenario D recovery testing).
    * Healthy messages in the terminated lane are automatically restored onto a fresh
-   * Worker with their latest exported state checkpoints.
+   * Worker with their latest exported state, eventSequence, and resourceVersion checkpoints.
    */
   async simulateWorkerCrash(lane: WorkerLane = 'interactive'): Promise<{
     recoveryMs: number;
     restoredMessages: number;
+    failedMessages: number;
     newGeneration: number;
   }> {
     const slot = this.slots[this.resolveLane(lane)];
@@ -368,6 +399,7 @@ export class SandboxWorkerClient {
     return {
       recoveryMs: this.lastRecoveryMs,
       restoredMessages: this.lastRestoredCount,
+      failedMessages: this.lastFailedRestoreCount,
       newGeneration: slot.generation,
     };
   }
@@ -483,6 +515,9 @@ export class SandboxWorkerClient {
     const existing = this.messages.get(key);
     const targetLane = existing?.lane ?? this.resolveLane(options?.lane);
     const slot = this.slots[targetLane];
+    if (slot.recoveryPromise) {
+      await slot.recoveryPromise;
+    }
 
     if (!existing) {
       await this.maybeHibernateLru(slot, key);
@@ -511,9 +546,11 @@ export class SandboxWorkerClient {
       lane: targetLane,
       lastProgram: null,
       checkpoint: null,
+      lastEventSequence: 0,
       lastUsedAt: Date.now(),
       hibernated: false,
-      recoveryAttempts: 0,
+      consecutiveRecoveryFailures: 0,
+      totalCrashRecoveries: 0,
     };
     rec.lastProgram = { ...update, identity };
     rec.lastUsedAt = Date.now();
@@ -521,7 +558,7 @@ export class SandboxWorkerClient {
     this.messages.set(key, rec);
 
     if (options?.captureCheckpoint !== false) {
-      void this.captureCheckpointQuietly(slot, rec);
+      await this.captureCheckpointQuietly(slot, rec);
     }
     return validated;
   }
@@ -537,6 +574,9 @@ export class SandboxWorkerClient {
     }
     const rec = this.messages.get(key);
     const slot = this.slots[rec?.lane ?? 'interactive'];
+    if (slot.recoveryPromise) {
+      await slot.recoveryPromise;
+    }
 
     // Wake hibernated isolate transparently before dispatching user interaction
     if (rec && rec.hibernated && rec.lastProgram && rec.checkpoint) {
@@ -568,6 +608,7 @@ export class SandboxWorkerClient {
     }
     const validated = this.validateReturnedInstruction(raw, identity);
     if (rec) {
+      rec.lastEventSequence = Math.max(rec.lastEventSequence, dispatch.eventSequence);
       rec.lastUsedAt = Date.now();
       await this.captureCheckpointQuietly(slot, rec);
     }
@@ -585,6 +626,9 @@ export class SandboxWorkerClient {
     }
     const rec = this.messages.get(key);
     const slot = this.slots[rec?.lane ?? 'interactive'];
+    if (slot.recoveryPromise) {
+      await slot.recoveryPromise;
+    }
     const raw = await this.enqueue<RenderInstruction | null>(
       slot,
       1,
@@ -595,7 +639,7 @@ export class SandboxWorkerClient {
     const validated = this.validateReturnedInstruction(raw, identity);
     if (rec) {
       rec.lastUsedAt = Date.now();
-      void this.captureCheckpointQuietly(slot, rec);
+      await this.captureCheckpointQuietly(slot, rec);
     }
     return validated;
   }
@@ -650,6 +694,7 @@ export class SandboxWorkerClient {
       crashRecoveries: this.crashRecoveries,
       lastRecoveryMs: this.lastRecoveryMs,
       lastRestoredCount: this.lastRestoredCount,
+      lastFailedRestoreCount: this.lastFailedRestoreCount,
       maxActiveIsolatesPerWorker: this.maxActiveIsolatesPerWorker,
       recycledWorkers: this.recycledWorkers,
     };

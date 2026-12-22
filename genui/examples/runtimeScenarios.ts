@@ -75,13 +75,10 @@ while (true) {}
     source: `## Memory Bomb Probe
 
 :::js
-const arr = [];
-for (let i = 0; i < 5000000; i++) {
-  arr.push("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
-}
+const buf = new Uint8Array(24 * 1024 * 1024);
 :::
 
-<Text>{"Len: " + arr.length}</Text>`,
+<Text>{"Bytes: " + buf.byteLength}</Text>`,
   },
   runtimeError: {
     id: 'msg-runtime-error',

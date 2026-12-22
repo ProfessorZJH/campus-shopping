@@ -100,22 +100,30 @@ def main() -> int:
             page.screenshot(path=str(SHOT_DIR / "02-scenario-bc-fault-isolation.png"), full_page=True)
             results["C-memory-bomb-isolated"] = {"ok": True, "verified": "OOM caught; B kept ¥260"}
 
-            # Scenario D: Kill interactive Worker -> automatic recovery & state preservation!
-            page.get_by_test_id("btn-kill-worker").click()
-            page.wait_for_selector("text=Recovered Worker gen=2", timeout=15000)
-            # Click A again on recovered Worker gen=2 -> must advance $26 -> $28!
-            page.get_by_role("button", name="Sell A").click()
-            page.wait_for_selector("text=$28", timeout=5000)
-            page.wait_for_selector("text=¥260", timeout=5000)
+            # Scenario D: Kill interactive Worker 5 CONSECUTIVE times -> every recovery restores A & B cleanly!
+            recovery_runs = []
+            expected_a = 26
+            for i in range(5):
+                target_gen = 2 + i
+                page.get_by_test_id("btn-kill-worker").click()
+                page.wait_for_selector(f"text=Recovered Worker gen={target_gen}", timeout=15000)
+                # Confirm 0 failed restores reported in log
+                log_txt = page.get_by_test_id("runtime-logs").inner_text()
+                assert f"gen={target_gen}" in log_txt and "restored 2, failed 0" in log_txt, log_txt
+                expected_a += 2
+                page.get_by_role("button", name="Sell A").click()
+                page.wait_for_selector(f"text=${expected_a}", timeout=5000)
+                page.wait_for_selector("text=¥260", timeout=5000)
+                recovery_runs.append({"gen": target_gen, "afterClickA": f"${expected_a}", "keptB": "¥260"})
             page.screenshot(path=str(SHOT_DIR / "03-scenario-d-worker-recovery.png"), full_page=True)
-            results["D-worker-crash-recovery"] = {"ok": True, "verified": "gen=2 recovered; A $26->$28, B kept ¥260"}
+            results["D-worker-crash-recovery-5x"] = {"ok": True, "runs": recovery_runs}
 
             # Scenario E: Concurrent streaming feed while clicking A
             page.get_by_test_id("btn-add-stream").click()
             page.get_by_role("button", name="Sell A").click()
-            page.wait_for_selector("text=$30", timeout=5000)
+            page.wait_for_selector(f"text=${expected_a + 2}", timeout=5000)
             page.wait_for_selector("text=final recommendation completed", timeout=15000)
-            results["E-concurrent-stream"] = {"ok": True, "verified": "A hit $30 while streaming feed completed"}
+            results["E-concurrent-stream"] = {"ok": True, "verified": f"A hit ${expected_a + 2} while streaming feed completed"}
 
             # Scenario F: Stress 30 messages (create -> hibernate -> dispose)
             page.get_by_test_id("btn-stress-30").click()

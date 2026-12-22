@@ -165,8 +165,8 @@ async function triggerWorkerCrashRecovery() {
   const res = await runtimeClient.simulateWorkerCrash('interactive');
   refreshTelemetry();
   pushLog(
-    'recovery',
-    `Recovered Worker gen=${res.newGeneration} in ${res.recoveryMs}ms (restored ${res.restoredMessages} message(s) with state!)`,
+    res.failedMessages > 0 ? 'fault' : 'recovery',
+    `Recovered Worker gen=${res.newGeneration} in ${res.recoveryMs}ms (restored ${res.restoredMessages}, failed ${res.failedMessages})`,
   );
 }
 

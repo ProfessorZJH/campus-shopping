@@ -23,6 +23,7 @@ import {
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync';
 import {
   checkProtocolCompatibility,
+  computeContentHash,
   createRuntimeError,
   CURRENT_PROTOCOL_VERSION,
   diffTrees,
@@ -54,11 +55,35 @@ import {
 export type CapabilityHandler = (args: SafePropValue) => SafePropValue;
 export type SandboxResult<T> = { ok: true; value: T } | { ok: false; error: RuntimeError };
 
+export interface SerializedResourceVersion {
+  readonly resourceId: string;
+  readonly version: number;
+  readonly status: string;
+}
+
 export interface IsolateStateCheckpoint {
   readonly identity: StateIdentity;
   readonly programVersion: number;
+  readonly programCodeHash: string;
+  readonly lastEventSequence: number;
+  readonly resourceVersions: readonly SerializedResourceVersion[];
   readonly stateJson: string;
   readonly resourcesJson: string;
+  readonly checkpointHash: string;
+}
+
+export function computeCheckpointHash(cp: Omit<IsolateStateCheckpoint, 'checkpointHash'>): string {
+  return computeContentHash(
+    JSON.stringify({
+      id: isolateKeyOf(cp.identity),
+      ver: cp.programVersion,
+      codeHash: cp.programCodeHash,
+      seq: cp.lastEventSequence,
+      resVer: cp.resourceVersions,
+      state: cp.stateJson,
+      resources: cp.resourcesJson,
+    }),
+  );
 }
 
 let cachedModulePromise: Promise<QuickJSWASMModule> | null = null;
@@ -935,6 +960,93 @@ export class QuickJsSandboxHost {
         }),
       };
     }
+    if (
+      typeof checkpoint.programVersion !== 'number' ||
+      !Number.isInteger(checkpoint.programVersion) ||
+      checkpoint.programVersion !== program.programVersion
+    ) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'VERSION_CONTENT_CONFLICT',
+          message: `Checkpoint programVersion (${checkpoint.programVersion}) does not match program v${program.programVersion}.`,
+        }),
+      };
+    }
+    if (typeof checkpoint.programCodeHash !== 'string' || checkpoint.programCodeHash !== program.codeHash) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'VERSION_CONTENT_CONFLICT',
+          message: 'Checkpoint programCodeHash does not match ProgramUpdate codeHash.',
+        }),
+      };
+    }
+    if (
+      typeof checkpoint.lastEventSequence !== 'number' ||
+      !Number.isInteger(checkpoint.lastEventSequence) ||
+      checkpoint.lastEventSequence < 0
+    ) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'INVALID_PROTOCOL_ENVELOPE',
+          message: 'Checkpoint lastEventSequence must be a non-negative integer.',
+        }),
+      };
+    }
+    if (!Array.isArray(checkpoint.resourceVersions)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'INVALID_PROTOCOL_ENVELOPE',
+          message: 'Checkpoint resourceVersions must be an array.',
+        }),
+      };
+    }
+    for (const rv of checkpoint.resourceVersions) {
+      if (
+        !rv ||
+        typeof rv.resourceId !== 'string' ||
+        rv.resourceId.length === 0 ||
+        typeof rv.version !== 'number' ||
+        !Number.isInteger(rv.version) ||
+        rv.version < 1 ||
+        typeof rv.status !== 'string'
+      ) {
+        return {
+          ok: false,
+          error: createRuntimeError({
+            identity: canonical,
+            errorCode: 'INVALID_PROTOCOL_ENVELOPE',
+            message: 'Checkpoint contains malformed resourceVersions entry.',
+          }),
+        };
+      }
+    }
+    const expectedHash = computeCheckpointHash({
+      identity: canonical,
+      programVersion: checkpoint.programVersion,
+      programCodeHash: checkpoint.programCodeHash,
+      lastEventSequence: checkpoint.lastEventSequence,
+      resourceVersions: checkpoint.resourceVersions,
+      stateJson: checkpoint.stateJson,
+      resourcesJson: checkpoint.resourcesJson,
+    });
+    if (checkpoint.checkpointHash !== expectedHash) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'VERSION_CONTENT_CONFLICT',
+          message: 'Checkpoint integrity hash mismatch.',
+        }),
+      };
+    }
     const key = isolateKeyOf(canonical);
     if (this.disposedKeys.has(key)) {
       return {
@@ -962,6 +1074,13 @@ export class QuickJsSandboxHost {
 
     const loaded = this.loadProgram(program, limitsOverride);
     if (!loaded.ok) return loaded;
+
+    // Restore event sequence & async resource version watermarks to prevent replay/regression!
+    isolate.lastEventSequence = checkpoint.lastEventSequence;
+    isolate.resourceVersions = new Map(
+      checkpoint.resourceVersions.map((rv) => [rv.resourceId, { version: rv.version, status: rv.status }]),
+    );
+
     return {
       ok: true,
       value: {
@@ -995,11 +1114,22 @@ export class QuickJsSandboxHost {
       return str;
     };
 
-    return {
+    const resourceVersions: SerializedResourceVersion[] = Array.from(isolate.resourceVersions.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([resourceId, rec]) => ({ resourceId, version: rec.version, status: rec.status }));
+
+    const base: Omit<IsolateStateCheckpoint, 'checkpointHash'> = {
       identity: isolate.identity,
       programVersion: isolate.activeVersion,
+      programCodeHash: isolate.activeCodeHash ?? '',
+      lastEventSequence: isolate.lastEventSequence,
+      resourceVersions,
       stateJson: callDump('dumpState'),
       resourcesJson: callDump('dumpResources'),
+    };
+    return {
+      ...base,
+      checkpointHash: computeCheckpointHash(base),
     };
   }
 
