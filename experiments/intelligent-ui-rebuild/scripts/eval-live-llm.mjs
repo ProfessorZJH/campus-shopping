@@ -1,136 +1,477 @@
 /**
- * Section 11: Real OpenAI-compatible LLM Evaluation Harness (20 Natural-Language Tasks).
+ * Phase 00.1 Rebuilt LLM Evaluation Harness (9 Independent Layered Metrics + 20 Executable Contracts
+ * + 10 Deterministic Negative Controls + Positive Controls + Credential-Stripped Child Isolation).
  *
- * STRICT HONESTY POLICY:
- * - Never fabricates model outputs or substitutes fixed templates.
- * - Requires explicit OPENAI_API_KEY (+ optional OPENAI_BASE_URL, OPENAI_MODEL).
- * - When credentials are absent, writes a structured NOT_RUN report to var/verify/ and exits 0.
+ * STRICT HONESTY & SECURITY POLICY:
+ * - Never fabricates model outputs or substitutes fixed templates as live LLM outputs.
+ * - Never executes untrusted model-generated code in a process holding API keys; ALL code
+ *   evaluation runs inside `evaluation/isolatedEvalWorker.ts` with stripped credentials.
+ * - When OPENAI_API_KEY is absent, runs the deterministic evaluator self-check (10 negative +
+ *   9 positive controls), writes structured JSON to var/verify/genui-rebuild-phase00-1/live-llm-eval-phase00-1.json
+ *   with liveModelEvaluation.status = "NOT_RUN", and exits 0 iff all self-check controls pass.
  */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXPERIMENT_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00');
+const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-1');
+const OUT_PATH = path.join(OUT_DIR, 'live-llm-eval-phase00-1.json');
 
-export const LIVE_EVAL_TASKS_20 = [
-  { id: 'T01', category: 'core', prompt: '创建一个 0 到 10 的计数器，支持 +1、-1、重置并在边界自动禁用按钮。' },
-  { id: 'T02', category: 'campus', prompt: '设计宿舍 4 人开学采购预算计算器，包含台灯、收纳箱、抽纸数量增减与人均费用计算。' },
-  { id: 'T03', category: 'campus', prompt: '设计三款耳机（模拟样本）按价格、续航、舒适度权重实时打分并重新排序的工具。' },
-  { id: 'T04', category: 'form', prompt: '创建校园服务申请动态表单，切换报修/研讨室/设备借用时展示不同字段与实时校验。' },
-  { id: 'T05', category: 'math', prompt: '做一个聚餐 AA 分摊工具，支持增删成员，处理 0 人与负数边界并按分精确配平。' },
-  { id: 'T06', category: 'science', prompt: '创建一个摄氏/华氏/开尔文温度实时换算工具。' },
-  { id: 'T07', category: 'study', prompt: '设计期末复习番茄钟规划器，支持调节轮次、专注时长、休息时长并计算专注占比。' },
-  { id: 'T08', category: 'study', prompt: '设计 4 门课程的加权 GPA 计算器，拖动每门课成绩实时计算 4.0 绩点。' },
-  { id: 'T09', category: 'finance', prompt: '创建一个等额本息分期月供计算器，支持零利率边界处理。' },
-  { id: 'T10', category: 'campus', prompt: '设计宿舍电费分摊与阶梯电价估算器，区分空调开启天数。' },
-  { id: 'T11', category: 'health', prompt: '创建一个 BMI 与每日饮水目标估算工具，根据身高体重实时给出区间提示。' },
-  { id: 'T12', category: 'travel', prompt: '设计返校车票预算对比器，对比高铁/普快/拼车的时间与费用权重。' },
-  { id: 'T13', category: 'data', prompt: '创建一个 5 公里跑步最近 6 次配速对比分析仪，展示最优与均值。' },
-  { id: 'T14', category: 'cooking', prompt: '做一个贝果食谱缩放器，将 3 个贝果的配方按数量动态缩放面粉、水、盐克数。' },
-  { id: 'T15', category: 'time', prompt: '做一个跨时区（北京/伦敦/旧金山）共同清醒时间计算器，支持拖动本地小时。' },
-  { id: 'T16', category: 'wms', prompt: '设计仓库补货安全库存估算工具，根据日均销量、提前期与波动系数计算再订货点。' },
-  { id: 'T17', category: 'b2b', prompt: '创建一个 B2B 阶梯批发毛利测算器，根据采购量、单价与运费实时计算净利率。' },
-  { id: 'T18', category: 'cs', prompt: '设计一个简单客服工单优先级评分表，按紧急度与影响面动态计算 SLA 等级。' },
-  { id: 'T19', category: 'math', prompt: '创建一个二次函数 y=ax^2+bx+c 判别式与根的实时计算与性质提示器。' },
-  { id: 'T20', category: 'quiz', prompt: '设计一个 3 题交互式数据结构小测验，即时统计得分与错题提示。' },
-];
+const EXPLICIT_STRIPPED_ENV_KEYS = new Set([
+  'OPENAI_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'GEMINI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'AI_API_KEY',
+  'OPENAI_BASE_URL',
+  'OPENAI_ORG_ID',
+  'OPENAI_PROJECT_ID',
+  'AZURE_OPENAI_API_KEY',
+]);
+
+const SENSITIVE_ENV_KEY_RE =
+  /(?:^|_)(?:SECRET|TOKEN|KEY|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|API)(?:_|$)|OPENAI|DEEPSEEK|GEMINI|ANTHROPIC/i;
+
+const SAFE_CHILD_ENV_ALLOWLIST = new Set([
+  'PATH',
+  'Path',
+  'PATHEXT',
+  'SYSTEMROOT',
+  'SystemRoot',
+  'WINDIR',
+  'windir',
+  'COMSPEC',
+  'ComSpec',
+  'TEMP',
+  'TMP',
+  'HOME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'LANG',
+  'LC_ALL',
+  'TZ',
+  'NODE_ENV',
+  'NODE_OPTIONS',
+  'TSX_DISABLE_CACHE',
+]);
+
+function buildSanitizedChildEnv(parentEnv = process.env) {
+  const clean = {};
+  for (const [k, v] of Object.entries(parentEnv)) {
+    if (v === undefined) continue;
+    if (EXPLICIT_STRIPPED_ENV_KEYS.has(k) || EXPLICIT_STRIPPED_ENV_KEYS.has(k.toUpperCase())) {
+      continue;
+    }
+    if (SENSITIVE_ENV_KEY_RE.test(k)) {
+      continue;
+    }
+    if (!SAFE_CHILD_ENV_ALLOWLIST.has(k)) {
+      continue;
+    }
+    clean[k] = v;
+  }
+  return clean;
+}
+
+/**
+ * Invokes `evaluation/isolatedEvalWorker.ts` via local `tsx` in a credential-stripped child process.
+ */
+function callIsolatedEvalWorker(request, timeoutMs = 30_000) {
+  const tsxCli = path.join(EXPERIMENT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  const workerScript = path.join(EXPERIMENT_ROOT, 'evaluation', 'isolatedEvalWorker.ts');
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [tsxCli, workerScript], {
+      cwd: EXPERIMENT_ROOT,
+      env: buildSanitizedChildEnv(process.env),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      reject(new Error(`isolatedEvalWorker timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const trimmed = stdout.trim();
+      if (!trimmed) {
+        reject(new Error(`isolatedEvalWorker exited ${code} with empty stdout. stderr: ${stderr.trim()}`));
+        return;
+      }
+      const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      try {
+        resolve(JSON.parse(lines[lines.length - 1]));
+      } catch (err) {
+        reject(new Error(`Invalid JSON from isolatedEvalWorker: ${err.message}\n${trimmed.slice(0, 400)}`));
+      }
+    });
+
+    child.stdin.write(JSON.stringify(request), 'utf8');
+    child.stdin.end();
+  });
+}
+
+function stripOuterMarkdownFence(raw) {
+  const trimmed = String(raw || '').trim();
+  const m = /^```(?:[a-zA-Z0-9_-]+)?\r?\n([\s\S]*?)\r?\n```$/.exec(trimmed);
+  return m ? m[1].trim() : trimmed;
+}
+
+async function callOpenAiChat({ baseUrl, apiKey, model, messages }) {
+  const t0 = Date.now();
+  const resp = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      messages,
+    }),
+  });
+  const latencyMs = Date.now() - t0;
+  if (!resp.ok) {
+    const errBody = await resp.text().catch(() => '');
+    return {
+      ok: false,
+      httpStatus: resp.status,
+      error: `HTTP ${resp.status}: ${errBody.slice(0, 300)}`,
+      content: '',
+      usage: null,
+      latencyMs,
+    };
+  }
+  const json = await resp.json();
+  const content = json.choices?.[0]?.message?.content ?? '';
+  return {
+    ok: true,
+    httpStatus: resp.status,
+    error: null,
+    content: stripOuterMarkdownFence(content),
+    usage: json.usage ?? null,
+    latencyMs,
+  };
+}
+
+const SYSTEM_PROMPT = [
+  'You generate interactive UI documents in `iui-mdx-v1` format.',
+  'Format rules:',
+  '1. Start with a short Markdown heading if helpful, then declare state and derived computations inside a `:::js ... :::` block using `const [x, setX] = useState(init);`.',
+  '2. Render the UI using JSX with ONLY these allowed components: Stack, Row, Grid, Text, Heading, Button, Slider, Input, Select, Checkbox, Metric, Progress, Badge, BarChart, Divider, Alert.',
+  '3. Wire real interactive handlers (`onClick`, `onChange`) that update state via `useState` setters. Respect all numeric formulas, conditional button disabling, and boundary/invalid input safety (no NaN/Infinity).',
+  '4. Do NOT output imports, exports, raw HTML tags, `<script>`, or explanations outside the iui-mdx-v1 document. Do NOT wrap the whole response in triple-backtick code fences.',
+].join('\n');
+
+function aggregateLayerCounts(taskResults) {
+  const count = (fn) => taskResults.filter(fn).length;
+  return {
+    providerSucceeded: count((r) => r.metrics.providerSucceeded),
+    sourceFormatSucceeded: count((r) => r.metrics.sourceFormatSucceeded),
+    compilationSucceeded: count((r) => r.metrics.compilationSucceeded),
+    sandboxExecutionSucceeded: count((r) => r.metrics.sandboxExecutionSucceeded),
+    renderTreeValid: count((r) => r.metrics.renderTreeValid),
+    requiredControlsPresent: count((r) => r.metrics.requiredControlsPresent),
+    interactionSucceeded: count((r) => r.metrics.interactionSucceeded),
+    semanticCorrectnessSucceeded: count((r) => r.metrics.semanticCorrectnessSucceeded),
+    fullTaskSucceeded: count((r) => r.metrics.fullTaskSucceeded),
+  };
+}
 
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
+
   const apiKey = process.env.OPENAI_API_KEY || '';
   const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
-  const outPath = path.join(OUT_DIR, 'live-llm-eval.json');
+  // Always run deterministic evaluator self-check & fetch authoritative 20 tasks via isolated worker
+  const [selfCheckResp, tasksResp] = await Promise.all([
+    callIsolatedEvalWorker({ mode: 'self-check' }, 45_000),
+    callIsolatedEvalWorker({ mode: 'list-tasks' }, 20_000),
+  ]);
+
+  if (!selfCheckResp.ok || selfCheckResp.mode !== 'self-check') {
+    throw new Error(`Evaluator self-check worker failed: ${selfCheckResp.error || 'unknown error'}`);
+  }
+  if (!tasksResp.ok || tasksResp.mode !== 'list-tasks') {
+    throw new Error(`Failed to load 20 task contracts: ${tasksResp.error || 'unknown error'}`);
+  }
+
+  const evaluatorSelfCheck = selfCheckResp.report;
+  const tasks20 = tasksResp.tasks;
 
   if (!apiKey) {
-    const notRunReport = {
-      status: 'NOT_RUN',
-      reason: 'OPENAI_API_KEY is not configured in environment. Per project rules, no paid credentials are used without authorization and no synthetic outputs are substituted as real model outputs.',
+    const report = {
+      schemaVersion: 'genui-eval-phase00-1-v1',
       generatedAt: new Date().toISOString(),
-      configuredBaseUrl: baseUrl,
-      configuredModel: model,
-      taskCount: LIVE_EVAL_TASKS_20.length,
-      tasks: LIVE_EVAL_TASKS_20.map((t) => ({ id: t.id, category: t.category, status: 'NOT_RUN' })),
-      howToRun: 'OPENAI_API_KEY=<key> OPENAI_BASE_URL=<url> OPENAI_MODEL=<model> npm run eval:live',
+      evaluatorSelfCheck,
+      liveModelEvaluation: {
+        status: 'NOT_RUN',
+        reason:
+          'OPENAI_API_KEY is not configured in environment. Per project honesty rules, no paid credentials are used without authorization and no synthetic outputs are substituted as real model outputs.',
+        configuredBaseUrl: baseUrl,
+        configuredModel: model,
+        taskCount: tasks20.length,
+        howToRun: 'OPENAI_API_KEY=<key> OPENAI_BASE_URL=<url> OPENAI_MODEL=<model> npm run eval:live',
+        tasks: tasks20.map((t) => ({
+          taskId: t.id,
+          category: t.category,
+          title: t.title,
+          outcome: 'NOT_RUN',
+          providerStatus: 'NOT_RUN',
+        })),
+      },
     };
-    fs.writeFileSync(outPath, JSON.stringify(notRunReport, null, 2), 'utf8');
-    console.log(JSON.stringify(notRunReport, null, 2));
+
+    fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2), 'utf8');
+    console.log(
+      JSON.stringify(
+        {
+          outPath: OUT_PATH,
+          liveModelEvaluationStatus: report.liveModelEvaluation.status,
+          evaluatorSelfCheckSummary: {
+            allControlsPassed: evaluatorSelfCheck.allControlsPassed,
+            negativeControls: {
+              total: evaluatorSelfCheck.negativeControls.total,
+              rejected: evaluatorSelfCheck.negativeControls.rejected,
+              falsePositiveCount: evaluatorSelfCheck.negativeControls.falsePositiveCount,
+              categoryMatched: evaluatorSelfCheck.negativeControls.categoryMatched,
+            },
+            positiveControls: {
+              total: evaluatorSelfCheck.positiveControls.total,
+              passed: evaluatorSelfCheck.positiveControls.passed,
+              failed: evaluatorSelfCheck.positiveControls.failed,
+            },
+            envIsolationVerified: evaluatorSelfCheck.envAudit?.strippedVerified ?? false,
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    if (!evaluatorSelfCheck.allControlsPassed || !evaluatorSelfCheck.envAudit?.strippedVerified) {
+      process.exitCode = 1;
+    }
     return;
   }
 
-  // Real OpenAI-compatible execution path (only executed when explicitly authorized via env)
-  const { compileOnce } = await import('../compiler/index.ts');
-  const { QuickJsSandboxHost } = await import('../runtime/quickjsSandbox.ts');
-  const sandbox = await QuickJsSandboxHost.create();
+  // Live OpenAI-compatible evaluation path (parent holds API key; child worker executes untrusted code with stripped env)
+  const taskResults = [];
+  for (const task of tasks20) {
+    const firstCall = await callOpenAiChat({
+      baseUrl,
+      apiKey,
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: task.prompt },
+      ],
+    });
 
-  const systemPrompt = [
-    'Generate an interactive UI using iui-mdx-v1 format: Markdown + :::js ... ::: logic blocks (using useState) + JSX using ONLY components: Stack, Row, Grid, Text, Heading, Button, Slider, Input, Select, Checkbox, Metric, Progress, Badge, BarChart, Divider, Alert.',
-    'Do not output raw HTML, scripts, imports, or explanations outside the iui-mdx-v1 document.',
-  ].join('\n');
-
-  const results = [];
-  for (const task of LIVE_EVAL_TASKS_20) {
-    const t0 = Date.now();
-    try {
-      const resp = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+    if (!firstCall.ok) {
+      const failResp = await callIsolatedEvalWorker({
+        mode: 'evaluate',
+        taskId: task.id,
+        source: '',
+        options: {
+          providerStatus: 'failed',
+          attempt: 'firstPass',
+          providerError: firstCall.error,
         },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: task.prompt },
-          ],
-        }),
       });
-      if (!resp.ok) {
-        results.push({ id: task.id, status: 'HTTP_ERROR', httpStatus: resp.status, latencyMs: Date.now() - t0 });
-        continue;
-      }
-      const json = await resp.json();
-      const content = json.choices?.[0]?.message?.content || '';
-      const compiled = compileOnce(`live-${task.id}`, content);
-      const rendered = sandbox.loadProgram(compiled);
-      sandbox.disposeMessage(`live-${task.id}`);
-      results.push({
-        id: task.id,
+      const evalRes = failResp.ok ? failResp.result : null;
+      taskResults.push({
+        taskId: task.id,
         category: task.category,
-        status: rendered.ok ? 'FIRST_PASS_SUCCESS' : 'SANDBOX_ERROR',
-        compileWarnings: compiled.warnings.length,
-        activeEvents: rendered.ok ? rendered.value.activeEventIds.length : 0,
-        usage: json.usage || null,
-        latencyMs: Date.now() - t0,
-        error: rendered.ok ? null : rendered.error.code,
+        title: task.title,
+        outcome: 'finalFailed',
+        failureCategory: 'PROVIDER_ERROR',
+        metrics: evalRes?.metrics ?? {
+          providerSucceeded: false,
+          providerStatus: 'failed',
+          sourceFormatSucceeded: false,
+          compilationSucceeded: false,
+          sandboxExecutionSucceeded: false,
+          renderTreeValid: false,
+          requiredControlsPresent: false,
+          interactionSucceeded: false,
+          semanticCorrectnessSucceeded: false,
+          fullTaskSucceeded: false,
+        },
+        attempts: 1,
+        usage: { firstPass: firstCall.usage, repair: null },
+        latencyMs: { firstPass: firstCall.latencyMs, repair: 0, total: firstCall.latencyMs },
+        error: firstCall.error,
       });
-    } catch (err) {
-      results.push({
-        id: task.id,
-        category: task.category,
-        status: 'COMPILE_OR_FETCH_FAIL',
-        latencyMs: Date.now() - t0,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      continue;
     }
-  }
-  sandbox.disposeAll();
 
-  const summary = {
-    status: 'COMPLETED',
+    const firstEvalResp = await callIsolatedEvalWorker({
+      mode: 'evaluate',
+      taskId: task.id,
+      source: firstCall.content,
+      options: { providerStatus: 'succeeded', attempt: 'firstPass' },
+    });
+    if (!firstEvalResp.ok) {
+      throw new Error(`Isolated evaluation crashed on ${task.id}: ${firstEvalResp.error}`);
+    }
+    const firstEval = firstEvalResp.result;
+
+    if (firstEval.metrics.fullTaskSucceeded) {
+      taskResults.push({
+        taskId: task.id,
+        category: task.category,
+        title: task.title,
+        outcome: 'firstPassSucceeded',
+        failureCategory: null,
+        metrics: firstEval.metrics,
+        attempts: 1,
+        firstPassResult: firstEval,
+        repairResult: null,
+        usage: { firstPass: firstCall.usage, repair: null },
+        latencyMs: {
+          firstPass: firstCall.latencyMs,
+          repair: 0,
+          total: firstCall.latencyMs + firstEval.latencyMs,
+        },
+      });
+      continue;
+    }
+
+    // Single targeted repair turn
+    const repairPrompt = [
+      `Your previous iui-mdx-v1 output failed automated executable verification.`,
+      `Failure category: ${firstEval.failureCategory}`,
+      `Diagnostic details:\n- ${(firstEval.details || []).join('\n- ') || 'None'}`,
+      `Please return a corrected, complete iui-mdx-v1 document that satisfies all requirements and edge cases.`,
+    ].join('\n');
+
+    const repairCall = await callOpenAiChat({
+      baseUrl,
+      apiKey,
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: task.prompt },
+        { role: 'assistant', content: firstCall.content },
+        { role: 'user', content: repairPrompt },
+      ],
+    });
+
+    let finalEval = firstEval;
+    let repairEval = null;
+    if (repairCall.ok) {
+      const repResp = await callIsolatedEvalWorker({
+        mode: 'evaluate',
+        taskId: task.id,
+        source: repairCall.content,
+        options: { providerStatus: 'succeeded', attempt: 'repaired' },
+      });
+      if (repResp.ok) {
+        repairEval = repResp.result;
+        finalEval = repairEval;
+      }
+    }
+
+    taskResults.push({
+      taskId: task.id,
+      category: task.category,
+      title: task.title,
+      outcome: finalEval.metrics.fullTaskSucceeded ? 'repairedSucceeded' : 'finalFailed',
+      failureCategory: finalEval.failureCategory,
+      metrics: finalEval.metrics,
+      attempts: 2,
+      firstPassResult: firstEval,
+      repairResult: repairEval,
+      usage: { firstPass: firstCall.usage, repair: repairCall.usage },
+      latencyMs: {
+        firstPass: firstCall.latencyMs,
+        repair: repairCall.latencyMs,
+        total:
+          firstCall.latencyMs +
+          firstEval.latencyMs +
+          repairCall.latencyMs +
+          (repairEval?.latencyMs ?? 0),
+      },
+    });
+  }
+
+  const firstPassSucceededCount = taskResults.filter((r) => r.outcome === 'firstPassSucceeded').length;
+  const repairedSucceededCount = taskResults.filter((r) => r.outcome === 'repairedSucceeded').length;
+  const finalFailedCount = taskResults.filter((r) => r.outcome === 'finalFailed').length;
+
+  const report = {
+    schemaVersion: 'genui-eval-phase00-1-v1',
     generatedAt: new Date().toISOString(),
-    model,
-    taskCount: results.length,
-    firstPassSuccessCount: results.filter((r) => r.status === 'FIRST_PASS_SUCCESS').length,
-    results,
+    evaluatorSelfCheck,
+    liveModelEvaluation: {
+      status: 'COMPLETED',
+      configuredBaseUrl: baseUrl,
+      configuredModel: model,
+      taskCount: taskResults.length,
+      firstPassSucceededCount,
+      repairedSucceededCount,
+      finalFailedCount,
+      layeredPassCounts: aggregateLayerCounts(taskResults),
+      tasks: taskResults,
+    },
   };
-  fs.writeFileSync(outPath, JSON.stringify(summary, null, 2), 'utf8');
-  console.log(JSON.stringify({ status: summary.status, firstPassSuccessCount: summary.firstPassSuccessCount, taskCount: summary.taskCount }, null, 2));
+
+  fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2), 'utf8');
+  console.log(
+    JSON.stringify(
+      {
+        outPath: OUT_PATH,
+        status: report.liveModelEvaluation.status,
+        model,
+        taskCount: taskResults.length,
+        firstPassSucceededCount,
+        repairedSucceededCount,
+        finalFailedCount,
+        layeredPassCounts: report.liveModelEvaluation.layeredPassCounts,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 main().catch((err) => {

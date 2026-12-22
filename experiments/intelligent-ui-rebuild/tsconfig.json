@@ -22,6 +22,7 @@
     "client/**/*.vue",
     "scenarios/**/*.ts",
     "comparison/**/*.ts",
+    "evaluation/**/*.ts",
     "tests/**/*.ts",
     "benchmarks/**/*.ts"
   ]
