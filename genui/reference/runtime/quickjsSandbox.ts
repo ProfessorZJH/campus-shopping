@@ -22,6 +22,7 @@ import {
   createRuntimeError,
   CURRENT_PROTOCOL_VERSION,
   diffTrees,
+  isSameStateIdentity,
   isolateKeyOf,
   PROTOCOL_LIMITS,
   PROTOCOL_VERSION_TAG,
@@ -420,13 +421,25 @@ export class QuickJsSandboxHost {
   }
 
   isDisposed(identity: StateIdentity): boolean {
-    return this.disposedKeys.has(isolateKeyOf(identity));
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return false;
+    return this.disposedKeys.has(isolateKeyOf(idCheck.value));
   }
 
   private getOrCreateIsolate(identity: StateIdentity, overrides?: RuntimeLimits): MessageIsolate {
-    const key = isolateKeyOf(identity);
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      throw new Error(`${idCheck.code}: ${idCheck.reason}`);
+    }
+    const canonicalIdentity = Object.freeze(idCheck.value);
+    const key = isolateKeyOf(canonicalIdentity);
     const existing = this.isolates.get(key);
-    if (existing && !existing.disposed) return existing;
+    if (existing && !existing.disposed) {
+      if (!isSameStateIdentity(existing.identity, canonicalIdentity)) {
+        throw new Error(`MESSAGE_ISOLATION_VIOLATION: StateIdentity collision detected for key "${key}".`);
+      }
+      return existing;
+    }
 
     const limits: Required<RuntimeLimits> = {
       memoryLimitBytes: overrides?.memoryLimitBytes ?? this.defaultLimits.memoryLimitBytes,
@@ -486,7 +499,7 @@ export class QuickJsSandboxHost {
 
     const isolate: MessageIsolate = {
       key,
-      identity,
+      identity: canonicalIdentity,
       runtime,
       vm,
       hostBridge: bootRes.value,
@@ -669,12 +682,25 @@ export class QuickJsSandboxHost {
       };
     }
 
-    const key = isolateKeyOf(update.identity);
-    if (this.disposedKeys.has(key)) {
+    const idCheck = validateStateIdentity(valid.value.identity);
+    if (!idCheck.ok) {
       return {
         ok: false,
         error: createRuntimeError({
           identity: update.identity,
+          errorCode: idCheck.code,
+          message: idCheck.reason,
+          programVersion: update.programVersion,
+        }),
+      };
+    }
+    const canonicalIdentity = Object.freeze(idCheck.value);
+    const key = isolateKeyOf(canonicalIdentity);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonicalIdentity,
           errorCode: 'MESSAGE_DISPOSED',
           message: `Isolate "${key}" was disposed (tombstone) and cannot accept program updates.`,
           programVersion: update.programVersion,
@@ -684,6 +710,18 @@ export class QuickJsSandboxHost {
     }
 
     const existing = this.isolates.get(key);
+    if (existing && !isSameStateIdentity(existing.identity, canonicalIdentity)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonicalIdentity,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: 'Incoming ProgramUpdate StateIdentity does not match active isolate identity.',
+          programVersion: update.programVersion,
+          preservedLastValid: false,
+        }),
+      };
+    }
     const gapPolicy = limitsOverride?.versionGapPolicy ?? existing?.limits.versionGapPolicy ?? this.defaultLimits.versionGapPolicy;
     const extraWarnings: string[] = [];
     let skippedVersions: number[] | undefined;
@@ -762,7 +800,7 @@ export class QuickJsSandboxHost {
     }
 
     const t0 = nowMs();
-    const isolate = this.getOrCreateIsolate(update.identity, limitsOverride);
+    const isolate = this.getOrCreateIsolate(canonicalIdentity, limitsOverride);
 
     isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
     const evalProg = isolate.vm.evalCode(update.code, `genui-${update.identity.messageId}-v${update.programVersion}.js`);
@@ -828,7 +866,7 @@ export class QuickJsSandboxHost {
     }
 
     const isolate = this.isolates.get(key);
-    if (!isolate || isolate.disposed || isolate.activeVersion < 1) {
+    if (!isolate || isolate.disposed || isolate.activeVersion < 1 || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -940,7 +978,7 @@ export class QuickJsSandboxHost {
     }
 
     const isolate = this.isolates.get(key);
-    if (!isolate || isolate.disposed) {
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -1021,8 +1059,10 @@ export class QuickJsSandboxHost {
   }
 
   getStateSnapshot(identity: StateIdentity): Record<string, unknown> {
-    const isolate = this.isolates.get(isolateKeyOf(identity));
-    if (!isolate || isolate.disposed) return {};
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return {};
+    const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return {};
     const dumpFn = isolate.vm.getProp(isolate.hostBridge, 'dumpState');
     isolate.deadlineMs = Date.now() + 100;
     const res = isolate.vm.callFunction(dumpFn, isolate.hostBridge);
@@ -1038,8 +1078,14 @@ export class QuickJsSandboxHost {
   }
 
   dispose(identity: StateIdentity): boolean {
-    const key = isolateKeyOf(identity);
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return false;
+    const canonicalIdentity = idCheck.value;
+    const key = isolateKeyOf(canonicalIdentity);
     const isolate = this.isolates.get(key);
+    if (isolate && !isSameStateIdentity(isolate.identity, canonicalIdentity)) {
+      return false;
+    }
     this.disposedKeys.add(key);
     if (!isolate || isolate.disposed) return false;
     isolate.disposed = true;

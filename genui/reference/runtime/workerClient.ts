@@ -1,8 +1,10 @@
 import {
   createRuntimeError,
+  isSameStateIdentity,
   isolateKeyOf,
   PROTOCOL_LIMITS,
   validateRenderInstruction,
+  validateStateIdentity,
   type AsyncResourcePatch,
   type EventDispatch,
   type ProgramUpdate,
@@ -102,18 +104,32 @@ export class SandboxWorkerClient {
     await this.call<{ ready: boolean }>({ type: 'init', limits }, identity, 5000);
   }
 
+  private requireCanonicalIdentity(identity: StateIdentity): { key: string; identity: StateIdentity } {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      throw createRuntimeError({
+        identity,
+        errorCode: idCheck.code,
+        message: idCheck.reason,
+      });
+    }
+    const canonical = Object.freeze(idCheck.value);
+    return { key: isolateKeyOf(canonical), identity: canonical };
+  }
+
   private validateReturnedInstruction(raw: RenderInstruction, expectedIdentity: StateIdentity): RenderInstruction {
+    const expected = this.requireCanonicalIdentity(expectedIdentity);
     const valid = validateRenderInstruction(raw);
     if (!valid.ok) {
       throw createRuntimeError({
-        identity: expectedIdentity,
+        identity: expected.identity,
         errorCode: valid.code,
         message: `Host rejected malformed RenderInstruction: ${valid.reason}`,
       });
     }
-    if (isolateKeyOf(valid.value.identity) !== isolateKeyOf(expectedIdentity)) {
+    if (!isSameStateIdentity(valid.value.identity, expected.identity)) {
       throw createRuntimeError({
-        identity: expectedIdentity,
+        identity: expected.identity,
         errorCode: 'MESSAGE_ISOLATION_VIOLATION',
         message: 'Host rejected RenderInstruction with mismatched StateIdentity.',
       });
@@ -122,38 +138,73 @@ export class SandboxWorkerClient {
   }
 
   async loadProgram(update: ProgramUpdate, limits?: RuntimeLimits): Promise<RenderInstruction> {
-    const key = isolateKeyOf(update.identity);
+    const { key, identity } = this.requireCanonicalIdentity(update.identity);
     if (this.disposedKeys.has(key)) {
       throw createRuntimeError({
-        identity: update.identity,
+        identity,
         errorCode: 'MESSAGE_DISPOSED',
         message: `Isolate "${key}" was disposed and cannot accept updates.`,
       });
     }
-    const raw = await this.call<RenderInstruction>({ type: 'loadProgram', update, limits }, update.identity, 5000);
-    const validated = this.validateReturnedInstruction(raw, update.identity);
-    this.activeIdentities.set(key, update.identity);
+    const raw = await this.call<RenderInstruction>(
+      { type: 'loadProgram', update: { ...update, identity }, limits },
+      identity,
+      5000,
+    );
+    const validated = this.validateReturnedInstruction(raw, identity);
+    this.activeIdentities.set(key, identity);
     return validated;
   }
 
   async dispatchEvent(dispatch: EventDispatch): Promise<RenderInstruction> {
-    const raw = await this.call<RenderInstruction>({ type: 'dispatchEvent', dispatch }, dispatch.identity);
-    return this.validateReturnedInstruction(raw, dispatch.identity);
+    const { key, identity } = this.requireCanonicalIdentity(dispatch.identity);
+    if (this.disposedKeys.has(key)) {
+      throw createRuntimeError({
+        identity,
+        errorCode: 'MESSAGE_DISPOSED',
+        message: `Isolate "${key}" was disposed and cannot accept events.`,
+      });
+    }
+    const raw = await this.call<RenderInstruction>(
+      { type: 'dispatchEvent', dispatch: { ...dispatch, identity } },
+      identity,
+    );
+    return this.validateReturnedInstruction(raw, identity);
   }
 
   async patchAsyncResource(patch: AsyncResourcePatch): Promise<RenderInstruction | null> {
-    const raw = await this.call<RenderInstruction | null>({ type: 'patchAsyncResource', patch }, patch.identity);
+    const { key, identity } = this.requireCanonicalIdentity(patch.identity);
+    if (this.disposedKeys.has(key)) {
+      throw createRuntimeError({
+        identity,
+        errorCode: 'MESSAGE_DISPOSED',
+        message: `Isolate "${key}" was disposed and cannot accept async resources.`,
+      });
+    }
+    const raw = await this.call<RenderInstruction | null>(
+      { type: 'patchAsyncResource', patch: { ...patch, identity } },
+      identity,
+    );
     if (!raw) return null;
-    return this.validateReturnedInstruction(raw, patch.identity);
+    return this.validateReturnedInstruction(raw, identity);
   }
 
   async dispose(identity: StateIdentity): Promise<void> {
-    const key = isolateKeyOf(identity);
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      throw createRuntimeError({
+        identity,
+        errorCode: idCheck.code,
+        message: idCheck.reason,
+      });
+    }
+    const canonical = Object.freeze(idCheck.value);
+    const key = isolateKeyOf(canonical);
     this.disposedKeys.add(key);
     this.activeIdentities.delete(key);
     if (!this.worker) return;
     try {
-      await this.call<boolean>({ type: 'dispose', identity }, identity, 1000);
+      await this.call<boolean>({ type: 'dispose', identity: canonical }, canonical, 1000);
     } catch {
       // ignore if worker already recycled
     }

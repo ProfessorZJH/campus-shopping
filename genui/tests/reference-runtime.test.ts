@@ -11,6 +11,7 @@ import {
 } from '../protocol/index.ts';
 import { compileResponseSource } from '../reference/compiler/index.ts';
 import { QuickJsSandboxHost } from '../reference/runtime/quickjsSandbox.ts';
+import { SandboxWorkerClient } from '../reference/runtime/workerClient.ts';
 import { GENUI_EXAMPLES } from '../examples/index.ts';
 
 function flattenNodes(root: VNode): VNode[] {
@@ -284,6 +285,182 @@ describe('Phase 01 Reference Runtime (QuickJS-NG WASM)', () => {
     // Cross-message isolation: surviving message stays healthy
     const healthy = loadExample(host, 'bake-sale', 'survivor');
     expect(textDump(healthy.inst.tree)).toContain('$20 raised');
+  });
+
+  it('prevents cross-namespace and missing-vs-default tenant hijacking across all lifecycle ops', async () => {
+    const host = await makeHost();
+    const baseIdentity = createStateIdentity({
+      conversationId: 'iso-conv',
+      messageId: 'iso-msg',
+      instanceId: 'inst-1',
+      stateNamespace: 'ns-alpha',
+    });
+    const wrongNamespaceIdentity = createStateIdentity({
+      conversationId: 'iso-conv',
+      messageId: 'iso-msg',
+      instanceId: 'inst-1',
+      stateNamespace: 'ns-beta',
+    });
+    const defaultTenantIdentity = createStateIdentity({
+      tenantId: 'default',
+      conversationId: 'iso-conv',
+      messageId: 'iso-msg',
+      instanceId: 'inst-1',
+      stateNamespace: 'ns-alpha',
+    });
+
+    const sourceText = [
+      ':::js',
+      'const [n, setN] = useState(1);',
+      'const res = getResource("tip");',
+      ':::',
+      '<Stack>',
+      '  <Text>{"State=" + n + " Tip=" + (res.data && res.data.label ? res.data.label : "none")}</Text>',
+      '  <Button onClick={() => setN(n + 1)}>Increment</Button>',
+      '</Stack>',
+    ].join('\n');
+
+    const compileFor = (identity: ReturnType<typeof createStateIdentity>) =>
+      compileResponseSource({
+        protocolVersion: PROTOCOL_VERSION_TAG,
+        identity,
+        sourceId: 'src-iso',
+        revision: 1,
+        format: RESPONSE_FORMAT_VERSION,
+        content: sourceText,
+        completed: true,
+      });
+
+    const baseLoad = host.loadProgram(compileFor(baseIdentity));
+    expect(baseLoad.ok).toBe(true);
+    if (!baseLoad.ok) return;
+    const btn = findNode(baseLoad.value.tree, (n) => n.component === 'Button')!;
+    const evtId = btn.events!.onClick;
+
+    // 1. Wrong stateNamespace MUST NOT dispatch events, read state, patch resources, or dispose original
+    const nsEvt = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: wrongNamespaceIdentity,
+      programVersion: 1,
+      eventId: evtId,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+      payload: null,
+    });
+    expect(nsEvt.ok).toBe(false);
+    if (!nsEvt.ok) expect(nsEvt.error.errorCode).toBe('MESSAGE_ISOLATION_VIOLATION');
+
+    const nsPatch = host.patchAsyncResource({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: wrongNamespaceIdentity,
+      resourceId: 'tip',
+      resourceVersion: 1,
+      status: 'ready',
+      data: { label: 'spoofed' },
+    });
+    expect(nsPatch.ok).toBe(false);
+    if (!nsPatch.ok) expect(nsPatch.error.errorCode).toBe('MESSAGE_ISOLATION_VIOLATION');
+
+    expect(host.getStateSnapshot(wrongNamespaceIdentity)).toEqual({});
+    expect(host.dispose(wrongNamespaceIdentity)).toBe(false);
+    expect(host.isDisposed(baseIdentity)).toBe(false);
+    expect(host.isDisposed(wrongNamespaceIdentity)).toBe(true);
+    expect(host.getStateSnapshot(baseIdentity)).toEqual({ 'var:n': 1 });
+
+    // 2. tenantId="default" MUST NOT collide with missing tenantId (undefined)
+    const defEvt = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: defaultTenantIdentity,
+      programVersion: 1,
+      eventId: evtId,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+      payload: null,
+    });
+    expect(defEvt.ok).toBe(false);
+    if (!defEvt.ok) expect(defEvt.error.errorCode).toBe('MESSAGE_ISOLATION_VIOLATION');
+
+    const defPatch = host.patchAsyncResource({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: defaultTenantIdentity,
+      resourceId: 'tip',
+      resourceVersion: 1,
+      status: 'ready',
+      data: { label: 'tenant-spoof' },
+    });
+    expect(defPatch.ok).toBe(false);
+    if (!defPatch.ok) expect(defPatch.error.errorCode).toBe('MESSAGE_ISOLATION_VIOLATION');
+
+    expect(host.getStateSnapshot(defaultTenantIdentity)).toEqual({});
+    expect(host.dispose(defaultTenantIdentity)).toBe(false);
+    expect(host.isDisposed(baseIdentity)).toBe(false);
+    expect(host.isDisposed(defaultTenantIdentity)).toBe(true);
+
+    // 3. Original isolate remains intact (state still 1, not 2, not disposed, no spoofed resource)
+    const afterAttempts = host.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: baseIdentity,
+      programVersion: 1,
+      eventId: evtId,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+      payload: null,
+    });
+    expect(afterAttempts.ok).toBe(true);
+    if (afterAttempts.ok) {
+      expect(textDump(afterAttempts.value.tree)).toContain('State=2 Tip=none');
+    }
+
+    // 4. Separate live isolate with distinct stateNamespace maintains independent state
+    const otherNs = createStateIdentity({
+      conversationId: 'iso-conv',
+      messageId: 'iso-msg',
+      instanceId: 'inst-1',
+      stateNamespace: 'ns-gamma',
+    });
+    const otherLoad = host.loadProgram(compileFor(otherNs));
+    expect(otherLoad.ok).toBe(true);
+    expect(host.getStateSnapshot(otherNs)).toEqual({ 'var:n': 1 });
+    expect(host.getStateSnapshot(baseIdentity)).toEqual({ 'var:n': 2 });
+
+    // 5. Real Worker client defense-in-depth rejects mismatched returned StateIdentity
+    const baseInstruction = baseLoad.value;
+    const client = new SandboxWorkerClient();
+    const privateClient = client as unknown as {
+      validateReturnedInstruction: (raw: typeof baseInstruction, expected: ReturnType<typeof createStateIdentity>) => unknown;
+      call: (payload: unknown, identity: ReturnType<typeof createStateIdentity>) => Promise<unknown>;
+      disposedKeys: Set<string>;
+      worker: unknown;
+    };
+    expect(() =>
+      privateClient.validateReturnedInstruction({ ...baseInstruction, identity: wrongNamespaceIdentity }, baseIdentity),
+    ).toThrow(expect.objectContaining({ errorCode: 'MESSAGE_ISOLATION_VIOLATION' }));
+    expect(() =>
+      privateClient.validateReturnedInstruction({ ...baseInstruction, identity: defaultTenantIdentity }, baseIdentity),
+    ).toThrow(expect.objectContaining({ errorCode: 'MESSAGE_ISOLATION_VIOLATION' }));
+    expect(privateClient.validateReturnedInstruction(baseInstruction, baseIdentity)).toBeTruthy();
+
+    // Tombstone on wrongNamespace must NOT block baseIdentity in worker client either
+    await client.dispose(wrongNamespaceIdentity);
+    expect(privateClient.disposedKeys.size).toBe(1);
+    privateClient.call = async () => baseInstruction;
+    await expect(client.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: wrongNamespaceIdentity,
+      programVersion: 1,
+      eventId: evtId,
+      eventSequence: 1,
+      dispatchedAt: Date.now(),
+    })).rejects.toMatchObject({ errorCode: 'MESSAGE_DISPOSED' });
+    await expect(client.dispatchEvent({
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: baseIdentity,
+      programVersion: 1,
+      eventId: evtId,
+      eventSequence: 2,
+      dispatchedAt: Date.now(),
+    })).resolves.toMatchObject({ programVersion: 1 });
+    client.terminate();
   });
 
   it('contains zero host eval(), new Function(), or v-html directives across formal genui source', () => {

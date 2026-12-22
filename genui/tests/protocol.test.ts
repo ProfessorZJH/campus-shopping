@@ -60,6 +60,31 @@ describe('Phase 01 Protocol Conformance', () => {
     expect(isolateKeyOf(a1)).not.toBe(isolateKeyOf(a2));
     expect(isolateKeyOf(a1)).not.toBe(isolateKeyOf(b1));
     expect(isolateKeyOf(a1)).not.toBe(isolateKeyOf(t1));
+
+    // Regression: missing tenantId (undefined) vs literal tenantId="default"
+    const tenantMissing = createStateIdentity({ conversationId: 'conv-1', messageId: 'msg-1', instanceId: 'inst-1' });
+    const tenantDefault = createStateIdentity({ tenantId: 'default', conversationId: 'conv-1', messageId: 'msg-1', instanceId: 'inst-1' });
+    expect(isSameStateIdentity(tenantMissing, tenantDefault)).toBe(false);
+    expect(isSameMessage(tenantMissing, tenantDefault)).toBe(false);
+    expect(isolateKeyOf(tenantMissing)).not.toBe(isolateKeyOf(tenantDefault));
+
+    // Regression: different stateNamespace yields distinct equality & isolate key
+    const nsA = createStateIdentity({ conversationId: 'conv-1', messageId: 'msg-1', instanceId: 'inst-1', stateNamespace: 'ns-a' });
+    const nsB = createStateIdentity({ conversationId: 'conv-1', messageId: 'msg-1', instanceId: 'inst-1', stateNamespace: 'ns-b' });
+    expect(isSameStateIdentity(nsA, nsB)).toBe(false);
+    expect(isolateKeyOf(nsA)).not.toBe(isolateKeyOf(nsB));
+
+    // Unambiguous structured encoding resists delimiter injection (|, :, ")
+    const injA = createStateIdentity({ conversationId: 'a', messageId: 'b', instanceId: 'c', stateNamespace: 'x|y' });
+    const injB = createStateIdentity({ conversationId: 'a', messageId: 'b', instanceId: 'c', stateNamespace: '["x","y"]' });
+    expect(isolateKeyOf(injA)).not.toBe(isolateKeyOf(injB));
+    expect(isSameStateIdentity(injA, injB)).toBe(false);
+
+    // Equality & isolateKeyOf semantics remain strictly identical
+    const a1Clone = createStateIdentity({ conversationId: 'conv-1', messageId: 'msg-1', instanceId: 'inst-1' });
+    expect(isSameStateIdentity(a1, a1Clone)).toBe(true);
+    expect(isolateKeyOf(a1)).toBe(isolateKeyOf(a1Clone));
+
     expect(buildSemanticStateKey('budget')).toBe('var:budget');
     expect(buildSemanticStateKey('budget', 1)).toBe('var:budget#1');
     expect(() => createStateIdentity({ conversationId: '../evil', messageId: 'msg-1' })).toThrow(/INVALID_STATE_IDENTITY/);

@@ -55,7 +55,7 @@ export function createStateIdentity(input: {
   if (typeof stateNamespace !== 'string' || stateNamespace.length === 0 || stateNamespace.length > 320) {
     throw new Error(`INVALID_STATE_IDENTITY: invalid stateNamespace`);
   }
-  const out: StateIdentity = input.tenantId
+  const out: StateIdentity = input.tenantId !== undefined
     ? {
         tenantId: input.tenantId,
         conversationId: input.conversationId,
@@ -73,26 +73,28 @@ export function createStateIdentity(input: {
 }
 
 /**
- * Returns the canonical isolate key used by the runtime to guarantee zero cross-message
- * and zero cross-instance state or event leakage.
+ * Returns an unambiguous, collision-free structured isolate key covering ALL five
+ * `StateIdentity` dimensions (`tenantId`, `conversationId`, `messageId`, `instanceId`,
+ * `stateNamespace`). Missing `tenantId` (`undefined`) is encoded as `null` and therefore
+ * never collides with a real `tenantId: "default"`.
  */
 export function isolateKeyOf(identity: StateIdentity): string {
-  return `${identity.tenantId ?? 'default'}|${identity.conversationId}|${identity.messageId}|${identity.instanceId}`;
+  return JSON.stringify([
+    identity.tenantId === undefined ? null : identity.tenantId,
+    identity.conversationId,
+    identity.messageId,
+    identity.instanceId,
+    identity.stateNamespace,
+  ]);
 }
 
 export function isSameStateIdentity(a: StateIdentity, b: StateIdentity): boolean {
-  return (
-    (a.tenantId ?? undefined) === (b.tenantId ?? undefined) &&
-    a.conversationId === b.conversationId &&
-    a.messageId === b.messageId &&
-    a.instanceId === b.instanceId &&
-    a.stateNamespace === b.stateNamespace
-  );
+  return isolateKeyOf(a) === isolateKeyOf(b);
 }
 
 export function isSameMessage(a: StateIdentity, b: StateIdentity): boolean {
   return (
-    (a.tenantId ?? undefined) === (b.tenantId ?? undefined) &&
+    (a.tenantId === undefined ? null : a.tenantId) === (b.tenantId === undefined ? null : b.tenantId) &&
     a.conversationId === b.conversationId &&
     a.messageId === b.messageId
   );
