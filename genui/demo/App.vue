@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import {
   createStateIdentity,
   CURRENT_PROTOCOL_VERSION,
@@ -110,14 +110,17 @@ async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { c
         applyChain = applyChain.then(async () => {
           const cur = cards.value.find((c) => c.key === card.key);
           if (!cur || cur.status === 'error') return;
+          // Ensure GenUiHost component ref is mounted before single authoritative commit
+          let host = hostRefs.get(card.key);
+          if (!host) {
+            await nextTick();
+            host = hostRefs.get(card.key);
+          }
+          if (!host) return;
           try {
-            const res = await runtimeClient.loadProgram(program, undefined, { lane: card.lane });
-            const host = hostRefs.get(card.key);
-            if (host) {
-              await host.applyProgramUpdate(program);
-            }
+            const res = await host.applyProgramUpdate(program, { lane: card.lane });
             const target = cards.value.find((c) => c.key === card.key);
-            if (target && res.programVersion) {
+            if (target && res?.programVersion) {
               target.status = 'ready';
               target.lastError = null;
             }
@@ -129,7 +132,6 @@ async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { c
               target.status = 'error';
               target.lastError = `${rtErr.errorCode ?? 'RUNTIME_ERROR'}: ${rtErr.message ?? String(err)}`;
             }
-            pushLog('fault', `[${card.title}] ${rtErr.errorCode ?? 'ERROR'}: ${rtErr.message ?? String(err)}`);
             refreshTelemetry();
           }
         });

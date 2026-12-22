@@ -69,6 +69,7 @@ interface QueuedTask {
   payload: WorkerPayload;
   identity: StateIdentity;
   identityKey: string;
+  coalesceKey?: string;
   watchdogMs: number;
   resolve: (value: unknown) => void;
   reject: (err: RuntimeError) => void;
@@ -228,12 +229,42 @@ export class SandboxWorkerClient {
     payload: WorkerPayload,
     identity: StateIdentity,
     watchdogMs: number = this.defaultWatchdogMs,
+    coalesceKey?: string,
   ): Promise<T> {
     const identityKey = isolateKeyOf(identity);
     // Coalesce superseded queued loadProgram updates for the SAME StateIdentity
     if (priority === 2 && payload.type === 'loadProgram') {
       const idx = slot.queue.findIndex(
         (t) => t.priority === 2 && t.payload.type === 'loadProgram' && t.identityKey === identityKey,
+      );
+      if (idx !== -1) {
+        const replaced = slot.queue[idx];
+        this.coalescedUpdates += 1;
+        replaced.payload = payload;
+        replaced.enqueuedAt = nowMs();
+        return new Promise<T>((resolve, reject) => {
+          const prevResolve = replaced.resolve;
+          replaced.resolve = (v) => {
+            prevResolve(v);
+            resolve(v as T);
+          };
+          const prevReject = replaced.reject;
+          replaced.reject = (e) => {
+            prevReject(e);
+            reject(e);
+          };
+        });
+      }
+    }
+
+    // Coalesce ONLY explicitly marked continuous input events (latest value wins); NEVER coalesce discrete clicks!
+    if (priority === 0 && payload.type === 'dispatchEvent' && coalesceKey) {
+      const idx = slot.queue.findIndex(
+        (t) =>
+          t.priority === 0 &&
+          t.payload.type === 'dispatchEvent' &&
+          t.identityKey === identityKey &&
+          t.coalesceKey === coalesceKey,
       );
       if (idx !== -1) {
         const replaced = slot.queue[idx];
@@ -263,6 +294,7 @@ export class SandboxWorkerClient {
         payload,
         identity,
         identityKey,
+        coalesceKey,
         watchdogMs,
         resolve: resolve as (v: unknown) => void,
         reject,
@@ -563,7 +595,10 @@ export class SandboxWorkerClient {
     return validated;
   }
 
-  async dispatchEvent(dispatch: EventDispatch): Promise<RenderInstruction> {
+  async dispatchEvent(
+    dispatch: EventDispatch,
+    options?: { coalesceKey?: string },
+  ): Promise<RenderInstruction> {
     const { key, identity } = this.requireCanonicalIdentity(dispatch.identity);
     if (this.disposedKeys.has(key)) {
       throw createRuntimeError({
@@ -597,6 +632,8 @@ export class SandboxWorkerClient {
         0,
         { type: 'dispatchEvent', dispatch: { ...dispatch, identity } },
         identity,
+        this.defaultWatchdogMs,
+        options?.coalesceKey,
       );
     } catch (err) {
       const code = (err as RuntimeError)?.errorCode;
