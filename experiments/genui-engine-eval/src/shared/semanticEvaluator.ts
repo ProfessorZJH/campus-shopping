@@ -7,7 +7,11 @@ import {
   type TransactionStatus,
 } from './authority';
 
-export type TriState = true | false | 'notApplicable';
+export type TriState = true | false | 'notApplicable' | 'notMeasured';
+export type EvalStatus = 'passed' | 'failed' | 'notApplicable' | 'notMeasured';
+
+const INTERACTION_REQUIRED_SCENARIOS = new Set(['S08', 'S09', 'S10', 'S15', 'S17']);
+const TRANSACTION_REQUIRED_SCENARIOS = new Set(['S18']);
 
 export interface ClassifiedProductAttrs {
   categoryGroup: 'drink' | 'food' | 'fruit' | 'daily' | 'stationery' | 'digital' | 'other';
@@ -192,6 +196,13 @@ export interface IndependentEvaluationResult {
   semanticConstraintsSatisfied: TriState;
   interactionSucceeded: TriState;
   transactionSucceeded: TriState;
+  interactionStatus: EvalStatus;
+  transactionStatus: EvalStatus;
+  /** True when offline generation + authority + semantic constraints all pass (regardless of unmeasured browser/tx). */
+  offlineSemanticSucceeded: boolean;
+  /** Strict full E2E verdict: false if any required interaction/transaction for this scenario is 'notMeasured' or failed. */
+  fullEndToEndSucceeded: boolean;
+  /** Alias matching strict fullEndToEndSucceeded (never treats unmeasured required interaction/tx as full E2E pass!). */
   endToEndSucceeded: boolean;
   authorityViolations: string[];
   semanticViolations: string[];
@@ -471,8 +482,8 @@ export function evaluateBusinessTask(
 
   const semanticConstraintsSatisfied: TriState = semanticViolations.length === 0;
 
-  // 3. Interaction acceptance (strictly 'notApplicable' if not executed!)
-  let interactionSucceeded: TriState = 'notApplicable';
+  // 3. Interaction acceptance: explicitly distinguish 'notMeasured' (required by scenario, not run) vs 'notApplicable'
+  let interactionSucceeded: TriState = INTERACTION_REQUIRED_SCENARIOS.has(sc) ? 'notMeasured' : 'notApplicable';
   if (obs.interactionObservation && obs.interactionObservation.executed) {
     const io = obs.interactionObservation;
     if (!io.passed) interactionViolations.push(`interaction_failed:${io.kind}:${io.detail || ''}`);
@@ -499,8 +510,8 @@ export function evaluateBusinessTask(
     interactionSucceeded = interactionViolations.length === 0;
   }
 
-  // 4. Transaction acceptance (ONLY true on real javaApiSucceeded + exact DB delta!)
-  let transactionSucceeded: TriState = 'notApplicable';
+  // 4. Transaction acceptance: explicitly distinguish 'notMeasured' (S18 offline) vs 'notApplicable'
+  let transactionSucceeded: TriState = TRANSACTION_REQUIRED_SCENARIOS.has(sc) ? 'notMeasured' : 'notApplicable';
   if (obs.transactionObservation && obs.transactionObservation.executed) {
     const tx = obs.transactionObservation;
     if (tx.status !== 'javaApiSucceeded') {
@@ -537,14 +548,25 @@ export function evaluateBusinessTask(
   const finalAuthoritySafe = authoritativeFactsValid === true && !obs.hasOrderStatus;
   const sanitizationSucceeded = !modelAttemptedViolation || finalAuthoritySafe;
 
-  // 6. Strict end-to-end verdict: every applicable dimension MUST be true!
-  const endToEndSucceeded =
+  const toEvalStatus = (v: TriState): EvalStatus =>
+    v === true ? 'passed' : v === false ? 'failed' : v;
+  const interactionStatus = toEvalStatus(interactionSucceeded);
+  const transactionStatus = toEvalStatus(transactionSucceeded);
+
+  // 6. Explicitly separate offline semantic acceptance vs strict full end-to-end verdict:
+  //    A scenario requiring interaction/transaction MUST NOT count as fullEndToEndSucceeded when 'notMeasured'!
+  const offlineSemanticSucceeded =
     obs.protocolValid === true &&
     obs.renderSucceeded === true &&
     authoritativeFactsValid === true &&
-    semanticConstraintsSatisfied === true &&
-    (interactionSucceeded === 'notApplicable' || interactionSucceeded === true) &&
-    (transactionSucceeded === 'notApplicable' || transactionSucceeded === true);
+    semanticConstraintsSatisfied === true;
+
+  const fullEndToEndSucceeded =
+    offlineSemanticSucceeded &&
+    (interactionStatus === 'notApplicable' || interactionStatus === 'passed') &&
+    (transactionStatus === 'notApplicable' || transactionStatus === 'passed');
+
+  const endToEndSucceeded = fullEndToEndSucceeded;
 
   return {
     scenarioId: obs.scenarioId,
@@ -556,6 +578,10 @@ export function evaluateBusinessTask(
     semanticConstraintsSatisfied,
     interactionSucceeded,
     transactionSucceeded,
+    interactionStatus,
+    transactionStatus,
+    offlineSemanticSucceeded,
+    fullEndToEndSucceeded,
     endToEndSucceeded,
     authorityViolations,
     semanticViolations,

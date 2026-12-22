@@ -620,3 +620,35 @@ test('P1 State Management: A -> B -> C chained swap survives reload, preserves q
   assert.equal(committedInBackend.length, 2, 'Retry must NOT double-add already committed SKU');
   assert.equal(new Set(committedInBackend).size, 2);
 });
+
+test('Phase 01 Sec 4: evaluator distinguishes notMeasured vs notApplicable and never counts unmeasured S10/S18 as full E2E', () => {
+  const s18Offline = evaluateBusinessTask(
+    baseObs({
+      scenarioId: 'S18',
+      budgetCent: 2500,
+      referencedSkuIds: ['sku-oolong', 'sku-snack-mild'],
+      shelfItems: [
+        { skuId: 'sku-oolong', quantity: 1, selected: true, renderedPriceCent: 600, renderedAvailable: 20 },
+        { skuId: 'sku-snack-mild', quantity: 1, selected: true, renderedPriceCent: 1190, renderedAvailable: 10 },
+      ],
+    }),
+    CATALOG
+  );
+  assert.equal(s18Offline.offlineSemanticSucceeded, true);
+  assert.equal(s18Offline.transactionStatus, 'notMeasured');
+  assert.equal(s18Offline.interactionStatus, 'notApplicable');
+  assert.equal(s18Offline.fullEndToEndSucceeded, false);
+
+  const s01Offline = evaluateBusinessTask(
+    baseObs({
+      scenarioId: 'S01',
+      budgetCent: 800,
+      referencedSkuIds: ['sku-oolong'],
+      shelfItems: [{ skuId: 'sku-oolong', quantity: 1, selected: true, renderedPriceCent: 600, renderedAvailable: 20 }],
+    }),
+    CATALOG
+  );
+  assert.equal(s01Offline.interactionStatus, 'notApplicable');
+  assert.equal(s01Offline.transactionStatus, 'notApplicable');
+  assert.equal(s01Offline.fullEndToEndSucceeded, true);
+});

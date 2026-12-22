@@ -323,9 +323,12 @@ export function createScopedMessageStore(opts: ScopedMessageStoreOptions) {
     }
     if (anyDrift) {
       s.priceDriftRequiresReconfirm = true;
-      s.committedSkuIds.clear();
+      // Preserve already-committed SKUs so price drift never causes duplicate re-submission of committed lines!
+      // Note: committedSkuIds is only a client-side helper; real idempotency requires Java server proposal confirmation.
       s.transactionSucceeded = false;
-      s.transactionStatus = 'idle';
+      if (s.committedSkuIds.size === 0) {
+        s.transactionStatus = 'idle';
+      }
     }
     s.items = refreshed;
     persist();
