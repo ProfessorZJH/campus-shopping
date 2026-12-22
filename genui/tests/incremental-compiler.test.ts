@@ -178,7 +178,9 @@ describe('Phase 02 Incremental Compiler', () => {
           const isFinal = i === mode.chunks.length - 1;
           const res = session.pushChunk(mode.chunks[i], isFinal);
           const applied = assembler.apply(res.delta);
-          assembledCode = applied.program.code;
+          expect(applied.status).not.toBe('rejected');
+          expect(applied.status).not.toBe('gap_missing_base');
+          if (applied.program) assembledCode = applied.program.code;
           finalProg = res.program;
         }
         expect(finalProg).not.toBeNull();

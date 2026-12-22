@@ -35,6 +35,7 @@ import {
 } from './diagnostics.ts';
 import { scanIncrementalTail, type ScannedBlock } from './scanner.ts';
 import {
+  computeDeltaHash,
   wrapAssembledProgram,
   type BlockDeltaOp,
   type BlockDeltaUpdate,
@@ -87,6 +88,7 @@ export class IncrementalCompilerSession {
   private previousEphemeralIds = new Set<string>();
   private previousEmittedHashes = new Map<string, string>();
   private programVersion = 0;
+  private lastEmittedVersion = 0;
   private sourceRevision = 0;
   private cancelled = false;
   private disposed = false;
@@ -94,6 +96,8 @@ export class IncrementalCompilerSession {
   private totalDeltaWireBytes = 0;
   private totalFullWireBytes = 0;
   private lastValidProgram: ProgramUpdate | null = null;
+  private lastValidSnapshotOps: BlockDeltaOp[] = [];
+  private lastValidDiagnostics: CompilerDiagnostic[] = [];
 
   constructor(identity: StateIdentity, options: IncrementalCompilerOptions = {}) {
     const idCheck = validateStateIdentity(identity);
@@ -168,6 +172,46 @@ export class IncrementalCompilerSession {
     this.previousEphemeralIds.clear();
     this.previousEmittedHashes.clear();
     this.lastValidProgram = null;
+    this.lastValidSnapshotOps = [];
+    this.lastValidDiagnostics = [];
+  }
+
+  /**
+   * Produces a full self-contained recovery snapshot delta for the last valid committed
+   * program so clients experiencing missing/dropped deltas can recover without losing blocks.
+   */
+  createSnapshotDelta(): BlockDeltaUpdate | null {
+    if (!this.lastValidProgram) return null;
+    const last = this.lastValidProgram;
+    const warnings = diagnosticsToWarnings(this.lastValidDiagnostics);
+    const partial = {
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: this.identity,
+      baseVersion: 0,
+      programVersion: last.programVersion,
+      sourceRevision: last.sourceRevision,
+      completed: last.completed,
+      isSnapshot: true,
+      ops: [...this.lastValidSnapshotOps],
+      stats: {
+        ...last.stats,
+        reparsedChars: 0,
+        totalSourceChars: this.buffer.length,
+        cacheReuseRate: 1,
+        deltaWireBytes: 0,
+        fullProgramBytes: utf8ByteLength(JSON.stringify(last)),
+        skippedNoop: false,
+      },
+      diagnostics: [...this.lastValidDiagnostics],
+      warnings,
+    };
+    const deltaHash = computeDeltaHash(partial);
+    const finalized: BlockDeltaUpdate = { ...partial, deltaHash };
+    const deltaWireBytes = utf8ByteLength(JSON.stringify(finalized));
+    return {
+      ...finalized,
+      stats: { ...finalized.stats, deltaWireBytes },
+    };
   }
 
   /**
@@ -706,14 +750,17 @@ export class IncrementalCompilerSession {
     const totalCount = Math.max(1, allBlocks.length);
     const cacheReuseRate = Number((cachedCountBefore / totalCount).toFixed(4));
     const skippedNoop = deltaOps.length === 0 && !isFinal;
+    const isSnapshot = this.lastEmittedVersion === 0;
+    const baseVersion = isSnapshot ? 0 : this.lastEmittedVersion;
 
-    const delta: BlockDeltaUpdate = {
+    const partialDelta = {
       protocolVersion: PROTOCOL_VERSION_TAG,
       identity: this.identity,
+      baseVersion,
       programVersion: this.programVersion,
       sourceRevision: this.sourceRevision,
       completed: isFinal,
-      isSnapshot: this.programVersion === 1,
+      isSnapshot,
       ops: deltaOps,
       stats: {
         ...program.stats,
@@ -727,11 +774,27 @@ export class IncrementalCompilerSession {
       diagnostics: stepDiagnostics,
       warnings,
     };
+    const deltaHash = computeDeltaHash(partialDelta);
+    const delta: BlockDeltaUpdate = { ...partialDelta, deltaHash };
     const deltaWireBytes = utf8ByteLength(JSON.stringify(delta));
     const finalizedDelta: BlockDeltaUpdate = {
       ...delta,
       stats: { ...delta.stats, deltaWireBytes },
     };
+
+    if (!skippedNoop) {
+      this.lastEmittedVersion = this.programVersion;
+    }
+    this.lastValidSnapshotOps = allBlocks.map((item) => ({
+      op: 'upsert' as const,
+      blockId: item.block.id,
+      order: item.order,
+      kind: item.block.kind,
+      closed: item.block.closed,
+      code: item.code,
+      blockHash: item.blockHash,
+    }));
+    this.lastValidDiagnostics = [...stepDiagnostics];
 
     this.totalDeltaWireBytes += deltaWireBytes;
     this.totalFullWireBytes += fullProgramBytes;
@@ -760,14 +823,15 @@ export class IncrementalCompilerSession {
       ...last,
       warnings: [...last.warnings, ...warnings],
     };
-    const delta: BlockDeltaUpdate = {
+    const partialDelta = {
       protocolVersion: PROTOCOL_VERSION_TAG,
       identity: this.identity,
+      baseVersion: this.lastEmittedVersion,
       programVersion: last.programVersion,
       sourceRevision: this.sourceRevision,
       completed: true,
       isSnapshot: false,
-      ops: [],
+      ops: [] as BlockDeltaOp[],
       stats: {
         ...last.stats,
         compileMs,
@@ -782,6 +846,10 @@ export class IncrementalCompilerSession {
       diagnostics,
       warnings,
       preservedLastValid: true,
+    };
+    const delta: BlockDeltaUpdate = {
+      ...partialDelta,
+      deltaHash: computeDeltaHash(partialDelta),
     };
     return {
       program: preservedProgram,

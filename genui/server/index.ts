@@ -291,6 +291,22 @@ export function createCompileServer(): {
       return;
     }
 
+    const snapshotMatch = /^\/api\/compile\/snapshot\/([A-Za-z0-9-]+)$/.exec(urlPath);
+    if (method === 'GET' && snapshotMatch) {
+      const entry = activeSessions.get(snapshotMatch[1]);
+      if (!entry) {
+        sendJson(res, 404, { ok: false, message: 'Session not found' });
+        return;
+      }
+      const snapshot = entry.compiler.createSnapshotDelta();
+      if (!snapshot) {
+        sendJson(res, 404, { ok: false, message: 'No committed snapshot yet' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, snapshot });
+      return;
+    }
+
     const barrierMatch = /^\/api\/compile\/barrier\/([A-Za-z0-9-]+)$/.exec(urlPath);
     if (method === 'POST' && barrierMatch) {
       const entry = activeSessions.get(barrierMatch[1]);
