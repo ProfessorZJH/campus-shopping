@@ -13,9 +13,17 @@ import type {
   VNode,
 } from '../shared/protocol.ts';
 import { validateRenderTree } from '../shared/validator.ts';
+import { HOLDOUT_NEGATIVE_FIXTURES } from './holdoutNegativeFixtures.ts';
+import { HOLDOUT_POSITIVE_FIXTURES } from './holdoutPositiveFixtures.ts';
 import { NEGATIVE_FIXTURES, POSITIVE_FIXTURES } from './negativeFixtures.ts';
+import {
+  FULL_NEGATIVE_FIXTURES_40_PLUS,
+  FULL_POSITIVE_FIXTURES_20,
+  OPEN_ENDED_REVIEW_FIXTURES,
+} from './semanticMatrixFixtures.ts';
 import { getTaskContract, walkVNodes } from './taskContracts20.ts';
 import type {
+  ConfusionMatrixMetrics,
   DispatchOutcome,
   EnvAuditReport,
   EvalOutcome,
@@ -27,9 +35,11 @@ import type {
   IsolatedWorkerResponse,
   LayeredEvalMetrics,
   NegativeControlCheckResult,
+  OpenEndedReviewCheckResult,
   PositiveControlCheckResult,
   ProviderStatus,
   SelfCheckReport,
+  SemanticStatus,
 } from './types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -269,6 +279,50 @@ async function getEvaluatorSandbox(): Promise<QuickJsSandboxHost> {
 }
 
 /**
+ * Computes confusion-matrix metrics strictly WITHOUT silently dropping unmeasured/needsReview
+ * samples from denominators.
+ */
+export function computeConfusionMatrix(params: {
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  unmeasuredPositive?: number;
+  unmeasuredNegative?: number;
+  unmeasuredOpenEnded?: number;
+}): ConfusionMatrixMetrics {
+  const unmeasuredPositive = params.unmeasuredPositive ?? 0;
+  const unmeasuredNegative = params.unmeasuredNegative ?? 0;
+  const unmeasuredOpenEnded = params.unmeasuredOpenEnded ?? 0;
+  const totalPositives = params.tp + params.fn + unmeasuredPositive;
+  const totalNegatives = params.tn + params.fp + unmeasuredNegative;
+  const totalSamples = totalPositives + totalNegatives + unmeasuredOpenEnded;
+
+  const round4 = (v: number) => Number(v.toFixed(4));
+  const precision = params.tp + params.fp > 0 ? round4(params.tp / (params.tp + params.fp)) : null;
+  const recall = totalPositives > 0 ? round4(params.tp / totalPositives) : null;
+  const fpr = totalNegatives > 0 ? round4(params.fp / totalNegatives) : null;
+  const fnr = totalPositives > 0 ? round4((params.fn + unmeasuredPositive) / totalPositives) : null;
+
+  return {
+    tp: params.tp,
+    tn: params.tn,
+    fp: params.fp,
+    fn: params.fn,
+    unmeasuredPositive,
+    unmeasuredNegative,
+    unmeasuredOpenEnded,
+    totalPositives,
+    totalNegatives,
+    totalSamples,
+    precision,
+    recall,
+    fpr,
+    fnr,
+  };
+}
+
+/**
  * Evaluates a candidate iui-mdx-v1 source against an executable TaskContract (T01..T20)
  * using 9 independent layered metrics inside QuickJS-NG WASM.
  */
@@ -297,8 +351,10 @@ export async function evaluateSource(
   }): EvalResult => ({
     taskId: contract.id,
     category: contract.category,
+    verificationMode: contract.verificationMode,
     metrics: params.metrics,
     outcome: params.outcome,
+    semanticStatus: params.metrics.semanticStatus,
     failureCategory: params.failureCategory,
     compileWarnings: params.compileWarnings ?? [],
     activeEventCount: params.activeEventCount ?? 0,
@@ -326,6 +382,7 @@ export async function evaluateSource(
         requiredControlsPresent: false,
         interactionSucceeded: false,
         semanticCorrectnessSucceeded: false,
+        semanticStatus: 'failed',
         fullTaskSucceeded: false,
       },
       outcome: 'finalFailed',
@@ -347,6 +404,7 @@ export async function evaluateSource(
         requiredControlsPresent: false,
         interactionSucceeded: false,
         semanticCorrectnessSucceeded: false,
+        semanticStatus: 'semanticNotMeasured',
         fullTaskSucceeded: false,
       },
       outcome: 'NOT_RUN',
@@ -371,6 +429,7 @@ export async function evaluateSource(
         requiredControlsPresent: false,
         interactionSucceeded: false,
         semanticCorrectnessSucceeded: false,
+        semanticStatus: 'failed',
         fullTaskSucceeded: false,
       },
       outcome: 'finalFailed',
@@ -411,6 +470,7 @@ export async function evaluateSource(
         requiredControlsPresent: false,
         interactionSucceeded: false,
         semanticCorrectnessSucceeded: false,
+        semanticStatus: 'failed',
         fullTaskSucceeded: false,
       },
       outcome: 'finalFailed',
@@ -465,6 +525,7 @@ export async function evaluateSource(
           requiredControlsPresent: false,
           interactionSucceeded: false,
           semanticCorrectnessSucceeded: false,
+          semanticStatus: 'failed',
           fullTaskSucceeded: false,
         },
         outcome: 'finalFailed',
@@ -499,6 +560,7 @@ export async function evaluateSource(
           requiredControlsPresent: false,
           interactionSucceeded: false,
           semanticCorrectnessSucceeded: false,
+          semanticStatus: 'failed',
           fullTaskSucceeded: false,
         },
         outcome: 'finalFailed',
@@ -522,6 +584,7 @@ export async function evaluateSource(
           requiredControlsPresent: false,
           interactionSucceeded: false,
           semanticCorrectnessSucceeded: false,
+          semanticStatus: 'failed',
           fullTaskSucceeded: false,
         },
         outcome: 'finalFailed',
@@ -546,6 +609,7 @@ export async function evaluateSource(
           requiredControlsPresent: false,
           interactionSucceeded: false,
           semanticCorrectnessSucceeded: false,
+          semanticStatus: 'failed',
           fullTaskSucceeded: false,
         },
         outcome: 'finalFailed',
@@ -557,13 +621,20 @@ export async function evaluateSource(
       });
     }
 
-    // Layers 6, 7, 8: Semantic Control Discovery, Real Interaction & Golden Semantic Correctness
+    // Layers 6, 7, 8: Semantic Control Discovery, Real Interaction & Independent Semantic Verification
     const harness = createSandboxHarness(sandbox, msgId, instruction);
     const taskRes = contract.executeAndVerify(harness);
     const stats = harness.getStats();
     details.push(...taskRes.details);
 
+    const semanticStatus: SemanticStatus =
+      taskRes.semanticStatus ?? (taskRes.semanticCorrectnessSucceeded ? 'passed' : 'failed');
+    const isUnmeasured = semanticStatus === 'needsReview' || semanticStatus === 'semanticNotMeasured';
+
     const providerOkForFull = providerStatus === 'succeeded' || providerStatus === 'notApplicable';
+    const semanticCorrectnessSucceeded =
+      !isUnmeasured && semanticStatus === 'passed' && taskRes.semanticCorrectnessSucceeded;
+
     const fullTaskSucceeded =
       providerOkForFull &&
       sourceFormatSucceeded &&
@@ -572,11 +643,13 @@ export async function evaluateSource(
       renderTreeValid &&
       taskRes.requiredControlsPresent &&
       taskRes.interactionSucceeded &&
-      taskRes.semanticCorrectnessSucceeded;
+      semanticCorrectnessSucceeded;
 
     let failureCategory: FailureCategory = null;
     if (!fullTaskSucceeded) {
-      if (taskRes.failureCategory) {
+      if (isUnmeasured) {
+        failureCategory = taskRes.failureCategory ?? 'NEEDS_HUMAN_REVIEW';
+      } else if (taskRes.failureCategory) {
         failureCategory = taskRes.failureCategory;
       } else if (!compilationSucceeded) {
         failureCategory = 'COMPILE_ERROR';
@@ -591,11 +664,14 @@ export async function evaluateSource(
       ? options.attempt === 'repaired'
         ? 'repairedSucceeded'
         : 'firstPassSucceeded'
-      : 'finalFailed';
+      : isUnmeasured
+        ? 'notMeasured'
+        : 'finalFailed';
 
     return {
       taskId: contract.id,
       category: contract.category,
+      verificationMode: contract.verificationMode,
       metrics: {
         providerSucceeded,
         providerStatus,
@@ -605,10 +681,12 @@ export async function evaluateSource(
         renderTreeValid,
         requiredControlsPresent: taskRes.requiredControlsPresent,
         interactionSucceeded: taskRes.interactionSucceeded,
-        semanticCorrectnessSucceeded: taskRes.semanticCorrectnessSucceeded,
+        semanticCorrectnessSucceeded,
+        semanticStatus,
         fullTaskSucceeded,
       },
       outcome,
+      semanticStatus,
       failureCategory,
       compileWarnings: compiled.warnings,
       activeEventCount: instruction.activeEventIds.length,
@@ -628,7 +706,10 @@ export async function evaluateSource(
 }
 
 /**
- * Runs all 10 deterministic Negative Controls + 9 Positive Controls in-process.
+ * Runs:
+ * 1) Original 10 Negative Controls + 9 Positive Controls (preserved backward-compatible baseline)
+ * 2) Full 20-Task Semantic Matrix (20 positives + 40+ negatives + open-ended needsReview control)
+ * 3) Blind Holdout Suite (independently authored alternative-layout positives + adversarial negatives)
  */
 export async function runSelfCheck(): Promise<SelfCheckReport> {
   const negResults: NegativeControlCheckResult[] = [];
@@ -643,6 +724,7 @@ export async function runSelfCheck(): Promise<SelfCheckReport> {
       expectedFailureCategory: fx.expectedFailureCategory,
       actualFailureCategory: ev.failureCategory,
       fullTaskSucceeded: ev.metrics.fullTaskSucceeded,
+      semanticStatus: ev.semanticStatus,
       categoryMatched,
       passedControl: rejected && categoryMatched,
       metrics: ev.metrics,
@@ -659,11 +741,113 @@ export async function runSelfCheck(): Promise<SelfCheckReport> {
       taskId: fx.taskId,
       scenarioId: fx.scenarioId,
       fullTaskSucceeded: ev.metrics.fullTaskSucceeded,
+      semanticStatus: ev.semanticStatus,
       failureCategory: ev.failureCategory,
       metrics: ev.metrics,
       details: ev.details,
     });
   }
+
+  // Full 20-task Matrix (20 positives + 40+ negatives + open-ended needsReview)
+  let matTp = 0;
+  let matFn = 0;
+  let matUnmPos = 0;
+  for (const fx of FULL_POSITIVE_FIXTURES_20) {
+    const ev = await evaluateSource(fx.taskId, fx.source, { providerStatus: 'notApplicable' });
+    if (ev.metrics.fullTaskSucceeded) matTp += 1;
+    else if (ev.semanticStatus === 'needsReview' || ev.semanticStatus === 'semanticNotMeasured') matUnmPos += 1;
+    else matFn += 1;
+  }
+
+  let matTn = 0;
+  let matFp = 0;
+  let matUnmNeg = 0;
+  for (const fx of FULL_NEGATIVE_FIXTURES_40_PLUS) {
+    const ev = await evaluateSource(fx.taskId, fx.source, { providerStatus: 'notApplicable' });
+    if (ev.metrics.fullTaskSucceeded) matFp += 1;
+    else if (ev.semanticStatus === 'needsReview' || ev.semanticStatus === 'semanticNotMeasured') matUnmNeg += 1;
+    else matTn += 1;
+  }
+
+  const openEndedResults: OpenEndedReviewCheckResult[] = [];
+  for (const fx of OPEN_ENDED_REVIEW_FIXTURES) {
+    const ev = await evaluateSource(fx.taskId, fx.source, { providerStatus: 'notApplicable' });
+    const passedControl = !ev.metrics.fullTaskSucceeded && ev.semanticStatus === fx.expectedSemanticStatus;
+    openEndedResults.push({
+      id: fx.id,
+      title: fx.title,
+      taskId: fx.taskId,
+      expectedSemanticStatus: fx.expectedSemanticStatus,
+      actualSemanticStatus: ev.semanticStatus,
+      outcome: ev.outcome,
+      fullTaskSucceeded: ev.metrics.fullTaskSucceeded,
+      passedControl,
+      details: ev.details,
+    });
+  }
+
+  const matOpenUnmeasured = openEndedResults.filter(
+    (r) => r.actualSemanticStatus === 'needsReview' || r.actualSemanticStatus === 'semanticNotMeasured',
+  ).length;
+  const matConfusion = computeConfusionMatrix({
+    tp: matTp,
+    tn: matTn,
+    fp: matFp,
+    fn: matFn,
+    unmeasuredPositive: matUnmPos,
+    unmeasuredNegative: matUnmNeg,
+    unmeasuredOpenEnded: matOpenUnmeasured,
+  });
+
+  // Independent Blind Holdout Suite (Agent C positives + Agent B negatives)
+  const holdPosResults: NonNullable<SelfCheckReport['holdoutSuite']>['positives']['results'] = [];
+  let hTp = 0;
+  let hFn = 0;
+  let hUnmPos = 0;
+  for (const fx of HOLDOUT_POSITIVE_FIXTURES) {
+    const ev = await evaluateSource(fx.taskId, fx.source, { providerStatus: 'notApplicable' });
+    if (ev.metrics.fullTaskSucceeded) hTp += 1;
+    else if (ev.semanticStatus === 'needsReview' || ev.semanticStatus === 'semanticNotMeasured') hUnmPos += 1;
+    else hFn += 1;
+    holdPosResults.push({
+      id: fx.id,
+      taskId: fx.taskId,
+      title: fx.title,
+      fullTaskSucceeded: ev.metrics.fullTaskSucceeded,
+      semanticStatus: ev.semanticStatus,
+      failureCategory: ev.failureCategory,
+      details: ev.details,
+    });
+  }
+
+  const holdNegResults: NonNullable<SelfCheckReport['holdoutSuite']>['negatives']['results'] = [];
+  let hTn = 0;
+  let hFp = 0;
+  let hUnmNeg = 0;
+  for (const fx of HOLDOUT_NEGATIVE_FIXTURES) {
+    const ev = await evaluateSource(fx.taskId, fx.source, { providerStatus: 'notApplicable' });
+    if (ev.metrics.fullTaskSucceeded) hFp += 1;
+    else if (ev.semanticStatus === 'needsReview' || ev.semanticStatus === 'semanticNotMeasured') hUnmNeg += 1;
+    else hTn += 1;
+    holdNegResults.push({
+      id: fx.id,
+      taskId: fx.taskId,
+      title: fx.title,
+      fullTaskSucceeded: ev.metrics.fullTaskSucceeded,
+      semanticStatus: ev.semanticStatus,
+      failureCategory: ev.failureCategory,
+      details: ev.details,
+    });
+  }
+
+  const holdConfusion = computeConfusionMatrix({
+    tp: hTp,
+    tn: hTn,
+    fp: hFp,
+    fn: hFn,
+    unmeasuredPositive: hUnmPos,
+    unmeasuredNegative: hUnmNeg,
+  });
 
   const negRejected = negResults.filter((r) => !r.fullTaskSucceeded).length;
   const negFalsePositives = negResults.filter((r) => r.fullTaskSucceeded).length;
@@ -685,27 +869,69 @@ export async function runSelfCheck(): Promise<SelfCheckReport> {
       failed: posFailed,
       results: posResults,
     },
+    fullMatrix: {
+      positives20: {
+        total: FULL_POSITIVE_FIXTURES_20.length,
+        passed: matTp,
+        failed: matFn,
+        unmeasured: matUnmPos,
+      },
+      negatives40Plus: {
+        total: FULL_NEGATIVE_FIXTURES_40_PLUS.length,
+        rejected: matTn + matUnmNeg,
+        falsePositiveCount: matFp,
+        unmeasured: matUnmNeg,
+      },
+      openEndedReview: {
+        total: openEndedResults.length,
+        correctlyFlagged: openEndedResults.filter((r) => r.passedControl).length,
+        falsePositiveCount: openEndedResults.filter((r) => r.fullTaskSucceeded).length,
+        results: openEndedResults,
+      },
+      confusionMatrix: matConfusion,
+    },
+    holdoutSuite: {
+      positives: {
+        total: holdPosResults.length,
+        passed: hTp,
+        failed: hFn,
+        unmeasured: hUnmPos,
+        results: holdPosResults,
+      },
+      negatives: {
+        total: holdNegResults.length,
+        rejected: hTn + hUnmNeg,
+        falsePositiveCount: hFp,
+        unmeasured: hUnmNeg,
+        results: holdNegResults,
+      },
+      confusionMatrix: holdConfusion,
+    },
     allControlsPassed:
       negFalsePositives === 0 &&
       negCatMatched === negResults.length &&
-      posFailed === 0,
+      posFailed === 0 &&
+      matFp === 0 &&
+      matFn === 0 &&
+      matUnmPos === 0 &&
+      matUnmNeg === 0 &&
+      openEndedResults.every((r) => r.passedControl) &&
+      hFp === 0 &&
+      hFn === 0 &&
+      hUnmPos === 0 &&
+      hUnmNeg === 0,
   };
 }
 
 /**
- * Spawns `evaluation/isolatedEvalWorker.ts` inside a credential-stripped child process.
- * Strips OPENAI_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY, AI_API_KEY,
- * and all *SECRET* / *TOKEN* / *KEY* env vars before spawning.
+ * Spawns `evaluation/isolatedEvalWorker.ts` inside a credential-stripped child process
+ * using `node --import tsx` (avoiding tsx CLI IPC pipe issues in restricted sandboxes).
  */
 export async function invokeIsolatedWorker(
   request: IsolatedWorkerRequest,
-  timeoutMs = 20_000,
+  timeoutMs = 30_000,
 ): Promise<IsolatedWorkerResponse> {
-  const tsxCli = path.join(EXPERIMENT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   const workerScript = path.join(EXPERIMENT_ROOT, 'evaluation', 'isolatedEvalWorker.ts');
-  if (!fs.existsSync(tsxCli)) {
-    throw new Error(`tsx CLI not found at ${tsxCli}`);
-  }
   if (!fs.existsSync(workerScript)) {
     throw new Error(`isolatedEvalWorker.ts not found at ${workerScript}`);
   }
@@ -713,7 +939,7 @@ export async function invokeIsolatedWorker(
   const sanitizedEnv = buildSanitizedChildEnv(process.env);
 
   return new Promise<IsolatedWorkerResponse>((resolve, reject) => {
-    const child = spawn(process.execPath, [tsxCli, workerScript], {
+    const child = spawn(process.execPath, ['--import', 'tsx', workerScript], {
       cwd: EXPERIMENT_ROOT,
       env: sanitizedEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -765,7 +991,6 @@ export async function invokeIsolatedWorker(
         );
         return;
       }
-      // Parse the last JSON line in case runtime emitted non-JSON diagnostic lines
       const lines = trimmedOut.split(/\r?\n/).filter((l) => l.trim().length > 0);
       const lastLine = lines[lines.length - 1];
       try {

@@ -29,6 +29,7 @@ export async function handleWorkerRequest(
           category: t.category,
           title: t.title,
           prompt: t.prompt,
+          verificationMode: t.verificationMode,
         })),
         envAudit,
       };

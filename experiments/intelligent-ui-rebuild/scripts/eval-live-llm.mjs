@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXPERIMENT_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-1');
-const OUT_PATH = path.join(OUT_DIR, 'live-llm-eval-phase00-1.json');
+const OUT_DIR = path.join(REPO_ROOT, 'var', 'verify', 'genui-rebuild-phase00-2');
+const OUT_PATH = path.join(OUT_DIR, 'live-llm-eval-phase00-2.json');
 
 const EXPLICIT_STRIPPED_ENV_KEYS = new Set([
   'OPENAI_API_KEY',
@@ -79,14 +79,14 @@ function buildSanitizedChildEnv(parentEnv = process.env) {
 }
 
 /**
- * Invokes `evaluation/isolatedEvalWorker.ts` via local `tsx` in a credential-stripped child process.
+ * Invokes `evaluation/isolatedEvalWorker.ts` via `node --import tsx` in a credential-stripped child process
+ * (avoiding tsx CLI IPC pipe issues in restricted environments).
  */
-function callIsolatedEvalWorker(request, timeoutMs = 30_000) {
-  const tsxCli = path.join(EXPERIMENT_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+function callIsolatedEvalWorker(request, timeoutMs = 45_000) {
   const workerScript = path.join(EXPERIMENT_ROOT, 'evaluation', 'isolatedEvalWorker.ts');
 
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [tsxCli, workerScript], {
+    const child = spawn(process.execPath, ['--import', 'tsx', workerScript], {
       cwd: EXPERIMENT_ROOT,
       env: buildSanitizedChildEnv(process.env),
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -239,7 +239,7 @@ async function main() {
 
   if (!apiKey) {
     const report = {
-      schemaVersion: 'genui-eval-phase00-1-v1',
+      schemaVersion: 'genui-eval-phase00-2-v1',
       generatedAt: new Date().toISOString(),
       evaluatorSelfCheck,
       liveModelEvaluation: {
@@ -254,6 +254,7 @@ async function main() {
           taskId: t.id,
           category: t.category,
           title: t.title,
+          verificationMode: t.verificationMode,
           outcome: 'NOT_RUN',
           providerStatus: 'NOT_RUN',
         })),
@@ -279,6 +280,8 @@ async function main() {
               passed: evaluatorSelfCheck.positiveControls.passed,
               failed: evaluatorSelfCheck.positiveControls.failed,
             },
+            fullMatrixConfusion: evaluatorSelfCheck.fullMatrix?.confusionMatrix ?? null,
+            holdoutConfusion: evaluatorSelfCheck.holdoutSuite?.confusionMatrix ?? null,
             envIsolationVerified: evaluatorSelfCheck.envAudit?.strippedVerified ?? false,
           },
         },
