@@ -7,11 +7,15 @@ import {
 } from '../protocol/index.ts';
 import { compileCompleteSource } from '../compiler/index.ts';
 import {
+  computeHandlerSignature,
+  extractProgramBlockFingerprints,
   findEventDescriptor,
   isContinuousInputEvent,
   parseEventId,
+  resolveSafeDiscreteBindEventId,
   resolveSemanticRebindEventId,
 } from '../runtime/eventBinding.ts';
+import { BlockDeltaAssembler, IncrementalCompilerSession } from '../compiler/index.ts';
 import { QuickJsSandboxHost } from '../runtime/quickjsSandbox.ts';
 import { SandboxWorkerClient } from '../runtime/scheduler.ts';
 
@@ -210,5 +214,207 @@ describe('Phase 03 Version-Switch Race & Semantic Event Rebinding', () => {
     expect(client.getTelemetry().coalescedUpdates).toBe(2);
     client.terminate();
     await Promise.allSettled(pending);
+  });
+
+  it('extracts real // blk-N (kind) markers and computes stable handler signatures', () => {
+    const baseSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\nconst raised = n * 2;\n:::\n\n<Stack>\n  <Text>{"$" + raised}</Text>\n  <button onClick={() => setN(n + 1)}>Sell A</button>\n</Stack>`;
+    const appendedSrc = `${baseSrc}\n\nTrailing markdown paragraph explaining cookies.\n\n:::js\nconst unrelatedLater = 42;\n:::\n\n<Badge tone="info">{"later-" + unrelatedLater}</Badge>`;
+    const modifiedHandlerSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\nconst raised = n * 2;\n:::\n\n<Stack>\n  <Text>{"$" + raised}</Text>\n  <button onClick={() => setN(n + 5)}>Sell A</button>\n</Stack>`;
+    const modifiedPriorJsSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\nconst step = 3;\nconst raised = n * 2;\n:::\n\n<Stack>\n  <Text>{"$" + raised}</Text>\n  <button onClick={() => setN(n + 1)}>Sell A</button>\n</Stack>`;
+
+    const { prog: pBase } = compileVersion(baseSrc, 'sig-test', 1);
+    const { prog: pAppended } = compileVersion(appendedSrc, 'sig-test', 2);
+    const { prog: pModHandler } = compileVersion(modifiedHandlerSrc, 'sig-test', 3);
+    const { prog: pModJs } = compileVersion(modifiedPriorJsSrc, 'sig-test', 4);
+
+    const fpBase = extractProgramBlockFingerprints(pBase.code);
+    const fpAppended = extractProgramBlockFingerprints(pAppended.code);
+    const fpModHandler = extractProgramBlockFingerprints(pModHandler.code);
+    const fpModJs = extractProgramBlockFingerprints(pModJs.code);
+
+    expect(fpBase.size).toBeGreaterThanOrEqual(3);
+    expect(fpBase.get('blk-1')?.kind).toBe('js');
+    expect(fpBase.get('blk-2')?.kind).toBe('jsx');
+
+    const btnNodeId = 'blk-2:Button:1.0';
+    const sigBase = computeHandlerSignature(fpBase, btnNodeId);
+    const sigAppended = computeHandlerSignature(fpAppended, btnNodeId);
+    const sigModHandler = computeHandlerSignature(fpModHandler, btnNodeId);
+    const sigModJs = computeHandlerSignature(fpModJs, btnNodeId);
+
+    expect(sigBase).toBeTruthy();
+    // Appending markdown/JS/JSX AFTER the button block MUST preserve its handler signature
+    expect(sigAppended).toBe(sigBase);
+    // Changing the owning JSX handler OR any lexically preceding JS block MUST change the signature
+    expect(sigModHandler).not.toBe(sigBase);
+    expect(sigModJs).not.toBe(sigBase);
+  });
+
+  it('resolveSafeDiscreteBindEventId binds ONLY identical semantic + compiled signature buttons', async () => {
+    const host = await QuickJsSandboxHost.create();
+    hosts.push(host);
+
+    const baseSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\nconst raised = n * 2;\n:::\n\n<Stack>\n  <Text>{"$" + raised}</Text>\n  <button onClick={() => setN(n + 1)}>Sell A</button>\n</Stack>`;
+    const appendedSrc = `${baseSrc}\n\n${'Extra explanation prose. '.repeat(120)}`;
+    const handlerChangedSrc = baseSrc.replace('setN(n + 1)', 'setN(n + 5)');
+    const relabeledSrc = baseSrc.replace('>Sell A<', '>Buy A<');
+    const deletedSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\n:::\n\n<Stack>\n  <Text>{"$" + n * 2}</Text>\n</Stack>`;
+    const priorJsChangedSrc = baseSrc.replace('const raised = n * 2;', 'const raised = n * 3;');
+
+    const { prog: p1 } = compileVersion(baseSrc, 'disc-safe', 1);
+    const { prog: p2 } = compileVersion(appendedSrc, 'disc-safe', 2);
+    const { prog: p3 } = compileVersion(handlerChangedSrc, 'disc-safe', 3);
+    const { prog: p4 } = compileVersion(relabeledSrc, 'disc-safe', 4);
+    const { prog: p5 } = compileVersion(deletedSrc, 'disc-safe', 5);
+    const { prog: p6 } = compileVersion(priorJsChangedSrc, 'disc-safe', 6);
+
+    const r1 = host.loadProgram(p1);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    const findBtn = (n: VNode): VNode | undefined =>
+      n.component === 'Button' ? n : n.children?.map(findBtn).find(Boolean);
+    const v1Btn = findBtn(r1.value.tree)!;
+    const desc = findEventDescriptor(r1.value.tree, v1Btn.events!.onClick)!;
+    const fp1 = extractProgramBlockFingerprints(p1.code);
+    const sig1 = computeHandlerSignature(fp1, desc.nodeId)!;
+    expect(sig1).toBeTruthy();
+
+    // Appended trailing prose -> SAFE to bind
+    const r2 = host.loadProgram(p2);
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    const bound = resolveSafeDiscreteBindEventId(
+      r2.value.tree,
+      desc,
+      sig1,
+      extractProgramBlockFingerprints(p2.code),
+    );
+    expect(bound).toBe(findBtn(r2.value.tree)!.events!.onClick);
+    expect(resolveSafeDiscreteBindEventId(r2.value.tree, desc, null, extractProgramBlockFingerprints(p2.code))).toBeNull();
+
+    // Handler logic changed -> REFUSED
+    const r3 = host.loadProgram(p3);
+    expect(r3.ok).toBe(true);
+    if (!r3.ok) return;
+    expect(resolveSafeDiscreteBindEventId(r3.value.tree, desc, sig1, extractProgramBlockFingerprints(p3.code))).toBeNull();
+
+    // Label changed -> REFUSED
+    const r4 = host.loadProgram(p4);
+    expect(r4.ok).toBe(true);
+    if (!r4.ok) return;
+    expect(resolveSafeDiscreteBindEventId(r4.value.tree, desc, sig1, extractProgramBlockFingerprints(p4.code))).toBeNull();
+
+    // Button deleted -> REFUSED
+    const r5 = host.loadProgram(p5);
+    expect(r5.ok).toBe(true);
+    if (!r5.ok) return;
+    expect(resolveSafeDiscreteBindEventId(r5.value.tree, desc, sig1, extractProgramBlockFingerprints(p5.code))).toBeNull();
+
+    // Preceding JS block changed -> REFUSED
+    const r6 = host.loadProgram(p6);
+    expect(r6.ok).toBe(true);
+    if (!r6.ok) return;
+    expect(resolveSafeDiscreteBindEventId(r6.value.tree, desc, sig1, extractProgramBlockFingerprints(p6.code))).toBeNull();
+  });
+
+  it('preserves all 24 discrete clicks across real incremental 45-char chunks (+4000 prose) while keeping raw stale events rejected', async () => {
+    const host = await QuickJsSandboxHost.create();
+    hosts.push(host);
+
+    const identity = createStateIdentity({
+      conversationId: 'bake-stream',
+      messageId: 'msg-bake-4000',
+      stateNamespace: 'ns-bake-4000',
+    });
+    const baseSrc = `## Bake sale\n\n:::js\nconst [n, setN] = useState(10);\nconst raised = n * 2;\n:::\n\n<Stack variant="card" padding={14} gap={10}>\n  <Grid columns={2} gap={10}>\n    <Metric label="Cookies (A)" value={String(n)} />\n    <Metric label="Raised (A)" value={"$" + raised} />\n  </Grid>\n  <Row gap={8}>\n    <button onClick={() => setN(n + 1)}>Sell A</button>\n    <Button variant="ghost" size="sm" onClick={() => setN(10)}>Reset A</Button>\n  </Row>\n</Stack>`;
+    const tail = Array.from(
+      { length: 40 },
+      (_, i) => `Paragraph ${i + 1}: Freshly baked cookies are tracked with live interactive state while streaming continues cleanly without interrupting user clicks.`,
+    ).join('\n\n');
+    const fullSource = `${baseSrc}\n\n${tail}`;
+    expect(tail.length).toBeGreaterThanOrEqual(4000);
+
+    const session = new IncrementalCompilerSession(identity);
+    const assembler = new BlockDeltaAssembler(identity);
+    const findSell = (n: VNode): VNode | undefined => {
+      if (n.component === 'Button' && n.props.label === 'Sell A') return n;
+      return n.children?.map(findSell).find(Boolean);
+    };
+
+    let currentInst: ReturnType<QuickJsSandboxHost['loadProgram']> | null = null;
+    let currentFps = new Map<string, ReturnType<typeof extractProgramBlockFingerprints> extends Map<string, infer V> ? V : never>();
+    let originDesc: ReturnType<typeof findEventDescriptor> = null;
+    let originSig: string | null = null;
+    let originEventId: string | null = null;
+    let originVersion = 0;
+    let clicksExecuted = 0;
+    let seq = 0;
+
+    for (let i = 0; i < fullSource.length; i += 45) {
+      const chunk = fullSource.slice(i, i + 45);
+      const isLast = i + 45 >= fullSource.length;
+      const step = session.pushChunk(chunk, isLast);
+      if (step.delta.ops.length === 0 && !isLast) continue;
+      const assembled = assembler.apply(step.delta);
+      if (!assembled.program) continue;
+
+      const loaded = host.loadProgram(assembled.program);
+      expect(loaded.ok).toBe(true);
+      if (!loaded.ok) return;
+      currentInst = loaded;
+      currentFps = extractProgramBlockFingerprints(assembled.program.code);
+
+      const sellBtn = findSell(loaded.value.tree);
+      if (sellBtn?.events?.onClick && clicksExecuted < 24) {
+        if (!originDesc) {
+          originDesc = findEventDescriptor(loaded.value.tree, sellBtn.events.onClick);
+          originSig = computeHandlerSignature(currentFps, originDesc!.nodeId);
+          originEventId = sellBtn.events.onClick;
+          originVersion = loaded.value.programVersion;
+        }
+        // Verify a raw stale event from originVersion is STILL rejected after upgrade
+        if (loaded.value.programVersion > originVersion && clicksExecuted === 1) {
+          const rawStale = host.dispatchEvent({
+            protocolVersion: PROTOCOL_VERSION_TAG,
+            identity,
+            programVersion: originVersion,
+            eventId: originEventId!,
+            eventSequence: ++seq,
+            dispatchedAt: Date.now(),
+          });
+          expect(rawStale.ok).toBe(false);
+          if (!rawStale.ok) expect(rawStale.error.errorCode).toBe('REVOKED_EVENT_VERSION');
+        }
+
+        const safeId =
+          loaded.value.programVersion === originVersion
+            ? originEventId!
+            : resolveSafeDiscreteBindEventId(loaded.value.tree, originDesc!, originSig, currentFps);
+        expect(safeId).toBeTruthy();
+
+        const res = host.dispatchEvent({
+          protocolVersion: PROTOCOL_VERSION_TAG,
+          identity,
+          programVersion: loaded.value.programVersion,
+          eventId: safeId!,
+          eventSequence: ++seq,
+          dispatchedAt: Date.now(),
+        });
+        expect(res.ok).toBe(true);
+        if (res.ok) {
+          currentInst = res;
+          clicksExecuted += 1;
+        }
+      }
+    }
+
+    session.dispose();
+    expect(clicksExecuted).toBe(24);
+    expect(currentInst && currentInst.ok).toBe(true);
+    if (currentInst && currentInst.ok) {
+      const dump = textDump(currentInst.value.tree);
+      expect(dump).toContain('$68');
+      expect(dump).toContain('34');
+    }
   });
 });

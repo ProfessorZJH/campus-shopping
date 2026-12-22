@@ -13,20 +13,18 @@ import {
 } from '../../protocol/index.ts';
 import type { SandboxWorkerClient, WorkerLane } from '../../runtime/scheduler.ts';
 import {
+  computeHandlerSignature,
+  extractProgramBlockFingerprints,
   findEventDescriptor,
   isContinuousInputEvent,
+  parseEventId,
+  resolveSafeDiscreteBindEventId,
   resolveSemanticRebindEventId,
   type EventSourceDescriptor,
+  type ProgramBlockFingerprint,
 } from '../../runtime/eventBinding.ts';
 import GenUiNodeRenderer from './GenUiNodeRenderer.vue';
 import IuiAlert from './primitives/IuiAlert.vue';
-
-interface PendingContinuousRebind {
-  source: EventSourceDescriptor;
-  payload: SafePropValue | undefined;
-  targetMinVersion: number;
-  originalError: RuntimeError;
-}
 
 const props = defineProps<{
   identity: StateIdentity;
@@ -43,8 +41,37 @@ const emit = defineEmits<{
 const instruction = ref<RenderInstruction | null>(null);
 const lastError = ref<RuntimeError | null>(null);
 let eventSequence = 0;
-let pendingRebinds = new Map<string, PendingContinuousRebind>();
-let applyingLoadCount = 0;
+let blockFingerprints: Map<string, ProgramBlockFingerprint> = new Map();
+/**
+ * Bounded history of the last few committed snapshots for this message so that a DOM
+ * click carrying `v1:node:evt` that fires just after `instruction.value` flipped to `v2`
+ * (before Vue finishes patching the button's `eventId`) can still be verified against
+ * its exact origin semantic descriptor AND handler/JS fingerprint before binding.
+ */
+const MAX_RECENT_SNAPSHOTS = 4;
+let recentSnapshots: Array<{
+  programVersion: number;
+  tree: RenderInstruction['tree'];
+  fingerprints: Map<string, ProgramBlockFingerprint>;
+}> = [];
+/**
+ * Per-message FIFO serial coordinator uniting `applyProgramUpdate` and `handleDispatch`.
+ * Guarantees:
+ * - No `loadProgram` ever races concurrently with `dispatchEvent` on this message.
+ * - Every discrete click is executed AT MOST ONCE in exact user click order.
+ * - If a streaming `loadProgram` was already in-flight when a click fired, the click binds
+ *   to the newly committed version ONLY when its semantic identity AND compiled handler/JS
+ *   signature are byte-for-byte identical.
+ */
+let messageChain: Promise<unknown> = Promise.resolve();
+let queuedContinuousMap = new Map<string, { payload: SafePropValue | undefined; source: EventSourceDescriptor }>();
+
+function recordSnapshot(inst: RenderInstruction, fps: Map<string, ProgramBlockFingerprint>) {
+  recentSnapshots = [
+    ...recentSnapshots.filter((s) => s.programVersion !== inst.programVersion),
+    { programVersion: inst.programVersion, tree: inst.tree, fingerprints: fps },
+  ].slice(-MAX_RECENT_SNAPSHOTS);
+}
 
 watch(
   () => isolateKeyOf(props.identity),
@@ -52,7 +79,10 @@ watch(
     instruction.value = null;
     lastError.value = null;
     eventSequence = 0;
-    pendingRebinds.clear();
+    blockFingerprints = new Map();
+    recentSnapshots = [];
+    messageChain = Promise.resolve();
+    queuedContinuousMap.clear();
   },
 );
 
@@ -67,27 +97,20 @@ onErrorCaptured((err) => {
   return false;
 });
 
-function rebindKey(source: EventSourceDescriptor): string {
+function continuousKey(source: EventSourceDescriptor): string {
   return `${source.nodeId}:${source.eventName}`;
 }
 
-async function flushPendingRebinds(latest: RenderInstruction): Promise<void> {
-  if (pendingRebinds.size === 0) return;
-  const entries = Array.from(pendingRebinds.entries());
-  for (const [k, pending] of entries) {
-    if (latest.programVersion < pending.targetMinVersion) continue;
-    pendingRebinds.delete(k);
-    const reboundEventId = resolveSemanticRebindEventId(latest.tree, pending.source);
-    if (!reboundEventId) {
-      // Control was deleted, replaced, or its semantic label changed -> NEVER blindly replay!
-      emit('error', pending.originalError);
-      continue;
-    }
-    await sendDispatchInternal(reboundEventId, pending.payload, pending.source, false);
-  }
+function enqueueSerial<T>(task: () => Promise<T>): Promise<T> {
+  const next = messageChain.then(task, task);
+  messageChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
-async function applyProgramUpdate(
+function applyProgramUpdate(
   update: ProgramUpdate,
   options?: { lane?: WorkerLane },
 ): Promise<RenderInstruction | null> {
@@ -99,118 +122,150 @@ async function applyProgramUpdate(
     });
     lastError.value = err;
     emit('error', err);
-    return null;
+    return Promise.resolve(null);
   }
-  applyingLoadCount += 1;
-  try {
-    const res = await props.client.loadProgram(update, undefined, {
-      lane: options?.lane ?? props.lane,
-    });
-    if (instruction.value && res.programVersion < instruction.value.programVersion) {
-      return instruction.value;
+  return enqueueSerial(async () => {
+    try {
+      const res = await props.client.loadProgram(update, undefined, {
+        lane: options?.lane ?? props.lane,
+      });
+      if (instruction.value && res.programVersion < instruction.value.programVersion) {
+        return instruction.value;
+      }
+      blockFingerprints = extractProgramBlockFingerprints(update.code);
+      recordSnapshot(res, blockFingerprints);
+      lastError.value = null;
+      instruction.value = res;
+      emit('instruction', res);
+      return res;
+    } catch (err) {
+      const rtErr = (err && typeof err === 'object' && 'errorCode' in err
+        ? err
+        : createRuntimeError({
+            identity: props.identity,
+            errorCode: 'RUNTIME_ERROR',
+            message: err instanceof Error ? err.message : String(err),
+          })) as RuntimeError;
+      if (!rtErr.preservedLastValid || !instruction.value) {
+        lastError.value = rtErr;
+      }
+      emit('error', rtErr);
+      throw rtErr;
     }
-    lastError.value = null;
-    instruction.value = res;
-    emit('instruction', res);
-    await flushPendingRebinds(res);
-    return instruction.value;
-  } catch (err) {
-    const rtErr = (err && typeof err === 'object' && 'errorCode' in err
-      ? err
-      : createRuntimeError({
-          identity: props.identity,
-          errorCode: 'RUNTIME_ERROR',
-          message: err instanceof Error ? err.message : String(err),
-        })) as RuntimeError;
-    if (!rtErr.preservedLastValid || !instruction.value) {
-      lastError.value = rtErr;
-    }
-    emit('error', rtErr);
-    throw rtErr;
-  } finally {
-    applyingLoadCount = Math.max(0, applyingLoadCount - 1);
-  }
+  });
 }
 
-async function sendDispatchInternal(
-  eventId: string,
-  payload: SafePropValue | undefined,
-  sourceDesc: EventSourceDescriptor | null,
-  allowRebind: boolean,
-): Promise<void> {
-  if (!instruction.value) return;
-  const targetVersion = instruction.value.programVersion;
-  const isContinuous = sourceDesc ? isContinuousInputEvent(sourceDesc.component, sourceDesc.eventName) : false;
-  const coalesceKey = isContinuous && sourceDesc ? rebindKey(sourceDesc) : undefined;
+function handleDispatch(eventId: string, payload?: SafePropValue): Promise<void> {
+  const snapshotInst = instruction.value;
+  if (!snapshotInst) return Promise.resolve();
 
-  eventSequence += 1;
-  const dispatch: EventDispatch = {
-    protocolVersion: PROTOCOL_VERSION_TAG,
-    identity: props.identity,
-    programVersion: targetVersion,
-    eventId,
-    eventSequence,
-    dispatchedAt: Date.now(),
-    ...(payload !== undefined ? { payload } : {}),
-  };
-  emit('event', dispatch);
-
-  try {
-    const res = await props.client.dispatchEvent(dispatch, { coalesceKey });
-    if (instruction.value && res.programVersion < instruction.value.programVersion) {
-      return;
-    }
-    lastError.value = null;
-    instruction.value = res;
-    emit('instruction', res);
-  } catch (err) {
-    const rtErr = (err && typeof err === 'object' && 'errorCode' in err
-      ? err
-      : createRuntimeError({
-          identity: props.identity,
-          errorCode: 'RUNTIME_ERROR',
-          message: err instanceof Error ? err.message : String(err),
-        })) as RuntimeError;
-
-    // Safe single-shot semantic rebinding ONLY for continuous input controls on REVOKED_EVENT_VERSION.
-    // Discrete actions (Button:onClick, BarChart:onSelect) are NEVER blindly replayed.
-    if (
-      allowRebind &&
-      rtErr.errorCode === 'REVOKED_EVENT_VERSION' &&
-      sourceDesc &&
-      isContinuous
-    ) {
-      const minVer = rtErr.activeProgramVersion ?? targetVersion + 1;
-      if (instruction.value && instruction.value.programVersion >= minVer) {
-        const reboundId = resolveSemanticRebindEventId(instruction.value.tree, sourceDesc);
-        if (reboundId) {
-          await sendDispatchInternal(reboundId, payload, sourceDesc, false);
-          return;
+  let originVersion = snapshotInst.programVersion;
+  let sourceDesc = findEventDescriptor(snapshotInst.tree, eventId);
+  let originFingerprints = blockFingerprints;
+  if (!sourceDesc) {
+    const parsed = parseEventId(eventId);
+    if (parsed) {
+      const originSnap = recentSnapshots.find((s) => s.programVersion === parsed.version);
+      if (originSnap) {
+        const recovered = findEventDescriptor(originSnap.tree, eventId);
+        if (recovered) {
+          originVersion = originSnap.programVersion;
+          sourceDesc = recovered;
+          originFingerprints = originSnap.fingerprints;
         }
-        // Control disappeared or semantically changed -> reject honestly!
-      } else if (applyingLoadCount > 0) {
-        // Store latest value waiting for in-flight applyProgramUpdate(minVer) to resolve
-        pendingRebinds.set(rebindKey(sourceDesc), {
-          source: sourceDesc,
-          payload,
-          targetMinVersion: minVer,
-          originalError: rtErr,
-        });
-        return;
+      }
+    }
+  }
+  const isContinuous = sourceDesc ? isContinuousInputEvent(sourceDesc.component, sourceDesc.eventName) : false;
+  const originSignature = sourceDesc ? computeHandlerSignature(originFingerprints, sourceDesc.nodeId) : null;
+
+  // Coalesce ONLY queued continuous inputs (latest value wins); NEVER coalesce discrete clicks!
+  if (isContinuous && sourceDesc) {
+    const ck = continuousKey(sourceDesc);
+    const alreadyQueued = queuedContinuousMap.has(ck);
+    queuedContinuousMap.set(ck, { payload, source: sourceDesc });
+    if (alreadyQueued) {
+      return Promise.resolve();
+    }
+  }
+
+  return enqueueSerial(async () => {
+    const current = instruction.value;
+    if (!current) return;
+
+    let effectivePayload = payload;
+    let effectiveEventId = eventId;
+    let effectiveVersion = originVersion;
+
+    if (isContinuous && sourceDesc) {
+      const ck = continuousKey(sourceDesc);
+      const latest = queuedContinuousMap.get(ck);
+      queuedContinuousMap.delete(ck);
+      if (latest) {
+        effectivePayload = latest.payload;
       }
     }
 
-    if (!rtErr.preservedLastValid || !instruction.value) {
-      lastError.value = rtErr;
+    // If an in-flight program update committed while this event waited in the serial lane,
+    // bind ONLY when semantic identity (and for discrete actions, exact handler/JS fingerprint)
+    // matches identically. Otherwise leave original version/eventId so QuickJS rejects honestly!
+    if (current.programVersion !== originVersion && sourceDesc) {
+      if (isContinuous) {
+        const rebound = resolveSemanticRebindEventId(current.tree, sourceDesc);
+        if (rebound) {
+          effectiveEventId = rebound;
+          effectiveVersion = current.programVersion;
+        }
+      } else {
+        const safeDiscrete = resolveSafeDiscreteBindEventId(
+          current.tree,
+          sourceDesc,
+          originSignature,
+          blockFingerprints,
+        );
+        if (safeDiscrete) {
+          effectiveEventId = safeDiscrete;
+          effectiveVersion = current.programVersion;
+        }
+      }
     }
-    emit('error', rtErr);
-  }
-}
 
-async function handleDispatch(eventId: string, payload?: SafePropValue): Promise<void> {
-  if (!instruction.value) return;
-  const sourceDesc = findEventDescriptor(instruction.value.tree, eventId);
-  await sendDispatchInternal(eventId, payload, sourceDesc, true);
+    eventSequence += 1;
+    const dispatch: EventDispatch = {
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: props.identity,
+      programVersion: effectiveVersion,
+      eventId: effectiveEventId,
+      eventSequence,
+      dispatchedAt: Date.now(),
+      ...(effectivePayload !== undefined ? { payload: effectivePayload } : {}),
+    };
+    emit('event', dispatch);
+
+    try {
+      const res = await props.client.dispatchEvent(dispatch, {
+        coalesceKey: isContinuous && sourceDesc ? continuousKey(sourceDesc) : undefined,
+      });
+      if (instruction.value && res.programVersion < instruction.value.programVersion) {
+        return;
+      }
+      lastError.value = null;
+      instruction.value = res;
+      emit('instruction', res);
+    } catch (err) {
+      const rtErr = (err && typeof err === 'object' && 'errorCode' in err
+        ? err
+        : createRuntimeError({
+            identity: props.identity,
+            errorCode: 'RUNTIME_ERROR',
+            message: err instanceof Error ? err.message : String(err),
+          })) as RuntimeError;
+      if (!rtErr.preservedLastValid || !instruction.value) {
+        lastError.value = rtErr;
+      }
+      emit('error', rtErr);
+    }
+  });
 }
 
 defineExpose({
