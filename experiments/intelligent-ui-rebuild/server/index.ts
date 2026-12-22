@@ -189,6 +189,10 @@ export function createExperimentServer(): http.Server {
       const messageId = urlObj.searchParams.get('messageId') ?? `msg-${streamId}`;
       const useBarrier = urlObj.searchParams.get('barrier') !== 'false';
       const chunkDelayMs = Math.min(2000, Math.max(0, Number(urlObj.searchParams.get('chunkDelayMs') ?? '30')));
+      const componentDelayMs = Math.min(2000, Math.max(0, Number(urlObj.searchParams.get('componentDelayMs') ?? '0')));
+      const completionDelayMs = Math.min(2000, Math.max(0, Number(urlObj.searchParams.get('completionDelayMs') ?? String(chunkDelayMs))));
+      const asyncLatencyOverride = urlObj.searchParams.get('asyncLatencyMs');
+      const asyncLatencyMs = asyncLatencyOverride !== null ? Math.min(2000, Math.max(0, Number(asyncLatencyOverride))) : null;
 
       const scenario = getScenarioById(scenarioId);
       if (!scenario) {
@@ -227,6 +231,8 @@ export function createExperimentServer(): http.Server {
         scenarioId,
         totalBatches: batches.length,
         useBarrier,
+        componentDelayMs,
+        completionDelayMs,
         serverTimestamp: Date.now(),
       });
 
@@ -252,11 +258,15 @@ export function createExperimentServer(): http.Server {
                 source: 'experimental-async-fixture',
                 latencyMs: 80,
               };
-              await delay(fixture.latencyMs);
+              const waitMs = asyncLatencyMs !== null ? asyncLatencyMs : fixture.latencyMs;
+              if (waitMs > 0) await delay(waitMs);
               if (closed || res.writableEnded) return;
               const patch: AsyncResourcePatch = {
+                protocolVersion: update.protocolVersion,
                 messageId,
                 resourceId: ar.resourceId,
+                resourceVersion: 1,
+                minProgramVersion: update.programVersion,
                 status: 'ready',
                 data: {
                   title: fixture.title,
@@ -289,8 +299,9 @@ export function createExperimentServer(): http.Server {
                 messageId,
                 serverTimestamp: Date.now(),
               });
-            } else if (chunkDelayMs > 0) {
-              await delay(chunkDelayMs);
+            } else {
+              const d = i === 0 && batches.length >= 3 ? componentDelayMs : completionDelayMs;
+              if (d > 0) await delay(d);
             }
           }
         }

@@ -118,8 +118,11 @@ export interface AsyncResourceDescriptor {
 }
 
 export interface AsyncResourcePatch {
+  protocolVersion?: typeof PROTOCOL_VERSION;
   messageId: string;
   resourceId: string;
+  resourceVersion?: number;
+  minProgramVersion?: number;
   status: 'loading' | 'ready' | 'error';
   data?: Record<string, SafePropValue>;
   error?: string;
@@ -166,7 +169,10 @@ export interface ReconcileStats {
 export interface RenderInstruction {
   protocolVersion: typeof PROTOCOL_VERSION;
   messageId: string;
+  instanceId?: string;
   programVersion: number;
+  idempotentReplay?: boolean;
+  skippedVersions?: number[];
   tree: VNode;
   activeEventIds: string[];
   patches: PatchOp[];
@@ -193,6 +199,13 @@ export interface CapabilityResult {
 
 export type SecurityErrorCode =
   | 'OVERSIZED_MESSAGE'
+  | 'INVALID_PROTOCOL_ENVELOPE'
+  | 'VERSION_REGRESSION'
+  | 'VERSION_CONTENT_CONFLICT'
+  | 'VERSION_GAP_REJECTED'
+  | 'MESSAGE_DISPOSED'
+  | 'STALE_ASYNC_RESOURCE'
+  | 'WORKER_CRASHED'
   | 'UNKNOWN_COMPONENT'
   | 'FORBIDDEN_PROP'
   | 'INVALID_PROP_VALUE'
@@ -211,10 +224,15 @@ export interface SandboxError {
   message: string;
   messageId: string;
   programVersion?: number;
+  activeProgramVersion?: number;
+  preservedLastValid?: boolean;
 }
+
+export type VersionGapPolicy = 'allow_monotonic_with_warning' | 'strict_sequential';
 
 export interface RuntimeLimits {
   memoryLimitBytes?: number;
   stackSizeBytes?: number;
   cpuBudgetMs?: number;
+  versionGapPolicy?: VersionGapPolicy;
 }

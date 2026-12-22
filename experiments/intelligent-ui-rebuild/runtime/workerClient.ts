@@ -32,12 +32,14 @@ export class SandboxWorkerClient {
   private worker: Worker | null = null;
   private reqId = 1;
   private pending = new Map<number, PendingCall>();
-  private initStartMs = 0;
+  private disposedMessageIds = new Set<string>();
+  private highestCommittedVersion = new Map<string, number>();
+  public workerGeneration = 0;
   public lastInitMs = 0;
 
   private ensureWorker(): Worker {
     if (this.worker) return this.worker;
-    this.initStartMs = performance.now();
+    this.workerGeneration += 1;
     const w = new Worker(new URL('./sandbox.worker.ts', import.meta.url), { type: 'module' });
     w.addEventListener('message', (ev: MessageEvent<WorkerResponse>) => {
       const res = ev.data;
@@ -52,7 +54,7 @@ export class SandboxWorkerClient {
       }
     });
     w.addEventListener('error', (err) => {
-      this.resetWorker('RUNTIME_ERROR', `Worker fatal error: ${err.message}`);
+      this.resetWorker('WORKER_CRASHED', `Worker fatal error: ${err.message}`);
     });
     this.worker = w;
     return w;
@@ -63,11 +65,23 @@ export class SandboxWorkerClient {
       this.worker.terminate();
       this.worker = null;
     }
+    // Mark all previously active messages as disposed on worker crash so stale traffic cannot silently revive them
+    for (const msgId of this.highestCommittedVersion.keys()) {
+      this.disposedMessageIds.add(msgId);
+    }
+    this.highestCommittedVersion.clear();
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
-      p.reject({ code, message: reason, messageId: p.messageId });
+      p.reject({ code, message: reason, messageId: p.messageId, preservedLastValid: false });
     }
     this.pending.clear();
+  }
+
+  /**
+   * Simulates a worker crash / watchdog recovery cycle (for browser recovery testing).
+   */
+  simulateWorkerCrashForTest(): void {
+    this.resetWorker('WORKER_CRASHED', 'Worker crashed and reset by host');
   }
 
   private call<T>(
@@ -120,15 +134,46 @@ export class SandboxWorkerClient {
   }
 
   async loadProgram(update: ProgramUpdate, limits?: RuntimeLimits): Promise<RenderInstruction> {
+    if (this.disposedMessageIds.has(update.messageId)) {
+      throw {
+        code: 'MESSAGE_DISPOSED',
+        message: `Message "${update.messageId}" was disposed on host client`,
+        messageId: update.messageId,
+        programVersion: update.programVersion,
+        preservedLastValid: false,
+      } satisfies SandboxError;
+    }
     const inst = await this.call<RenderInstruction>(
       { type: 'loadProgram', update, limits },
       update.messageId,
       2000,
     );
-    return this.hostRevalidate(inst);
+    const validated = this.hostRevalidate(inst);
+    const prevVer = this.highestCommittedVersion.get(update.messageId) ?? 0;
+    if (validated.programVersion < prevVer) {
+      throw {
+        code: 'VERSION_REGRESSION',
+        message: `Dropped late worker response v${validated.programVersion} < committed v${prevVer}`,
+        messageId: update.messageId,
+        programVersion: validated.programVersion,
+        activeProgramVersion: prevVer,
+        preservedLastValid: true,
+      } satisfies SandboxError;
+    }
+    this.highestCommittedVersion.set(update.messageId, validated.programVersion);
+    return validated;
   }
 
   async dispatchEvent(dispatch: EventDispatch): Promise<RenderInstruction> {
+    if (this.disposedMessageIds.has(dispatch.messageId)) {
+      throw {
+        code: 'MESSAGE_DISPOSED',
+        message: `Message "${dispatch.messageId}" was disposed`,
+        messageId: dispatch.messageId,
+        programVersion: dispatch.programVersion,
+        preservedLastValid: false,
+      } satisfies SandboxError;
+    }
     const inst = await this.call<RenderInstruction>(
       { type: 'dispatchEvent', dispatch },
       dispatch.messageId,
@@ -138,6 +183,14 @@ export class SandboxWorkerClient {
   }
 
   async patchAsyncResource(patch: AsyncResourcePatch): Promise<RenderInstruction | null> {
+    if (this.disposedMessageIds.has(patch.messageId)) {
+      throw {
+        code: 'MESSAGE_DISPOSED',
+        message: `Message "${patch.messageId}" was disposed`,
+        messageId: patch.messageId,
+        preservedLastValid: false,
+      } satisfies SandboxError;
+    }
     const inst = await this.call<RenderInstruction | null>(
       { type: 'patchAsyncResource', patch },
       patch.messageId,
@@ -151,6 +204,8 @@ export class SandboxWorkerClient {
   }
 
   async disposeMessage(messageId: string): Promise<boolean> {
+    this.disposedMessageIds.add(messageId);
+    this.highestCommittedVersion.delete(messageId);
     if (!this.worker) return false;
     return this.call<boolean>({ type: 'disposeMessage', messageId }, messageId, 1000);
   }

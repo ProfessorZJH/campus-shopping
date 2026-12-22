@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onErrorCaptured, ref } from 'vue';
+import { onBeforeUnmount, onErrorCaptured, ref, watch } from 'vue';
 import type {
   AsyncResourcePatch,
   ProgramUpdate,
@@ -44,6 +44,21 @@ const lastCompileMs = ref(0);
 const lastCachedBlocks = ref(0);
 const lastRecompiledBlocks = ref(0);
 const lastInteractionPaintMs = ref(0);
+let latestAppliedSeq = 0;
+let requestSeqCounter = 0;
+
+function resetForNewMessage() {
+  latestAppliedSeq = 0;
+  errorBox.value = null;
+  instruction.value = null;
+}
+
+watch(
+  () => props.messageId,
+  () => {
+    resetForNewMessage();
+  },
+);
 
 onErrorCaptured((err) => {
   errorBox.value = {
@@ -56,13 +71,31 @@ onErrorCaptured((err) => {
 
 async function applyProgramUpdate(update: ProgramUpdate): Promise<RenderInstruction | null> {
   if (update.messageId !== props.messageId) return null;
+  if (instruction.value && instruction.value.messageId === props.messageId && update.programVersion < instruction.value.programVersion) {
+    emit('timeline', {
+      ts: performance.now(),
+      kind: 'error',
+      programVersion: update.programVersion,
+      detail: `Rejected stale program v${update.programVersion} < committed v${instruction.value.programVersion}`,
+    });
+    return null;
+  }
+  const mySeq = ++requestSeqCounter;
   try {
+    const res = await props.client.loadProgram(update);
+    if (update.messageId !== props.messageId) return null;
+    if (
+      instruction.value &&
+      instruction.value.messageId === props.messageId &&
+      (res.programVersion < instruction.value.programVersion || mySeq < latestAppliedSeq)
+    ) {
+      return null;
+    }
+    latestAppliedSeq = mySeq;
     errorBox.value = null;
     lastCompileMs.value = update.compileMs;
     lastCachedBlocks.value = update.cachedBlocks;
     lastRecompiledBlocks.value = update.recompiledBlocks;
-    const res = await props.client.loadProgram(update);
-    if (update.messageId !== props.messageId) return null;
     instruction.value = res;
     emit('timeline', {
       ts: performance.now(),
@@ -85,7 +118,10 @@ async function applyProgramUpdate(update: ProgramUpdate): Promise<RenderInstruct
     const sbErr = (err && typeof err === 'object' && 'code' in err
       ? err
       : { code: 'RUNTIME_ERROR', message: String(err), messageId: props.messageId }) as SandboxError;
-    errorBox.value = sbErr;
+    // Preserve last valid committed UI when runtime reports preservedLastValid=true
+    if (!sbErr.preservedLastValid || !instruction.value || instruction.value.messageId !== props.messageId) {
+      errorBox.value = sbErr;
+    }
     emit('timeline', {
       ts: performance.now(),
       kind: 'error',
@@ -97,23 +133,32 @@ async function applyProgramUpdate(update: ProgramUpdate): Promise<RenderInstruct
 
 async function applyAsyncResource(patch: AsyncResourcePatch): Promise<void> {
   if (patch.messageId !== props.messageId) return;
+  const mySeq = ++requestSeqCounter;
   try {
     const res = await props.client.patchAsyncResource(patch);
     if (patch.messageId !== props.messageId) return;
     if (res) {
+      if (
+        instruction.value &&
+        instruction.value.messageId === props.messageId &&
+        (res.programVersion < instruction.value.programVersion || mySeq < latestAppliedSeq)
+      ) {
+        return;
+      }
+      latestAppliedSeq = mySeq;
       instruction.value = res;
       emit('timeline', {
         ts: performance.now(),
         kind: 'async_patch',
         programVersion: res.programVersion,
-        detail: `Async resource "${patch.resourceId}" -> ${patch.status}`,
+        detail: `Async resource "${patch.resourceId}" v${patch.resourceVersion ?? 1} -> ${patch.status}`,
       });
     }
   } catch (err) {
     emit('timeline', {
       ts: performance.now(),
       kind: 'error',
-      detail: `Async patch error: ${String(err)}`,
+      detail: `Async patch rejected: ${err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err)}`,
     });
   }
 }
@@ -121,15 +166,25 @@ async function applyAsyncResource(patch: AsyncResourcePatch): Promise<void> {
 async function handleDispatch(eventId: string, payload?: SafePropValue): Promise<void> {
   if (!instruction.value) return;
   const targetMsgId = props.messageId;
+  const dispatchVersion = instruction.value.programVersion;
+  const mySeq = ++requestSeqCounter;
   const t0 = performance.now();
   try {
     const res = await props.client.dispatchEvent({
       messageId: targetMsgId,
-      programVersion: instruction.value.programVersion,
+      programVersion: dispatchVersion,
       eventId,
       payload,
     });
     if (targetMsgId !== props.messageId) return;
+    if (
+      instruction.value &&
+      instruction.value.messageId === targetMsgId &&
+      (res.programVersion < instruction.value.programVersion || mySeq < latestAppliedSeq)
+    ) {
+      return;
+    }
+    latestAppliedSeq = mySeq;
     instruction.value = res;
     // Measure actual time until next animation frame paint
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -155,7 +210,9 @@ async function handleDispatch(eventId: string, payload?: SafePropValue): Promise
     const sbErr = (err && typeof err === 'object' && 'code' in err
       ? err
       : { code: 'RUNTIME_ERROR', message: String(err), messageId: props.messageId }) as SandboxError;
-    errorBox.value = sbErr;
+    if (!sbErr.preservedLastValid || !instruction.value || instruction.value.messageId !== props.messageId) {
+      errorBox.value = sbErr;
+    }
     emit('timeline', {
       ts: performance.now(),
       kind: 'error',

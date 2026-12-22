@@ -4,8 +4,11 @@ import {
   COMPONENT_ALLOWED_PROPS,
   FORBIDDEN_PROP_KEYS,
   LIMITS,
+  PROTOCOL_VERSION,
   type AllowedComponentName,
+  type AsyncResourcePatch,
   type EventDispatch,
+  type ProgramUpdate,
   type SafePropValue,
   type SecurityErrorCode,
   type VNode,
@@ -263,12 +266,137 @@ export function validateRenderTree(raw: unknown): ValidationResult<VNode> {
   return visit(raw, 0, 'root');
 }
 
+const MESSAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+export function computeContentHash(content: string): string {
+  // Deterministic 64-bit FNV-1a hex digest (runtime-agnostic across Node and Web Worker)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}:${content.length}`;
+}
+
+export function validateMessageId(messageId: unknown): ValidationResult<string> {
+  if (typeof messageId !== 'string' || !MESSAGE_ID_RE.test(messageId)) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Invalid messageId "${String(messageId)}": must match ${MESSAGE_ID_RE.source}`,
+    };
+  }
+  return { ok: true, value: messageId };
+}
+
+export function validateProgramUpdateEnvelope(update: unknown): ValidationResult<ProgramUpdate> {
+  if (!update || typeof update !== 'object') {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'ProgramUpdate must be an object' };
+  }
+  const rec = update as Partial<ProgramUpdate>;
+  if (rec.protocolVersion !== PROTOCOL_VERSION) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Unsupported protocolVersion "${String(rec.protocolVersion)}"; expected "${PROTOCOL_VERSION}"`,
+    };
+  }
+  const msgCheck = validateMessageId(rec.messageId);
+  if (!msgCheck.ok) return msgCheck;
+  if (
+    typeof rec.programVersion !== 'number' ||
+    !Number.isInteger(rec.programVersion) ||
+    rec.programVersion < 1
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `programVersion must be a positive integer >= 1; got ${String(rec.programVersion)}`,
+    };
+  }
+  if (typeof rec.code !== 'string') {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'ProgramUpdate.code must be a string' };
+  }
+  return { ok: true, value: update as ProgramUpdate };
+}
+
+export function validateAsyncResourcePatchEnvelope(
+  patch: unknown,
+): ValidationResult<AsyncResourcePatch & { resourceVersion: number }> {
+  if (!patch || typeof patch !== 'object') {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'AsyncResourcePatch must be an object' };
+  }
+  const rec = patch as Partial<AsyncResourcePatch>;
+  if (rec.protocolVersion !== undefined && rec.protocolVersion !== PROTOCOL_VERSION) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Unsupported protocolVersion "${String(rec.protocolVersion)}"`,
+    };
+  }
+  const msgCheck = validateMessageId(rec.messageId);
+  if (!msgCheck.ok) return msgCheck;
+  if (typeof rec.resourceId !== 'string' || !MESSAGE_ID_RE.test(rec.resourceId)) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Invalid resourceId "${String(rec.resourceId)}"`,
+    };
+  }
+  const resourceVersion = rec.resourceVersion ?? 1;
+  if (!Number.isInteger(resourceVersion) || resourceVersion < 1) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `resourceVersion must be a positive integer >= 1; got ${String(rec.resourceVersion)}`,
+    };
+  }
+  if (
+    rec.minProgramVersion !== undefined &&
+    (!Number.isInteger(rec.minProgramVersion) || rec.minProgramVersion < 1)
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `minProgramVersion must be a positive integer >= 1; got ${String(rec.minProgramVersion)}`,
+    };
+  }
+  if (rec.status !== 'loading' && rec.status !== 'ready' && rec.status !== 'error') {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Invalid async resource status "${String(rec.status)}"`,
+    };
+  }
+  if (rec.data !== undefined) {
+    const dataCheck = validateSafePropValue(rec.data, 'asyncResource.data', 0);
+    if (!dataCheck.ok) return dataCheck;
+  }
+  return { ok: true, value: { ...(rec as AsyncResourcePatch), resourceVersion } };
+}
+
 export function validateEventDispatch(
   dispatch: EventDispatch,
   activeProgramVersion: number,
   activeEventIds: ReadonlySet<string>,
 ): ValidationResult<EventDispatch> {
-  if (!dispatch || typeof dispatch.eventId !== 'string' || dispatch.eventId.length === 0) {
+  if (!dispatch || typeof dispatch !== 'object') {
+    return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'EventDispatch must be an object' };
+  }
+  const msgCheck = validateMessageId(dispatch.messageId);
+  if (!msgCheck.ok) return msgCheck;
+  if (!Number.isInteger(dispatch.programVersion) || dispatch.programVersion < 1) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `Event programVersion must be a positive integer; got ${String(dispatch.programVersion)}`,
+    };
+  }
+  if (typeof dispatch.eventId !== 'string' || dispatch.eventId.length === 0) {
     return { ok: false, code: 'UNKNOWN_EVENT_ID', reason: 'Empty or non-string eventId' };
   }
   if (dispatch.programVersion !== activeProgramVersion) {
