@@ -31,18 +31,20 @@ npm install
 npm run typecheck
 npm run build:client
 
-# 3. Run all 38 deterministic unit, Scenarios 1-8, 15-point security & 8 adversarial tests
+# 3. Run all 86 deterministic unit, Scenarios 1-8, P0-01 versioning, P0-02 evaluator, P1-01 OpenUI Route B & security tests
 npm test
 
-# 4. Run Node benchmarks (30 cold/warm samples, 120 local interactions, Route A/B/C, scaling)
+# 4. Run Node benchmarks (Fair Route B vs C 30/120 samples, incremental slicing boundaries & stats recompute)
 npm run bench
-npm run bench:recompute
+node benchmarks/recompute-stats.mjs ../../var/verify/genui-rebuild-phase00-1/benchmarks-phase00-1.json
+npm run bench:incremental
 python benchmarks/host-comparison.py
 
-# 5. Run real Chromium Playwright E2E (Scenarios 1-8, SSE barrier, browser security & perf)
+# 5. Run real Chromium Playwright E2E (Scenarios 1-8, P1-02 distinct TTFT/TTFC/TTFI/Completion, Route B vs C browser perf, Worker crash recovery)
 npm run e2e
+node benchmarks/recompute-stats.mjs ../../var/verify/genui-rebuild-phase00-1/browser-e2e-phase00-1.json
 
-# 6. Check 20-task real OpenAI-compatible LLM harness (outputs NOT_RUN when OPENAI_API_KEY unset)
+# 6. Run P0-02 evaluator self-check (10 negative + 9 positive controls in credential-stripped child) & 20-task live harness
 npm run eval:live
 
 # 7. One-command interactive browser workbench (press Ctrl+C to stop)
@@ -69,4 +71,6 @@ npm run start
 - [01. OpenAI Official Architecture & 22-Item Capability Matrix](../../docs/architecture/intelligent-ui-rebuild/01-openai-architecture-and-capability-matrix.md)
 - [02. Legacy Implementation Audit & Asset Disposition](../../docs/architecture/intelligent-ui-rebuild/02-legacy-audit-and-asset-disposition.md)
 - [03. Technical Route Selection, Target Architecture & Threat Model](../../docs/architecture/intelligent-ui-rebuild/03-tech-selection-target-architecture-and-threat-model.md)
-- [Phase 00 Consolidated Verification & Benchmark Report](../../docs/testing/GENUI-REBUILD-PHASE00-20261222.md)
+- [04. Phase 01+ ADR Proposals & Incremental Transmission Boundaries](../../docs/architecture/intelligent-ui-rebuild/04-phase01-adr-proposals-and-boundaries.md)
+- [Phase 00 Consolidated Verification & Benchmark Report (Historical Baseline)](../../docs/testing/GENUI-REBUILD-PHASE00-20261222.md)
+- [Phase 00.1 Independent Review Rectification & Final Route Acceptance Report](../../docs/testing/GENUI-REBUILD-PHASE00-1-20261222.md)
