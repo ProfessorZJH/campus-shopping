@@ -500,6 +500,13 @@ export function validateRenderInstruction(
   if (!Array.isArray(rec.activeEventIds) || !rec.activeEventIds.every((x) => typeof x === 'string')) {
     return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderInstruction.activeEventIds must be a string array' };
   }
+  if (rec.activeEventIds.length > PROTOCOL_LIMITS.maxEventsPerMessage) {
+    return {
+      ok: false,
+      code: 'INVALID_PROP_VALUE',
+      reason: `activeEventIds count ${rec.activeEventIds.length} exceeds cap ${PROTOCOL_LIMITS.maxEventsPerMessage}`,
+    };
+  }
   if (!Array.isArray(rec.patches)) {
     return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderInstruction.patches must be an array' };
   }

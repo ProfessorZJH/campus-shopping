@@ -16,6 +16,7 @@
   "include": [
     "protocol/**/*.ts",
     "compiler/**/*.ts",
+    "runtime/**/*.ts",
     "server/**/*.ts",
     "reference/**/*.ts",
     "reference/**/*.vue",

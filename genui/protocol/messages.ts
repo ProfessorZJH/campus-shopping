@@ -119,6 +119,21 @@ export interface ReconcileStats {
   removedNodes: number;
 }
 
+export interface ExecutionStats {
+  /**
+   * Honest execution mode classification:
+   * - `full_eval`: compiled JS program evaluated inside QuickJS-NG WASM (`evalCode`)
+   * - `idempotent_skip`: identical `programVersion + codeHash` skipped (zero execution)
+   * - `cached_event_rerender`: event/resource handler ran against ALREADY-compiled program (zero `evalCode`)
+   * - `snapshot_restored`: state snapshot restored into a fresh isolate after Worker recovery or hibernation
+   */
+  readonly mode: 'full_eval' | 'idempotent_skip' | 'cached_event_rerender' | 'snapshot_restored';
+  readonly evalMs: number;
+  readonly renderMs: number;
+  readonly validateMs: number;
+  readonly reusedCompiledProgram: boolean;
+}
+
 /**
  * 3. RenderInstruction — Strictly validated, platform-agnostic UI instruction emitted by
  * the sandboxed runtime and accepted by the host renderer.
@@ -135,6 +150,8 @@ export interface RenderInstruction {
   patches: PatchOp[];
   reconcileStats: ReconcileStats;
   executionMs: number;
+  /** Optional additive Phase 03 execution telemetry (backward-compatible with genui-proto/1.0.0). */
+  executionStats?: ExecutionStats;
   stateKeys: string[];
   warnings: string[];
 }

@@ -1,0 +1,1330 @@
+/**
+ * Phase 03 Formal Isolated Execution Runtime (`QuickJsSandboxHost`).
+ *
+ * Key properties:
+ * - One isolated `QuickJSRuntime` + `QuickJSContext` per 5-field `StateIdentity`
+ * - Zero host DOM / `window` / `document` / `fetch` / Cookie / `localStorage` / `IndexedDB`
+ * - Frozen `Object.prototype` / `Array.prototype` inside every realm
+ * - Deterministic CPU interrupt handler, hard memory limit, hard stack limit
+ * - Atomic two-phase commit (`stage -> host validate -> commit/abort`) so failures NEVER
+ *   corrupt state or commit half-rendered trees
+ * - Event & async resource patches reuse the ALREADY-compiled program function (`reusedCompiledProgram: true`, zero `evalCode`)
+ * - Full state snapshot export/restore enabling Worker crash recovery & idle hibernation
+ * - Strict `maxEventsPerMessage` cap + `maxRecoveryRetries` safety
+ */
+
+import {
+  newQuickJSWASMModuleFromVariant,
+  type QuickJSContext,
+  type QuickJSHandle,
+  type QuickJSRuntime,
+  type QuickJSWASMModule,
+} from 'quickjs-emscripten-core';
+import variant from '@jitl/quickjs-ng-wasmfile-release-sync';
+import {
+  checkProtocolCompatibility,
+  createRuntimeError,
+  CURRENT_PROTOCOL_VERSION,
+  diffTrees,
+  isSameStateIdentity,
+  isolateKeyOf,
+  PROTOCOL_LIMITS,
+  PROTOCOL_VERSION_TAG,
+  validateAsyncResourcePatch,
+  validateEventDispatch,
+  validateProgramUpdate,
+  validateRenderTree,
+  validateStateIdentity,
+  validateWireMessageSize,
+  type AsyncResourcePatch,
+  type CapabilityResult,
+  type EventDispatch,
+  type ExecutionStats,
+  type ProgramUpdate,
+  type RenderInstruction,
+  type RuntimeError,
+  type RuntimeErrorCode,
+  type RuntimeLimits,
+  type SafePropValue,
+  type StateIdentity,
+  type VersionGapPolicy,
+  type VNode,
+} from '../protocol/index.ts';
+
+export type CapabilityHandler = (args: SafePropValue) => SafePropValue;
+export type SandboxResult<T> = { ok: true; value: T } | { ok: false; error: RuntimeError };
+
+export interface IsolateStateCheckpoint {
+  readonly identity: StateIdentity;
+  readonly programVersion: number;
+  readonly stateJson: string;
+  readonly resourcesJson: string;
+}
+
+let cachedModulePromise: Promise<QuickJSWASMModule> | null = null;
+
+export async function getQuickJsModule(): Promise<QuickJSWASMModule> {
+  if (!cachedModulePromise) {
+    cachedModulePromise = newQuickJSWASMModuleFromVariant(variant);
+  }
+  return cachedModulePromise;
+}
+
+function nowMs(): number {
+  return typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+}
+
+const SANDBOX_BOOTSTRAP_JS = `
+(function () {
+  "use strict";
+
+  var __jsonStringify = JSON.stringify;
+  var __jsonParse = JSON.parse;
+  var __objectKeys = Object.keys;
+  var __isArray = Array.isArray;
+  var __hasOwn = Object.prototype.hasOwnProperty;
+
+  var __state = Object.create(null);
+  var __resources = Object.create(null);
+  var __handlers = Object.create(null);
+  var __activeEventIds = [];
+  var __activeVersion = 0;
+  var __currentProgram = null;
+  var __staged = null;
+  var __scopeStack = [];
+
+  function __txt(v) {
+    if (v === null || v === undefined) return "";
+    if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+    return String(v);
+  }
+
+  function __key(blockId, comp, explicitKey, fallbackPath) {
+    var k = explicitKey === undefined || explicitKey === null ? fallbackPath : String(explicitKey);
+    var prefix = __scopeStack.length > 0 ? __scopeStack[__scopeStack.length - 1] + "/" : "";
+    return prefix + blockId + ":" + comp + ":" + k;
+  }
+
+  function __withScope(scopeId, fn) {
+    __scopeStack.push(String(scopeId));
+    try {
+      return fn();
+    } finally {
+      __scopeStack.pop();
+    }
+  }
+
+  function __useState(key, initThunk) {
+    if (!__hasOwn.call(__state, key)) {
+      __state[key] = typeof initThunk === "function" ? initThunk() : initThunk;
+    }
+    var setter = function (nextVal) {
+      if (typeof nextVal === "function") {
+        __state[key] = nextVal(__state[key]);
+      } else {
+        __state[key] = nextVal;
+      }
+    };
+    return [__state[key], setter];
+  }
+
+  function __flattenChildren(rawChildren, out, parentId) {
+    if (!rawChildren) return;
+    for (var i = 0; i < rawChildren.length; i++) {
+      var c = rawChildren[i];
+      if (c === null || c === undefined || c === false || c === true) continue;
+      if (__isArray(c)) {
+        __flattenChildren(c, out, parentId);
+      } else if (typeof c === "string" || typeof c === "number") {
+        out.push({
+          id: parentId + ":txt:" + out.length,
+          component: "Text",
+          props: { text: String(c) }
+        });
+      } else if (typeof c === "object" && typeof c.component === "string") {
+        out.push(c);
+      }
+    }
+  }
+
+  var __nativeInvokeCapability = globalThis.__hostInvokeCapability;
+  delete globalThis.__hostInvokeCapability;
+
+  function __makeRuntimeForPass(targetVersion, targetHandlers, targetEventIds, targetWarnings) {
+    function __evt(nodeId, eventName, handler) {
+      if (typeof handler !== "function") return "";
+      var eventId = "v" + targetVersion + ":" + nodeId + ":" + eventName;
+      targetHandlers[eventId] = handler;
+      targetEventIds.push(eventId);
+      return eventId;
+    }
+
+    function __h(component, id, props, children, events) {
+      var safeProps = {};
+      if (props && typeof props === "object") {
+        var keys = __objectKeys(props);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (props[k] !== undefined) safeProps[k] = props[k];
+        }
+      }
+      if (component === "AsyncResource" && typeof safeProps.resourceId === "string") {
+        var res = __resources[safeProps.resourceId];
+        if (res) {
+          safeProps.status = res.status;
+          if (res.data !== undefined) safeProps.data = res.data;
+        } else if (!safeProps.status) {
+          safeProps.status = "loading";
+        }
+      }
+      var node = {
+        id: String(id),
+        component: String(component),
+        props: safeProps
+      };
+      if (events && typeof events === "object") {
+        var evts = {};
+        var hasEvt = false;
+        var eKeys = __objectKeys(events);
+        for (var j = 0; j < eKeys.length; j++) {
+          var ek = eKeys[j];
+          if (typeof events[ek] === "string" && events[ek].length > 0) {
+            evts[ek] = events[ek];
+            hasEvt = true;
+          }
+        }
+        if (hasEvt) node.events = evts;
+      }
+      var flat = [];
+      __flattenChildren(children, flat, node.id);
+      if (flat.length > 0) node.children = flat;
+      return node;
+    }
+
+    function invokeCapability(name, args) {
+      var raw = __nativeInvokeCapability(String(name), __jsonStringify(args === undefined ? null : args));
+      var parsed = __jsonParse(raw);
+      if (!parsed.allowed) {
+        targetWarnings.push("Capability denied: " + name + " (" + (parsed.reason || "unregistered") + ")");
+      }
+      return parsed;
+    }
+
+    function getResource(resourceId) {
+      return __resources[String(resourceId)] || { status: "loading", data: null };
+    }
+
+    return Object.freeze({
+      __useState: __useState,
+      __h: __h,
+      __evt: __evt,
+      __key: __key,
+      __txt: __txt,
+      __withScope: __withScope,
+      invokeCapability: invokeCapability,
+      getResource: getResource
+    });
+  }
+
+  function __restoreStateFromJson(jsonStr) {
+    var parsed = __jsonParse(jsonStr);
+    var fresh = Object.create(null);
+    var keys = __objectKeys(parsed);
+    for (var i = 0; i < keys.length; i++) fresh[keys[i]] = parsed[keys[i]];
+    __state = fresh;
+  }
+
+  function __restoreResourcesFromJson(jsonStr) {
+    var parsed = __jsonParse(jsonStr);
+    var fresh = Object.create(null);
+    var keys = __objectKeys(parsed);
+    for (var i = 0; i < keys.length; i++) fresh[keys[i]] = parsed[keys[i]];
+    __resources = fresh;
+  }
+
+  function __stageRender(targetVersion, programFn, savedStateJson, savedResourcesJson) {
+    __scopeStack = [];
+    var nextHandlers = Object.create(null);
+    var nextEventIds = [];
+    var nextWarnings = [];
+    var rt = __makeRuntimeForPass(targetVersion, nextHandlers, nextEventIds, nextWarnings);
+    try {
+      var tree = programFn(rt);
+      var snapshot = __jsonStringify({
+        tree: tree,
+        activeEventIds: nextEventIds,
+        stateKeys: __objectKeys(__state),
+        warnings: nextWarnings
+      });
+      __staged = {
+        version: targetVersion,
+        programFn: programFn,
+        handlers: nextHandlers,
+        eventIds: nextEventIds,
+        savedStateJson: savedStateJson,
+        savedResourcesJson: savedResourcesJson
+      };
+      return snapshot;
+    } catch (err) {
+      __scopeStack = [];
+      __restoreStateFromJson(savedStateJson);
+      if (savedResourcesJson !== null) __restoreResourcesFromJson(savedResourcesJson);
+      __staged = null;
+      throw err;
+    }
+  }
+
+  Object.freeze(Object.prototype);
+  Object.freeze(Array.prototype);
+
+  return Object.freeze({
+    stageProgram: function (version, programFn) {
+      if (typeof version !== "number" || version <= __activeVersion) {
+        throw new Error("VERSION_REGRESSION: cannot stage version " + version + " over active " + __activeVersion);
+      }
+      if (typeof programFn !== "function") {
+        throw new Error("RUNTIME_ERROR: compiled program did not evaluate to a function");
+      }
+      return __stageRender(version, programFn, __jsonStringify(__state), null);
+    },
+    stageEvent: function (version, eventId, payloadJson) {
+      if (version !== __activeVersion) {
+        throw new Error("REVOKED_EVENT_VERSION: stale version " + version);
+      }
+      if (!__hasOwn.call(__handlers, eventId)) {
+        throw new Error("UNKNOWN_EVENT_ID: " + eventId);
+      }
+      if (typeof __currentProgram !== "function") {
+        throw new Error("RUNTIME_ERROR: no active program");
+      }
+      var savedStateJson = __jsonStringify(__state);
+      var payload = payloadJson === undefined ? undefined : __jsonParse(payloadJson);
+      try {
+        __handlers[eventId](payload);
+      } catch (err) {
+        __restoreStateFromJson(savedStateJson);
+        throw err;
+      }
+      return __stageRender(__activeVersion, __currentProgram, savedStateJson, null);
+    },
+    stageResourcePatch: function (patchJson) {
+      var patch = __jsonParse(patchJson);
+      var savedStateJson = __jsonStringify(__state);
+      var savedResourcesJson = __jsonStringify(__resources);
+      __resources[String(patch.resourceId)] = patch;
+      if (typeof __currentProgram !== "function") {
+        __staged = {
+          version: __activeVersion,
+          programFn: null,
+          handlers: __handlers,
+          eventIds: __activeEventIds,
+          savedStateJson: savedStateJson,
+          savedResourcesJson: savedResourcesJson
+        };
+        return null;
+      }
+      return __stageRender(__activeVersion, __currentProgram, savedStateJson, savedResourcesJson);
+    },
+    seedCheckpoint: function (stateJson, resourcesJson) {
+      if (typeof stateJson === "string") __restoreStateFromJson(stateJson);
+      if (typeof resourcesJson === "string") __restoreResourcesFromJson(resourcesJson);
+      return true;
+    },
+    commitStaged: function () {
+      if (!__staged) return false;
+      if (__staged.programFn !== null) {
+        __activeVersion = __staged.version;
+        __currentProgram = __staged.programFn;
+        __handlers = __staged.handlers;
+        __activeEventIds = __staged.eventIds;
+      }
+      __staged = null;
+      return true;
+    },
+    abortStaged: function () {
+      if (!__staged) return false;
+      __restoreStateFromJson(__staged.savedStateJson);
+      if (__staged.savedResourcesJson !== null) __restoreResourcesFromJson(__staged.savedResourcesJson);
+      __staged = null;
+      return true;
+    },
+    dumpState: function () {
+      return __jsonStringify(__state);
+    },
+    dumpResources: function () {
+      return __jsonStringify(__resources);
+    }
+  });
+})();
+`;
+
+interface RawSandboxSnapshot {
+  tree: unknown;
+  activeEventIds: string[];
+  stateKeys: string[];
+  warnings: string[];
+}
+
+interface AppliedResourceRecord {
+  version: number;
+  status: string;
+}
+
+interface MessageIsolate {
+  key: string;
+  identity: StateIdentity;
+  runtime: QuickJSRuntime;
+  vm: QuickJSContext;
+  hostBridge: QuickJSHandle;
+  limits: Required<RuntimeLimits>;
+  deadlineMs: number;
+  activeVersion: number;
+  activeCodeHash: string | null;
+  activeEventIds: Set<string>;
+  lastEventSequence: number;
+  renderSequence: number;
+  lastTree: VNode | null;
+  lastCommittedInstruction: RenderInstruction | null;
+  resourceVersions: Map<string, AppliedResourceRecord>;
+  disposed: boolean;
+}
+
+function classifyQuickJsError(message: string): RuntimeErrorCode {
+  if (/interrupted/i.test(message)) return 'EXECUTION_TIMEOUT';
+  if (/out of memory|memory limit/i.test(message)) return 'MEMORY_LIMIT_EXCEEDED';
+  if (/VERSION_REGRESSION/.test(message)) return 'VERSION_REGRESSION';
+  if (/REVOKED_EVENT_VERSION/.test(message)) return 'REVOKED_EVENT_VERSION';
+  if (/UNKNOWN_EVENT_ID/.test(message)) return 'UNKNOWN_EVENT_ID';
+  return 'RUNTIME_ERROR';
+}
+
+function buildBoundedSkippedVersions(fromExclusive: number, toExclusive: number, maxItems = 64): { list: number[]; total: number } {
+  const total = Math.max(0, toExclusive - fromExclusive - 1);
+  const list: number[] = [];
+  const cap = Math.min(total, maxItems);
+  for (let i = 1; i <= cap; i++) list.push(fromExclusive + i);
+  return { list, total };
+}
+
+export class QuickJsSandboxHost {
+  private readonly mod: QuickJSWASMModule;
+  private readonly defaultLimits: Required<RuntimeLimits>;
+  private readonly isolates = new Map<string, MessageIsolate>();
+  private readonly disposedKeys = new Set<string>();
+  private readonly capabilities = new Map<string, CapabilityHandler>();
+  public cumulativeIsolatesCreated = 0;
+
+  private constructor(mod: QuickJSWASMModule, defaultLimits?: RuntimeLimits) {
+    this.mod = mod;
+    this.defaultLimits = {
+      memoryLimitBytes: defaultLimits?.memoryLimitBytes ?? PROTOCOL_LIMITS.defaultMemoryLimitBytes,
+      stackSizeBytes: defaultLimits?.stackSizeBytes ?? PROTOCOL_LIMITS.defaultStackSizeBytes,
+      cpuBudgetMs: defaultLimits?.cpuBudgetMs ?? PROTOCOL_LIMITS.defaultCpuBudgetMs,
+      versionGapPolicy: (defaultLimits?.versionGapPolicy ?? 'allow_monotonic_with_warning') as VersionGapPolicy,
+    };
+  }
+
+  static async create(defaultLimits?: RuntimeLimits): Promise<QuickJsSandboxHost> {
+    const mod = await getQuickJsModule();
+    return new QuickJsSandboxHost(mod, defaultLimits);
+  }
+
+  registerCapability(name: string, handler: CapabilityHandler): void {
+    this.capabilities.set(name, handler);
+  }
+
+  unregisterCapability(name: string): void {
+    this.capabilities.delete(name);
+  }
+
+  listActiveIsolateKeys(): string[] {
+    return Array.from(this.isolates.keys());
+  }
+
+  get activeIsolateCount(): number {
+    return this.isolates.size;
+  }
+
+  isDisposed(identity: StateIdentity): boolean {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return false;
+    return this.disposedKeys.has(isolateKeyOf(idCheck.value));
+  }
+
+  private getOrCreateIsolate(identity: StateIdentity, overrides?: RuntimeLimits): MessageIsolate {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      throw new Error(`${idCheck.code}: ${idCheck.reason}`);
+    }
+    const canonicalIdentity = Object.freeze(idCheck.value);
+    const key = isolateKeyOf(canonicalIdentity);
+    const existing = this.isolates.get(key);
+    if (existing && !existing.disposed) {
+      if (!isSameStateIdentity(existing.identity, canonicalIdentity)) {
+        throw new Error(`MESSAGE_ISOLATION_VIOLATION: StateIdentity collision detected for key "${key}".`);
+      }
+      return existing;
+    }
+
+    const limits: Required<RuntimeLimits> = {
+      memoryLimitBytes: overrides?.memoryLimitBytes ?? this.defaultLimits.memoryLimitBytes,
+      stackSizeBytes: overrides?.stackSizeBytes ?? this.defaultLimits.stackSizeBytes,
+      cpuBudgetMs: overrides?.cpuBudgetMs ?? this.defaultLimits.cpuBudgetMs,
+      versionGapPolicy: overrides?.versionGapPolicy ?? this.defaultLimits.versionGapPolicy,
+    };
+
+    const runtime = this.mod.newRuntime();
+    runtime.setMemoryLimit(limits.memoryLimitBytes);
+    runtime.setMaxStackSize(limits.stackSizeBytes);
+
+    const vm = runtime.newContext();
+    let deadlineMs = Number.POSITIVE_INFINITY;
+    runtime.setInterruptHandler(() => Date.now() > deadlineMs);
+
+    const capFn = vm.newFunction('__hostInvokeCapability', (nameHandle, argsHandle) => {
+      const capName = vm.getString(nameHandle);
+      const rawArgs = vm.getString(argsHandle);
+      const handler = this.capabilities.get(capName);
+      let decision: CapabilityResult;
+      if (!handler) {
+        decision = {
+          allowed: false,
+          name: capName,
+          errorCode: 'CAPABILITY_DENIED',
+          reason: `Capability "${capName}" is not registered in host allowlist`,
+        };
+      } else {
+        try {
+          const parsedArgs = JSON.parse(rawArgs) as SafePropValue;
+          decision = { allowed: true, name: capName, result: handler(parsedArgs) };
+        } catch (err) {
+          decision = {
+            allowed: false,
+            name: capName,
+            errorCode: 'CAPABILITY_DENIED',
+            reason: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+      return vm.newString(JSON.stringify(decision));
+    });
+    vm.setProp(vm.global, '__hostInvokeCapability', capFn);
+    capFn.dispose();
+
+    deadlineMs = Date.now() + 500;
+    const bootRes = vm.evalCode(SANDBOX_BOOTSTRAP_JS, 'genui-bootstrap.js');
+    deadlineMs = Number.POSITIVE_INFINITY;
+    if (bootRes.error) {
+      const dumped = vm.dump(bootRes.error);
+      bootRes.error.dispose();
+      vm.dispose();
+      runtime.dispose();
+      throw new Error(`Sandbox bootstrap failed: ${String(dumped)}`);
+    }
+
+    const isolate: MessageIsolate = {
+      key,
+      identity: canonicalIdentity,
+      runtime,
+      vm,
+      hostBridge: bootRes.value,
+      limits,
+      deadlineMs: Number.POSITIVE_INFINITY,
+      activeVersion: 0,
+      activeCodeHash: null,
+      activeEventIds: new Set<string>(),
+      lastEventSequence: 0,
+      renderSequence: 0,
+      lastTree: null,
+      lastCommittedInstruction: null,
+      resourceVersions: new Map<string, AppliedResourceRecord>(),
+      disposed: false,
+    };
+
+    runtime.setInterruptHandler(() => Date.now() > isolate.deadlineMs);
+    this.isolates.set(key, isolate);
+    this.cumulativeIsolatesCreated += 1;
+    return isolate;
+  }
+
+  private callLifecycle(isolate: MessageIsolate, method: 'commitStaged' | 'abortStaged'): void {
+    if (isolate.disposed) return;
+    const fn = isolate.vm.getProp(isolate.hostBridge, method);
+    isolate.deadlineMs = Date.now() + 100;
+    const res = isolate.vm.callFunction(fn, isolate.hostBridge);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+    fn.dispose();
+    if (res.error) res.error.dispose();
+    else res.value.dispose();
+  }
+
+  private validateAndCommit(
+    isolate: MessageIsolate,
+    rawJson: string,
+    programVersion: number,
+    evalMs: number,
+    renderMs: number,
+    mode: ExecutionStats['mode'],
+    reusedCompiledProgram: boolean,
+    codeHash: string | null,
+    extraWarnings: string[] = [],
+    skippedVersions?: number[],
+  ): SandboxResult<RenderInstruction> {
+    const valStart = nowMs();
+    const sizeCheck = validateWireMessageSize(rawJson);
+    if (!sizeCheck.ok) {
+      this.callLifecycle(isolate, 'abortStaged');
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: sizeCheck.code,
+          message: sizeCheck.reason,
+          programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: isolate.activeVersion > 0,
+        }),
+      };
+    }
+
+    let parsed: RawSandboxSnapshot;
+    try {
+      parsed = JSON.parse(rawJson) as RawSandboxSnapshot;
+    } catch (err) {
+      this.callLifecycle(isolate, 'abortStaged');
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'RUNTIME_ERROR',
+          message: `Invalid JSON snapshot from sandbox: ${err instanceof Error ? err.message : String(err)}`,
+          programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: isolate.activeVersion > 0,
+        }),
+      };
+    }
+
+    const activeEventIds = Array.isArray(parsed.activeEventIds) ? parsed.activeEventIds : [];
+    if (activeEventIds.length > PROTOCOL_LIMITS.maxEventsPerMessage) {
+      this.callLifecycle(isolate, 'abortStaged');
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'INVALID_PROP_VALUE',
+          message: `Event count ${activeEventIds.length} exceeds max ${PROTOCOL_LIMITS.maxEventsPerMessage}.`,
+          programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: isolate.activeVersion > 0,
+        }),
+      };
+    }
+
+    const treeRes = validateRenderTree(parsed.tree);
+    if (!treeRes.ok) {
+      this.callLifecycle(isolate, 'abortStaged');
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: treeRes.code,
+          message: treeRes.reason,
+          programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: isolate.activeVersion > 0,
+        }),
+      };
+    }
+
+    this.callLifecycle(isolate, 'commitStaged');
+
+    const validTree = treeRes.value;
+    const { patches, stats } = diffTrees(isolate.lastTree, validTree);
+    const validateMs = Number((nowMs() - valStart).toFixed(3));
+    const totalExecMs = Number((evalMs + renderMs + validateMs).toFixed(3));
+
+    isolate.lastTree = validTree;
+    isolate.activeVersion = programVersion;
+    isolate.renderSequence += 1;
+    if (codeHash !== null) isolate.activeCodeHash = codeHash;
+    isolate.activeEventIds = new Set(activeEventIds);
+
+    const instruction: RenderInstruction = {
+      protocolVersion: PROTOCOL_VERSION_TAG,
+      identity: isolate.identity,
+      programVersion,
+      renderSequence: isolate.renderSequence,
+      idempotentReplay: false,
+      ...(skippedVersions && skippedVersions.length > 0 ? { skippedVersions } : {}),
+      tree: validTree,
+      activeEventIds: Array.from(isolate.activeEventIds),
+      patches,
+      reconcileStats: stats,
+      executionMs: totalExecMs,
+      executionStats: {
+        mode,
+        evalMs: Number(evalMs.toFixed(3)),
+        renderMs: Number(renderMs.toFixed(3)),
+        validateMs,
+        reusedCompiledProgram,
+      },
+      stateKeys: Array.isArray(parsed.stateKeys) ? parsed.stateKeys : [],
+      warnings: [...(Array.isArray(parsed.warnings) ? parsed.warnings : []), ...extraWarnings],
+    };
+    isolate.lastCommittedInstruction = instruction;
+    return { ok: true, value: instruction };
+  }
+
+  private handleIsolateError(
+    isolate: MessageIsolate,
+    errHandle: ReturnType<QuickJSContext['newError']>,
+    programVersion: number,
+  ): SandboxResult<never> {
+    let message = 'Unknown sandbox execution error';
+    try {
+      const dumped = isolate.vm.dump(errHandle);
+      message = dumped && typeof dumped === 'object' && 'message' in dumped
+        ? String((dumped as { message: unknown }).message)
+        : String(dumped);
+    } catch {
+      message = 'Sandbox execution aborted (OOM or interrupt)';
+    } finally {
+      errHandle.dispose();
+    }
+
+    const code = classifyQuickJsError(message);
+    const activeBefore = isolate.activeVersion;
+    let preservedLastValid = activeBefore > 0;
+    if (code === 'EXECUTION_TIMEOUT' || code === 'MEMORY_LIMIT_EXCEEDED') {
+      // Only this poisoned isolate is disposed & tombstoned; sibling isolates remain intact.
+      this.dispose(isolate.identity);
+      preservedLastValid = false;
+    }
+    return {
+      ok: false,
+      error: createRuntimeError({
+        identity: isolate.identity,
+        errorCode: code,
+        message,
+        programVersion,
+        activeProgramVersion: activeBefore,
+        preservedLastValid,
+      }),
+    };
+  }
+
+  loadProgram(update: ProgramUpdate, limitsOverride?: RuntimeLimits): SandboxResult<RenderInstruction> {
+    const valid = validateProgramUpdate(update);
+    if (!valid.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: update.identity,
+          errorCode: valid.code,
+          message: valid.reason,
+          programVersion: update.programVersion,
+        }),
+      };
+    }
+    const compat = checkProtocolCompatibility(update.protocolVersion, CURRENT_PROTOCOL_VERSION);
+    if (!compat.compatible) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: update.identity,
+          errorCode: 'INCOMPATIBLE_PROTOCOL_VERSION',
+          message: compat.reason,
+        }),
+      };
+    }
+    const idCheck = validateStateIdentity(valid.value.identity);
+    if (!idCheck.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: update.identity,
+          errorCode: idCheck.code,
+          message: idCheck.reason,
+          programVersion: update.programVersion,
+        }),
+      };
+    }
+    const canonicalIdentity = Object.freeze(idCheck.value);
+    const key = isolateKeyOf(canonicalIdentity);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonicalIdentity,
+          errorCode: 'MESSAGE_DISPOSED',
+          message: `Isolate "${key}" was disposed (tombstone) and cannot accept program updates.`,
+          programVersion: update.programVersion,
+          preservedLastValid: false,
+        }),
+      };
+    }
+
+    const existing = this.isolates.get(key);
+    if (existing && !isSameStateIdentity(existing.identity, canonicalIdentity)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonicalIdentity,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: 'Incoming ProgramUpdate StateIdentity does not match active isolate identity.',
+          programVersion: update.programVersion,
+          preservedLastValid: false,
+        }),
+      };
+    }
+
+    const gapPolicy = limitsOverride?.versionGapPolicy ?? existing?.limits.versionGapPolicy ?? this.defaultLimits.versionGapPolicy;
+    const extraWarnings: string[] = [];
+    let skippedVersions: number[] | undefined;
+
+    if (existing && !existing.disposed && existing.activeVersion > 0) {
+      if (update.programVersion < existing.activeVersion) {
+        return {
+          ok: false,
+          error: createRuntimeError({
+            identity: canonicalIdentity,
+            errorCode: 'VERSION_REGRESSION',
+            message: `Rejected stale program v${update.programVersion} < active v${existing.activeVersion}.`,
+            programVersion: update.programVersion,
+            activeProgramVersion: existing.activeVersion,
+            preservedLastValid: true,
+          }),
+        };
+      }
+      if (update.programVersion === existing.activeVersion) {
+        if (existing.activeCodeHash === update.codeHash && existing.lastCommittedInstruction) {
+          return {
+            ok: true,
+            value: {
+              ...existing.lastCommittedInstruction,
+              idempotentReplay: true,
+              executionStats: {
+                mode: 'idempotent_skip',
+                evalMs: 0,
+                renderMs: 0,
+                validateMs: 0,
+                reusedCompiledProgram: true,
+              },
+            },
+          };
+        }
+        return {
+          ok: false,
+          error: createRuntimeError({
+            identity: canonicalIdentity,
+            errorCode: 'VERSION_CONTENT_CONFLICT',
+            message: `Program v${update.programVersion} conflicts with already-committed codeHash.`,
+            programVersion: update.programVersion,
+            activeProgramVersion: existing.activeVersion,
+            preservedLastValid: true,
+          }),
+        };
+      }
+      if (update.programVersion > existing.activeVersion + 1) {
+        const { list, total } = buildBoundedSkippedVersions(existing.activeVersion, update.programVersion);
+        if (gapPolicy === 'strict_sequential') {
+          return {
+            ok: false,
+            error: createRuntimeError({
+              identity: canonicalIdentity,
+              errorCode: 'VERSION_GAP_REJECTED',
+              message: `Version gap rejected under strict_sequential: v${existing.activeVersion} -> v${update.programVersion} (missing ${total}).`,
+              programVersion: update.programVersion,
+              activeProgramVersion: existing.activeVersion,
+              preservedLastValid: true,
+            }),
+          };
+        }
+        skippedVersions = list;
+        extraWarnings.push(`VERSION_GAP_SKIPPED: v${existing.activeVersion} -> v${update.programVersion} (skipped ${total})`);
+      }
+    } else if (update.programVersion > 1) {
+      const { list, total } = buildBoundedSkippedVersions(0, update.programVersion);
+      if (gapPolicy === 'strict_sequential') {
+        return {
+          ok: false,
+          error: createRuntimeError({
+            identity: canonicalIdentity,
+            errorCode: 'VERSION_GAP_REJECTED',
+            message: `Initial program version must be v1 under strict_sequential; got v${update.programVersion}.`,
+            programVersion: update.programVersion,
+            activeProgramVersion: 0,
+            preservedLastValid: false,
+          }),
+        };
+      }
+      skippedVersions = list;
+      extraWarnings.push(`VERSION_GAP_SKIPPED: initial load started at v${update.programVersion} (skipped ${total})`);
+    }
+
+    const isolate = this.getOrCreateIsolate(canonicalIdentity, limitsOverride);
+
+    const evalStart = nowMs();
+    isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
+    const evalProg = isolate.vm.evalCode(update.code, `genui-${canonicalIdentity.messageId}-v${update.programVersion}.js`);
+    if (evalProg.error) {
+      isolate.deadlineMs = Number.POSITIVE_INFINITY;
+      return this.handleIsolateError(isolate, evalProg.error, update.programVersion);
+    }
+    const evalMs = nowMs() - evalStart;
+
+    const renderStart = nowMs();
+    const progFn = evalProg.value;
+    const stageFn = isolate.vm.getProp(isolate.hostBridge, 'stageProgram');
+    const verHandle = isolate.vm.newNumber(update.programVersion);
+
+    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, progFn);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+
+    verHandle.dispose();
+    progFn.dispose();
+    stageFn.dispose();
+
+    if (callRes.error) {
+      return this.handleIsolateError(isolate, callRes.error, update.programVersion);
+    }
+
+    const rawJson = isolate.vm.getString(callRes.value);
+    callRes.value.dispose();
+    const renderMs = nowMs() - renderStart;
+
+    return this.validateAndCommit(
+      isolate,
+      rawJson,
+      update.programVersion,
+      evalMs,
+      renderMs,
+      'full_eval',
+      false,
+      update.codeHash,
+      extraWarnings,
+      skippedVersions,
+    );
+  }
+
+  /**
+   * Restores a hibernated or crash-recovered isolate from a previously exported JSON
+   * checkpoint and its last committed `ProgramUpdate`. Never resurrects disposed tombstones.
+   */
+  restoreFromCheckpoint(
+    checkpoint: IsolateStateCheckpoint,
+    program: ProgramUpdate,
+    limitsOverride?: RuntimeLimits,
+  ): SandboxResult<RenderInstruction> {
+    const idCheck = validateStateIdentity(checkpoint.identity);
+    if (!idCheck.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({ identity: checkpoint.identity, errorCode: idCheck.code, message: idCheck.reason }),
+      };
+    }
+    const canonical = Object.freeze(idCheck.value);
+    if (!isSameStateIdentity(canonical, program.identity)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: 'Checkpoint identity does not match ProgramUpdate identity.',
+        }),
+      };
+    }
+    const key = isolateKeyOf(canonical);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: canonical,
+          errorCode: 'MESSAGE_DISPOSED',
+          message: `Isolate "${key}" was disposed and cannot be restored.`,
+        }),
+      };
+    }
+
+    const isolate = this.getOrCreateIsolate(canonical, limitsOverride);
+    const seedFn = isolate.vm.getProp(isolate.hostBridge, 'seedCheckpoint');
+    const sHandle = isolate.vm.newString(checkpoint.stateJson || '{}');
+    const rHandle = isolate.vm.newString(checkpoint.resourcesJson || '{}');
+    isolate.deadlineMs = Date.now() + 100;
+    const seedRes = isolate.vm.callFunction(seedFn, isolate.hostBridge, sHandle, rHandle);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+    rHandle.dispose();
+    sHandle.dispose();
+    seedFn.dispose();
+    if (seedRes.error) return this.handleIsolateError(isolate, seedRes.error, program.programVersion);
+    seedRes.value.dispose();
+
+    const loaded = this.loadProgram(program, limitsOverride);
+    if (!loaded.ok) return loaded;
+    return {
+      ok: true,
+      value: {
+        ...loaded.value,
+        executionStats: {
+          ...(loaded.value.executionStats ?? { evalMs: 0, renderMs: 0, validateMs: 0, reusedCompiledProgram: false }),
+          mode: 'snapshot_restored',
+        },
+      },
+    };
+  }
+
+  exportCheckpoint(identity: StateIdentity): IsolateStateCheckpoint | null {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return null;
+    const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return null;
+
+    const callDump = (name: string): string => {
+      const fn = isolate.vm.getProp(isolate.hostBridge, name);
+      isolate.deadlineMs = Date.now() + 100;
+      const res = isolate.vm.callFunction(fn, isolate.hostBridge);
+      isolate.deadlineMs = Number.POSITIVE_INFINITY;
+      fn.dispose();
+      if (res.error) {
+        res.error.dispose();
+        return '{}';
+      }
+      const str = isolate.vm.getString(res.value);
+      res.value.dispose();
+      return str;
+    };
+
+    return {
+      identity: isolate.identity,
+      programVersion: isolate.activeVersion,
+      stateJson: callDump('dumpState'),
+      resourcesJson: callDump('dumpResources'),
+    };
+  }
+
+  dispatchEvent(dispatch: EventDispatch): SandboxResult<RenderInstruction> {
+    const valid = validateEventDispatch(dispatch);
+    if (!valid.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: dispatch.identity,
+          errorCode: valid.code,
+          message: valid.reason,
+          programVersion: dispatch.programVersion,
+        }),
+      };
+    }
+
+    const key = isolateKeyOf(valid.value.identity);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: valid.value.identity,
+          errorCode: 'MESSAGE_DISPOSED',
+          message: `Isolate "${key}" was disposed and cannot accept events.`,
+          programVersion: valid.value.programVersion,
+          preservedLastValid: false,
+        }),
+      };
+    }
+
+    const isolate = this.isolates.get(key);
+    if (!isolate || isolate.disposed || isolate.activeVersion < 1 || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: valid.value.identity,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: `No active isolate matches StateIdentity "${key}".`,
+          programVersion: valid.value.programVersion,
+          preservedLastValid: false,
+        }),
+      };
+    }
+
+    if (valid.value.eventSequence <= isolate.lastEventSequence) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'EVENT_SEQUENCE_REGRESSION',
+          message: `Rejected out-of-order eventSequence ${valid.value.eventSequence} <= last ${isolate.lastEventSequence}.`,
+          programVersion: valid.value.programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: true,
+        }),
+      };
+    }
+
+    if (valid.value.programVersion !== isolate.activeVersion) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'REVOKED_EVENT_VERSION',
+          message: `Event bound to revoked program v${valid.value.programVersion}; active is v${isolate.activeVersion}.`,
+          programVersion: valid.value.programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: true,
+        }),
+      };
+    }
+
+    if (!isolate.activeEventIds.has(valid.value.eventId)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'UNKNOWN_EVENT_ID',
+          message: `Unknown eventId "${valid.value.eventId}" for v${isolate.activeVersion}.`,
+          programVersion: valid.value.programVersion,
+          activeProgramVersion: isolate.activeVersion,
+          preservedLastValid: true,
+        }),
+      };
+    }
+
+    // Reuses ALREADY-compiled program function inside QuickJS — ZERO evalCode!
+    const t0 = nowMs();
+    const stageFn = isolate.vm.getProp(isolate.hostBridge, 'stageEvent');
+    const verHandle = isolate.vm.newNumber(valid.value.programVersion);
+    const evtHandle = isolate.vm.newString(valid.value.eventId);
+    const payloadHandle =
+      valid.value.payload === undefined
+        ? isolate.vm.undefined
+        : isolate.vm.newString(JSON.stringify(valid.value.payload));
+
+    isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
+    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, evtHandle, payloadHandle);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+
+    if (valid.value.payload !== undefined) payloadHandle.dispose();
+    evtHandle.dispose();
+    verHandle.dispose();
+    stageFn.dispose();
+
+    if (callRes.error) {
+      return this.handleIsolateError(isolate, callRes.error, isolate.activeVersion);
+    }
+
+    const rawJson = isolate.vm.getString(callRes.value);
+    callRes.value.dispose();
+    const renderMs = nowMs() - t0;
+
+    const committed = this.validateAndCommit(
+      isolate,
+      rawJson,
+      isolate.activeVersion,
+      0,
+      renderMs,
+      'cached_event_rerender',
+      true,
+      null,
+    );
+    if (committed.ok) {
+      isolate.lastEventSequence = valid.value.eventSequence;
+    }
+    return committed;
+  }
+
+  patchAsyncResource(patch: AsyncResourcePatch): SandboxResult<RenderInstruction | null> {
+    const valid = validateAsyncResourcePatch(patch);
+    if (!valid.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: patch.identity,
+          errorCode: valid.code,
+          message: valid.reason,
+        }),
+      };
+    }
+
+    const key = isolateKeyOf(valid.value.identity);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: valid.value.identity,
+          errorCode: 'MESSAGE_DISPOSED',
+          message: `Isolate "${key}" was disposed and cannot accept async resources.`,
+        }),
+      };
+    }
+
+    const isolate = this.isolates.get(key);
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: valid.value.identity,
+          errorCode: 'MESSAGE_ISOLATION_VIOLATION',
+          message: `No active isolate matches StateIdentity "${key}".`,
+        }),
+      };
+    }
+
+    const prev = isolate.resourceVersions.get(valid.value.resourceId);
+    if (prev && valid.value.resourceVersion < prev.version) {
+      return {
+        ok: false,
+        error: createRuntimeError({
+          identity: isolate.identity,
+          errorCode: 'STALE_ASYNC_RESOURCE',
+          message: `Stale resource "${valid.value.resourceId}" v${valid.value.resourceVersion} < v${prev.version}.`,
+          preservedLastValid: isolate.activeVersion > 0,
+        }),
+      };
+    }
+
+    const t0 = nowMs();
+    const stageFn = isolate.vm.getProp(isolate.hostBridge, 'stageResourcePatch');
+    const jsonHandle = isolate.vm.newString(JSON.stringify(valid.value));
+    isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
+    const res = isolate.vm.callFunction(stageFn, isolate.hostBridge, jsonHandle);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+    jsonHandle.dispose();
+    stageFn.dispose();
+
+    if (res.error) return this.handleIsolateError(isolate, res.error, isolate.activeVersion);
+
+    if (isolate.vm.typeof(res.value) === 'null' || isolate.vm.typeof(res.value) === 'undefined') {
+      res.value.dispose();
+      this.callLifecycle(isolate, 'commitStaged');
+      isolate.resourceVersions.set(valid.value.resourceId, { version: valid.value.resourceVersion, status: valid.value.status });
+      return { ok: true, value: null };
+    }
+
+    const rawJson = isolate.vm.getString(res.value);
+    res.value.dispose();
+    const committed = this.validateAndCommit(
+      isolate,
+      rawJson,
+      isolate.activeVersion,
+      0,
+      nowMs() - t0,
+      'cached_event_rerender',
+      true,
+      null,
+    );
+    if (committed.ok) {
+      isolate.resourceVersions.set(valid.value.resourceId, { version: valid.value.resourceVersion, status: valid.value.status });
+    }
+    return committed;
+  }
+
+  evalRawForSecurityTest(identity: StateIdentity, rawCode: string, limitsOverride?: RuntimeLimits): SandboxResult<unknown> {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) {
+      return {
+        ok: false,
+        error: createRuntimeError({ identity, errorCode: idCheck.code, message: idCheck.reason }),
+      };
+    }
+    const key = isolateKeyOf(idCheck.value);
+    if (this.disposedKeys.has(key)) {
+      return {
+        ok: false,
+        error: createRuntimeError({ identity: idCheck.value, errorCode: 'MESSAGE_DISPOSED', message: `Isolate "${key}" disposed.` }),
+      };
+    }
+    const isolate = this.getOrCreateIsolate(idCheck.value, limitsOverride);
+    isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
+    const res = isolate.vm.evalCode(rawCode, `security-probe-${idCheck.value.messageId}.js`);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+    if (res.error) return this.handleIsolateError(isolate, res.error, isolate.activeVersion);
+    const val = isolate.vm.dump(res.value);
+    res.value.dispose();
+    return { ok: true, value: val };
+  }
+
+  getStateSnapshot(identity: StateIdentity): Record<string, unknown> {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return {};
+    const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return {};
+    const dumpFn = isolate.vm.getProp(isolate.hostBridge, 'dumpState');
+    isolate.deadlineMs = Date.now() + 100;
+    const res = isolate.vm.callFunction(dumpFn, isolate.hostBridge);
+    isolate.deadlineMs = Number.POSITIVE_INFINITY;
+    dumpFn.dispose();
+    if (res.error) {
+      res.error.dispose();
+      return {};
+    }
+    const raw = isolate.vm.getString(res.value);
+    res.value.dispose();
+    return JSON.parse(raw) as Record<string, unknown>;
+  }
+
+  /**
+   * Temporarily releases an isolate's QuickJS runtime/context handles during LRU hibernation
+   * WITHOUT writing a permanent tombstone, allowing transparent checkpoint restore later.
+   */
+  hibernate(identity: StateIdentity): IsolateStateCheckpoint | null {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return null;
+    const key = isolateKeyOf(idCheck.value);
+    const isolate = this.isolates.get(key);
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return null;
+    const cp = this.exportCheckpoint(idCheck.value);
+    isolate.disposed = true;
+    this.isolates.delete(key);
+    try {
+      isolate.hostBridge.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      isolate.vm.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      isolate.runtime.dispose();
+    } catch {
+      // ignore
+    }
+    return cp;
+  }
+
+  dispose(identity: StateIdentity): boolean {
+    const idCheck = validateStateIdentity(identity);
+    if (!idCheck.ok) return false;
+    const canonicalIdentity = idCheck.value;
+    const key = isolateKeyOf(canonicalIdentity);
+    const isolate = this.isolates.get(key);
+    if (isolate && !isSameStateIdentity(isolate.identity, canonicalIdentity)) {
+      return false;
+    }
+    this.disposedKeys.add(key);
+    if (!isolate || isolate.disposed) return false;
+    isolate.disposed = true;
+    this.isolates.delete(key);
+    try {
+      isolate.hostBridge.dispose();
+    } catch {
+      // ignore if poisoned
+    }
+    try {
+      isolate.vm.dispose();
+    } catch {
+      // ignore
+    }
+    try {
+      isolate.runtime.dispose();
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  disposeAll(): void {
+    for (const [, iso] of Array.from(this.isolates.entries())) {
+      this.dispose(iso.identity);
+    }
+  }
+}

@@ -32,7 +32,9 @@ npm run typecheck      # tsc --noEmit
 npm test               # Phase 01 + Phase 02 unit, equivalence & SSE server tests
 npm run build          # zero-Babel vite production build
 npm run bench          # Phase 01 vs Phase 02 incremental benchmark
-npm run e2e:streaming  # real Chromium streaming E2E (6 cases) + screenshots
+npm run bench:runtime  # Phase 03 QuickJS-NG WASM runtime & memory benchmark
+npm run e2e:streaming  # Phase 02 real Chromium streaming E2E (6 cases)
+npm run e2e:runtime    # Phase 03 real Chromium multi-message E2E (Scenarios A-H)
 npm run eval:live      # optional live LLM check (NOT_RUN if no key injected)
 ```
 

@@ -428,7 +428,7 @@ describe('Phase 01 Reference Runtime (QuickJS-NG WASM)', () => {
     const client = new SandboxWorkerClient();
     const privateClient = client as unknown as {
       validateReturnedInstruction: (raw: typeof baseInstruction, expected: ReturnType<typeof createStateIdentity>) => unknown;
-      call: (payload: unknown, identity: ReturnType<typeof createStateIdentity>) => Promise<unknown>;
+      enqueue: (slot: unknown, priority: number, payload: unknown, identity: ReturnType<typeof createStateIdentity>) => Promise<unknown>;
       disposedKeys: Set<string>;
       worker: unknown;
     };
@@ -443,7 +443,7 @@ describe('Phase 01 Reference Runtime (QuickJS-NG WASM)', () => {
     // Tombstone on wrongNamespace must NOT block baseIdentity in worker client either
     await client.dispose(wrongNamespaceIdentity);
     expect(privateClient.disposedKeys.size).toBe(1);
-    privateClient.call = async () => baseInstruction;
+    privateClient.enqueue = async () => baseInstruction;
     await expect(client.dispatchEvent({
       protocolVersion: PROTOCOL_VERSION_TAG,
       identity: wrongNamespaceIdentity,

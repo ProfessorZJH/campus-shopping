@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import {
   createStateIdentity,
   CURRENT_PROTOCOL_VERSION,
@@ -10,640 +10,440 @@ import {
   type RuntimeError,
   type StateIdentity,
 } from '../protocol/index.ts';
-import type { CompilerDiagnostic } from '../compiler/diagnostics.ts';
 import { StreamCompileClient } from '../server/client.ts';
-import { SandboxWorkerClient } from '../reference/runtime/workerClient.ts';
+import { SandboxWorkerClient, type RuntimeTelemetry, type WorkerLane } from '../runtime/scheduler.ts';
 import GenUiHost from '../reference/renderer/GenUiHost.vue';
-import { PHASE02_STREAMING_EXAMPLES, type StreamingExample } from '../examples/streaming.ts';
+import { PHASE03_MESSAGES, type RuntimeMessageTemplate } from '../examples/runtimeScenarios.ts';
 
-interface LogEntry {
+interface MessageCard {
+  key: string;
+  title: string;
+  lane: WorkerLane;
+  identity: StateIdentity;
+  lastError: string | null;
+  status: 'loading' | 'ready' | 'error' | 'streaming';
+}
+
+interface LogRow {
   seq: number;
-  kind: 'stream' | 'program' | 'instruction' | 'event' | 'diagnostic' | 'error';
-  summary: string;
-  ts: string;
+  kind: 'info' | 'event' | 'fault' | 'recovery';
+  text: string;
 }
 
-const sandboxClient = new SandboxWorkerClient();
-const streamClient = new StreamCompileClient('');
-const hostRef = ref<InstanceType<typeof GenUiHost> | null>(null);
+const runtimeClient = new SandboxWorkerClient({
+  maxWorkers: 2,
+  maxActiveIsolatesPerWorker: 16,
+  maxCumulativeIsolatesBeforeRecycle: 40,
+  idleRecycleMs: 60_000,
+  maxRecoveryRetries: 2,
+});
 
-const selectedId = ref<string>(PHASE02_STREAMING_EXAMPLES[0].id);
-const editorSource = ref<string>(PHASE02_STREAMING_EXAMPLES[0].source);
-const chunkMode = ref<'model' | 'semantic' | 'random' | 'char'>('model');
-const charsPerChunk = ref<number>(28);
-const delayMs = ref<number>(18);
-const transport = ref<'delta' | 'full'>('delta');
+const cards = ref<MessageCard[]>([]);
+const hostRefs = new Map<string, InstanceType<typeof GenUiHost>>();
+const telemetry = reactive<RuntimeTelemetry>({
+  activeWorkers: 0,
+  workerGenerations: { interactive: 0, streaming: 0 },
+  activeIsolates: 0,
+  hibernatedIsolates: 0,
+  disposedTombstones: 0,
+  coalescedUpdates: 0,
+  crashRecoveries: 0,
+  lastRecoveryMs: 0,
+  lastRestoredCount: 0,
+  maxActiveIsolatesPerWorker: 16,
+  recycledWorkers: 0,
+});
+const logs = ref<LogRow[]>([]);
+const stressSummary = ref<string>('');
+const customSource = ref<string>(PHASE03_MESSAGES.unknownConverter.source);
 
-const isStreaming = ref(false);
-const atBarrier = ref(false);
-const activeSessionId = ref<string | null>(null);
-const streamedSource = ref('');
-const diagnostics = ref<CompilerDiagnostic[]>([]);
-const preservedNotice = ref(false);
-
-const programVersion = ref(0);
-const lastCompileMs = ref(0);
-const cacheReuseRate = ref(0);
-const reparsedChars = ref(0);
-const totalDeltaBytes = ref(0);
-const totalFullBytes = ref(0);
-const lastInstruction = ref<RenderInstruction | null>(null);
-const eventLog = ref<LogEntry[]>([]);
-const activeTab = ref<'live' | 'source' | 'diagnostics'>('live');
-
-let instanceSeq = 0;
+let instSeq = 0;
 let logSeq = 0;
-let applyChain = Promise.resolve();
+let telemetryTimer: ReturnType<typeof setInterval> | null = null;
 
-const currentIdentity = ref<StateIdentity>(
-  createStateIdentity({
-    conversationId: 'p02-workbench',
-    messageId: `msg-${PHASE02_STREAMING_EXAMPLES[0].id}`,
-    instanceId: `inst-${++instanceSeq}`,
-    stateNamespace: `ns-${PHASE02_STREAMING_EXAMPLES[0].id}`,
-  }),
-);
-
-const selectedExample = computed<StreamingExample | undefined>(() =>
-  PHASE02_STREAMING_EXAMPLES.find((e) => e.id === selectedId.value),
-);
-
-function addLog(kind: LogEntry['kind'], summary: string) {
-  eventLog.value = [
-    { seq: ++logSeq, kind, summary, ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }) },
-    ...eventLog.value.slice(0, 49),
-  ];
+function pushLog(kind: LogRow['kind'], text: string) {
+  logs.value = [{ seq: ++logSeq, kind, text }, ...logs.value.slice(0, 39)];
 }
 
-function resetTelemetry() {
-  streamedSource.value = '';
-  diagnostics.value = [];
-  preservedNotice.value = false;
-  programVersion.value = 0;
-  lastCompileMs.value = 0;
-  cacheReuseRate.value = 0;
-  reparsedChars.value = 0;
-  totalDeltaBytes.value = 0;
-  totalFullBytes.value = 0;
-  lastInstruction.value = null;
-  atBarrier.value = false;
-  activeSessionId.value = null;
+function refreshTelemetry() {
+  Object.assign(telemetry, runtimeClient.getTelemetry());
 }
 
-async function startStream(sourceText: string, messageKey: string, barrierMarker?: string) {
-  if (isStreaming.value) {
-    await streamClient.cancel();
-  }
-  const prevId = currentIdentity.value;
-  await sandboxClient.dispose(prevId);
-  resetTelemetry();
+function setHostRef(key: string, el: unknown) {
+  if (el) hostRefs.set(key, el as InstanceType<typeof GenUiHost>);
+  else hostRefs.delete(key);
+}
 
+async function mountCompiledMessage(template: RuntimeMessageTemplate, opts?: { charsPerChunk?: number; delayMs?: number; sourceOverride?: string }) {
+  const key = `${template.id}-${++instSeq}`;
   const identity = createStateIdentity({
-    conversationId: 'p02-workbench',
-    messageId: messageKey,
-    instanceId: `inst-${++instanceSeq}`,
-    stateNamespace: `ns-${messageKey}`,
+    conversationId: 'p03-workbench',
+    messageId: key,
+    instanceId: `inst-${instSeq}`,
+    stateNamespace: `ns-${key}`,
   });
-  currentIdentity.value = identity;
-  isStreaming.value = true;
-  applyChain = Promise.resolve();
 
-  addLog('stream', `SSE start (${transport.value}, mode=${chunkMode.value}, chunk=${charsPerChunk.value}, delay=${delayMs.value}ms)`);
+  const card: MessageCard = {
+    key,
+    title: template.title,
+    lane: template.lane,
+    identity,
+    lastError: null,
+    status: 'streaming',
+  };
+  cards.value = [...cards.value, card];
+
+  const streamClient = new StreamCompileClient('');
+  let applyChain = Promise.resolve();
 
   await streamClient.streamCompile(
     {
       identity,
-      source: sourceText,
-      chunkMode: chunkMode.value,
-      charsPerChunk: charsPerChunk.value,
-      delayMs: delayMs.value,
-      transport: transport.value,
-      barrierMarker,
+      source: opts?.sourceOverride ?? template.source,
+      chunkMode: 'model',
+      charsPerChunk: opts?.charsPerChunk ?? 48,
+      delayMs: opts?.delayMs ?? 0,
+      transport: 'delta',
     },
     {
-      onSession(info) {
-        activeSessionId.value = info.sessionId;
-      },
-      onSourceChunk(chunk) {
-        streamedSource.value += chunk;
-      },
-      onProgram(program: ProgramUpdate, meta) {
-        programVersion.value = program.programVersion;
-        lastCompileMs.value = program.stats.compileMs;
-        cacheReuseRate.value = Math.round(meta.cacheReuseRate * 100);
-        reparsedChars.value += meta.reparsedChars;
-        totalDeltaBytes.value += meta.deltaWireBytes;
-        totalFullBytes.value += meta.fullProgramBytes;
+      onProgram(program: ProgramUpdate) {
         applyChain = applyChain.then(async () => {
-          await hostRef.value?.applyProgramUpdate(program);
+          const cur = cards.value.find((c) => c.key === card.key);
+          if (!cur || cur.status === 'error') return;
+          try {
+            const res = await runtimeClient.loadProgram(program, undefined, { lane: card.lane });
+            const host = hostRefs.get(card.key);
+            if (host) {
+              await host.applyProgramUpdate(program);
+            }
+            const target = cards.value.find((c) => c.key === card.key);
+            if (target && res.programVersion) {
+              target.status = 'ready';
+              target.lastError = null;
+            }
+            refreshTelemetry();
+          } catch (err) {
+            const rtErr = err as RuntimeError;
+            const target = cards.value.find((c) => c.key === card.key);
+            if (target && target.status !== 'error') {
+              target.status = 'error';
+              target.lastError = `${rtErr.errorCode ?? 'RUNTIME_ERROR'}: ${rtErr.message ?? String(err)}`;
+            }
+            pushLog('fault', `[${card.title}] ${rtErr.errorCode ?? 'ERROR'}: ${rtErr.message ?? String(err)}`);
+            refreshTelemetry();
+          }
         });
-        addLog(
-          'program',
-          `v${program.programVersion} compile=${program.stats.compileMs}ms cached=${program.stats.cachedBlocks} recompiled=${program.stats.recompiledBlocks} wire=${meta.deltaWireBytes}B`,
-        );
       },
-      onDiagnostics(diags, preserved) {
-        diagnostics.value = [...diags];
-        if (preserved) preservedNotice.value = true;
-        const top = diags.find((d) => d.severity === 'error') ?? diags[0];
-        if (top) {
-          addLog(
-            top.severity === 'error' ? 'error' : 'diagnostic',
-            `${top.code}${top.start ? ` (${top.start.line}:${top.start.column})` : ''}: ${top.message}${preserved ? ' [preserved last valid]' : ''}`,
-          );
+      onDone() {
+        applyChain.then(() => {
+          const target = cards.value.find((c) => c.key === card.key);
+          if (target && target.status === 'streaming') target.status = 'ready';
+          refreshTelemetry();
+        });
+      },
+      onError(msg) {
+        const target = cards.value.find((c) => c.key === card.key);
+        if (target) {
+          target.status = 'error';
+          target.lastError = msg;
         }
-      },
-      onBarrier(sid) {
-        activeSessionId.value = sid;
-        atBarrier.value = true;
-        addLog('stream', `Paused at mid-stream barrier (session=${sid.slice(0, 8)}). Interact now, then click Continue.`);
-      },
-      onDone(metrics) {
-        atBarrier.value = false;
-        isStreaming.value = false;
-        addLog('stream', `Completed (reparsed=${metrics.totalReparsedChars ?? reparsedChars.value} chars, delta=${metrics.totalDeltaWireBytes ?? totalDeltaBytes.value}B)`);
-      },
-      onCancelled() {
-        atBarrier.value = false;
-        isStreaming.value = false;
-        addLog('stream', 'Cancelled & server session disposed.');
-      },
-      onError(message) {
-        atBarrier.value = false;
-        isStreaming.value = false;
-        addLog('error', message);
+        pushLog('fault', `[${card.title}] SSE error: ${msg}`);
       },
     },
   );
 }
 
-async function selectExample(ex: StreamingExample) {
-  selectedId.value = ex.id;
-  editorSource.value = ex.source;
-  await startStream(ex.source, `msg-${ex.id}`, ex.barrierAfterMarker);
+async function removeCard(card: MessageCard) {
+  await runtimeClient.dispose(card.identity);
+  cards.value = cards.value.filter((c) => c.key !== card.key);
+  refreshTelemetry();
+  pushLog('info', `Disposed ${card.title}`);
 }
 
-async function runCustomSource() {
-  const marker = selectedExample.value?.source === editorSource.value
-    ? selectedExample.value.barrierAfterMarker
-    : undefined;
-  await startStream(editorSource.value, marker ? `msg-${selectedId.value}` : 'msg-custom', marker);
-}
-
-async function releaseBarrier() {
-  if (!activeSessionId.value) return;
-  atBarrier.value = false;
-  await streamClient.releaseBarrier(activeSessionId.value);
-}
-
-async function cancelGeneration() {
-  await streamClient.cancel(activeSessionId.value ?? undefined);
-  atBarrier.value = false;
-  isStreaming.value = false;
-}
-
-function onInstruction(inst: RenderInstruction) {
-  lastInstruction.value = inst;
-  addLog(
-    'instruction',
-    `RenderInstruction v${inst.programVersion}#${inst.renderSequence} exec=${inst.executionMs}ms reused=${inst.reconcileStats.reusedNodes} patched=${inst.reconcileStats.patchedNodes}`,
+async function triggerWorkerCrashRecovery() {
+  pushLog('fault', 'Terminating interactive Worker to test crash detection & state recovery...');
+  const res = await runtimeClient.simulateWorkerCrash('interactive');
+  refreshTelemetry();
+  pushLog(
+    'recovery',
+    `Recovered Worker gen=${res.newGeneration} in ${res.recoveryMs}ms (restored ${res.restoredMessages} message(s) with state!)`,
   );
 }
 
-function onEvent(evt: EventDispatch) {
-  addLog('event', `EventDispatch #${evt.eventSequence} ${evt.eventId} payload=${JSON.stringify(evt.payload ?? null)}`);
+async function runStress30Messages() {
+  stressSummary.value = 'Running 30-message lifecycle stress...';
+  const ids: StateIdentity[] = [];
+  const t0 = performance.now();
+  const sampleRes = await fetch('/api/compile/once', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: PHASE03_MESSAGES.alpha.source }),
+  });
+  const sampleJson = (await sampleRes.json()) as { program: ProgramUpdate };
+  for (let i = 0; i < 30; i++) {
+    const id = createStateIdentity({
+      conversationId: 'stress',
+      messageId: `stress-${Date.now()}-${i}`,
+      instanceId: `s-${i}`,
+      stateNamespace: `ns-s-${i}`,
+    });
+    ids.push(id);
+    await runtimeClient.loadProgram(
+      { ...sampleJson.program, identity: id },
+      undefined,
+      { lane: 'interactive', captureCheckpoint: false },
+    );
+  }
+  const midTelemetry = runtimeClient.getTelemetry();
+  for (const id of ids) {
+    await runtimeClient.dispose(id);
+  }
+  const recycled = runtimeClient.recycleIdleWorkers(false);
+  refreshTelemetry();
+  const elapsed = (performance.now() - t0).toFixed(1);
+  stressSummary.value = `30 created/disposed in ${elapsed}ms · peakWorkers=${midTelemetry.activeWorkers} · hibernatedPeak=${midTelemetry.hibernatedIsolates} · recycled=${recycled}`;
+  pushLog('recovery', stressSummary.value);
 }
 
-function onError(err: RuntimeError) {
-  addLog('error', `${err.errorCode}: ${err.message}`);
+function onInstruction(_card: MessageCard, inst: RenderInstruction) {
+  refreshTelemetry();
+  if (inst.executionStats?.mode === 'cached_event_rerender') {
+    pushLog('event', `[${_card.title}] event rerender in ${inst.executionMs}ms (reusedCompiledProgram=true)`);
+  }
 }
 
-const wireSavingPct = computed(() => {
-  if (totalFullBytes.value <= 0) return 0;
-  return Math.max(0, Math.round((1 - totalDeltaBytes.value / totalFullBytes.value) * 100));
-});
+function onError(card: MessageCard, err: RuntimeError) {
+  const target = cards.value.find((c) => c.key === card.key);
+  if (target) target.lastError = `${err.errorCode}: ${err.message} (preservedLastValid=${err.preservedLastValid})`;
+  pushLog('fault', `[${card.title}] ${err.errorCode}: ${err.message} (preserved=${err.preservedLastValid})`);
+}
 
-onMounted(() => {
-  selectExample(PHASE02_STREAMING_EXAMPLES[0]);
+function onEvent(_card: MessageCard, _evt: EventDispatch) {
+  refreshTelemetry();
+}
+
+onMounted(async () => {
+  await mountCompiledMessage(PHASE03_MESSAGES.alpha);
+  await mountCompiledMessage(PHASE03_MESSAGES.beta);
+  telemetryTimer = setInterval(refreshTelemetry, 500);
 });
 
 onBeforeUnmount(() => {
-  streamClient.cancel();
-  sandboxClient.terminate();
+  if (telemetryTimer) clearInterval(telemetryTimer);
+  runtimeClient.terminate();
 });
 </script>
 
 <template>
-  <div class="wb-shell">
-    <header class="wb-header">
-      <div class="wb-brand">
-        <span class="wb-badge">Phase 02</span>
-        <div>
-          <h1>GenUI Ω Rebuild · Server-side Incremental Compiler Workbench</h1>
-          <p class="wb-sub">
-            <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
-            Node.js SSE Server Compiler (<strong>Zero Client Babel</strong>) → QuickJS-NG WASM Worker
-          </p>
-        </div>
+  <div class="p3-shell">
+    <header class="p3-header">
+      <div>
+        <span class="p3-badge">Phase 03</span>
+        <h1>GenUI Ω Rebuild · Isolated Client Runtime Workbench</h1>
+        <p class="p3-sub">
+          <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
+          2-Lane Bounded Worker Pool (QuickJS-NG WASM) · Priority Scheduler · Crash Recovery
+        </p>
       </div>
-      <div class="wb-header-actions">
-        <button
-          v-if="atBarrier"
-          class="iui-btn iui-btn--sm iui-btn--primary"
-          data-testid="btn-release-barrier"
-          @click="releaseBarrier"
-        >
-          Continue Stream
+      <div class="p3-actions">
+        <button class="iui-btn iui-btn--sm" data-testid="btn-add-timeout" @click="mountCompiledMessage(PHASE03_MESSAGES.timeoutBomb)">
+          Inject CPU Timeout (B)
         </button>
-        <button
-          v-if="isStreaming"
-          class="iui-btn iui-btn--sm iui-btn--danger"
-          data-testid="btn-cancel-stream"
-          @click="cancelGeneration"
-        >
-          Cancel Stream
+        <button class="iui-btn iui-btn--sm" data-testid="btn-add-oom" @click="mountCompiledMessage(PHASE03_MESSAGES.memoryBomb)">
+          Inject Memory Bomb (C)
         </button>
-        <button
-          class="iui-btn iui-btn--sm iui-btn--primary"
-          data-testid="btn-start-stream"
-          @click="runCustomSource"
-        >
-          Stream &amp; Compile
+        <button class="iui-btn iui-btn--sm iui-btn--danger" data-testid="btn-kill-worker" @click="triggerWorkerCrashRecovery">
+          Kill Worker (D)
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-add-stream" @click="mountCompiledMessage(PHASE03_MESSAGES.streamingFeed, { charsPerChunk: 24, delayMs: 25 })">
+          Start Concurrent Stream (E)
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-stress-30" @click="runStress30Messages">
+          Stress 30 Msgs (F)
+        </button>
+        <button class="iui-btn iui-btn--sm" data-testid="btn-add-error" @click="mountCompiledMessage(PHASE03_MESSAGES.runtimeError)">
+          Runtime Error Card (G)
+        </button>
+        <button class="iui-btn iui-btn--sm iui-btn--primary" data-testid="btn-add-unknown" @click="mountCompiledMessage(PHASE03_MESSAGES.unknownConverter, { sourceOverride: customSource })">
+          Add Custom Card (H)
         </button>
       </div>
     </header>
 
-    <div class="wb-layout">
-      <aside class="wb-sidebar">
-        <div class="wb-section-title">Streaming Controls</div>
-        <div class="wb-ctrl-card">
-          <label class="wb-ctrl-row">
-            <span>Transport</span>
-            <select v-model="transport" class="iui-select" data-testid="select-transport">
-              <option value="delta">BlockDeltaUpdate (incremental)</option>
-              <option value="full">ProgramUpdate (full)</option>
-            </select>
-          </label>
-          <label class="wb-ctrl-row">
-            <span>Chunk Mode</span>
-            <select v-model="chunkMode" class="iui-select" data-testid="select-chunk-mode">
-              <option value="model">model</option>
-              <option value="semantic">semantic</option>
-              <option value="random">random</option>
-              <option value="char">single-char</option>
-            </select>
-          </label>
-          <label class="wb-ctrl-row">
-            <span>Chars / Chunk: {{ charsPerChunk }}</span>
-            <input v-model.number="charsPerChunk" type="range" min="1" max="120" step="1" data-testid="range-chunk-size" />
-          </label>
-          <label class="wb-ctrl-row">
-            <span>Delay: {{ delayMs }}ms</span>
-            <input v-model.number="delayMs" type="range" min="0" max="200" step="5" data-testid="range-delay" />
-          </label>
-        </div>
-
-        <div class="wb-section-title" style="margin-top: 8px">Phase 02 Cases (Zero Custom Vue Cards)</div>
-        <button
-          v-for="ex in PHASE02_STREAMING_EXAMPLES"
-          :key="ex.id"
-          type="button"
-          class="wb-ex-btn"
-          :class="{ 'is-active': selectedId === ex.id }"
-          :data-testid="`scenario-${ex.id}`"
-          @click="selectExample(ex)"
-        >
-          <span class="wb-ex-title">{{ ex.title }}</span>
-          <span class="wb-ex-prompt">{{ ex.prompt }}</span>
-        </button>
-      </aside>
-
-      <main class="wb-main">
-        <div class="wb-metrics-bar" data-testid="metrics-bar">
-          <span><strong>Status:</strong> {{ atBarrier ? 'PAUSED @ BARRIER' : isStreaming ? 'STREAMING' : 'READY' }}</span>
-          <span><strong>Program:</strong> v{{ programVersion }}</span>
-          <span><strong>Compile:</strong> {{ lastCompileMs }}ms</span>
-          <span><strong>Cache Reuse:</strong> {{ cacheReuseRate }}%</span>
-          <span><strong>Reparsed:</strong> {{ reparsedChars }} chars</span>
-          <span><strong>Delta Wire:</strong> {{ totalDeltaBytes }}B (vs {{ totalFullBytes }}B, -{{ wireSavingPct }}%)</span>
-        </div>
-
-        <div class="wb-tabs">
-          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'live' }" data-testid="tab-live" @click="activeTab = 'live'">
-            Live Streaming View
-          </button>
-          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'source' }" data-testid="tab-source" @click="activeTab = 'source'">
-            Edit ResponseSource
-          </button>
-          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'diagnostics' }" data-testid="tab-diagnostics" @click="activeTab = 'diagnostics'">
-            Diagnostics ({{ diagnostics.length }})
-          </button>
-        </div>
-
-        <section v-show="activeTab === 'live'" class="wb-live-grid">
-          <div class="wb-canvas" data-testid="render-surface">
-            <div
-              v-if="diagnostics.some((d) => d.severity === 'error')"
-              class="iui-alert iui-alert--error"
-              style="margin-bottom: 12px"
-              data-testid="diagnostic-error-banner"
-            >
-              <div class="iui-alert__title">
-                Compiler Diagnostic · {{ preservedNotice ? 'Last Valid UI Preserved' : 'Error' }}
-              </div>
-              <div
-                v-for="(d, idx) in diagnostics.filter((x) => x.severity === 'error')"
-                :key="idx"
-                class="iui-alert__text"
-              >
-                {{ d.code }}{{ d.start ? ` (${d.start.line}:${d.start.column})` : '' }}: {{ d.message }}
-              </div>
-            </div>
-            <div v-if="atBarrier" class="iui-alert iui-alert--info" style="margin-bottom: 12px" data-testid="barrier-banner">
-              <div class="iui-alert__title">Mid-Stream Barrier Active</div>
-              <div class="iui-alert__text">
-                Interact with the rendered controls above/below now, then click <strong>Continue Stream</strong> to verify state continuity.
-              </div>
-            </div>
-            <GenUiHost
-              ref="hostRef"
-              :identity="currentIdentity"
-              :client="sandboxClient"
-              @instruction="onInstruction"
-              @event="onEvent"
-              @error="onError"
-            />
-          </div>
-
-          <div class="wb-source-stream">
-            <div class="wb-section-title">Live Streamed Source ({{ streamedSource.length }} chars)</div>
-            <pre class="wb-pre" data-testid="streamed-source">{{ streamedSource || '(waiting for SSE chunks...)' }}</pre>
-          </div>
-        </section>
-
-        <section v-show="activeTab === 'source'" class="wb-pane">
-          <textarea v-model="editorSource" class="wb-textarea" spellcheck="false" data-testid="source-editor" />
-        </section>
-
-        <section v-show="activeTab === 'diagnostics'" class="wb-pane" data-testid="diagnostics-panel">
-          <div v-if="diagnostics.length === 0" class="genui-host__empty">No diagnostics reported.</div>
-          <div
-            v-for="(d, idx) in diagnostics"
-            :key="idx"
-            class="iui-alert"
-            :class="`iui-alert--${d.severity === 'error' ? 'error' : d.severity === 'warning' ? 'warning' : 'info'}`"
-          >
-            <div class="iui-alert__title">
-              {{ d.code }} · {{ d.severity.toUpperCase() }} · {{ d.phase }} ·
-              {{ d.recoverable ? 'recoverable' : 'fatal' }}
-              <span v-if="d.start"> @ {{ d.start.line }}:{{ d.start.column }}</span>
-            </div>
-            <div class="iui-alert__text">{{ d.message }}</div>
-          </div>
-        </section>
-
-        <section class="wb-log-box" data-testid="event-log">
-          <div class="wb-section-title">SSE &amp; Runtime Trace (latest first)</div>
-          <div v-for="entry in eventLog.slice(0, 12)" :key="entry.seq" class="wb-log-row" :class="`is-${entry.kind}`">
-            <span class="wb-log-time">{{ entry.ts }}</span>
-            <span class="wb-log-kind">{{ entry.kind }}</span>
-            <span class="wb-log-msg">{{ entry.summary }}</span>
-          </div>
-        </section>
-      </main>
+    <div class="p3-telemetry" data-testid="telemetry-bar">
+      <span><strong>Workers:</strong> {{ telemetry.activeWorkers }}/2</span>
+      <span><strong>Gen (I/S):</strong> {{ telemetry.workerGenerations.interactive }}/{{ telemetry.workerGenerations.streaming }}</span>
+      <span><strong>Active Isolates:</strong> {{ telemetry.activeIsolates }}</span>
+      <span><strong>Hibernated:</strong> {{ telemetry.hibernatedIsolates }}</span>
+      <span><strong>Tombstones:</strong> {{ telemetry.disposedTombstones }}</span>
+      <span><strong>Recoveries:</strong> {{ telemetry.crashRecoveries }} ({{ telemetry.lastRecoveryMs }}ms, {{ telemetry.lastRestoredCount }} restored)</span>
+      <span><strong>Coalesced:</strong> {{ telemetry.coalescedUpdates }}</span>
     </div>
+
+    <div v-if="stressSummary" class="iui-alert iui-alert--success" style="margin: 0 20px" data-testid="stress-summary">
+      <div class="iui-alert__text">{{ stressSummary }}</div>
+    </div>
+
+    <main class="p3-grid" data-testid="messages-grid">
+      <section v-for="card in cards" :key="card.key" class="p3-card" :data-testid="`card-${card.identity.messageId.split('-').slice(0, 2).join('-')}`" :data-lane="card.lane">
+        <div class="p3-card__head">
+          <div>
+            <strong>{{ card.title }}</strong>
+            <span class="p3-lane">{{ card.lane }}</span>
+            <span class="p3-status" :class="`is-${card.status}`">{{ card.status }}</span>
+          </div>
+          <button class="iui-btn iui-btn--sm iui-btn--ghost" @click="removeCard(card)">Dispose</button>
+        </div>
+        <div v-if="card.lastError" class="iui-alert iui-alert--error" style="margin-bottom: 10px" data-testid="card-error">
+          <div class="iui-alert__text">{{ card.lastError }}</div>
+        </div>
+        <GenUiHost
+          :ref="(el) => setHostRef(card.key, el)"
+          :identity="card.identity"
+          :client="runtimeClient"
+          @instruction="(i) => onInstruction(card, i)"
+          @event="(e) => onEvent(card, e)"
+          @error="(e) => onError(card, e)"
+        />
+      </section>
+    </main>
+
+    <section class="p3-logs" data-testid="runtime-logs">
+      <div class="p3-section-title">Runtime &amp; Recovery Log</div>
+      <div v-for="row in logs.slice(0, 12)" :key="row.seq" class="p3-log-row" :class="`is-${row.kind}`">
+        <span class="p3-log-kind">{{ row.kind }}</span>
+        <span>{{ row.text }}</span>
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.wb-shell {
+.p3-shell {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  padding-bottom: 20px;
 }
-.wb-header {
+.p3-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 20px;
+  background: #fff;
+  border-bottom: 1px solid var(--g-border);
+}
+.p3-header h1 {
+  display: inline;
+  margin: 0 0 0 8px;
+  font-size: 16px;
+}
+.p3-badge {
+  background: var(--g-accent-soft);
+  color: var(--g-accent);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.p3-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--g-subtle);
+}
+.p3-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.p3-telemetry {
+  margin: 0 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius-sm);
+  padding: 8px 14px;
+  color: var(--g-muted);
+}
+.p3-grid {
+  margin: 0 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 14px;
+}
+.p3-card {
+  background: #fff;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  padding: 14px;
+  box-shadow: var(--g-shadow);
+}
+.p3-card__head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: #ffffff;
-  border-bottom: 1px solid var(--g-border);
+  margin-bottom: 10px;
+  gap: 8px;
 }
-.wb-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.wb-brand h1 {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 700;
-}
-.wb-sub {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--g-subtle);
-}
-.wb-badge {
-  background: var(--g-accent-soft);
-  color: var(--g-accent);
-  font-weight: 700;
-  font-size: 11px;
-  padding: 4px 8px;
+.p3-lane {
+  margin-left: 6px;
+  font-size: 10.5px;
+  padding: 2px 6px;
   border-radius: 999px;
-}
-.wb-header-actions {
-  display: flex;
-  gap: 8px;
-}
-.wb-layout {
-  display: grid;
-  grid-template-columns: 300px 1fr;
-  flex: 1;
-  min-height: 0;
-}
-.wb-sidebar {
-  border-right: 1px solid var(--g-border);
-  background: #fbfcfd;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-}
-.wb-ctrl-card {
-  background: #ffffff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius-sm);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.wb-ctrl-row {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 12px;
+  background: var(--g-surface-soft);
   color: var(--g-muted);
 }
-.wb-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--g-subtle);
-}
-.wb-ex-btn {
-  text-align: left;
-  border: 1px solid var(--g-border);
-  background: #ffffff;
-  border-radius: var(--g-radius-sm);
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  cursor: pointer;
-  font: inherit;
-}
-.wb-ex-btn:hover {
-  border-color: var(--g-border-strong);
-  background: #f8fafc;
-}
-.wb-ex-btn.is-active {
-  border-color: var(--g-accent);
-  background: #f0fdfa;
-}
-.wb-ex-title {
+.p3-status {
+  margin-left: 6px;
+  font-size: 10.5px;
   font-weight: 600;
-  font-size: 12.5px;
-  color: var(--g-text);
-}
-.wb-ex-prompt {
-  font-size: 11.5px;
-  color: var(--g-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.wb-main {
-  padding: 14px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
-}
-.wb-metrics-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  font-size: 12px;
-  color: var(--g-muted);
-  background: #ffffff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius-sm);
-  padding: 8px 12px;
-}
-.wb-tabs {
-  display: flex;
-  gap: 6px;
-  border-bottom: 1px solid var(--g-border);
-}
-.wb-tab {
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 7px 12px;
-  font: inherit;
-  font-weight: 500;
-  color: var(--g-muted);
-  cursor: pointer;
-}
-.wb-tab.is-active {
+  text-transform: uppercase;
   color: var(--g-accent);
-  border-bottom-color: var(--g-accent);
 }
-.wb-live-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.65fr);
-  gap: 12px;
-  align-items: start;
+.p3-status.is-error {
+  color: var(--g-danger);
 }
-.wb-canvas {
-  width: 100%;
-  background: #ffffff;
-  border: 1px solid var(--g-border);
-  border-radius: var(--g-radius);
-  padding: 16px;
-  box-shadow: var(--g-shadow);
-}
-.wb-source-stream {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.wb-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.wb-textarea {
-  width: 100%;
-  min-height: 400px;
-  font-family: var(--g-mono);
-  font-size: 12.5px;
-  padding: 12px;
-  border: 1px solid var(--g-border-strong);
-  border-radius: var(--g-radius-sm);
-  background: #0f172a;
-  color: #e2e8f0;
-}
-.wb-pre {
-  margin: 0;
-  max-height: 480px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--g-mono);
-  font-size: 11.5px;
-  padding: 12px;
-  border-radius: var(--g-radius-sm);
-  background: #0f172a;
-  color: #cbd5e1;
-}
-.wb-log-box {
-  background: #ffffff;
+.p3-logs {
+  margin: 0 20px;
+  background: #fff;
   border: 1px solid var(--g-border);
   border-radius: var(--g-radius-sm);
-  padding: 10px 12px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.wb-log-row {
+.p3-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--g-subtle);
+}
+.p3-log-row {
   display: grid;
-  grid-template-columns: 70px 92px 1fr;
+  grid-template-columns: 78px 1fr;
   gap: 8px;
   font-family: var(--g-mono);
   font-size: 11.5px;
   color: var(--g-muted);
 }
-.wb-log-kind {
-  font-weight: 600;
+.p3-log-kind {
+  font-weight: 700;
   text-transform: uppercase;
 }
-.wb-log-row.is-error {
+.p3-log-row.is-fault {
   color: var(--g-danger);
 }
-.wb-log-row.is-diagnostic {
-  color: var(--g-warn);
-}
-.wb-log-row.is-event {
-  color: var(--g-info);
-}
-.wb-log-row.is-instruction {
+.p3-log-row.is-recovery {
   color: var(--g-accent);
+}
+.p3-log-row.is-event {
+  color: var(--g-info);
 }
 </style>

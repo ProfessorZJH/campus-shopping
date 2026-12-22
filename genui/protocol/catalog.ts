@@ -130,6 +130,7 @@ export const PROTOCOL_LIMITS = Object.freeze({
   maxNodes: 512,
   maxDepth: 16,
   maxPropsPerNode: 24,
+  maxEventsPerMessage: 128,
   maxStringLen: 4096,
   maxArrayItems: 128,
   defaultMemoryLimitBytes: 16 * 1024 * 1024,
