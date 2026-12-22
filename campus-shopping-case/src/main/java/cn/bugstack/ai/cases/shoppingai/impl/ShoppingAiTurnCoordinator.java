@@ -1039,9 +1039,11 @@ final class ShoppingAiTurnCoordinator {
                               return;
                           }
                           Long effectiveBudget = emission.previewBudgetMaxCent != null ? emission.previewBudgetMaxCent : liveBudgetHint;
-                          List<AiCitationVO> midStreamCitations = GenUiBlockHydrator.COMP_CITATION_CARDS.equals(rawBlock.component())
-                              ? resolveMidStreamCitations(actor, rawBlock.props(), context.readableDocuments())
-                              : List.of();
+                          List<AiCitationVO> midStreamCitations =
+                              GenUiBlockHydrator.COMP_CITATION_CARDS.equals(rawBlock.component()) ||
+                              GenUiBlockHydrator.COMP_OMEGA_UI.equals(rawBlock.component())
+                                  ? resolveMidStreamCitations(actor, rawBlock.props(), context.readableDocuments())
+                                  : List.of();
                           Map<String, Object> enrichedDraftProps = enrichDraftPropsWithSharedBadges(
                               rawBlock.component(),
                               rawBlock.props(),

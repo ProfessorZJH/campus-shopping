@@ -19,12 +19,19 @@ import json
 import re
 from typing import Any
 
+from .genui_omega import (
+    MAX_OMEGA_SOURCE_BYTES,
+    OMEGA_PROTOCOL_VERSION,
+    sanitize_omega_source,
+)
+
 ALLOWED_UI_COMPONENTS = frozenset({
     'proposal_cards',
     'compare_matrix',
     'budget_meter',
     'clarify_selector',
     'citation_cards',
+    'omega_ui',
 })
 _KNOWN_BARE_UI_COMPONENTS = ALLOWED_UI_COMPONENTS | frozenset({'order_status'})
 _PRODUCT_UI_COMPONENTS = frozenset({'proposal_cards', 'compare_matrix', 'budget_meter'})
@@ -636,44 +643,92 @@ class GenUiBlockStreamParser:
                     idx = self._active_ui_index
                     comp = self._active_ui_component
                     self._reset_ui_state()
-                    decoded = _parse_ui_json_body(raw_body)
-                    if decoded is not None:
-                        props = self._finalize_props(comp, decoded)
-                        self.blocks.append({
-                            'id': block_id,
-                            'kind': 'ui',
-                            'component': comp,
-                            'status': 'hydrated',
-                            'props': props,
-                        })
-                        events.append(StreamBlockEvent(
-                            event_type='ui_block',
-                            block_id=block_id,
-                            index=idx,
-                            kind='ui',
-                            component=comp,
-                            status='hydrated',
-                            props=props,
-                        ))
-                        events.append(StreamBlockEvent(
-                            event_type='block_end',
-                            block_id=block_id,
-                            index=idx,
-                            kind='ui',
-                            component=comp,
-                            status='done',
-                        ))
+                    if comp == 'omega_ui':
+                        clean_src, omega_errs = sanitize_omega_source(
+                            raw_body,
+                            allow_citations=self._allow_citation_cards,
+                            max_bytes=MAX_OMEGA_SOURCE_BYTES,
+                        )
+                        if clean_src is not None:
+                            props = {
+                                'protocolVersion': OMEGA_PROTOCOL_VERSION,
+                                'openuiSource': clean_src,
+                                'streaming': False,
+                            }
+                            self.blocks.append({
+                                'id': block_id,
+                                'kind': 'ui',
+                                'component': comp,
+                                'status': 'hydrated',
+                                'props': props,
+                            })
+                            events.append(StreamBlockEvent(
+                                event_type='ui_block',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='hydrated',
+                                props=props,
+                            ))
+                            events.append(StreamBlockEvent(
+                                event_type='block_end',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='done',
+                            ))
+                        else:
+                            self.dropped_block_count += 1
+                            self.parse_errors.append(f'INVALID_OMEGA_UI:{",".join(omega_errs[:3])}')
+                            events.append(StreamBlockEvent(
+                                event_type='block_end',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='dropped',
+                            ))
                     else:
-                        self.dropped_block_count += 1
-                        self.parse_errors.append(f'INVALID_JSON:{comp}')
-                        events.append(StreamBlockEvent(
-                            event_type='block_end',
-                            block_id=block_id,
-                            index=idx,
-                            kind='ui',
-                            component=comp,
-                            status='dropped',
-                        ))
+                        decoded = _parse_ui_json_body(raw_body)
+                        if decoded is not None:
+                            props = self._finalize_props(comp, decoded)
+                            self.blocks.append({
+                                'id': block_id,
+                                'kind': 'ui',
+                                'component': comp,
+                                'status': 'hydrated',
+                                'props': props,
+                            })
+                            events.append(StreamBlockEvent(
+                                event_type='ui_block',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='hydrated',
+                                props=props,
+                            ))
+                            events.append(StreamBlockEvent(
+                                event_type='block_end',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='done',
+                            ))
+                        else:
+                            self.dropped_block_count += 1
+                            self.parse_errors.append(f'INVALID_JSON:{comp}')
+                            events.append(StreamBlockEvent(
+                                event_type='block_end',
+                                block_id=block_id,
+                                index=idx,
+                                kind='ui',
+                                component=comp,
+                                status='dropped',
+                            ))
                 else:
                     self._reset_ui_state()
                 self._ui_skip_malformed_header = False
@@ -718,7 +773,8 @@ class GenUiBlockStreamParser:
 
             line_bytes = len(line.encode('utf-8', errors='replace')) + 1
             self._ui_body_bytes += line_bytes
-            if self._ui_body_bytes > self._max_ui_bytes:
+            effective_byte_cap = MAX_OMEGA_SOURCE_BYTES if self._active_ui_component == 'omega_ui' else self._max_ui_bytes
+            if self._ui_body_bytes > effective_byte_cap:
                 block_id = self._active_ui_id
                 idx = self._active_ui_index
                 comp = self._active_ui_component
@@ -739,6 +795,27 @@ class GenUiBlockStreamParser:
                     ))
                 return
             self._ui_body_lines.append(line)
+            # GenUI Ω 渐进式流式增量更新：每收到一条合法 OpenUI 语句行即推送局部可渲染快照（streaming=True）
+            if self._active_ui_component == 'omega_ui' and self._active_ui_id is not None:
+                partial_src, _ = sanitize_omega_source(
+                    '\n'.join(self._ui_body_lines),
+                    allow_citations=self._allow_citation_cards,
+                    max_bytes=MAX_OMEGA_SOURCE_BYTES,
+                )
+                if partial_src is not None:
+                    events.append(StreamBlockEvent(
+                        event_type='ui_block',
+                        block_id=self._active_ui_id,
+                        index=self._active_ui_index,
+                        kind='ui',
+                        component='omega_ui',
+                        status='streaming',
+                        props={
+                            'protocolVersion': OMEGA_PROTOCOL_VERSION,
+                            'openuiSource': partial_src,
+                            'streaming': True,
+                        },
+                    ))
 
         for ch in chunk:
             if ch == '\r':

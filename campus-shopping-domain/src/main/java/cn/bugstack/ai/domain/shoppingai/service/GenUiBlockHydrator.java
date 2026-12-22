@@ -35,10 +35,16 @@ public final class GenUiBlockHydrator {
     public static final String COMP_CLARIFY_SELECTOR = "clarify_selector";
     public static final String COMP_ORDER_STATUS = "order_status";
     public static final String COMP_CITATION_CARDS = "citation_cards";
+    public static final String COMP_OMEGA_UI = "omega_ui";
+
+    public static final String PROTOCOL_GENUI_V2 = "genui-v2";
+    public static final String PROTOCOL_GENUI_OMEGA_V1 = "genui-omega-v1";
 
     public static final int MAX_BLOCKS_PER_MESSAGE = 16;
     public static final int MAX_UI_BLOCKS_PER_MESSAGE = 6;
     public static final int MAX_ITEMS_PER_UI_BLOCK = RecommendationPolicy.MAX_PROPOSAL_SKUS;
+    public static final int MAX_OMEGA_SOURCE_CHARS = 16_384;
+    public static final int MAX_OMEGA_SOURCE_BYTES = 24_576;
     private static final int MAX_TITLE_CHARS = 60;
     private static final int MAX_REASON_CHARS = 120;
     private static final int MAX_DIM_CHARS = 24;
@@ -46,7 +52,7 @@ public final class GenUiBlockHydrator {
     private static final int MAX_CHIP_LABEL_CHARS = 48;
     private static final int MAX_CLARIFY_GROUPS = 4;
     private static final int MAX_CLARIFY_OPTIONS = 6;
-    private static final String KNOWN_COMPONENTS_REGEX = "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status";
+    private static final String KNOWN_COMPONENTS_REGEX = "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui";
 
     private static final Map<String, String> DEFAULT_CATEGORY_NAMES = Map.of(
         "food",
@@ -72,7 +78,8 @@ public final class GenUiBlockHydrator {
         COMP_COMPARE_MATRIX,
         COMP_BUDGET_METER,
         COMP_CLARIFY_SELECTOR,
-        COMP_CITATION_CARDS
+        COMP_CITATION_CARDS,
+        COMP_OMEGA_UI
     );
 
     private static final Set<String> ALL_ALLOWED_COMPONENTS = Set.of(
@@ -81,7 +88,11 @@ public final class GenUiBlockHydrator {
         COMP_BUDGET_METER,
         COMP_CLARIFY_SELECTOR,
         COMP_ORDER_STATUS,
-        COMP_CITATION_CARDS
+        COMP_CITATION_CARDS,
+        COMP_OMEGA_UI
+    );
+    private static final Pattern OMEGA_FORBIDDEN_CALL = Pattern.compile(
+        "(?i)\\b(?:OrderStatus|order_status|RawHtml|Script|Iframe|SqlQuery|HttpRequest|PaymentModal)\\s*\\(|\\b(?:__proto__|prototype|constructor)\\s*[:=]"
     );
 
     private static final Pattern DISALLOWED_CONTROL = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]");
@@ -94,6 +105,9 @@ public final class GenUiBlockHydrator {
     );
     private static final Pattern UNSAFE_SCRIPT_OR_HTML = Pattern.compile(
         "(?is)<\\s*/?\\s*(?:script|iframe|object|embed|style|svg|img|a)\\b|javascript:|on\\w+\\s*="
+    );
+    private static final Pattern OMEGA_UNSAFE_SCRIPT_OR_HTML = Pattern.compile(
+        "(?is)<\\s*/?\\s*(?:script|iframe|object|embed|style|svg|img|a|form|input)\\b|javascript:|vbscript:|\\bon(?:click|dblclick|error|load|unload|mouse\\w+|key\\w+|focus|blur|input|change|submit|pointer\\w+|touch\\w+)\\s*=\\s*\\\\?[\"']"
     );
     private static final Pattern BADGE_PRICE_OR_CURRENCY = Pattern.compile(
         "(?i)[¥￥$€£]\\s*\\d*(?:\\.\\d+)?(?:\\s*(?:元|块|毛|角|分|rmb|cny|usd))?|\\d+(?:\\.\\d+)?\\s*(?:元|块|毛|角|分|rmb|cny|usd)"
@@ -262,6 +276,19 @@ public final class GenUiBlockHydrator {
             case COMP_BUDGET_METER -> hydrateBudgetMeter(safeId, safeDraft, liveQuotesBySku, liveAvailableBySku, defaultVerifiedItems, budgetMaxCent, false);
             case COMP_CLARIFY_SELECTOR -> hydrateClarifySelector(safeId, safeDraft);
             case COMP_CITATION_CARDS -> hydrateCitationCards(safeId, safeDraft, verifiedCitations);
+            case COMP_OMEGA_UI -> hydrateOmegaUiBlock(
+                safeId,
+                safeDraft,
+                liveQuotesBySku,
+                liveAvailableBySku,
+                defaultVerifiedItems,
+                budgetMaxCent,
+                verifiedCitations,
+                committedProposal,
+                commitReady,
+                sameStoreUnavailable,
+                safeMeta
+            );
             default -> Optional.empty();
         };
     }
@@ -407,7 +434,11 @@ public final class GenUiBlockHydrator {
                         result.add(ok);
                         uiCount++;
                         if (COMP_PROPOSAL_CARDS.equals(ok.component())) hasProposalCards = true;
-                        else if (COMP_CITATION_CARDS.equals(ok.component())) hasCitationCards = true;
+                        else if (COMP_OMEGA_UI.equals(ok.component())) {
+                            hasProposalCards = true;
+                            hasBudgetMeter = true;
+                            if (!safeCitations.isEmpty()) hasCitationCards = true;
+                        } else if (COMP_CITATION_CARDS.equals(ok.component())) hasCitationCards = true;
                         else if (COMP_BUDGET_METER.equals(ok.component())) hasBudgetMeter = true;
                         else if (COMP_CLARIFY_SELECTOR.equals(ok.component())) hasClarify = true;
                     }
@@ -538,6 +569,23 @@ public final class GenUiBlockHydrator {
                 nextProps.put("verificationStage", "COMMITTED");
                 updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
                 changed = true;
+            } else if (block != null && block.isUi() && COMP_OMEGA_UI.equals(block.component())) {
+                Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
+                Map<String, Object> nextAuth = copyOmegaAuthorityMap(block.props().get("authority"));
+                nextAuth.put("proposalId", proposal.id());
+                nextAuth.put("proposalStatus", proposal.status());
+                nextAuth.put("expiresAt", proposal.expiresAt() == null ? null : proposal.expiresAt().toString());
+                nextAuth.put("commitReady", true);
+                nextAuth.put("verificationStage", "COMMITTED");
+                if (!committedItems.isEmpty()) {
+                    nextAuth.put("defaultSkuIds", committedItems.stream().map(ProposalItemVO::skuId).toList());
+                    overlayOmegaAuthorityItems(nextAuth, committedItems);
+                }
+                nextProps.put("streaming", false);
+                nextProps.put("commitReady", true);
+                nextProps.put("authority", Collections.unmodifiableMap(nextAuth));
+                updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
+                changed = true;
             } else if (block != null && block.isUi() && COMP_BUDGET_METER.equals(block.component()) && !committedItems.isEmpty()) {
                 Object rawBudget = block.props().get("budgetMaxCent");
                 if (rawBudget instanceof Number num && num.longValue() > 0L) {
@@ -612,6 +660,35 @@ public final class GenUiBlockHydrator {
                     nextProps.put("expiresAt", live.expiresAt() == null ? null : live.expiresAt().toString());
                     nextProps.put("commitReady", true);
                     nextProps.put("verificationStage", "COMMITTED");
+                    updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
+                    changed = true;
+                    continue;
+                }
+            } else if (block != null && block.isUi() && COMP_OMEGA_UI.equals(block.component())) {
+                Map<String, Object> authMap = copyOmegaAuthorityMap(block.props().get("authority"));
+                String proposalId = asString(authMap.get("proposalId"));
+                ProposalVO live = proposalId.isEmpty() ? null : proposalsById.get(proposalId);
+                if (live != null) {
+                    String effectiveStatus = live.status();
+                    if ("PENDING".equals(effectiveStatus) && live.expiresAt() != null && now != null && !now.isBefore(live.expiresAt())) {
+                        effectiveStatus = "EXPIRED";
+                    }
+                    authMap.put("proposalId", live.id());
+                    authMap.put("proposalStatus", effectiveStatus);
+                    authMap.put("expiresAt", live.expiresAt() == null ? null : live.expiresAt().toString());
+                    authMap.put("commitReady", true);
+                    authMap.put("verificationStage", "COMMITTED");
+                    if ("CONFIRMED".equals(effectiveStatus)) {
+                        Optional<List<ProposalItemVO>> confirmedOpt = ProposalAggregate.resolveConfirmedItems(live);
+                        if (confirmedOpt.isPresent() && !confirmedOpt.get().isEmpty()) {
+                            overlayOmegaAuthorityItems(authMap, confirmedOpt.get());
+                            authMap.put("confirmedSkuIds", confirmedOpt.get().stream().map(ProposalItemVO::skuId).toList());
+                        }
+                    }
+                    Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
+                    nextProps.put("streaming", false);
+                    nextProps.put("commitReady", true);
+                    nextProps.put("authority", Collections.unmodifiableMap(authMap));
                     updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
                     changed = true;
                     continue;
@@ -956,6 +1033,151 @@ public final class GenUiBlockHydrator {
         props.put("title", sanitizeCopy(asString(draft.get("title")), MAX_TITLE_CHARS, "已核验门店规则说明"));
         props.put("citations", List.copyOf(cards));
         return Optional.of(MessageBlockVO.ui(blockId, COMP_CITATION_CARDS, props));
+    }
+
+    /**
+     * GenUI Ω（genui-omega-v1）服务端零信任权威水合：
+     * 1) 严格校验 OpenUI Lang 源文本长度（字符与 UTF-8 字节）、无脚本/HTML/禁用组件/原型污染；
+     * 2) 仅基于 Java/MySQL 实时报价、库存、商户、属性与授权知识文档构建权威字典 authority；
+     * 3) 前端渲染时仅允许通过 skuId/documentId 绑定至本权威字典，彻底阻断模型伪造价格/库存/订单状态。
+     */
+    private static Optional<MessageBlockVO> hydrateOmegaUiBlock(
+        String blockId,
+        Map<String, Object> draft,
+        Map<String, ProposalItemVO> liveQuotesBySku,
+        Map<String, Long> liveAvailableBySku,
+        List<ProposalItemVO> defaultVerifiedItems,
+        Long budgetMaxCent,
+        List<AiCitationVO> verifiedCitations,
+        ProposalVO committedProposal,
+        boolean commitReady,
+        boolean sameStoreUnavailable,
+        AuthorityMetadata metadata
+    ) {
+        String rawSource = asString(draft.get("openuiSource"));
+        if (rawSource.isEmpty()) return Optional.empty();
+        String cleaned = DISALLOWED_CONTROL.matcher(rawSource).replaceAll("").trim();
+        if (
+            cleaned.isEmpty() ||
+            cleaned.length() > MAX_OMEGA_SOURCE_CHARS ||
+            cleaned.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_OMEGA_SOURCE_BYTES ||
+            OMEGA_UNSAFE_SCRIPT_OR_HTML.matcher(cleaned).find() ||
+            OMEGA_FORBIDDEN_CALL.matcher(cleaned).find()
+        ) {
+            return Optional.empty();
+        }
+        AuthorityMetadata safeMeta = metadata == null ? AuthorityMetadata.EMPTY : metadata;
+        List<ProposalItemVO> authoritativeItems =
+            committedProposal != null && committedProposal.items() != null && !committedProposal.items().isEmpty()
+                ? committedProposal.items()
+                : defaultVerifiedItems == null
+                  ? List.of()
+                  : defaultVerifiedItems;
+        Map<String, ProposalItemVO> effectiveQuotes = buildEffectiveQuoteMap(liveQuotesBySku, authoritativeItems);
+        Map<String, Long> effectiveAvail = buildEffectiveAvailableMap(liveAvailableBySku, authoritativeItems);
+
+        Map<String, Object> itemsBySku = new LinkedHashMap<>();
+        for (ProposalItemVO item : effectiveQuotes.values()) {
+            if (item == null || item.skuId() == null || item.priceCent() <= 0L) continue;
+            long avail = effectiveAvail.getOrDefault(item.skuId(), item.available() == null ? 0L : item.available());
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("skuId", item.skuId());
+            entry.put("productId", item.productId() == null ? "" : item.productId());
+            entry.put("merchantId", item.merchantId() == null ? "" : item.merchantId());
+            String merchantName = safeMeta.resolveMerchantName(item.merchantId());
+            String storeLabel = merchantName.isEmpty() ? "校内严选店" : merchantName;
+            entry.put("merchantName", storeLabel);
+            entry.put("storeName", storeLabel);
+            entry.put("title", item.title() == null ? "" : item.title());
+            entry.put("specKey", item.specKey() == null ? "" : item.specKey());
+            String catCode = safeMeta.resolveCategoryCode(item.skuId());
+            String catName = safeMeta.resolveCategoryName(catCode);
+            entry.put("categoryCode", catCode);
+            entry.put("categoryName", catName.isEmpty() ? catCode : catName);
+            entry.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
+            entry.put("priceCent", item.priceCent());
+            entry.put("available", Math.max(0L, avail));
+            entry.put("quoteVersion", item.quoteVersion());
+            entry.put("tradable", item.priceCent() > 0L && avail > 0L);
+            entry.put("attributes", safeMeta.resolveAttributes(item.skuId()));
+            itemsBySku.put(item.skuId(), Collections.unmodifiableMap(entry));
+        }
+
+        Map<String, Object> citationsByDocId = new LinkedHashMap<>();
+        if (verifiedCitations != null) {
+            for (AiCitationVO c : verifiedCitations) {
+                if (c == null || c.documentId() == null || c.documentId().isBlank()) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("documentId", c.documentId());
+                row.put("title", c.title() == null ? "规则说明" : c.title());
+                row.put("snippet", c.snippet() == null ? "" : c.snippet());
+                citationsByDocId.put(c.documentId(), Collections.unmodifiableMap(row));
+            }
+        }
+
+        boolean ready = commitReady && committedProposal != null;
+        boolean streamingFlag = !ready && Boolean.TRUE.equals(draft.get("streaming"));
+        Map<String, Object> authority = new LinkedHashMap<>();
+        authority.put("itemsBySku", Collections.unmodifiableMap(itemsBySku));
+        authority.put("citationsByDocId", Collections.unmodifiableMap(citationsByDocId));
+        authority.put("defaultSkuIds", authoritativeItems.stream().map(ProposalItemVO::skuId).distinct().toList());
+        authority.put("budgetMaxCent", budgetMaxCent);
+        authority.put("proposalId", committedProposal != null ? committedProposal.id() : null);
+        authority.put("proposalStatus", committedProposal != null ? committedProposal.status() : "PENDING");
+        authority.put("expiresAt", committedProposal != null && committedProposal.expiresAt() != null ? committedProposal.expiresAt().toString() : null);
+        authority.put("commitReady", ready);
+        authority.put("verificationStage", ready ? "COMMITTED" : "SNAPSHOT");
+        authority.put("sameStoreUnavailable", sameStoreUnavailable);
+
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("protocolVersion", PROTOCOL_GENUI_OMEGA_V1);
+        props.put("openuiSource", cleaned);
+        props.put("streaming", streamingFlag);
+        props.put("commitReady", ready);
+        props.put("authority", Collections.unmodifiableMap(authority));
+        return Optional.of(MessageBlockVO.ui(blockId, COMP_OMEGA_UI, props));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> copyOmegaAuthorityMap(Object raw) {
+        if (raw instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (e.getKey() != null) copy.put(String.valueOf(e.getKey()), e.getValue());
+            }
+            return copy;
+        }
+        return new LinkedHashMap<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void overlayOmegaAuthorityItems(Map<String, Object> authMap, List<ProposalItemVO> items) {
+        Map<String, Object> existingBySku = new LinkedHashMap<>();
+        if (authMap.get("itemsBySku") instanceof Map<?, ?> prev) {
+            for (Map.Entry<?, ?> e : prev.entrySet()) {
+                if (e.getKey() != null && e.getValue() instanceof Map<?, ?> row) {
+                    existingBySku.put(String.valueOf(e.getKey()), new LinkedHashMap<>((Map<String, Object>) row));
+                }
+            }
+        }
+        for (ProposalItemVO item : items) {
+            if (item == null || item.skuId() == null) continue;
+            Map<String, Object> row = existingBySku.containsKey(item.skuId()) ? (Map<String, Object>) existingBySku.get(item.skuId()) : new LinkedHashMap<>();
+            row.put("skuId", item.skuId());
+            row.put("productId", item.productId() == null ? "" : item.productId());
+            row.put("merchantId", item.merchantId() == null ? "" : item.merchantId());
+            row.put("title", item.title() == null ? "" : item.title());
+            row.put("specKey", item.specKey() == null ? "" : item.specKey());
+            row.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
+            row.put("priceCent", item.priceCent());
+            row.put("quoteVersion", item.quoteVersion());
+            if (item.available() != null) {
+                row.put("available", Math.max(0L, item.available()));
+                row.put("tradable", item.priceCent() > 0L && item.available() > 0L);
+            }
+            existingBySku.put(item.skuId(), Collections.unmodifiableMap(row));
+        }
+        authMap.put("itemsBySku", Collections.unmodifiableMap(existingBySku));
     }
 
     private static List<ProposalItemVO> resolveAuthorizedItems(

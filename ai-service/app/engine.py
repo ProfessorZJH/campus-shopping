@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 from .egress import PII_PATTERN
 from .genui_stream import GenUiBlockStreamParser, StreamBlockEvent, build_deterministic_blocks, sanitize_inline_chips
+from .genui_omega import EXPLAIN_GENUI_OMEGA_SYSTEM, is_omega_enabled
 from .hybrid_retriever import CrossEncoderReranker, LightweightAttributeReranker, build_offer_index_text, filter_offers_by_structured_attributes, hybrid_retrieve_offers, reconcile_citations, retrieve_authorized_knowledge
 from .intent_parser import FOLLOWUP, INTENT_PARSE_SYSTEM, MAX_HISTORY_TURN_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel, assist_intent_constraints, budget_intent, find_ooc_product_term, is_chitchat_or_emoji, is_order_inquiry_only, is_privacy_or_security_refusal, parse_purchase_constraints, quantity_intent, resolve_ui_canvas_state, sanitize_history, sanitize_user_text, track_slots
 from .observability import record_stage_timings, redact_sensitive_text
@@ -385,7 +386,8 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
                 raise StreamCancelled()
         stream_kwargs['on_reasoning_activity'] = _on_reasoning
     if use_genui:
-        raw_stream = store.provider.stream_complete(EXPLAIN_GENUI_SYSTEM, model_payload, json_mode=False, **stream_kwargs)
+        genui_prompt = EXPLAIN_GENUI_OMEGA_SYSTEM if is_omega_enabled() else EXPLAIN_GENUI_SYSTEM
+        raw_stream = store.provider.stream_complete(genui_prompt, model_payload, json_mode=False, **stream_kwargs)
     elif plain_text_stream:
         raw_stream = store.provider.stream_complete(EXPLAIN_PLAIN_SYSTEM, model_payload, json_mode=False, **stream_kwargs)
     else:
@@ -682,8 +684,9 @@ def answer(
                 use_plain_stream = bool(use_genui_blocks or (_stream_delta is not None and (locked_by_solver or knowledge_only) and _supports_plain_stream(store.provider)))
                 llm_payload = model_payload
                 if use_plain_stream and (locked_by_solver or use_genui_blocks):
-                    only_solved = bool(solved_ids and not model.is_comparison and len(solved_ids) >= 2)
-                    llm_payload = {'question': question, 'history': clean_history[-2:], 'authorizedEvidence': [e for e in evidence if e['documentId'] in egress][:2], 'candidates': [s for s in slim_candidates if s['skuId'] in solved_ids] if only_solved else slim_candidates[:max(4, len(solved_ids))], 'solvedRecommendations': local_recommendations, 'budgetYuan': budget_yuan, 'totalYuan': total_yuan, 'sameStoreOnly': model.same_store_only, 'sameStoreSatisfied': solve_result.same_store_satisfied}
+                    only_solved = bool(solved_ids and not model.is_comparison and len(solved_ids) >= 2 and not is_omega_enabled())
+                    max_cands = max(8, len(solved_ids)) if is_omega_enabled() else max(4, len(solved_ids))
+                    llm_payload = {'question': question, 'history': clean_history[-2:], 'authorizedEvidence': [e for e in evidence if e['documentId'] in egress][:2], 'candidates': [s for s in slim_candidates if s['skuId'] in solved_ids] if only_solved else slim_candidates[:max_cands], 'solvedRecommendations': local_recommendations, 'budgetYuan': budget_yuan, 'totalYuan': total_yuan, 'sameStoreOnly': model.same_store_only, 'sameStoreSatisfied': solve_result.same_store_satisfied}
                     for opt_k, opt_v in (('priorProposal', prior_payload), ('userCanvasState', user_canvas_state), ('avoidedTastes', avoided_tastes or None)):
                         if opt_v is not None: llm_payload[opt_k] = opt_v
                 result = _run_llm_step(store, llm_payload, allow_live_passthrough=allow_live, plain_text_stream=use_plain_stream, stream_blocks=use_genui_blocks, question=question, allow_citation_cards=bool([e for e in evidence if e['documentId'] in egress]), allow_product_cards=bool(local_recommendations), valid_sku_ids={c['skuId'] for c in candidates}, valid_doc_ids=egress, non_public_titles=non_public_titles, forbidden_terms=forbidden_spec_terms, stream_progress=_stream_progress, stream_delta=_stream_delta, stream_block=_stream_block if use_genui_blocks else None, stream_state=stream_state, cancel_event=cancel_event, llm_meta=llm_meta)
