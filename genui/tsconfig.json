@@ -15,11 +15,14 @@
   },
   "include": [
     "protocol/**/*.ts",
+    "compiler/**/*.ts",
+    "server/**/*.ts",
     "reference/**/*.ts",
     "reference/**/*.vue",
     "examples/**/*.ts",
     "demo/**/*.ts",
     "demo/**/*.vue",
+    "benchmarks/**/*.ts",
     "tests/**/*.ts"
   ]
 }

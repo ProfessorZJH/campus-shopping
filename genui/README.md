@@ -8,31 +8,32 @@ Formal response language (`genui-mdx/1.0`), versioned protocol (`genui-proto/1.0
 > `RenderInstruction`, `EventDispatch`, `RuntimeError`) and delimiter choice (`:::js ... :::`) are
 > **our engineering design**, NOT claimed to be OpenAI internal protocols or syntax.
 
-## Quick Start (Standalone Demo)
+## Quick Start (Phase 02 Server-side Incremental Compiler)
 
 ```bash
 cd genui
-npm install
-npm run dev      # http://127.0.0.1:5190
+npm ci
+npm run start        # Builds zero-Babel UI + starts Node SSE server at http://127.0.0.1:4192
 ```
 
-Or build and preview the production bundle:
+Development mode (hot reload):
 
 ```bash
 cd genui
-npm run build
-npm run preview  # http://127.0.0.1:4190
+npm run start:server # http://127.0.0.1:4192
+npm run dev          # http://127.0.0.1:5190 (proxies /api -> 4192)
 ```
 
 ## Verification Commands
 
 ```bash
 cd genui
-npm run typecheck    # tsc --noEmit
-npm test             # protocol + language + QuickJS-NG WASM runtime & security
-npm run build        # vite production build (zero host eval / v-html)
-npm run e2e          # real Chromium Playwright E2E + screenshots
-npm run eval:live    # optional live LLM check (NOT_RUN if no key injected)
+npm run typecheck      # tsc --noEmit
+npm test               # Phase 01 + Phase 02 unit, equivalence & SSE server tests
+npm run build          # zero-Babel vite production build
+npm run bench          # Phase 01 vs Phase 02 incremental benchmark
+npm run e2e:streaming  # real Chromium streaming E2E (6 cases) + screenshots
+npm run eval:live      # optional live LLM check (NOT_RUN if no key injected)
 ```
 
 ## Directory Layout

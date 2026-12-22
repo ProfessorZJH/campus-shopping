@@ -1,146 +1,212 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
-  createRuntimeError,
   createStateIdentity,
   CURRENT_PROTOCOL_VERSION,
   RESPONSE_FORMAT_VERSION,
   type EventDispatch,
   type ProgramUpdate,
   type RenderInstruction,
-  type ResponseSource,
   type RuntimeError,
   type StateIdentity,
 } from '../protocol/index.ts';
-import { compileResponseSource } from '../reference/compiler/index.ts';
+import type { CompilerDiagnostic } from '../compiler/diagnostics.ts';
+import { StreamCompileClient } from '../server/client.ts';
 import { SandboxWorkerClient } from '../reference/runtime/workerClient.ts';
 import GenUiHost from '../reference/renderer/GenUiHost.vue';
-import { GENUI_EXAMPLES, type GenUiExample } from '../examples/index.ts';
+import { PHASE02_STREAMING_EXAMPLES, type StreamingExample } from '../examples/streaming.ts';
 
 interface LogEntry {
   seq: number;
-  kind: 'source' | 'program' | 'instruction' | 'event' | 'error';
+  kind: 'stream' | 'program' | 'instruction' | 'event' | 'diagnostic' | 'error';
   summary: string;
   ts: string;
 }
 
-const client = new SandboxWorkerClient();
+const sandboxClient = new SandboxWorkerClient();
+const streamClient = new StreamCompileClient('');
 const hostRef = ref<InstanceType<typeof GenUiHost> | null>(null);
 
-const selectedExampleId = ref<string>(GENUI_EXAMPLES[0].id);
-const editorSource = ref<string>(GENUI_EXAMPLES[0].source);
-const activeTab = ref<'render' | 'source' | 'protocol'>('render');
-const inspectorView = ref<'instruction' | 'program' | 'source' | 'error'>('instruction');
+const selectedId = ref<string>(PHASE02_STREAMING_EXAMPLES[0].id);
+const editorSource = ref<string>(PHASE02_STREAMING_EXAMPLES[0].source);
+const chunkMode = ref<'model' | 'semantic' | 'random' | 'char'>('model');
+const charsPerChunk = ref<number>(28);
+const delayMs = ref<number>(18);
+const transport = ref<'delta' | 'full'>('delta');
 
-let instanceCounter = 0;
+const isStreaming = ref(false);
+const atBarrier = ref(false);
+const activeSessionId = ref<string | null>(null);
+const streamedSource = ref('');
+const diagnostics = ref<CompilerDiagnostic[]>([]);
+const preservedNotice = ref(false);
+
+const programVersion = ref(0);
+const lastCompileMs = ref(0);
+const cacheReuseRate = ref(0);
+const reparsedChars = ref(0);
+const totalDeltaBytes = ref(0);
+const totalFullBytes = ref(0);
+const lastInstruction = ref<RenderInstruction | null>(null);
+const eventLog = ref<LogEntry[]>([]);
+const activeTab = ref<'live' | 'source' | 'diagnostics'>('live');
+
+let instanceSeq = 0;
 let logSeq = 0;
+let applyChain = Promise.resolve();
+
 const currentIdentity = ref<StateIdentity>(
   createStateIdentity({
-    conversationId: 'demo-conv',
-    messageId: `msg-${GENUI_EXAMPLES[0].id}`,
-    instanceId: `inst-${++instanceCounter}`,
+    conversationId: 'p02-workbench',
+    messageId: `msg-${PHASE02_STREAMING_EXAMPLES[0].id}`,
+    instanceId: `inst-${++instanceSeq}`,
+    stateNamespace: `ns-${PHASE02_STREAMING_EXAMPLES[0].id}`,
   }),
 );
 
-const lastSource = ref<ResponseSource | null>(null);
-const lastProgram = ref<ProgramUpdate | null>(null);
-const lastInstruction = ref<RenderInstruction | null>(null);
-const lastError = ref<RuntimeError | null>(null);
-const eventLog = ref<LogEntry[]>([]);
-const compileErrorText = ref<string | null>(null);
-const isCompiling = ref(false);
-
-const selectedExample = computed<GenUiExample>(
-  () => GENUI_EXAMPLES.find((x) => x.id === selectedExampleId.value) ?? GENUI_EXAMPLES[0],
+const selectedExample = computed<StreamingExample | undefined>(() =>
+  PHASE02_STREAMING_EXAMPLES.find((e) => e.id === selectedId.value),
 );
 
 function addLog(kind: LogEntry['kind'], summary: string) {
   eventLog.value = [
     { seq: ++logSeq, kind, summary, ts: new Date().toLocaleTimeString('zh-CN', { hour12: false }) },
-    ...eventLog.value.slice(0, 39),
+    ...eventLog.value.slice(0, 49),
   ];
 }
 
-async function compileAndRun(sourceText: string, messageIdBase: string, origin: 'example' | 'user_editor' = 'example') {
-  isCompiling.value = true;
-  compileErrorText.value = null;
-  lastError.value = null;
-  const oldIdentity = currentIdentity.value;
-  await client.dispose(oldIdentity);
+function resetTelemetry() {
+  streamedSource.value = '';
+  diagnostics.value = [];
+  preservedNotice.value = false;
+  programVersion.value = 0;
+  lastCompileMs.value = 0;
+  cacheReuseRate.value = 0;
+  reparsedChars.value = 0;
+  totalDeltaBytes.value = 0;
+  totalFullBytes.value = 0;
+  lastInstruction.value = null;
+  atBarrier.value = false;
+  activeSessionId.value = null;
+}
+
+async function startStream(sourceText: string, messageKey: string, barrierMarker?: string) {
+  if (isStreaming.value) {
+    await streamClient.cancel();
+  }
+  const prevId = currentIdentity.value;
+  await sandboxClient.dispose(prevId);
+  resetTelemetry();
 
   const identity = createStateIdentity({
-    conversationId: 'demo-conv',
-    messageId: messageIdBase,
-    instanceId: `inst-${++instanceCounter}`,
+    conversationId: 'p02-workbench',
+    messageId: messageKey,
+    instanceId: `inst-${++instanceSeq}`,
+    stateNamespace: `ns-${messageKey}`,
   });
   currentIdentity.value = identity;
+  isStreaming.value = true;
+  applyChain = Promise.resolve();
 
-  const source: ResponseSource = {
-    protocolVersion: CURRENT_PROTOCOL_VERSION.tag as ResponseSource['protocolVersion'],
-    identity,
-    sourceId: `src-${instanceCounter}`,
-    revision: 1,
-    format: RESPONSE_FORMAT_VERSION,
-    content: sourceText,
-    completed: true,
-    metadata: { origin, generatedAt: new Date().toISOString() },
-  };
-  lastSource.value = source;
-  addLog('source', `ResponseSource rev=1 (${sourceText.length} chars, ${RESPONSE_FORMAT_VERSION})`);
+  addLog('stream', `SSE start (${transport.value}, mode=${chunkMode.value}, chunk=${charsPerChunk.value}, delay=${delayMs.value}ms)`);
 
-  try {
-    const program = compileResponseSource(source);
-    lastProgram.value = program;
-    addLog(
-      'program',
-      `ProgramUpdate v${program.programVersion} (compile=${program.stats.compileMs}ms, blocks=${program.stats.compiledBlocks}, localComp=${program.stats.localComponents.length})`,
-    );
-    await new Promise((r) => setTimeout(r, 0));
-    await hostRef.value?.applyProgramUpdate(program);
-  } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : String(err);
-    const code = rawMsg.startsWith('COMPILER_SECURITY_REJECT')
-      ? 'COMPILER_SECURITY_REJECT'
-      : rawMsg.startsWith('OVERSIZED_MESSAGE')
-        ? 'OVERSIZED_MESSAGE'
-        : 'COMPILE_ERROR';
-    const message = rawMsg.startsWith(`${code}: `) ? rawMsg.slice(code.length + 2) : rawMsg;
-    const rtErr = createRuntimeError({
+  await streamClient.streamCompile(
+    {
       identity,
-      errorCode: code,
-      message,
-    });
-    compileErrorText.value = `${code}: ${message}`;
-    lastError.value = rtErr;
-    lastInstruction.value = null;
-    inspectorView.value = 'error';
-    addLog('error', `${code}: ${message}`);
-  } finally {
-    isCompiling.value = false;
-  }
+      source: sourceText,
+      chunkMode: chunkMode.value,
+      charsPerChunk: charsPerChunk.value,
+      delayMs: delayMs.value,
+      transport: transport.value,
+      barrierMarker,
+    },
+    {
+      onSession(info) {
+        activeSessionId.value = info.sessionId;
+      },
+      onSourceChunk(chunk) {
+        streamedSource.value += chunk;
+      },
+      onProgram(program: ProgramUpdate, meta) {
+        programVersion.value = program.programVersion;
+        lastCompileMs.value = program.stats.compileMs;
+        cacheReuseRate.value = Math.round(meta.cacheReuseRate * 100);
+        reparsedChars.value += meta.reparsedChars;
+        totalDeltaBytes.value += meta.deltaWireBytes;
+        totalFullBytes.value += meta.fullProgramBytes;
+        applyChain = applyChain.then(async () => {
+          await hostRef.value?.applyProgramUpdate(program);
+        });
+        addLog(
+          'program',
+          `v${program.programVersion} compile=${program.stats.compileMs}ms cached=${program.stats.cachedBlocks} recompiled=${program.stats.recompiledBlocks} wire=${meta.deltaWireBytes}B`,
+        );
+      },
+      onDiagnostics(diags, preserved) {
+        diagnostics.value = [...diags];
+        if (preserved) preservedNotice.value = true;
+        const top = diags.find((d) => d.severity === 'error') ?? diags[0];
+        if (top) {
+          addLog(
+            top.severity === 'error' ? 'error' : 'diagnostic',
+            `${top.code}${top.start ? ` (${top.start.line}:${top.start.column})` : ''}: ${top.message}${preserved ? ' [preserved last valid]' : ''}`,
+          );
+        }
+      },
+      onBarrier(sid) {
+        activeSessionId.value = sid;
+        atBarrier.value = true;
+        addLog('stream', `Paused at mid-stream barrier (session=${sid.slice(0, 8)}). Interact now, then click Continue.`);
+      },
+      onDone(metrics) {
+        atBarrier.value = false;
+        isStreaming.value = false;
+        addLog('stream', `Completed (reparsed=${metrics.totalReparsedChars ?? reparsedChars.value} chars, delta=${metrics.totalDeltaWireBytes ?? totalDeltaBytes.value}B)`);
+      },
+      onCancelled() {
+        atBarrier.value = false;
+        isStreaming.value = false;
+        addLog('stream', 'Cancelled & server session disposed.');
+      },
+      onError(message) {
+        atBarrier.value = false;
+        isStreaming.value = false;
+        addLog('error', message);
+      },
+    },
+  );
 }
 
-async function selectExample(example: GenUiExample) {
-  selectedExampleId.value = example.id;
-  editorSource.value = example.source;
-  await compileAndRun(example.source, `msg-${example.id}`, 'example');
+async function selectExample(ex: StreamingExample) {
+  selectedId.value = ex.id;
+  editorSource.value = ex.source;
+  await startStream(ex.source, `msg-${ex.id}`, ex.barrierAfterMarker);
 }
 
-async function runEditorSource() {
-  await compileAndRun(editorSource.value, `msg-custom`, 'user_editor');
+async function runCustomSource() {
+  const marker = selectedExample.value?.source === editorSource.value
+    ? selectedExample.value.barrierAfterMarker
+    : undefined;
+  await startStream(editorSource.value, marker ? `msg-${selectedId.value}` : 'msg-custom', marker);
 }
 
-function loadIllegalProbe() {
-  selectedExampleId.value = '';
-  editorSource.value = `## Security Probe\n\n:::js\nconst evil = eval("1+1");\n:::\n\n<Text>{evil}</Text>`;
-  runEditorSource();
+async function releaseBarrier() {
+  if (!activeSessionId.value) return;
+  atBarrier.value = false;
+  await streamClient.releaseBarrier(activeSessionId.value);
+}
+
+async function cancelGeneration() {
+  await streamClient.cancel(activeSessionId.value ?? undefined);
+  atBarrier.value = false;
+  isStreaming.value = false;
 }
 
 function onInstruction(inst: RenderInstruction) {
   lastInstruction.value = inst;
   addLog(
     'instruction',
-    `RenderInstruction v${inst.programVersion}#${inst.renderSequence} (exec=${inst.executionMs}ms, patches=${inst.patches.length}, reused=${inst.reconcileStats.reusedNodes})`,
+    `RenderInstruction v${inst.programVersion}#${inst.renderSequence} exec=${inst.executionMs}ms reused=${inst.reconcileStats.reusedNodes} patched=${inst.reconcileStats.patchedNodes}`,
   );
 }
 
@@ -149,28 +215,21 @@ function onEvent(evt: EventDispatch) {
 }
 
 function onError(err: RuntimeError) {
-  lastError.value = err;
   addLog('error', `${err.errorCode}: ${err.message}`);
 }
 
-const inspectorJson = computed(() => {
-  const target =
-    inspectorView.value === 'source'
-      ? lastSource.value
-      : inspectorView.value === 'program'
-        ? lastProgram.value
-        : inspectorView.value === 'error'
-          ? lastError.value
-          : lastInstruction.value;
-  return JSON.stringify(target ?? { empty: true }, null, 2);
+const wireSavingPct = computed(() => {
+  if (totalFullBytes.value <= 0) return 0;
+  return Math.max(0, Math.round((1 - totalDeltaBytes.value / totalFullBytes.value) * 100));
 });
 
 onMounted(() => {
-  compileAndRun(GENUI_EXAMPLES[0].source, `msg-${GENUI_EXAMPLES[0].id}`, 'example');
+  selectExample(PHASE02_STREAMING_EXAMPLES[0]);
 });
 
 onBeforeUnmount(() => {
-  client.terminate();
+  streamClient.cancel();
+  sandboxClient.terminate();
 });
 </script>
 
@@ -178,130 +237,173 @@ onBeforeUnmount(() => {
   <div class="wb-shell">
     <header class="wb-header">
       <div class="wb-brand">
-        <span class="wb-badge">Phase 01</span>
+        <span class="wb-badge">Phase 02</span>
         <div>
-          <h1>GenUI Ω Rebuild · Protocol &amp; Reference Workbench</h1>
+          <h1>GenUI Ω Rebuild · Server-side Incremental Compiler Workbench</h1>
           <p class="wb-sub">
-            <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · Format <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
-            QuickJS-NG WASM Worker Sandbox · Zero Host <code>eval</code> / <code>v-html</code>
+            <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
+            Node.js SSE Server Compiler (<strong>Zero Client Babel</strong>) → QuickJS-NG WASM Worker
           </p>
         </div>
       </div>
       <div class="wb-header-actions">
-        <button class="iui-btn iui-btn--sm" data-testid="btn-illegal-probe" @click="loadIllegalProbe">
-          Test Illegal Input
+        <button
+          v-if="atBarrier"
+          class="iui-btn iui-btn--sm iui-btn--primary"
+          data-testid="btn-release-barrier"
+          @click="releaseBarrier"
+        >
+          Continue Stream
         </button>
-        <button class="iui-btn iui-btn--sm iui-btn--primary" data-testid="btn-run-editor" :disabled="isCompiling" @click="runEditorSource">
-          Compile &amp; Run Source
+        <button
+          v-if="isStreaming"
+          class="iui-btn iui-btn--sm iui-btn--danger"
+          data-testid="btn-cancel-stream"
+          @click="cancelGeneration"
+        >
+          Cancel Stream
+        </button>
+        <button
+          class="iui-btn iui-btn--sm iui-btn--primary"
+          data-testid="btn-start-stream"
+          @click="runCustomSource"
+        >
+          Stream &amp; Compile
         </button>
       </div>
     </header>
 
     <div class="wb-layout">
       <aside class="wb-sidebar">
-        <div class="wb-section-title">ResponseSource Examples (Zero Custom Vue Cards)</div>
+        <div class="wb-section-title">Streaming Controls</div>
+        <div class="wb-ctrl-card">
+          <label class="wb-ctrl-row">
+            <span>Transport</span>
+            <select v-model="transport" class="iui-select" data-testid="select-transport">
+              <option value="delta">BlockDeltaUpdate (incremental)</option>
+              <option value="full">ProgramUpdate (full)</option>
+            </select>
+          </label>
+          <label class="wb-ctrl-row">
+            <span>Chunk Mode</span>
+            <select v-model="chunkMode" class="iui-select" data-testid="select-chunk-mode">
+              <option value="model">model</option>
+              <option value="semantic">semantic</option>
+              <option value="random">random</option>
+              <option value="char">single-char</option>
+            </select>
+          </label>
+          <label class="wb-ctrl-row">
+            <span>Chars / Chunk: {{ charsPerChunk }}</span>
+            <input v-model.number="charsPerChunk" type="range" min="1" max="120" step="1" data-testid="range-chunk-size" />
+          </label>
+          <label class="wb-ctrl-row">
+            <span>Delay: {{ delayMs }}ms</span>
+            <input v-model.number="delayMs" type="range" min="0" max="200" step="5" data-testid="range-delay" />
+          </label>
+        </div>
+
+        <div class="wb-section-title" style="margin-top: 8px">Phase 02 Cases (Zero Custom Vue Cards)</div>
         <button
-          v-for="ex in GENUI_EXAMPLES"
+          v-for="ex in PHASE02_STREAMING_EXAMPLES"
           :key="ex.id"
           type="button"
           class="wb-ex-btn"
-          :class="{ 'is-active': selectedExampleId === ex.id }"
+          :class="{ 'is-active': selectedId === ex.id }"
           :data-testid="`scenario-${ex.id}`"
           @click="selectExample(ex)"
         >
           <span class="wb-ex-title">{{ ex.title }}</span>
           <span class="wb-ex-prompt">{{ ex.prompt }}</span>
-          <span class="wb-ex-tags">
-            <span v-for="tag in ex.highlights.slice(0, 3)" :key="tag" class="wb-tag">{{ tag }}</span>
-          </span>
         </button>
       </aside>
 
       <main class="wb-main">
+        <div class="wb-metrics-bar" data-testid="metrics-bar">
+          <span><strong>Status:</strong> {{ atBarrier ? 'PAUSED @ BARRIER' : isStreaming ? 'STREAMING' : 'READY' }}</span>
+          <span><strong>Program:</strong> v{{ programVersion }}</span>
+          <span><strong>Compile:</strong> {{ lastCompileMs }}ms</span>
+          <span><strong>Cache Reuse:</strong> {{ cacheReuseRate }}%</span>
+          <span><strong>Reparsed:</strong> {{ reparsedChars }} chars</span>
+          <span><strong>Delta Wire:</strong> {{ totalDeltaBytes }}B (vs {{ totalFullBytes }}B, -{{ wireSavingPct }}%)</span>
+        </div>
+
         <div class="wb-tabs">
-          <button
-            type="button"
-            class="wb-tab"
-            :class="{ 'is-active': activeTab === 'render' }"
-            data-testid="tab-render"
-            @click="activeTab = 'render'"
-          >
-            Live Rendered Output
+          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'live' }" data-testid="tab-live" @click="activeTab = 'live'">
+            Live Streaming View
           </button>
-          <button
-            type="button"
-            class="wb-tab"
-            :class="{ 'is-active': activeTab === 'source' }"
-            data-testid="tab-source"
-            @click="activeTab = 'source'"
-          >
-            Editable ResponseSource
+          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'source' }" data-testid="tab-source" @click="activeTab = 'source'">
+            Edit ResponseSource
           </button>
-          <button
-            type="button"
-            class="wb-tab"
-            :class="{ 'is-active': activeTab === 'protocol' }"
-            data-testid="tab-protocol"
-            @click="activeTab = 'protocol'"
-          >
-            Protocol Inspector
+          <button type="button" class="wb-tab" :class="{ 'is-active': activeTab === 'diagnostics' }" data-testid="tab-diagnostics" @click="activeTab = 'diagnostics'">
+            Diagnostics ({{ diagnostics.length }})
           </button>
         </div>
 
-        <section v-show="activeTab === 'render'" class="wb-pane" data-testid="render-surface">
-          <div class="wb-meta-strip">
-            <span><strong>Identity:</strong> <code>{{ currentIdentity.messageId }} / {{ currentIdentity.instanceId }}</code></span>
-            <span v-if="lastProgram"><strong>Compile:</strong> {{ lastProgram.stats.compileMs }}ms</span>
-            <span v-if="lastInstruction"><strong>Exec:</strong> {{ lastInstruction.executionMs }}ms</span>
-            <span v-if="lastInstruction"><strong>Events:</strong> {{ lastInstruction.activeEventIds.length }}</span>
-            <span v-if="lastInstruction"><strong>State Keys:</strong> {{ lastInstruction.stateKeys.length }}</span>
-          </div>
-          <div v-if="compileErrorText" class="iui-alert iui-alert--error" data-testid="compile-error-banner">
-            <div class="iui-alert__title">Compiler Security / Syntax Reject</div>
-            <div class="iui-alert__text">{{ compileErrorText }}</div>
-          </div>
-          <div class="wb-canvas">
+        <section v-show="activeTab === 'live'" class="wb-live-grid">
+          <div class="wb-canvas" data-testid="render-surface">
+            <div
+              v-if="diagnostics.some((d) => d.severity === 'error')"
+              class="iui-alert iui-alert--error"
+              style="margin-bottom: 12px"
+              data-testid="diagnostic-error-banner"
+            >
+              <div class="iui-alert__title">
+                Compiler Diagnostic · {{ preservedNotice ? 'Last Valid UI Preserved' : 'Error' }}
+              </div>
+              <div
+                v-for="(d, idx) in diagnostics.filter((x) => x.severity === 'error')"
+                :key="idx"
+                class="iui-alert__text"
+              >
+                {{ d.code }}{{ d.start ? ` (${d.start.line}:${d.start.column})` : '' }}: {{ d.message }}
+              </div>
+            </div>
+            <div v-if="atBarrier" class="iui-alert iui-alert--info" style="margin-bottom: 12px" data-testid="barrier-banner">
+              <div class="iui-alert__title">Mid-Stream Barrier Active</div>
+              <div class="iui-alert__text">
+                Interact with the rendered controls above/below now, then click <strong>Continue Stream</strong> to verify state continuity.
+              </div>
+            </div>
             <GenUiHost
               ref="hostRef"
               :identity="currentIdentity"
-              :client="client"
+              :client="sandboxClient"
               @instruction="onInstruction"
               @event="onEvent"
               @error="onError"
             />
           </div>
+
+          <div class="wb-source-stream">
+            <div class="wb-section-title">Live Streamed Source ({{ streamedSource.length }} chars)</div>
+            <pre class="wb-pre" data-testid="streamed-source">{{ streamedSource || '(waiting for SSE chunks...)' }}</pre>
+          </div>
         </section>
 
         <section v-show="activeTab === 'source'" class="wb-pane">
-          <div class="wb-editor-bar">
-            <span>Editing: <strong>{{ selectedExample.title }}</strong> (pure Markdown + <code>:::js:::</code> + JSX)</span>
-            <button class="iui-btn iui-btn--sm iui-btn--primary" @click="runEditorSource">Run in Sandbox</button>
-          </div>
-          <textarea
-            v-model="editorSource"
-            class="wb-textarea"
-            spellcheck="false"
-            data-testid="source-editor"
-          />
+          <textarea v-model="editorSource" class="wb-textarea" spellcheck="false" data-testid="source-editor" />
         </section>
 
-        <section v-show="activeTab === 'protocol'" class="wb-pane">
-          <div class="wb-inspector-nav">
-            <button
-              v-for="v in (['instruction', 'program', 'source', 'error'] as const)"
-              :key="v"
-              class="iui-btn iui-btn--sm"
-              :class="{ 'iui-btn--primary': inspectorView === v }"
-              @click="inspectorView = v"
-            >
-              {{ v }}
-            </button>
+        <section v-show="activeTab === 'diagnostics'" class="wb-pane" data-testid="diagnostics-panel">
+          <div v-if="diagnostics.length === 0" class="genui-host__empty">No diagnostics reported.</div>
+          <div
+            v-for="(d, idx) in diagnostics"
+            :key="idx"
+            class="iui-alert"
+            :class="`iui-alert--${d.severity === 'error' ? 'error' : d.severity === 'warning' ? 'warning' : 'info'}`"
+          >
+            <div class="iui-alert__title">
+              {{ d.code }} · {{ d.severity.toUpperCase() }} · {{ d.phase }} ·
+              {{ d.recoverable ? 'recoverable' : 'fatal' }}
+              <span v-if="d.start"> @ {{ d.start.line }}:{{ d.start.column }}</span>
+            </div>
+            <div class="iui-alert__text">{{ d.message }}</div>
           </div>
-          <pre class="wb-pre" data-testid="protocol-inspector">{{ inspectorJson }}</pre>
         </section>
 
         <section class="wb-log-box" data-testid="event-log">
-          <div class="wb-section-title">Lifecycle &amp; Protocol Trace (latest first)</div>
+          <div class="wb-section-title">SSE &amp; Runtime Trace (latest first)</div>
           <div v-for="entry in eventLog.slice(0, 12)" :key="entry.seq" class="wb-log-row" :class="`is-${entry.kind}`">
             <span class="wb-log-time">{{ entry.ts }}</span>
             <span class="wb-log-kind">{{ entry.kind }}</span>
@@ -324,7 +426,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 14px 20px;
+  padding: 12px 20px;
   background: #ffffff;
   border-bottom: 1px solid var(--g-border);
 }
@@ -335,7 +437,7 @@ onBeforeUnmount(() => {
 }
 .wb-brand h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 700;
 }
 .wb-sub {
@@ -364,11 +466,27 @@ onBeforeUnmount(() => {
 .wb-sidebar {
   border-right: 1px solid var(--g-border);
   background: #fbfcfd;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+}
+.wb-ctrl-card {
+  background: #ffffff;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wb-ctrl-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--g-muted);
 }
 .wb-section-title {
   font-size: 11px;
@@ -376,20 +494,18 @@ onBeforeUnmount(() => {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--g-subtle);
-  margin-bottom: 4px;
 }
 .wb-ex-btn {
   text-align: left;
   border: 1px solid var(--g-border);
   background: #ffffff;
   border-radius: var(--g-radius-sm);
-  padding: 10px 12px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
   font: inherit;
-  transition: border-color 0.15s ease, background 0.15s ease;
 }
 .wb-ex-btn:hover {
   border-color: var(--g-border-strong);
@@ -401,7 +517,7 @@ onBeforeUnmount(() => {
 }
 .wb-ex-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--g-text);
 }
 .wb-ex-prompt {
@@ -412,51 +528,14 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.wb-ex-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-.wb-tag {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--g-surface-soft);
-  color: var(--g-muted);
-}
 .wb-main {
-  padding: 16px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
 }
-.wb-tabs {
-  display: flex;
-  gap: 6px;
-  border-bottom: 1px solid var(--g-border);
-}
-.wb-tab {
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 8px 12px;
-  font: inherit;
-  font-weight: 500;
-  color: var(--g-muted);
-  cursor: pointer;
-}
-.wb-tab.is-active {
-  color: var(--g-accent);
-  border-bottom-color: var(--g-accent);
-}
-.wb-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.wb-meta-strip {
+.wb-metrics-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
@@ -467,47 +546,72 @@ onBeforeUnmount(() => {
   border-radius: var(--g-radius-sm);
   padding: 8px 12px;
 }
+.wb-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--g-border);
+}
+.wb-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 7px 12px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--g-muted);
+  cursor: pointer;
+}
+.wb-tab.is-active {
+  color: var(--g-accent);
+  border-bottom-color: var(--g-accent);
+}
+.wb-live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.65fr);
+  gap: 12px;
+  align-items: start;
+}
 .wb-canvas {
   width: 100%;
   background: #ffffff;
   border: 1px solid var(--g-border);
   border-radius: var(--g-radius);
-  padding: 18px;
+  padding: 16px;
   box-shadow: var(--g-shadow);
 }
-.wb-editor-bar {
+.wb-source-stream {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12.5px;
-  color: var(--g-muted);
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .wb-textarea {
   width: 100%;
-  min-height: 420px;
+  min-height: 400px;
   font-family: var(--g-mono);
   font-size: 12.5px;
-  line-height: 1.5;
   padding: 12px;
   border: 1px solid var(--g-border-strong);
   border-radius: var(--g-radius-sm);
   background: #0f172a;
   color: #e2e8f0;
 }
-.wb-inspector-nav {
-  display: flex;
-  gap: 6px;
-}
 .wb-pre {
   margin: 0;
-  max-height: 440px;
+  max-height: 480px;
   overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
   font-family: var(--g-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   padding: 12px;
   border-radius: var(--g-radius-sm);
   background: #0f172a;
-  color: #e2e8f0;
+  color: #cbd5e1;
 }
 .wb-log-box {
   background: #ffffff;
@@ -520,7 +624,7 @@ onBeforeUnmount(() => {
 }
 .wb-log-row {
   display: grid;
-  grid-template-columns: 70px 84px 1fr;
+  grid-template-columns: 70px 92px 1fr;
   gap: 8px;
   font-family: var(--g-mono);
   font-size: 11.5px;
@@ -532,6 +636,9 @@ onBeforeUnmount(() => {
 }
 .wb-log-row.is-error {
   color: var(--g-danger);
+}
+.wb-log-row.is-diagnostic {
+  color: var(--g-warn);
 }
 .wb-log-row.is-event {
   color: var(--g-info);

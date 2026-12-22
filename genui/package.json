@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5190",
+    "start:server": "node --import tsx server/index.ts",
+    "start": "npm run build && node --import tsx server/index.ts",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4190",
     "typecheck": "tsc --noEmit",
@@ -13,7 +15,11 @@
     "test:protocol": "vitest run tests/protocol.test.ts",
     "test:language": "vitest run tests/language.test.ts",
     "test:runtime": "vitest run tests/reference-runtime.test.ts",
+    "test:compiler": "vitest run tests/incremental-compiler.test.ts",
+    "test:server": "vitest run tests/compile-server.test.ts",
+    "bench": "node --import tsx benchmarks/run-benchmarks.ts",
     "e2e": "python e2e/browser_e2e.py",
+    "e2e:streaming": "python e2e/streaming_e2e.py",
     "eval:live": "node scripts/eval-live-llm.mjs"
   },
   "dependencies": {
