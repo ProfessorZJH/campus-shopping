@@ -26,8 +26,13 @@
     "e2e:runtime": "python e2e/runtime_e2e.py",
     "e2e:phase04": "python e2e/phase04_e2e.py",
     "e2e:phase05": "python e2e/phase05_e2e.py",
+    "e2e:phase06": "python e2e/phase06_eval_e2e.py",
     "eval:live": "node scripts/eval-live-llm.mjs",
-    "eval:phase05:live": "node --import tsx scripts/eval-phase05-live.mjs"
+    "eval:phase05:live": "node --import tsx scripts/eval-phase05-live.mjs",
+    "eval:phase06:live": "node --import tsx scripts/eval-phase06.mjs --mode live",
+    "eval:phase06:replay": "node --import tsx scripts/eval-phase06.mjs --mode replay",
+    "bench:phase06:abc": "node --import tsx scripts/eval-phase06.mjs --mode abc",
+    "charts:phase06": "node --import tsx scripts/generate-phase06-charts.mjs"
   },
   "dependencies": {
     "@babel/generator": "8.1.9",
