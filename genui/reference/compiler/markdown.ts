@@ -1,5 +1,164 @@
 import { marked, type Token, type Tokens } from 'marked';
+import { PROTOCOL_LIMITS } from '../../protocol/catalog.ts';
 import { compileSafeExpression } from './jsTransform.ts';
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * Splits a string into lossless chunks each strictly `<= maxLen` UTF-16 code units,
+ * never breaking UTF-16 surrogate pairs (Emoji) and preferring nearby whitespace boundaries.
+ */
+export function splitSafeTextChunks(
+  text: string,
+  maxLen = PROTOCOL_LIMITS.maxStringLen,
+): string[] {
+  if (text.length <= maxLen) return [text];
+  const chunks: string[] = [];
+  let start = 0;
+  const searchFloorOffset = Math.min(256, Math.floor(maxLen / 4));
+
+  while (start < text.length) {
+    let end = Math.min(start + maxLen, text.length);
+    if (end < text.length) {
+      // Prefer a whitespace/newline break near the end of the window to preserve word readability.
+      const minBreak = Math.max(start + 1, end - searchFloorOffset);
+      let breakAt = -1;
+      for (let idx = end; idx >= minBreak; idx -= 1) {
+        const ch = text.charCodeAt(idx - 1);
+        if (ch === 32 || ch === 10 || ch === 13 || ch === 9) {
+          breakAt = idx;
+          break;
+        }
+      }
+      if (breakAt > start) {
+        end = breakAt;
+      } else if (
+        end > start + 1 &&
+        isHighSurrogate(text.charCodeAt(end - 1)) &&
+        isLowSurrogate(text.charCodeAt(end))
+      ) {
+        end -= 1;
+      }
+    }
+    if (end <= start) {
+      end = Math.min(start + maxLen, text.length);
+    }
+    chunks.push(text.slice(start, end));
+    start = end;
+  }
+  return chunks;
+}
+
+function splitInterpolatedSource(
+  text: string,
+  maxLen = PROTOCOL_LIMITS.maxStringLen,
+): string[] {
+  if (text.length <= maxLen || !text.includes('{') || !text.includes('}')) {
+    return splitSafeTextChunks(text, maxLen);
+  }
+  const chunks: string[] = [];
+  let i = 0;
+  let buf = '';
+
+  const flushPlain = () => {
+    if (!buf) return;
+    chunks.push(...splitSafeTextChunks(buf, maxLen));
+    buf = '';
+  };
+
+  while (i < text.length) {
+    if (text[i] === '{') {
+      let depth = 1;
+      let j = i + 1;
+      let quote: '"' | "'" | '`' | null = null;
+      while (j < text.length && depth > 0) {
+        const c = text[j];
+        if (quote) {
+          if (c === '\\') {
+            j += 2;
+            continue;
+          }
+          if (c === quote) quote = null;
+        } else {
+          if (c === '"' || c === "'" || c === '`') quote = c;
+          else if (c === '{') depth += 1;
+          else if (c === '}') depth -= 1;
+        }
+        j += 1;
+      }
+      if (depth === 0) {
+        const token = text.slice(i, j);
+        if (buf.length + token.length > maxLen && buf.length > 0) {
+          flushPlain();
+        }
+        buf += token;
+        i = j;
+        continue;
+      }
+    }
+    if (buf.length >= maxLen) {
+      flushPlain();
+    }
+    buf += text[i];
+    i += 1;
+  }
+  flushPlain();
+  return chunks.length > 0 ? chunks : [''];
+}
+
+function buildTextExpressions(rawText: string, blockId: string): string[] {
+  if (!rawText.includes('{') || !rawText.includes('}')) {
+    const plain = stripInlineMarkdownFormatting(rawText);
+    return splitSafeTextChunks(plain, PROTOCOL_LIMITS.maxStringLen).map((c) => JSON.stringify(c));
+  }
+  return splitInterpolatedSource(rawText, PROTOCOL_LIMITS.maxStringLen).map((seg) =>
+    compileInterpolatedText(seg, blockId),
+  );
+}
+
+function emitSafeTextNodeCode(
+  nodeId: string,
+  rawText: string,
+  blockId: string,
+  extraPropsLiteral = '',
+): string {
+  const exprs = buildTextExpressions(rawText, blockId);
+  const prefix = extraPropsLiteral ? `${extraPropsLiteral}, ` : '';
+  if (exprs.length === 1) {
+    return `__h("Text", ${JSON.stringify(nodeId)}, { ${prefix}text: ${exprs[0]} }, [])`;
+  }
+  const children = exprs.map(
+    (expr, ci) =>
+      `__h("Text", ${JSON.stringify(`${nodeId}:p${ci}`)}, { ${prefix}text: ${expr} }, [])`,
+  );
+  return `__h("Stack", ${JSON.stringify(nodeId)}, { gap: 0 }, [${children.join(', ')}])`;
+}
+
+function emitSafeLiteralNodeCode(
+  component: 'Text' | 'Alert',
+  nodeId: string,
+  rawText: string,
+  firstPropsLiteral: string,
+  restPropsLiteral: string,
+): string {
+  const chunks = splitSafeTextChunks(rawText, PROTOCOL_LIMITS.maxStringLen);
+  if (chunks.length === 1) {
+    const prefix = firstPropsLiteral ? `${firstPropsLiteral}, ` : '';
+    return `__h("${component}", ${JSON.stringify(nodeId)}, { ${prefix}text: ${JSON.stringify(chunks[0])} }, [])`;
+  }
+  const children = chunks.map((chunk, ci) => {
+    const propsLit = ci === 0 ? firstPropsLiteral : restPropsLiteral;
+    const prefix = propsLit ? `${propsLit}, ` : '';
+    return `__h("${component}", ${JSON.stringify(`${nodeId}:p${ci}`)}, { ${prefix}text: ${JSON.stringify(chunk)} }, [])`;
+  });
+  return `__h("Stack", ${JSON.stringify(nodeId)}, { gap: 0 }, [${children.join(', ')}])`;
+}
 
 /**
  * Compiles inline `{expr}` interpolations inside Markdown text into AST-validated JS expressions.
@@ -123,8 +282,7 @@ export function compileMarkdownBlock(blockId: string, markdown: string): string 
       }
       case 'paragraph': {
         const p = token as Tokens.Paragraph;
-        const expr = compileInterpolatedText(p.text.trim(), blockId);
-        statements.push(`__push(__h("Text", ${JSON.stringify(nodeId)}, { text: ${expr} }, []));`);
+        statements.push(`__push(${emitSafeTextNodeCode(nodeId, p.text.trim(), blockId)});`);
         break;
       }
       case 'list': {
@@ -133,16 +291,22 @@ export function compileMarkdownBlock(blockId: string, markdown: string): string 
         l.items.forEach((item, itemIdx) => {
           const itemId = `${nodeId}:li:${itemIdx}`;
           const bullet = l.ordered ? `${(typeof l.start === 'number' ? l.start : 1) + itemIdx}. ` : '• ';
-          const expr = compileInterpolatedText(bullet + item.text.trim(), blockId);
-          itemsCode.push(`__h("Text", ${JSON.stringify(itemId)}, { text: ${expr} }, [])`);
+          itemsCode.push(emitSafeTextNodeCode(itemId, bullet + item.text.trim(), blockId));
         });
         statements.push(`__push(__h("Stack", ${JSON.stringify(nodeId)}, { gap: 4 }, [${itemsCode.join(', ')}]));`);
         break;
       }
       case 'blockquote': {
         const bq = token as Tokens.Blockquote;
-        const expr = compileInterpolatedText(bq.text.trim(), blockId);
-        statements.push(`__push(__h("Alert", ${JSON.stringify(nodeId)}, { tone: "info", text: ${expr} }, []));`);
+        const exprs = buildTextExpressions(bq.text.trim(), blockId);
+        if (exprs.length === 1) {
+          statements.push(`__push(__h("Alert", ${JSON.stringify(nodeId)}, { tone: "info", text: ${exprs[0]} }, []));`);
+        } else {
+          const parts = exprs.map(
+            (expr, ci) => `__h("Alert", ${JSON.stringify(`${nodeId}:p${ci}`)}, { tone: "info", text: ${expr} }, [])`,
+          );
+          statements.push(`__push(__h("Stack", ${JSON.stringify(nodeId)}, { gap: 0 }, [${parts.join(', ')}]));`);
+        }
         break;
       }
       case 'table': {
@@ -155,14 +319,17 @@ export function compileMarkdownBlock(blockId: string, markdown: string): string 
       }
       case 'code': {
         const c = token as Tokens.Code;
-        statements.push(`__push(__h("Alert", ${JSON.stringify(nodeId)}, { tone: "neutral", title: ${JSON.stringify(c.lang || 'code')}, text: ${JSON.stringify(c.text)} }, []));`);
+        const title = JSON.stringify(c.lang || 'code');
+        statements.push(
+          `__push(${emitSafeLiteralNodeCode('Alert', nodeId, c.text, `tone: "neutral", title: ${title}`, 'tone: "neutral"')});`,
+        );
         break;
       }
       case 'html': {
         // Strictly neutralize raw HTML inside Markdown — zero v-html execution
         const h = token as Tokens.HTML;
         if (h.text.trim()) {
-          statements.push(`__push(__h("Text", ${JSON.stringify(nodeId)}, { tone: "muted", size: "sm", text: ${JSON.stringify(h.text.trim())} }, []));`);
+          statements.push(`__push(${emitSafeLiteralNodeCode('Text', nodeId, h.text.trim(), 'tone: "muted", size: "sm"', 'tone: "muted", size: "sm"')});`);
         }
         break;
       }
@@ -171,8 +338,7 @@ export function compileMarkdownBlock(blockId: string, markdown: string): string 
       default: {
         const raw = (token as Token & { text?: string }).text;
         if (typeof raw === 'string' && raw.trim()) {
-          const expr = compileInterpolatedText(raw.trim(), blockId);
-          statements.push(`__push(__h("Text", ${JSON.stringify(nodeId)}, { text: ${expr} }, []));`);
+          statements.push(`__push(${emitSafeTextNodeCode(nodeId, raw.trim(), blockId)});`);
         }
       }
     }

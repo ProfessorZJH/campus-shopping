@@ -178,3 +178,26 @@ npm run start           # 访问 http://127.0.0.1:4192/?view=chat（对话式工
 | 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
 
 > 备注：本次仅更新 PR `#150`，未新建 PR，未自动合并，未进入 Phase 06。
+
+---
+
+## 9. PR #150 第四轮整改记录（超长无分段 Markdown 文本安全拆分与恢复渲染报错）
+
+- **根因**：`PROTOCOL_LIMITS.maxStringLen = 4096` 保护协议层安全边界不变；但 `genui/reference/compiler/markdown.ts` 将整段无空行 Markdown 文本编译为单个 `__h("Text", ..., { text: ... })`。当内容达到 5749 字符时触发 `INVALID_PROP_VALUE`，且 `genui/demo/ChatWorkbench.vue` 仅将 `applyProgramUpdate` 异常写入调试日志，在收到 `onDone` 后仍显示 `COMPLETED` 误导用户。
+- **修复方案**（保留 `PROTOCOL_LIMITS.maxStringLen = 4096` 与 `protocol/validator.ts` 安全校验不变，零截断、零丢字）：
+  1. [`genui/reference/compiler/markdown.ts`](../../../genui/reference/compiler/markdown.ts)：新增 `splitSafeTextChunks` 与 `splitInterpolatedSource`，按 `<= 4096` UTF-16 码元安全无损拆分（严禁拆分 Emoji 代理对，优先就近空白换行边界，不破坏 `{expr}` 表达式边界与安全拒绝）。`<= 4096` 时保持原单节点输出；`> 4096` 时以 `Stack(gap: 0)` 包裹有序子节点，覆盖 `paragraph`、`list`、`blockquote`、`code`、`html` 与默认文本分支；完整生成、增量生成、历史回放与冷恢复均生成语义等价树。
+  2. [`genui/demo/ChatWorkbench.vue`](../../../genui/demo/ChatWorkbench.vue)：当 `resync_snapshot` 后的 `applyProgramUpdate` 或 `GenUiHost` 抛错时，明确设置 `turn.status = 'FAILED'`、`turn.errorCode` 与 `turn.errorMessage`（`onDone` 不再覆盖回 `COMPLETED`）；同时抽离 `buildStreamCallbacks` 并支持 `?resumeSession=<id>&afterSeq=<n>` 以便真实浏览器端到端验证同 `sessionId` 冷/热恢复。
+  3. 新增单元/集成测试 [`genui/tests/phase05-long-text.test.ts`](../../../genui/tests/phase05-long-text.test.ts) 与真实 Chromium E2E [`genui/e2e/phase05_long_text_e2e.py`](../../../genui/e2e/phase05_long_text_e2e.py)。
+
+### 全量验证结果
+
+| 检查项 | 层级 | 结果 |
+|---|---|---|
+| `npm run typecheck` | `build` | **PASS**（0 错误） |
+| `npm test` | `unit/integration` | **PASS**（16 文件 / **106 测试**，含原 102 + 新增 4 项；显式 JSX `<Text text={...4097} />` 仍报 `INVALID_PROP_VALUE`，长文本内 `{eval("1")}` 仍抛 `COMPILER_SECURITY_REJECT`） |
+| `npm run build` | `build` | **PASS**（1.07s，零 Babel） |
+| `python e2e/phase05_long_text_e2e.py` | `e2e` | **PASS**（**6 场景 × 2 偏移 = 12/12**，含 `4095-en`、`4096-zh`、`4097-emoji`、`5750-rev` 230 连续片段、`10000-zh`、`5750-seg`；全部 `fullTextMatched=true`、`clicked42To43=true`、`errBanners=0`、`providerCalls=1`、`consoleErrors=[]`、`pageErrors=[]`） |
+| `python e2e/phase05_e2e.py` | `e2e` | **PASS**（**13/13**，0 `consoleErrors` / 0 `pageErrors`，`mock-test` Provider） |
+| 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
+
+> 备注：本次仅更新 PR `#150`，未新建 PR，未自动合并，未进入 Phase 06。

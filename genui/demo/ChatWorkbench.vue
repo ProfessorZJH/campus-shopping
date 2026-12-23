@@ -122,6 +122,110 @@ function syncSummary(turn: ChatTurn, summary: GenerationSessionSummary) {
   if (summary.errorMessage) turn.errorMessage = summary.errorMessage;
 }
 
+function buildStreamCallbacks(turn: ChatTurn, key: string) {
+  let applyChain = Promise.resolve();
+  let recoveryRenderFailed = false;
+  return {
+    onSession(info: { sessionId: string; status: GenerationSessionStatus; provider: ProviderIdentity }) {
+      turn.sessionId = info.sessionId;
+      turn.status = info.status;
+      turn.provider = info.provider;
+      pushTurnLog(turn, `session ${info.sessionId.slice(0, 8)} (${info.provider.kind}:${info.provider.model})`);
+    },
+    onState(status: GenerationSessionStatus, seq: number) {
+      turn.status = status;
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+      pushTurnLog(turn, `state=${status} seq=${seq}`);
+    },
+    onReasoning(chunk: string, seq: number) {
+      turn.reasoning += chunk;
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+    },
+    onSourceChunk(chunk: string, rev: number, seq: number) {
+      turn.rawSource += chunk;
+      turn.sourceRevision = rev;
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+    },
+    onSourceSync(source: string, rev: number, reasoning: string, seq: number) {
+      turn.rawSource = source;
+      turn.reasoning = reasoning;
+      turn.sourceRevision = rev;
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+    },
+    onProgram(program: import('../protocol/index.ts').ProgramUpdate, meta: { programVersion: number; transportSeq: number; resynced?: boolean }) {
+      turn.programVersion = Math.max(turn.programVersion, meta.programVersion);
+      turn.transportSeq = Math.max(turn.transportSeq, meta.transportSeq);
+      if (meta.resynced) pushTurnLog(turn, `resync_snapshot v${meta.programVersion}`);
+      applyChain = applyChain.then(async () => {
+        let host = hostRefs.get(key);
+        if (!host) {
+          await nextTick();
+          host = hostRefs.get(key);
+        }
+        if (!host) return;
+        try {
+          await host.applyProgramUpdate(program, { lane: 'streaming' });
+        } catch (err) {
+          const rtErr = err as RuntimeError;
+          const errCode = rtErr.errorCode ?? 'RENDER_ERROR';
+          const errMsg = rtErr.message ?? String(err);
+          turn.errorCode = errCode;
+          turn.errorMessage = meta.resynced
+            ? `Recovery snapshot render failed: ${errMsg}`
+            : errMsg;
+          if (meta.resynced) {
+            recoveryRenderFailed = true;
+            turn.status = 'FAILED';
+          }
+          pushTurnLog(turn, `sandbox err: ${errCode} (${errMsg})`);
+        }
+      });
+    },
+    onDiagnostic(payload: { transportSeq: number; errorCode: GenerationErrorCode; preservedLastValid: boolean }) {
+      turn.transportSeq = Math.max(turn.transportSeq, payload.transportSeq);
+      pushTurnLog(turn, `diagnostic ${payload.errorCode} (preserved=${payload.preservedLastValid})`);
+    },
+    onRepairAttempt(rec: RepairRecord & { maxAttempts: number }, seq: number) {
+      turn.repairs = [...turn.repairs, rec];
+      turn.rawSource = '';
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+      pushTurnLog(turn, `repair_attempt #${rec.attempt}/${rec.maxAttempts}: ${rec.errorCode}`);
+    },
+    onUsage(usage: TokenUsage, seq: number) {
+      turn.tokenUsage = { ...usage };
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+    },
+    onDuplicateDropped(seq: number) {
+      turn.droppedDuplicates += 1;
+      pushTurnLog(turn, `dropped duplicate transportSeq=${seq}`);
+    },
+    onReconnect(attempt: number, afterSeq: number) {
+      turn.reconnects += 1;
+      pushTurnLog(turn, `reconnecting #${attempt} afterSeq=${afterSeq}`);
+    },
+    onDone(summary: GenerationSessionSummary) {
+      syncSummary(turn, summary);
+      if (recoveryRenderFailed) {
+        turn.status = 'FAILED';
+      }
+      pushTurnLog(turn, `${turn.status} in ${summary.metrics.timings.totalMs ?? '—'}ms`);
+      scrollToLatest();
+    },
+    onCancelled(summary: GenerationSessionSummary | null) {
+      if (summary) syncSummary(turn, summary);
+      else turn.status = 'CANCELLED';
+      pushTurnLog(turn, 'CANCELLED by user');
+    },
+    onError(errorCode: GenerationErrorCode, message: string, summary?: GenerationSessionSummary) {
+      if (summary) syncSummary(turn, summary);
+      turn.status = 'FAILED';
+      turn.errorCode = errorCode;
+      turn.errorMessage = message;
+      pushTurnLog(turn, `FAILED ${errorCode}: ${message}`);
+    },
+  };
+}
+
 async function sendPrompt(overrideText?: string, overrideScenario?: string) {
   const text = (overrideText ?? promptInput.value).trim();
   if (!text) return;
@@ -180,7 +284,6 @@ async function sendPrompt(overrideText?: string, overrideScenario?: string) {
   scrollToLatest();
   await nextTick();
 
-  let applyChain = Promise.resolve();
   const req: GenerationStartRequest = {
     identity,
     prompt: text,
@@ -192,91 +295,56 @@ async function sendPrompt(overrideText?: string, overrideScenario?: string) {
     maxRepairAttempts: 1,
   };
 
-  void genClient.runGeneration(req, {
-    onSession(info) {
-      turn.sessionId = info.sessionId;
-      turn.status = info.status;
-      turn.provider = info.provider;
-      pushTurnLog(turn, `session ${info.sessionId.slice(0, 8)} (${info.provider.kind}:${info.provider.model})`);
+  void genClient.runGeneration(req, buildStreamCallbacks(turn, key));
+}
+
+async function resumeSessionFromQuery() {
+  const params = new URLSearchParams(window.location.search);
+  const sid = params.get('resumeSession');
+  if (!sid) return;
+  const afterSeq = Math.max(0, Number(params.get('afterSeq') ?? '0') || 0);
+  const resp = await fetch(`/api/generate/session/${encodeURIComponent(sid)}`);
+  if (!resp.ok) {
+    globalError.value = `Failed to load session ${sid}: HTTP ${resp.status}`;
+    return;
+  }
+  const data = (await resp.json()) as { summary: GenerationSessionSummary };
+  const key = `turn-${++turnSeq}`;
+  const genClient = new GenerationClient('');
+  const turn = reactive<ChatTurn>({
+    key,
+    prompt: `Resume ${sid.slice(0, 8)} (afterSeq=${afterSeq})`,
+    identity: data.summary.identity,
+    sessionId: sid,
+    status: 'CREATED',
+    provider: data.summary.provider,
+    rawSource: '',
+    reasoning: '',
+    sourceRevision: 0,
+    programVersion: 0,
+    transportSeq: afterSeq,
+    reconnects: 0,
+    droppedDuplicates: 0,
+    repairs: [],
+    tokenUsage: { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0 },
+    timings: {
+      modelFirstTokenMs: null,
+      firstVisibleTextMs: null,
+      firstUiComponentMs: null,
+      firstCompileMs: null,
+      totalMs: null,
     },
-    onState(status, seq) {
-      turn.status = status;
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-      pushTurnLog(turn, `state=${status} seq=${seq}`);
-    },
-    onReasoning(chunk, seq) {
-      turn.reasoning += chunk;
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-    },
-    onSourceChunk(chunk, rev, seq) {
-      turn.rawSource += chunk;
-      turn.sourceRevision = rev;
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-    },
-    onSourceSync(source, rev, reasoning, seq) {
-      turn.rawSource = source;
-      turn.reasoning = reasoning;
-      turn.sourceRevision = rev;
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-    },
-    onProgram(program, meta) {
-      turn.programVersion = Math.max(turn.programVersion, meta.programVersion);
-      turn.transportSeq = Math.max(turn.transportSeq, meta.transportSeq);
-      if (meta.resynced) pushTurnLog(turn, `resync_snapshot v${meta.programVersion}`);
-      applyChain = applyChain.then(async () => {
-        let host = hostRefs.get(key);
-        if (!host) {
-          await nextTick();
-          host = hostRefs.get(key);
-        }
-        if (!host) return;
-        try {
-          await host.applyProgramUpdate(program, { lane: 'streaming' });
-        } catch (err) {
-          const rtErr = err as RuntimeError;
-          pushTurnLog(turn, `sandbox err: ${rtErr.errorCode ?? String(err)}`);
-        }
-      });
-    },
-    onDiagnostic(payload) {
-      turn.transportSeq = Math.max(turn.transportSeq, payload.transportSeq);
-      pushTurnLog(turn, `diagnostic ${payload.errorCode} (preserved=${payload.preservedLastValid})`);
-    },
-    onRepairAttempt(rec, seq) {
-      turn.repairs = [...turn.repairs, rec];
-      turn.rawSource = '';
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-      pushTurnLog(turn, `repair_attempt #${rec.attempt}/${rec.maxAttempts}: ${rec.errorCode}`);
-    },
-    onUsage(usage, seq) {
-      turn.tokenUsage = { ...usage };
-      turn.transportSeq = Math.max(turn.transportSeq, seq);
-    },
-    onDuplicateDropped(seq) {
-      turn.droppedDuplicates += 1;
-      pushTurnLog(turn, `dropped duplicate transportSeq=${seq}`);
-    },
-    onReconnect(attempt, afterSeq) {
-      turn.reconnects += 1;
-      pushTurnLog(turn, `reconnecting #${attempt} afterSeq=${afterSeq}`);
-    },
-    onDone(summary) {
-      syncSummary(turn, summary);
-      pushTurnLog(turn, `COMPLETED in ${summary.metrics.timings.totalMs ?? '—'}ms`);
-      scrollToLatest();
-    },
-    onCancelled(summary) {
-      if (summary) syncSummary(turn, summary);
-      else turn.status = 'CANCELLED';
-      pushTurnLog(turn, 'CANCELLED by user');
-    },
-    onError(errorCode, message, summary) {
-      if (summary) syncSummary(turn, summary);
-      turn.status = 'FAILED';
-      turn.errorCode = errorCode;
-      turn.errorMessage = message;
-      pushTurnLog(turn, `FAILED ${errorCode}: ${message}`);
-    },
+    errorCode: null,
+    errorMessage: null,
+    reconcile: null,
+    eventLog: [],
+    genClient,
+  });
+  turns.value = [...turns.value, turn];
+  selectedTurnKey.value = key;
+  await nextTick();
+  void genClient.streamSession(sid, data.summary.identity, buildStreamCallbacks(turn, key), {
+    startAfterSeq: afterSeq,
   });
 }
 
@@ -294,6 +362,11 @@ function onTurnReconciled(turn: ChatTurn, stats: HostReconcileTelemetry) {
 }
 
 function onTurnError(turn: ChatTurn, err: RuntimeError) {
+  turn.errorCode = err.errorCode;
+  turn.errorMessage = err.message;
+  if (turn.reconnects > 0 || turn.eventLog.some((l) => l.includes('resync_snapshot'))) {
+    turn.status = 'FAILED';
+  }
   pushTurnLog(turn, `host error: ${err.errorCode} (${err.message})`);
 }
 
@@ -308,6 +381,7 @@ async function loadConfig() {
 
 onMounted(() => {
   void loadConfig();
+  void resumeSessionFromQuery();
 });
 
 onBeforeUnmount(() => {
