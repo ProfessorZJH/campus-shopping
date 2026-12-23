@@ -86,3 +86,31 @@ npm run start           # 访问 http://127.0.0.1:4192/?view=chat（对话式工
   1. 真实外部大模型（DeepSeek / OpenAI）端到端评测为 `NOT_RUN`（无授权 env key）；
   2. 浏览器内真实网络代理/弱网限速与长时间多会话 GC 曲线尚未量化；
   3. Phase 06 视觉设计体系与组件完善、商城主站业务受控接入均按边界留待后续阶段。
+
+---
+
+## 6. PR #150 独立审查整改记录（P1×2 + P2×1）
+
+按 TDD 顺序先新增复现套件 [`genui/tests/phase05-review-fixes.test.ts`](../../../genui/tests/phase05-review-fixes.test.ts)（修复前 **5/5 失败**），随后完成根因修复：
+
+| 级别 | 问题 | 修复前（复现结果） | 修复后（验证结果） |
+|---|---|---|---|
+| **P1-1** | 上游异常断流误判成功（`genui/server/providers.ts`） | 仅输出部分 `content` 后 EOF（无 `finish_reason`、无 `[DONE]`）仍伪造 `done(stop)` -> `COMPLETED` | 区分 `[DONE]` 哨兵（`finishReason: null`）与显式 `finish_reason`；无终止信号 EOF -> `FAILED` / `PROVIDER_NETWORK_ERROR`；`finish_reason: 'length'` + `[DONE]` -> `FAILED` / `PROVIDER_TRUNCATED`；兼容仅 `finish_reason: 'stop'`、仅 `[DONE]` 与两者兼有 |
+| **P1-2** | 超出 Replay Buffer 后的恢复失败（`generationService.ts` / `generationClient.ts` / `sessionProtocol.ts`） | 330 分片完成后，`afterSeq=0` 报错 `NETWORK_DISCONNECT`；运行中超窗订阅无 `resync_snapshot` | 不扩大有界缓冲（保持 `maxReplayEvents=256`、`maxReplayBytes=1MB`、`maxReconnects=4`）。`missedReplayFloor \|\| alreadyPastTerminal` 均发出 `resync_snapshot`（内嵌 `terminal` 与 `lastSnapshotDelta`，同步源码/推理/状态/Token）；`COMPLETED`/`FAILED`（含无快照）/`CANCELLED` 终态回调**精确触发 1 次**；运行中会话继续接收后续增量；全程上游 `provider.callCount === 1` |
+| **P2** | SSE 慢消费者背压控制（`generationService.ts` / `sessionProtocol.ts`） | 忽略 `res.write()` 返回值；慢消费者无挂起上限且未清理监听器 | 新增 `detachSubscriber` / `flushSubscriberDrain` / `writeToSubscriber`，处理 `write() === false`、`drain`、`close`、`error`；新增单订阅者挂起上限 `maxSubscriberPendingBytes=128KB`、`maxSubscriberPendingEvents=64` 与指标 `backpressurePauses` / `slowConsumerDrops`；超限仅安全断开慢消费者（`destroyed=true`）不影响健康订阅者，未超限时按序 `drain` 刷完再 `end()` |
+
+> 同时更新 [`genui/tests/phase05-generation.test.ts`](../../../genui/tests/phase05-generation.test.ts#L58-L62) 断言，使 `[DONE]` 严格校验为 `finishReason: null`，并显式断言 `finish_reason: 'stop'` 返回 `'stop'`。
+
+### 整改后实测汇总
+
+| 检查项 | 层级 | 结果 |
+|---|---|---|
+| TDD 复现套件（`phase05-review-fixes.test.ts`） | `unit/integration` | **PASS**（修复前 **0/5** → 修复后 **5/5**） |
+| 全量测试（`npm test`） | `unit/integration` | **PASS**（13 文件 / **94 测试**，含原 89 项 + 新增 5 项） |
+| TypeScript 类型检查（`npm run typecheck`） | `build` | **PASS**（0 错误） |
+| 生产构建（`npm run build`） | `build` | **PASS**（1.38s，零 Babel） |
+| 真实 Chromium E2E（`python genui/e2e/phase05_e2e.py`） | `e2e` | **PASS**（**13/13**，0 `consoleErrors`，0 `pageErrors`；`mock-test` Provider） |
+| 静态与 DDD 边界门禁（`scripts/verify-release.py`） | `static` | **PASS**（502 Java 源码 / 236 SQL / 0 错误） |
+| 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
+
+> 备注：本次仅更新 PR `#150` 整改提交，未新建 PR，未自动合并，未进入 Phase 06。

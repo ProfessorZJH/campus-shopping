@@ -55,7 +55,11 @@ describe('Phase 05 Streaming Generation & Transport', () => {
       { kind: 'reasoning', text: 'thinking...' },
       { kind: 'content', text: 'hello' },
     ]);
-    expect(parseOpenAiStreamData('[DONE]')).toEqual([{ kind: 'done', finishReason: 'stop' }]);
+    // `[DONE]` is a transport sentinel distinct from an explicit `finish_reason`.
+    expect(parseOpenAiStreamData('[DONE]')).toEqual([{ kind: 'done', finishReason: null }]);
+    expect(parseOpenAiStreamData(JSON.stringify({
+      choices: [{ delta: {}, finish_reason: 'stop' }],
+    }))).toEqual([{ kind: 'done', finishReason: 'stop' }]);
 
     // Unconfigured env returns null (never silently invents a live provider)
     expect(resolveLiveProviderConfig({} as NodeJS.ProcessEnv)).toBeNull();

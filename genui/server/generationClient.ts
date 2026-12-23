@@ -48,6 +48,7 @@ export interface GenerationStreamCallbacks {
   onState?: (status: GenerationSessionStatus, transportSeq: number) => void;
   onReasoning?: (text: string, transportSeq: number) => void;
   onSourceChunk?: (chunk: string, sourceRevision: number, transportSeq: number) => void;
+  onSourceSync?: (source: string, sourceRevision: number, reasoning: string, transportSeq: number) => void;
   onProgram?: (program: ProgramUpdate, meta: {
     transportSeq: number;
     sourceRevision: number;
@@ -150,7 +151,26 @@ export class GenerationClient {
     this.activeSessionId = sessionId;
     let lastTransportSeq = options?.startAfterSeq ?? 0;
     let terminalReached = false;
+    let terminalCallbackFired = false;
     let reconnectAttempts = 0;
+
+    const emitTerminalOnce = (
+      kind: 'done' | 'cancelled' | 'error',
+      summary?: GenerationSessionSummary,
+      errorCode?: GenerationErrorCode,
+      errorMessage?: string,
+    ) => {
+      terminalReached = true;
+      if (terminalCallbackFired) return;
+      terminalCallbackFired = true;
+      if (kind === 'done' && summary) {
+        callbacks.onDone?.(summary);
+      } else if (kind === 'cancelled') {
+        callbacks.onCancelled?.(summary ?? null);
+      } else {
+        callbacks.onError?.(errorCode ?? 'INTERNAL_ERROR', errorMessage ?? 'Generation failed.', summary);
+      }
+    };
 
     try {
       while (!terminalReached && !this.userCancelled) {
@@ -212,17 +232,45 @@ export class GenerationClient {
             }
 
             if (eventName === 'resync_snapshot') {
-              const p = env.payload as { snapshot: BlockDeltaUpdate; sourceSoFar: string };
-              const resynced = assembler.apply(p.snapshot);
+              const p = env.payload as {
+                snapshot: BlockDeltaUpdate | null;
+                sourceSoFar: string;
+                reasoningSoFar?: string;
+                status?: GenerationSessionStatus;
+                tokenUsage?: TokenUsage;
+                repairs?: RepairRecord[];
+                diagnostics?: readonly CompilerDiagnostic[];
+                terminal?: {
+                  event: 'done' | 'cancelled' | 'error';
+                  summary: GenerationSessionSummary;
+                  errorCode?: GenerationErrorCode;
+                  errorMessage?: string;
+                };
+              };
               if (env.transportSeq > lastTransportSeq) lastTransportSeq = env.transportSeq;
-              if (resynced.status === 'applied' && resynced.program) {
-                callbacks.onProgram?.(resynced.program, {
-                  transportSeq: env.transportSeq,
-                  sourceRevision: env.sourceRevision,
-                  programVersion: resynced.program.programVersion,
-                  preservedLastValid: false,
-                  resynced: true,
-                });
+              if (p.status) callbacks.onState?.(p.status, env.transportSeq);
+              if (p.tokenUsage) callbacks.onUsage?.(p.tokenUsage, env.transportSeq);
+              callbacks.onSourceSync?.(p.sourceSoFar ?? '', env.sourceRevision, p.reasoningSoFar ?? '', env.transportSeq);
+              if (p.snapshot) {
+                assembler = new BlockDeltaAssembler(canonicalIdentity);
+                const resynced = assembler.apply(p.snapshot);
+                if (resynced.status === 'applied' && resynced.program) {
+                  callbacks.onProgram?.(resynced.program, {
+                    transportSeq: env.transportSeq,
+                    sourceRevision: env.sourceRevision,
+                    programVersion: resynced.program.programVersion,
+                    preservedLastValid: false,
+                    resynced: true,
+                  });
+                }
+              }
+              if (p.terminal) {
+                emitTerminalOnce(
+                  p.terminal.event,
+                  p.terminal.summary,
+                  p.terminal.errorCode,
+                  p.terminal.errorMessage,
+                );
               }
               return;
             }
@@ -305,21 +353,18 @@ export class GenerationClient {
                 callbacks.onUsage?.(env.payload as TokenUsage, env.transportSeq);
                 break;
               case 'done':
-                terminalReached = true;
-                callbacks.onDone?.((env.payload as { summary: GenerationSessionSummary }).summary);
+                emitTerminalOnce('done', (env.payload as { summary: GenerationSessionSummary }).summary);
                 break;
               case 'cancelled':
-                terminalReached = true;
-                callbacks.onCancelled?.((env.payload as { summary: GenerationSessionSummary }).summary);
+                emitTerminalOnce('cancelled', (env.payload as { summary: GenerationSessionSummary }).summary);
                 break;
               case 'error': {
-                terminalReached = true;
                 const p = env.payload as {
                   errorCode: GenerationErrorCode;
                   message: string;
                   summary?: GenerationSessionSummary;
                 };
-                callbacks.onError?.(p.errorCode, p.message, p.summary);
+                emitTerminalOnce('error', p.summary, p.errorCode, p.message);
                 break;
               }
             }

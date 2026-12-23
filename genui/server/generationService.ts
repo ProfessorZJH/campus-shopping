@@ -21,7 +21,7 @@ import {
   type StateIdentity,
 } from '../protocol/index.ts';
 import { IncrementalCompilerSession } from '../compiler/index.ts';
-import { computeDeltaHash } from '../compiler/delta.ts';
+import { computeDeltaHash, type BlockDeltaUpdate } from '../compiler/delta.ts';
 import type { CompilerDiagnostic } from '../compiler/diagnostics.ts';
 import {
   buildGenerationSystemPrompt,
@@ -33,11 +33,13 @@ import {
   isTerminalSessionStatus,
   type GenerationErrorCode,
   type GenerationMetrics,
+  type GenerationResyncSnapshotPayload,
   type GenerationSessionStatus,
   type GenerationSessionSummary,
   type GenerationSseEnvelope,
   type GenerationSseEventType,
   type GenerationStartRequest,
+  type GenerationTerminalSnapshot,
   type ProviderIdentity,
   type RepairRecord,
   type TokenUsage,
@@ -60,6 +62,14 @@ interface ReplayItem {
 interface Subscriber {
   readonly id: string;
   readonly res: http.ServerResponse;
+  pending: ReplayItem[];
+  pendingBytes: number;
+  draining: boolean;
+  endWhenDrained: boolean;
+  closed: boolean;
+  onDrain: () => void;
+  onClose: () => void;
+  onError: () => void;
 }
 
 interface SessionRecord {
@@ -85,6 +95,7 @@ interface SessionRecord {
   sourceSoFar: string;
   reasoningSoFar: string;
   lastDiagnostics: CompilerDiagnostic[];
+  lastSnapshotDelta: BlockDeltaUpdate | null;
   errorCode?: GenerationErrorCode;
   errorMessage?: string;
   heartbeatTimer: ReturnType<typeof setInterval> | null;
@@ -106,6 +117,8 @@ interface SessionRecord {
     repairAttempts: number;
     maxRepairAttempts: number;
     reconnects: number;
+    backpressurePauses: number;
+    slowConsumerDrops: number;
     peakRssMb: number;
   };
 }
@@ -159,6 +172,8 @@ export class GenerationSessionService {
   private readonly customLiveProvider?: LlmProviderAdapter;
   private readonly customMockProvider?: LlmProviderAdapter;
   private readonly heartbeatMs: number;
+  private readonly maxSubscriberPendingBytes: number;
+  private readonly maxSubscriberPendingEvents: number;
   private totalCreated = 0;
   private totalDisposed = 0;
 
@@ -166,10 +181,20 @@ export class GenerationSessionService {
     liveProvider?: LlmProviderAdapter;
     mockProvider?: LlmProviderAdapter;
     heartbeatMs?: number;
+    maxSubscriberPendingBytes?: number;
+    maxSubscriberPendingEvents?: number;
   }) {
     this.customLiveProvider = options?.liveProvider;
     this.customMockProvider = options?.mockProvider;
     this.heartbeatMs = Math.max(500, options?.heartbeatMs ?? GENERATION_LIMITS.defaultHeartbeatMs);
+    this.maxSubscriberPendingBytes = Math.max(
+      256,
+      options?.maxSubscriberPendingBytes ?? GENERATION_LIMITS.maxSubscriberPendingBytes,
+    );
+    this.maxSubscriberPendingEvents = Math.max(
+      1,
+      options?.maxSubscriberPendingEvents ?? GENERATION_LIMITS.maxSubscriberPendingEvents,
+    );
     this.sweepTimer = setInterval(() => this.sweepExpiredSessions(), 30_000);
     if (typeof this.sweepTimer.unref === 'function') this.sweepTimer.unref();
   }
@@ -318,6 +343,7 @@ export class GenerationSessionService {
       sourceSoFar: '',
       reasoningSoFar: '',
       lastDiagnostics: [],
+      lastSnapshotDelta: null,
       heartbeatTimer: null,
       midDisconnectInjected: false,
       missingDeltaInjected: false,
@@ -337,6 +363,8 @@ export class GenerationSessionService {
         repairAttempts: 0,
         maxRepairAttempts,
         reconnects: 0,
+        backpressurePauses: 0,
+        slowConsumerDrops: 0,
         peakRssMb: nowRssMb(),
       },
     };
@@ -397,6 +425,103 @@ export class GenerationSessionService {
     return this.toSummary(rec);
   }
 
+  private detachSubscriber(rec: SessionRecord, sub: Subscriber, mode: 'none' | 'end' | 'destroy'): void {
+    if (sub.closed) return;
+    sub.closed = true;
+    sub.pending = [];
+    sub.pendingBytes = 0;
+    sub.draining = false;
+    sub.endWhenDrained = false;
+    sub.res.removeListener('drain', sub.onDrain);
+    sub.res.removeListener('close', sub.onClose);
+    sub.res.removeListener('error', sub.onError);
+    rec.subscribers.delete(sub.id);
+    if (mode === 'destroy') {
+      if (!sub.res.destroyed) sub.res.destroy();
+    } else if (mode === 'end') {
+      if (!sub.res.writableEnded && !sub.res.destroyed) sub.res.end();
+    }
+  }
+
+  private flushSubscriberDrain(rec: SessionRecord, sub: Subscriber): void {
+    if (sub.closed) return;
+    sub.draining = false;
+    while (sub.pending.length > 0 && !sub.closed) {
+      if (sub.res.writableEnded || sub.res.destroyed) {
+        this.detachSubscriber(rec, sub, 'none');
+        return;
+      }
+      const next = sub.pending.shift()!;
+      sub.pendingBytes -= next.bytes;
+      let ok = true;
+      try {
+        ok = sub.res.write(next.serialized);
+        rec.metrics.sseBytes += next.bytes;
+      } catch {
+        this.detachSubscriber(rec, sub, 'none');
+        return;
+      }
+      if (!ok) {
+        sub.draining = true;
+        rec.metrics.backpressurePauses += 1;
+        return;
+      }
+    }
+    if (sub.endWhenDrained && !sub.closed) {
+      this.detachSubscriber(rec, sub, 'end');
+    }
+  }
+
+  private writeToSubscriber(rec: SessionRecord, sub: Subscriber, item: ReplayItem): boolean {
+    if (sub.closed) return false;
+    if (sub.res.writableEnded || sub.res.destroyed) {
+      this.detachSubscriber(rec, sub, 'none');
+      return false;
+    }
+    if (sub.draining) {
+      if (
+        sub.pending.length + 1 > this.maxSubscriberPendingEvents ||
+        sub.pendingBytes + item.bytes > this.maxSubscriberPendingBytes
+      ) {
+        rec.metrics.slowConsumerDrops += 1;
+        this.detachSubscriber(rec, sub, 'destroy');
+        return false;
+      }
+      sub.pending.push(item);
+      sub.pendingBytes += item.bytes;
+      return true;
+    }
+    let ok = true;
+    try {
+      ok = sub.res.write(item.serialized);
+      rec.metrics.sseBytes += item.bytes;
+    } catch {
+      this.detachSubscriber(rec, sub, 'none');
+      return false;
+    }
+    if (!ok) {
+      sub.draining = true;
+      rec.metrics.backpressurePauses += 1;
+    }
+    return true;
+  }
+
+  private buildTerminalSnapshot(rec: SessionRecord): GenerationTerminalSnapshot {
+    const summary = this.toSummary(rec);
+    if (rec.status === 'COMPLETED') {
+      return { event: 'done', summary };
+    }
+    if (rec.status === 'CANCELLED') {
+      return { event: 'cancelled', summary };
+    }
+    return {
+      event: 'error',
+      summary,
+      errorCode: rec.errorCode ?? 'INTERNAL_ERROR',
+      errorMessage: rec.errorMessage ?? 'Generation failed.',
+    };
+  }
+
   attachSubscriber(sessionId: string, res: http.ServerResponse, afterSeq = 0): boolean {
     const rec = this.sessions.get(sessionId);
     if (!rec) return false;
@@ -415,6 +540,24 @@ export class GenerationSessionService {
       rec.metrics.reconnects += 1;
     }
 
+    const sub: Subscriber = {
+      id: subId,
+      res,
+      pending: [],
+      pendingBytes: 0,
+      draining: false,
+      endWhenDrained: false,
+      closed: false,
+      onDrain: () => this.flushSubscriberDrain(rec, sub),
+      onClose: () => this.detachSubscriber(rec, sub, 'none'),
+      onError: () => this.detachSubscriber(rec, sub, 'none'),
+    };
+    rec.subscribers.set(subId, sub);
+    // IMPORTANT: Temporary HTTP disconnect MUST NOT cancel the LLM generation!
+    res.on('drain', sub.onDrain);
+    res.on('close', sub.onClose);
+    res.on('error', sub.onError);
+
     // Always emit current session metadata first (unnumbered control frame or id=0)
     const sessionMeta = `event: session\ndata: ${JSON.stringify({
       generationSessionId: rec.id,
@@ -425,49 +568,62 @@ export class GenerationSessionService {
       resumedFromSeq: afterSeq,
       executesModelJs: false,
     })}\n\n`;
-    res.write(sessionMeta);
-    rec.metrics.sseBytes += Buffer.byteLength(sessionMeta, 'utf8');
+    this.writeToSubscriber(rec, sub, {
+      seq: 0,
+      bytes: Buffer.byteLength(sessionMeta, 'utf8'),
+      serialized: sessionMeta,
+    });
 
     const oldestSeq = rec.replay.length > 0 ? rec.replay[0].seq : rec.lastTransportSeq + 1;
-    // Detect replay gap: client missed events evicted from bounded replay ring buffer
-    if (afterSeq > 0 && rec.lastTransportSeq > 0 && afterSeq < oldestSeq - 1) {
-      const snap = rec.compiler.createSnapshotDelta();
-      if (snap) {
-        const resyncEnv: GenerationSseEnvelope = {
-          transportSeq: rec.lastTransportSeq,
-          generationSessionId: rec.id,
-          identity: rec.identity,
-          sourceRevision: rec.sourceRevision,
-          programVersion: rec.compiler.metrics.programVersion,
-          event: 'resync_snapshot',
-          timestamp: Date.now(),
-          payload: { snapshot: snap, sourceSoFar: rec.sourceSoFar, status: rec.status },
-        };
-        const frame = `id: ${resyncEnv.transportSeq}\nevent: resync_snapshot\ndata: ${JSON.stringify(resyncEnv)}\n\n`;
-        res.write(frame);
-        rec.metrics.sseBytes += Buffer.byteLength(frame, 'utf8');
-      }
+    const missedReplayFloor = rec.lastTransportSeq > 0 && afterSeq < oldestSeq - 1;
+    const alreadyPastTerminal = isTerminalSessionStatus(rec.status) && afterSeq >= rec.lastTransportSeq;
+
+    // Recover evicted replay gaps (including first-time afterSeq=0!) and already-past terminal subscriptions
+    if (missedReplayFloor || alreadyPastTerminal) {
+      const snap = missedReplayFloor ? (rec.lastSnapshotDelta ?? rec.compiler.createSnapshotDelta()) : null;
+      const terminal = isTerminalSessionStatus(rec.status) ? this.buildTerminalSnapshot(rec) : undefined;
+      const payload: GenerationResyncSnapshotPayload = {
+        snapshot: snap,
+        sourceSoFar: rec.sourceSoFar,
+        reasoningSoFar: rec.reasoningSoFar,
+        status: rec.status,
+        tokenUsage: { ...rec.metrics.tokenUsage },
+        repairs: [...rec.repairs],
+        diagnostics: [...rec.lastDiagnostics],
+        ...(terminal ? { terminal } : {}),
+      };
+      const resyncEnv: GenerationSseEnvelope<GenerationResyncSnapshotPayload> = {
+        transportSeq: rec.lastTransportSeq,
+        generationSessionId: rec.id,
+        identity: rec.identity,
+        sourceRevision: rec.sourceRevision,
+        programVersion: rec.lastSnapshotDelta?.programVersion ?? rec.compiler.metrics.programVersion,
+        event: 'resync_snapshot',
+        timestamp: Date.now(),
+        payload,
+      };
+      const frame = `id: ${resyncEnv.transportSeq}\nevent: resync_snapshot\ndata: ${JSON.stringify(resyncEnv)}\n\n`;
+      this.writeToSubscriber(rec, sub, {
+        seq: resyncEnv.transportSeq,
+        bytes: Buffer.byteLength(frame, 'utf8'),
+        serialized: frame,
+      });
     } else {
       for (const item of rec.replay) {
         if (item.seq > afterSeq) {
-          res.write(item.serialized);
-          rec.metrics.sseBytes += item.bytes;
+          if (!this.writeToSubscriber(rec, sub, item)) break;
         }
       }
     }
 
-    if (isTerminalSessionStatus(rec.status)) {
-      res.end();
-      return true;
+    if (isTerminalSessionStatus(rec.status) && !sub.closed) {
+      if (sub.draining || sub.pending.length > 0) {
+        sub.endWhenDrained = true;
+      } else {
+        this.detachSubscriber(rec, sub, 'end');
+      }
     }
 
-    rec.subscribers.set(subId, { id: subId, res });
-    const detach = () => {
-      // IMPORTANT: Temporary HTTP disconnect MUST NOT cancel the LLM generation!
-      rec.subscribers.delete(subId);
-    };
-    res.on('close', detach);
-    res.on('error', detach);
     return true;
   }
 
@@ -475,7 +631,12 @@ export class GenerationSessionService {
     rec: SessionRecord,
     event: GenerationSseEventType,
     payload: unknown,
-    options?: { recordInReplay?: boolean; skipBroadcast?: boolean; duplicateSeq?: number },
+    options?: {
+      recordInReplay?: boolean;
+      skipBroadcast?: boolean;
+      duplicateSeq?: number;
+      endSubscribers?: boolean;
+    },
   ): GenerationSseEnvelope {
     const seq = options?.duplicateSeq ?? (options?.recordInReplay === false ? rec.lastTransportSeq : ++rec.lastTransportSeq);
     const envelope: GenerationSseEnvelope = {
@@ -483,16 +644,17 @@ export class GenerationSessionService {
       generationSessionId: rec.id,
       identity: rec.identity,
       sourceRevision: rec.sourceRevision,
-      programVersion: rec.compiler.metrics.programVersion,
+      programVersion: rec.lastSnapshotDelta?.programVersion ?? rec.compiler.metrics.programVersion,
       event,
       timestamp: Date.now(),
       payload,
     };
     const serialized = `id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(envelope)}\n\n`;
     const bytes = Buffer.byteLength(serialized, 'utf8');
+    const item: ReplayItem = { seq, bytes, serialized };
 
     if (options?.recordInReplay !== false && options?.duplicateSeq === undefined) {
-      rec.replay.push({ seq, bytes, serialized });
+      rec.replay.push(item);
       rec.replayBytes += bytes;
       while (
         rec.replay.length > GENERATION_LIMITS.maxReplayEvents ||
@@ -505,12 +667,14 @@ export class GenerationSessionService {
 
     if (!options?.skipBroadcast) {
       for (const sub of Array.from(rec.subscribers.values())) {
-        if (sub.res.writableEnded || sub.res.destroyed) {
-          rec.subscribers.delete(sub.id);
-          continue;
+        this.writeToSubscriber(rec, sub, item);
+        if (options?.endSubscribers && !sub.closed) {
+          if (sub.draining || sub.pending.length > 0) {
+            sub.endWhenDrained = true;
+          } else {
+            this.detachSubscriber(rec, sub, 'end');
+          }
         }
-        sub.res.write(serialized);
-        rec.metrics.sseBytes += bytes;
       }
     }
 
@@ -544,22 +708,20 @@ export class GenerationSessionService {
     }
 
     if (finalStatus === 'COMPLETED') {
-      this.emitEvent(rec, 'done', { summary: this.toSummary(rec) });
+      this.emitEvent(rec, 'done', { summary: this.toSummary(rec) }, { endSubscribers: true });
     } else if (finalStatus === 'CANCELLED') {
-      this.emitEvent(rec, 'cancelled', { summary: this.toSummary(rec) });
+      this.emitEvent(rec, 'cancelled', { summary: this.toSummary(rec) }, { endSubscribers: true });
     } else {
-      this.emitEvent(rec, 'error', {
-        errorCode: errorCode ?? 'INTERNAL_ERROR',
-        message: errorMessage ?? 'Generation failed.',
-        summary: this.toSummary(rec),
-      });
-    }
-
-    for (const sub of Array.from(rec.subscribers.values())) {
-      if (!sub.res.writableEnded && !sub.res.destroyed) {
-        sub.res.end();
-      }
-      rec.subscribers.delete(sub.id);
+      this.emitEvent(
+        rec,
+        'error',
+        {
+          errorCode: errorCode ?? 'INTERNAL_ERROR',
+          message: errorMessage ?? 'Generation failed.',
+          summary: this.toSummary(rec),
+        },
+        { endSubscribers: true },
+      );
     }
   }
 
@@ -728,6 +890,20 @@ export class GenerationSessionService {
         };
         outgoingDelta = { ...nextDelta, deltaHash: computeDeltaHash(nextDelta) };
       }
+      const latestSnap = compiler.createSnapshotDelta();
+      if (latestSnap) {
+        if (opts.isRepair && prevProgVer > 0) {
+          const shiftedSnap = {
+            ...latestSnap,
+            baseVersion: 0,
+            programVersion: prevProgVer + latestSnap.programVersion,
+            isSnapshot: true,
+          };
+          rec.lastSnapshotDelta = { ...shiftedSnap, deltaHash: computeDeltaHash(shiftedSnap) };
+        } else {
+          rec.lastSnapshotDelta = latestSnap;
+        }
+      }
       void t0;
 
       if (pushed.diagnostics.length > 0) {
@@ -859,8 +1035,7 @@ export class GenerationSessionService {
         ) {
           rec.midDisconnectInjected = true;
           for (const sub of Array.from(rec.subscribers.values())) {
-            sub.res.end();
-            rec.subscribers.delete(sub.id);
+            this.detachSubscriber(rec, sub, 'end');
           }
         }
       }
@@ -902,6 +1077,8 @@ export class GenerationSessionService {
       repairAttempts: rec.metrics.repairAttempts,
       maxRepairAttempts: rec.metrics.maxRepairAttempts,
       reconnects: rec.metrics.reconnects,
+      backpressurePauses: rec.metrics.backpressurePauses,
+      slowConsumerDrops: rec.metrics.slowConsumerDrops,
       peakRssMb: rec.metrics.peakRssMb,
     };
     return {
@@ -910,7 +1087,7 @@ export class GenerationSessionService {
       status: rec.status,
       provider: rec.providerIdentity,
       sourceRevision: rec.sourceRevision,
-      programVersion: rec.compiler.metrics.programVersion,
+      programVersion: rec.lastSnapshotDelta?.programVersion ?? rec.compiler.metrics.programVersion,
       lastTransportSeq: rec.lastTransportSeq,
       oldestReplaySeq,
       replayBufferSize: rec.replay.length,
@@ -964,9 +1141,8 @@ export class GenerationSessionService {
       rec.compiler.cancel();
       rec.compiler.dispose();
       for (const sub of Array.from(rec.subscribers.values())) {
-        if (!sub.res.writableEnded && !sub.res.destroyed) sub.res.end();
+        this.detachSubscriber(rec, sub, 'end');
       }
-      rec.subscribers.clear();
     }
     this.sessions.clear();
   }

@@ -183,7 +183,8 @@ function parseUsageObject(raw: unknown): TokenUsage | null {
 export function parseOpenAiStreamData(rawData: string): ProviderStreamEvent[] {
   const trimmed = rawData.trim();
   if (!trimmed) return [];
-  if (trimmed === '[DONE]') return [{ kind: 'done', finishReason: 'stop' }];
+  // `[DONE]` is a transport sentinel (not a finish_reason value).
+  if (trimmed === '[DONE]') return [{ kind: 'done', finishReason: null }];
 
   let chunk: Record<string, unknown>;
   try {
@@ -300,7 +301,8 @@ export class OpenAiCompatibleStreamProvider implements LlmProviderAdapter {
       let totalBytes = 0;
       let emittedContentChars = 0;
       let finishedReason: string | null = null;
-      let sawDone = false;
+      let sawFinishReason = false;
+      let sawDoneSentinel = false;
 
       const flushEvent = async function* (): AsyncGenerator<ProviderStreamEvent> {
         if (dataLines.length === 0) return;
@@ -310,10 +312,14 @@ export class OpenAiCompatibleStreamProvider implements LlmProviderAdapter {
         for (const evt of parseOpenAiStreamData(payload)) {
           if (evt.kind === 'content') emittedContentChars += evt.text.length;
           if (evt.kind === 'done') {
-            sawDone = true;
-            // Preserve upstream finish_reason (e.g. 'length') when trailing [DONE] arrives with 'stop'.
-            if (evt.finishReason && (finishedReason === null || finishedReason === 'stop')) {
-              finishedReason = evt.finishReason;
+            if (evt.finishReason !== null) {
+              sawFinishReason = true;
+              // Preserve explicit non-stop finish reasons (e.g. 'length', 'content_filter').
+              if (finishedReason === null || finishedReason === 'stop') {
+                finishedReason = evt.finishReason;
+              }
+            } else {
+              sawDoneSentinel = true;
             }
           }
           yield evt;
@@ -366,14 +372,31 @@ export class OpenAiCompatibleStreamProvider implements LlmProviderAdapter {
       }
       yield* flushEvent();
 
+      if (input.signal.aborted) {
+        throw new ProviderStreamError('PROVIDER_ABORTED', 'Generation aborted by client.', { retryable: false });
+      }
+      if (timedOut) {
+        throw new ProviderStreamError('PROVIDER_TIMEOUT', `Upstream LLM timed out after ${input.timeoutMs}ms.`, { retryable: true });
+      }
       if (emittedContentChars === 0) {
         throw new ProviderStreamError('PROVIDER_EMPTY_RESPONSE', 'Upstream LLM completed with zero content tokens.');
       }
       if (finishedReason === 'length') {
         throw new ProviderStreamError('PROVIDER_TRUNCATED', 'Upstream LLM output was truncated at token budget limit.');
       }
-      if (!sawDone) {
-        yield { kind: 'done', finishReason: 'stop' };
+      if (!sawFinishReason && !sawDoneSentinel) {
+        throw new ProviderStreamError(
+          'PROVIDER_NETWORK_ERROR',
+          'Upstream LLM stream ended unexpectedly without finish_reason or [DONE].',
+          { retryable: true },
+        );
+      }
+      if (finishedReason !== null && finishedReason !== 'stop') {
+        throw new ProviderStreamError(
+          'PROVIDER_HTTP_ERROR',
+          `Upstream LLM stream ended with abnormal finish_reason="${finishedReason}".`,
+          { retryable: false },
+        );
       }
     } catch (err) {
       if (err instanceof ProviderStreamError) throw err;

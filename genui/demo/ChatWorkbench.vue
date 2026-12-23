@@ -213,6 +213,12 @@ async function sendPrompt(overrideText?: string, overrideScenario?: string) {
       turn.sourceRevision = rev;
       turn.transportSeq = Math.max(turn.transportSeq, seq);
     },
+    onSourceSync(source, rev, reasoning, seq) {
+      turn.rawSource = source;
+      turn.reasoning = reasoning;
+      turn.sourceRevision = rev;
+      turn.transportSeq = Math.max(turn.transportSeq, seq);
+    },
     onProgram(program, meta) {
       turn.programVersion = Math.max(turn.programVersion, meta.programVersion);
       turn.transportSeq = Math.max(turn.transportSeq, meta.transportSeq);

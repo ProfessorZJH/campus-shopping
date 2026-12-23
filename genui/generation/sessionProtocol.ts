@@ -94,6 +94,8 @@ export interface GenerationMetrics {
   readonly repairAttempts: number;
   readonly maxRepairAttempts: number;
   readonly reconnects: number;
+  readonly backpressurePauses: number;
+  readonly slowConsumerDrops: number;
   readonly peakRssMb: number;
 }
 
@@ -161,6 +163,24 @@ export interface GenerationDiagnosticPayload {
   readonly preservedLastValid: boolean;
 }
 
+export interface GenerationTerminalSnapshot {
+  readonly event: 'done' | 'cancelled' | 'error';
+  readonly summary: GenerationSessionSummary;
+  readonly errorCode?: GenerationErrorCode;
+  readonly errorMessage?: string;
+}
+
+export interface GenerationResyncSnapshotPayload {
+  readonly snapshot: BlockDeltaUpdate | null;
+  readonly sourceSoFar: string;
+  readonly reasoningSoFar: string;
+  readonly status: GenerationSessionStatus;
+  readonly tokenUsage: TokenUsage;
+  readonly repairs: readonly RepairRecord[];
+  readonly diagnostics: readonly CompilerDiagnostic[];
+  readonly terminal?: GenerationTerminalSnapshot;
+}
+
 export interface GenerationStartRequest {
   readonly identity?: StateIdentity;
   readonly prompt: string;
@@ -194,6 +214,8 @@ export const GENERATION_LIMITS = Object.freeze({
   maxConcurrentSessions: 16,
   maxReplayEvents: 256,
   maxReplayBytes: 1024 * 1024,
+  maxSubscriberPendingBytes: 128 * 1024,
+  maxSubscriberPendingEvents: 64,
   maxPendingChunkBytes: 128 * 1024,
   defaultCoalesceMs: 40,
   maxCoalesceMs: 500,
