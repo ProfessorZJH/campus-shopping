@@ -284,7 +284,8 @@ export function createCompileServer(options?: { generationService?: GenerationSe
         Number.isFinite(queryAfter) ? Math.floor(queryAfter) : 0,
         Number.isFinite(headerLastId) ? Math.floor(headerLastId) : 0,
       );
-      const attached = generationService.attachSubscriber(genStreamMatch[1], res, afterSeq);
+      const forceSnapshot = fullUrl.searchParams.get('resync') === '1';
+      const attached = generationService.attachSubscriber(genStreamMatch[1], res, afterSeq, { forceSnapshot });
       if (!attached) {
         sendJson(res, 404, { ok: false, errorCode: 'SESSION_NOT_FOUND', message: 'Generation session not found.' });
       }

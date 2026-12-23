@@ -624,7 +624,12 @@ export class GenerationSessionService {
     };
   }
 
-  attachSubscriber(sessionId: string, res: http.ServerResponse, afterSeq = 0): boolean {
+  attachSubscriber(
+    sessionId: string,
+    res: http.ServerResponse,
+    afterSeq = 0,
+    options?: { forceSnapshot?: boolean },
+  ): boolean {
     const rec = this.sessions.get(sessionId);
     if (!rec) return false;
 
@@ -642,10 +647,13 @@ export class GenerationSessionService {
       rec.metrics.reconnects += 1;
     }
 
+    const forceSnapshot = Boolean(options?.forceSnapshot);
     const oldestSeq = rec.replay.length > 0 ? rec.replay[0].seq : rec.lastTransportSeq + 1;
     const missedReplayFloor = rec.lastTransportSeq > 0 && afterSeq < oldestSeq - 1;
     const alreadyPastTerminal = isTerminalSessionStatus(rec.status) && afterSeq >= rec.lastTransportSeq;
-    const hasReplayToRead = !(missedReplayFloor || alreadyPastTerminal) && this.findReplayItemAtOrAfter(rec, afterSeq + 1) !== null;
+    const needsResync = forceSnapshot || missedReplayFloor || alreadyPastTerminal;
+    const resyncIncludeSnapshot = forceSnapshot || missedReplayFloor;
+    const hasReplayToRead = !needsResync && this.findReplayItemAtOrAfter(rec, afterSeq + 1) !== null;
 
     const sub: Subscriber = {
       id: subId,
@@ -655,8 +663,8 @@ export class GenerationSessionService {
       liveEventsWhileDraining: 0,
       liveBytesWhileDraining: 0,
       replayCursor: hasReplayToRead ? afterSeq + 1 : null,
-      needsResync: missedReplayFloor || alreadyPastTerminal,
-      resyncIncludeSnapshot: missedReplayFloor,
+      needsResync,
+      resyncIncludeSnapshot,
       draining: false,
       endWhenDrained: isTerminalSessionStatus(rec.status),
       closed: false,

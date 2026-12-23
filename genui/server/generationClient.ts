@@ -150,6 +150,10 @@ export class GenerationClient {
 
     this.activeSessionId = sessionId;
     let lastTransportSeq = options?.startAfterSeq ?? 0;
+    // Cold recovery (starting at seq > 0 without any local program baseline) MUST request
+    // an authoritative snapshot instead of blindly replaying deltas lacking their baseVersion.
+    let hasProgramBaseline = false;
+    let requestSnapshot = lastTransportSeq > 0;
     let terminalReached = false;
     let terminalCallbackFired = false;
     let reconnectAttempts = 0;
@@ -180,8 +184,11 @@ export class GenerationClient {
 
         let needsImmediateReconnect = false;
         try {
+          const query = requestSnapshot
+            ? `?afterSeq=${lastTransportSeq}&resync=1`
+            : `?afterSeq=${lastTransportSeq}`;
           const res = await fetch(
-            `${this.baseUrl}/api/generate/stream/${encodeURIComponent(sessionId)}?afterSeq=${lastTransportSeq}`,
+            `${this.baseUrl}/api/generate/stream/${encodeURIComponent(sessionId)}${query}`,
             {
               method: 'GET',
               headers: {
@@ -255,6 +262,8 @@ export class GenerationClient {
                 assembler = new BlockDeltaAssembler(canonicalIdentity);
                 const resynced = assembler.apply(p.snapshot);
                 if (resynced.status === 'applied' && resynced.program) {
+                  hasProgramBaseline = true;
+                  requestSnapshot = false;
                   callbacks.onProgram?.(resynced.program, {
                     transportSeq: env.transportSeq,
                     sourceRevision: env.sourceRevision,
@@ -262,7 +271,32 @@ export class GenerationClient {
                     preservedLastValid: false,
                     resynced: true,
                   });
+                } else {
+                  emitTerminalOnce(
+                    'error',
+                    p.terminal?.summary,
+                    'INTERNAL_ERROR',
+                    `Failed to apply recovery snapshot (status=${resynced.status}).`,
+                  );
+                  abortController.abort();
+                  return;
                 }
+              } else {
+                if (
+                  !hasProgramBaseline &&
+                  p.terminal?.event === 'done' &&
+                  p.terminal.summary.programVersion > 0
+                ) {
+                  emitTerminalOnce(
+                    'error',
+                    p.terminal.summary,
+                    'INTERNAL_ERROR',
+                    'Recovery snapshot missing for committed program baseline.',
+                  );
+                  abortController.abort();
+                  return;
+                }
+                requestSnapshot = false;
               }
               if (p.terminal) {
                 emitTerminalOnce(
@@ -311,6 +345,8 @@ export class GenerationClient {
                 const p = env.payload as { delta: BlockDeltaUpdate; preservedLastValid: boolean };
                 const applied = assembler.apply(p.delta);
                 if (applied.status === 'applied' && applied.program) {
+                  hasProgramBaseline = true;
+                  requestSnapshot = false;
                   callbacks.onProgram?.(applied.program, {
                     transportSeq: env.transportSeq,
                     sourceRevision: env.sourceRevision,
@@ -319,6 +355,7 @@ export class GenerationClient {
                     resynced: false,
                   });
                 } else if (applied.status === 'gap_missing_base') {
+                  requestSnapshot = true;
                   needsImmediateReconnect = true;
                   abortController.abort();
                 } else if (applied.status === 'rejected') {
@@ -344,6 +381,7 @@ export class GenerationClient {
                 // Start fresh delta baseline for the server's repair pass while preserving
                 // monotonic programVersion so QuickJS upgrades seamlessly without losing state.
                 assembler = new BlockDeltaAssembler(canonicalIdentity);
+                hasProgramBaseline = false;
                 callbacks.onRepairAttempt?.(
                   env.payload as RepairRecord & { maxAttempts: number },
                   env.transportSeq,

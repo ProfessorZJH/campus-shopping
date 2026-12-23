@@ -146,3 +146,35 @@ npm run start           # 访问 http://127.0.0.1:4192/?view=chat（对话式工
 | 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
 
 > 备注：本次仅更新 PR `#150`，未新建 PR，未自动合并，未进入 Phase 06。
+
+---
+
+## 8. PR #150 第三轮整改记录（中间序号冷恢复缺少程序基线）
+
+- **根因**：新建 `GenerationClient` 仅携带 `startAfterSeq > 0`（无本地程序基线）连接服务端时，仍走普通增量回放，收到的 `delta` 均带有 `baseVersion > 0`。遇到 `gap_missing_base` 后客户端仅推进 `lastTransportSeq` 重连而未请求快照，导致：230 分片 `coalesceMs=50` 跳过全部增量却假报 `COMPLETED`（`onProgram` 触发 **0** 次）；110 分片 `coalesceMs=0` 重试 4 次耗尽后报错 `NETWORK_DISCONNECT`。
+- **修复方案**（保留已有拉取式回放、背压、去重与终态机制，不重构传输架构，不增加重试次数，不重复调用模型）：
+  1. [`genui/server/generationService.ts`](../../../genui/server/generationService.ts#L627-L670) & [`genui/server/index.ts`](../../../genui/server/index.ts#L282-L290)：`attachSubscriber` 支持可选 `{ forceSnapshot?: boolean }`，路由层解析 `?resync=1` 并触发权威 `resync_snapshot` 下发（同步完整源码、推理、快照与可选终态；运行中会话随后无缝切换实时增量）。
+  2. [`genui/server/generationClient.ts`](../../../genui/server/generationClient.ts)：显式区分**热重连**（`hasProgramBaseline === true` 且无 `gap_missing_base`，继续增量回放）与**冷恢复**（`startAfterSeq > 0` 无本地基线，或遭遇 `gap_missing_base` / 快照缺失，主动携带 `&resync=1` 请求完整快照）；若快照应用失败，或服务端宣称 `COMPLETED` 且 `programVersion > 0` 但缺失快照，诚实调用 `onError`（绝不假报 `onDone`）。
+  3. [`genui/tests/phase05-cold-recovery.test.ts`](../../../genui/tests/phase05-cold-recovery.test.ts)：新增真实 Node HTTP 集成测试（4 项），覆盖 110/230/330 × `coalesceMs=0/50` × 运行中/已完成、`gap_missing_base` 主动请求 `&resync=1`、缺失快照诚实报错、以及将恢复程序加载进真实 `QuickJsSandboxHost` 并点击按钮验证 `COUNT=42 → COUNT=43`。
+
+### 修复前后真实 HTTP 对比证据
+
+| 场景 | 修复前 | 修复后 |
+|---|---|---|
+| 230 分片 `coalesceMs=50`，新客户端 `startAfterSeq=100`（`COMPLETED`） | `onProgramCalls=0`（假报完成） | **PASS**（`onProgram >= 1`，源码一致，`done=1`，`callCount=1`，QuickJS 点击 `42→43`） |
+| 110 分片 `coalesceMs=0`，新客户端 `startAfterSeq=100` | `NETWORK_DISCONNECT`（重试耗尽） | **PASS**（`err=0`，`done=1`，源码一致，`callCount=1`） |
+| 110 / 230 / 330 × `coalesceMs=0/50` × 运行中/已完成 | `running 110/0` 即失败（`err=1`） | **PASS**（全矩阵 12 组全通过，最终编译代码一致，`drops=0`，`callCount=1`） |
+| 遇到 `gap_missing_base` | 未请求 `resync=1` | **PASS**（主动携带 `resync=1` 恢复，`onProgram=1`，`done=1`） |
+| 已提交程序（`programVersion=3`）但快照缺失 | 误调用 `onDone` | **PASS**（`doneCount=0`，`errCount=1`） |
+
+### 整改后全量验证结果
+
+| 检查项 | 层级 | 结果 |
+|---|---|---|
+| `npm run typecheck` | `build` | **PASS**（0 错误） |
+| `npm test` | `unit/integration` | **PASS**（15 文件 / **102 测试**，原 98 + 新增 4） |
+| `npm run build` | `build` | **PASS**（1.06s，零 Babel） |
+| `python e2e/phase05_e2e.py` | `e2e` | **PASS**（**13/13**，0 `consoleErrors`，0 `pageErrors`；`mock-test` Provider） |
+| 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
+
+> 备注：本次仅更新 PR `#150`，未新建 PR，未自动合并，未进入 Phase 06。
