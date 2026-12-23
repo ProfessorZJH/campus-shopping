@@ -179,6 +179,33 @@ export function compileInterpolatedText(text: string, blockId = 'md'): string {
   let literal = '';
 
   while (i < text.length) {
+    // Skip LaTeX display math blocks (`$$...$$`) so formulas like `\frac{r}{n}` are NOT executed as JS!
+    if (text[i] === '$' && text[i + 1] === '$') {
+      const close = text.indexOf('$$', i + 2);
+      if (close !== -1) {
+        literal += text.slice(i, close + 2);
+        i = close + 2;
+        continue;
+      }
+    }
+    // Skip LaTeX command brace arguments (e.g. `\frac{r}{n}`, `\text{...}`, `\sqrt{x}`).
+    if (text[i] === '\\') {
+      let k = i + 1;
+      while (k < text.length && /[A-Za-z]/.test(text[k])) k += 1;
+      if (k > i + 1 && text[k] === '{') {
+        literal += text.slice(i, k);
+        let depth = 1;
+        let m = k + 1;
+        while (m < text.length && depth > 0) {
+          if (text[m] === '{') depth += 1;
+          else if (text[m] === '}') depth -= 1;
+          m += 1;
+        }
+        literal += text.slice(k, m);
+        i = m;
+        continue;
+      }
+    }
     if (text[i] === '{') {
       let depth = 1;
       let j = i + 1;

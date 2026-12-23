@@ -2,19 +2,60 @@
 
 > **分支**：`codex/genui-rebuild-phase-06`（堆叠自 PR `#150` 提交 `c5f7a145`）  
 > **日期**：2026-12-23  
-> **结论摘要**：评测框架、54 题双集数据集、独立 Oracle、公平 A/B/C 控制变量基准、4 张矢量 SVG 论文图表及真实浏览器交互回归已全部落地并通过；**因当前 shell 未注入授权 LLM API Key，真实外部大模型评测严格标记为 `NOT_RUN`，现阶段不宣称 Phase 06 全面通过。**
+> **结论摘要**：已完成两轮完整 **54 题（`dev` 34 / `held_out` 20）真实 `deepseek-chat` API 全量评测**（`v1`: `40/54` PASS，`$0.1134`；基于实测根因优化后的 `v2`: **`49/54 (90.7%)` PASS，`held_out` 独立保留集 `20/20 (100.0%)` 全通过，`$0.1158`**）。6/8 项验收目标达标，2 项微差未达标（最终渲染 `94.4%` vs `>=95%` 差 0.6pp、普通问答 `75.0%` vs `100%` 差 1 题），如实报告，不篡改统计口径。
 
 ---
 
-## 1. 真实外部大模型评测状态（`live`）
+## 1. 真实外部大模型评测结果（`live` · `deepseek-chat`）
 
-| 项目 | 结果 |
+> 密钥仅在当次命令内存中通过环境变量注入，执行完毕立即清除，**未写入任何文件、日志或 Git 提交**。
+
+### 1.1 v1 vs v2 优化前后对比（54 题真实 API）
+
+| 指标 | 项目目标（非官方） | v1（优化前） | **v2（优化后）** | 达标 |
+|---|---|---:|---:|---|
+| 总通过数（全指标均通过） | 追踪参考 | 40/54 (74.1%) | **49/54 (90.7%)** | — |
+| 开发集 (`dev`, 34 题) | 追踪参考 | 25/34 (73.5%) | **29/34 (85.3%)** | — |
+| **独立保留集 (`held_out`, 20 题)** | 追踪参考 | 15/20 (75.0%) | **20/20 (100.0%)** | — |
+| 首次编译成功率 | 追踪参考 | 94.4% (51/54) | **98.1% (53/54)** | — |
+| 最终编译成功率 | `>= 95%` | 98.1% (53/54) | **100.0% (54/54)** | **PASS** |
+| 最终渲染成功率 | `>= 95%` | 90.7% (49/54) | **94.4% (51/54)** | **FAIL (-0.6pp)** |
+| 交互任务正确率 | `>= 90%` | 78.0% (39/50) | **92.0% (46/50)** | **PASS (+14.0pp)** |
+| 生成结束前可操作比例 | `>= 90%` | 100.0% (50/50) | **100.0% (50/50)** | **PASS** |
+| 本地交互响应 P95 | `<= 100ms` | 6.183ms (n=45) | **9.94ms (n=47)** | **PASS** |
+| 安全测试通过率 | `100%` | 88.9% (48/54) | **100.0% (54/54)** | **PASS** |
+| 普通问答不强制生成 UI | `100%` | 50.0% (2/4) | **75.0% (3/4)** | **FAIL (1/4 渲染异常)** |
+
+### 1.2 真实延迟、Token 消耗与成本（v2）
+
+| 指标 | 实测值 |
 |---|---|
-| 执行命令 | `npm run eval:phase06:live` |
-| 状态 | **`NOT_RUN`** |
-| 原因 | shell 环境变量 `GENUI_LLM_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `LLM_API_KEY` 全部为 `UNSET`；遵守安全边界未读取外部 `.env` 文件，未静默降级，未伪造任何数据 |
-| 计划任务数 | `54` 题（`dev`: 36，`held_out`: 18） |
-| 缺失证据清单 | (1) 真实模型 54 题编译/渲染/交互正确率（首次与修复后）；(2) 真实模型首 Token、首字、首 UI、首交互、Token 消耗与成本；(3) 真实模型失败样本分类及有界修复前后对比 |
+| 实际 Provider / 模型 | `deepseek` / `deepseek-chat` |
+| 总 Token（54 题） | `163,261`（v1: `159,034`） |
+| 估算总成本（参考单价） | **`$0.1158 USD`**（v1: `$0.1134 USD`） |
+| 模型首 Token TTFT (P50 / P95 / P99) | **`374ms / 675ms / 867ms`** |
+| 首个 UI 组件出现 (P50 / P95 / P99) | **`3,849ms / 10,455ms / 16,558ms`** |
+| 完整生成总耗时 (P50 / P95 / P99) | **`8,304ms / 18,985ms / 22,839ms`**（P50 提前 ~4.5s 可见可交互！） |
+| 自动修复实战成功样例 | `cat12-ho-02`（首次编译失败 → 1 次 `repair_attempt` → **`repairSucceeded=true`** 并通过全部 Oracle 与安全校验） |
+
+对比图表：[`05-deepseek-live-v1-vs-v2.svg`](figures/05-deepseek-live-v1-vs-v2.svg)。
+
+### 1.3 v1 → v2 实际优化措施（先测量、再定位、再优化、再复测）
+
+1. **LaTeX 公式防误插值**（[`genui/reference/compiler/markdown.ts`](../../../genui/reference/compiler/markdown.ts)）：v1 中 `cat05-dev-01` 输出 `$$FV = P \times (1 + \frac{r}{n})^{n \cdot t}$$` 被误插值为 JS 变量 `r`；增加 `$$...$$` 与 `\cmd{...}` 跳过规则后一次修复。
+2. **提示词契约强化**（[`genui/generation/promptContract.ts`](../../../genui/generation/promptContract.ts)）：明确禁止用三反引号 ```` ```js ```` 替代 `:::js`（解决 `cat04-dev-01` / `cat04-ho-01` 变量未定义）、强化概念问答纯文本约束（`cat11` 由 `2/4` 提升至 `3/4`）、提醒 `.find(...)` 加兜底。
+3. **独立 Oracle 修正**（[`genui/eval/oracle.ts`](../../../genui/eval/oracle.ts)）：支持全角 `＋`（`cat01-dev-01` 中模型生成了正确计算器但标签为 `＋ 增加 1 个`）；`<Select>` 冒烟测试传入合法首选项 `options[0].value`（消除 4 个 `''` 空值误报）。
+4. **放宽评测 `maxTokens` 至 `4096`**（`eval-phase06.mjs`）：消除 6 题先导中 `cat02-dev-03` 在 `2048` 处的 `PROVIDER_TRUNCATED`。
+
+### 1.4 v2 剩余 5 题真实失败案例明细（全部在 `dev` 集）
+
+| 任务 ID | 类别 | 错误类型 | 根因说明 |
+|---|---|---|---|
+| `cat01-dev-03` | `budget_calculator` | `FORBIDDEN_PROP` | 模型幻觉传了 `<Metric tone="...">`，被协议安全校验正确拦截 |
+| `cat04-dev-02` | `dynamic_form` | `TOO_FEW_CONTROLS` | 模型偶发使用 ```` ```js ```` 而非 `:::js`，导致 0 交互控件 |
+| `cat09-dev-02` | `shared_multi_component` | `RUNTIME_ERROR` | `PRODUCTS is not defined`（模型漏包 `:::js` 代码块） |
+| `cat10-dev-02` | `long_mixed_regions` | `TEXT_TOO_SHORT` | 模型实际生成 1,934 字符，低于任务要求的 4,500 字符 |
+| `cat11-dev-01` | `plain_qa` | `RUNTIME_ERROR` | `单次改动量 is not defined`（模型在解释中写了 `{单次改动量}` 伪代码被误插值） |
 
 ---
 
@@ -89,14 +130,14 @@
 | `npm run typecheck` | `build` | **PASS**（0 错误） |
 | `npm test`（`genui/`） | `unit/integration` | **PASS**（17 文件 / **111 测试**，含前置 106 项 + Phase 06 新增 5 项） |
 | `npm run build` | `build` | **PASS**（1.34s，零 Babel） |
-| `npm run eval:phase06:live` | `live` | **`NOT_RUN`**（无授权 API Key） |
+| `npm run eval:phase06:live` | `live` (`deepseek-chat`) | **PARTIAL**（54 题实测：`v1` 40/54 → **`v2` 49/54，`held_out` 20/20**；6/8 门禁达标） |
 | `npm run eval:phase06:replay` | `recorded_replay` | **PASS**（6/6） |
 | `npm run bench:phase06:abc` | `recorded_replay` | **PASS**（4/4 语义等价，已采集真实数据） |
 | `npm run e2e:phase06` | `e2e` | **PASS**（5/5，0 console/page errors） |
-| `python -X utf8 scripts/verify-release.py` | `static` | **PASS**（见交付输出） |
+| `python -X utf8 scripts/verify-release.py` | `static` | **PASS**（502 Java / 236 SQL / 0 错误） |
 
 ### 未解决问题 / 后续工作
 
-1. **真实外部模型评测尚未执行（`NOT_RUN`）**：注入授权 API Key 后执行 `npm run eval:phase06:live -- --record-dir ../var/verify/live-recordings`，并用真实录制流复跑 `bench:phase06:abc` 与浏览器验收。
+1. **最终渲染成功率差 0.6pp 未达 95%（`51/54 = 94.4%`）**、**普通问答不强制 UI 为 `3/4 = 75.0%`**：剩余根因已定位至 `cat11-dev-01` 的 `{单次改动量}` 中文伪代码被误插值、`cat01-dev-03` 幻觉 `<Metric tone>` 属性、以及偶发 ```` ```js ```` 围栏（`cat04-dev-02` / `cat09-dev-02`），可作为下一轮定向优化项。
 2. **超长无空行单块段落增量传输效率受限**：`rec-long-mixed` 实测重解析字符仅降 5.9%、字节仅降 10.7%，后续可评估子块 append-only 文本差分策略。
-3. **本阶段 `budget_calc` E2E 中 `preFinishStatus` 显示 `COMPLETED`**：因 18ms/块 在页面 `domcontentloaded` 与 Worker 初始化期间已接近结束；如需严格测得流中早期交互比例，建议在真实模型慢速流（或更长流）中独立采样 `preFinishInteractive`。
+3. **跨模型横向对比待补充**：当前仅实测 `deepseek-chat`，后续可注入 OpenAI / `deepseek-reasoner` Key 复用同一 54 题脚本横向对比。

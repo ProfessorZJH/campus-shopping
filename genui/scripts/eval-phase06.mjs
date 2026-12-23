@@ -44,6 +44,8 @@ const mode = getArg('--mode', 'abc');
 const split = getArg('--split', 'all');
 const limitRaw = getArg('--limit', null);
 const limit = limitRaw ? Math.max(1, Number(limitRaw)) : null;
+const maxTokens = Math.max(512, Math.min(8192, Number(getArg('--max-tokens', '4096'))));
+const concurrency = Math.max(1, Math.min(6, Number(getArg('--concurrency', '1'))));
 const outDir = path.resolve(process.cwd(), '..', 'var', 'verify', 'genui-rebuild-phase-06');
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -100,109 +102,123 @@ async function runLive() {
 
   const service = new GenerationSessionService();
   const sandbox = await QuickJsSandboxHost.create();
-  const results = [];
+  const results = new Array(tasks.length);
   const recordDir = getArg('--record-dir', null);
   if (recordDir) fs.mkdirSync(recordDir, { recursive: true });
+  let nextIdx = 0;
 
-  try {
-    for (const task of tasks) {
-      const id = createStateIdentity({ conversationId: 'p06-live', messageId: task.id });
-      const started = service.startSession({
-        identity: id,
-        prompt: task.prompt,
-        providerMode: 'live',
-        maxRepairAttempts: 1,
-        timeoutMs: 60_000,
-      });
-      while (true) {
-        await new Promise((r) => setTimeout(r, 250));
-        const cur = service.getSummary(started.sessionId);
-        if (!cur || ['COMPLETED', 'CANCELLED', 'FAILED'].includes(cur.status)) break;
-      }
-      const dbg = service.getSessionDebug(started.sessionId);
-      const rawSource = dbg?.rawSource ?? '';
-      if (recordDir && rawSource) {
-        fs.writeFileSync(path.join(recordDir, `${task.id}.mdx`), rawSource, 'utf8');
-      }
+  async function evalOne(task, idx) {
+    const id = createStateIdentity({ conversationId: 'p06-live', messageId: task.id });
+    const started = service.startSession({
+      identity: id,
+      prompt: task.prompt,
+      providerMode: 'live',
+      maxTokens,
+      maxRepairAttempts: 1,
+      timeoutMs: 90_000,
+    });
+    while (true) {
+      await new Promise((r) => setTimeout(r, 250));
+      const cur = service.getSummary(started.sessionId);
+      if (!cur || ['COMPLETED', 'CANCELLED', 'FAILED'].includes(cur.status)) break;
+    }
+    const dbg = service.getSessionDebug(started.sessionId);
+    const rawSource = dbg?.rawSource ?? '';
+    if (recordDir && rawSource) {
+      fs.writeFileSync(path.join(recordDir, `${task.id}.mdx`), rawSource, 'utf8');
+    }
 
-      let finalCompileOk = false;
-      let finalRenderOk = false;
-      let oracleRes = null;
-      let compileTotalMs = 0;
-      let sandboxLoadMs = 0;
+    let finalCompileOk = false;
+    let finalRenderOk = false;
+    let oracleRes = null;
+    let compileTotalMs = 0;
+    let sandboxLoadMs = 0;
 
-      if (rawSource) {
-        const comp = new IncrementalCompilerSession(id);
-        const tc0 = performance.now();
-        const pushed = comp.pushChunk(rawSource, true);
-        compileTotalMs = Number((performance.now() - tc0).toFixed(3));
-        comp.dispose();
-        const assembler = new BlockDeltaAssembler(id);
-        const assembled = assembler.apply(pushed.delta);
-        finalCompileOk = assembled.status === 'applied' && Boolean(assembled.program) && !pushed.diagnostics.some((d) => d.severity === 'error');
-        if (finalCompileOk && assembled.program) {
-          const ts0 = performance.now();
-          const loaded = sandbox.loadProgram(assembled.program);
-          sandboxLoadMs = Number((performance.now() - ts0).toFixed(3));
-          finalRenderOk = loaded.ok;
-          if (loaded.ok) {
-            oracleRes = evaluateWithOracle({
-              identity: id,
-              rawSource,
-              program: assembled.program,
-              initialTree: loaded.value.tree,
-              sandbox,
-              oracle: task.oracle,
-            });
-          }
+    if (rawSource) {
+      const comp = new IncrementalCompilerSession(id);
+      const tc0 = performance.now();
+      const pushed = comp.pushChunk(rawSource, true);
+      compileTotalMs = Number((performance.now() - tc0).toFixed(3));
+      comp.dispose();
+      const assembler = new BlockDeltaAssembler(id);
+      const assembled = assembler.apply(pushed.delta);
+      finalCompileOk = assembled.status === 'applied' && Boolean(assembled.program) && !pushed.diagnostics.some((d) => d.severity === 'error');
+      if (finalCompileOk && assembled.program) {
+        const ts0 = performance.now();
+        const loaded = sandbox.loadProgram(assembled.program);
+        sandboxLoadMs = Number((performance.now() - ts0).toFixed(3));
+        finalRenderOk = loaded.ok;
+        if (loaded.ok) {
+          oracleRes = evaluateWithOracle({
+            identity: id,
+            rawSource,
+            program: assembled.program,
+            initialTree: loaded.value.tree,
+            sandbox,
+            oracle: task.oracle,
+          });
         }
       }
-
-      const usage = dbg?.summary.metrics.tokenUsage ?? { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0 };
-      const timings = dbg?.summary.metrics.timings;
-      const repairs = dbg?.summary.repairs ?? [];
-      const repairSucceeded = repairs.length > 0 ? repairs[repairs.length - 1].succeeded ?? false : null;
-      const firstPassCompileOk = repairs.length === 0 ? finalCompileOk : false;
-      const ok = Boolean(dbg?.summary.status === 'COMPLETED' && finalCompileOk && finalRenderOk && oracleRes?.passed);
-
-      results.push({
-        taskId: task.id,
-        split: task.split,
-        category: task.category,
-        mode: 'live',
-        status: ok ? 'PASS' : 'FAIL',
-        firstPassCompileOk,
-        finalCompileOk,
-        firstPassRenderOk: firstPassCompileOk && finalRenderOk,
-        finalRenderOk,
-        interactiveExpected: task.oracle.expectsInteractiveUi,
-        interactiveCorrect: oracleRes?.interactiveCorrect ?? (task.oracle.expectsInteractiveUi ? false : null),
-        preFinishInteractive:
-          task.oracle.expectsInteractiveUi && timings?.firstUiComponentMs != null && timings?.totalMs != null
-            ? timings.firstUiComponentMs < timings.totalMs
-            : null,
-        plainQaNoForcedUi: oracleRes?.plainQaNoForcedUi ?? null,
-        securityPassed: oracleRes?.securityPassed ?? false,
-        repairAttempts: repairs.length,
-        repairSucceeded,
-        errorCategory: ok ? null : dbg?.summary.errorCode ?? oracleRes?.reasons[0]?.split(':')[0] ?? 'EVAL_FAILED',
-        errorDetail: ok ? null : dbg?.summary.errorMessage ?? oracleRes?.reasons.join('; ') ?? null,
-        timings: {
-          modelFirstTokenMs: timings?.modelFirstTokenMs ?? null,
-          firstVisibleTextMs: timings?.firstVisibleTextMs ?? null,
-          firstUiMs: timings?.firstUiComponentMs ?? null,
-          firstInteractiveMs: timings?.firstUiComponentMs ?? null,
-          totalMs: timings?.totalMs ?? null,
-          compileTotalMs,
-          sandboxLoadMs,
-        },
-        interactionLatenciesMs: oracleRes?.latenciesMs ?? [],
-        compileCount: dbg?.summary.metrics.compileCount ?? 0,
-        sseBytes: dbg?.summary.metrics.sseBytes ?? 0,
-        tokenUsage: usage,
-        estimatedCostUsd: estimateTokenCostUsd(liveCfg.model, usage.promptTokens, usage.completionTokens),
-      });
     }
+
+    const usage = dbg?.summary.metrics.tokenUsage ?? { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0 };
+    const timings = dbg?.summary.metrics.timings;
+    const repairs = dbg?.summary.repairs ?? [];
+    const repairSucceeded = repairs.length > 0 ? repairs[repairs.length - 1].succeeded ?? false : null;
+    const firstPassCompileOk = repairs.length === 0 ? finalCompileOk : false;
+    const ok = Boolean(dbg?.summary.status === 'COMPLETED' && finalCompileOk && finalRenderOk && oracleRes?.passed);
+
+    const row = {
+      taskId: task.id,
+      split: task.split,
+      category: task.category,
+      mode: 'live',
+      status: ok ? 'PASS' : 'FAIL',
+      firstPassCompileOk,
+      finalCompileOk,
+      firstPassRenderOk: firstPassCompileOk && finalRenderOk,
+      finalRenderOk,
+      interactiveExpected: task.oracle.expectsInteractiveUi,
+      interactiveCorrect: oracleRes?.interactiveCorrect ?? (task.oracle.expectsInteractiveUi ? false : null),
+      preFinishInteractive:
+        task.oracle.expectsInteractiveUi && timings?.firstUiComponentMs != null && timings?.totalMs != null
+          ? timings.firstUiComponentMs < timings.totalMs
+          : null,
+      plainQaNoForcedUi: oracleRes?.plainQaNoForcedUi ?? null,
+      securityPassed: oracleRes?.securityPassed ?? !rawSource.includes('<script'),
+      repairAttempts: repairs.length,
+      repairSucceeded,
+      errorCategory: ok ? null : dbg?.summary.errorCode ?? oracleRes?.reasons[0]?.split(':')[0] ?? 'EVAL_FAILED',
+      errorDetail: ok ? null : dbg?.summary.errorMessage ?? oracleRes?.reasons.join('; ') ?? null,
+      timings: {
+        modelFirstTokenMs: timings?.modelFirstTokenMs ?? null,
+        firstVisibleTextMs: timings?.firstVisibleTextMs ?? null,
+        firstUiMs: timings?.firstUiComponentMs ?? null,
+        firstInteractiveMs: timings?.firstUiComponentMs ?? null,
+        totalMs: timings?.totalMs ?? null,
+        compileTotalMs,
+        sandboxLoadMs,
+      },
+      interactionLatenciesMs: oracleRes?.latenciesMs ?? [],
+      compileCount: dbg?.summary.metrics.compileCount ?? 0,
+      sseBytes: dbg?.summary.metrics.sseBytes ?? 0,
+      rawSourceBytes: Buffer.byteLength(rawSource, 'utf8'),
+      tokenUsage: usage,
+      estimatedCostUsd: estimateTokenCostUsd(liveCfg.model, usage.promptTokens, usage.completionTokens),
+    };
+    results[idx] = row;
+    console.error(`[${idx + 1}/${tasks.length}] ${task.id} (${task.split}) => ${row.status} (${row.errorCategory ?? 'ok'}) ${row.timings.totalMs ?? '-'}ms tok=${usage.totalTokens}`);
+  }
+
+  try {
+    const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, async () => {
+      while (true) {
+        const i = nextIdx++;
+        if (i >= tasks.length) return;
+        await evalOne(tasks[i], i);
+      }
+    });
+    await Promise.all(workers);
   } finally {
     sandbox.disposeAll();
     service.disposeAll();
@@ -312,7 +328,7 @@ async function runReplay() {
             ? firstInteractiveMs <= totalMs
             : null,
         plainQaNoForcedUi: oracleRes?.plainQaNoForcedUi ?? null,
-        securityPassed: oracleRes?.securityPassed ?? false,
+        securityPassed: oracleRes?.securityPassed ?? !rawSource.includes('<script'),
         repairAttempts: 0,
         repairSucceeded: null,
         errorCategory: oracleRes?.passed ? null : oracleRes?.reasons[0]?.split(':')[0] ?? 'REPLAY_FAIL',

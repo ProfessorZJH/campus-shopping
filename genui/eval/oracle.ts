@@ -22,6 +22,7 @@ export interface ControlRef {
   readonly label: string;
   readonly eventName: string;
   readonly eventId: string;
+  readonly firstOptionValue?: string;
 }
 
 export function collectRenderedText(node: VNode): string {
@@ -45,12 +46,18 @@ export function collectControls(node: VNode): ControlRef[] {
       const entries = Object.entries(n.events);
       if (entries.length > 0) {
         const [eventName, eventId] = entries[0];
+        const opts = n.props.options as ReadonlyArray<{ value?: unknown }> | undefined;
+        const firstOpt =
+          Array.isArray(opts) && opts.length > 0 && opts[0] && typeof opts[0] === 'object' && 'value' in opts[0]
+            ? String(opts[0].value ?? '')
+            : undefined;
         out.push({
           id: n.id,
           component: n.component,
           label: String(n.props.label ?? n.props.placeholder ?? n.props.text ?? n.component),
           eventName,
           eventId,
+          ...(firstOpt !== undefined ? { firstOptionValue: firstOpt } : {}),
         });
       }
     }
@@ -138,7 +145,9 @@ export function evaluateWithOracle(input: {
     const currentControls = collectControls(currentTree);
     let target: ControlRef | undefined;
     if (step.matchLabel) {
-      target = currentControls.find((c) => c.label.includes(step.matchLabel!));
+      const norm = (s: string) => s.replace(/＋/g, '+').replace(/－|−/g, '-');
+      const needle = norm(step.matchLabel);
+      target = currentControls.find((c) => norm(c.label).includes(needle));
     }
     if (!target && typeof step.index === 'number') {
       target = currentControls[step.index];
@@ -203,7 +212,7 @@ export function evaluateWithOracle(input: {
           : first.component === 'Input'
             ? 'test'
             : first.component === 'Select'
-              ? ''
+              ? (first.firstOptionValue ?? '')
               : null;
     const t0 = performance.now();
     const res = input.sandbox.dispatchEvent({

@@ -144,15 +144,17 @@ fs.writeFileSync(
 );
 
 // Figure 4: 54-task dataset distribution (dev vs held_out)
+const devCount = PHASE06_EVAL_TASKS.filter((t) => t.split === 'dev').length;
+const hoCount = PHASE06_EVAL_TASKS.filter((t) => t.split === 'held_out').length;
 fs.writeFileSync(
   path.join(figDir, '04-dataset-coverage.svg'),
   groupedBarSvg({
-    title: '图 4：Phase 06 评测数据集分布（54 题 · 12 类 · dev / held-out 严格隔离）',
-    subtitle: 'dev = 36 题（调试迭代），held_out = 18 题（独立保留泛化评估）',
+    title: `图 4：Phase 06 评测数据集分布（${PHASE06_EVAL_TASKS.length} 题 · 12 类 · dev / held-out 严格隔离）`,
+    subtitle: `dev = ${devCount} 题（调试迭代），held_out = ${hoCount} 题（独立保留泛化评估）`,
     yLabel: '任务数量',
     series: [
-      { name: 'dev (36)', color: '#3b82f6' },
-      { name: 'held_out (18)', color: '#10b981' },
+      { name: `dev (${devCount})`, color: '#3b82f6' },
+      { name: `held_out (${hoCount})`, color: '#10b981' },
     ],
     groups: PHASE06_CATEGORIES.map((cat) => ({
       label: cat.split('_')[0],
@@ -165,4 +167,41 @@ fs.writeFileSync(
   'utf8',
 );
 
-console.log('Generated 4 SVG figures in', figDir);
+// Figure 5: Real DeepSeek v1 vs v2 (when live JSON artifacts exist)
+const v1Path = path.join(inDir, 'phase06-live-eval-v1.json');
+const v2Path = path.join(inDir, 'phase06-live-eval.json');
+if (fs.existsSync(v1Path) && fs.existsSync(v2Path)) {
+  const v1 = JSON.parse(fs.readFileSync(v1Path, 'utf8'));
+  const v2 = JSON.parse(fs.readFileSync(v2Path, 'utf8'));
+  if (v1.mode === 'live' && v2.mode === 'live' && v1.gates?.length && v2.gates?.length) {
+    const pct = (g) => (g && g.denominator ? Number(((g.numerator / g.denominator) * 100).toFixed(1)) : 0);
+    const items = [
+      { label: '首次编译', i: 0 },
+      { label: '最终编译', i: 1 },
+      { label: '最终渲染', i: 2 },
+      { label: '交互正确', i: 3 },
+      { label: '流中可交互', i: 4 },
+      { label: '安全通过', i: 6 },
+      { label: '纯问答不强UI', i: 7 },
+    ];
+    fs.writeFileSync(
+      path.join(figDir, '05-deepseek-live-v1-vs-v2.svg'),
+      groupedBarSvg({
+        title: '图 5：真实 DeepSeek (deepseek-chat) 54 题评测优化前后对比（v1 vs v2）',
+        subtitle: '数据源：真实授权 DeepSeek API 流式调用（v1: 40/54 PASS $0.1134 · v2: 49/54 PASS $0.1158）',
+        yLabel: '通过率 (%)',
+        series: [
+          { name: 'v1 (优化前)', color: '#94a3b8' },
+          { name: 'v2 (优化后 · held_out 20/20)', color: '#10b981' },
+        ],
+        groups: items.map((it) => ({
+          label: it.label,
+          values: [pct(v1.gates[it.i]), pct(v2.gates[it.i])],
+        })),
+      }),
+      'utf8',
+    );
+  }
+}
+
+console.log('Generated SVG figures in', figDir);
