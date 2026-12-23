@@ -114,3 +114,35 @@ npm run start           # 访问 http://127.0.0.1:4192/?view=chat（对话式工
 | 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
 
 > 备注：本次仅更新 PR `#150` 整改提交，未新建 PR，未自动合并，未进入 Phase 06。
+
+---
+
+## 7. PR #150 第二轮整改记录（P1：历史回放与 SSE 背压冲突）
+
+- **根因**：`attachSubscriber()` 同步 `for` 循环遍历 `rec.replay` 并连续调用 `writeToSubscriber()`。在真实 Node HTTP Socket（默认 `highWaterMark`）下，回放约 230 个分片时 `res.write()` 返回 `false` 后循环未暂停，而是继续同步把剩余分片压入 `sub.pending`，在事件循环有机会触发 `'drain'` 前即超出 `maxSubscriberPendingEvents=64` 并将健康客户端误杀为慢消费者（`slowConsumerDrops` 递增，重连 4 次后 `NETWORK_DISCONNECT`、`source.length=0`）。同时 `generationClient.ts` 在解析出终态/重连标记后未立即退出读取循环，可能继续挂起在 `reader.read()` 上。
+- **修复方案**（未扩大回放缓冲、未提高队列上限、未增加重试次数、未削弱背压保护）：
+  1. [`genui/server/generationService.ts`](../../../genui/server/generationService.ts)：将历史回放重构为基于 `replayCursor` + `needsResync` + `pumpSubscriber()` 的拉取式（pull-based）背压状态机。`res.write()` 返回 `false` 时立即暂停，待 `'drain'` 触发后从 `replayCursor` 继续拉取；回放期间若游标被淘汰则无缝升级为单帧 `resync_snapshot`；回放期间新产生的实时增量不重复压入 `sub.pending`，并增设 `liveEventsWhileDraining` / `liveBytesWhileDraining` 守卫防止真正停滞的慢消费者长期占资源（每次 `'drain'` 清零）。
+  2. [`genui/server/generationClient.ts`](../../../genui/server/generationClient.ts)：当帧处理触发 `terminalReached || needsImmediateReconnect` 时立即退出帧解析与读取循环，并以非阻塞方式 `void reader.cancel().catch(() => {})` 释放读取器（避免 Node `undici` `await reader.cancel()` 死锁，且不影响 `event: cancelled` 接收）。
+  3. [`genui/tests/phase05-replay-backpressure.test.ts`](../../../genui/tests/phase05-replay-backpressure.test.ts)：新增真实 Node HTTP + 默认 `GenerationClient` 集成测试套件（不使用 `FakeSseResponse`）。
+
+### 修复前后真实 HTTP 对比证据
+
+| 测试项（默认背压限额 & 默认重试） | 修复前 | 修复后 |
+|---|---|---|
+| 230 分片 `COMPLETED` 后 `afterSeq=0` | `NETWORK_DISCONNECT: fetch failed (drops=5, srcLen=0)` | **PASS**（`39ms`，`srcLen=5857`，`done=1`，`pausesDelta=5`，`drops=0`，`callCount=1`） |
+| 230 分片 `COMPLETED` 后 `afterSeq=1` | `NETWORK_DISCONNECT`（误杀为慢消费者） | **PASS**（`12ms`，`srcLen=5857`，`done=1`，`pausesDelta=5`，`drops=0`） |
+| 100 / 180 / 230 / 255 / 256 / 257 / 330 × 7 个 `afterSeq` 边界（49 次真实 HTTP 回放） | `count=100, afterSeq=0` 即失败（`drops=5`） | **PASS**（49/49，`962ms`，`drops=0`，超窗自动切换 `resync_snapshot`） |
+| 回放期间并发生成新内容（210 回放 + 25 实时尾块） | `NETWORK_DISCONNECT: fetch failed` | **PASS**（`dupCount=0`，`transportSeq` 严格递增，完整收到全部尾块，`drops=0`） |
+| 正常客户端 + 暂停读取真实 HTTP Socket 并发 | 未受影响但无回归护栏 | **PASS**（正常客户端完整收到 220 块 + `done=1`，`callCount=1`） |
+
+### 整改后全量验证结果
+
+| 检查项 | 层级 | 结果 |
+|---|---|---|
+| `npm run typecheck` | `build` | **PASS**（0 错误） |
+| `npm test` | `unit/integration` | **PASS**（14 文件 / **98 测试**，原 94 + 新增 4 真实 HTTP 测试；`phase05-generation.test.ts` 两处多场景串行用例显式标注 `15_000ms` 超时，未改任何断言） |
+| `npm run build` | `build` | **PASS**（1.67s，零 Babel） |
+| `python e2e/phase05_e2e.py` | `e2e` | **PASS**（**13/13**，0 `consoleErrors`，0 `pageErrors`；`mock-test` Provider） |
+| 真实外部大模型评测 | `live` | **`NOT_RUN`**（当前 shell 无授权 API Key） |
+
+> 备注：本次仅更新 PR `#150`，未新建 PR，未自动合并，未进入 Phase 06。

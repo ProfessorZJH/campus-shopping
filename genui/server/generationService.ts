@@ -62,8 +62,17 @@ interface ReplayItem {
 interface Subscriber {
   readonly id: string;
   readonly res: http.ServerResponse;
+  /** Live pending queue (bounded by maxSubscriberPendingEvents / maxSubscriberPendingBytes). */
   pending: ReplayItem[];
   pendingBytes: number;
+  /** Live events emitted while this replay subscriber remained blocked waiting for `'drain'`. */
+  liveEventsWhileDraining: number;
+  liveBytesWhileDraining: number;
+  /** Next replay transportSeq to pull from `rec.replay`. `null` = caught up (live mode). */
+  replayCursor: number | null;
+  /** True when a `resync_snapshot` frame is deferred until the socket is writable. */
+  needsResync: boolean;
+  resyncIncludeSnapshot: boolean;
   draining: boolean;
   endWhenDrained: boolean;
   closed: boolean;
@@ -430,6 +439,11 @@ export class GenerationSessionService {
     sub.closed = true;
     sub.pending = [];
     sub.pendingBytes = 0;
+    sub.liveEventsWhileDraining = 0;
+    sub.liveBytesWhileDraining = 0;
+    sub.replayCursor = null;
+    sub.needsResync = false;
+    sub.resyncIncludeSnapshot = false;
     sub.draining = false;
     sub.endWhenDrained = false;
     sub.res.removeListener('drain', sub.onDrain);
@@ -443,33 +457,133 @@ export class GenerationSessionService {
     }
   }
 
-  private flushSubscriberDrain(rec: SessionRecord, sub: Subscriber): void {
-    if (sub.closed) return;
-    sub.draining = false;
-    while (sub.pending.length > 0 && !sub.closed) {
+  private findReplayItemAtOrAfter(rec: SessionRecord, minSeq: number): ReplayItem | null {
+    const replay = rec.replay;
+    let lo = 0;
+    let hi = replay.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (replay[mid].seq >= minSeq) {
+        found = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return found === -1 ? null : replay[found];
+  }
+
+  private buildResyncSnapshotItem(rec: SessionRecord, includeSnapshot: boolean): ReplayItem {
+    const snap = includeSnapshot ? (rec.lastSnapshotDelta ?? rec.compiler.createSnapshotDelta()) : null;
+    const terminal = isTerminalSessionStatus(rec.status) ? this.buildTerminalSnapshot(rec) : undefined;
+    const payload: GenerationResyncSnapshotPayload = {
+      snapshot: snap,
+      sourceSoFar: rec.sourceSoFar,
+      reasoningSoFar: rec.reasoningSoFar,
+      status: rec.status,
+      tokenUsage: { ...rec.metrics.tokenUsage },
+      repairs: [...rec.repairs],
+      diagnostics: [...rec.lastDiagnostics],
+      ...(terminal ? { terminal } : {}),
+    };
+    const resyncEnv: GenerationSseEnvelope<GenerationResyncSnapshotPayload> = {
+      transportSeq: rec.lastTransportSeq,
+      generationSessionId: rec.id,
+      identity: rec.identity,
+      sourceRevision: rec.sourceRevision,
+      programVersion: rec.lastSnapshotDelta?.programVersion ?? rec.compiler.metrics.programVersion,
+      event: 'resync_snapshot',
+      timestamp: Date.now(),
+      payload,
+    };
+    const serialized = `id: ${resyncEnv.transportSeq}\nevent: resync_snapshot\ndata: ${JSON.stringify(resyncEnv)}\n\n`;
+    return {
+      seq: resyncEnv.transportSeq,
+      bytes: Buffer.byteLength(serialized, 'utf8'),
+      serialized,
+    };
+  }
+
+  private writeImmediate(rec: SessionRecord, sub: Subscriber, item: ReplayItem): boolean {
+    if (sub.closed) return false;
+    if (sub.res.writableEnded || sub.res.destroyed) {
+      this.detachSubscriber(rec, sub, 'none');
+      return false;
+    }
+    let ok = true;
+    try {
+      ok = sub.res.write(item.serialized);
+      rec.metrics.sseBytes += item.bytes;
+    } catch {
+      this.detachSubscriber(rec, sub, 'none');
+      return false;
+    }
+    if (!ok) {
+      sub.draining = true;
+      rec.metrics.backpressurePauses += 1;
+      return false;
+    }
+    return true;
+  }
+
+  private pumpSubscriber(rec: SessionRecord, sub: Subscriber): void {
+    while (!sub.closed && !sub.draining) {
       if (sub.res.writableEnded || sub.res.destroyed) {
         this.detachSubscriber(rec, sub, 'none');
         return;
       }
-      const next = sub.pending.shift()!;
-      sub.pendingBytes -= next.bytes;
-      let ok = true;
-      try {
-        ok = sub.res.write(next.serialized);
-        rec.metrics.sseBytes += next.bytes;
-      } catch {
-        this.detachSubscriber(rec, sub, 'none');
-        return;
+
+      if (sub.needsResync) {
+        const includeSnap = sub.resyncIncludeSnapshot;
+        sub.pending = [];
+        sub.pendingBytes = 0;
+        sub.replayCursor = null;
+        sub.needsResync = false;
+        sub.resyncIncludeSnapshot = false;
+        const resyncItem = this.buildResyncSnapshotItem(rec, includeSnap);
+        if (!this.writeImmediate(rec, sub, resyncItem)) return;
+        continue;
       }
-      if (!ok) {
-        sub.draining = true;
-        rec.metrics.backpressurePauses += 1;
-        return;
+
+      if (sub.replayCursor !== null) {
+        const oldestSeq = rec.replay.length > 0 ? rec.replay[0].seq : rec.lastTransportSeq + 1;
+        // If replay buffer evicted past our cursor while draining, seamlessly upgrade to snapshot recovery.
+        if (rec.lastTransportSeq > 0 && sub.replayCursor < oldestSeq) {
+          sub.needsResync = true;
+          sub.resyncIncludeSnapshot = true;
+          continue;
+        }
+        const nextItem = this.findReplayItemAtOrAfter(rec, sub.replayCursor);
+        if (nextItem) {
+          sub.replayCursor = nextItem.seq + 1;
+          if (!this.writeImmediate(rec, sub, nextItem)) return;
+          continue;
+        }
+        // Caught up to live head of `rec.replay`.
+        sub.replayCursor = null;
       }
+
+      if (sub.pending.length > 0) {
+        const next = sub.pending.shift()!;
+        sub.pendingBytes -= next.bytes;
+        if (!this.writeImmediate(rec, sub, next)) return;
+        continue;
+      }
+
+      if (sub.endWhenDrained && !sub.closed) {
+        this.detachSubscriber(rec, sub, 'end');
+      }
+      return;
     }
-    if (sub.endWhenDrained && !sub.closed) {
-      this.detachSubscriber(rec, sub, 'end');
-    }
+  }
+
+  private flushSubscriberDrain(rec: SessionRecord, sub: Subscriber): void {
+    if (sub.closed) return;
+    sub.draining = false;
+    sub.liveEventsWhileDraining = 0;
+    sub.liveBytesWhileDraining = 0;
+    this.pumpSubscriber(rec, sub);
   }
 
   private writeToSubscriber(rec: SessionRecord, sub: Subscriber, item: ReplayItem): boolean {
@@ -491,19 +605,7 @@ export class GenerationSessionService {
       sub.pendingBytes += item.bytes;
       return true;
     }
-    let ok = true;
-    try {
-      ok = sub.res.write(item.serialized);
-      rec.metrics.sseBytes += item.bytes;
-    } catch {
-      this.detachSubscriber(rec, sub, 'none');
-      return false;
-    }
-    if (!ok) {
-      sub.draining = true;
-      rec.metrics.backpressurePauses += 1;
-    }
-    return true;
+    return this.writeImmediate(rec, sub, item);
   }
 
   private buildTerminalSnapshot(rec: SessionRecord): GenerationTerminalSnapshot {
@@ -540,13 +642,23 @@ export class GenerationSessionService {
       rec.metrics.reconnects += 1;
     }
 
+    const oldestSeq = rec.replay.length > 0 ? rec.replay[0].seq : rec.lastTransportSeq + 1;
+    const missedReplayFloor = rec.lastTransportSeq > 0 && afterSeq < oldestSeq - 1;
+    const alreadyPastTerminal = isTerminalSessionStatus(rec.status) && afterSeq >= rec.lastTransportSeq;
+    const hasReplayToRead = !(missedReplayFloor || alreadyPastTerminal) && this.findReplayItemAtOrAfter(rec, afterSeq + 1) !== null;
+
     const sub: Subscriber = {
       id: subId,
       res,
       pending: [],
       pendingBytes: 0,
+      liveEventsWhileDraining: 0,
+      liveBytesWhileDraining: 0,
+      replayCursor: hasReplayToRead ? afterSeq + 1 : null,
+      needsResync: missedReplayFloor || alreadyPastTerminal,
+      resyncIncludeSnapshot: missedReplayFloor,
       draining: false,
-      endWhenDrained: false,
+      endWhenDrained: isTerminalSessionStatus(rec.status),
       closed: false,
       onDrain: () => this.flushSubscriberDrain(rec, sub),
       onClose: () => this.detachSubscriber(rec, sub, 'none'),
@@ -568,60 +680,13 @@ export class GenerationSessionService {
       resumedFromSeq: afterSeq,
       executesModelJs: false,
     })}\n\n`;
-    this.writeToSubscriber(rec, sub, {
+    const metaItem: ReplayItem = {
       seq: 0,
       bytes: Buffer.byteLength(sessionMeta, 'utf8'),
       serialized: sessionMeta,
-    });
-
-    const oldestSeq = rec.replay.length > 0 ? rec.replay[0].seq : rec.lastTransportSeq + 1;
-    const missedReplayFloor = rec.lastTransportSeq > 0 && afterSeq < oldestSeq - 1;
-    const alreadyPastTerminal = isTerminalSessionStatus(rec.status) && afterSeq >= rec.lastTransportSeq;
-
-    // Recover evicted replay gaps (including first-time afterSeq=0!) and already-past terminal subscriptions
-    if (missedReplayFloor || alreadyPastTerminal) {
-      const snap = missedReplayFloor ? (rec.lastSnapshotDelta ?? rec.compiler.createSnapshotDelta()) : null;
-      const terminal = isTerminalSessionStatus(rec.status) ? this.buildTerminalSnapshot(rec) : undefined;
-      const payload: GenerationResyncSnapshotPayload = {
-        snapshot: snap,
-        sourceSoFar: rec.sourceSoFar,
-        reasoningSoFar: rec.reasoningSoFar,
-        status: rec.status,
-        tokenUsage: { ...rec.metrics.tokenUsage },
-        repairs: [...rec.repairs],
-        diagnostics: [...rec.lastDiagnostics],
-        ...(terminal ? { terminal } : {}),
-      };
-      const resyncEnv: GenerationSseEnvelope<GenerationResyncSnapshotPayload> = {
-        transportSeq: rec.lastTransportSeq,
-        generationSessionId: rec.id,
-        identity: rec.identity,
-        sourceRevision: rec.sourceRevision,
-        programVersion: rec.lastSnapshotDelta?.programVersion ?? rec.compiler.metrics.programVersion,
-        event: 'resync_snapshot',
-        timestamp: Date.now(),
-        payload,
-      };
-      const frame = `id: ${resyncEnv.transportSeq}\nevent: resync_snapshot\ndata: ${JSON.stringify(resyncEnv)}\n\n`;
-      this.writeToSubscriber(rec, sub, {
-        seq: resyncEnv.transportSeq,
-        bytes: Buffer.byteLength(frame, 'utf8'),
-        serialized: frame,
-      });
-    } else {
-      for (const item of rec.replay) {
-        if (item.seq > afterSeq) {
-          if (!this.writeToSubscriber(rec, sub, item)) break;
-        }
-      }
-    }
-
-    if (isTerminalSessionStatus(rec.status) && !sub.closed) {
-      if (sub.draining || sub.pending.length > 0) {
-        sub.endWhenDrained = true;
-      } else {
-        this.detachSubscriber(rec, sub, 'end');
-      }
+    };
+    if (this.writeImmediate(rec, sub, metaItem)) {
+      this.pumpSubscriber(rec, sub);
     }
 
     return true;
@@ -667,6 +732,26 @@ export class GenerationSessionService {
 
     if (!options?.skipBroadcast) {
       for (const sub of Array.from(rec.subscribers.values())) {
+        if (sub.closed) continue;
+        // Subscribers catching up via pull-based replay or pending resync MUST NOT
+        // receive duplicate/out-of-order live pushes; they will pull from `rec.replay`
+        // (or emit a fresh `resync_snapshot`) once `'drain'` fires.
+        if (sub.needsResync || sub.replayCursor !== null) {
+          if (options?.endSubscribers) sub.endWhenDrained = true;
+          // Guard against a stalled replay subscriber that never drains while new live events keep arriving.
+          if (sub.draining && options?.recordInReplay !== false && options?.duplicateSeq === undefined) {
+            sub.liveEventsWhileDraining += 1;
+            sub.liveBytesWhileDraining += item.bytes;
+            if (
+              sub.liveEventsWhileDraining > this.maxSubscriberPendingEvents ||
+              sub.liveBytesWhileDraining > this.maxSubscriberPendingBytes
+            ) {
+              rec.metrics.slowConsumerDrops += 1;
+              this.detachSubscriber(rec, sub, 'destroy');
+            }
+          }
+          continue;
+        }
         this.writeToSubscriber(rec, sub, item);
         if (options?.endSubscribers && !sub.closed) {
           if (sub.draining || sub.pending.length > 0) {

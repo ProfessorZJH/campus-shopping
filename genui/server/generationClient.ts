@@ -371,6 +371,10 @@ export class GenerationClient {
           };
 
           while (true) {
+            if (terminalReached || needsImmediateReconnect) {
+              void reader.cancel().catch(() => {});
+              break;
+            }
             const { done, value } = await reader.read();
             if (done) break;
             sseBuffer += decoder.decode(value, { stream: true });
@@ -385,6 +389,7 @@ export class GenerationClient {
                 else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
               }
               if (dataLines.length > 0) handleFrame(eventName, dataLines.join('\n'));
+              if (terminalReached || needsImmediateReconnect) break;
               sepIdx = sseBuffer.indexOf('\n\n');
             }
           }

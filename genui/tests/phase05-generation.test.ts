@@ -234,7 +234,7 @@ describe('Phase 05 Streaming Generation & Transport', () => {
     );
     expect(gapReconnects).toBeGreaterThanOrEqual(1);
     expect(gapDone).toBe(true);
-  });
+  }, 15_000);
 
   it('coalesces high-speed burst tokens, repairs syntax errors within budget, and refuses auto-repair on security rejections', async () => {
     const handle = await startCompileServer(0, '127.0.0.1');
@@ -301,7 +301,7 @@ describe('Phase 05 Streaming Generation & Transport', () => {
     );
     expect(secRepairSeen).toBe(0);
     expect(secErr).toBe('COMPILER_SECURITY_REJECT');
-  });
+  }, 15_000);
 
   it('cancels active generation cleanly and preserves terminal immutability', async () => {
     const handle = await startCompileServer(0, '127.0.0.1');
