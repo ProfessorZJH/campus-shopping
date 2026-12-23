@@ -1,0 +1,1611 @@
+{
+  "generatedAt": "2026-12-23T03:59:07.788Z",
+  "sourceFile": "phase06-abc-benchmarks.json",
+  "warmupRounds": 5,
+  "formalRounds": 30,
+  "orderRotation": [
+    [
+      "A_batch_once",
+      "B_stream_full_recompile",
+      "C_stream_incremental_patch"
+    ],
+    [
+      "B_stream_full_recompile",
+      "C_stream_incremental_patch",
+      "A_batch_once"
+    ],
+    [
+      "C_stream_incremental_patch",
+      "A_batch_once",
+      "B_stream_full_recompile"
+    ]
+  ],
+  "allEquivalent": true,
+  "totalRawSamples": 360,
+  "rows": [
+    {
+      "traceId": "rec-budget-1000",
+      "variant": "A_batch_once",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 2.134,
+          "p50": 2.478,
+          "p95": 3.854,
+          "p99": 4.043,
+          "max": 4.043,
+          "mean": 2.587,
+          "sd": 0.444,
+          "ci95Low": 2.421,
+          "ci95High": 2.753
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 2.373,
+          "p50": 2.808,
+          "p95": 4.32,
+          "p99": 4.358,
+          "max": 4.358,
+          "mean": 2.915,
+          "sd": 0.523,
+          "ci95Low": 2.72,
+          "ci95High": 3.111
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 2.374,
+          "p50": 2.809,
+          "p95": 4.321,
+          "p99": 4.359,
+          "max": 4.359,
+          "mean": 2.916,
+          "sd": 0.523,
+          "ci95Low": 2.721,
+          "ci95High": 3.112
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 0.713,
+          "p50": 0.96,
+          "p95": 2.386,
+          "p99": 2.439,
+          "max": 2.439,
+          "mean": 1.049,
+          "sd": 0.397,
+          "ci95Low": 0.901,
+          "ci95High": 1.197
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 1.36,
+          "p50": 1.443,
+          "p95": 1.811,
+          "p99": 1.955,
+          "max": 1.955,
+          "mean": 1.479,
+          "sd": 0.133,
+          "ci95Low": 1.43,
+          "ci95High": 1.529
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 700,
+          "p50": 700,
+          "p95": 700,
+          "p99": 700,
+          "max": 700,
+          "mean": 700,
+          "sd": 0,
+          "ci95Low": 700,
+          "ci95High": 700
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 3313,
+          "p50": 3314,
+          "p95": 3314,
+          "p99": 3314,
+          "max": 3314,
+          "mean": 3313.967,
+          "sd": 0.183,
+          "ci95Low": 3313.899,
+          "ci95High": 3314.035
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 13,
+          "p50": 13,
+          "p95": 13,
+          "p99": 13,
+          "max": 13,
+          "mean": 13,
+          "sd": 0,
+          "ci95Low": 13,
+          "ci95High": 13
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.177,
+          "p50": 0.199,
+          "p95": 0.235,
+          "p99": 0.247,
+          "max": 0.247,
+          "mean": 0.202,
+          "sd": 0.016,
+          "ci95Low": 0.196,
+          "ci95High": 0.208
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.196,
+          "p50": 0.252,
+          "p95": 0.443,
+          "p99": 0.574,
+          "max": 0.574,
+          "mean": 0.282,
+          "sd": 0.085,
+          "ci95Low": 0.25,
+          "ci95High": 0.314
+        }
+      }
+    },
+    {
+      "traceId": "rec-budget-1000",
+      "variant": "B_stream_full_recompile",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 1.198,
+          "p50": 1.287,
+          "p95": 1.526,
+          "p99": 2.37,
+          "max": 2.37,
+          "mean": 1.333,
+          "sd": 0.209,
+          "ci95Low": 1.255,
+          "ci95High": 1.411
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 7.334,
+          "p50": 8.336,
+          "p95": 10.633,
+          "p99": 11.275,
+          "max": 11.275,
+          "mean": 8.777,
+          "sd": 1.002,
+          "ci95Low": 8.403,
+          "ci95High": 9.151
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 9.922,
+          "p50": 11.216,
+          "p95": 14.179,
+          "p99": 16.134,
+          "max": 16.134,
+          "mean": 11.798,
+          "sd": 1.463,
+          "ci95Low": 11.251,
+          "ci95High": 12.344
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 4.823,
+          "p50": 5.8,
+          "p95": 8.468,
+          "p99": 9.033,
+          "max": 9.033,
+          "mean": 6.245,
+          "sd": 1.139,
+          "ci95Low": 5.819,
+          "ci95High": 6.67
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 4.284,
+          "p50": 4.582,
+          "p95": 6.068,
+          "p99": 6.298,
+          "max": 6.298,
+          "mean": 4.746,
+          "sd": 0.464,
+          "ci95Low": 4.573,
+          "ci95High": 4.919
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 4348,
+          "p50": 4348,
+          "p95": 4348,
+          "p99": 4348,
+          "max": 4348,
+          "mean": 4348,
+          "sd": 0,
+          "ci95Low": 4348,
+          "ci95High": 4348
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 28028,
+          "p50": 28032,
+          "p95": 28033,
+          "p99": 28033,
+          "max": 28033,
+          "mean": 28031.567,
+          "sd": 1.251,
+          "ci95Low": 28031.1,
+          "ci95High": 28032.034
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 84,
+          "p50": 84,
+          "p95": 84,
+          "p99": 84,
+          "max": 84,
+          "mean": 84,
+          "sd": 0,
+          "ci95Low": 84,
+          "ci95High": 84
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.178,
+          "p50": 0.199,
+          "p95": 0.23,
+          "p99": 0.233,
+          "max": 0.233,
+          "mean": 0.202,
+          "sd": 0.015,
+          "ci95Low": 0.196,
+          "ci95High": 0.207
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.212,
+          "p50": 0.257,
+          "p95": 1.486,
+          "p99": 1.903,
+          "max": 1.903,
+          "mean": 0.38,
+          "sd": 0.371,
+          "ci95Low": 0.241,
+          "ci95High": 0.518
+        }
+      }
+    },
+    {
+      "traceId": "rec-budget-1000",
+      "variant": "C_stream_incremental_patch",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 1.175,
+          "p50": 1.275,
+          "p95": 1.555,
+          "p99": 1.577,
+          "max": 1.577,
+          "mean": 1.306,
+          "sd": 0.107,
+          "ci95Low": 1.266,
+          "ci95High": 1.346
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 5.811,
+          "p50": 6.55,
+          "p95": 8.312,
+          "p99": 8.437,
+          "max": 8.437,
+          "mean": 6.803,
+          "sd": 0.728,
+          "ci95Low": 6.531,
+          "ci95High": 7.075
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 7.825,
+          "p50": 8.881,
+          "p95": 11.227,
+          "p99": 12.04,
+          "max": 12.04,
+          "mean": 9.198,
+          "sd": 0.986,
+          "ci95Low": 8.83,
+          "ci95High": 9.566
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 3.302,
+          "p50": 3.877,
+          "p95": 5.836,
+          "p99": 6.021,
+          "max": 6.021,
+          "mean": 4.139,
+          "sd": 0.729,
+          "ci95Low": 3.867,
+          "ci95High": 4.411
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 3.937,
+          "p50": 4.323,
+          "p95": 5.095,
+          "p99": 6.146,
+          "max": 6.146,
+          "mean": 4.378,
+          "sd": 0.418,
+          "ci95Low": 4.222,
+          "ci95High": 4.534
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 2490,
+          "p50": 2490,
+          "p95": 2490,
+          "p99": 2490,
+          "max": 2490,
+          "mean": 2490,
+          "sd": 0,
+          "ci95Low": 2490,
+          "ci95High": 2490
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 17448,
+          "p50": 17450,
+          "p95": 17452,
+          "p99": 17452,
+          "max": 17452,
+          "mean": 17450.533,
+          "sd": 1.137,
+          "ci95Low": 17450.109,
+          "ci95High": 17450.958
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 16,
+          "p50": 16,
+          "p95": 16,
+          "p99": 16,
+          "max": 16,
+          "mean": 16,
+          "sd": 0,
+          "ci95Low": 16,
+          "ci95High": 16
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.176,
+          "p50": 0.2,
+          "p95": 0.247,
+          "p99": 0.25,
+          "max": 0.25,
+          "mean": 0.202,
+          "sd": 0.017,
+          "ci95Low": 0.196,
+          "ci95High": 0.208
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.212,
+          "p50": 0.247,
+          "p95": 0.488,
+          "p99": 2.144,
+          "max": 2.144,
+          "mean": 0.343,
+          "sd": 0.349,
+          "ci95Low": 0.213,
+          "ci95High": 0.473
+        }
+      }
+    },
+    {
+      "traceId": "rec-laptop-weights",
+      "variant": "A_batch_once",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 2.232,
+          "p50": 2.512,
+          "p95": 14.025,
+          "p99": 14.429,
+          "max": 14.429,
+          "mean": 3.422,
+          "sd": 2.995,
+          "ci95Low": 2.304,
+          "ci95High": 4.541
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 2.48,
+          "p50": 2.807,
+          "p95": 15.519,
+          "p99": 16.214,
+          "max": 16.214,
+          "mean": 3.858,
+          "sd": 3.343,
+          "ci95Low": 2.609,
+          "ci95High": 5.106
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 2.481,
+          "p50": 2.808,
+          "p95": 15.527,
+          "p99": 16.222,
+          "max": 16.222,
+          "mean": 3.859,
+          "sd": 3.345,
+          "ci95Low": 2.61,
+          "ci95High": 5.108
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 0.826,
+          "p50": 0.944,
+          "p95": 5.975,
+          "p99": 6.502,
+          "max": 6.502,
+          "mean": 1.341,
+          "sd": 1.346,
+          "ci95Low": 0.839,
+          "ci95High": 1.843
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 1.327,
+          "p50": 1.492,
+          "p95": 7.195,
+          "p99": 8.096,
+          "max": 8.096,
+          "mean": 2,
+          "sd": 1.589,
+          "ci95Low": 1.407,
+          "ci95High": 2.593
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 1142,
+          "p50": 1142,
+          "p95": 1142,
+          "p99": 1142,
+          "max": 1142,
+          "mean": 1142,
+          "sd": 0,
+          "ci95Low": 1142,
+          "ci95High": 1142
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 3658,
+          "p50": 3659,
+          "p95": 3659,
+          "p99": 3659,
+          "max": 3659,
+          "mean": 3658.967,
+          "sd": 0.183,
+          "ci95Low": 3658.899,
+          "ci95High": 3659.035
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 9,
+          "p50": 9,
+          "p95": 9,
+          "p99": 9,
+          "max": 9,
+          "mean": 9,
+          "sd": 0,
+          "ci95Low": 9,
+          "ci95High": 9
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.182,
+          "p50": 0.198,
+          "p95": 1.225,
+          "p99": 1.304,
+          "max": 1.304,
+          "mean": 0.29,
+          "sd": 0.276,
+          "ci95Low": 0.187,
+          "ci95High": 0.393
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.203,
+          "p50": 0.249,
+          "p95": 1.619,
+          "p99": 1.832,
+          "max": 1.832,
+          "mean": 0.509,
+          "sd": 0.512,
+          "ci95Low": 0.318,
+          "ci95High": 0.7
+        }
+      }
+    },
+    {
+      "traceId": "rec-laptop-weights",
+      "variant": "B_stream_full_recompile",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 1.179,
+          "p50": 1.252,
+          "p95": 7.169,
+          "p99": 40.95,
+          "max": 40.95,
+          "mean": 2.832,
+          "sd": 7.28,
+          "ci95Low": 0.114,
+          "ci95High": 5.551
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 6.437,
+          "p50": 7.335,
+          "p95": 42.874,
+          "p99": 111.343,
+          "max": 111.343,
+          "mean": 12.249,
+          "sd": 19.82,
+          "ci95Low": 4.849,
+          "ci95High": 19.649
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 11.299,
+          "p50": 13.005,
+          "p95": 85.158,
+          "p99": 146.255,
+          "max": 146.255,
+          "mean": 20.635,
+          "sd": 27.322,
+          "ci95Low": 10.434,
+          "ci95High": 30.837
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 5.502,
+          "p50": 6.697,
+          "p95": 48.971,
+          "p99": 75.081,
+          "max": 75.081,
+          "mean": 10.741,
+          "sd": 14.447,
+          "ci95Low": 5.346,
+          "ci95High": 16.135
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 4.996,
+          "p50": 5.323,
+          "p95": 28.053,
+          "p99": 65.364,
+          "max": 65.364,
+          "mean": 8.577,
+          "sd": 11.688,
+          "ci95Low": 4.214,
+          "ci95High": 12.941
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 9818,
+          "p50": 9818,
+          "p95": 9818,
+          "p99": 9818,
+          "max": 9818,
+          "mean": 9818,
+          "sd": 0,
+          "ci95Low": 9818,
+          "ci95High": 9818
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 37959,
+          "p50": 37963,
+          "p95": 37964,
+          "p99": 37964,
+          "max": 37964,
+          "mean": 37962.3,
+          "sd": 1.343,
+          "ci95Low": 37961.799,
+          "ci95High": 37962.801
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 71,
+          "p50": 71,
+          "p95": 71,
+          "p99": 71,
+          "max": 71,
+          "mean": 71,
+          "sd": 0,
+          "ci95Low": 71,
+          "ci95High": 71
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.182,
+          "p50": 0.201,
+          "p95": 1.467,
+          "p99": 1.544,
+          "max": 1.544,
+          "mean": 0.329,
+          "sd": 0.369,
+          "ci95Low": 0.191,
+          "ci95High": 0.467
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.215,
+          "p50": 0.253,
+          "p95": 2.017,
+          "p99": 4.473,
+          "max": 4.473,
+          "mean": 0.571,
+          "sd": 0.856,
+          "ci95Low": 0.251,
+          "ci95High": 0.891
+        }
+      }
+    },
+    {
+      "traceId": "rec-laptop-weights",
+      "variant": "C_stream_incremental_patch",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 1.148,
+          "p50": 1.232,
+          "p95": 7.34,
+          "p99": 7.824,
+          "max": 7.824,
+          "mean": 1.842,
+          "sd": 1.789,
+          "ci95Low": 1.174,
+          "ci95High": 2.509
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 3.376,
+          "p50": 3.767,
+          "p95": 21.883,
+          "p99": 22.524,
+          "max": 22.524,
+          "mean": 5.681,
+          "sd": 5.257,
+          "ci95Low": 3.718,
+          "ci95High": 7.644
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 6.155,
+          "p50": 6.968,
+          "p95": 38.779,
+          "p99": 41.828,
+          "max": 41.828,
+          "mean": 10.507,
+          "sd": 9.997,
+          "ci95Low": 6.774,
+          "ci95High": 14.239
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 2.664,
+          "p50": 3.054,
+          "p95": 19.859,
+          "p99": 20.046,
+          "max": 20.046,
+          "mean": 5.01,
+          "sd": 4.907,
+          "ci95Low": 3.178,
+          "ci95High": 6.842
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 3.029,
+          "p50": 3.268,
+          "p95": 17.723,
+          "p99": 18.714,
+          "max": 18.714,
+          "mean": 4.753,
+          "sd": 4.352,
+          "ci95Low": 3.128,
+          "ci95High": 6.377
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 5108,
+          "p50": 5108,
+          "p95": 5108,
+          "p99": 5108,
+          "max": 5108,
+          "mean": 5108,
+          "sd": 0,
+          "ci95Low": 5108,
+          "ci95High": 5108
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 11924,
+          "p50": 11928,
+          "p95": 11928,
+          "p99": 11928,
+          "max": 11928,
+          "mean": 11927.133,
+          "sd": 1.167,
+          "ci95Low": 11926.698,
+          "ci95High": 11927.569
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 16,
+          "p50": 16,
+          "p95": 16,
+          "p99": 16,
+          "max": 16,
+          "mean": 16,
+          "sd": 0,
+          "ci95Low": 16,
+          "ci95High": 16
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.185,
+          "p50": 0.198,
+          "p95": 1.279,
+          "p99": 1.346,
+          "max": 1.346,
+          "mean": 0.31,
+          "sd": 0.324,
+          "ci95Low": 0.189,
+          "ci95High": 0.431
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.222,
+          "p50": 0.249,
+          "p95": 1.474,
+          "p99": 2.126,
+          "max": 2.126,
+          "mean": 0.42,
+          "sd": 0.436,
+          "ci95Low": 0.257,
+          "ci95High": 0.582
+        }
+      }
+    },
+    {
+      "traceId": "rec-dual-calc-chart",
+      "variant": "A_batch_once",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 6.928,
+          "p50": 10.945,
+          "p95": 17.789,
+          "p99": 18.517,
+          "max": 18.517,
+          "mean": 11.465,
+          "sd": 2.513,
+          "ci95Low": 10.527,
+          "ci95High": 12.403
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 7.725,
+          "p50": 12.22,
+          "p95": 19.671,
+          "p99": 19.804,
+          "max": 19.804,
+          "mean": 12.852,
+          "sd": 2.664,
+          "ci95Low": 11.858,
+          "ci95High": 13.847
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 7.729,
+          "p50": 12.226,
+          "p95": 19.681,
+          "p99": 19.81,
+          "max": 19.81,
+          "mean": 12.859,
+          "sd": 2.665,
+          "ci95Low": 11.864,
+          "ci95High": 13.854
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 2.678,
+          "p50": 4.16,
+          "p95": 8.933,
+          "p99": 11.585,
+          "max": 11.585,
+          "mean": 4.736,
+          "sd": 1.838,
+          "ci95Low": 4.05,
+          "ci95High": 5.422
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 3.681,
+          "p50": 6.46,
+          "p95": 7.277,
+          "p99": 11.716,
+          "max": 11.716,
+          "mean": 6.45,
+          "sd": 1.335,
+          "ci95Low": 5.951,
+          "ci95High": 6.948
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 848,
+          "p50": 848,
+          "p95": 848,
+          "p99": 848,
+          "max": 848,
+          "mean": 848,
+          "sd": 0,
+          "ci95Low": 848,
+          "ci95High": 848
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 3482,
+          "p50": 3484,
+          "p95": 3484,
+          "p99": 3485,
+          "max": 3485,
+          "mean": 3483.8,
+          "sd": 0.551,
+          "ci95Low": 3483.594,
+          "ci95High": 3484.006
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 11,
+          "p50": 11,
+          "p95": 11,
+          "p99": 11,
+          "max": 11,
+          "mean": 11,
+          "sd": 0,
+          "ci95Low": 11,
+          "ci95High": 11
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.541,
+          "p50": 1.042,
+          "p95": 1.224,
+          "p99": 1.26,
+          "max": 1.26,
+          "mean": 1.022,
+          "sd": 0.158,
+          "ci95Low": 0.963,
+          "ci95High": 1.081
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.779,
+          "p50": 1.28,
+          "p95": 2.128,
+          "p99": 4.102,
+          "max": 4.102,
+          "mean": 1.42,
+          "sd": 0.558,
+          "ci95Low": 1.212,
+          "ci95High": 1.628
+        }
+      }
+    },
+    {
+      "traceId": "rec-dual-calc-chart",
+      "variant": "B_stream_full_recompile",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 4.339,
+          "p50": 5.81,
+          "p95": 6.834,
+          "p99": 7.126,
+          "max": 7.126,
+          "mean": 5.821,
+          "sd": 0.51,
+          "ci95Low": 5.63,
+          "ci95High": 6.011
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 25.255,
+          "p50": 28.892,
+          "p95": 31.528,
+          "p99": 36.535,
+          "max": 36.535,
+          "mean": 28.775,
+          "sd": 2.345,
+          "ci95Low": 27.9,
+          "ci95High": 29.651
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 51.738,
+          "p50": 63.705,
+          "p95": 74.117,
+          "p99": 84.81,
+          "max": 84.81,
+          "mean": 64.256,
+          "sd": 5.869,
+          "ci95Low": 62.064,
+          "ci95High": 66.447
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 27.711,
+          "p50": 32.186,
+          "p95": 40.023,
+          "p99": 53.929,
+          "max": 53.929,
+          "mean": 33.27,
+          "sd": 4.905,
+          "ci95Low": 31.439,
+          "ci95High": 35.101
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 19.746,
+          "p50": 25.772,
+          "p95": 28.239,
+          "p99": 28.565,
+          "max": 28.565,
+          "mean": 25.651,
+          "sd": 1.618,
+          "ci95Low": 25.047,
+          "ci95High": 26.255
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 6416,
+          "p50": 6416,
+          "p95": 6416,
+          "p99": 6416,
+          "max": 6416,
+          "mean": 6416,
+          "sd": 0,
+          "ci95Low": 6416,
+          "ci95High": 6416
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 36908,
+          "p50": 36912,
+          "p95": 36914,
+          "p99": 36914,
+          "max": 36914,
+          "mean": 36912.233,
+          "sd": 1.501,
+          "ci95Low": 36911.673,
+          "ci95High": 36912.794
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 94,
+          "p50": 94,
+          "p95": 94,
+          "p99": 94,
+          "max": 94,
+          "mean": 94,
+          "sd": 0,
+          "ci95Low": 94,
+          "ci95High": 94
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.639,
+          "p50": 1.048,
+          "p95": 1.166,
+          "p99": 1.189,
+          "max": 1.189,
+          "mean": 1.036,
+          "sd": 0.108,
+          "ci95Low": 0.996,
+          "ci95High": 1.077
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.709,
+          "p50": 1.235,
+          "p95": 2.389,
+          "p99": 6.443,
+          "max": 6.443,
+          "mean": 1.454,
+          "sd": 0.979,
+          "ci95Low": 1.088,
+          "ci95High": 1.82
+        }
+      }
+    },
+    {
+      "traceId": "rec-dual-calc-chart",
+      "variant": "C_stream_incremental_patch",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 4.391,
+          "p50": 5.53,
+          "p95": 7.177,
+          "p99": 8.938,
+          "max": 8.938,
+          "mean": 5.66,
+          "sd": 0.818,
+          "ci95Low": 5.355,
+          "ci95High": 5.966
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 16.323,
+          "p50": 21.999,
+          "p95": 30.266,
+          "p99": 32.092,
+          "max": 32.092,
+          "mean": 22.716,
+          "sd": 3.471,
+          "ci95Low": 21.42,
+          "ci95High": 24.012
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 39.87,
+          "p50": 48.256,
+          "p95": 59.562,
+          "p99": 60.659,
+          "max": 60.659,
+          "mean": 49.714,
+          "sd": 5.588,
+          "ci95Low": 47.628,
+          "ci95High": 51.801
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 18.88,
+          "p50": 22.328,
+          "p95": 29.769,
+          "p99": 30.142,
+          "max": 30.142,
+          "mean": 23.556,
+          "sd": 3.435,
+          "ci95Low": 22.273,
+          "ci95High": 24.838
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 16.216,
+          "p50": 21.481,
+          "p95": 26.081,
+          "p99": 27.6,
+          "max": 27.6,
+          "mean": 21.542,
+          "sd": 2.253,
+          "ci95Low": 20.701,
+          "ci95High": 22.384
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 3830,
+          "p50": 3830,
+          "p95": 3830,
+          "p99": 3830,
+          "max": 3830,
+          "mean": 3830,
+          "sd": 0,
+          "ci95Low": 3830,
+          "ci95High": 3830
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 20970,
+          "p50": 20972,
+          "p95": 20973,
+          "p99": 20973,
+          "max": 20973,
+          "mean": 20971.967,
+          "sd": 0.928,
+          "ci95Low": 20971.62,
+          "ci95High": 20972.313
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 31,
+          "p50": 31,
+          "p95": 31,
+          "p99": 31,
+          "max": 31,
+          "mean": 31,
+          "sd": 0,
+          "ci95Low": 31,
+          "ci95High": 31
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.629,
+          "p50": 1.029,
+          "p95": 1.188,
+          "p99": 1.234,
+          "max": 1.234,
+          "mean": 1.02,
+          "sd": 0.127,
+          "ci95Low": 0.973,
+          "ci95High": 1.068
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 0.685,
+          "p50": 1.209,
+          "p95": 5.147,
+          "p99": 6.019,
+          "max": 6.019,
+          "mean": 1.536,
+          "sd": 1.128,
+          "ci95Low": 1.115,
+          "ci95High": 1.957
+        }
+      }
+    },
+    {
+      "traceId": "rec-long-mixed",
+      "variant": "A_batch_once",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 7.465,
+          "p50": 11.446,
+          "p95": 12.546,
+          "p99": 12.572,
+          "max": 12.572,
+          "mean": 11.063,
+          "sd": 1.243,
+          "ci95Low": 10.599,
+          "ci95High": 11.527
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 8.686,
+          "p50": 13.242,
+          "p95": 14.575,
+          "p99": 16.002,
+          "max": 16.002,
+          "mean": 12.881,
+          "sd": 1.553,
+          "ci95Low": 12.301,
+          "ci95High": 13.461
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 8.689,
+          "p50": 13.245,
+          "p95": 14.579,
+          "p99": 16.008,
+          "max": 16.008,
+          "mean": 12.885,
+          "sd": 1.553,
+          "ci95Low": 12.305,
+          "ci95High": 13.465
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 2.114,
+          "p50": 3.222,
+          "p95": 3.845,
+          "p99": 4.056,
+          "max": 4.056,
+          "mean": 3.235,
+          "sd": 0.389,
+          "ci95Low": 3.09,
+          "ci95High": 3.38
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 4.716,
+          "p50": 7.625,
+          "p95": 8.171,
+          "p99": 8.317,
+          "max": 8.317,
+          "mean": 7.294,
+          "sd": 0.905,
+          "ci95Low": 6.957,
+          "ci95High": 7.632
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 6131,
+          "p50": 6131,
+          "p95": 6131,
+          "p99": 6131,
+          "max": 6131,
+          "mean": 6131,
+          "sd": 0,
+          "ci95Low": 6131,
+          "ci95High": 6131
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 20002,
+          "p50": 20003,
+          "p95": 20003,
+          "p99": 20003,
+          "max": 20003,
+          "mean": 20002.967,
+          "sd": 0.183,
+          "ci95Low": 20002.898,
+          "ci95High": 20003.035
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 8,
+          "p50": 8,
+          "p95": 8,
+          "p99": 8,
+          "max": 8,
+          "mean": 8,
+          "sd": 0,
+          "ci95Low": 8,
+          "ci95High": 8
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.944,
+          "p50": 1.551,
+          "p95": 1.744,
+          "p99": 1.751,
+          "max": 1.751,
+          "mean": 1.503,
+          "sd": 0.219,
+          "ci95Low": 1.422,
+          "ci95High": 1.585
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 1.113,
+          "p50": 1.848,
+          "p95": 3.12,
+          "p99": 4.309,
+          "max": 4.309,
+          "mean": 2.018,
+          "sd": 0.602,
+          "ci95Low": 1.793,
+          "ci95High": 2.243
+        }
+      }
+    },
+    {
+      "traceId": "rec-long-mixed",
+      "variant": "B_stream_full_recompile",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 3.521,
+          "p50": 5.601,
+          "p95": 6.039,
+          "p99": 6.047,
+          "max": 6.047,
+          "mean": 5.478,
+          "sd": 0.524,
+          "ci95Low": 5.283,
+          "ci95High": 5.674
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 11.362,
+          "p50": 14.155,
+          "p95": 18.23,
+          "p99": 27.909,
+          "max": 27.909,
+          "mean": 14.654,
+          "sd": 2.806,
+          "ci95Low": 13.607,
+          "ci95High": 15.702
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 327.709,
+          "p50": 396.928,
+          "p95": 415.249,
+          "p99": 420.72,
+          "max": 420.72,
+          "mean": 388.849,
+          "sd": 24.034,
+          "ci95Low": 379.876,
+          "ci95High": 397.823
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 154.15,
+          "p50": 189.6,
+          "p95": 198.559,
+          "p99": 200.235,
+          "max": 200.235,
+          "mean": 185.313,
+          "sd": 12.295,
+          "ci95Low": 180.722,
+          "ci95High": 189.904
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 149.496,
+          "p50": 179.471,
+          "p95": 188.317,
+          "p99": 189.043,
+          "max": 189.043,
+          "mean": 176.757,
+          "sd": 9.941,
+          "ci95Low": 173.045,
+          "ci95High": 180.468
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 243411,
+          "p50": 243411,
+          "p95": 243411,
+          "p99": 243411,
+          "max": 243411,
+          "mean": 243411,
+          "sd": 0,
+          "ci95Low": 243411,
+          "ci95High": 243411
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 853233,
+          "p50": 853238,
+          "p95": 853242,
+          "p99": 853242,
+          "max": 853242,
+          "mean": 853237.4,
+          "sd": 3.013,
+          "ci95Low": 853236.275,
+          "ci95High": 853238.525
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 512,
+          "p50": 512,
+          "p95": 512,
+          "p99": 512,
+          "max": 512,
+          "mean": 512,
+          "sd": 0,
+          "ci95Low": 512,
+          "ci95High": 512
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 0.963,
+          "p50": 1.584,
+          "p95": 1.701,
+          "p99": 1.831,
+          "max": 1.831,
+          "mean": 1.511,
+          "sd": 0.207,
+          "ci95Low": 1.434,
+          "ci95High": 1.588
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 1.11,
+          "p50": 1.901,
+          "p95": 6.632,
+          "p99": 11.475,
+          "max": 11.475,
+          "mean": 2.499,
+          "sd": 2.081,
+          "ci95Low": 1.722,
+          "ci95High": 3.276
+        }
+      }
+    },
+    {
+      "traceId": "rec-long-mixed",
+      "variant": "C_stream_incremental_patch",
+      "n": 30,
+      "executionOrders": [
+        0,
+        1,
+        2
+      ],
+      "stats": {
+        "firstUiMs": {
+          "count": 30,
+          "min": 3.443,
+          "p50": 5.569,
+          "p95": 6.242,
+          "p99": 6.437,
+          "max": 6.437,
+          "mean": 5.378,
+          "sd": 0.731,
+          "ci95Low": 5.105,
+          "ci95High": 5.651
+        },
+        "firstInteractiveMs": {
+          "count": 30,
+          "min": 8.074,
+          "p50": 13.135,
+          "p95": 15.054,
+          "p99": 15.625,
+          "max": 15.625,
+          "mean": 12.785,
+          "sd": 1.704,
+          "ci95Low": 12.149,
+          "ci95High": 13.422
+        },
+        "totalMs": {
+          "count": 30,
+          "min": 203.577,
+          "p50": 264.232,
+          "p95": 280.056,
+          "p99": 280.678,
+          "max": 280.678,
+          "mean": 258.967,
+          "sd": 19.164,
+          "ci95Low": 251.812,
+          "ci95High": 266.122
+        },
+        "compileTotalMs": {
+          "count": 30,
+          "min": 54.744,
+          "p50": 70.84,
+          "p95": 77.254,
+          "p99": 78.48,
+          "max": 78.48,
+          "mean": 70.567,
+          "sd": 5.571,
+          "ci95Low": 68.486,
+          "ci95High": 72.647
+        },
+        "sandboxLoadMs": {
+          "count": 30,
+          "min": 132.007,
+          "p50": 171.068,
+          "p95": 180.057,
+          "p99": 183.113,
+          "max": 183.113,
+          "mean": 166.352,
+          "sd": 12.344,
+          "ci95Low": 161.743,
+          "ci95High": 170.961
+        },
+        "reparsedChars": {
+          "count": 30,
+          "min": 229085,
+          "p50": 229085,
+          "p95": 229085,
+          "p99": 229085,
+          "max": 229085,
+          "mean": 229085,
+          "sd": 0,
+          "ci95Low": 229085,
+          "ci95High": 229085
+        },
+        "wireBytes": {
+          "count": 30,
+          "min": 761581,
+          "p50": 761590,
+          "p95": 761597,
+          "p99": 761597,
+          "max": 761597,
+          "mean": 761590.233,
+          "sd": 3.411,
+          "ci95Low": 761588.96,
+          "ci95High": 761591.507
+        },
+        "patchOpCount": {
+          "count": 30,
+          "min": 155,
+          "p50": 155,
+          "p95": 155,
+          "p99": 155,
+          "max": 155,
+          "mean": 155,
+          "sd": 0,
+          "ci95Low": 155,
+          "ci95High": 155
+        },
+        "interactionP50Ms": {
+          "count": 30,
+          "min": 1.215,
+          "p50": 1.581,
+          "p95": 1.729,
+          "p99": 1.739,
+          "max": 1.739,
+          "mean": 1.565,
+          "sd": 0.121,
+          "ci95Low": 1.519,
+          "ci95High": 1.61
+        },
+        "interactionP95Ms": {
+          "count": 30,
+          "min": 1.568,
+          "p50": 1.831,
+          "p95": 2.267,
+          "p99": 2.557,
+          "max": 2.557,
+          "mean": 1.847,
+          "sd": 0.21,
+          "ci95Low": 1.768,
+          "ci95High": 1.925
+        }
+      }
+    }
+  ]
+}

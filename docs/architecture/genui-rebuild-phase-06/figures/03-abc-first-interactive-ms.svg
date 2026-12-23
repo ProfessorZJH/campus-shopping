@@ -1,52 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 380" width="820" height="380" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
-<rect width="820" height="380" fill="#ffffff" rx="8" stroke="#e5e7eb"/>
-<text x="410" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">图 3：首次可交互耗时对比（A 须等生成完成，B/C 可流中提前交互）</text>
-<text x="410" y="47" text-anchor="middle" font-size="11" fill="#6b7280">数据源：recorded_replay 确定性回放实验（不含真实大模型首 Token 网络延迟）</text>
-<line x1="76" y1="302" x2="792" y2="302" stroke="#f3f4f6" stroke-width="1"/>
-<text x="68" y="306" text-anchor="end" font-size="10" fill="#6b7280">0</text>
-<line x1="76" y1="244" x2="792" y2="244" stroke="#f3f4f6" stroke-width="1"/>
-<text x="68" y="248" text-anchor="end" font-size="10" fill="#6b7280">691</text>
-<line x1="76" y1="186" x2="792" y2="186" stroke="#f3f4f6" stroke-width="1"/>
-<text x="68" y="190" text-anchor="end" font-size="10" fill="#6b7280">1.4k</text>
-<line x1="76" y1="128" x2="792" y2="128" stroke="#f3f4f6" stroke-width="1"/>
-<text x="68" y="132" text-anchor="end" font-size="10" fill="#6b7280">2.1k</text>
-<line x1="76" y1="70" x2="792" y2="70" stroke="#f3f4f6" stroke-width="1"/>
-<text x="68" y="74" text-anchor="end" font-size="10" fill="#6b7280">2.8k</text>
-<line x1="76" y1="70" x2="76" y2="302" stroke="#9ca3af"/>
-<line x1="76" y1="302" x2="792" y2="302" stroke="#9ca3af"/>
-<text x="18" y="186" text-anchor="middle" font-size="11" fill="#374151" transform="rotate(-90 18 186)">耗时 (ms)</text>
-<rect x="110.5" y="269.2" width="34.0" height="32.8" fill="#94a3b8" rx="2"/>
-<text x="127.5" y="265.2" text-anchor="middle" font-size="9" fill="#374151">390.9</text>
-<rect x="148.5" y="277.8" width="34.0" height="24.2" fill="#f97316" rx="2"/>
-<text x="165.5" y="273.8" text-anchor="middle" font-size="9" fill="#374151">287.8</text>
-<rect x="186.5" y="278.3" width="34.0" height="23.7" fill="#0ea5e9" rx="2"/>
-<text x="203.5" y="274.3" text-anchor="middle" font-size="9" fill="#374151">282.3</text>
-<text x="165.5" y="320" text-anchor="middle" font-size="10" fill="#111827">budget-1000</text>
-<rect x="289.5" y="259.1" width="34.0" height="42.9" fill="#94a3b8" rx="2"/>
-<text x="306.5" y="255.1" text-anchor="middle" font-size="9" fill="#374151">510.8</text>
-<rect x="327.5" y="270.2" width="34.0" height="31.8" fill="#f97316" rx="2"/>
-<text x="344.5" y="266.2" text-anchor="middle" font-size="9" fill="#374151">379</text>
-<rect x="365.5" y="270.2" width="34.0" height="31.8" fill="#0ea5e9" rx="2"/>
-<text x="382.5" y="266.2" text-anchor="middle" font-size="9" fill="#374151">378.4</text>
-<text x="344.5" y="320" text-anchor="middle" font-size="10" fill="#111827">laptop-weights</text>
-<rect x="468.5" y="266.1" width="34.0" height="35.9" fill="#94a3b8" rx="2"/>
-<text x="485.5" y="262.1" text-anchor="middle" font-size="9" fill="#374151">427</text>
-<rect x="506.5" y="283.1" width="34.0" height="18.9" fill="#f97316" rx="2"/>
-<text x="523.5" y="279.1" text-anchor="middle" font-size="9" fill="#374151">225</text>
-<rect x="544.5" y="284.6" width="34.0" height="17.4" fill="#0ea5e9" rx="2"/>
-<text x="561.5" y="280.6" text-anchor="middle" font-size="9" fill="#374151">207.6</text>
-<text x="523.5" y="320" text-anchor="middle" font-size="10" fill="#111827">dual-calc-chart</text>
-<rect x="647.5" y="100.3" width="34.0" height="201.7" fill="#94a3b8" rx="2"/>
-<text x="664.5" y="96.3" text-anchor="middle" font-size="9" fill="#374151">2.4k</text>
-<rect x="685.5" y="295.0" width="34.0" height="7.0" fill="#f97316" rx="2"/>
-<text x="702.5" y="291.0" text-anchor="middle" font-size="9" fill="#374151">83.7</text>
-<rect x="723.5" y="296.0" width="34.0" height="6.0" fill="#0ea5e9" rx="2"/>
-<text x="740.5" y="292.0" text-anchor="middle" font-size="9" fill="#374151">71.1</text>
-<text x="702.5" y="320" text-anchor="middle" font-size="10" fill="#111827">long-mixed</text>
-<rect x="76" y="346" width="12" height="12" fill="#94a3b8" rx="2"/>
-<text x="94" y="356" font-size="11" fill="#374151">A: batch_once</text>
-<rect x="211" y="346" width="12" height="12" fill="#f97316" rx="2"/>
-<text x="229" y="356" font-size="11" fill="#374151">B: stream_full_recompile</text>
-<rect x="423" y="346" width="12" height="12" fill="#0ea5e9" rx="2"/>
-<text x="441" y="356" font-size="11" fill="#374151">C: stream_incremental_patch</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 390" width="840" height="390" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<rect width="840" height="390" fill="#ffffff" rx="8" stroke="#e5e7eb"/>
+<text x="420" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">图 3：首次可交互耗时 P50 对比（验证真实状态变化）</text>
+<text x="420" y="47" text-anchor="middle" font-size="11" fill="#6b7280">数据源：phase06-abc-benchmarks.json (recorded_replay, warmup=5, formal=30 rotated rounds, chunkDelayMs=0)</text>
+<line x1="76" y1="308" x2="812" y2="308" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="312" text-anchor="end" font-size="10" fill="#6b7280">0</text>
+<line x1="76" y1="248.5" x2="812" y2="248.5" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="252.5" text-anchor="end" font-size="10" fill="#6b7280">9</text>
+<line x1="76" y1="189" x2="812" y2="189" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="193" text-anchor="end" font-size="10" fill="#6b7280">17</text>
+<line x1="76" y1="129.5" x2="812" y2="129.5" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="133.5" text-anchor="end" font-size="10" fill="#6b7280">26</text>
+<line x1="76" y1="70" x2="812" y2="70" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="74" text-anchor="end" font-size="10" fill="#6b7280">34</text>
+<line x1="76" y1="70" x2="76" y2="308" stroke="#9ca3af"/>
+<line x1="76" y1="308" x2="812" y2="308" stroke="#9ca3af"/>
+<text x="18" y="189" text-anchor="middle" font-size="11" fill="#374151" transform="rotate(-90 18 189)">耗时 P50 (ms)</text>
+<rect x="113.0" y="288.3" width="34.0" height="19.7" fill="#94a3b8" rx="2"/>
+<text x="130.0" y="284.3" text-anchor="middle" font-size="9" fill="#374151">2.8</text>
+<rect x="151.0" y="249.6" width="34.0" height="58.4" fill="#f97316" rx="2"/>
+<text x="168.0" y="245.6" text-anchor="middle" font-size="9" fill="#374151">8.3</text>
+<rect x="189.0" y="262.1" width="34.0" height="45.8" fill="#0ea5e9" rx="2"/>
+<text x="206.0" y="258.1" text-anchor="middle" font-size="9" fill="#374151">6.5</text>
+<text x="168.0" y="326" text-anchor="middle" font-size="10" fill="#111827">budget-1000</text>
+<rect x="297.0" y="288.4" width="34.0" height="19.6" fill="#94a3b8" rx="2"/>
+<text x="314.0" y="284.4" text-anchor="middle" font-size="9" fill="#374151">2.8</text>
+<rect x="335.0" y="256.7" width="34.0" height="51.3" fill="#f97316" rx="2"/>
+<text x="352.0" y="252.7" text-anchor="middle" font-size="9" fill="#374151">7.3</text>
+<rect x="373.0" y="281.6" width="34.0" height="26.4" fill="#0ea5e9" rx="2"/>
+<text x="390.0" y="277.6" text-anchor="middle" font-size="9" fill="#374151">3.8</text>
+<text x="352.0" y="326" text-anchor="middle" font-size="10" fill="#111827">laptop-weights</text>
+<rect x="481.0" y="222.5" width="34.0" height="85.5" fill="#94a3b8" rx="2"/>
+<text x="498.0" y="218.5" text-anchor="middle" font-size="9" fill="#374151">12.2</text>
+<rect x="519.0" y="105.8" width="34.0" height="202.2" fill="#f97316" rx="2"/>
+<text x="536.0" y="101.8" text-anchor="middle" font-size="9" fill="#374151">28.9</text>
+<rect x="557.0" y="154.0" width="34.0" height="154.0" fill="#0ea5e9" rx="2"/>
+<text x="574.0" y="150.0" text-anchor="middle" font-size="9" fill="#374151">22</text>
+<text x="536.0" y="326" text-anchor="middle" font-size="10" fill="#111827">dual-calc-chart</text>
+<rect x="665.0" y="215.3" width="34.0" height="92.7" fill="#94a3b8" rx="2"/>
+<text x="682.0" y="211.3" text-anchor="middle" font-size="9" fill="#374151">13.2</text>
+<rect x="703.0" y="208.9" width="34.0" height="99.1" fill="#f97316" rx="2"/>
+<text x="720.0" y="204.9" text-anchor="middle" font-size="9" fill="#374151">14.2</text>
+<rect x="741.0" y="216.1" width="34.0" height="91.9" fill="#0ea5e9" rx="2"/>
+<text x="758.0" y="212.1" text-anchor="middle" font-size="9" fill="#374151">13.1</text>
+<text x="720.0" y="326" text-anchor="middle" font-size="10" fill="#111827">long-mixed</text>
+<rect x="76" y="356" width="12" height="12" fill="#94a3b8" rx="2"/>
+<text x="94" y="366" font-size="11" fill="#374151">A: batch_once</text>
+<rect x="211" y="356" width="12" height="12" fill="#f97316" rx="2"/>
+<text x="229" y="366" font-size="11" fill="#374151">B: stream_full_recompile</text>
+<rect x="423" y="356" width="12" height="12" fill="#0ea5e9" rx="2"/>
+<text x="441" y="366" font-size="11" fill="#374151">C: stream_incremental_patch</text>
 </svg>

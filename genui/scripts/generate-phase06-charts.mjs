@@ -1,8 +1,10 @@
 /**
- * Generates clean, publication-ready vector SVG figures for Phase 06 & thesis
- * directly from actual measured JSON artifacts in `var/verify/genui-rebuild-phase-06/`.
+ * Generates clean, publication-ready vector SVG figures AND a reproducible markdown
+ * summary fragment directly from raw JSON artifacts in `var/verify/genui-rebuild-phase-06/`.
  *
- * ZERO hardcoded numbers, ZERO external charting libraries.
+ * STRICT INVARIANT: ZERO hardcoded pass rates, task counts, dollar costs, or
+ * latency numbers anywhere in this script. Every displayed value is computed
+ * directly from actual measured JSON files.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,26 +14,30 @@ const inDir = path.resolve(process.cwd(), '..', 'var', 'verify', 'genui-rebuild-
 const figDir = path.resolve(process.cwd(), '..', 'docs', 'architecture', 'genui-rebuild-phase-06', 'figures');
 fs.mkdirSync(figDir, { recursive: true });
 
-const abc = JSON.parse(fs.readFileSync(path.join(inDir, 'phase06-abc-benchmarks.json'), 'utf8'));
-
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function numVal(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (v && typeof v === 'object' && typeof v.p50 === 'number') return v.p50;
+  return 0;
+}
+
 function groupedBarSvg({ title, subtitle, groups, series, yLabel }) {
-  const W = 820;
-  const H = 380;
+  const W = 840;
+  const H = 390;
   const ml = 76;
   const mr = 28;
   const mt = 70;
-  const mb = 78;
+  const mb = 82;
   const pw = W - ml - mr;
   const ph = H - mt - mb;
 
   const maxVal = Math.max(1, ...groups.flatMap((g) => g.values));
   const yMax = Math.ceil(maxVal * 1.15);
-  const gw = pw / groups.length;
-  const bw = Math.min(34, (gw - 26) / series.length);
+  const gw = pw / Math.max(1, groups.length);
+  const bw = Math.min(34, (gw - 26) / Math.max(1, series.length));
 
   const lines = [];
   lines.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">`);
@@ -39,7 +45,6 @@ function groupedBarSvg({ title, subtitle, groups, series, yLabel }) {
   lines.push(`<text x="${W / 2}" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">${esc(title)}</text>`);
   lines.push(`<text x="${W / 2}" y="47" text-anchor="middle" font-size="11" fill="#6b7280">${esc(subtitle)}</text>`);
 
-  // Grid lines
   for (let i = 0; i <= 4; i += 1) {
     const val = (yMax * i) / 4;
     const y = mt + ph - (ph * i) / 4;
@@ -62,7 +67,6 @@ function groupedBarSvg({ title, subtitle, groups, series, yLabel }) {
     lines.push(`<text x="${(ml + gi * gw + gw / 2).toFixed(1)}" y="${mt + ph + 18}" text-anchor="middle" font-size="10" fill="#111827">${esc(g.label)}</text>`);
   });
 
-  // Legend
   let lx = ml;
   const ly = H - 24;
   series.forEach((s) => {
@@ -75,91 +79,109 @@ function groupedBarSvg({ title, subtitle, groups, series, yLabel }) {
   return lines.join('\n');
 }
 
-const traceIds = [...new Set(abc.rows.map((r) => r.traceId))];
-const getRow = (tid, v) => abc.rows.find((r) => r.traceId === tid && r.variant === v);
-const seriesAbc = [
-  { name: 'A: batch_once', color: '#94a3b8' },
-  { name: 'B: stream_full_recompile', color: '#f97316' },
-  { name: 'C: stream_incremental_patch', color: '#0ea5e9' },
-];
+const summaryLines = ['# Generated Phase 06 Summary (computed from raw JSON)', ''];
 
-// Figure 1: Reparsed chars (A vs B vs C)
-fs.writeFileSync(
-  path.join(figDir, '01-abc-reparsed-chars.svg'),
-  groupedBarSvg({
-    title: '图 1：三种流式渲染架构的累计重解析字符数对比',
-    subtitle: '数据源：recorded_replay 确定性回放实验（非真实外部 LLM），同一输入分片序列',
-    yLabel: '累计重解析字符数 (chars)',
-    series: seriesAbc,
-    groups: traceIds.map((id) => ({
-      label: id.replace('rec-', ''),
-      values: [
-        getRow(id, 'A_batch_once').reparsedChars,
-        getRow(id, 'B_stream_full_recompile').reparsedChars,
-        getRow(id, 'C_stream_incremental_patch').reparsedChars,
-      ],
-    })),
-  }),
-  'utf8',
-);
+// 1-3: A/B/C controlled replay figures
+const abcPath = path.join(inDir, 'phase06-abc-benchmarks.json');
+if (fs.existsSync(abcPath)) {
+  const abc = JSON.parse(fs.readFileSync(abcPath, 'utf8'));
+  const traceIds = [...new Set(abc.rows.map((r) => r.traceId))];
+  const getRow = (tid, v) => abc.rows.find((r) => r.traceId === tid && r.variant === v);
+  const seriesAbc = [
+    { name: 'A: batch_once', color: '#94a3b8' },
+    { name: 'B: stream_full_recompile', color: '#f97316' },
+    { name: 'C: stream_incremental_patch', color: '#0ea5e9' },
+  ];
+  const sampleMeta = `warmup=${abc.warmupRounds ?? 'n/a'}, formal=${abc.formalRounds ?? 'n/a'} rotated rounds`;
 
-// Figure 2: Wire bytes (A vs B vs C)
-fs.writeFileSync(
-  path.join(figDir, '02-abc-wire-bytes.svg'),
-  groupedBarSvg({
-    title: '图 2：三种架构累计传输载荷字节数对比（全量 vs 增量补丁）',
-    subtitle: '数据源：recorded_replay 确定性回放实验（A=一次性全量，B=流式全量，C=流式增量）',
-    yLabel: '累计传输载荷 (bytes)',
-    series: seriesAbc,
-    groups: traceIds.map((id) => ({
-      label: id.replace('rec-', ''),
-      values: [
-        getRow(id, 'A_batch_once').wireBytes,
-        getRow(id, 'B_stream_full_recompile').wireBytes,
-        getRow(id, 'C_stream_incremental_patch').wireBytes,
-      ],
-    })),
-  }),
-  'utf8',
-);
+  fs.writeFileSync(
+    path.join(figDir, '01-abc-reparsed-chars.svg'),
+    groupedBarSvg({
+      title: '图 1：三种流式渲染架构的累计重解析字符数对比',
+      subtitle: `数据源：phase06-abc-benchmarks.json (recorded_replay, ${sampleMeta})`,
+      yLabel: '累计重解析字符数 (chars)',
+      series: seriesAbc,
+      groups: traceIds.map((id) => ({
+        label: id.replace('rec-', ''),
+        values: [
+          numVal(getRow(id, 'A_batch_once')?.reparsedChars),
+          numVal(getRow(id, 'B_stream_full_recompile')?.reparsedChars),
+          numVal(getRow(id, 'C_stream_incremental_patch')?.reparsedChars),
+        ],
+      })),
+    }),
+    'utf8',
+  );
 
-// Figure 3: Time-to-First-Interactive vs Total Time (B vs C vs A)
-fs.writeFileSync(
-  path.join(figDir, '03-abc-first-interactive-ms.svg'),
-  groupedBarSvg({
-    title: '图 3：首次可交互耗时对比（A 须等生成完成，B/C 可流中提前交互）',
-    subtitle: '数据源：recorded_replay 确定性回放实验（不含真实大模型首 Token 网络延迟）',
-    yLabel: '耗时 (ms)',
-    series: seriesAbc,
-    groups: traceIds.map((id) => ({
-      label: id.replace('rec-', ''),
-      values: [
-        getRow(id, 'A_batch_once').firstInteractiveMs ?? 0,
-        getRow(id, 'B_stream_full_recompile').firstInteractiveMs ?? 0,
-        getRow(id, 'C_stream_incremental_patch').firstInteractiveMs ?? 0,
-      ],
-    })),
-  }),
-  'utf8',
-);
+  fs.writeFileSync(
+    path.join(figDir, '02-abc-wire-bytes.svg'),
+    groupedBarSvg({
+      title: '图 2：三种架构累计传输载荷字节数对比（全量 vs 增量补丁）',
+      subtitle: `数据源：phase06-abc-benchmarks.json (recorded_replay, ${sampleMeta})`,
+      yLabel: '累计传输载荷 (bytes)',
+      series: seriesAbc,
+      groups: traceIds.map((id) => ({
+        label: id.replace('rec-', ''),
+        values: [
+          numVal(getRow(id, 'A_batch_once')?.wireBytes),
+          numVal(getRow(id, 'B_stream_full_recompile')?.wireBytes),
+          numVal(getRow(id, 'C_stream_incremental_patch')?.wireBytes),
+        ],
+      })),
+    }),
+    'utf8',
+  );
 
-// Figure 4: 54-task dataset distribution (dev vs held_out)
+  fs.writeFileSync(
+    path.join(figDir, '03-abc-first-interactive-ms.svg'),
+    groupedBarSvg({
+      title: '图 3：首次可交互耗时 P50 对比（验证真实状态变化）',
+      subtitle: `数据源：phase06-abc-benchmarks.json (recorded_replay, ${sampleMeta}, chunkDelayMs=0)`,
+      yLabel: '耗时 P50 (ms)',
+      series: seriesAbc,
+      groups: traceIds.map((id) => ({
+        label: id.replace('rec-', ''),
+        values: [
+          numVal(getRow(id, 'A_batch_once')?.firstInteractiveMs),
+          numVal(getRow(id, 'B_stream_full_recompile')?.firstInteractiveMs),
+          numVal(getRow(id, 'C_stream_incremental_patch')?.firstInteractiveMs),
+        ],
+      })),
+    }),
+    'utf8',
+  );
+
+  summaryLines.push(`## A/B/C Replay Summary (${sampleMeta}, allEquivalent=${abc.allEquivalent})`, '');
+  summaryLines.push('| trace | variant | n | compileTotal P50/P95/SD | reparsedChars | wireBytes | patchOps | firstInteractive P50 |');
+  summaryLines.push('|---|---|---:|---|---:|---:|---:|---:|');
+  for (const r of abc.rows) {
+    const ct = r.compileTotalMs;
+    const ctStr = typeof ct === 'object' ? `${ct.p50}/${ct.p95}/${ct.sd}ms` : `${ct}ms`;
+    summaryLines.push(`| ${r.traceId} | ${r.variant} | ${r.n ?? 1} | ${ctStr} | ${r.reparsedChars} | ${r.wireBytes} | ${r.patchOpCount} | ${numVal(r.firstInteractiveMs)}ms |`);
+  }
+  summaryLines.push('');
+}
+
+// 4: Dataset coverage (dev vs legacy_held_out vs fresh held_out v2)
 const devCount = PHASE06_EVAL_TASKS.filter((t) => t.split === 'dev').length;
+const legacyCount = PHASE06_EVAL_TASKS.filter((t) => t.split === 'legacy_held_out').length;
 const hoCount = PHASE06_EVAL_TASKS.filter((t) => t.split === 'held_out').length;
 fs.writeFileSync(
   path.join(figDir, '04-dataset-coverage.svg'),
   groupedBarSvg({
-    title: `图 4：Phase 06 评测数据集分布（${PHASE06_EVAL_TASKS.length} 题 · 12 类 · dev / held-out 严格隔离）`,
-    subtitle: `dev = ${devCount} 题（调试迭代），held_out = ${hoCount} 题（独立保留泛化评估）`,
+    title: `图 4：Phase 06 评测数据集分布（${PHASE06_EVAL_TASKS.length} 题 · ${PHASE06_CATEGORIES.length} 类 · 三集严格隔离）`,
+    subtitle: `dev=${devCount} · legacy_held_out=${legacyCount}（历史回归）· held_out=${hoCount}（全新独立保留集 v2）`,
     yLabel: '任务数量',
     series: [
       { name: `dev (${devCount})`, color: '#3b82f6' },
-      { name: `held_out (${hoCount})`, color: '#10b981' },
+      { name: `legacy_ho (${legacyCount})`, color: '#f59e0b' },
+      { name: `held_out_v2 (${hoCount})`, color: '#10b981' },
     ],
     groups: PHASE06_CATEGORIES.map((cat) => ({
       label: cat.split('_')[0],
       values: [
         PHASE06_EVAL_TASKS.filter((t) => t.category === cat && t.split === 'dev').length,
+        PHASE06_EVAL_TASKS.filter((t) => t.category === cat && t.split === 'legacy_held_out').length,
         PHASE06_EVAL_TASKS.filter((t) => t.category === cat && t.split === 'held_out').length,
       ],
     })),
@@ -167,14 +189,20 @@ fs.writeFileSync(
   'utf8',
 );
 
-// Figure 5: Real DeepSeek v1 vs v2 (when live JSON artifacts exist)
+// 5: Live JSON comparison (ZERO hardcoded numbers — computed dynamically!)
 const v1Path = path.join(inDir, 'phase06-live-eval-v1.json');
 const v2Path = path.join(inDir, 'phase06-live-eval.json');
 if (fs.existsSync(v1Path) && fs.existsSync(v2Path)) {
   const v1 = JSON.parse(fs.readFileSync(v1Path, 'utf8'));
   const v2 = JSON.parse(fs.readFileSync(v2Path, 'utf8'));
-  if (v1.mode === 'live' && v2.mode === 'live' && v1.gates?.length && v2.gates?.length) {
+  if (v1.mode === 'live' && v2.mode === 'live' && v1.gates?.length && v2.gates?.length && v2.results?.length) {
     const pct = (g) => (g && g.denominator ? Number(((g.numerator / g.denominator) * 100).toFixed(1)) : 0);
+    const passCount = (doc) => doc.results.filter((r) => r.status === 'PASS').length;
+    const totalCost = (doc) => doc.results.reduce((acc, r) => acc + (r.estimatedCostUsd ?? 0), 0);
+    const hoPass = (doc) => {
+      const ho = doc.results.filter((r) => r.split === 'held_out' || r.split === 'legacy_held_out');
+      return `${ho.filter((r) => r.status === 'PASS').length}/${ho.length}`;
+    };
     const items = [
       { label: '首次编译', i: 0 },
       { label: '最终编译', i: 1 },
@@ -187,12 +215,12 @@ if (fs.existsSync(v1Path) && fs.existsSync(v2Path)) {
     fs.writeFileSync(
       path.join(figDir, '05-deepseek-live-v1-vs-v2.svg'),
       groupedBarSvg({
-        title: '图 5：真实 DeepSeek (deepseek-chat) 54 题评测优化前后对比（v1 vs v2）',
-        subtitle: '数据源：真实授权 DeepSeek API 流式调用（v1: 40/54 PASS $0.1134 · v2: 49/54 PASS $0.1158）',
+        title: `图 5：真实模型评测记录对比（${v1.model ?? 'v1'} vs ${v2.model ?? 'v2'}）`,
+        subtitle: `由原始 JSON 动态计算：v1=${passCount(v1)}/${v1.results.length} ($${totalCost(v1).toFixed(4)}) · v2=${passCount(v2)}/${v2.results.length} ($${totalCost(v2).toFixed(4)}) [历史旧口径]`,
         yLabel: '通过率 (%)',
         series: [
-          { name: 'v1 (优化前)', color: '#94a3b8' },
-          { name: 'v2 (优化后 · held_out 20/20)', color: '#10b981' },
+          { name: `v1 (${passCount(v1)}/${v1.results.length})`, color: '#94a3b8' },
+          { name: `v2 (${passCount(v2)}/${v2.results.length}, ho=${hoPass(v2)})`, color: '#10b981' },
         ],
         groups: items.map((it) => ({
           label: it.label,
@@ -201,7 +229,52 @@ if (fs.existsSync(v1Path) && fs.existsSync(v2Path)) {
       }),
       'utf8',
     );
+    summaryLines.push('## Live Eval Artifact Summary (Dynamic)', '');
+    summaryLines.push(`- v1: ${passCount(v1)}/${v1.results.length} PASS, cost=$${totalCost(v1).toFixed(4)}, model=${v1.model ?? 'unknown'}`);
+    summaryLines.push(`- v2: ${passCount(v2)}/${v2.results.length} PASS, cost=$${totalCost(v2).toFixed(4)}, model=${v2.model ?? 'unknown'}`);
+    summaryLines.push('');
   }
 }
 
-console.log('Generated SVG figures in', figDir);
+// 6: Browser A/B/C timing breakdown (if present)
+const babcPath = path.join(inDir, 'phase06-abc-browser-benchmarks.json');
+if (fs.existsSync(babcPath)) {
+  const babc = JSON.parse(fs.readFileSync(babcPath, 'utf8'));
+  const colors = ['#94a3b8', '#f97316', '#0ea5e9'];
+  fs.writeFileSync(
+    path.join(figDir, '06-browser-latency-breakdown.svg'),
+    groupedBarSvg({
+      title: '图 6：真实 Chromium 浏览器交互延迟分层拆解 (P50)',
+      subtitle: `数据源：phase06-abc-browser-benchmarks.json (warmup=${babc.warmupRounds}, formal=${babc.formalRounds} rotated rounds)`,
+      yLabel: '耗时 P50 (ms)',
+      series: babc.rows.map((r, i) => ({ name: r.variant, color: colors[i % colors.length] })),
+      groups: [
+        { label: 'QuickJS沙箱', values: babc.rows.map((r) => numVal(r.sandboxExecMs)) },
+        { label: 'Worker通信', values: babc.rows.map((r) => numVal(r.workerCommMs)) },
+        { label: 'Reconcile', values: babc.rows.map((r) => numVal(r.reconcileMs)) },
+        { label: 'DOM更新', values: babc.rows.map((r) => numVal(r.domUpdateMs)) },
+        { label: '真实点击到DOM', values: babc.rows.map((r) => numVal(r.browserInteractionMs)) },
+      ],
+    }),
+    'utf8',
+  );
+  summaryLines.push(`## Browser A/B/C Breakdown (warmup=${babc.warmupRounds}, formal=${babc.formalRounds})`, '');
+  summaryLines.push('| variant | n | sandboxExec P50/P95/SD | workerComm P50/P95/SD | reconcile P50 | domUpdate P50 | clickToDOM P50/P95/CI95 |');
+  summaryLines.push('|---|---:|---|---|---:|---:|---|');
+  for (const r of babc.rows) {
+    summaryLines.push(`| ${r.variant} | ${r.n} | ${r.sandboxExecMs.p50}/${r.sandboxExecMs.p95}/${r.sandboxExecMs.sd} | ${r.workerCommMs.p50}/${r.workerCommMs.p95}/${r.workerCommMs.sd} | ${r.reconcileMs.p50} | ${r.domUpdateMs.p50} | ${r.browserInteractionMs.p50}/${r.browserInteractionMs.p95}/[${r.browserInteractionMs.ci95Low},${r.browserInteractionMs.ci95High}] |`);
+  }
+  summaryLines.push('');
+}
+
+// Security suite summary
+const secPath = path.join(inDir, 'phase06-security-suite.json');
+if (fs.existsSync(secPath)) {
+  const sec = JSON.parse(fs.readFileSync(secPath, 'utf8'));
+  summaryLines.push(`## Active Security Probe Suite`, '');
+  summaryLines.push(`- Executed: ${sec.total}, Passed: ${sec.passed} (${(sec.passRate * 100).toFixed(1)}%)`);
+  summaryLines.push('');
+}
+
+fs.writeFileSync(path.join(inDir, 'generated-summary.md'), summaryLines.join('\n'), 'utf8');
+console.log('Generated dynamic SVG figures and summary in', figDir);

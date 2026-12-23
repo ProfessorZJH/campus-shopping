@@ -1,0 +1,27 @@
+{
+  "phase": "phase-06",
+  "mode": "live",
+  "pipeline": "real_llm_sse_worker_vue_chromium_playwright",
+  "status": "NOT_RUN",
+  "reason": "No authorized LLM API key injected in shell environment (GENUI_LLM_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY / LLM_API_KEY). Refusing silent fallback.",
+  "freeze": {
+    "gitSha": "c904f6da",
+    "datasetVersion": "phase06-dataset-v2.0-fresh-heldout",
+    "datasetSha256": "27b2925c8c020b6f",
+    "oracleSha256": "4259a8507b6276f8",
+    "promptVersion": "genui-prompt/1.0.0",
+    "promptSha256": "8e8f548ebf25a074"
+  },
+  "split": "held_out",
+  "tasksPlanned": 5,
+  "totalDatasetTasks": 78,
+  "securityPassed": "NOT_RUN",
+  "results": [],
+  "missingEvidence": [
+    "5-task live LLM browser full-chain preflight",
+    "Live LLM full evaluation on split=\"held_out\" (5 tasks) via Chromium + QuickJS Worker + Playwright",
+    "Live LLM early-interaction timestamps (preClickStatus, clickedAtMs, correctResultAtMs, modelFinishedAtMs, statePreservedAfterFinish)",
+    "Live LLM token usage, estimated cost, and per-task raw sources"
+  ],
+  "timestamp": "2026-12-23T03:56:33.029Z"
+}

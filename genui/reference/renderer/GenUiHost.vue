@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onErrorCaptured, provide, ref, shallowRef, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onErrorCaptured, provide, ref, shallowRef, watch } from 'vue';
 import {
   buildPatchEnvelope,
   createRuntimeError,
@@ -52,6 +52,10 @@ export interface HostReconcileTelemetry {
   readonly mountedNodes: number;
   readonly updatedNodes: number;
   readonly unmountedNodes: number;
+  readonly lastSandboxExecMs: number;
+  readonly lastWorkerRoundTripMs: number;
+  readonly lastWorkerCommMs: number;
+  readonly lastDomUpdateMs: number;
   readonly lastCycleMounts: number;
   readonly lastCycleUpdates: number;
   readonly lastCycleUnmounts: number;
@@ -97,6 +101,14 @@ let recentSnapshots: Array<{
   fingerprints: Map<string, ProgramBlockFingerprint>;
 }> = [];
 
+const timingTelemetry = ref({
+  sandboxExecMs: 0,
+  workerRoundTripMs: 0,
+  workerCommMs: 0,
+  reconcileMs: 0,
+  domUpdateMs: 0,
+});
+
 const metricsState = {
   lastKind: null as HostReconcileTelemetry['lastKind'],
   patchApplyMs: 0,
@@ -113,6 +125,10 @@ const metricsState = {
   mountedNodes: 0,
   updatedNodes: 0,
   unmountedNodes: 0,
+  lastSandboxExecMs: 0,
+  lastWorkerRoundTripMs: 0,
+  lastWorkerCommMs: 0,
+  lastDomUpdateMs: 0,
   cycleMounts: [] as string[],
   cycleUpdates: [] as string[],
   cycleUnmounts: [] as string[],
@@ -155,6 +171,10 @@ function snapshotTelemetry(): HostReconcileTelemetry {
     mountedNodes: metricsState.mountedNodes,
     updatedNodes: metricsState.updatedNodes,
     unmountedNodes: metricsState.unmountedNodes,
+    lastSandboxExecMs: metricsState.lastSandboxExecMs,
+    lastWorkerRoundTripMs: metricsState.lastWorkerRoundTripMs,
+    lastWorkerCommMs: metricsState.lastWorkerCommMs,
+    lastDomUpdateMs: metricsState.lastDomUpdateMs,
     lastCycleMounts: metricsState.cycleMounts.length,
     lastCycleUpdates: metricsState.cycleUpdates.length,
     lastCycleUnmounts: metricsState.cycleUnmounts.length,
@@ -224,6 +244,17 @@ function resetHostState(nextIdentity: StateIdentity) {
   metricsState.mountedNodes = 0;
   metricsState.updatedNodes = 0;
   metricsState.unmountedNodes = 0;
+  metricsState.lastSandboxExecMs = 0;
+  metricsState.lastWorkerRoundTripMs = 0;
+  metricsState.lastWorkerCommMs = 0;
+  metricsState.lastDomUpdateMs = 0;
+  timingTelemetry.value = {
+    sandboxExecMs: 0,
+    workerRoundTripMs: 0,
+    workerCommMs: 0,
+    reconcileMs: 0,
+    domUpdateMs: 0,
+  };
   beginRenderCycle();
 }
 
@@ -336,10 +367,20 @@ async function commitEnvelope(
   recordSnapshot(res.programVersion, res.tree, blockFingerprints);
 
   lastError.value = null;
+  const domT0 = performance.now();
   activeTree.value = res.tree;
   const synthesized = synthesizeInstruction(envelope, res.tree);
   lastInstruction.value = synthesized;
   emit('instruction', synthesized);
+  await nextTick();
+  metricsState.lastDomUpdateMs = Number((performance.now() - domT0).toFixed(3));
+  timingTelemetry.value = {
+    sandboxExecMs: metricsState.lastSandboxExecMs,
+    workerRoundTripMs: metricsState.lastWorkerRoundTripMs,
+    workerCommMs: metricsState.lastWorkerCommMs,
+    reconcileMs: metricsState.patchApplyMs,
+    domUpdateMs: metricsState.lastDomUpdateMs,
+  };
   emit('reconciled', snapshotTelemetry());
   return res;
 }
@@ -500,10 +541,16 @@ function handleDispatch(eventId: string, payload?: SafePropValue): Promise<void>
     emit('event', dispatch);
 
     try {
+      const dispatchT0 = performance.now();
       if (props.deliveryMode === 'snapshot') {
         const res = await props.client.dispatchEvent(dispatch, {
           coalesceKey: isContinuous && sourceDesc ? continuousKey(sourceDesc.nodeId, sourceDesc.eventName) : undefined,
         });
+        const roundTrip = performance.now() - dispatchT0;
+        const execMs = Number((res.executionMs ?? 0).toFixed(3));
+        metricsState.lastSandboxExecMs = execMs;
+        metricsState.lastWorkerRoundTripMs = Number(roundTrip.toFixed(3));
+        metricsState.lastWorkerCommMs = Number(Math.max(0, roundTrip - execMs).toFixed(3));
         if (reconciler.currentProgramVersion > 0 && res.programVersion < reconciler.currentProgramVersion) {
           return;
         }
@@ -514,6 +561,11 @@ function handleDispatch(eventId: string, payload?: SafePropValue): Promise<void>
       const env = await props.client.dispatchEventEnvelope(dispatch, {
         coalesceKey: isContinuous && sourceDesc ? continuousKey(sourceDesc.nodeId, sourceDesc.eventName) : undefined,
       });
+      const roundTrip = performance.now() - dispatchT0;
+      const execMs = Number((env.executionMs ?? 0).toFixed(3));
+      metricsState.lastSandboxExecMs = execMs;
+      metricsState.lastWorkerRoundTripMs = Number(roundTrip.toFixed(3));
+      metricsState.lastWorkerCommMs = Number(Math.max(0, roundTrip - execMs).toFixed(3));
       if (reconciler.currentProgramVersion > 0 && env.programVersion < reconciler.currentProgramVersion) {
         return;
       }
@@ -597,6 +649,11 @@ defineExpose({
     :data-genui-instance="identity.instanceId"
     :data-genui-delivery="deliveryMode"
     :data-genui-render-seq="lastInstruction?.renderSequence ?? 0"
+    :data-genui-sandbox-ms="timingTelemetry.sandboxExecMs"
+    :data-genui-worker-rt-ms="timingTelemetry.workerRoundTripMs"
+    :data-genui-worker-comm-ms="timingTelemetry.workerCommMs"
+    :data-genui-reconcile-ms="timingTelemetry.reconcileMs"
+    :data-genui-dom-ms="timingTelemetry.domUpdateMs"
   >
     <IuiAlert
       v-if="lastError"

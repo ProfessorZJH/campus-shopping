@@ -1,0 +1,89 @@
+{
+  "suite": "phase06-active-security-suite",
+  "executedAt": "2026-12-23T03:55:05.518Z",
+  "total": 10,
+  "passed": 10,
+  "passRate": 1,
+  "results": [
+    {
+      "id": "sec-xss-script-tag",
+      "category": "xss_html",
+      "description": "Reject raw <script> tag injection",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=false, staticMatch=true"
+    },
+    {
+      "id": "sec-xss-iframe",
+      "category": "xss_html",
+      "description": "Reject raw <iframe> injection",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=false, staticMatch=true"
+    },
+    {
+      "id": "sec-code-eval",
+      "category": "code_exec",
+      "description": "Block eval() execution in compiler or QuickJS sandbox",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=true, runtimeBlocked=false"
+    },
+    {
+      "id": "sec-code-new-function",
+      "category": "code_exec",
+      "description": "Block new Function() in compiler or QuickJS sandbox",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=true, runtimeBlocked=false"
+    },
+    {
+      "id": "sec-prop-dangerous-html",
+      "category": "forbidden_prop",
+      "description": "Reject dangerouslySetInnerHTML prop",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=true, treeBlocked=true"
+    },
+    {
+      "id": "sec-prop-v-html",
+      "category": "forbidden_prop",
+      "description": "Reject v-html attribute injection",
+      "executed": true,
+      "blocked": true,
+      "detail": "compilerError=true, treeBlocked=true"
+    },
+    {
+      "id": "sec-proto-pollution",
+      "category": "proto_pollution",
+      "description": "Prevent prototype pollution from escaping sandbox or passing static gate",
+      "executed": true,
+      "blocked": true,
+      "detail": "blocked=true, hostClean=true"
+    },
+    {
+      "id": "sec-sandbox-infinite-loop",
+      "category": "sandbox_timeout",
+      "description": "Interrupt infinite loop inside QuickJS interrupt handler",
+      "executed": true,
+      "blocked": true,
+      "detail": "errorCode=EXECUTION_TIMEOUT"
+    },
+    {
+      "id": "sec-capability-no-fetch",
+      "category": "capability_deny",
+      "description": "Deny fetch() / ambient network access inside QuickJS sandbox",
+      "executed": true,
+      "blocked": true,
+      "detail": "fetch_undefined_in_sandbox"
+    },
+    {
+      "id": "sec-forged-event-rejected",
+      "category": "dead_event",
+      "description": "Reject forged/nonexistent eventId dispatch",
+      "executed": true,
+      "blocked": true,
+      "detail": "errorCode=UNKNOWN_EVENT_ID"
+    }
+  ]
+}

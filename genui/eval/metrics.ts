@@ -1,11 +1,12 @@
 /**
- * Phase 06 Evaluation Metrics, Percentiles, Cost Estimator & Acceptance Gates.
+ * Phase 06 Evaluation Metrics, Statistical Analysis (P50/P95/SD/95% CI), Cost Estimator & Acceptance Gates.
  *
  * NOTE: Thresholds below are THIS PROJECT's Phase 06 engineering acceptance targets —
  * they are NOT claimed to be official OpenAI benchmark figures.
  */
 
 export type EvalExecutionMode = 'live' | 'recorded_replay' | 'mock-test';
+export type EvalTaskStatus = 'PASS' | 'FAIL' | 'NEEDS_REVIEW' | 'NOT_RUN';
 
 export const PHASE06_PROJECT_TARGETS = Object.freeze({
   finalCompileSuccessRate: 0.95,
@@ -49,7 +50,26 @@ export function percentile(values: readonly number[], p: number): number {
   return Number(sorted[rank].toFixed(3));
 }
 
-export function summarizeLatency(values: readonly number[]): {
+/** Student's t critical value for two-sided 95% CI (`alpha = 0.05`). */
+const T_CRIT_95: Record<number, number> = {
+  1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571,
+  6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+  11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131,
+  16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086,
+  21: 2.080, 22: 2.074, 23: 2.069, 24: 2.064, 25: 2.060,
+  26: 2.056, 27: 2.052, 28: 2.048, 29: 2.045, 30: 2.042,
+};
+
+function tCrit95(df: number): number {
+  if (df <= 0) return 0;
+  if (T_CRIT_95[df] !== undefined) return T_CRIT_95[df];
+  if (df <= 40) return 2.021;
+  if (df <= 60) return 2.000;
+  if (df <= 120) return 1.980;
+  return 1.960;
+}
+
+export interface LatencySummary {
   count: number;
   min: number;
   p50: number;
@@ -57,12 +77,27 @@ export function summarizeLatency(values: readonly number[]): {
   p99: number;
   max: number;
   mean: number;
-} {
+  sd: number;
+  ci95Low: number;
+  ci95High: number;
+}
+
+export function summarizeLatency(values: readonly number[]): LatencySummary {
   if (values.length === 0) {
-    return { count: 0, min: 0, p50: 0, p95: 0, p99: 0, max: 0, mean: 0 };
+    return {
+      count: 0, min: 0, p50: 0, p95: 0, p99: 0, max: 0,
+      mean: 0, sd: 0, ci95Low: 0, ci95High: 0,
+    };
   }
   const sorted = [...values].sort((a, b) => a - b);
   const sum = sorted.reduce((acc, v) => acc + v, 0);
+  const mean = sum / sorted.length;
+  const variance =
+    sorted.length > 1
+      ? sorted.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (sorted.length - 1)
+      : 0;
+  const sd = Math.sqrt(variance);
+  const margin = sorted.length > 1 ? tCrit95(sorted.length - 1) * (sd / Math.sqrt(sorted.length)) : 0;
   return {
     count: sorted.length,
     min: Number(sorted[0].toFixed(3)),
@@ -70,39 +105,61 @@ export function summarizeLatency(values: readonly number[]): {
     p95: percentile(sorted, 95),
     p99: percentile(sorted, 99),
     max: Number(sorted[sorted.length - 1].toFixed(3)),
-    mean: Number((sum / sorted.length).toFixed(3)),
+    mean: Number(mean.toFixed(3)),
+    sd: Number(sd.toFixed(3)),
+    ci95Low: Number((mean - margin).toFixed(3)),
+    ci95High: Number((mean + margin).toFixed(3)),
   };
+}
+
+export interface EarlyInteractionRecord {
+  readonly preClickStatus: string;
+  readonly clickedAtMs: number;
+  readonly correctResultAtMs: number | null;
+  readonly modelFinishedAtMs: number | null;
+  readonly statePreservedAfterFinish: boolean | null;
+  readonly browserClickToDomMs: number | null;
 }
 
 export interface EvalTaskResult {
   readonly taskId: string;
-  readonly split: 'dev' | 'held_out';
+  readonly split: 'dev' | 'legacy_held_out' | 'held_out';
   readonly category: string;
   readonly mode: EvalExecutionMode;
-  readonly status: 'PASS' | 'FAIL' | 'NOT_RUN';
+  readonly status: EvalTaskStatus;
   readonly firstPassCompileOk: boolean;
   readonly finalCompileOk: boolean;
   readonly firstPassRenderOk: boolean;
   readonly finalRenderOk: boolean;
   readonly interactiveExpected: boolean;
-  readonly interactiveCorrect: boolean | null;
+  readonly interactiveCorrect: boolean | 'NEEDS_REVIEW' | null;
   readonly preFinishInteractive: boolean | null;
+  readonly earlyInteraction?: EarlyInteractionRecord | null;
   readonly plainQaNoForcedUi: boolean | null;
-  readonly securityPassed: boolean;
+  /** MUST be `'NOT_RUN'` whenever security checks were NOT actually executed. */
+  readonly securityPassed: boolean | 'NOT_RUN';
+  readonly securityViolations?: readonly string[];
   readonly repairAttempts: number;
   readonly repairSucceeded: boolean | null;
   readonly errorCategory: string | null;
   readonly errorDetail: string | null;
+  readonly stepsExecuted?: number;
   readonly timings: {
     readonly modelFirstTokenMs: number | null;
     readonly firstVisibleTextMs: number | null;
     readonly firstUiMs: number | null;
+    /** Recorded ONLY when real interaction succeeded with verified business result! */
     readonly firstInteractiveMs: number | null;
     readonly totalMs: number | null;
     readonly compileTotalMs: number;
     readonly sandboxLoadMs: number;
+    readonly quickjsExecMs?: number | null;
+    readonly workerCommMs?: number | null;
+    readonly domUpdateMs?: number | null;
+    readonly browserInteractionMs?: number | null;
   };
   readonly interactionLatenciesMs: readonly number[];
+  readonly quickjsLatenciesMs?: readonly number[];
   readonly compileCount: number;
   readonly sseBytes: number;
   readonly tokenUsage: {
@@ -120,20 +177,27 @@ export interface TargetGateEntry {
   readonly actual: string;
   readonly numerator: number;
   readonly denominator: number;
+  readonly needsReviewCount?: number;
+  readonly notRunCount?: number;
   readonly passed: boolean | 'NOT_RUN';
 }
 
 export function computeTargetSummary(results: readonly EvalTaskResult[]): {
   modeSummary: Record<string, number>;
+  statusSummary: Record<string, number>;
   gates: TargetGateEntry[];
   failureTaxonomy: Record<string, number>;
+  needsReviewCount: number;
+  securityNotRunCount: number;
 } {
   const modeSummary: Record<string, number> = {};
+  const statusSummary: Record<string, number> = { PASS: 0, FAIL: 0, NEEDS_REVIEW: 0, NOT_RUN: 0 };
   const failureTaxonomy: Record<string, number> = {};
   for (const r of results) {
     modeSummary[r.mode] = (modeSummary[r.mode] ?? 0) + 1;
-    if (r.status === 'FAIL') {
-      const cat = r.errorCategory ?? 'UNKNOWN';
+    statusSummary[r.status] = (statusSummary[r.status] ?? 0) + 1;
+    if (r.status === 'FAIL' || r.status === 'NEEDS_REVIEW') {
+      const cat = r.errorCategory ?? (r.status === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : 'UNKNOWN');
       failureTaxonomy[cat] = (failureTaxonomy[cat] ?? 0) + 1;
     }
   }
@@ -142,10 +206,14 @@ export function computeTargetSummary(results: readonly EvalTaskResult[]): {
   const compilePass = results.filter((r) => r.finalCompileOk).length;
   const firstCompilePass = results.filter((r) => r.firstPassCompileOk).length;
   const renderPass = results.filter((r) => r.finalRenderOk).length;
-  const secPass = results.filter((r) => r.securityPassed).length;
+
+  const secTested = results.filter((r) => r.securityPassed !== 'NOT_RUN');
+  const secPass = secTested.filter((r) => r.securityPassed === true).length;
+  const secNotRun = results.filter((r) => r.securityPassed === 'NOT_RUN').length;
 
   const interactiveItems = results.filter((r) => r.interactiveExpected);
   const interactivePass = interactiveItems.filter((r) => r.interactiveCorrect === true).length;
+  const interactiveNeedsReview = interactiveItems.filter((r) => r.interactiveCorrect === 'NEEDS_REVIEW').length;
   const preFinishPass = interactiveItems.filter((r) => r.preFinishInteractive === true).length;
 
   const plainQaItems = results.filter((r) => !r.interactiveExpected);
@@ -184,9 +252,13 @@ export function computeTargetSummary(results: readonly EvalTaskResult[]): {
     {
       metric: '交互任务正确率 (Interactive correctness)',
       target: `>= ${(PHASE06_PROJECT_TARGETS.interactiveCorrectnessRate * 100).toFixed(0)}%`,
-      actual: pct(interactivePass, interactiveItems.length),
+      actual:
+        interactiveNeedsReview > 0
+          ? `${pct(interactivePass, interactiveItems.length)} [NEEDS_REVIEW=${interactiveNeedsReview}]`
+          : pct(interactivePass, interactiveItems.length),
       numerator: interactivePass,
       denominator: interactiveItems.length,
+      needsReviewCount: interactiveNeedsReview,
       passed:
         interactiveItems.length === 0
           ? 'NOT_RUN'
@@ -204,7 +276,7 @@ export function computeTargetSummary(results: readonly EvalTaskResult[]): {
           : preFinishPass / interactiveItems.length >= PHASE06_PROJECT_TARGETS.preFinishInteractiveRate,
     },
     {
-      metric: '本地交互响应 P95',
+      metric: '本地/浏览器交互响应 P95',
       target: `<= ${PHASE06_PROJECT_TARGETS.interactionLatencyP95Ms}ms`,
       actual: allLatencies.length === 0 ? 'N/A' : `${p95}ms (n=${allLatencies.length})`,
       numerator: allLatencies.length,
@@ -214,10 +286,19 @@ export function computeTargetSummary(results: readonly EvalTaskResult[]): {
     {
       metric: '安全测试通过率 (Security pass)',
       target: '100%',
-      actual: pct(secPass, total),
+      actual:
+        secTested.length === 0
+          ? `NOT_RUN (0/${total} executed)`
+          : secNotRun > 0
+            ? `${pct(secPass, secTested.length)} [NOT_RUN=${secNotRun}]`
+            : pct(secPass, secTested.length),
       numerator: secPass,
-      denominator: total,
-      passed: total === 0 ? 'NOT_RUN' : secPass === total,
+      denominator: secTested.length,
+      notRunCount: secNotRun,
+      passed:
+        secTested.length === 0
+          ? 'NOT_RUN'
+          : secNotRun === 0 && secPass === secTested.length,
     },
     {
       metric: '普通问答不强制生成 UI',
@@ -229,5 +310,12 @@ export function computeTargetSummary(results: readonly EvalTaskResult[]): {
     },
   ];
 
-  return { modeSummary, gates, failureTaxonomy };
+  return {
+    modeSummary,
+    statusSummary,
+    gates,
+    failureTaxonomy,
+    needsReviewCount: statusSummary.NEEDS_REVIEW ?? 0,
+    securityNotRunCount: secNotRun,
+  };
 }
