@@ -11,7 +11,7 @@ const props = defineProps<{
 }>();
 
 const styleObj = computed(() => ({
-  gap: `${typeof props.gap === 'number' ? props.gap : 10}px`,
+  gap: `${typeof props.gap === 'number' ? props.gap : props.variant === 'card' ? 16 : 12}px`,
   padding: typeof props.padding === 'number' ? `${props.padding}px` : undefined,
   alignItems: props.align || undefined,
 }));

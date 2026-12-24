@@ -271,31 +271,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="p3-shell">
+  <div class="p3-shell" :class="{ 'is-chat': activeView === 'chat' }">
     <header class="p3-header">
-      <div>
-        <span class="p3-badge">Phase 05</span>
-        <h1>GenUI Ω Rebuild · End-to-End Streaming Generation Workbench</h1>
-        <p class="p3-sub">
+      <div class="p3-brand">
+        <span class="p3-badge">GenUI Ω</span>
+        <h1>Intelligent UI Streaming Workbench</h1>
+        <p v-if="activeView === 'lab'" class="p3-sub">
           <code>{{ CURRENT_PROTOCOL_VERSION.tag }}</code> · <code>{{ RESPONSE_FORMAT_VERSION }}</code> ·
-          OpenAI/DeepSeek Streaming · Formal SSE Lifecycle &amp; Resume · QuickJS Worker · Copy-on-Write Reconciler
+          QuickJS Worker · Copy-on-Write Reconciler
         </p>
-        <div style="display: flex; gap: 6px; margin-top: 8px">
+      </div>
+      <div class="p3-header-right">
+        <div class="p3-view-switch" role="tablist">
           <button
-            class="iui-btn iui-btn--sm"
-            :class="activeView === 'chat' ? 'iui-btn--primary' : 'iui-btn--ghost'"
+            class="p3-view-btn"
+            :class="{ 'is-active': activeView === 'chat' }"
             data-testid="tab-chat-workbench"
             @click="activeView = 'chat'"
           >
-            Conversational Workbench (Phase 05)
+            Chat
           </button>
           <button
-            class="iui-btn iui-btn--sm"
-            :class="activeView === 'lab' ? 'iui-btn--primary' : 'iui-btn--ghost'"
+            class="p3-view-btn"
+            :class="{ 'is-active': activeView === 'lab' }"
             data-testid="tab-runtime-lab"
             @click="activeView = 'lab'"
           >
-            Runtime &amp; Reconciler Lab (Phase 03–04)
+            Runtime Lab
           </button>
         </div>
       </div>
@@ -429,35 +431,79 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding-bottom: 20px;
 }
+.p3-shell.is-chat {
+  height: 100dvh;
+  overflow: hidden;
+  gap: 0;
+  padding-bottom: 0;
+}
 .p3-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 10px 22px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+.p3-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.p3-view-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f0f2f5;
+  gap: 2px;
+}
+.p3-view-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #525866;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.p3-view-btn.is-active {
   background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  color: #0d0d0d;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 .p3-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  color: #0369a1;
-  background: #e0f2fe;
+  color: #047857;
+  background: rgba(16, 163, 127, 0.1);
   padding: 2px 8px;
   border-radius: 999px;
-  margin-bottom: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 .p3-header h1 {
+  display: inline;
   margin: 0;
-  font-size: 18px;
-  color: #0f172a;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #0d0d0d;
+  vertical-align: middle;
 }
 .p3-sub {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: #475569;
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: #868c98;
 }
 .p3-actions {
   display: flex;

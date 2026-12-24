@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +24,13 @@ const emit = defineEmits<{
 const isDragging = ref(false);
 const localValue = ref<number>(props.value ?? props.min ?? 0);
 const pendingEchoes: number[] = [];
+
+const fillPct = computed(() => {
+  const lo = Number(props.min ?? 0);
+  const hi = Number(props.max ?? 100);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return 0;
+  return Math.max(0, Math.min(100, ((localValue.value - lo) / (hi - lo)) * 100));
+});
 
 watch(
   () => props.value,
@@ -72,28 +79,39 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="iui-slider" :data-iui-id="id" data-iui-component="Slider">
+  <div
+    class="iui-slider"
+    :class="{ 'is-dragging': isDragging }"
+    :data-iui-id="id"
+    data-iui-component="Slider"
+  >
     <div class="iui-slider__header">
       <label class="iui-field-label">{{ label ?? 'Slider' }}</label>
       <span v-if="showValue !== false" class="iui-slider__val">
         {{ localValue }}{{ unit ? (unit === '%' ? '%' : ` ${unit}`) : '' }}
       </span>
     </div>
-    <input
-      type="range"
-      class="iui-slider__input"
-      :min="min ?? 0"
-      :max="max ?? 100"
-      :step="step ?? 1"
-      :value="localValue"
-      :disabled="Boolean(disabled)"
-      :aria-label="label ?? id ?? 'Slider'"
-      @pointerdown="onPointerDown"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
-      @blur="onPointerUp"
-      @input="onInput"
-      @change="onInput"
-    />
+    <div class="iui-slider__stage">
+      <div class="iui-slider__rail">
+        <div class="iui-slider__fill" :style="{ width: `${fillPct}%` }" aria-hidden="true"></div>
+        <input
+          type="range"
+          class="iui-slider__input"
+          style="position: absolute; inset: -8px 0"
+          :min="min ?? 0"
+          :max="max ?? 100"
+          :step="step ?? 1"
+          :value="localValue"
+          :disabled="Boolean(disabled)"
+          :aria-label="label ?? id ?? 'Slider'"
+          @pointerdown="onPointerDown"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+          @blur="onPointerUp"
+          @input="onInput"
+          @change="onInput"
+        />
+      </div>
+    </div>
   </div>
 </template>

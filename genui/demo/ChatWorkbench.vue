@@ -53,10 +53,10 @@ interface ChatTurn {
 }
 
 const QUICK_PROMPTS = [
-  { label: 'A 宿舍预算', scenario: 'dorm_budget', text: '帮我做一个宿舍开学采购预算计算器，预算可以调整，并实时显示剩余金额。' },
-  { label: 'C 复利图表', scenario: 'compound_interest', text: '帮我制作一个复利计算器，调整本金、年利率和投资时间后实时更新图表。' },
-  { label: 'G 双计算器+图', scenario: 'mixed_dual_calc', text: '同一回答同时包含文本说明、两个独立计算器和一个联动图表。' },
-  { label: 'H 普通问答', scenario: 'plain_qa', text: '解释为什么增量编译能提升流式渲染性能？' },
+  { label: '宿舍预算', scenario: 'dorm_budget', text: '帮我做一个宿舍开学采购预算计算器，预算可以调整，并实时显示剩余金额。' },
+  { label: '复利图表', scenario: 'compound_interest', text: '帮我制作一个复利计算器，调整本金、年利率和投资时间后实时更新图表。' },
+  { label: '双计算器+图', scenario: 'mixed_dual_calc', text: '同一回答同时包含文本说明、两个独立计算器和一个联动图表。' },
+  { label: '普通问答', scenario: 'plain_qa', text: '解释为什么增量编译能提升流式渲染性能？' },
 ];
 
 const FAULT_OPTIONS: Array<{ value: NonNullable<GenerationStartRequest['mockFault']>; label: string }> = [
@@ -79,7 +79,7 @@ const providerMode = ref<'auto' | 'mock'>('auto');
 const selectedFault = ref<NonNullable<GenerationStartRequest['mockFault']>>('none');
 const selectedMockScenario = ref<string>('dorm_budget');
 const promptInput = ref('');
-const showDebug = ref(true);
+const showDebug = ref(false);
 const turns = ref<ChatTurn[]>([]);
 const selectedTurnKey = ref<string | null>(null);
 const messagesEl = ref<HTMLElement | null>(null);
@@ -165,14 +165,26 @@ function buildStreamCallbacks(turn: ChatTurn, key: string) {
         if (!host) return;
         try {
           await host.applyProgramUpdate(program, { lane: 'streaming' });
+          // Clear transient validation errors once a newer valid program renders cleanly
+          if (!recoveryRenderFailed && turn.errorCode) {
+            turn.errorCode = null;
+            turn.errorMessage = null;
+          }
         } catch (err) {
           const rtErr = err as RuntimeError;
           const errCode = rtErr.errorCode ?? 'RENDER_ERROR';
           const errMsg = rtErr.message ?? String(err);
-          turn.errorCode = errCode;
-          turn.errorMessage = meta.resynced
-            ? `Recovery snapshot render failed: ${errMsg}`
-            : errMsg;
+          const isMidStream =
+            turn.status === 'CREATED' ||
+            turn.status === 'GENERATING' ||
+            turn.status === 'STREAMING';
+          // Preserve last valid UI silently during transient mid-stream frames; surface fatal or post-finish errors
+          if (meta.resynced || !isMidStream) {
+            turn.errorCode = errCode;
+            turn.errorMessage = meta.resynced
+              ? `Recovery snapshot render failed: ${errMsg}`
+              : errMsg;
+          }
           if (meta.resynced) {
             recoveryRenderFailed = true;
             turn.status = 'FAILED';
@@ -292,6 +304,7 @@ async function sendPrompt(overrideText?: string, overrideScenario?: string) {
     mockScenario: overrideScenario ?? selectedMockScenario.value,
     mockFault: providerMode.value === 'mock' ? selectedFault.value : 'none',
     coalesceMs: 35,
+    maxTokens: 4096,
     maxRepairAttempts: 1,
   };
 
@@ -443,10 +456,81 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div ref="messagesEl" class="cw-messages" data-testid="chat-messages">
-          <div v-if="turns.length === 0" class="cw-empty">
-            输入任意自然语言问题开始生成式 UI 对话。<br />
-            <small>未配置真实 LLM Key 时选择 Live 模式会明确报 <code>PROVIDER_UNCONFIGURED</code>，绝不静默伪造回答；如需确定性网络故障测试请显式切换 <code>Mock Fault Test</code>。</small>
+        <div class="cw-messages" ref="messagesEl" data-testid="chat-messages">
+          <div v-if="turns.length === 0" class="cw-hero">
+            <div class="cw-hero-mark" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v3" />
+                <path d="M12 18v3" />
+                <path d="m4.9 4.9 2.1 2.1" />
+                <path d="m17 17 2.1 2.1" />
+                <path d="M3 12h3" />
+                <path d="M18 12h3" />
+                <circle cx="12" cy="12" r="4" />
+              </svg>
+            </div>
+            <h2 class="cw-hero-title">今天想一起构建什么？</h2>
+            <p class="cw-hero-sub">
+              直接用自然语言提问，模型将边生成边在 QuickJS 沙箱中实时编排折线图、环形图、对比表与交互式计算器。
+            </p>
+            <div class="cw-hero-grid">
+              <button
+                type="button"
+                class="cw-hero-card"
+                @click="sendPrompt('帮我算一下每月存 2000 元、年化 3.5%，10 年后能攒多少，用折线图对比本金与复利总额，并附上关键年份明细表')"
+              >
+                <span class="cw-hero-card-ico is-emerald" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 3v18h18" />
+                    <path d="m19 9-5 5-4-4-3 3" />
+                  </svg>
+                </span>
+                <strong>复利定投模拟</strong>
+                <span>平滑曲线对比本金与收益</span>
+              </button>
+              <button
+                type="button"
+                class="cw-hero-card"
+                @click="sendPrompt('下周 4 个朋友去露营，帮我做个 AA 分摊计算器，用环形图展示费用构成，并能勾选每人参加哪些项目')"
+              >
+                <span class="cw-hero-card-ico is-blue" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+                    <path d="M22 12A10 10 0 0 0 12 2v10z" />
+                  </svg>
+                </span>
+                <strong>露营 AA 分摊</strong>
+                <span>环形占比图 + 多人勾选清单</span>
+              </button>
+              <button
+                type="button"
+                class="cw-hero-card"
+                @click="sendPrompt('帮我做一个大学生活费月度预算规划器，用标签切换省钱/均衡/舒适模式，配环形图和明细表格')"
+              >
+                <span class="cw-hero-card-ico is-indigo" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="14" x="3" y="5" rx="2" />
+                    <path d="M3 10h18" />
+                  </svg>
+                </span>
+                <strong>月度预算规划</strong>
+                <span>磁吸切换方案 + 支出结构图</span>
+              </button>
+              <button
+                type="button"
+                class="cw-hero-card"
+                @click="sendPrompt('给我做一个番茄钟倒计时计划表，可以切换工作时长和休息时长，显示进度')"
+              >
+                <span class="cw-hero-card-ico is-amber" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </span>
+                <strong>番茄专注工作台</strong>
+                <span>真实每秒倒计时环 + 轮次计划表</span>
+              </button>
+            </div>
           </div>
           <article
             v-for="turn in turns"
@@ -486,7 +570,21 @@ onBeforeUnmount(() => {
                     data-testid="btn-regenerate"
                     @click.stop="regenerateTurn(turn)"
                   >
-                    Regenerate
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                    <span>Regenerate</span>
                   </button>
                 </div>
               </div>
@@ -510,17 +608,38 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
-        <form class="cw-composer" @submit.prevent="sendPrompt()">
-          <input
-            v-model="promptInput"
-            class="iui-input cw-composer-input"
-            data-testid="chat-input"
-            placeholder="输入任意自然语言需求（例如：做一个宿舍预算计算器 / 解释二叉树）…"
-          />
-          <button type="submit" class="iui-btn iui-btn--primary" data-testid="btn-send-chat">
-            Send
-          </button>
-        </form>
+        <div class="cw-composer-wrap">
+          <form class="cw-composer" @submit.prevent="sendPrompt()">
+            <input
+              v-model="promptInput"
+              class="iui-input cw-composer-input"
+              data-testid="chat-input"
+              placeholder="输入任意自然语言需求（例如：做一个宿舍预算计算器 / 解释二叉树）…"
+            />
+            <button
+              type="submit"
+              class="iui-btn iui-btn--primary cw-send-btn"
+              data-testid="btn-send-chat"
+              aria-label="Send"
+              title="Send"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m12 19 0-14" />
+                <path d="m5 12 7-7 7 7" />
+              </svg>
+            </button>
+          </form>
+        </div>
       </div>
 
       <!-- Developer debug drawer (strictly separated from user UI) -->
@@ -562,8 +681,11 @@ onBeforeUnmount(() => {
 .cw-root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 0 20px 20px;
+  gap: 8px;
+  padding: 10px 20px 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .cw-topbar {
   display: flex;
@@ -571,10 +693,13 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 4px 2px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 .cw-status-group {
   display: flex;
@@ -583,124 +708,397 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .cw-pill {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 3px 10px;
   border-radius: 999px;
+  letter-spacing: 0.01em;
 }
-.cw-pill.is-live { background: #dcfce7; color: #166534; }
-.cw-pill.is-mock { background: #fef3c7; color: #92400e; }
-.cw-pill.is-warn { background: #fee2e2; color: #991b1b; }
-.cw-sel { width: auto; padding: 4px 8px; font-size: 12px; }
+.cw-pill.is-live {
+  background: rgba(16, 163, 127, 0.12);
+  color: #047857;
+}
+.cw-pill.is-mock {
+  background: #fef3c7;
+  color: #92400e;
+}
+.cw-pill.is-warn {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.cw-sel {
+  width: auto;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  border-radius: 999px;
+  border-color: rgba(15, 23, 42, 0.08);
+  background-color: #f4f5f7;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+}
 .cw-layout {
+  flex: 1;
   display: grid;
   grid-template-columns: 1fr;
-  gap: 12px;
+  gap: 16px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 .cw-layout.has-debug {
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.9fr);
+  max-width: 1360px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.9fr);
 }
 .cw-main {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  padding: 12px;
-  min-height: 540px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 4px 4px 0;
+  min-height: 0;
+  overflow: hidden;
 }
-.cw-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cw-layout.has-debug .cw-main {
+  max-width: none;
+}
+.cw-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  flex: none;
+}
+.cw-quick .iui-btn {
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #475569;
+  font-size: 12.5px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.cw-quick .iui-btn:hover {
+  background: #f3f4f6;
+  color: #0d0d0d;
+  border-color: rgba(15, 23, 42, 0.14);
+}
 .cw-messages {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
   overflow-y: auto;
-  max-height: 560px;
-  padding: 4px 2px;
+  padding: 18px 6px 40px;
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18px, #000 calc(100% - 14px), transparent 100%);
 }
 .cw-empty {
-  color: #64748b;
-  font-size: 13px;
+  color: #525866;
+  font-size: 15px;
+  font-weight: 500;
   text-align: center;
-  padding: 48px 16px;
+  padding: 88px 24px 64px;
+  line-height: 1.7;
 }
-.cw-turn { display: flex; flex-direction: column; gap: 6px; }
-.cw-turn.is-selected .cw-assistant-card { border-color: #0284c7; }
-.cw-user-bubble {
-  align-self: flex-end;
-  max-width: 80%;
-  background: #0f172a;
-  color: #f8fafc;
-  padding: 8px 12px;
-  border-radius: 10px 10px 2px 10px;
-  font-size: 13px;
+.cw-empty small {
+  display: inline-block;
+  margin-top: 8px;
+  color: #868c98;
+  font-size: 12.5px;
+  font-weight: 400;
 }
-.cw-assistant-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 10px;
+.cw-empty code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.055);
+  font-family: var(--g-mono);
+  font-size: 11.5px;
+  color: #334155;
+}
+.cw-turn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: #f8fafc;
+  gap: 10px;
+  animation: iuiFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cw-user-bubble {
+  align-self: flex-end;
+  max-width: 78%;
+  background: #14161a;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 20px 20px 6px 20px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.22);
+}
+/* 取消多余边框套娃：AI 回复直接舒展铺开在纯净画布上 */
+.cw-assistant-card {
+  border: none;
+  border-radius: 0;
+  padding: 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: transparent;
+}
+.cw-turn.is-selected .cw-assistant-card {
+  border-color: transparent;
 }
 .cw-turn-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
-.cw-turn-actions { margin-left: auto; display: flex; gap: 6px; }
+.cw-turn-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  opacity: 0.78;
+  transition: opacity 0.16s ease;
+}
+.cw-turn:hover .cw-turn-actions {
+  opacity: 1;
+}
 .cw-state-tag {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #e2e8f0;
-  color: #334155;
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eceef2;
+  color: #475569;
+  letter-spacing: 0.02em;
 }
-.cw-state-tag.is-streaming, .cw-state-tag.is-generating { background: #fef3c7; color: #92400e; }
-.cw-state-tag.is-completed { background: #dcfce7; color: #166534; }
-.cw-state-tag.is-failed { background: #fee2e2; color: #991b1b; }
-.cw-state-tag.is-cancelled { background: #e2e8f0; color: #475569; }
-.cw-meta-text { font-size: 11px; color: #64748b; }
-.cw-meta-tag { font-size: 10px; background: #e0f2fe; color: #0369a1; padding: 1px 6px; border-radius: 4px; }
-.cw-composer { display: flex; gap: 8px; }
-.cw-composer-input { flex: 1; }
-.cw-debug {
-  background: #0f172a;
-  color: #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
+.cw-state-tag.is-streaming,
+.cw-state-tag.is-generating {
+  background: rgba(16, 163, 127, 0.12);
+  color: #047857;
+}
+.cw-state-tag.is-completed {
+  background: rgba(16, 163, 127, 0.1);
+  color: #047857;
+}
+.cw-state-tag.is-failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.cw-state-tag.is-cancelled {
+  background: #eceef2;
+  color: #64748b;
+}
+.cw-meta-text {
+  font-size: 11.5px;
+  color: #868c98;
+}
+.cw-meta-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(2, 132, 199, 0.1);
+  color: #0369a1;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+}
+.cw-hero {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 11px;
-  max-height: 680px;
-  overflow: auto;
+  align-items: center;
+  text-align: center;
+  padding: 56px 16px 32px;
+  gap: 12px;
+  animation: iuiFadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.cw-debug-title { font-size: 13px; font-weight: 700; color: #38bdf8; }
-.cw-debug-kv { display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
-.cw-debug-section { border-top: 1px solid #334155; padding-top: 8px; }
-.cw-debug-sub { font-weight: 700; color: #94a3b8; margin-bottom: 4px; }
+.cw-hero-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #10a37f 0%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 26px -10px rgba(16, 163, 127, 0.45);
+}
+.cw-hero-title {
+  margin: 4px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #0d0d0d;
+}
+.cw-hero-sub {
+  margin: 0;
+  max-width: 480px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #6b7280;
+}
+.cw-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 620px;
+  margin-top: 16px;
+}
+.cw-hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  cursor: pointer;
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cw-hero-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(16, 163, 127, 0.32);
+  box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.12);
+}
+.cw-hero-card strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: #0d0d0d;
+  margin-top: 4px;
+}
+.cw-hero-card span:last-child {
+  font-size: 12.5px;
+  color: #6b7280;
+}
+.cw-hero-card-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cw-hero-card-ico.is-emerald { background: rgba(16, 163, 127, 0.11); color: #047857; }
+.cw-hero-card-ico.is-blue { background: rgba(59, 130, 246, 0.11); color: #1d4ed8; }
+.cw-hero-card-ico.is-indigo { background: rgba(99, 102, 241, 0.11); color: #4338ca; }
+.cw-hero-card-ico.is-amber { background: rgba(245, 158, 11, 0.13); color: #b45309; }
+.cw-composer-wrap {
+  flex: none;
+  padding: 8px 0 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #ffffff 38%);
+}
+.cw-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 7px 7px 16px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  border-radius: 26px;
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    0 14px 32px -16px rgba(15, 23, 42, 0.14);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.cw-composer:focus-within {
+  border-color: rgba(16, 163, 127, 0.45);
+  box-shadow:
+    0 0 0 4px rgba(16, 163, 127, 0.1),
+    0 16px 36px -14px rgba(15, 23, 42, 0.16);
+}
+.cw-composer-input {
+  flex: 1;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 4px !important;
+  height: 38px;
+  font-size: 14.5px;
+}
+.cw-send-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  flex: none;
+}
+.cw-debug {
+  position: sticky;
+  top: 12px;
+  background: #111318;
+  color: #e2e8f0;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 11.5px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  box-shadow: 0 18px 40px -16px rgba(15, 23, 42, 0.4);
+}
+.cw-debug-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #34d399;
+}
+.cw-debug-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+.cw-debug-kv strong {
+  color: #f8fafc;
+}
+.cw-debug-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+}
+.cw-debug-sub {
+  font-weight: 650;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
 .cw-pre {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  background: #1e293b;
-  padding: 6px;
-  border-radius: 6px;
-  max-height: 180px;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 8px 10px;
+  border-radius: 10px;
+  max-height: 200px;
   overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-family: var(--g-mono);
+  font-size: 10.5px;
 }
 .cw-log {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-family: var(--g-mono);
+  font-size: 10.5px;
   color: #cbd5e1;
-  padding: 1px 0;
+  padding: 2px 0;
+}
+@media (max-width: 900px) {
+  .cw-layout.has-debug {
+    grid-template-columns: 1fr;
+  }
+  .cw-root {
+    padding: 0 12px 14px;
+  }
+  .cw-user-bubble {
+    max-width: 90%;
+  }
 }
 </style>

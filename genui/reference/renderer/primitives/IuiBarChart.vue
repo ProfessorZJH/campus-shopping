@@ -32,6 +32,16 @@ const maxVal = computed(() => {
   return Math.max(1, ...normalized.value.map((x) => x.value));
 });
 
+const peakValue = computed(() =>
+  normalized.value.length > 0 ? Math.max(...normalized.value.map((x) => x.value)) : 0,
+);
+
+function formatNum(v: number): string {
+  return Number.isInteger(v)
+    ? v.toLocaleString('en-US')
+    : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
 function handleSelect(item: ChartItem, index: number) {
   if (!props.eventId) return;
   emit('dispatch', props.eventId, { label: item.label, value: item.value, index });
@@ -40,7 +50,10 @@ function handleSelect(item: ChartItem, index: number) {
 
 <template>
   <div class="iui-barchart" :data-iui-id="id" data-iui-component="BarChart">
-    <div v-if="title" class="iui-barchart__title">{{ title }}</div>
+    <div v-if="title" class="iui-barchart__head">
+      <div class="iui-barchart__title">{{ title }}</div>
+      <span v-if="normalized.length > 0" class="iui-barchart__count">{{ normalized.length }} 项</span>
+    </div>
     <button
       v-for="(item, idx) in normalized"
       :key="item.label + idx"
@@ -49,19 +62,25 @@ function handleSelect(item: ChartItem, index: number) {
       :class="{
         'is-interactive': Boolean(eventId),
         'is-selected': selectedLabel === item.label,
+        'is-peak': item.value === peakValue && peakValue > 0,
       }"
       :data-bar-label="item.label"
       :aria-pressed="selectedLabel === item.label"
       @click="handleSelect(item, idx)"
     >
       <div class="iui-barchart__meta">
-        <span class="iui-barchart__label">{{ item.label }}</span>
-        <span class="iui-barchart__val">{{ item.value }}{{ unit ? ` ${unit}` : '' }}</span>
+        <span class="iui-barchart__label">
+          <span class="iui-barchart__rank">{{ idx + 1 }}</span>
+          <span>{{ item.label }}</span>
+        </span>
+        <span class="iui-barchart__val">
+          {{ formatNum(item.value) }}{{ unit ? ` ${unit}` : '' }}
+        </span>
       </div>
       <div class="iui-barchart__track">
         <div
           class="iui-barchart__bar"
-          :style="{ width: `${Math.min(100, Math.max(0, (item.value / maxVal) * 100))}%` }"
+          :style="{ width: `${Math.min(100, Math.max(2, (item.value / maxVal) * 100))}%` }"
         />
       </div>
     </button>

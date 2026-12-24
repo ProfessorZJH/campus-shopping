@@ -14,8 +14,15 @@ import IuiSelect from './primitives/IuiSelect.vue';
 import IuiCheckbox from './primitives/IuiCheckbox.vue';
 import IuiMetric from './primitives/IuiMetric.vue';
 import IuiProgress from './primitives/IuiProgress.vue';
+import IuiSegmentedProgress from './primitives/IuiSegmentedProgress.vue';
+import IuiTimer from './primitives/IuiTimer.vue';
 import IuiBadge from './primitives/IuiBadge.vue';
 import IuiBarChart from './primitives/IuiBarChart.vue';
+import IuiLineChart from './primitives/IuiLineChart.vue';
+import IuiDonutChart from './primitives/IuiDonutChart.vue';
+import IuiTable from './primitives/IuiTable.vue';
+import IuiTabs from './primitives/IuiTabs.vue';
+import IuiSwitch from './primitives/IuiSwitch.vue';
 import IuiDivider from './primitives/IuiDivider.vue';
 import IuiAlert from './primitives/IuiAlert.vue';
 import IuiAsyncResource from './primitives/IuiAsyncResource.vue';
@@ -151,6 +158,21 @@ function forwardDispatch(eventId: string, payload?: SafePropValue) {
     v-bind="node.props"
     :id="String(node.props.id ?? node.id)"
   />
+  <IuiSegmentedProgress
+    v-else-if="node.component === 'SegmentedProgress'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+  />
+  <IuiTimer
+    v-else-if="node.component === 'Timer'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+    :on-toggle-event-id="node.events?.onToggle"
+    :on-reset-event-id="node.events?.onReset"
+    :on-skip-event-id="node.events?.onSkip"
+    :on-complete-event-id="node.events?.onComplete"
+    @dispatch="forwardDispatch"
+  />
   <IuiBadge
     v-else-if="node.component === 'Badge'"
     v-bind="node.props"
@@ -161,6 +183,35 @@ function forwardDispatch(eventId: string, payload?: SafePropValue) {
     v-bind="node.props"
     :id="String(node.props.id ?? node.id)"
     :event-id="node.events?.onSelect"
+    @dispatch="forwardDispatch"
+  />
+  <IuiLineChart
+    v-else-if="node.component === 'LineChart'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+  />
+  <IuiDonutChart
+    v-else-if="node.component === 'DonutChart'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+  />
+  <IuiTable
+    v-else-if="node.component === 'Table'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+  />
+  <IuiTabs
+    v-else-if="node.component === 'Tabs'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+    :event-id="node.events?.onChange"
+    @dispatch="forwardDispatch"
+  />
+  <IuiSwitch
+    v-else-if="node.component === 'Switch'"
+    v-bind="node.props"
+    :id="String(node.props.id ?? node.id)"
+    :event-id="node.events?.onChange"
     @dispatch="forwardDispatch"
   />
   <IuiDivider
