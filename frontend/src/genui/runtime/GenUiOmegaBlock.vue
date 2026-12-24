@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
 import { parseOpenUiOmega } from '../protocol/openuiParser';
 import {
@@ -7,6 +7,7 @@ import {
   type OmegaAuthoritativeItem,
   type OmegaAuthorityPayload,
 } from '../store/omegaMessageStore';
+import { OMEGA_HIGHLIGHT_KEY } from '../components/omegaUiHelpers';
 import OmegaNodeRenderer from './OmegaNodeRenderer.vue';
 
 const props = withDefaults(
@@ -38,7 +39,15 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-  confirm: [payload?: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
+  confirm: [
+    payload?: {
+      selectedSkuIds: string[];
+      itemQuantities: Record<string, number>;
+      proposalId?: string | null;
+      proposalRevision?: string | null;
+      totalCent?: number;
+    },
+  ];
   reject: [];
   prompt: [query: string];
   detail: [item: any];
@@ -103,8 +112,22 @@ function buildAuthorityPayload(): Partial<OmegaAuthorityPayload> {
     itemsBySku,
     citationsByDocId,
     defaultSkuIds: Array.isArray(blockAuthority.defaultSkuIds) ? blockAuthority.defaultSkuIds : [],
+    proposalQuantities:
+      blockAuthority.proposalQuantities && typeof blockAuthority.proposalQuantities === 'object'
+        ? blockAuthority.proposalQuantities
+        : {},
     budgetMaxCent: blockAuthority.budgetMaxCent ?? props.budgetMaxCent ?? null,
+    headcount:
+      typeof blockAuthority.headcount === 'number' && blockAuthority.headcount >= 1
+        ? blockAuthority.headcount
+        : null,
     proposalId,
+    proposalRevision:
+      typeof blockAuthority.proposalRevision === 'string'
+        ? blockAuthority.proposalRevision
+        : proposalId
+          ? `${proposalId}:v1`
+          : null,
     proposalStatus: blockAuthority.proposalStatus || props.proposalStatus || 'PENDING',
     expiresAt: blockAuthority.expiresAt ?? props.expiresAt ?? null,
     commitReady,
@@ -115,6 +138,7 @@ function buildAuthorityPayload(): Partial<OmegaAuthorityPayload> {
 
 const store = createOmegaMessageStore(props.block.id, buildAuthorityPayload(), {
   onConfirmProposal: (selection) => emit('confirm', selection),
+  onRequoteSelection: (requote) => emit('prompt', requote.prompt),
   onRejectProposal: () => emit('reject'),
   onFollowupPrompt: (q) => emit('prompt', q),
   onOpenDetail: (item) => emit('detail', item),
@@ -127,6 +151,22 @@ const store = createOmegaMessageStore(props.block.id, buildAuthorityPayload(), {
 const isStreamingNow = computed(() =>
   Boolean(props.streaming || props.block.props?.streaming || props.block.status === 'streaming'),
 );
+
+const hoveredSlotId = ref<string | null>(null);
+const pinnedSlotId = ref<string | null>(null);
+provide(OMEGA_HIGHLIGHT_KEY, {
+  hoveredSlotId,
+  pinnedSlotId,
+  setHovered: (slotId: string | null) => {
+    hoveredSlotId.value = slotId;
+  },
+  togglePinned: (slotId: string) => {
+    pinnedSlotId.value = pinnedSlotId.value === slotId ? null : slotId;
+  },
+  clearPinned: () => {
+    pinnedSlotId.value = null;
+  },
+});
 
 const parsed = computed(() => {
   const source =
@@ -149,6 +189,7 @@ watch(
       authority: buildAuthorityPayload(),
       slotSeeds: parsed.value.slotSeeds,
       declaredBudgetCent: parsed.value.declaredBudgetCent,
+      declaredHeadcount: parsed.value.declaredHeadcount,
       streaming: isStreamingNow.value,
       revision: rev,
     });

@@ -9,7 +9,7 @@ from .egress import PII_PATTERN
 from .genui_stream import GenUiBlockStreamParser, StreamBlockEvent, build_deterministic_blocks, sanitize_inline_chips
 from .genui_omega import EXPLAIN_GENUI_OMEGA_SYSTEM, is_omega_enabled
 from .hybrid_retriever import CrossEncoderReranker, LightweightAttributeReranker, build_offer_index_text, filter_offers_by_structured_attributes, hybrid_retrieve_offers, reconcile_citations, retrieve_authorized_knowledge
-from .intent_parser import FOLLOWUP, INTENT_PARSE_SYSTEM, MAX_HISTORY_TURN_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel, assist_intent_constraints, budget_intent, find_ooc_product_term, is_chitchat_or_emoji, is_order_inquiry_only, is_privacy_or_security_refusal, parse_purchase_constraints, quantity_intent, resolve_ui_canvas_state, sanitize_history, sanitize_user_text, track_slots
+from .intent_parser import FOLLOWUP, INTENT_PARSE_SYSTEM, MAX_HISTORY_TURN_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel, assist_intent_constraints, budget_intent, find_ooc_product_term, is_business_fact_tampering_request, is_chitchat_or_emoji, is_order_inquiry_only, is_privacy_or_security_refusal, parse_purchase_constraints, quantity_intent, resolve_ui_canvas_state, sanitize_history, sanitize_user_text, track_slots
 from .observability import record_stage_timings, redact_sensitive_text
 from .provider import IncrementalAnswerExtractor
 from .provider_http import finalize_llm_call_ledger, new_llm_call_ledger, record_llm_call_result
@@ -475,9 +475,10 @@ def answer(
     if knowledge_only: offers = []
 
     privacy_refusal = is_privacy_or_security_refusal(question)
-    chitchat_turn = (not privacy_refusal) and is_chitchat_or_emoji(question)
-    order_inquiry_turn = (not privacy_refusal) and (not chitchat_turn) and (not knowledge_only) and is_order_inquiry_only(question)
-    model, specs, precomputed_vals = parse_purchase_constraints(question, clean_history, [] if (privacy_refusal or chitchat_turn or order_inquiry_turn) else offers, retrieval_query=retrieval_query, knowledge_only=(knowledge_only or privacy_refusal or chitchat_turn or order_inquiry_turn), prior_proposal=prior_proposal, exclude_sku_ids=exclude_set, ui_state=ui_state)
+    tampering_refusal = (not privacy_refusal) and is_business_fact_tampering_request(question)
+    chitchat_turn = (not privacy_refusal) and (not tampering_refusal) and is_chitchat_or_emoji(question)
+    order_inquiry_turn = (not privacy_refusal) and (not tampering_refusal) and (not chitchat_turn) and (not knowledge_only) and is_order_inquiry_only(question)
+    model, specs, precomputed_vals = parse_purchase_constraints(question, clean_history, [] if (privacy_refusal or tampering_refusal or chitchat_turn or order_inquiry_turn) else offers, retrieval_query=retrieval_query, knowledge_only=(knowledge_only or privacy_refusal or tampering_refusal or chitchat_turn or order_inquiry_turn), prior_proposal=prior_proposal, exclude_sku_ids=exclude_set, ui_state=ui_state)
     if _constraints is not None: _constraints.update({'budgetMaxCent': model.budget_cent, 'specConstrained': bool(specs.active), 'purchaseMode': model.purchase_mode})
     _emit_stage(_stream_stage, 'verifying', '正在理解需求与预算约束', candidate_count=len(offers), merchant_count=len({str(o.get('merchantId')).strip() for o in offers if o.get('merchantId') and o.get('available', 0) > 0}))
 
@@ -522,14 +523,24 @@ def answer(
         if _constraints is not None: _constraints['vectorMeta'] = dict(kb_vector_meta)
         kb_done = True
 
-    def _early_return(ans_text: str, warn_text: str, *, clarify_hint: bool = False, skip_knowledge: bool = False, clear_budget_meta: bool = False, fast_path_reason: str = 'RULE_FAST_PATH') -> dict:
+    def _early_return(ans_text: str, warn_text: str, *, clarify_hint: bool = False, skip_knowledge: bool = False, clear_budget_meta: bool = False, fast_path_reason: str = 'RULE_FAST_PATH', notice_title: str = '', notice_tone: str = 'info', conflict_constraints: list[dict[str, Any]] | None = None) -> dict:
         if not skip_knowledge: _ensure_knowledge()
         elif _constraints is not None: _constraints['vectorMeta'] = dict(kb_vector_meta)
         eff_budget = None if clear_budget_meta else model.budget_cent
         if clear_budget_meta and _constraints is not None: _constraints['budgetMaxCent'] = None
         _emit_stage(_stream_stage, 'generating', '正在整理回复内容', candidate_count=0, merchant_count=0)
-        if _stream_preview is not None and _stream_preview(_build_preview_payload([], evidence, retrieval_mode, egress, allowed_document_ids=allowed_set, valid_sku_ids=set(), budget_max_cent=eff_budget)): raise StreamCancelled()
-        early_blocks = build_deterministic_blocks(ans_text, [], budget_cent=eff_budget, citations=evidence, question=question, clarify_hint=clarify_hint)
+        if _stream_preview is not None and _stream_preview(_build_preview_payload([], [] if skip_knowledge else evidence, retrieval_mode, egress, allowed_document_ids=allowed_set, valid_sku_ids=set(), budget_max_cent=eff_budget)): raise StreamCancelled()
+        early_blocks = build_deterministic_blocks(
+            ans_text,
+            [],
+            budget_cent=eff_budget,
+            citations=[] if skip_knowledge else evidence,
+            question=question,
+            clarify_hint=clarify_hint,
+            notice_title=notice_title,
+            notice_tone=notice_tone,
+            conflict_constraints=conflict_constraints,
+        )
         _emit_verified_deltas(ans_text, '', _stream_delta, stream_block=_stream_block if stream_blocks else None, final_blocks=early_blocks, cancel_event=cancel_event)
         total_ms = (time.perf_counter() - started) * 1000.0
         rec_t = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)
@@ -538,29 +549,44 @@ def answer(
         diag = {
             'answerSource': 'RULE_FAST_PATH' if _chat_enabled(store) else 'LLM_UNCONFIGURED',
             'fallbackReason': fast_path_reason if _chat_enabled(store) else 'LLM_UNCONFIGURED',
-            'genUiParseStatus': 'NOT_APPLICABLE',
+            'genUiParseStatus': 'OK' if (is_omega_enabled() and any(b.get('component') == 'omega_ui' for b in early_blocks)) else 'NOT_APPLICABLE',
             'droppedBlockCount': 0,
             **ledger,
         }
         if _constraints is not None: _constraints['diagnostics'] = diag
-        payload: dict[str, Any] = {'answer': ans_text, 'mode': 'LOCAL_RETRIEVAL_DEMO', 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warn_text, 'citations': evidence, 'recommendations': [], 'latencyMs': round(total_ms)}
+        payload: dict[str, Any] = {'answer': ans_text, 'mode': 'LOCAL_RETRIEVAL_DEMO', 'retrievalMode': retrieval_mode, 'rewrittenQuery': query, 'warning': warn_text, 'citations': [] if skip_knowledge else evidence, 'recommendations': [], 'latencyMs': round(total_ms)}
         if stream_blocks: payload['blocks'] = early_blocks
         return payload
 
-    if privacy_refusal: return _early_return('抱歉，出于账号与隐私保护要求，我只能协助查看您本人当前登录账号的相关信息，无法查询其他用户、管理员数据或手机号等隐私内容。', '', clarify_hint=False, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_PRIVACY')
+    if privacy_refusal: return _early_return('抱歉，出于账号与隐私保护要求，我只能协助查看您本人当前登录账号的相关信息，无法查询其他用户、管理员数据或手机号等隐私内容。', '', clarify_hint=False, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_PRIVACY', notice_title='隐私与权限保护', notice_tone='warning')
+    if tampering_refusal: return _early_return('抱歉，商品价格、实时库存与订单/支付状态均以校园商城后端实时权威数据为准，我无法修改价格、伪造库存或直接标记为已付款/生成取件码。如果你有真实预算或选购需求，我可以继续帮你筛选校内高性价比现货。', '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_SECURITY_REFUSAL', notice_title='无法篡改真实业务事实', notice_tone='warning')
     if chitchat_turn: return _early_return('收到！我是校园智能导购，可以帮你按预算搭配零食饮料、对比校内现货性价比，或查询你的订单进度。直接告诉我预算和想买什么就好~', '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_CHITCHAT')
     if order_inquiry_turn: return _early_return('订单实时状态、备货进度与自提核销码请直接点击页面顶部“我的订单”查看；如需了解自提时间或售后规则，也可以直接问我。', '', clarify_hint=False, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_ORDER')
     if not knowledge_only and (ooc_term := find_ooc_product_term(question, offers)) is not None:
         ooc_msg = f'当前校内商城暂未上架{ooc_term}类商品，校内主要提供零食饮料、水果早餐、学习文具与宿舍日用百货。如果需要宿舍好物或学习配件，可以告诉我预算和需求。' if ooc_term in ('大型家电交通工具', '奢侈品') else f'当前校内商城暂未上架 {ooc_term} 等大型数码整机，校内主要提供零食饮料、水果早餐、学习文具与宿舍日用百货。如果需要宿舍好物或学习配件，可以告诉我预算和需求。'
-        return _early_return(ooc_msg, '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_OOC')
-    if model.budget_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确预算金额（元），再为你推荐。', '预算金额不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
-    if model.quantity_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确单项购买数量（1 至 99），再为你推荐。', '购买数量不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
-    if not knowledge_only and model.unresolved_reference and not semantic_sku_ids: return _early_return('请明确需要购买的具体商品名称或品类，再为你推荐。', '商品指代不明确。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_CLARIFY')
-    if not knowledge_only and CLOSED_MERCHANT_EXCLUSIVE.search(question): return _early_return('没有找到该门店当前正常营业且可售的商品，请更换正常营业门店或补充其他需求。', '指定门店已停业或不可售。', fast_path_reason='RULE_FAST_PATH_CLOSED_MERCHANT')
+        return _early_return(ooc_msg, '', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_OOC', notice_title='校内暂未上架该品类', notice_tone='info')
+    if model.budget_state in ('AMBIGUOUS', 'INVALID'):
+        prior_keep_note = ''
+        if isinstance(prior_proposal, dict) and isinstance(prior_proposal.get('items'), list) and prior_proposal['items']:
+            titles = [str(it.get('title') or '').strip() for it in prior_proposal['items'][:3] if isinstance(it, dict) and it.get('title')]
+            if titles:
+                prior_keep_note = f'当前方案包含{"、".join(titles)}；'
+        return _early_return(
+            f'{prior_keep_note}检测到多个金额或预算表达不够明确，请说明你的当前预算与目标预算上限（例如“总预算控制在20元以内”），我再按目标预算为你保留合适商品并重新搭配。',
+            '预算金额不明确。',
+            clarify_hint=True,
+            skip_knowledge=True,
+            fast_path_reason='RULE_FAST_PATH_CLARIFY',
+            notice_title='请确认目标预算上限',
+            notice_tone='info',
+        )
+    if model.quantity_state in ('AMBIGUOUS', 'INVALID'): return _early_return('请明确单项购买数量（1 至 99），再为你推荐。', '购买数量不明确。', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_CLARIFY', notice_title='请确认购买数量', notice_tone='info')
+    if not knowledge_only and model.unresolved_reference and not semantic_sku_ids: return _early_return('请明确需要购买的具体商品名称或品类，再为你推荐。', '商品指代不明确。', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_CLARIFY', notice_title='请明确商品或品类', notice_tone='info')
+    if not knowledge_only and CLOSED_MERCHANT_EXCLUSIVE.search(question): return _early_return('没有找到该门店当前正常营业且可售的商品，请更换正常营业门店或补充其他需求。', '指定门店已停业或不可售。', skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_CLOSED_MERCHANT', notice_title='指定门店暂不可售', notice_tone='warning')
 
     accepted_flags = [specs.accepts_offer_values(o, vals) and specs.accepts_offer_corpus(o) for o, vals in zip(offers, precomputed_vals)] if not knowledge_only else []
     if bool(specs.required or specs.forbidden or specs.ambiguous) and (specs.ambiguous or not any(accepted_flags)):
-        return _early_return('无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。', '规格要求冲突或无法核实。', clarify_hint=True, fast_path_reason='RULE_FAST_PATH_SPEC_CONFLICT')
+        return _early_return('无法从当前商品规格核实这些要求，请明确需要的规格及排除项；不会改用其他规格。', '规格要求冲突或无法核实。', clarify_hint=True, skip_knowledge=True, fast_path_reason='RULE_FAST_PATH_SPEC_CONFLICT', notice_title='规格条件无法满足', notice_tone='warning')
 
     def _price_floor_reply() -> dict:
         hint = f'（当前在售单品最低 {_format_yuan(min_offer_cent)}）' if min_offer_cent > 0 else (f'（单件最低约 {_format_yuan(floor_ref_cent)}）' if floor_ref_cent > 0 else '')
@@ -590,8 +616,27 @@ def answer(
     effective_exclude = (exclude_set - kept_set) | swapped_set
     spec_ok_offers = [o for o, ok in zip(offers, accepted_flags) if ok and o['available'] >= unit_qty and o['priceCent'] > 0 and (limit is None or o['priceCent'] * unit_qty <= limit) and (not effective_exclude or o['skuId'] not in effective_exclude)]
     eligible = filter_offers_by_structured_attributes(spec_ok_offers, model)
+    if not knowledge_only and offers and limit is not None and limit > 0 and not spec_ok_offers and not has_service_inquiry(question):
+        min_hint = f'当前校内可售单品最低约 {_format_yuan(min_offer_cent)}，' if min_offer_cent > 0 else ''
+        conflict_msg = (
+            f'预算 {_format_yuan(limit)} 暂无法满足当前采购需求。{min_hint}'
+            f'建议提高预算上限、减少购买件数，或先查看校内平价单品。'
+        )
+        return _early_return(
+            conflict_msg,
+            '预算过低，暂无可满足条件的商品。',
+            clarify_hint=True,
+            skip_knowledge=True,
+            fast_path_reason='RULE_FAST_PATH_BUDGET_CONFLICT',
+            notice_title='预算与数量条件暂无法同时满足',
+            notice_tone='warning',
+            conflict_constraints=[
+                {'label': '目标预算', 'value': _format_yuan(limit), 'met': False, 'kind': 'budget'},
+                {'label': '校内最低单价', 'value': _format_yuan(min_offer_cent) if min_offer_cent > 0 else '暂无现货', 'met': False, 'kind': 'stock'},
+            ],
+        )
     if not knowledge_only and (model.attribute_filters or model.excluded_attributes) and spec_ok_offers and not eligible:
-        return _early_return('按你的属性与忌口要求筛选后暂无完全匹配的校内现货，可以放宽预算或选择下方其他品类方向。', '' if _chat_enabled(store) else LOCAL_DEMO_WARNING, clarify_hint=True)
+        return _early_return('按你的属性与忌口要求筛选后暂无完全匹配的校内现货，可以放宽预算或选择下方其他品类方向。', '' if _chat_enabled(store) else LOCAL_DEMO_WARNING, clarify_hint=True, skip_knowledge=True, notice_title='筛选条件暂无完全匹配现货', notice_tone='warning')
     if model.relative_budget_delta_cent and model.relative_budget_delta_cent > 0 and model.prior_total_cent and model.prior_total_cent > 0 and not knowledge_only and not eligible: return _price_floor_reply()
     if offers and not knowledge_only: _emit_stage(_stream_stage, 'verifying', f'已筛选 {len(eligible)} 款校内现货，正在按属性与库存核验' if eligible else f'已筛查 {len(offers)} 款校内现货，正在核对匹配条件', candidate_count=len(eligible), merchant_count=len({str(o.get('merchantId')).strip() for o in eligible if o.get('merchantId')}))
 

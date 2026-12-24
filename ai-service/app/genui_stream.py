@@ -22,6 +22,7 @@ from typing import Any
 from .genui_omega import (
     MAX_OMEGA_SOURCE_BYTES,
     OMEGA_PROTOCOL_VERSION,
+    is_omega_enabled,
     sanitize_omega_source,
 )
 
@@ -1102,8 +1103,11 @@ def build_deterministic_blocks(
     citations: list[dict[str, Any]] | None = None,
     question: str = '',
     clarify_hint: bool = False,
+    notice_title: str = '',
+    notice_tone: str = 'info',
+    conflict_constraints: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """无 LLM / 本地检索 / 回退重置时确定性组装穿插块草稿，供 Java 权威水合。"""
+    """无 LLM / 本地检索 / 回退重置 / 规则快路径时确定性组装穿插块草稿，供 Java 权威水合。"""
     blocks: list[dict[str, Any]] = []
     idx = 0
     clean_text = (answer_text or '').strip()
@@ -1122,6 +1126,31 @@ def build_deterministic_blocks(
         for r in (recommendations or [])
         if isinstance(r, dict) and isinstance(r.get('skuId'), str) and r.get('reason')
     }
+
+    # 规则快路径 / 冲突提示 / 安全拒绝场景：在 Omega 启用且显式提供 notice_title 时输出受控 omega_ui，确保体验与商城一致
+    if not sku_ids and is_omega_enabled() and notice_title:
+        lines: list[str] = []
+        children: list[str] = []
+        safe_tone = notice_tone if notice_tone in ('info', 'warning', 'error', 'success') else 'info'
+        lines.append(f'notice = Notice({json.dumps(safe_tone)}, {json.dumps(notice_title, ensure_ascii=False)}, {json.dumps(clean_text[:180], ensure_ascii=False)})')
+        children.append('notice')
+        if conflict_constraints:
+            lines.append(f'cons = ConstraintSummary("约束核验结果", {json.dumps(conflict_constraints[:6], ensure_ascii=False)})')
+            children.append('cons')
+        if clarify_hint:
+            groups = build_clarify_groups(question)
+            lines.append(f'clarify = ClarifySelector("下一步可选调整", {json.dumps(groups, ensure_ascii=False)})')
+            children.append('clarify')
+        source = '\n'.join([f'root = Stack([{", ".join(children)}], "md")', *lines])
+        blocks.append({
+            'id': f'blk-ui-{idx}',
+            'kind': 'ui',
+            'component': 'omega_ui',
+            'status': 'hydrated',
+            'props': {'protocolVersion': 'genui-omega-v1', 'openuiSource': source, 'streaming': False},
+        })
+        idx += 1
+        return blocks
 
     if sku_ids and budget_cent is not None and budget_cent > 0:
         blocks.append({

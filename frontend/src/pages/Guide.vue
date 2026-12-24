@@ -2288,16 +2288,35 @@ export default {
         identity = store.identityVersion,
         actor = currentActorId(),
         proposalId = proposal.value.id,
-        overrideIds = Array.isArray(selectionOverride?.selectedSkuIds)
-          ? selectionOverride.selectedSkuIds
-          : null,
+        hasExplicitOverride = Boolean(selectionOverride && typeof selectionOverride === 'object'),
+        overrideProposalId =
+          hasExplicitOverride && typeof selectionOverride.proposalId === 'string'
+            ? selectionOverride.proposalId.trim()
+            : '';
+      if (overrideProposalId && overrideProposalId !== proposalId) {
+        proposalFeedback.value = '该提案已非当前最新方案，请确认最新方案或重新生成。';
+        notify(proposalFeedback.value);
+        return;
+      }
+      const overrideIds =
+          hasExplicitOverride && Array.isArray(selectionOverride.selectedSkuIds)
+            ? selectionOverride.selectedSkuIds
+            : null,
         overrideQuantities =
-          selectionOverride?.itemQuantities && typeof selectionOverride.itemQuantities === 'object'
+          hasExplicitOverride &&
+          selectionOverride.itemQuantities &&
+          typeof selectionOverride.itemQuantities === 'object'
             ? selectionOverride.itemQuantities
             : null,
-        chosen = overrideIds && overrideIds.length ? [...overrideIds] : [...selectedIds.value],
-        effectiveQtyMap = overrideQuantities
-          ? { ...itemQuantities.value, ...overrideQuantities }
+        chosen = hasExplicitOverride
+          ? overrideIds
+            ? [...overrideIds]
+            : []
+          : [...selectedIds.value],
+        effectiveQtyMap = hasExplicitOverride
+          ? overrideQuantities
+            ? { ...overrideQuantities }
+            : {}
           : itemQuantities.value;
       if (!chosen.length) {
         notify('至少选择一件商品');

@@ -1326,7 +1326,11 @@ watch(
 
           <!-- 门店规则水平换行引用胶囊（兼容无 blocks 旧消息，零 <a> 链接） -->
           <div
-            v-if="message.citations?.length && !messageHasUiComponent(message, 'citation_cards')"
+            v-if="
+              message.citations?.length &&
+              !messageHasUiComponent(message, 'citation_cards') &&
+              !messageHasUiComponent(message, 'omega_ui')
+            "
             class="citation-chips"
           >
             <details

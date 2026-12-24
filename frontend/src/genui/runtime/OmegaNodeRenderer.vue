@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onErrorCaptured, ref } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onErrorCaptured,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import GenUiClarifyBlock from '../../components/genui/GenUiClarifyBlock.vue';
 import GenUiCitationBlock from '../../components/genui/GenUiCitationBlock.vue';
 import type { OmegaSafeNode } from '../protocol/openuiParser';
@@ -8,6 +16,7 @@ import OmegaProductCard from '../components/OmegaProductCard.vue';
 import OmegaBudgetPanel from '../components/OmegaBudgetPanel.vue';
 import OmegaCompareGrid from '../components/OmegaCompareGrid.vue';
 import OmegaActionBar from '../components/OmegaActionBar.vue';
+import { splitPriceParts } from '../components/omegaUiHelpers';
 
 defineOptions({ name: 'OmegaNodeRenderer' });
 
@@ -34,6 +43,59 @@ onErrorCaptured(() => {
 });
 
 const activeTabIdx = computed(() => props.store.state.value.activeTabByNodeId[props.node.id] ?? 0);
+
+// Tabs 磁吸滑动白色底片动画（仅对 Tabs 节点激活）
+const tabBarRef = ref<HTMLElement | null>(null);
+const tabBtnRefs = ref<HTMLElement[]>([]);
+const pillLeft = ref(0);
+const pillWidth = ref(0);
+const pillReady = ref(false);
+let tabResizeObserver: ResizeObserver | null = null;
+
+function setTabBtnRef(el: any, idx: number) {
+  if (el instanceof HTMLElement) {
+    tabBtnRefs.value[idx] = el;
+  }
+}
+
+function measureTabIndicator() {
+  if (props.node.type !== 'Tabs') return;
+  const btn = tabBtnRefs.value[activeTabIdx.value];
+  if (!btn) {
+    pillReady.value = false;
+    return;
+  }
+  pillLeft.value = btn.offsetLeft;
+  pillWidth.value = btn.offsetWidth;
+  pillReady.value = pillWidth.value > 0;
+}
+
+watch(
+  [activeTabIdx, () => props.node.tabs?.length],
+  async () => {
+    if (props.node.type !== 'Tabs') return;
+    await nextTick();
+    measureTabIndicator();
+  },
+  { flush: 'post' },
+);
+
+onMounted(() => {
+  if (props.node.type === 'Tabs') {
+    nextTick(() => {
+      measureTabIndicator();
+      if (typeof ResizeObserver !== 'undefined' && tabBarRef.value) {
+        tabResizeObserver = new ResizeObserver(() => measureTabIndicator());
+        tabResizeObserver.observe(tabBarRef.value);
+      }
+    });
+  }
+});
+
+onBeforeUnmount(() => {
+  tabResizeObserver?.disconnect();
+  tabResizeObserver = null;
+});
 
 const resolvedCitations = computed(() => {
   if (props.node.type !== 'Citation') return [];
@@ -75,9 +137,45 @@ const progressRatio = computed(() => {
 });
 
 const bd = computed(() => props.store.breakdown.value);
+const sel = computed(() => props.store.selection.value);
+
+const summaryPrice = computed(() => splitPriceParts(sel.value.selectedCent));
+
+const resolvedMetric = computed(() => {
+  if (props.node.type !== 'Metric') return null;
+  return props.store.resolveTrustedMetric({
+    label: props.node.props.label || '',
+    value: props.node.props.value,
+    hint: props.node.props.hint,
+    binding: props.node.props.binding,
+    skuId: props.node.props.skuId,
+    headcount: props.node.props.headcount,
+  });
+});
+
+const resolvedMetricParts = computed(() => {
+  const m = resolvedMetric.value;
+  if (!m) return null;
+  const match = /^(-?)¥(\d[\d,]*)\.(\d{2})(.*)$/.exec(m.value.trim());
+  if (!match) return null;
+  return { sign: match[1], intPart: match[2], decPart: match[3], suffix: match[4] || '' };
+});
+
+const verifiedConstraints = computed(() => {
+  if (props.node.type !== 'ConstraintSummary' || !Array.isArray(props.node.props.constraints)) {
+    return [];
+  }
+  return props.node.props.constraints.map((c: any) => props.store.verifyConstraint(c));
+});
+
+const toggleChecked = computed(() =>
+  props.node.props.setting === 'diffOnly'
+    ? props.store.state.value.diffOnly
+    : props.store.state.value.sameStoreOnly,
+);
 
 function formatYuan(cent: number): string {
-  return `¥${(cent / 100).toFixed(2)}`;
+  return splitPriceParts(cent).formatted;
 }
 </script>
 
@@ -121,7 +219,11 @@ function formatYuan(cent: number): string {
     />
   </div>
 
-  <section v-else-if="node.type === 'Section'" class="omega-section" data-omega-type="Section">
+  <section
+    v-else-if="node.type === 'Section'"
+    class="omega-section omega-reveal"
+    data-omega-type="Section"
+  >
     <header v-if="node.props.title || node.props.subtitle" class="omega-section-head">
       <h3 v-if="node.props.title" class="omega-section-title">{{ node.props.title }}</h3>
       <p v-if="node.props.subtitle" class="omega-section-sub">{{ node.props.subtitle }}</p>
@@ -139,9 +241,13 @@ function formatYuan(cent: number): string {
     </div>
   </section>
 
-  <div v-else-if="node.type === 'Group'" class="omega-group" data-omega-type="Group">
+  <!-- 开放式分组（彻底去除套娃边框，仅标题 + 微计数 + 呼吸留白） -->
+  <div v-else-if="node.type === 'Group'" class="omega-group omega-reveal" data-omega-type="Group">
     <div v-if="node.props.title || node.props.description" class="omega-group-head">
       <strong v-if="node.props.title" class="omega-group-title">{{ node.props.title }}</strong>
+      <span v-if="node.children?.length" class="omega-group-count">
+        {{ node.children.length }} 项
+      </span>
       <span v-if="node.props.description" class="omega-group-desc">{{
         node.props.description
       }}</span>
@@ -161,24 +267,36 @@ function formatYuan(cent: number): string {
 
   <section
     v-else-if="node.type === 'Tabs' && node.tabs && node.tabs.length > 0"
-    class="omega-tabs"
+    class="omega-tabs omega-reveal"
     data-omega-type="Tabs"
   >
-    <div class="omega-tab-bar" role="tablist">
+    <div ref="tabBarRef" class="omega-tab-bar" role="tablist">
+      <span
+        v-if="pillReady"
+        class="omega-tab-indicator"
+        :style="{ transform: `translateX(${pillLeft}px)`, width: `${pillWidth}px` }"
+        aria-hidden="true"
+      ></span>
       <button
         v-for="(tab, idx) in node.tabs"
         :key="`${node.id}-tab-${idx}`"
+        :ref="(el) => setTabBtnRef(el, idx)"
         type="button"
         role="tab"
         class="omega-tab-btn"
-        :class="{ 'is-active': activeTabIdx === idx }"
+        :class="{ 'is-active': activeTabIdx === idx, 'is-no-indicator': !pillReady }"
         :aria-selected="activeTabIdx === idx"
         @click="store.setActiveTab(node.id, idx)"
       >
         {{ tab.label }}
       </button>
     </div>
-    <div v-if="node.tabs[activeTabIdx]?.content" class="omega-tab-panel" role="tabpanel">
+    <div
+      v-if="node.tabs[activeTabIdx]?.content"
+      :key="`${node.id}-panel-${activeTabIdx}`"
+      class="omega-tab-panel"
+      role="tabpanel"
+    >
       <OmegaNodeRenderer
         :node="node.tabs[activeTabIdx].content!"
         :store="store"
@@ -197,14 +315,14 @@ function formatYuan(cent: number): string {
   <component
     :is="`h${node.props.level || 3}`"
     v-else-if="node.type === 'Heading' && node.props.text"
-    class="omega-heading"
+    class="omega-heading omega-reveal"
   >
     {{ node.props.text }}
   </component>
 
   <p
     v-else-if="node.type === 'Text' && node.props.content"
-    class="omega-text"
+    class="omega-text omega-reveal"
     :class="`tone-${node.props.tone || 'default'}`"
   >
     {{ node.props.content }}
@@ -220,22 +338,83 @@ function formatYuan(cent: number): string {
 
   <div
     v-else-if="node.type === 'Notice'"
-    class="omega-notice"
+    class="omega-notice omega-reveal"
     :class="`tone-${node.props.tone || 'info'}`"
     role="status"
     data-omega-type="Notice"
   >
-    <strong v-if="node.props.title">{{ node.props.title }}</strong>
-    <p v-if="node.props.detail">{{ node.props.detail }}</p>
+    <span class="omega-notice-icon" aria-hidden="true">
+      <svg
+        v-if="node.props.tone === 'warning' || node.props.tone === 'error'"
+        class="omega-ico-sm"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      <svg
+        v-else-if="node.props.tone === 'success'"
+        class="omega-ico-sm"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M20 6 9 17l-5-5" />
+      </svg>
+      <svg
+        v-else
+        class="omega-ico-sm"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 16v-4" />
+        <path d="M12 8h.01" />
+      </svg>
+    </span>
+    <div class="omega-notice-body">
+      <strong v-if="node.props.title">{{ node.props.title }}</strong>
+      <p v-if="node.props.detail">{{ node.props.detail }}</p>
+    </div>
   </div>
 
-  <div v-else-if="node.type === 'Metric'" class="omega-metric" data-omega-type="Metric">
-    <span class="omega-metric-label">{{ node.props.label }}</span>
-    <strong class="omega-metric-value">{{ node.props.value }}</strong>
-    <span v-if="node.props.hint" class="omega-metric-hint">{{ node.props.hint }}</span>
+  <div
+    v-else-if="node.type === 'Metric' && resolvedMetric"
+    class="omega-metric omega-reveal"
+    :class="{ 'is-verified': resolvedMetric.verified, 'is-advisory': !resolvedMetric.verified }"
+    :data-metric-binding="resolvedMetric.binding || 'advisory'"
+    :data-metric-verified="String(resolvedMetric.verified)"
+    data-omega-type="Metric"
+  >
+    <div class="omega-metric-top">
+      <span class="omega-metric-dot" aria-hidden="true"></span>
+      <span class="omega-metric-label">{{ resolvedMetric.label }}</span>
+    </div>
+    <strong v-if="resolvedMetricParts" class="omega-metric-value omega-price-rich" style="font-size: 22px">
+      <span v-if="resolvedMetricParts.sign">{{ resolvedMetricParts.sign }}</span>
+      <span class="omega-yen">¥</span>
+      <span class="omega-price-int">{{ resolvedMetricParts.intPart }}</span>
+      <span class="omega-price-dec">.{{ resolvedMetricParts.decPart }}</span>
+      <span v-if="resolvedMetricParts.suffix" class="omega-metric-suffix">{{ resolvedMetricParts.suffix }}</span>
+    </strong>
+    <strong v-else class="omega-metric-value">{{ resolvedMetric.value }}</strong>
+    <span v-if="resolvedMetric.hint" class="omega-metric-hint">{{ resolvedMetric.hint }}</span>
   </div>
 
-  <div v-else-if="node.type === 'Progress'" class="omega-progress-widget">
+  <div v-else-if="node.type === 'Progress'" class="omega-progress-widget omega-reveal">
     <div class="omega-progress-head">
       <span>{{ node.props.label }}</span>
       <span v-if="node.props.hint">{{ node.props.hint }}</span>
@@ -256,6 +435,7 @@ function formatYuan(cent: number): string {
   <!-- C. 校园购物业务组件 -->
   <OmegaProductCard
     v-else-if="node.type === 'ProductCard' && node.props.slotId"
+    class="omega-reveal"
     :slot-id="node.props.slotId"
     :store="store"
     :show-actions="node.props.showActions !== false"
@@ -268,13 +448,20 @@ function formatYuan(cent: number): string {
       Array.isArray(node.props.slotIds) &&
       node.props.slotIds.length > 0
     "
-    class="omega-shelf"
+    class="omega-shelf omega-reveal"
     data-omega-type="ProductShelf"
   >
     <header v-if="node.props.title" class="omega-shelf-head">
       <h4>{{ node.props.title }}</h4>
+      <span class="omega-group-count">{{ node.props.slotIds.length }} 款</span>
     </header>
-    <div class="omega-shelf-list" :class="node.props.layout === 'list' ? 'is-list' : 'is-grid'">
+    <div
+      class="omega-shelf-list"
+      :class="[
+        node.props.layout === 'list' ? 'is-list' : 'is-grid',
+        { 'is-single': node.props.slotIds.length === 1 },
+      ]"
+    >
       <OmegaProductCard
         v-for="sid in node.props.slotIds"
         :key="sid"
@@ -292,14 +479,15 @@ function formatYuan(cent: number): string {
       Array.isArray(node.props.slotIds) &&
       node.props.slotIds.length > 0
     "
-    class="omega-product-group"
+    class="omega-product-group omega-reveal"
     data-omega-type="ProductGroup"
   >
     <header class="omega-group-head">
-      <strong>{{ node.props.title }}</strong>
+      <strong class="omega-group-title">{{ node.props.title }}</strong>
+      <span class="omega-group-count">{{ node.props.slotIds.length }} 款</span>
       <span v-if="node.props.subtitle" class="omega-group-desc">{{ node.props.subtitle }}</span>
     </header>
-    <div class="omega-shelf-list is-grid">
+    <div class="omega-shelf-list is-grid" :class="{ 'is-single': node.props.slotIds.length === 1 }">
       <OmegaProductCard
         v-for="sid in node.props.slotIds"
         :key="sid"
@@ -312,6 +500,7 @@ function formatYuan(cent: number): string {
 
   <OmegaCompareGrid
     v-else-if="node.type === 'CompareGrid'"
+    class="omega-reveal"
     :title="node.props.title"
     :sku-ids="node.props.skuIds || []"
     :dimensions="node.props.dimensions"
@@ -322,25 +511,59 @@ function formatYuan(cent: number): string {
 
   <OmegaBudgetPanel
     v-else-if="node.type === 'BudgetPanel'"
+    class="omega-reveal"
     :title="node.props.title"
     :allow-adjust="node.props.allowAdjust !== false"
     :store="store"
   />
 
   <section
-    v-else-if="node.type === 'ConstraintSummary' && node.props.constraints?.length"
-    class="omega-constraints"
+    v-else-if="node.type === 'ConstraintSummary' && verifiedConstraints.length"
+    class="omega-constraints omega-reveal"
     data-omega-type="ConstraintSummary"
   >
     <span v-if="node.props.title" class="omega-constraints-title">{{ node.props.title }}</span>
     <div class="omega-constraints-chips">
       <span
-        v-for="(c, ci) in node.props.constraints"
+        v-for="(c, ci) in verifiedConstraints"
         :key="`${c.label}-${ci}`"
         class="omega-constraint-pill"
-        :class="{ 'is-unmet': c.met === false }"
+        :class="{
+          'is-unmet': c.status === 'verified_unmet',
+          'is-advisory': c.status === 'advisory',
+          'is-verified': c.status === 'verified_met',
+        }"
+        :data-constraint-status="c.status"
       >
-        {{ c.label }}：{{ c.value }}
+        <svg
+          v-if="c.status === 'verified_met'"
+          class="omega-ico-sm"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        <svg
+          v-else-if="c.status === 'verified_unmet'"
+          class="omega-ico-sm"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+          <circle cx="12" cy="12" r="9" />
+        </svg>
+        <span>{{ c.label }}：{{ c.value }}</span>
       </span>
     </div>
   </section>
@@ -352,20 +575,27 @@ function formatYuan(cent: number): string {
     @prompt="(q: string) => store.dispatchAction('ask_followup', { prompt: q })"
   />
 
-  <section v-else-if="node.type === 'ProposalSummary'" class="omega-proposal-summary">
+  <section v-else-if="node.type === 'ProposalSummary'" class="omega-proposal-summary omega-reveal">
     <div class="omega-summary-row">
       <strong>{{ node.props.title || '当前方案汇总' }}</strong>
-      <span class="omega-summary-total">{{ formatYuan(bd.selectedCent) }}</span>
+      <strong class="omega-price-rich is-compact" :class="{ 'is-over': bd.overBudget }">
+        <span class="omega-yen">¥</span>
+        <span class="omega-price-int">{{ summaryPrice.intPart }}</span>
+        <span class="omega-price-dec">.{{ summaryPrice.decPart }}</span>
+      </strong>
     </div>
     <p class="omega-summary-meta">
-      已选 {{ bd.selectedSlotCount }} 款共 {{ bd.selectedUnits }} 件 ·
-      {{ bd.sameStore ? '同一门店自提' : `跨 ${bd.merchantCount} 家门店` }}
+      已选 {{ sel.selectedProductCount }} 款共 {{ sel.selectedUnits }} 件 ·
+      {{ bd.sameStore ? '同一门店自提' : `跨 ${bd.merchantCount} 家门店（需分店自提）` }}
+      <template v-if="bd.headcount && bd.perPersonCent !== null">
+        · {{ bd.headcount }} 人均摊约 {{ formatYuan(bd.perPersonCent) }}/人
+      </template>
       <template v-if="bd.budgetCent !== null">
         ·
         {{
           bd.overBudget
-            ? `超出 ¥${(Math.abs(bd.remainingCent || 0) / 100).toFixed(2)}`
-            : `预算内剩余 ¥${((bd.remainingCent || 0) / 100).toFixed(2)}`
+            ? `超出 ${formatYuan(Math.abs(bd.remainingCent || 0))}`
+            : `预算内剩余 ${formatYuan(bd.remainingCent || 0)}`
         }}
       </template>
     </p>
@@ -374,6 +604,7 @@ function formatYuan(cent: number): string {
 
   <OmegaActionBar
     v-else-if="node.type === 'ActionBar'"
+    class="omega-reveal"
     :confirm-label="node.props.confirmLabel"
     :show-same-store-toggle="Boolean(node.props.showSameStoreToggle)"
     :followups="node.props.followups || []"
@@ -385,7 +616,7 @@ function formatYuan(cent: number): string {
   <!-- D. 独立交互控件 -->
   <div
     v-else-if="node.type === 'ChoiceGroup' && node.props.options?.length"
-    class="omega-choice-group"
+    class="omega-choice-group omega-reveal"
     data-omega-type="ChoiceGroup"
   >
     <span class="omega-choice-label">{{ node.props.label }}</span>
@@ -403,17 +634,21 @@ function formatYuan(cent: number): string {
     </div>
   </div>
 
-  <label v-else-if="node.type === 'Toggle'" class="omega-inline-toggle omega-standalone-toggle">
+  <label
+    v-else-if="node.type === 'Toggle'"
+    class="omega-switch omega-standalone-toggle omega-reveal"
+    :class="{ 'is-on': toggleChecked }"
+  >
     <input
       type="checkbox"
-      :checked="
-        node.props.setting === 'diffOnly'
-          ? store.state.value.diffOnly
-          : store.state.value.sameStoreOnly
-      "
+      class="omega-native-input"
+      :checked="toggleChecked"
       @change="store.dispatchAction('toggle_setting', { setting: node.props.setting })"
     />
-    <span>{{
+    <span class="omega-switch-track" aria-hidden="true">
+      <span class="omega-switch-thumb"></span>
+    </span>
+    <span class="omega-switch-label">{{
       node.props.label || (node.props.setting === 'diffOnly' ? '仅看差异项' : '优先同店自提')
     }}</span>
   </label>

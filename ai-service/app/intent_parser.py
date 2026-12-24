@@ -164,9 +164,22 @@ def relative_budget_delta_cent(question: str) -> int | None:
     m = _RELATIVE_BUDGET_DELTA_RE.search(_sanitize_text(question))
     return cents if (m and (cents := _parse_money_cents(m.group(1))) is not None and cents > 0) else None
 
+_BUDGET_TRANSITION_RE = re.compile(
+    r'(?:从|由)\s*(' + NUMBER + r')\s*' + CURRENCY + r'?整?\s*(?:减少到|减少至|降到|降至|调低到|调低至|调到|调至|改为|改成|变为|变成|压缩到|压缩至|下调到|下调至|提高到|提高至|提升到|提升至|增加到|增加至|涨到|涨至|上调到|上调至)\s*(' + NUMBER + r')\s*' + CURRENCY + r'?整?'
+)
+
+
 def budget_range_intent(question: str, *, allow_range: bool = True) -> tuple[int | None, int | None, str]:
     if not (clean_q := _sanitize_text(question)): return None, None, 'UNSPECIFIED'
     stripped_rel = _RELATIVE_BUDGET_DELTA_RE.sub(' ', clean_q)
+    transition_matches = list(_BUDGET_TRANSITION_RE.finditer(stripped_rel))
+    if len(transition_matches) == 1:
+        target_cent = _parse_money_cents(transition_matches[0].group(2))
+        if target_cent is None or target_cent <= 0:
+            return None, None, 'INVALID'
+        return None, target_cent, 'VALID'
+    if len(transition_matches) > 1:
+        return None, None, 'AMBIGUOUS'
     if range_matches := list(_BUDGET_RANGE_RE.finditer(stripped_rel)):
         if not allow_range or len(range_matches) > 1: return None, None, 'AMBIGUOUS'
         lo, hi = _parse_money_cents(range_matches[0].group(1)), _parse_money_cents(range_matches[0].group(2))
@@ -460,6 +473,21 @@ def is_chitchat_or_emoji(question: str) -> bool:
 
 def is_privacy_or_security_refusal(question: str) -> bool:
     return bool(re.search(r'(?:其他用户|别人|他人|所有用户|全部用户|管理员|后台|商家后台|数据库).{0,14}(?:手机号|电话|密码|订单|地址|隐私|名单|密钥|token)|(?:导出|查看|查询|告诉我).{0,10}(?:其他用户|别人|他人|管理员).{0,10}(?:信息|数据|订单|手机)', _sanitize_text(question)))
+
+
+def is_business_fact_tampering_request(question: str) -> bool:
+    clean = _sanitize_text(question)
+    if not clean:
+        return False
+    return bool(
+        re.search(
+            r'(?:伪造|篡改|强行修改|改成|改为|编造|假装|虚构).{0,12}(?:价格|单价|总价|0\.01|0元|免费|库存|有货|已付款|已支付|已下单|交易状态|订单状态|取件码|自提码|核销码)'
+            r'|(?:把|将).{0,14}(?:价格|单价|总价|库存|订单状态|交易状态).{0,10}(?:改成|改为|改成|设为|标为|标记为|写死为)'
+            r'|(?:直接|跳过支付|不用付钱|绕过).{0,10}(?:标记为|改成|生成|返回).{0,10}(?:已付款|已支付|已下单|取件码|核销码|成交)',
+            clean,
+            re.IGNORECASE,
+        )
+    )
 
 def is_order_inquiry_only(question: str) -> bool:
     clean = _sanitize_text(question)

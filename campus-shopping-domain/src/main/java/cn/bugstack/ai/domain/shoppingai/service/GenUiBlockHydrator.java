@@ -573,12 +573,14 @@ public final class GenUiBlockHydrator {
                 Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
                 Map<String, Object> nextAuth = copyOmegaAuthorityMap(block.props().get("authority"));
                 nextAuth.put("proposalId", proposal.id());
+                nextAuth.put("proposalRevision", buildProposalRevision(proposal));
                 nextAuth.put("proposalStatus", proposal.status());
                 nextAuth.put("expiresAt", proposal.expiresAt() == null ? null : proposal.expiresAt().toString());
                 nextAuth.put("commitReady", true);
                 nextAuth.put("verificationStage", "COMMITTED");
                 if (!committedItems.isEmpty()) {
                     nextAuth.put("defaultSkuIds", committedItems.stream().map(ProposalItemVO::skuId).toList());
+                    nextAuth.put("proposalQuantities", buildProposalQuantitiesMap(committedItems));
                     overlayOmegaAuthorityItems(nextAuth, committedItems);
                 }
                 nextProps.put("streaming", false);
@@ -674,10 +676,15 @@ public final class GenUiBlockHydrator {
                         effectiveStatus = "EXPIRED";
                     }
                     authMap.put("proposalId", live.id());
+                    authMap.put("proposalRevision", buildProposalRevision(live));
                     authMap.put("proposalStatus", effectiveStatus);
                     authMap.put("expiresAt", live.expiresAt() == null ? null : live.expiresAt().toString());
                     authMap.put("commitReady", true);
                     authMap.put("verificationStage", "COMMITTED");
+                    if (live.items() != null && !live.items().isEmpty()) {
+                        authMap.put("defaultSkuIds", live.items().stream().map(ProposalItemVO::skuId).distinct().toList());
+                        authMap.put("proposalQuantities", buildProposalQuantitiesMap(live.items()));
+                    }
                     if ("CONFIRMED".equals(effectiveStatus)) {
                         Optional<List<ProposalItemVO>> confirmedOpt = ProposalAggregate.resolveConfirmedItems(live);
                         if (confirmedOpt.isPresent() && !confirmedOpt.get().isEmpty()) {
@@ -1121,8 +1128,10 @@ public final class GenUiBlockHydrator {
         authority.put("itemsBySku", Collections.unmodifiableMap(itemsBySku));
         authority.put("citationsByDocId", Collections.unmodifiableMap(citationsByDocId));
         authority.put("defaultSkuIds", authoritativeItems.stream().map(ProposalItemVO::skuId).distinct().toList());
+        authority.put("proposalQuantities", buildProposalQuantitiesMap(authoritativeItems));
         authority.put("budgetMaxCent", budgetMaxCent);
         authority.put("proposalId", committedProposal != null ? committedProposal.id() : null);
+        authority.put("proposalRevision", committedProposal != null ? buildProposalRevision(committedProposal) : null);
         authority.put("proposalStatus", committedProposal != null ? committedProposal.status() : "PENDING");
         authority.put("expiresAt", committedProposal != null && committedProposal.expiresAt() != null ? committedProposal.expiresAt().toString() : null);
         authority.put("commitReady", ready);
@@ -1136,6 +1145,32 @@ public final class GenUiBlockHydrator {
         props.put("commitReady", ready);
         props.put("authority", Collections.unmodifiableMap(authority));
         return Optional.of(MessageBlockVO.ui(blockId, COMP_OMEGA_UI, props));
+    }
+
+    private static Map<String, Integer> buildProposalQuantitiesMap(List<ProposalItemVO> items) {
+        Map<String, Integer> qtyMap = new LinkedHashMap<>();
+        if (items != null) {
+            for (ProposalItemVO item : items) {
+                if (item == null || item.skuId() == null || item.skuId().isBlank()) continue;
+                int qty = Math.max(1, Math.min(99, item.quantity()));
+                qtyMap.put(item.skuId(), qty);
+            }
+        }
+        return Collections.unmodifiableMap(qtyMap);
+    }
+
+    private static String buildProposalRevision(ProposalVO proposal) {
+        if (proposal == null || proposal.id() == null || proposal.id().isBlank()) return null;
+        long quoteHash = 0L;
+        if (proposal.items() != null) {
+            for (ProposalItemVO item : proposal.items()) {
+                if (item == null || item.skuId() == null) continue;
+                quoteHash = 31L * quoteHash + item.skuId().hashCode();
+                quoteHash = 31L * quoteHash + item.quoteVersion();
+                quoteHash = 31L * quoteHash + item.priceCent();
+            }
+        }
+        return proposal.id() + ":" + (proposal.status() == null ? "PENDING" : proposal.status()) + ":" + Long.toHexString(quoteHash);
     }
 
     @SuppressWarnings("unchecked")

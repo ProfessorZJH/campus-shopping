@@ -4,7 +4,13 @@ import {
   OMEGA_ALL_COMPONENT_NAMES,
   OMEGA_ALLOWED_COMPONENT_SET,
   OMEGA_COMPONENT_SCHEMAS,
+  OMEGA_PRODUCT_ROLES,
+  OMEGA_SELECTION_MODES,
+  OMEGA_TRUSTED_METRIC_BINDINGS,
   type OmegaComponentName,
+  type OmegaProductRole,
+  type OmegaSelectionMode,
+  type OmegaTrustedMetricBinding,
 } from './catalogSpec';
 import {
   createSecurityAudit,
@@ -27,6 +33,30 @@ export interface OmegaSafeNode {
   partial?: boolean;
 }
 
+const PRODUCT_ROLE_SET: ReadonlySet<string> = new Set(OMEGA_PRODUCT_ROLES);
+const SELECTION_MODE_SET: ReadonlySet<string> = new Set(OMEGA_SELECTION_MODES);
+const TRUSTED_METRIC_BINDING_SET: ReadonlySet<string> = new Set(OMEGA_TRUSTED_METRIC_BINDINGS);
+
+function parseProductRole(raw: unknown): OmegaProductRole | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const upper = raw.trim().toUpperCase();
+  return PRODUCT_ROLE_SET.has(upper) ? (upper as OmegaProductRole) : undefined;
+}
+
+function parseSelectionMode(raw: unknown): OmegaSelectionMode | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const upper = raw.trim().toUpperCase();
+  return SELECTION_MODE_SET.has(upper) ? (upper as OmegaSelectionMode) : undefined;
+}
+
+function parseTrustedBinding(raw: unknown): OmegaTrustedMetricBinding | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return TRUSTED_METRIC_BINDING_SET.has(trimmed)
+    ? (trimmed as OmegaTrustedMetricBinding)
+    : undefined;
+}
+
 export interface ExtractedSlotSeed {
   slotId: string;
   skuId: string;
@@ -35,6 +65,10 @@ export interface ExtractedSlotSeed {
   reason: string;
   badge: string;
   groupTitle?: string;
+  role?: OmegaProductRole;
+  selectionGroup?: string;
+  selectionMode?: OmegaSelectionMode;
+  declaredOrder: number;
 }
 
 export interface OmegaParseResult {
@@ -49,6 +83,7 @@ export interface OmegaParseResult {
   referencedSkuIds: string[];
   referencedDocIds: string[];
   declaredBudgetCent: number | null;
+  declaredHeadcount: number | null;
 }
 
 const omegaLibrary = createLibrary({
@@ -104,6 +139,7 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
       referencedSkuIds: [],
       referencedDocIds: [],
       declaredBudgetCent: null,
+      declaredHeadcount: null,
     };
   }
 
@@ -128,6 +164,7 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
       referencedSkuIds: [],
       referencedDocIds: [],
       declaredBudgetCent: null,
+      declaredHeadcount: null,
     };
   }
 
@@ -153,6 +190,7 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
   const skuRefSet = new Set<string>();
   const docRefSet = new Set<string>();
   let declaredBudgetCent: number | null = null;
+  let declaredHeadcount: number | null = null;
   const activeStack = new Set<object>();
 
   const allocateSlotId = (prefix: string) => {
@@ -256,13 +294,30 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
       const locked = Boolean(safeProps.locked);
       const reason = sanitizeText(safeProps.reason, OMEGA_LIMITS.MAX_REASON_CHARS, '');
       const badge = sanitizeBadgeLabel(safeProps.badge);
-      slotSeeds.push({ slotId, skuId, quantity: qty, locked, reason, badge });
+      const role = parseProductRole(safeProps.role);
+      const selectionGroup = sanitizeText(safeProps.selectionGroup, 32, '') || undefined;
+      const selectionMode = parseSelectionMode(safeProps.selectionMode);
+      slotSeeds.push({
+        slotId,
+        skuId,
+        quantity: qty,
+        locked,
+        reason,
+        badge,
+        role,
+        selectionGroup,
+        selectionMode,
+        declaredOrder: slotSeeds.length,
+      });
       safeProps.skuId = skuId;
       safeProps.slotId = slotId;
       safeProps.reason = reason;
       safeProps.badge = badge;
       safeProps.quantity = qty;
       safeProps.locked = locked;
+      if (role) safeProps.role = role;
+      if (selectionGroup) safeProps.selectionGroup = selectionGroup;
+      if (selectionMode) safeProps.selectionMode = selectionMode;
     } else if (typeName === 'ProductShelf' || typeName === 'ProductGroup') {
       const rawIds: unknown[] = Array.isArray(safeProps.skuIds) ? safeProps.skuIds : [];
       const cleanIds = [...new Set(rawIds.filter(isSafeSkuId).map((s) => s.trim()))].slice(
@@ -277,6 +332,13 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
         safeProps.reasons && typeof safeProps.reasons === 'object' ? safeProps.reasons : {};
       const badges =
         safeProps.badges && typeof safeProps.badges === 'object' ? safeProps.badges : {};
+      const rolesMap =
+        safeProps.roles && typeof safeProps.roles === 'object' ? safeProps.roles : {};
+      const containerRole = parseProductRole(safeProps.role);
+      const containerMode = parseSelectionMode(safeProps.selectionMode);
+      const containerGroup =
+        sanitizeText(safeProps.selectionGroup, 32, '') ||
+        (containerMode === 'SINGLE' ? `grp-${pathKey}` : undefined);
       const lockedSet = new Set(
         Array.isArray(safeProps.lockedSkuIds)
           ? safeProps.lockedSkuIds.filter(isSafeSkuId).map((s: string) => s.trim())
@@ -289,6 +351,7 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
         const slotId = allocateSlotId('slot');
         slotIds.push(slotId);
         const qty = Math.max(1, Math.min(99, Math.round(Number(quantities[skuId]) || 1)));
+        const role = parseProductRole(rolesMap[skuId]) || containerRole;
         slotSeeds.push({
           slotId,
           skuId,
@@ -297,12 +360,19 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
           reason: sanitizeText(reasons[skuId], OMEGA_LIMITS.MAX_REASON_CHARS, ''),
           badge: sanitizeBadgeLabel(badges[skuId]),
           groupTitle: typeName === 'ProductGroup' ? groupTitle : undefined,
+          role,
+          selectionGroup: containerGroup,
+          selectionMode: containerMode,
+          declaredOrder: slotSeeds.length,
         });
       }
       safeProps.title = groupTitle;
       safeProps.subtitle = sanitizeText(safeProps.subtitle, 100, '');
       safeProps.skuIds = cleanIds;
       safeProps.slotIds = slotIds;
+      if (containerRole) safeProps.role = containerRole;
+      if (containerMode) safeProps.selectionMode = containerMode;
+      if (containerGroup) safeProps.selectionGroup = containerGroup;
     } else if (typeName === 'CompareGrid') {
       const rawIds: unknown[] = Array.isArray(safeProps.skuIds) ? safeProps.skuIds : [];
       const cleanIds = [...new Set(rawIds.filter(isSafeSkuId).map((s) => s.trim()))].slice(0, 6);
@@ -314,7 +384,7 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
             .map((d: unknown) => sanitizeText(d, 24, ''))
             .filter(Boolean)
             .slice(0, 6)
-        : ['单价', '规格', '门店', '库存'];
+        : ['单价', '折合单价', '规格', '门店', '库存'];
       safeProps.winnerSkuId = isSafeSkuId(safeProps.winnerSkuId)
         ? safeProps.winnerSkuId.trim()
         : '';
@@ -323,6 +393,11 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
       if (Number.isFinite(rawBudget) && rawBudget > 0 && rawBudget <= 10_000_000) {
         declaredBudgetCent = Math.round(rawBudget);
         safeProps.budgetCent = declaredBudgetCent;
+      }
+      const rawHeadcount = Number(rawProps.headcount);
+      if (Number.isFinite(rawHeadcount) && rawHeadcount >= 1 && rawHeadcount <= 99) {
+        declaredHeadcount = Math.round(rawHeadcount);
+        safeProps.headcount = declaredHeadcount;
       }
       safeProps.title = sanitizeText(safeProps.title, OMEGA_LIMITS.MAX_TITLE_CHARS, '预算进度');
       safeProps.allowAdjust = safeProps.allowAdjust !== false;
@@ -363,6 +438,25 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
       safeProps.label = sanitizeText(safeProps.label, 32, '');
       safeProps.value = sanitizeText(safeProps.value, 32, '');
       safeProps.hint = sanitizeText(safeProps.hint, 64, '');
+      const binding = parseTrustedBinding(safeProps.binding);
+      if (binding) {
+        safeProps.binding = binding;
+      } else {
+        delete safeProps.binding;
+      }
+      if (isSafeSkuId(safeProps.skuId)) {
+        safeProps.skuId = safeProps.skuId.trim();
+        skuRefSet.add(safeProps.skuId);
+      } else {
+        delete safeProps.skuId;
+      }
+      const rawHeadcount = Number(safeProps.headcount);
+      if (Number.isFinite(rawHeadcount) && rawHeadcount >= 1 && rawHeadcount <= 99) {
+        safeProps.headcount = Math.round(rawHeadcount);
+        if (declaredHeadcount === null) declaredHeadcount = safeProps.headcount;
+      } else {
+        delete safeProps.headcount;
+      }
     } else if (typeName === 'Progress') {
       safeProps.label = sanitizeText(safeProps.label, 48, '');
       safeProps.hint = sanitizeText(safeProps.hint, 64, '');
@@ -384,7 +478,12 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
             .map((c: any) => ({
               label: sanitizeText(c?.label, 24, ''),
               value: sanitizeText(c?.value, 48, ''),
-              met: typeof c?.met === 'boolean' ? c.met : true,
+              modelClaimedMet: typeof c?.met === 'boolean' ? c.met : undefined,
+              kind: ['budget', 'same_store', 'headcount', 'dietary', 'stock', 'other'].includes(
+                String(c?.kind || ''),
+              )
+                ? String(c.kind)
+                : 'other',
             }))
             .filter((c: any) => c.label && c.value)
         : [];
@@ -463,5 +562,6 @@ export function parseOpenUiOmega(rawSource: string, complete: boolean): OmegaPar
     referencedSkuIds: [...skuRefSet],
     referencedDocIds: [...docRefSet],
     declaredBudgetCent,
+    declaredHeadcount,
   };
 }

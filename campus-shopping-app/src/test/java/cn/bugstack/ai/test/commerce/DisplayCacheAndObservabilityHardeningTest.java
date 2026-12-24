@@ -533,4 +533,29 @@ class DisplayCacheAndObservabilityHardeningTest {
         String prom = registry.renderPrometheus();
         assertTrue(prom.contains("campus_redis_cache_shed"));
     }
+
+    @Test
+    void renderPrometheusRetainsCustomCountersUnderRepeatedScrapesAndGcPressure() {
+        ObservabilityMetricsRegistry registry = new ObservabilityMetricsRegistry();
+        registry.incrementCounter("valid_events", 5L);
+        for (int i = 0; i < 100; i++) {
+            registry.incrementCounter("custom_metric_" + i, 1L);
+        }
+        registry.incrementCounter("sk-secret12345678", 2L);
+
+        for (int round = 0; round < 20; round++) {
+            if (round % 5 == 0) {
+                System.gc();
+            }
+            String prom = registry.renderPrometheus();
+            assertTrue(
+                prom.contains("campus_business_events_total{name=\"__other__\"} 40"),
+                "第 " + round + " 轮抓取 __other__ 计数发生 GC WeakReference 丢失: " + prom
+            );
+            assertTrue(
+                prom.contains("campus_business_events_total{name=\"valid_events\"} 5"),
+                "第 " + round + " 轮抓取 valid_events 计数丢失"
+            );
+        }
+    }
 }

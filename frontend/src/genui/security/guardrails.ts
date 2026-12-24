@@ -83,6 +83,7 @@ export const ALLOWED_OMEGA_ACTIONS: ReadonlySet<string> = new Set([
   'inspect_sku',
   'inspect_cite',
   'confirm_proposal',
+  'requote_selection',
   'reject_proposal',
   'open_url',
 ]);

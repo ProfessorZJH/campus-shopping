@@ -188,20 +188,24 @@ test('OmegaMessageStore isolates duplicate SKU slotIds, respects user edits over
 
   // Same SKU appears in TWO distinct slots (e.g., primary card + alternative group)
   const seeds = [
-    { slotId: 'slot-0', skuId: 'sku-oolong', quantity: 1, locked: true, reason: '主推', badge: '主推' },
-    { slotId: 'slot-1', skuId: 'sku-oolong', quantity: 2, locked: false, reason: '加购备选', badge: '' },
-    { slotId: 'slot-2', skuId: 'sku-hallucinated', quantity: 1, locked: false, reason: '伪造', badge: '' },
+    { slotId: 'slot-0', skuId: 'sku-oolong', quantity: 1, locked: true, reason: '主推', badge: '主推', role: 'PRIMARY', declaredOrder: 0 },
+    { slotId: 'slot-1', skuId: 'sku-oolong', quantity: 2, locked: false, reason: '加购备选', badge: '', role: 'BUNDLE_ITEM', declaredOrder: 1 },
+    { slotId: 'slot-2', skuId: 'sku-hallucinated', quantity: 1, locked: false, reason: '伪造', badge: '', declaredOrder: 2 },
   ];
 
-  // Streaming=true: hallucinated SKU dropped; confirm_proposal MUST be blocked!
+  // Streaming=true: hallucinated SKU dropped; duplicate SKU second slot NOT default-selected; confirm_proposal MUST be blocked!
   store.syncFromPayload({ authority: { ...AUTH_PAYLOAD, commitReady: false }, slotSeeds: seeds, streaming: true, revision: 2 });
   assert.equal(store.state.value.slotOrder.length, 2, 'Hallucinated SKU must be dropped');
+  assert.equal(store.state.value.slots['slot-0'].selected, true, 'First legitimate slot defaults selected');
+  assert.equal(store.state.value.slots['slot-1'].selected, false, 'Duplicate SKU second slot must NOT default-select');
   assert.equal(store.dispatchAction('confirm_proposal', {}), false, 'Must block confirm while streaming=true');
   assert.equal(confirmedPayloads.length, 0);
 
-  // User explicitly edits slot-0 quantity to 3 and unchecks slot-1 (same SKU, independent slot state!)
+  // User explicitly edits slot-0 quantity to 3 and explicitly toggles slot-1 to true then false (independent slot state!)
   assert.equal(store.dispatchAction('set_qty', { slotId: 'slot-0', quantity: 3 }), true);
-  assert.equal(store.dispatchAction('toggle_select', { slotId: 'slot-1' }), true);
+  assert.equal(store.dispatchAction('toggle_select', { slotId: 'slot-1', selected: true }), true);
+  assert.equal(store.state.value.slots['slot-1'].selected, true);
+  assert.equal(store.dispatchAction('toggle_select', { slotId: 'slot-1', selected: false }), true);
   assert.equal(store.state.value.slots['slot-0'].quantity, 3);
   assert.equal(store.state.value.slots['slot-0'].selected, true);
   assert.equal(store.state.value.slots['slot-1'].selected, false);
@@ -224,10 +228,172 @@ test('OmegaMessageStore isolates duplicate SKU slotIds, respects user edits over
   // Now commitReady=true & streaming=false -> confirm_proposal dispatches canonical Java proposal payload
   assert.equal(store.dispatchAction('confirm_proposal', {}), true);
   assert.equal(confirmedPayloads.length, 1);
-  assert.deepEqual(confirmedPayloads[0], {
-    selectedSkuIds: ['sku-oolong'],
-    itemQuantities: { 'sku-oolong': 3 },
+  assert.deepEqual(confirmedPayloads[0].selectedSkuIds, ['sku-oolong']);
+  assert.deepEqual(confirmedPayloads[0].itemQuantities, { 'sku-oolong': 3 });
+  assert.equal(confirmedPayloads[0].totalCent, 1800);
+});
+
+test('Phase 01.1 P0 regression: reproduced A+B and B-only selection mismatch MUST block instead of silently dropping B or falling back to A', () => {
+  const confirmedPayloads = [];
+  const requotePayloads = [];
+  const auth = {
+    ...AUTH_PAYLOAD,
+    itemsBySku: {
+      'sku-A': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-A', title: '无糖乌龙茶', priceCent: 600, available: 10 },
+      'sku-B': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-B', title: '茉莉绿茶', priceCent: 580, available: 10 },
+    },
+    defaultSkuIds: ['sku-A'], // Only A is in committed Java proposal
+    budgetMaxCent: 1000,
+  };
+  const store = omega.createOmegaMessageStore('msg-repro', auth, {
+    onConfirmProposal: (p) => confirmedPayloads.push(p),
+    onRequoteSelection: (r) => requotePayloads.push(r),
   });
+
+  // Model outputs A (primary) and B (alternative) in MULTIPLE mode
+  store.syncFromPayload({
+    authority: auth,
+    slotSeeds: [
+      { slotId: 'slot-A', skuId: 'sku-A', quantity: 1, locked: false, reason: '主推', badge: '主推', role: 'PRIMARY', selectionMode: 'MULTIPLE', declaredOrder: 0 },
+      { slotId: 'slot-B', skuId: 'sku-B', quantity: 1, locked: false, reason: '备选', badge: '备选', role: 'ALTERNATIVE', selectionMode: 'MULTIPLE', declaredOrder: 1 },
+    ],
+    streaming: false,
+    revision: 1,
+  });
+
+  // Default state: ONLY A is selected (600 cent <= 1000 cent budget), B is NOT selected!
+  assert.equal(store.state.value.slots['slot-A'].selected, true);
+  assert.equal(store.state.value.slots['slot-B'].selected, false);
+  assert.equal(store.selection.value.selectedCent, 600);
+  assert.equal(store.selection.value.canConfirm, true);
+
+  // Scenario 1: User checks BOTH A and B -> UI shows 1180 cent, B is NOT in proposal -> MUST block direct confirm (NOT silently send only A!)
+  store.dispatchAction('toggle_select', { slotId: 'slot-B', selected: true });
+  assert.equal(store.selection.value.selectedCent, 1180);
+  assert.equal(store.selection.value.requiresRequote, true);
+  assert.equal(store.selection.value.canConfirm, false);
+  assert.equal(store.dispatchAction('confirm_proposal', {}), false);
+  assert.equal(confirmedPayloads.length, 0, 'Must NEVER silently ignore B and submit only A');
+
+  // Scenario 2: User unchecks A, keeps ONLY B -> UI shows 580 cent -> MUST block direct confirm (NEVER silently fall back to A!)
+  store.dispatchAction('toggle_select', { slotId: 'slot-A', selected: false });
+  assert.deepEqual(store.selection.value.selectedSkuIds, ['sku-B']);
+  assert.equal(store.selection.value.selectedCent, 580);
+  assert.equal(store.selection.value.requiresRequote, true);
+  assert.equal(store.selection.value.canConfirm, false);
+  assert.equal(store.dispatchAction('confirm_proposal', {}), false);
+  assert.equal(confirmedPayloads.length, 0, 'Must NEVER fall back to defaultSkuIds [sku-A] when user selected only B');
+
+  // Controlled requote flow works cleanly for B
+  assert.equal(store.dispatchAction('requote_selection', {}), true);
+  assert.equal(requotePayloads.length, 1);
+  assert.deepEqual(requotePayloads[0].selectedSkuIds, ['sku-B']);
+
+  // Scenario 3: Uncheck all -> cannot confirm
+  store.dispatchAction('toggle_select', { slotId: 'slot-B', selected: false });
+  assert.equal(store.selection.value.selectedSkuIds.length, 0);
+  assert.equal(store.selection.value.canConfirm, false);
+  assert.equal(store.dispatchAction('confirm_proposal', {}), false);
+});
+
+test('Phase 01.1 P0 regression: SINGLE mutual-exclusion, COMPARE_ONLY exclusion, and multi-slot stock conflict blocking', () => {
+  const confirmedPayloads = [];
+  const auth = {
+    ...AUTH_PAYLOAD,
+    itemsBySku: {
+      'sku-A': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-A', title: '乌龙茶', priceCent: 600, available: 4 },
+      'sku-B': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-B', title: '茉莉茶', priceCent: 580, available: 10 },
+      'sku-C': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-C', title: '仅对比牛奶', priceCent: 480, available: 10 },
+    },
+    defaultSkuIds: ['sku-A', 'sku-B'],
+  };
+  const store = omega.createOmegaMessageStore('msg-semantics', auth, {
+    onConfirmProposal: (p) => confirmedPayloads.push(p),
+  });
+
+  // 1. SINGLE selection group: switching from A to B automatically unselects A; COMPARE_ONLY never enters total
+  store.syncFromPayload({
+    authority: auth,
+    slotSeeds: [
+      { slotId: 's-A', skuId: 'sku-A', quantity: 1, locked: false, reason: '主推', badge: '主推', role: 'PRIMARY', selectionMode: 'SINGLE', selectionGroup: 'drink', declaredOrder: 0 },
+      { slotId: 's-B', skuId: 'sku-B', quantity: 1, locked: false, reason: '备选', badge: '备选', role: 'ALTERNATIVE', selectionMode: 'SINGLE', selectionGroup: 'drink', declaredOrder: 1 },
+      { slotId: 's-C', skuId: 'sku-C', quantity: 1, locked: false, reason: '对比', badge: '', role: 'COMPARE_ONLY', selectionMode: 'DISPLAY_ONLY', declaredOrder: 2 },
+    ],
+    streaming: false,
+    revision: 1,
+  });
+  assert.equal(store.state.value.slots['s-A'].selected, true);
+  assert.equal(store.state.value.slots['s-B'].selected, false);
+  assert.equal(store.state.value.slots['s-C'].selected, false);
+  assert.equal(store.selection.value.selectedCent, 600);
+  // Attempting to toggle COMPARE_ONLY must fail
+  assert.equal(store.dispatchAction('toggle_select', { slotId: 's-C', selected: true }), false);
+
+  // Switch SINGLE group to B -> A auto-unselected, total becomes 580
+  assert.equal(store.dispatchAction('toggle_select', { slotId: 's-B', selected: true }), true);
+  assert.equal(store.state.value.slots['s-A'].selected, false);
+  assert.equal(store.state.value.slots['s-B'].selected, true);
+  assert.equal(store.selection.value.selectedCent, 580);
+
+  // 2. Multi-slot same SKU stock conflict: sku-A has stock=4; slot1=3 + slot2=2 = 5 > 4 -> MUST block, NOT silently truncate!
+  const store2 = omega.createOmegaMessageStore('msg-conflict', auth, {
+    onConfirmProposal: (p) => confirmedPayloads.push(p),
+  });
+  store2.syncFromPayload({
+    authority: auth,
+    slotSeeds: [
+      { slotId: 'dup-1', skuId: 'sku-A', quantity: 3, locked: false, reason: '', badge: '', role: 'BUNDLE_ITEM', selectionMode: 'MULTIPLE', declaredOrder: 0 },
+      { slotId: 'dup-2', skuId: 'sku-A', quantity: 2, locked: false, reason: '', badge: '', role: 'BUNDLE_ITEM', selectionMode: 'MULTIPLE', declaredOrder: 1 },
+    ],
+    streaming: false,
+    revision: 1,
+  });
+  store2.dispatchAction('toggle_select', { slotId: 'dup-2', selected: true });
+  assert.equal(store2.selection.value.itemQuantities['sku-A'], 5);
+  assert.equal(store2.selection.value.hasStockConflict, true);
+  assert.equal(store2.selection.value.canConfirm, false);
+  assert.equal(store2.dispatchAction('confirm_proposal', {}), false);
+  assert.equal(confirmedPayloads.length, 0);
+});
+
+test('Phase 01.1 P1 regression: trusted Metric bindings, untrusted metric rejection, ConstraintSummary verification, and unit price calculation', () => {
+  const auth = {
+    ...AUTH_PAYLOAD,
+    itemsBySku: {
+      'sku-water-pack': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-water-pack', title: '长白山矿泉水', specKey: '550ml×6', priceCent: 1000, available: 15 },
+      'sku-oolong': { ...AUTH_PAYLOAD.itemsBySku['sku-oolong'], skuId: 'sku-oolong', title: '无糖乌龙茶', specKey: '500ml 单瓶', priceCent: 600, available: 20 },
+    },
+    defaultSkuIds: ['sku-water-pack', 'sku-oolong'],
+    budgetMaxCent: 2000,
+    headcount: 4,
+  };
+  const store = omega.createOmegaMessageStore('msg-metrics', auth);
+  store.syncFromPayload({
+    authority: auth,
+    slotSeeds: [
+      { slotId: 'm-1', skuId: 'sku-water-pack', quantity: 1, locked: false, reason: '', badge: '', role: 'BUNDLE_ITEM', declaredOrder: 0 },
+      { slotId: 'm-2', skuId: 'sku-oolong', quantity: 1, locked: false, reason: '', badge: '', role: 'BUNDLE_ITEM', declaredOrder: 1 },
+    ],
+    streaming: false,
+    revision: 1,
+  });
+
+  // Trusted bindings update dynamically with quantity & budget
+  assert.equal(store.resolveTrustedMetric({ label: '合计', binding: 'proposal.totalCent' })?.value, '¥16.00');
+  assert.equal(store.resolveTrustedMetric({ label: '人均', binding: 'proposal.perPersonCent' })?.value, '¥4.00/人');
+  assert.equal(store.resolveTrustedMetric({ label: '预算状态', binding: 'proposal.withinBudget' })?.value, '预算内');
+  assert.equal(store.resolveTrustedMetric({ label: '提装单价', binding: 'product.unitPriceCent', skuId: 'sku-water-pack' })?.value, '¥1.67/瓶');
+  assert.equal(store.resolveTrustedMetric({ label: '乌龙茶单价', binding: 'product.unitPriceCent', skuId: 'sku-oolong' })?.value, '¥1.20/100ml');
+
+  // Untrusted model string claiming fake monetary total MUST be rejected (returns null)
+  assert.equal(store.resolveTrustedMetric({ label: '当前已选合计', value: '¥36.70' }), null);
+
+  // Increase quantity so total=2200 > budget=2000 -> bound metrics & ConstraintSummary MUST flip to over-budget!
+  store.dispatchAction('set_qty', { slotId: 'm-2', quantity: 2 });
+  assert.equal(store.resolveTrustedMetric({ label: '合计', binding: 'proposal.totalCent' })?.value, '¥22.00');
+  assert.equal(store.resolveTrustedMetric({ label: '预算状态', binding: 'proposal.withinBudget' })?.value, '超出预算');
+  const budgetConstraint = store.verifyConstraint({ label: '总预算', value: '20元以内', kind: 'budget', modelClaimedMet: true });
+  assert.equal(budgetConstraint.status, 'verified_unmet', 'Must NOT trust model met:true when real total exceeds budget');
 });
 
 test('Legacy genui-v2 compatibility and leaked :::ui[omega_ui] stripping work cleanly', () => {

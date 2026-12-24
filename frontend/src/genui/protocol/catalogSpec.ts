@@ -49,9 +49,42 @@ export const OMEGA_ALL_COMPONENT_NAMES = [
 
 export type OmegaComponentName = (typeof OMEGA_ALL_COMPONENT_NAMES)[number];
 
+export const OMEGA_PRODUCT_ROLES = [
+  'PRIMARY',
+  'BUNDLE_ITEM',
+  'ALTERNATIVE',
+  'OPTIONAL_ADDON',
+  'COMPARE_ONLY',
+  'REFERENCE_ONLY',
+] as const;
+
+export type OmegaProductRole = (typeof OMEGA_PRODUCT_ROLES)[number];
+
+export const OMEGA_SELECTION_MODES = ['SINGLE', 'MULTIPLE', 'ALL', 'DISPLAY_ONLY'] as const;
+
+export type OmegaSelectionMode = (typeof OMEGA_SELECTION_MODES)[number];
+
+export const OMEGA_TRUSTED_METRIC_BINDINGS = [
+  'proposal.totalCent',
+  'proposal.remainingCent',
+  'proposal.selectedUnits',
+  'proposal.selectedProductCount',
+  'proposal.storeCount',
+  'proposal.perPersonCent',
+  'proposal.withinBudget',
+  'product.priceCent',
+  'product.available',
+  'product.unitPriceCent',
+] as const;
+
+export type OmegaTrustedMetricBinding = (typeof OMEGA_TRUSTED_METRIC_BINDINGS)[number];
+
 export const OMEGA_ALLOWED_COMPONENT_SET: ReadonlySet<string> = new Set(OMEGA_ALL_COMPONENT_NAMES);
 
 const AnyChildSchema = z.any();
+const ProductRoleSchema = z.enum(OMEGA_PRODUCT_ROLES);
+const SelectionModeSchema = z.enum(OMEGA_SELECTION_MODES);
+const TrustedMetricBindingSchema = z.enum(OMEGA_TRUSTED_METRIC_BINDINGS);
 
 export const OMEGA_COMPONENT_SCHEMAS = {
   // A. 基础布局组件
@@ -105,8 +138,11 @@ export const OMEGA_COMPONENT_SCHEMAS = {
   }),
   Metric: z.object({
     label: z.string(),
-    value: z.string(),
+    value: z.string().optional(),
     hint: z.string().optional(),
+    binding: TrustedMetricBindingSchema.optional(),
+    skuId: z.string().optional(),
+    headcount: z.number().int().min(1).max(99).optional(),
   }),
   Progress: z.object({
     label: z.string(),
@@ -127,6 +163,9 @@ export const OMEGA_COMPONENT_SCHEMAS = {
     quantity: z.number().int().min(1).max(99).optional(),
     locked: z.boolean().optional(),
     showActions: z.boolean().optional(),
+    role: ProductRoleSchema.optional(),
+    selectionGroup: z.string().optional(),
+    selectionMode: SelectionModeSchema.optional(),
   }),
   ProductShelf: z.object({
     title: z.string().optional(),
@@ -136,6 +175,10 @@ export const OMEGA_COMPONENT_SCHEMAS = {
     badges: z.record(z.string(), z.string()).optional(),
     lockedSkuIds: z.array(z.string()).optional(),
     layout: z.enum(['grid', 'list']).optional(),
+    role: ProductRoleSchema.optional(),
+    roles: z.record(z.string(), ProductRoleSchema).optional(),
+    selectionGroup: z.string().optional(),
+    selectionMode: SelectionModeSchema.optional(),
   }),
   ProductGroup: z.object({
     title: z.string(),
@@ -145,6 +188,10 @@ export const OMEGA_COMPONENT_SCHEMAS = {
     reasons: z.record(z.string(), z.string()).optional(),
     badges: z.record(z.string(), z.string()).optional(),
     lockedSkuIds: z.array(z.string()).optional(),
+    role: ProductRoleSchema.optional(),
+    roles: z.record(z.string(), ProductRoleSchema).optional(),
+    selectionGroup: z.string().optional(),
+    selectionMode: SelectionModeSchema.optional(),
   }),
   CompareGrid: z.object({
     title: z.string().optional(),
@@ -157,6 +204,7 @@ export const OMEGA_COMPONENT_SCHEMAS = {
     title: z.string().optional(),
     budgetCent: z.number().optional(),
     allowAdjust: z.boolean().optional(),
+    headcount: z.number().int().min(1).max(99).optional(),
   }),
   ConstraintSummary: z.object({
     title: z.string().optional(),
@@ -165,6 +213,7 @@ export const OMEGA_COMPONENT_SCHEMAS = {
         label: z.string(),
         value: z.string(),
         met: z.boolean().optional(),
+        kind: z.enum(['budget', 'same_store', 'headcount', 'dietary', 'stock', 'other']).optional(),
       }),
     ),
   }),

@@ -372,7 +372,11 @@ public class ObservabilityMetricsRegistry {
             Gauge.builder("campus_uptime_seconds", snap, Snapshot::uptimeSeconds).description("Application JVM uptime in seconds.").register(scrapeRegistry);
 
             for (Map.Entry<String, Long> entry : snap.customCounters().entrySet()) {
-                FunctionCounter.builder("campus_business_events", entry, Map.Entry::getValue)
+                // Map.copyOf() 的 entrySet 迭代返回无强引用临时 KeyValueHolder；
+                // Micrometer FunctionCounter 内部以 WeakReference 持有状态对象，必须绑定至整个方法期间强存活的 snap，
+                // 避免并发或内存压力触发 Minor GC 时指标值被回收清零。
+                final double value = Math.max(0L, entry.getValue());
+                FunctionCounter.builder("campus_business_events", snap, ignored -> value)
                     .description("Custom domain and operational counters.")
                     .tag("name", entry.getKey())
                     .register(scrapeRegistry);
@@ -380,7 +384,8 @@ public class ObservabilityMetricsRegistry {
 
             ICampusRedisPort redisPort = resolveProvider(redisPortProvider);
             if (redisPort != null) {
-                FunctionCounter.builder("campus_redis_cache_shed", redisPort, port -> Math.max(0L, port.cacheWritesShed()))
+                final double shedCount = Math.max(0L, redisPort.cacheWritesShed());
+                FunctionCounter.builder("campus_redis_cache_shed", snap, ignored -> shedCount)
                     .description("Total discardable Redis cache writes shed due to 75% memory watermark.")
                     .register(scrapeRegistry);
             }
@@ -389,7 +394,8 @@ public class ObservabilityMetricsRegistry {
             if (vectorTelemetry != null) {
                 for (Map.Entry<IVectorTelemetryPort.SearchCounterKey, Long> entry : vectorTelemetry.vectorSearchCounts().entrySet()) {
                     IVectorTelemetryPort.SearchCounterKey k = entry.getKey();
-                    FunctionCounter.builder("campus_vector_search", entry, Map.Entry::getValue)
+                    final double value = Math.max(0L, entry.getValue());
+                    FunctionCounter.builder("campus_vector_search", snap, ignored -> value)
                         .description("Total vector search invocations partitioned by scope, backend, and degradation status.")
                         .tags(
                             "scope",
@@ -407,7 +413,8 @@ public class ObservabilityMetricsRegistry {
                 }
                 for (Map.Entry<IVectorTelemetryPort.FallbackCounterKey, Long> entry : vectorTelemetry.vectorFallbackCounts().entrySet()) {
                     IVectorTelemetryPort.FallbackCounterKey k = entry.getKey();
-                    FunctionCounter.builder("campus_vector_fallback", entry, Map.Entry::getValue)
+                    final double value = Math.max(0L, entry.getValue());
+                    FunctionCounter.builder("campus_vector_fallback", snap, ignored -> value)
                         .description("Total explicit vector backend fallbacks partitioned by scope and reason.")
                         .tags("scope", k.scope(), "reason", k.reason())
                         .register(scrapeRegistry);
@@ -415,7 +422,7 @@ public class ObservabilityMetricsRegistry {
                 Map<String, Long> productBacklog = vectorTelemetry.productSyncBacklogByStatus();
                 for (String st : List.of("PENDING", "EMBEDDED", "FAILED", "PENDING_DELETE")) {
                     double count = Math.max(0L, productBacklog.getOrDefault(st, 0L));
-                    Gauge.builder("campus_vector_sync_backlog", () -> count)
+                    Gauge.builder("campus_vector_sync_backlog", snap, ignored -> count)
                         .description("Authoritative unsynced vector backlog in MySQL (never includes SYNCED).")
                         .tags("scope", "product", "sync_status", st)
                         .register(scrapeRegistry);
@@ -423,13 +430,15 @@ public class ObservabilityMetricsRegistry {
                 Map<String, Long> knowledgeBacklog = vectorTelemetry.knowledgeSyncBacklogByStatus();
                 for (String st : List.of("PENDING", "EMBEDDED", "FAILED")) {
                     double count = Math.max(0L, knowledgeBacklog.getOrDefault(st, 0L));
-                    Gauge.builder("campus_vector_sync_backlog", () -> count)
+                    Gauge.builder("campus_vector_sync_backlog", snap, ignored -> count)
                         .description("Authoritative unsynced vector backlog in MySQL (never includes SYNCED).")
                         .tags("scope", "knowledge", "sync_status", st)
                         .register(scrapeRegistry);
                 }
             }
-            return scrapeRegistry.scrape();
+            String scraped = scrapeRegistry.scrape();
+            java.lang.ref.Reference.reachabilityFence(snap);
+            return scraped;
         } finally {
             scrapeRegistry.close();
         }
