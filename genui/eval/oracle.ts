@@ -445,6 +445,26 @@ function extractAllNumbers(text: string): number[] {
   return out;
 }
 
+function collectComponentNames(node: VNode, out = new Set<string>()): Set<string> {
+  if (typeof node.component === 'string') out.add(node.component);
+  if (Array.isArray(node.children)) {
+    for (const c of node.children) collectComponentNames(c, out);
+  }
+  return out;
+}
+
+function stepHasExplicitResultAssertion(step: OracleInteractionStep): boolean {
+  return Boolean(
+    (step.expectContain?.length ?? 0) > 0 ||
+    (step.expectAnyContain?.length ?? 0) > 0 ||
+    (step.expectNewMatch?.length ?? 0) > 0 ||
+    (step.expectMatch?.length ?? 0) > 0 ||
+    step.expectNumberNear ||
+    step.expectNumberChange ||
+    step.expectFormula,
+  );
+}
+
 export function evaluateWithOracle(input: {
   readonly identity: StateIdentity;
   readonly rawSource: string;
@@ -508,6 +528,22 @@ export function evaluateWithOracle(input: {
       reasons.push(`INITIAL_MISSING: expected initial UI to contain "${needle}".`);
     }
   }
+  for (const pat of input.oracle.initialMustMatch ?? []) {
+    const re = new RegExp(pat, 'i');
+    if (!re.test(initialText)) {
+      hasHardFailure = true;
+      reasons.push(`DOMAIN_MISMATCH: initial UI failed domain check /${pat}/.`);
+    }
+  }
+  if (input.oracle.requiredComponents && input.oracle.requiredComponents.length > 0) {
+    const comps = collectComponentNames(input.initialTree);
+    for (const reqComp of input.oracle.requiredComponents) {
+      if (!comps.has(reqComp)) {
+        hasHardFailure = true;
+        reasons.push(`MISSING_COMPONENT: expected component <${reqComp}> in rendered tree.`);
+      }
+    }
+  }
   if (input.oracle.expectsExampleDataLabel && !/示例|模拟|example|illustrative/i.test(initialText)) {
     hasHardFailure = true;
     reasons.push('MISSING_EXAMPLE_DATA_LABEL: synthetic product/price data must be labeled.');
@@ -519,6 +555,27 @@ export function evaluateWithOracle(input: {
     hasNeedsReview = true;
     reasons.push(
       `INSUFFICIENT_ORACLE_ASSERTIONS: interactive task requires >= 2 semantic interaction checks, got ${steps.length}.`,
+    );
+    return {
+      status: hasHardFailure ? 'FAIL' : 'NEEDS_REVIEW',
+      passed: false,
+      controlCount: controls.length,
+      stepsExecuted: 0,
+      stepReports: [],
+      interactiveCorrect: hasHardFailure ? false : 'NEEDS_REVIEW',
+      plainQaNoForcedUi: null,
+      securityPassed: sec.passed,
+      securityViolations: sec.violations,
+      latenciesMs,
+      reasons,
+    };
+  }
+  // STRICT INVARIANT: at least one step MUST declare an explicit expected-result assertion
+  // (control presence + output change alone can NEVER yield interactiveCorrect = true!).
+  if (!steps.some(stepHasExplicitResultAssertion)) {
+    hasNeedsReview = true;
+    reasons.push(
+      'WEAK_ORACLE_NO_RESULT_ASSERTION: no step declares an explicit expected-result assertion.',
     );
     return {
       status: hasHardFailure ? 'FAIL' : 'NEEDS_REVIEW',

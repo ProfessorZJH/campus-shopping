@@ -1,7 +1,7 @@
 {
   "phase": "phase-06",
   "mode": "recorded_replay",
-  "experiment": "browser_worker_ipc_dom_abc",
+  "experiment": "browser_coalesce_strategy_comparison",
   "warmupRounds": 5,
   "formalRounds": 30,
   "orderRotation": [
@@ -132,7 +132,7 @@
       "domUpdateMs": {
         "count": 30,
         "p50": 0.5,
-        "p95": 1.0,
+        "p95": 1,
         "mean": 0.54,
         "sd": 0.211,
         "ci95Low": 0.461,
@@ -171,7 +171,7 @@
       },
       "workerCommMs": {
         "count": 30,
-        "p50": 2.0,
+        "p50": 2,
         "p95": 2.4,
         "mean": 2.047,
         "sd": 0.444,
@@ -1369,5 +1369,6 @@
       "reconcileMs": 0.2,
       "domUpdateMs": 0.4
     }
-  ]
+  ],
+  "scopeNotice": "SCOPE NOTICE: This Chromium experiment compares server-side SSE batching/coalescing strategies (batch vs coalesceMs=0 vs coalesceMs=35) on the SAME incremental compiler/patch renderer — it is NOT a comparison of three complete rendering architectures. Full A/B/C rendering architecture comparison is measured in phase06-abc-benchmarks.json."
 }

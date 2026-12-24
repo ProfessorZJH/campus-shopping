@@ -244,8 +244,8 @@ if (fs.existsSync(babcPath)) {
   fs.writeFileSync(
     path.join(figDir, '06-browser-latency-breakdown.svg'),
     groupedBarSvg({
-      title: '图 6：真实 Chromium 浏览器交互延迟分层拆解 (P50)',
-      subtitle: `数据源：phase06-abc-browser-benchmarks.json (warmup=${babc.warmupRounds}, formal=${babc.formalRounds} rotated rounds)`,
+      title: '图 6：Chromium 合并策略对比与交互延迟分层拆解 (P50)',
+      subtitle: `数据源：phase06-abc-browser-benchmarks.json（仅对比 batch/coalesce=0/coalesce=35 合并策略，warmup=${babc.warmupRounds}, formal=${babc.formalRounds} 轮轮换）`,
       yLabel: '耗时 P50 (ms)',
       series: babc.rows.map((r, i) => ({ name: r.variant, color: colors[i % colors.length] })),
       groups: [

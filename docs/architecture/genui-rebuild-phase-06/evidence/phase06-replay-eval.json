@@ -4,10 +4,10 @@
   "pipeline": "replay_sse_worker_vue_chromium_playwright",
   "notice": "HONESTY NOTICE: Executed on recorded_replay fixtures through real Chromium + QuickJS Worker + Vue Host + Playwright. NOT live LLM metrics.",
   "freeze": {
-    "gitSha": "ee5f856e",
+    "gitSha": "24769d4b",
     "datasetVersion": "phase06-dataset-v2.0-fresh-heldout",
-    "datasetSha256": "c271fb39ec043e75",
-    "oracleSha256": "e70de90449b496c6",
+    "datasetSha256": "699b6db6add48dc9",
+    "oracleSha256": "cf84fa7a9b8d573c",
     "promptVersion": "genui-prompt/1.0.0",
     "promptSha256": "8e8f548ebf25a074"
   },
@@ -16,7 +16,7 @@
     "passed": 10,
     "passRate": 1
   },
-  "timestamp": "2026-12-24T01:25:31.653Z",
+  "timestamp": "2026-12-24T01:54:38.305Z",
   "modeSummary": {
     "recorded_replay": 6
   },
@@ -71,7 +71,7 @@
     {
       "metric": "本地/浏览器交互响应 P95",
       "target": "<= 100ms",
-      "actual": "228.236ms (n=10)",
+      "actual": "178.559ms (n=10)",
       "numerator": 10,
       "denominator": 10,
       "passed": false
@@ -105,8 +105,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "28e2c615-8986-4547-8e04-f27893de6c7a",
-      "timestamp": "2026-12-24T01:25:26Z",
+      "sessionId": "38e6a9f2-b9cc-4283-8805-4f0f3a7624f5",
+      "timestamp": "2026-12-24T01:54:33Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -117,11 +117,19 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 756.018,
-        "correctResultAtMs": 984.254,
-        "modelFinishedAtMs": 991.119,
+        "clickedAtMs": 622.811,
+        "clickedEpochMs": 1798077273782,
+        "correctResultAtMs": 640.553,
+        "correctResultEpochMs": 1798077273796,
+        "modelFinishedAtMs": 700,
+        "serverFinishedEpochMs": 1798077273863,
+        "clickedBeforeFinish": true,
+        "resultBeforeFinish": true,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 228.236
+        "browserClickToDomMs": 17.743,
+        "internalEventToDomMs": 3,
+        "internalEventToPaintMs": 9.8,
+        "playwrightOverheadMs": 7.943
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -139,17 +147,22 @@
           "targetComponent": "Button",
           "targetLabel": "+",
           "payload": null,
-          "beforeText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥400 剩余预算 ¥600 数量: 2 - + 预算使用率 40%",
-          "afterText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥600 剩余预算 ¥400 数量: 3 - + 预算使用率 60%",
+          "beforeText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥400 剩余预算 ¥600 数量: 2 - +",
+          "afterText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥600 剩余预算 ¥400 数量: 3 - +",
           "businessOutputChanged": true,
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 228.236,
-          "sandboxExecMs": 3.1,
-          "workerCommMs": 2,
-          "reconcileMs": 0.2,
-          "domUpdateMs": 0.9
+          "locateAndPollWaitMs": 488.332,
+          "browserClickToDomMs": 17.743,
+          "internalEventToDomMs": 3,
+          "internalEventToPaintMs": 9.8,
+          "internalPaintOnlyMs": 6.8,
+          "playwrightOverheadMs": 7.943,
+          "sandboxExecMs": 0.8,
+          "workerCommMs": 0.8,
+          "reconcileMs": 0,
+          "domUpdateMs": 0.5
         },
         {
           "stepIndex": 1,
@@ -164,37 +177,57 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 77.394,
-          "sandboxExecMs": 0.8,
-          "workerCommMs": 0.6,
+          "locateAndPollWaitMs": 3.718,
+          "browserClickToDomMs": 12.087,
+          "internalEventToDomMs": 2.1,
+          "internalEventToPaintMs": 4.2,
+          "internalPaintOnlyMs": 2.1,
+          "playwrightOverheadMs": 7.887,
+          "sandboxExecMs": 0.5,
+          "workerCommMs": 0.9,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.4
+          "domUpdateMs": 0.5
         }
       ],
       "generatedSource": "## 宿舍开学采购预算（示例数据）\n\n总预算 **1000 元**，台灯单价 **200 元**（示例价格），点击按钮增减数量并实时查看总价与剩余预算。\n\n:::js\nconst budget = 1000;\nconst unitPrice = 200;\nconst [qty, setQty] = useState(2);\nconst total = qty * unitPrice;\nconst remaining = budget - total;\n:::\n\n<Stack gap={10}>\n  <Row gap={12}>\n    <Metric label=\"总预算\" value={\"¥\" + budget} />\n    <Metric label=\"当前总价\" value={\"¥\" + total} />\n    <Metric label=\"剩余预算\" value={\"¥\" + remaining} />\n  </Row>\n  <Row gap={8}>\n    <Text>{\"数量: \" + qty}</Text>\n    <Button onClick={() => setQty(Math.max(0, qty - 1))}>-</Button>\n    <Button onClick={() => setQty(qty + 1)}>+</Button>\n  </Row>\n  <Progress value={Math.min(100, Math.round((total / budget) * 100))} label=\"预算使用率\" />\n</Stack>\n",
       "timings": {
         "modelFirstTokenMs": 3,
         "firstVisibleTextMs": 3,
-        "firstUiMs": 236,
-        "firstInteractiveMs": 984.254,
-        "totalMs": 991.119,
+        "firstUiMs": 230,
+        "firstInteractiveMs": 640.553,
+        "totalMs": 700,
         "compileTotalMs": 19,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 1.95,
-        "workerCommMs": 1.3,
-        "domUpdateMs": 0.65,
-        "browserInteractionMs": 152.815
+        "quickjsExecMs": 0.65,
+        "workerCommMs": 0.85,
+        "domUpdateMs": 0.5,
+        "internalEventToDomMs": 2.55,
+        "internalEventToPaintMs": 7,
+        "playwrightOverheadMs": 7.915,
+        "browserInteractionMs": 14.915
       },
       "interactionLatenciesMs": [
-        228.236,
-        77.394
+        17.743,
+        12.087
+      ],
+      "internalDomLatenciesMs": [
+        3,
+        2.1
+      ],
+      "internalPaintLatenciesMs": [
+        9.8,
+        4.2
+      ],
+      "playwrightOverheadsMs": [
+        7.943,
+        7.887
       ],
       "quickjsLatenciesMs": [
-        3.1,
-        0.8
+        0.8,
+        0.5
       ],
-      "compileCount": 14,
-      "sseBytes": 45101,
+      "compileCount": 13,
+      "sseBytes": 44166,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -212,8 +245,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "fa7a5b06-8442-4815-b55c-3d47c8a0e6cb",
-      "timestamp": "2026-12-24T01:25:27Z",
+      "sessionId": "7fb30246-42a0-4115-9964-f747cfe67d45",
+      "timestamp": "2026-12-24T01:54:34Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -224,11 +257,19 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 338.27,
-        "correctResultAtMs": 481.55,
-        "modelFinishedAtMs": 485.874,
+        "clickedAtMs": 282.834,
+        "clickedEpochMs": 1798077274289,
+        "correctResultAtMs": 427.816,
+        "correctResultEpochMs": 1798077274430,
+        "modelFinishedAtMs": 406,
+        "serverFinishedEpochMs": 1798077274434,
+        "clickedBeforeFinish": true,
+        "resultBeforeFinish": true,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 143.28
+        "browserClickToDomMs": 144.982,
+        "internalEventToDomMs": 3.6,
+        "internalEventToPaintMs": 18.9,
+        "playwrightOverheadMs": 126.082
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -252,11 +293,16 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 143.28,
+          "locateAndPollWaitMs": 149.521,
+          "browserClickToDomMs": 144.982,
+          "internalEventToDomMs": 3.6,
+          "internalEventToPaintMs": 18.9,
+          "internalPaintOnlyMs": 15.3,
+          "playwrightOverheadMs": 126.082,
           "sandboxExecMs": 1.1,
           "workerCommMs": 0.8,
           "reconcileMs": 0.2,
-          "domUpdateMs": 0.5
+          "domUpdateMs": 0.9
         },
         {
           "stepIndex": 1,
@@ -271,10 +317,15 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 73.972,
-          "sandboxExecMs": 0.5,
-          "workerCommMs": 0.6,
-          "reconcileMs": 0.2,
+          "locateAndPollWaitMs": 4.879,
+          "browserClickToDomMs": 10.82,
+          "internalEventToDomMs": 2,
+          "internalEventToPaintMs": 2.3,
+          "internalPaintOnlyMs": 0.3,
+          "playwrightOverheadMs": 8.52,
+          "sandboxExecMs": 0.6,
+          "workerCommMs": 0.3,
+          "reconcileMs": 0.1,
           "domUpdateMs": 0.6
         }
       ],
@@ -282,26 +333,41 @@
       "timings": {
         "modelFirstTokenMs": 1,
         "firstVisibleTextMs": 1,
-        "firstUiMs": 201,
-        "firstInteractiveMs": 481.55,
-        "totalMs": 485.874,
+        "firstUiMs": 203,
+        "firstInteractiveMs": 427.816,
+        "totalMs": 406,
         "compileTotalMs": 1,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.8,
-        "workerCommMs": 0.7,
-        "domUpdateMs": 0.55,
-        "browserInteractionMs": 108.626
+        "quickjsExecMs": 0.85,
+        "workerCommMs": 0.55,
+        "domUpdateMs": 0.75,
+        "internalEventToDomMs": 2.8,
+        "internalEventToPaintMs": 10.6,
+        "playwrightOverheadMs": 67.301,
+        "browserInteractionMs": 77.901
       },
       "interactionLatenciesMs": [
-        143.28,
-        73.972
+        144.982,
+        10.82
+      ],
+      "internalDomLatenciesMs": [
+        3.6,
+        2
+      ],
+      "internalPaintLatenciesMs": [
+        18.9,
+        2.3
+      ],
+      "playwrightOverheadsMs": [
+        126.082,
+        8.52
       ],
       "quickjsLatenciesMs": [
         1.1,
-        0.5
+        0.6
       ],
       "compileCount": 11,
-      "sseBytes": 40873,
+      "sseBytes": 40871,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -319,8 +385,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "6c71c329-eeb1-44dc-9814-ae88d1163436",
-      "timestamp": "2026-12-24T01:25:27Z",
+      "sessionId": "363cfc68-1f40-48f7-8caf-1e8314d9bd6d",
+      "timestamp": "2026-12-24T01:54:35Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -331,11 +397,19 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 266.98,
-        "correctResultAtMs": 358.592,
-        "modelFinishedAtMs": 363.574,
+        "clickedAtMs": 160.601,
+        "clickedEpochMs": 1798077274757,
+        "correctResultAtMs": 339.16,
+        "correctResultEpochMs": 1798077274931,
+        "modelFinishedAtMs": 359,
+        "serverFinishedEpochMs": 1798077274953,
+        "clickedBeforeFinish": true,
+        "resultBeforeFinish": true,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 91.612
+        "browserClickToDomMs": 178.559,
+        "internalEventToDomMs": 3.6,
+        "internalEventToPaintMs": 17.3,
+        "playwrightOverheadMs": 161.259
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -359,11 +433,16 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 91.612,
-          "sandboxExecMs": 1,
+          "locateAndPollWaitMs": 60.609,
+          "browserClickToDomMs": 178.559,
+          "internalEventToDomMs": 3.6,
+          "internalEventToPaintMs": 17.3,
+          "internalPaintOnlyMs": 13.7,
+          "playwrightOverheadMs": 161.259,
+          "sandboxExecMs": 1.2,
           "workerCommMs": 0.9,
           "reconcileMs": 0.2,
-          "domUpdateMs": 1.3
+          "domUpdateMs": 0.4
         },
         {
           "stepIndex": 1,
@@ -378,37 +457,57 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 72.602,
-          "sandboxExecMs": 0.6,
-          "workerCommMs": 0.7,
+          "locateAndPollWaitMs": 3.416,
+          "browserClickToDomMs": 10.304,
+          "internalEventToDomMs": 2.1,
+          "internalEventToPaintMs": 2.4,
+          "internalPaintOnlyMs": 0.3,
+          "playwrightOverheadMs": 7.904,
+          "sandboxExecMs": 0.4,
+          "workerCommMs": 0.6,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.8
+          "domUpdateMs": 0.9
         }
       ],
       "generatedSource": "## 校园活动动态报名表（模拟提交）\n\n切换报名类型可动态展示不同字段。\n\n:::js\nconst [mode, setMode] = useState(\"solo\");\nconst [studentId, setStudentId] = useState(\"\");\nconst [teamName, setTeamName] = useState(\"\");\nconst [members, setMembers] = useState(3);\n:::\n\n<Stack gap={10}>\n  <Select\n    label=\"报名类型\"\n    value={mode}\n    options={[\n      { label: \"个人参赛\", value: \"solo\" },\n      { label: \"团队参赛\", value: \"team\" },\n    ]}\n    onChange={(v) => setMode(v)}\n  />\n  {mode === \"solo\"\n    ? <Input label=\"学号\" value={studentId} placeholder=\"例如 20240001\" onInput={(v) => setStudentId(v)} />\n    : <Stack gap={8}>\n        <Input label=\"队伍名称\" value={teamName} placeholder=\"输入团队名称\" onInput={(v) => setTeamName(v)} />\n        <Slider label={\"团队人数: \" + members} min={2} max={6} value={members} onChange={(v) => setMembers(v)} />\n      </Stack>\n  }\n  <Text>{mode === \"solo\" ? \"当前模式：个人参赛 \" + studentId : \"当前模式：团队参赛 \" + teamName + \"（\" + members + \"人）\"}</Text>\n</Stack>\n",
       "timings": {
-        "modelFirstTokenMs": 0,
-        "firstVisibleTextMs": 0,
-        "firstUiMs": 36,
-        "firstInteractiveMs": 358.592,
-        "totalMs": 363.574,
-        "compileTotalMs": 0,
+        "modelFirstTokenMs": 1,
+        "firstVisibleTextMs": 1,
+        "firstUiMs": 57,
+        "firstInteractiveMs": 339.16,
+        "totalMs": 359,
+        "compileTotalMs": 1,
         "sandboxLoadMs": 0,
         "quickjsExecMs": 0.8,
-        "workerCommMs": 0.8,
-        "domUpdateMs": 1.05,
-        "browserInteractionMs": 82.107
+        "workerCommMs": 0.75,
+        "domUpdateMs": 0.65,
+        "internalEventToDomMs": 2.85,
+        "internalEventToPaintMs": 9.85,
+        "playwrightOverheadMs": 84.581,
+        "browserInteractionMs": 94.431
       },
       "interactionLatenciesMs": [
-        91.612,
-        72.602
+        178.559,
+        10.304
+      ],
+      "internalDomLatenciesMs": [
+        3.6,
+        2.1
+      ],
+      "internalPaintLatenciesMs": [
+        17.3,
+        2.4
+      ],
+      "playwrightOverheadsMs": [
+        161.259,
+        7.904
       ],
       "quickjsLatenciesMs": [
-        1,
-        0.6
+        1.2,
+        0.4
       ],
-      "compileCount": 9,
-      "sseBytes": 35539,
+      "compileCount": 10,
+      "sseBytes": 38169,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -426,8 +525,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "193c93b6-74f9-43bc-921c-19667a6d8e6d",
-      "timestamp": "2026-12-24T01:25:28Z",
+      "sessionId": "0f4036ca-72d4-49eb-9bbe-8c201120aff4",
+      "timestamp": "2026-12-24T01:54:35Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -438,11 +537,19 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 318.398,
-        "correctResultAtMs": 408.473,
-        "modelFinishedAtMs": 411.817,
+        "clickedAtMs": 235.834,
+        "clickedEpochMs": 1798077275311,
+        "correctResultAtMs": 257.186,
+        "correctResultEpochMs": 1798077275328,
+        "modelFinishedAtMs": 279,
+        "serverFinishedEpochMs": 1798077275377,
+        "clickedBeforeFinish": true,
+        "resultBeforeFinish": true,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 90.075
+        "browserClickToDomMs": 21.353,
+        "internalEventToDomMs": 3,
+        "internalEventToPaintMs": 13.2,
+        "playwrightOverheadMs": 8.153
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -461,16 +568,21 @@
           "targetLabel": "Coffee +1 (1)",
           "payload": null,
           "beforeText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (1) Notebook -1 Notebook +1 (1) 总计 ¥30",
-          "afterText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (2) Notebook -1 Notebook +1 (1) 总计 ¥48 Coffee36 Notebook12",
+          "afterText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (2) Notebook -1 Notebook +1 (1) 总计 ¥48",
           "businessOutputChanged": true,
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 90.075,
-          "sandboxExecMs": 1,
-          "workerCommMs": 0.7,
+          "locateAndPollWaitMs": 95.609,
+          "browserClickToDomMs": 21.353,
+          "internalEventToDomMs": 3,
+          "internalEventToPaintMs": 13.2,
+          "internalPaintOnlyMs": 10.2,
+          "playwrightOverheadMs": 8.153,
+          "sandboxExecMs": 0.8,
+          "workerCommMs": 1,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.5
+          "domUpdateMs": 0.4
         },
         {
           "stepIndex": 1,
@@ -485,37 +597,57 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 89.546,
-          "sandboxExecMs": 0.5,
-          "workerCommMs": 0.5,
+          "locateAndPollWaitMs": 3.999,
+          "browserClickToDomMs": 18.807,
+          "internalEventToDomMs": 2,
+          "internalEventToPaintMs": 10.1,
+          "internalPaintOnlyMs": 8.1,
+          "playwrightOverheadMs": 8.707,
+          "sandboxExecMs": 0.6,
+          "workerCommMs": 0.4,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.3
+          "domUpdateMs": 0.6
         }
       ],
       "generatedSource": "## 双独立计算器与联动图表（示例数据）\n\n以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。\n\n:::js\nconst [coffee, setCoffee] = useState(1);\nconst [notebook, setNotebook] = useState(1);\nconst coffeeTotal = coffee * 18;\nconst noteTotal = notebook * 12;\nconst grandTotal = coffeeTotal + noteTotal;\n:::\n\n<Stack gap={10}>\n  <Row gap={10}>\n    <Button onClick={() => setCoffee(Math.max(0, coffee - 1))}>Coffee -1</Button>\n    <Button onClick={() => setCoffee(coffee + 1)}>{\"Coffee +1 (\" + coffee + \")\"}</Button>\n    <Button onClick={() => setNotebook(Math.max(0, notebook - 1))}>Notebook -1</Button>\n    <Button onClick={() => setNotebook(notebook + 1)}>{\"Notebook +1 (\" + notebook + \")\"}</Button>\n    <Metric label=\"总计\" value={\"¥\" + grandTotal} />\n  </Row>\n  <BarChart items={[\n    { label: \"Coffee\", value: coffeeTotal },\n    { label: \"Notebook\", value: noteTotal },\n  ]} />\n</Stack>\n",
       "timings": {
         "modelFirstTokenMs": 0,
         "firstVisibleTextMs": 0,
-        "firstUiMs": 70,
-        "firstInteractiveMs": 408.473,
-        "totalMs": 411.817,
-        "compileTotalMs": 1,
+        "firstUiMs": 60,
+        "firstInteractiveMs": 257.186,
+        "totalMs": 279,
+        "compileTotalMs": 0,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.75,
-        "workerCommMs": 0.6,
-        "domUpdateMs": 0.4,
-        "browserInteractionMs": 89.811
+        "quickjsExecMs": 0.7,
+        "workerCommMs": 0.7,
+        "domUpdateMs": 0.5,
+        "internalEventToDomMs": 2.5,
+        "internalEventToPaintMs": 11.65,
+        "playwrightOverheadMs": 8.43,
+        "browserInteractionMs": 20.08
       },
       "interactionLatenciesMs": [
-        90.075,
-        89.546
+        21.353,
+        18.807
+      ],
+      "internalDomLatenciesMs": [
+        3,
+        2
+      ],
+      "internalPaintLatenciesMs": [
+        13.2,
+        10.1
+      ],
+      "playwrightOverheadsMs": [
+        8.153,
+        8.707
       ],
       "quickjsLatenciesMs": [
-        1,
-        0.5
+        0.8,
+        0.6
       ],
       "compileCount": 8,
-      "sseBytes": 38530,
+      "sseBytes": 35864,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -533,8 +665,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "ca3c4a54-cbdd-468e-bd66-6d6dd8d36a08",
-      "timestamp": "2026-12-24T01:25:31Z",
+      "sessionId": "e3c73f81-739d-48cd-9f23-c9f9c0c9f1be",
+      "timestamp": "2026-12-24T01:54:37Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -545,11 +677,19 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 263.944,
-        "correctResultAtMs": 366.53,
-        "modelFinishedAtMs": 2296.422,
+        "clickedAtMs": 174.969,
+        "clickedEpochMs": 1798077275684,
+        "correctResultAtMs": 190.716,
+        "correctResultEpochMs": 1798077275696,
+        "modelFinishedAtMs": 2231,
+        "serverFinishedEpochMs": 1798077277737,
+        "clickedBeforeFinish": true,
+        "resultBeforeFinish": true,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 102.586
+        "browserClickToDomMs": 15.748,
+        "internalEventToDomMs": 3,
+        "internalEventToPaintMs": 7.8,
+        "playwrightOverheadMs": 7.948
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -573,11 +713,16 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 102.586,
-          "sandboxExecMs": 0.9,
-          "workerCommMs": 0.7,
+          "locateAndPollWaitMs": 59.919,
+          "browserClickToDomMs": 15.748,
+          "internalEventToDomMs": 3,
+          "internalEventToPaintMs": 7.8,
+          "internalPaintOnlyMs": 4.8,
+          "playwrightOverheadMs": 7.948,
+          "sandboxExecMs": 0.7,
+          "workerCommMs": 0.8,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.3
+          "domUpdateMs": 0.5
         },
         {
           "stepIndex": 1,
@@ -592,10 +737,15 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 82.65,
-          "sandboxExecMs": 0.5,
+          "locateAndPollWaitMs": 4.692,
+          "browserClickToDomMs": 10.97,
+          "internalEventToDomMs": 1.4,
+          "internalEventToPaintMs": 1.7,
+          "internalPaintOnlyMs": 0.3,
+          "playwrightOverheadMs": 9.27,
+          "sandboxExecMs": 0.6,
           "workerCommMs": 0.3,
-          "reconcileMs": 0,
+          "reconcileMs": 0.1,
           "domUpdateMs": 0.2
         }
       ],
@@ -604,25 +754,40 @@
         "modelFirstTokenMs": 1,
         "firstVisibleTextMs": 1,
         "firstUiMs": 5,
-        "firstInteractiveMs": 366.53,
-        "totalMs": 2296.422,
+        "firstInteractiveMs": 190.716,
+        "totalMs": 2231,
         "compileTotalMs": 1,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.7,
-        "workerCommMs": 0.5,
-        "domUpdateMs": 0.25,
-        "browserInteractionMs": 92.618
+        "quickjsExecMs": 0.65,
+        "workerCommMs": 0.55,
+        "domUpdateMs": 0.35,
+        "internalEventToDomMs": 2.2,
+        "internalEventToPaintMs": 4.75,
+        "playwrightOverheadMs": 8.609,
+        "browserInteractionMs": 13.359
       },
       "interactionLatenciesMs": [
-        102.586,
-        82.65
+        15.748,
+        10.97
+      ],
+      "internalDomLatenciesMs": [
+        3,
+        1.4
+      ],
+      "internalPaintLatenciesMs": [
+        7.8,
+        1.7
+      ],
+      "playwrightOverheadsMs": [
+        7.948,
+        9.27
       ],
       "quickjsLatenciesMs": [
-        0.9,
-        0.5
+        0.7,
+        0.6
       ],
-      "compileCount": 50,
-      "sseBytes": 591390,
+      "compileCount": 51,
+      "sseBytes": 609655,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -640,8 +805,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "e7c771c8-0a15-4d83-9be9-e6082d05088b",
-      "timestamp": "2026-12-24T01:25:31Z",
+      "sessionId": "bd2c7ef6-7098-4998-929c-60908eb30bb7",
+      "timestamp": "2026-12-24T01:54:38Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -666,18 +831,24 @@
         "firstVisibleTextMs": 0,
         "firstUiMs": null,
         "firstInteractiveMs": null,
-        "totalMs": 126.432,
+        "totalMs": 83,
         "compileTotalMs": 0,
         "sandboxLoadMs": 0,
         "quickjsExecMs": null,
         "workerCommMs": null,
         "domUpdateMs": null,
+        "internalEventToDomMs": null,
+        "internalEventToPaintMs": null,
+        "playwrightOverheadMs": null,
         "browserInteractionMs": null
       },
       "interactionLatenciesMs": [],
+      "internalDomLatenciesMs": [],
+      "internalPaintLatenciesMs": [],
+      "playwrightOverheadsMs": [],
       "quickjsLatenciesMs": [],
       "compileCount": 3,
-      "sseBytes": 10900,
+      "sseBytes": 11679,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,

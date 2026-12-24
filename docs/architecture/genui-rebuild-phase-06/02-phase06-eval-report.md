@@ -24,7 +24,7 @@
 - **删除** `oracle.ts` 中“仅凭 `dispatchEvent` 返回 `ok` 即判 `interactiveCorrect=true`”的烟雾逻辑；交互步骤 `< 2` 时一律返回 `status: "NEEDS_REVIEW"`、`passed: false`。
 - **全部 72 个交互任务**（`dev` 34 / `legacy_held_out` 20 / 全新 `held_out` v2 24，共 78 题含 6 题 `plain_qa`）均建立 **至少 2 组不同输入** 的业务语义断言与前后变化校验。
 - **分离业务输出节点与控件自身回显**：防止滑块标签变化掩盖 `999` 固定输出或空更新；若滑块显式目标值恰等于模型默认值，自动扰动至有效异值以保证真正验证状态转移。
-- **修复后回归测试**：`tests/phase06-oracle-regression.test.ts` **7/7 PASS**；全量单测 **18 文件 / 118 测试 PASS**（完整保留原有 111 项测试 + 新增 7 项反向回归测试）。
+- **修复后回归测试**：`tests/phase06-oracle-regression.test.ts` **7/7 PASS**；跨任务香蕉计数器回归测试 [`genui/tests/phase06-cross-task-regression.test.ts`](../../../genui/tests/phase06-cross-task-regression.test.ts) 先在 `24769d4b` 复现 **3/3 FAIL**（12 个任务误放行无关香蕉计数器，含 `cat07-dev-02` 与 `cat08-dev-02`），补齐全部 **37 个**缺显式预期结果断言的任务（添加 `initialMustMatch` 领域校验、`requiredComponents` 及步骤级 `expectMatch`；剩余缺显式断言任务 **`0`** 个）并在 `oracle.ts` / `phase06_browser_runner.py` 加入 `WEAK_ORACLE_NO_RESULT_ASSERTION` 硬门禁后，**3/3 PASS**（全部 72 个交互任务 `0` 误放行）；全量单测 **19 文件 / 121 测试 PASS**。
 
 ---
 
@@ -52,10 +52,16 @@
 
 - 禁止使用 `firstUiComponentMs` 替代 `firstInteractiveMs`。
 - `GenUiHost.vue` 仅新增只读计时属性（`data-genui-sandbox-ms` / `data-genui-worker-rt-ms` / `data-genui-worker-comm-ms` / `data-genui-reconcile-ms` / `data-genui-dom-ms`），零安全边界变化。
-- **真实浏览器 `recorded_replay` 全链路实测**（[`evidence/phase06-replay-eval.json`](evidence/phase06-replay-eval.json)）：
-  - **6/6 PASS**（5/5 交互任务实现生成结束前提前交互 `early=True` 且 `statePreservedAfterFinish=true`，通过**仅对比操作后新增的业务文本 token** 严格校验，绝不回退匹配静态标题）
-  - 示例 `cat01-dev-01`：`fi=984.254ms`；`cat02-dev-01`：`fi=481.55ms`；`cat04-dev-01`：`fi=358.592ms`；`cat09-dev-01`：`fi=408.473ms`（流中等待目标 `Metric` 节点挂载后再采集 `before` 基线，消除早点击竞态导致的 `NUMBER_CHANGE_UNEXTRACTABLE`）；`cat10-dev-02`（~5k 长文档）：`fi=366.53ms`。
-  - 诚实门禁：最新轮 `interactionLatencyP95 = 228.236ms (n=10)` 超出 `100ms` 阈值（含真实 Chromium 流中渲染竞争与 Playwright 通信开销），**按实际测量如实记为未达标**，不修改阈值。
+- **真实浏览器 `recorded_replay` 全链路实测（连续 3 次复跑 100% 稳定，0 `NEEDS_REVIEW`、0 `CONTROL_NOT_FOUND`）**（[`evidence/phase06-replay-eval.json`](evidence/phase06-replay-eval.json)）：
+  - **6/6 PASS**（5/5 交互任务全部满足服务端权威终态时钟 `startedAt + totalMs` 三不等式：`clickedBeforeFinish=true`、`resultBeforeFinish=true`、`statePreservedAfterFinish=true`；通过在 `COMPLETED` 后短暂等待 `applyChain` 结算消除 `cat02-dev-01` 的 `CONTROL_NOT_FOUND` 竞态）。
+  - **6 层浏览器交互延迟拆解（n=10 全部真实操作，未删除任何慢样本）**：
+    - QuickJS 内部执行：`0.4 ~ 1.2ms`
+    - Worker IPC 通信：`0.3 ~ 1.0ms`
+    - Vue Reconcile：`0.0 ~ 0.2ms`
+    - Vue DOM 提交 (`nextTick`)：`0.2 ~ 0.9ms`
+    - **浏览器内部 Event → DOM 更新 (`MutationObserver`)：`1.4 ~ 3.6ms`（P95 = `3.6ms`）**
+    - **浏览器内部 Event → 绘制 (`requestAnimationFrame`)：`1.7 ~ 18.9ms`（P95 = `18.9ms`）**
+    - 外部 Playwright E2E（单次原子 `SNAPSHOT_ALL_JS` 消除 5× 串行 CDP 轮询）：8/10 操作为 **`10.3 ~ 21.4ms`**（稳态 Playwright 开销 `7.9 ~ 9.3ms`）；仅 2 个流中首操作因等待后续 SSE 分片挂载目标结果区产生长尾（`cat02-dev-01` step 0 = `144.982ms`、`cat04-dev-01` step 0 = `178.559ms`），**外部 E2E P95 = `178.559ms`**，如实报告并区分，不删除慢样本。
 - **新全链路真实模型评测（5 题预检）**：当前 shell 未注入授权 API Key，执行输出 `status: "NOT_RUN"`、`securityPassed: "NOT_RUN"`（见 [`evidence/phase06-live-preflight-v2.json`](evidence/phase06-live-preflight-v2.json)）。
 
 ---
@@ -97,7 +103,9 @@
 | `rec-long-mixed` (~5k) | B (`stream_full_recompile`) | 30 | 189.6 / 198.559 / 12.295 | 243,411 | 853,233 | 512 | 14.155 |
 | `rec-long-mixed` (~5k) | **C (`stream_incremental_patch`)** | 30 | **70.84 / 77.254 / 5.571** | **229,085** | **761,590** | **155** | **13.135** |
 
-### 5.2 真实 Chromium 分层延迟 A/B/C（5 预热 + 30 轮轮换，90 原始样本）
+### 5.2 真实 Chromium 合并策略对比与分层延迟（`browser_coalesce_strategy_comparison`，5 预热 + 30 轮轮换，90 原始样本）
+
+> **实验范围声明**：本实验仅在同一增量编译器/补丁渲染器上对比服务端 SSE **批处理/合并策略**（batch / `coalesceMs=0` / `coalesceMs=35`），**不是三种完整渲染架构对比**（完整 A/B/C 渲染架构对比见 5.1 节）。
 
 原始数据：[`evidence/phase06-abc-browser-benchmarks.json`](evidence/phase06-abc-browser-benchmarks.json)。
 
@@ -136,8 +144,8 @@
 |---|---|---|
 | `npm run typecheck` | `build` | **PASS**（0 错误） |
 | `npm run build` | `build` | **PASS**（1.02s，零 Babel） |
-| `npm test`（`genui/`） | `unit/integration` | **PASS**（18 文件 / **118 测试**，含原 111 + 新 7 反向回归） |
-| `npm run eval:phase06:replay` | `e2e (recorded_replay)` | **6/6 PASS**（5/5 提前交互保留；最新点击 P95=228.236ms > 100ms 如实标未达标） |
+| `npm test` (`genui/`) | `unit/integration` | **PASS**（19 文件 / **121 测试**，含原 118 + 新 3 跨任务香蕉计数器反向回归） |
+| `npm run eval:phase06:replay` | `e2e (recorded_replay)` | **3/3 连续复跑 6/6 PASS**（0 `NEEDS_REVIEW`、5/5 三不等式提前交互；内部 Event→Paint P95=`18.9ms`，外部 E2E P95=`178.559ms` 含 2 个等待 SSE 分片到达的早操作样本） |
 | `python e2e/phase06_eval_e2e.py` | `e2e (recorded_replay)` | **5/5 PASS**（0 console/page errors） |
 | `runActiveSecuritySuite` | `unit/integration (security)` | **10/10 PASS** |
 | `npm run bench:phase06:abc` | `recorded_replay` (5+30 轮换) | **PASS**（360 原始样本，`allEquivalent=true`） |

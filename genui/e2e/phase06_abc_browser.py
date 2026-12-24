@@ -235,7 +235,8 @@ console.log('P06_BABC_READY');
         report = {
             "phase": "phase-06",
             "mode": "recorded_replay",
-            "experiment": "browser_worker_ipc_dom_abc",
+            "experiment": "browser_coalesce_strategy_comparison",
+            "scopeNotice": "SCOPE NOTICE: This Chromium experiment compares server-side SSE batching/coalescing strategies (batch vs coalesceMs=0 vs coalesceMs=35) on the SAME incremental compiler/patch renderer — it is NOT a comparison of three complete rendering architectures. Full A/B/C rendering architecture comparison is measured in phase06-abc-benchmarks.json.",
             "warmupRounds": args.warmups,
             "formalRounds": args.samples,
             "orderRotation": rotation,

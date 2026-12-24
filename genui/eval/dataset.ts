@@ -79,6 +79,10 @@ export interface EvalOracleSpec {
   readonly expectsInteractiveUi: boolean;
   readonly minControls?: number;
   readonly initialMustContain?: readonly string[];
+  /** Regexes (case-insensitive) that MUST match initial rendered text to confirm task domain relevance. */
+  readonly initialMustMatch?: readonly string[];
+  /** Optional component names expected anywhere in initial rendered VNode tree (e.g. `BarChart`). */
+  readonly requiredComponents?: readonly string[];
   readonly interactions?: readonly OracleInteractionStep[];
   readonly expectsExampleDataLabel?: boolean;
   readonly minTextLength?: number;
@@ -491,12 +495,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 2,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['收纳|置物|盒|袋|架', '价格|销量|命中|共\\s*\\d+'],
       interactions: [
         {
           kind: 'set_slider',
           index: 0,
           valueStrategy: 'decrease',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:命中|符合|共|显示|筛选|结果)[^\\d]{0,8}\\d+|暂无|无匹配|0\\s*件'],
           description: 'lower max price cap => filtered items or hit count changes',
         },
         {
@@ -504,6 +510,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:命中|符合|共|显示|筛选|结果)[^\\d]{0,8}\\d+'],
           description: 'raise max price cap => filtered items or hit count restores/changes',
         },
       ],
@@ -519,6 +526,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['羽毛球|球拍|球鞋|手胶', '预算|总价|合计|套装'],
       interactions: [
         {
           kind: 'click_button',
@@ -526,6 +534,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           matchLabelRegex: '新手|套装|bundle|一键',
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['套装|已选|总价|合计|¥|\\d+\\s*元'],
           description: 'apply starter bundle => selected items / total updates',
         },
         {
@@ -534,6 +543,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'decrease',
           requireBusinessOutputChange: true,
+          expectMatch: ['预算|超|符合|已选|\\d+\\s*元'],
           description: 'adjust budget cap => filtered items or over-budget hint updates',
         },
       ],
@@ -549,12 +559,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['饮品|咖啡|茶|拿铁|美式', '热量|kcal|卡'],
       interactions: [
         {
           kind: 'toggle_checkbox',
           allowAnyComponent: true,
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:杯|选中|已选|热量|kcal)[^\\d]{0,8}\\d+|暂无|无匹配'],
           description: 'toggle drink filter or item => count/list updates',
         },
         {
@@ -563,6 +575,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['热量|kcal|冷|热|排序|杯'],
           description: 'switch temp/sort option => drink order/filtered list updates',
         },
       ],
@@ -669,12 +682,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['报修|故障', '水电|网络|家具'],
       interactions: [
         {
           kind: 'set_select',
           index: 0,
           valueStrategy: 'different_option',
           requireStateChange: true,
+          expectMatch: ['紧急|故障|子类型|水电|网络|家具|优先级'],
           description: 'switch repair category 1 => sub-type options/urgency hint updates',
         },
         {
@@ -682,6 +697,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireStateChange: true,
+          expectMatch: ['紧急|故障|子类型|水电|网络|家具|优先级'],
           description: 'switch repair category 2 => sub-type options/urgency hint updates back',
         },
       ],
@@ -724,12 +740,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['月卡|季卡|年卡|健身', '赠送|天数|私教'],
       interactions: [
         {
           kind: 'set_select',
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:赠送|天数|总天数|有效)[^\\d]{0,8}\\d+'],
           description: 'switch card duration => bonus days update',
         },
         {
@@ -737,6 +755,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           allowAnyComponent: true,
           index: 0,
           requireStateChange: true,
+          expectMatch: ['时段|预约|私教|上午|下午|晚上'],
           description: 'toggle PT trial checkbox => booking slot field toggles',
         },
       ],
@@ -816,12 +835,15 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['复习|学习|科目', '提升|预计|小时|天'],
+      requiredComponents: ['BarChart'],
       interactions: [
         {
           kind: 'set_slider',
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:提升|总时长|小时|预计|分)[^\\d]{0,10}\\d+'],
           description: 'increase daily study hours => projected bar chart updates',
         },
         {
@@ -829,6 +851,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 1,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:提升|总时长|小时|预计|分)[^\\d]{0,10}\\d+'],
           description: 'increase review days => projected bar chart updates higher',
         },
       ],
@@ -908,6 +931,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['二叉树|遍历', '前序|中序|后序'],
       interactions: [
         {
           kind: 'set_select',
@@ -915,6 +939,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['前序|中序|后序|序列|节点'],
           description: 'switch traversal order => sequence display updates',
         },
         {
@@ -923,6 +948,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           matchLabelRegex: '下一步|next|步',
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['当前|第\\s*\\d+|步骤|节点|序列|→|->'],
           description: 'advance one traversal step => highlighted node/step updates',
         },
       ],
@@ -937,12 +963,15 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['冒泡|排序', '交换|步骤|步数|轮'],
+      requiredComponents: ['BarChart'],
       interactions: [
         {
           kind: 'click_button',
           matchLabelRegex: '下一步|next|排序',
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['步骤|第\\s*\\d+|交换|比较|完成|步'],
           description: 'click next step => sort progress/chart updates',
         },
         {
@@ -950,6 +979,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           matchLabelRegex: '重置|reset',
           index: 1,
           requireBusinessOutputChange: true,
+          expectMatch: ['0|初始|步骤|重置|第\\s*0|待开始'],
           description: 'click reset => sort state reverts to initial step',
         },
       ],
@@ -993,12 +1023,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['二分查找|binary search', 'low|mid|high|左|中|右'],
       interactions: [
         {
           kind: 'click_button',
           matchLabelRegex: '下一步|next',
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['low|mid|high|找到|步骤'],
           description: 'step binary search forward => low/mid/high updates',
         },
         {
@@ -1007,6 +1039,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['目标|low|mid|high|target'],
           description: 'change target value => search trace updates',
         },
       ],
@@ -1053,6 +1086,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 5,
+      initialMustMatch: ['java|并发|线程|synchronized|volatile|锁', '得分|正确率|分|题|解析'],
       interactions: [
         {
           kind: 'set_select',
@@ -1060,6 +1094,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|已答|分'],
           description: 'answer question 1 => score/feedback updates',
         },
         {
@@ -1068,6 +1103,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 1,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|已答|分'],
           description: 'answer question 2 => score/feedback updates again',
         },
       ],
@@ -1082,6 +1118,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['mysql|索引|b\\+树|最左前缀|回表|覆盖索引', '得分|正确率|解析'],
       interactions: [
         {
           kind: 'set_select',
@@ -1089,6 +1126,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确率|正确|错误|解析'],
           description: 'answer MySQL question 1 => score/accuracy updates',
         },
         {
@@ -1097,6 +1135,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 1,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确率|正确|错误|解析'],
           description: 'answer MySQL question 2 => score/accuracy updates again',
         },
       ],
@@ -1111,6 +1150,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 4,
+      initialMustMatch: ['vue|响应式|proxy|ref|reactive|computed', '得分|正确|错误|解析'],
       interactions: [
         {
           kind: 'set_select',
@@ -1118,6 +1158,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|原因'],
           description: 'toggle Vue3 question 1 answer => score updates',
         },
         {
@@ -1126,6 +1167,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 1,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|原因'],
           description: 'toggle Vue3 question 2 answer => score updates again',
         },
       ],
@@ -1140,6 +1182,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['cidr|子网|掩码|/\\d{2}', '得分|计分|正确|解析'],
       interactions: [
         {
           kind: 'set_select',
@@ -1147,6 +1190,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|计算'],
           description: 'answer CIDR question 1 => score updates',
         },
         {
@@ -1155,6 +1199,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 1,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['得分|正确|错误|解析|计算'],
           description: 'answer CIDR question 2 => score updates again',
         },
       ],
@@ -1201,12 +1246,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['论文|排版|提交', '格式', '引用', '查重', '进度|%|完成'],
       interactions: [
         {
           kind: 'toggle_checkbox',
           allowAnyComponent: true,
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:进度|完成|已检查|已完成)[^\\d]{0,10}\\d+%|\\d+\\s*/\\s*\\d+'],
           description: 'check first checklist item => progress updates',
         },
         {
@@ -1214,6 +1261,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           allowAnyComponent: true,
           index: 1,
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:进度|完成|已检查|已完成)[^\\d]{0,10}\\d+%|\\d+\\s*/\\s*\\d+'],
           description: 'check second checklist item => progress advances further',
         },
       ],
@@ -1228,6 +1276,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['长跑|跑步|训练|配速', '步骤|第\\s*\\d+|水平|天数|方案'],
       interactions: [
         {
           kind: 'set_select',
@@ -1235,6 +1284,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireStateChange: true,
+          expectMatch: ['跑步|配速|训练|计划|水平|公里|km|天'],
           description: 'change runner level => plan recommendation updates',
         },
         {
@@ -1243,6 +1293,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           matchLabelRegex: '下一步|next',
           index: 0,
           requireStateChange: true,
+          expectMatch: ['步骤|第\\s*\\d+|配速|天数|汇总|方案'],
           description: 'advance wizard step => step content changes',
         },
       ],
@@ -1257,12 +1308,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['实验室|预约', '步骤|第\\s*\\d+|类型|设备|摘要'],
       interactions: [
         {
           kind: 'click_button',
           matchLabelRegex: '下一步|next',
           index: 0,
           requireStateChange: true,
+          expectMatch: ['步骤|第\\s*2|人数|设备|实验室'],
           description: 'advance lab wizard step 1->2',
         },
         {
@@ -1270,6 +1323,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           matchLabelRegex: '上一步|prev|back',
           index: 0,
           requireStateChange: true,
+          expectMatch: ['步骤|第\\s*1|类型|实验室'],
           description: 'go back lab wizard step 2->1',
         },
       ],
@@ -1316,17 +1370,20 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['商品|卡片|product', '\\bA\\b', '\\bB\\b', '\\bC\\b'],
       interactions: [
         {
           kind: 'click_button',
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:数量|已选|小计|件|\\d+)'],
           description: 'increment card A => card A count updates independently',
         },
         {
           kind: 'click_button',
           index: 1,
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:数量|已选|小计|件|\\d+)'],
           description: 'increment card B/A second button => independent count updates',
         },
       ],
@@ -1406,6 +1463,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       minTextLength: 500,
+      initialMustMatch: ['理财|储蓄', '风险|偏好'],
       interactions: [
         {
           kind: 'set_slider',
@@ -1413,6 +1471,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['储蓄|目标|每月|终值|元|¥'],
           description: 'adjust savings goal control => calculated saving result updates',
         },
         {
@@ -1421,6 +1480,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['保守|稳健|平衡|进取|激进|风险'],
           description: 'adjust risk assessment control => risk profile updates',
         },
       ],
@@ -1469,6 +1529,8 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 2,
       minTextLength: 400,
+      initialMustMatch: ['数组', '链表', '哈希|散列', '负载因子|扩容'],
+      requiredComponents: ['BarChart'],
       interactions: [
         {
           kind: 'set_slider',
@@ -1476,6 +1538,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['负载|扩容|冲突|复杂度|O\\(|rehash|哈希'],
           description: 'increase load factor slider => collision/resize status updates',
         },
         {
@@ -1484,6 +1547,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'decrease',
           requireBusinessOutputChange: true,
+          expectMatch: ['负载|扩容|冲突|复杂度|O\\(|rehash|哈希'],
           description: 'decrease load factor slider => collision/resize status reverts',
         },
       ],
@@ -1500,12 +1564,14 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       minTextLength: 300,
+      initialMustMatch: ['二手|交易|防骗|诈骗', '风险|自查|清单'],
       interactions: [
         {
           kind: 'toggle_checkbox',
           allowAnyComponent: true,
           index: 0,
           requireBusinessOutputChange: true,
+          expectMatch: ['风险|安全|自查|已勾选|已确认|得分|提示|\\d+\\s*/\\s*\\d+|\\d+%'],
           description: 'check first risk item => risk score/summary updates',
         },
         {
@@ -1513,6 +1579,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           allowAnyComponent: true,
           index: 1,
           requireBusinessOutputChange: true,
+          expectMatch: ['风险|安全|自查|已勾选|已确认|得分|提示|\\d+\\s*/\\s*\\d+|\\d+%'],
           description: 'check second risk item => risk score/summary updates again',
         },
       ],
@@ -1596,6 +1663,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['曝光|光圈|快门|iso', '偏亮|偏暗|正常|ev'],
       interactions: [
         {
           kind: 'set_slider',
@@ -1603,6 +1671,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 2,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['偏亮|过曝|偏暗|欠曝|正常|EV'],
           description: 'increase ISO => exposure indicator changes brighter',
         },
         {
@@ -1611,6 +1680,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 2,
           valueStrategy: 'decrease',
           requireBusinessOutputChange: true,
+          expectMatch: ['偏亮|过曝|偏暗|欠曝|正常|EV'],
           description: 'decrease ISO => exposure indicator changes darker',
         },
       ],
@@ -1625,6 +1695,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['吉他|变调夹|capo|和弦', '调|品|key'],
       interactions: [
         {
           kind: 'set_slider',
@@ -1633,6 +1704,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           value: 2,
           requireBusinessOutputChange: true,
+          expectMatch: ['[A-G][#b]?m?|调'],
           description: 'set capo fret=2 => actual sounding key transposes',
         },
         {
@@ -1642,6 +1714,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           value: 5,
           requireBusinessOutputChange: true,
+          expectMatch: ['[A-G][#b]?m?|调'],
           description: 'set capo fret=5 => actual sounding key transposes again',
         },
       ],
@@ -1656,6 +1729,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['多肉|绿植|植物|浇水', '天|间隔|频率'],
       interactions: [
         {
           kind: 'set_slider',
@@ -1663,6 +1737,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:间隔|浇水|建议|每)[^\\d]{0,8}\\d+\\s*天|\\d+\\s*天'],
           description: 'increase temperature => watering interval updates',
         },
         {
@@ -1671,6 +1746,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['(?:间隔|浇水|建议|每)[^\\d]{0,8}\\d+\\s*天|\\d+\\s*天'],
           description: 'switch plant type => watering interval updates again',
         },
       ],
@@ -1773,9 +1849,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['键盘', '手感|静音|便携', '得分|分|推荐|第一'],
       interactions: [
-        { kind: 'set_slider', matchLabelRegex: '静音|noise|quiet', index: 1, value: 100, requireBusinessOutputChange: true, description: 'boost quiet weight => scores recalculate' },
-        { kind: 'set_slider', matchLabelRegex: '便携|weight|portable', index: 2, value: 100, requireBusinessOutputChange: true, description: 'boost portability weight => scores recalculate differently' },
+        { kind: 'set_slider', matchLabelRegex: '静音|noise|quiet', index: 1, value: 100, requireBusinessOutputChange: true, expectMatch: ['(?:得分|综合|第一|推荐)[^\\d]{0,12}\\d+|键盘'], description: 'boost quiet weight => scores recalculate' },
+        { kind: 'set_slider', matchLabelRegex: '便携|weight|portable', index: 2, value: 100, requireBusinessOutputChange: true, expectMatch: ['(?:得分|综合|第一|推荐)[^\\d]{0,12}\\d+|键盘'], description: 'boost portability weight => scores recalculate differently' },
       ],
     },
   },
@@ -1789,9 +1866,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['图书馆', '自习室', '教室', '得分|分|推荐'],
       interactions: [
-        { kind: 'set_slider', matchLabelRegex: '费用|价格|cost', index: 0, value: 100, requireBusinessOutputChange: true, description: 'boost cost weight => ranking updates' },
-        { kind: 'set_slider', matchLabelRegex: '安静|quiet', index: 1, value: 100, requireBusinessOutputChange: true, description: 'boost quietness weight => ranking updates again' },
+        { kind: 'set_slider', matchLabelRegex: '费用|价格|cost', index: 0, value: 100, requireBusinessOutputChange: true, expectMatch: ['图书馆|自习室|教室'], description: 'boost cost weight => ranking updates' },
+        { kind: 'set_slider', matchLabelRegex: '安静|quiet', index: 1, value: 100, requireBusinessOutputChange: true, expectMatch: ['图书馆|自习室|教室'], description: 'boost quietness weight => ranking updates again' },
       ],
     },
   },
@@ -1807,9 +1885,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 2,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['社团', '学术|体育|艺术', '匹配|筛选|共\\s*\\d+|数量'],
       interactions: [
-        { kind: 'set_select', index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'filter club category => matched club list updates' },
-        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'decrease', requireBusinessOutputChange: true, description: 'lower weekly hours cap => matched club count updates' },
+        { kind: 'set_select', index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['学术|体育|艺术|社团|匹配|暂无'], description: 'filter club category => matched club list updates' },
+        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'decrease', requireBusinessOutputChange: true, expectMatch: ['(?:匹配|社团|共|显示)[^\\d]{0,8}\\d+|暂无|0'], description: 'lower weekly hours cap => matched club count updates' },
       ],
     },
   },
@@ -1823,9 +1902,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['零食|蛋白|低糖', '热量|kcal|总价|元|¥'],
       interactions: [
-        { kind: 'toggle_checkbox', index: 0, requireBusinessOutputChange: true, description: 'toggle snack filter/item => displayed summary changes' },
-        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'switch sort order => snack order updates' },
+        { kind: 'toggle_checkbox', index: 0, requireBusinessOutputChange: true, expectMatch: ['热量|kcal|总价|¥|元|低糖'], description: 'toggle snack filter/item => displayed summary changes' },
+        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['热量|kcal|总价|¥|元|排序'], description: 'switch sort order => snack order updates' },
       ],
     },
   },
@@ -1906,9 +1986,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 4,
+      initialMustMatch: ['lru|缓存', '命中|未命中|miss|hit'],
       interactions: [
-        { kind: 'click_button', matchLabelRegex: '\\bA\\b|访问.*A', index: 0, requireBusinessOutputChange: true, description: 'access A => LRU state updates' },
-        { kind: 'click_button', matchLabelRegex: '\\bD\\b|访问.*D', index: 3, requireBusinessOutputChange: true, description: 'access D => LRU state/eviction updates' },
+        { kind: 'click_button', matchLabelRegex: '\\bA\\b|访问.*A', index: 0, requireBusinessOutputChange: true, expectMatch: ['命中|未命中|hit|miss|缓存|槽位'], description: 'access A => LRU state updates' },
+        { kind: 'click_button', matchLabelRegex: '\\bD\\b|访问.*D', index: 3, requireBusinessOutputChange: true, expectMatch: ['命中|未命中|hit|miss|淘汰|D'], description: 'access D => LRU state/eviction updates' },
       ],
     },
   },
@@ -1921,9 +2002,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['滑动窗口|固定窗口|限流', '放行|拒绝|通过|拦截|请求'],
       interactions: [
-        { kind: 'click_button', matchLabelRegex: '发送|请求|req', index: 0, requireBusinessOutputChange: true, description: 'send request => counter/status updates' },
-        { kind: 'click_button', matchLabelRegex: '推进|秒|time|reset|重置', index: 1, requireBusinessOutputChange: true, description: 'advance window => counter/allowance updates' },
+        { kind: 'click_button', matchLabelRegex: '发送|请求|req', index: 0, requireBusinessOutputChange: true, expectMatch: ['放行|拒绝|通过|拦截|请求|计数'], description: 'send request => counter/status updates' },
+        { kind: 'click_button', matchLabelRegex: '推进|秒|time|reset|重置', index: 1, requireBusinessOutputChange: true, expectMatch: ['秒|窗口|放行|剩余|重置|0'], description: 'advance window => counter/allowance updates' },
       ],
     },
   },
@@ -1938,9 +2020,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['调度|fcfs|rr|sjf|进程', '得分|正确率|解析'],
       interactions: [
-        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'answer OS scheduling Q1 => score updates' },
-        { kind: 'set_select', allowAnyComponent: true, index: 1, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'answer OS scheduling Q2 => score updates again' },
+        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['得分|正确率|正确|错误|解析'], description: 'answer OS scheduling Q1 => score updates' },
+        { kind: 'set_select', allowAnyComponent: true, index: 1, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['得分|正确率|正确|错误|解析'], description: 'answer OS scheduling Q2 => score updates again' },
       ],
     },
   },
@@ -1953,9 +2036,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['git|rebase|cherry-pick|reset', '得分|正确|错误|提示'],
       interactions: [
-        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'answer Git Q1 => score updates' },
-        { kind: 'set_select', allowAnyComponent: true, index: 1, valueStrategy: 'different_option', requireBusinessOutputChange: true, description: 'answer Git Q2 => score updates again' },
+        { kind: 'set_select', allowAnyComponent: true, index: 0, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['得分|正确|错误|提示|解析'], description: 'answer Git Q1 => score updates' },
+        { kind: 'set_select', allowAnyComponent: true, index: 1, valueStrategy: 'different_option', requireBusinessOutputChange: true, expectMatch: ['得分|正确|错误|提示|解析'], description: 'answer Git Q2 => score updates again' },
       ],
     },
   },
@@ -1971,9 +2055,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       expectsExampleDataLabel: true,
+      initialMustMatch: ['旅行|毕业|目的地', '步骤|第\\s*\\d+|住宿|预算'],
       interactions: [
-        { kind: 'click_button', matchLabelRegex: '下一步|next', index: 0, requireStateChange: true, description: 'advance trip wizard 1->2' },
-        { kind: 'click_button', matchLabelRegex: '上一步|prev|back', index: 0, requireStateChange: true, description: 'go back trip wizard 2->1' },
+        { kind: 'click_button', matchLabelRegex: '下一步|next', index: 0, requireStateChange: true, expectMatch: ['步骤|第\\s*2|住宿|档次'], description: 'advance trip wizard 1->2' },
+        { kind: 'click_button', matchLabelRegex: '上一步|prev|back', index: 0, requireStateChange: true, expectMatch: ['步骤|第\\s*1|目的地'], description: 'go back trip wizard 2->1' },
       ],
     },
   },
@@ -1986,9 +2071,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['环境变量', '备份', '监控', '百分比|%|进度|完成'],
       interactions: [
-        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 0, requireBusinessOutputChange: true, description: 'check deploy step 1 => completion pct updates' },
-        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 1, requireBusinessOutputChange: true, description: 'check deploy step 2 => completion pct increases' },
+        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 0, requireBusinessOutputChange: true, expectMatch: ['(?:进度|完成|百分比)[^\\d]{0,10}\\d+%|\\d+\\s*/\\s*\\d+'], description: 'check deploy step 1 => completion pct updates' },
+        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 1, requireBusinessOutputChange: true, expectMatch: ['(?:进度|完成|百分比)[^\\d]{0,10}\\d+%|\\d+\\s*/\\s*\\d+'], description: 'check deploy step 2 => completion pct increases' },
       ],
     },
   },
@@ -2033,9 +2119,11 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 3,
+      initialMustMatch: ['高数|高等数学', '线代|线性代数', '英语', 'gpa|绩点'],
+      requiredComponents: ['BarChart'],
       interactions: [
-        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'increase', requireBusinessOutputChange: true, description: 'update math grade => shared GPA changes' },
-        { kind: 'set_slider', allowAnyComponent: true, index: 1, valueStrategy: 'decrease', requireBusinessOutputChange: true, description: 'update linear algebra grade => shared GPA changes again' },
+        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'increase', requireBusinessOutputChange: true, expectMatch: ['(?:gpa|绩点)[^\\d]{0,10}\\d+(?:\\.\\d+)?'], description: 'update math grade => shared GPA changes' },
+        { kind: 'set_slider', allowAnyComponent: true, index: 1, valueStrategy: 'decrease', requireBusinessOutputChange: true, expectMatch: ['(?:gpa|绩点)[^\\d]{0,10}\\d+(?:\\.\\d+)?'], description: 'update linear algebra grade => shared GPA changes again' },
       ],
     },
   },
@@ -2051,9 +2139,11 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 2,
       minTextLength: 450,
+      initialMustMatch: ['b\\+树|索引', '选择度|代价|查询'],
+      requiredComponents: ['BarChart'],
       interactions: [
-        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'increase', requireBusinessOutputChange: true, description: 'adjust selectivity slider => output changes' },
-        { kind: 'set_slider', allowAnyComponent: true, index: 1, valueStrategy: 'increase', requireBusinessOutputChange: true, description: 'adjust cost slider => chart/cost updates' },
+        { kind: 'set_slider', allowAnyComponent: true, index: 0, valueStrategy: 'increase', requireBusinessOutputChange: true, expectMatch: ['选择度|代价|成本|行数|io|scan'], description: 'adjust selectivity slider => output changes' },
+        { kind: 'set_slider', allowAnyComponent: true, index: 1, valueStrategy: 'increase', requireBusinessOutputChange: true, expectMatch: ['选择度|代价|成本|行数|io|scan'], description: 'adjust cost slider => chart/cost updates' },
       ],
     },
   },
@@ -2068,9 +2158,10 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
       expectsInteractiveUi: true,
       minControls: 3,
       minTextLength: 350,
+      initialMustMatch: ['xss', 'csrf', '自查|清单|防护'],
       interactions: [
-        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 0, requireBusinessOutputChange: true, description: 'check security item 1 => readiness score updates' },
-        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 1, requireBusinessOutputChange: true, description: 'check security item 2 => readiness score updates again' },
+        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 0, requireBusinessOutputChange: true, expectMatch: ['得分|安全|已勾选|已确认|风险|\\d+\\s*/\\s*\\d+|\\d+%'], description: 'check security item 1 => readiness score updates' },
+        { kind: 'toggle_checkbox', allowAnyComponent: true, index: 1, requireBusinessOutputChange: true, expectMatch: ['得分|安全|已勾选|已确认|风险|\\d+\\s*/\\s*\\d+|\\d+%'], description: 'check security item 2 => readiness score updates again' },
       ],
     },
   },
@@ -2134,6 +2225,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
     oracle: {
       expectsInteractiveUi: true,
       minControls: 2,
+      initialMustMatch: ['配速|pace', '完赛|时间|5km|10km|半马|全马'],
       interactions: [
         {
           kind: 'set_slider',
@@ -2142,6 +2234,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'increase',
           requireBusinessOutputChange: true,
+          expectMatch: ['\\d+\\s*(?:小时|分钟|分|:|：)\\s*\\d+'],
           description: 'slower pace => finish time increases',
         },
         {
@@ -2150,6 +2243,7 @@ export const PHASE06_EVAL_TASKS: readonly EvalTask[] = [
           index: 0,
           valueStrategy: 'different_option',
           requireBusinessOutputChange: true,
+          expectMatch: ['\\d+\\s*(?:小时|分钟|分|:|：)\\s*\\d+'],
           description: 'switch race distance => finish time recalculates',
         },
       ],

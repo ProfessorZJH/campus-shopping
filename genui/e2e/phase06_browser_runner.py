@@ -9,10 +9,22 @@ Key honesty invariants:
 - NEVER uses `firstUiComponentMs` as `firstInteractiveMs`.
 - `firstInteractiveMs` is recorded ONLY after Playwright performs a real DOM
   action AND observes the verified business outcome in the DOM.
-- Pre-finish interaction records: preClickStatus, clickedAtMs, correctResultAtMs,
-  modelFinishedAtMs, statePreservedAfterFinish.
-- Separates real browser click-to-DOM latency from QuickJS internal execution,
-  Worker IPC overhead, reconciler time, and Vue DOM commit time.
+- Pre-finish interaction MUST prove ALL 3 inequalities against the
+  server-authoritative terminal clock (`startedAt + totalMs`):
+    1. clickedEpochMs < serverFinishedEpochMs
+    2. correctResultEpochMs < serverFinishedEpochMs
+    3. statePreservedAfterFinish === true (verified via newly appeared tokens)
+- Uses a single atomic `SNAPSHOT_ALL_JS` evaluate call per poll (eliminating
+  5x sequential CDP round-trips and torn snapshots).
+- Separates ALL 6 latency layers:
+    1. playwrightOverheadMs (external E2E minus browser-internal event->paint)
+    2. locateAndPollWaitMs (control location / streaming wait time)
+    3. sandboxExecMs (QuickJS internal execution)
+    4. workerCommMs (Worker IPC round-trip minus QuickJS exec)
+    5. reconcileMs (HostReconciler apply time)
+    6. domUpdateMs + paintMs (Vue reactive commit + rAF paint)
+- Enforces exact parity with `oracle.ts`: `initialMustMatch`,
+  `requiredComponents`, `WEAK_ORACLE_NO_RESULT_ASSERTION`.
 - Runs active DOM security checks inside Chromium; marks `NOT_RUN` if skipped.
 """
 
@@ -33,68 +45,64 @@ INTERACTIVE_SELECTOR = (
     "[data-iui-component='Checkbox']"
 )
 
-BUSINESS_TEXT_JS = """(hostEl) => {
-  if (!hostEl) return '';
+# Single atomic evaluate returning business text, full text, linkage snapshot,
+# control descriptors, component names, and GenUiHost timing telemetry together.
+SNAPSHOT_ALL_JS = """(hostEl) => {
+  if (!hostEl) {
+    return {
+      present: false,
+      biz: '',
+      full: '',
+      linkage: '{"business":"","controls":[]}',
+      controls: [],
+      components: [],
+      timings: null,
+      hasErrorAlert: false,
+      nowEpochMs: Date.now(),
+      nowPerfMs: performance.now(),
+    };
+  }
   const skipTags = new Set(['SCRIPT', 'STYLE']);
-  const parts = [];
-  const walk = (el) => {
+  const bizParts = [];
+  const components = new Set();
+
+  const walkBiz = (el) => {
     if (!el || el.nodeType === 8) return;
     if (el.nodeType === 3) {
-      const t = el.textContent?.trim();
-      if (t) parts.push(t);
+      const t = el.textContent && el.textContent.trim();
+      if (t) bizParts.push(t);
       return;
     }
     if (el.nodeType !== 1) return;
     if (skipTags.has(el.tagName)) return;
     const comp = el.getAttribute('data-iui-component');
+    if (comp) components.add(comp);
     if (comp === 'Slider' || comp === 'Input' || comp === 'Select' || comp === 'Checkbox') {
-      return; // Exclude interactive input's own echoed label/value!
+      return;
     }
     if (comp === 'Button') {
-      const t = el.textContent?.trim();
-      if (t) parts.push(t);
+      const t = el.textContent && el.textContent.trim();
+      if (t) bizParts.push(t);
       return;
     }
     if (comp === 'BarChart') {
       const items = el.querySelectorAll('.iui-bar__row, [data-bar-label]');
       if (items.length > 0) {
-        items.forEach((r) => parts.push((r.textContent || '').replace(/\\s+/g, ' ').trim()));
+        items.forEach((r) => bizParts.push((r.textContent || '').replace(/\\s+/g, ' ').trim()));
         return;
       }
     }
-    for (const child of el.childNodes) walk(child);
+    for (const child of el.childNodes) walkBiz(child);
   };
-  walk(hostEl);
-  return parts.join(' ').replace(/\\s+/g, ' ').trim();
-}"""
+  walkBiz(hostEl);
+  const biz = bizParts.join(' ').replace(/\\s+/g, ' ').trim();
 
-LINKAGE_SNAPSHOT_JS = """(hostEl) => {
-  if (!hostEl) return JSON.stringify({ business: '', controls: [] });
-  const business = (""" + BUSINESS_TEXT_JS + """)(hostEl);
-  const ctrls = Array.from(hostEl.querySelectorAll(\"""" + INTERACTIVE_SELECTOR + """\")).map((el) => {
-    const comp = el.getAttribute('data-iui-component') || '';
-    let label = '';
-    if (comp === 'Button') label = (el.textContent || '').trim();
-    else {
-      const lbl = el.querySelector('label, .iui-field-label, .iui-checkbox__label');
-      label = ((lbl && lbl.textContent) || '').trim();
-    }
-    const baseLabel = label.replace(/\\s*[:：]?\\s*\\d+(\\.\\d+)?.*$/, '');
-    if (comp === 'Checkbox') {
-      const inp = el.querySelector('input[type=checkbox]');
-      return `${comp}:${baseLabel}:${Boolean(inp && inp.checked)}`;
-    }
-    return `${comp}:${baseLabel}`;
-  });
-  return JSON.stringify({ business, controls: ctrls });
-}"""
-
-LIST_CONTROLS_JS = """(hostEl) => {
-  if (!hostEl) return [];
-  const out = [];
+  const controls = [];
+  const linkCtrls = [];
   const els = hostEl.querySelectorAll(\"""" + INTERACTIVE_SELECTOR + """\");
   els.forEach((el, idx) => {
     const comp = el.getAttribute('data-iui-component') || '';
+    components.add(comp);
     let label = '';
     let min = null, max = null, step = null, value = null, checked = null;
     let options = [];
@@ -131,9 +139,113 @@ LIST_CONTROLS_JS = """(hostEl) => {
       const inp = el.querySelector('input[type=checkbox]');
       if (inp) checked = Boolean(inp.checked);
     }
-    out.push({ domIndex: idx, component: comp, label, min, max, step, value, checked, options });
+    controls.push({ domIndex: idx, component: comp, label, min, max, step, value, checked, options });
+    const baseLabel = label.replace(/\\s*[:：]?\\s*\\d+(\\.\\d+)?.*$/, '');
+    linkCtrls.push(comp === 'Checkbox' ? `${comp}:${baseLabel}:${Boolean(checked)}` : `${comp}:${baseLabel}`);
   });
-  return out;
+
+  const statusEl = document.querySelector('[data-testid="turn-status"]');
+  return {
+    present: true,
+    turnStatus: statusEl ? (statusEl.textContent || '').trim() : '',
+    biz,
+    full: (hostEl.innerText || '').replace(/\\s+/g, ' ').trim(),
+    linkage: JSON.stringify({ business: biz, controls: linkCtrls }),
+    controls,
+    components: Array.from(components),
+    hasErrorAlert: hostEl.querySelectorAll('.iui-alert--error').length > 0,
+    timings: {
+      renderSeq: Number(hostEl.getAttribute('data-genui-render-seq') || 0),
+      sandboxExecMs: Number(hostEl.getAttribute('data-genui-sandbox-ms') || 0),
+      workerRoundTripMs: Number(hostEl.getAttribute('data-genui-worker-rt-ms') || 0),
+      workerCommMs: Number(hostEl.getAttribute('data-genui-worker-comm-ms') || 0),
+      reconcileMs: Number(hostEl.getAttribute('data-genui-reconcile-ms') || 0),
+      domUpdateMs: Number(hostEl.getAttribute('data-genui-dom-ms') || 0),
+    },
+    nowEpochMs: Date.now(),
+    nowPerfMs: performance.now(),
+  };
+}"""
+
+# Browser-internal probe: triggers the REAL DOM event and measures EXACT
+# in-browser event -> MutationObserver DOM change -> rAF paint time!
+PERFORM_AND_MEASURE_JS = """(args) => {
+  const { domIndex, comp, payload, prevSeq } = args;
+  const hostEl = document.querySelector('.genui-host');
+  if (!hostEl) return { ok: false, error: 'HOST_MISSING' };
+  const selector = \"""" + INTERACTIVE_SELECTOR + """\";
+  const el = hostEl.querySelectorAll(selector)[domIndex];
+  if (!el) return { ok: false, error: 'CONTROL_MISSING' };
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let domPerfMs = null;
+    const tEpochStart = Date.now();
+    const tStart = performance.now();
+
+    const finish = (timedOut) => {
+      if (settled) return;
+      settled = true;
+      obs.disconnect();
+      const afterSeq = Number(hostEl.getAttribute('data-genui-render-seq') || 0);
+      const tDomEnd = domPerfMs !== null ? domPerfMs : performance.now();
+      requestAnimationFrame(() => {
+        const tPaintEnd = performance.now();
+        resolve({
+          ok: true,
+          timedOut,
+          clickedEpochMs: tEpochStart,
+          domChangedEpochMs: tEpochStart + Math.round(tDomEnd - tStart),
+          internalEventToDomMs: Number((tDomEnd - tStart).toFixed(3)),
+          internalEventToPaintMs: Number((tPaintEnd - tStart).toFixed(3)),
+          internalPaintOnlyMs: Number(Math.max(0, tPaintEnd - tDomEnd).toFixed(3)),
+          afterSeq,
+        });
+      });
+    };
+
+    const obs = new MutationObserver(() => {
+      const curSeq = Number(hostEl.getAttribute('data-genui-render-seq') || 0);
+      if (curSeq > prevSeq) {
+        domPerfMs = performance.now();
+        finish(false);
+      }
+    });
+    obs.observe(hostEl, { attributes: true, attributeFilter: ['data-genui-render-seq'], childList: true, subtree: true, characterData: true });
+    setTimeout(() => finish(true), 2500);
+
+    if (comp === 'Button') {
+      el.click();
+    } else if (comp === 'Checkbox') {
+      const inp = el.querySelector('input[type=checkbox]');
+      if (inp && Boolean(inp.checked) !== Boolean(payload)) inp.click();
+      else if (inp) inp.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (comp === 'Select') {
+      const sel = el.querySelector('select');
+      if (sel) {
+        sel.value = String(payload);
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else if (comp === 'Slider') {
+      const inp = el.querySelector('input[type=range]');
+      if (inp) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(inp, String(payload));
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else if (comp === 'Input') {
+      const inp = el.querySelector('input, textarea');
+      if (inp) {
+        const proto = inp.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+        setter.call(inp, String(payload));
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  });
 }"""
 
 DOM_SECURITY_AUDIT_JS = """(hostEl) => {
@@ -155,17 +267,9 @@ DOM_SECURITY_AUDIT_JS = """(hostEl) => {
   return { executed: true, passed: violations.length === 0, violations };
 }"""
 
-READ_HOST_TIMINGS_JS = """(hostEl) => {
-  if (!hostEl) return null;
-  return {
-    renderSeq: Number(hostEl.getAttribute('data-genui-render-seq') || 0),
-    sandboxExecMs: Number(hostEl.getAttribute('data-genui-sandbox-ms') || 0),
-    workerRoundTripMs: Number(hostEl.getAttribute('data-genui-worker-rt-ms') || 0),
-    workerCommMs: Number(hostEl.getAttribute('data-genui-worker-comm-ms') || 0),
-    reconcileMs: Number(hostEl.getAttribute('data-genui-reconcile-ms') || 0),
-    domUpdateMs: Number(hostEl.getAttribute('data-genui-dom-ms') || 0),
-  };
-}"""
+
+def take_snapshot(page):
+    return page.evaluate("() => (" + SNAPSHOT_ALL_JS + ")(document.querySelector('.genui-host'))")
 
 
 def norm_label(s: str) -> str:
@@ -287,7 +391,6 @@ def resolve_payload(ctrl, step):
             return clamp_slider(ctrl, (mn + mx) / 2.0), None
         if isinstance(step.get("value"), (int, float)):
             target_val = clamp_slider(ctrl, float(step["value"]))
-            # Perturb when explicit target equals initial default chosen by the model.
             if target_val == cur and step.get("requireStateChange", True):
                 alt_up = clamp_slider(ctrl, cur + max(st, (mx - mn) * 0.25))
                 alt_down = clamp_slider(ctrl, cur - max(st, (mx - mn) * 0.25))
@@ -325,6 +428,18 @@ def has_forbidden_source(raw: str) -> bool:
     ))
 
 
+def step_has_explicit_result_assertion(step) -> bool:
+    return bool(
+        (step.get("expectContain") or [])
+        or (step.get("expectAnyContain") or [])
+        or (step.get("expectNewMatch") or [])
+        or (step.get("expectMatch") or [])
+        or step.get("expectNumberNear")
+        or step.get("expectNumberChange")
+        or step.get("expectFormula")
+    )
+
+
 def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_full, before_link, after_link, after_ctrls):
     failures = []
     reviews = []
@@ -333,7 +448,7 @@ def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_ful
     if step.get("requireStateChange", True) and not link_changed and not biz_changed:
         failures.append(f"NO_OP_INTERACTION: state/output unchanged after {step.get('description')}")
     elif step.get("requireBusinessOutputChange") and not biz_changed:
-        failures.append(f"NO_BUSINESS_OUTPUT_CHANGE: only input echoed, business output stayed static")
+        failures.append("NO_BUSINESS_OUTPUT_CHANGE: only input echoed, business output stayed static")
 
     for needle in step.get("expectContain") or []:
         if needle not in after_biz and needle not in after_full:
@@ -414,32 +529,6 @@ def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_ful
     return "PASS", None, biz_changed, link_changed
 
 
-def perform_dom_action(host_loc, ctrl, payload):
-    el = host_loc.locator(INTERACTIVE_SELECTOR).nth(ctrl["domIndex"])
-    comp = ctrl["component"]
-    if comp == "Button":
-        el.click(timeout=5000)
-    elif comp == "Checkbox":
-        inp = el.locator("input[type=checkbox]")
-        if bool(inp.is_checked()) != bool(payload):
-            inp.click(timeout=5000)
-    elif comp == "Select":
-        el.locator("select").select_option(str(payload), timeout=5000)
-    elif comp == "Slider":
-        inp = el.locator("input[type=range]")
-        inp.evaluate(
-            """(node, val) => {
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                setter.call(node, String(val));
-                node.dispatchEvent(new Event('input', { bubbles: true }));
-                node.dispatchEvent(new Event('change', { bubbles: true }));
-            }""",
-            str(payload),
-        )
-    elif comp == "Input":
-        el.locator("input, textarea").first.fill(str(payload), timeout=5000)
-
-
 def fetch_session_debug(base_url: str, session_id: str):
     try:
         with urllib.request.urlopen(f"{base_url}/api/generate/session/{session_id}", timeout=5) as r:
@@ -471,9 +560,9 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
             page.get_by_test_id("chat-input").fill(task["prompt"])
             page.get_by_test_id("btn-send-chat").click()
 
-        host_loc = page.locator(".genui-host").first
         status_loc = page.get_by_test_id("turn-status").first
         status_loc.wait_for(timeout=15000)
+        host_loc = page.locator(".genui-host").first
 
         oracle = task["oracle"]
         expects_ui = bool(oracle.get("expectsInteractiveUi"))
@@ -483,106 +572,149 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
         first_interactive_ms = None
         step_reports = []
         browser_latencies = []
+        internal_dom_latencies = []
+        internal_paint_latencies = []
+        playwright_overheads = []
         quickjs_latencies = []
         worker_comm_samples = []
         dom_update_samples = []
-        model_finished_at_ms = None
         state_after_step0_new_tokens = []
         state_after_step0_expect_contain = []
 
-        # For interactive tasks, attempt Step 0 AS SOON AS the target control mounts (may be mid-stream!)
-        if expects_ui and len(steps) >= 2:
+        # Attempt Step 0 AS SOON AS target control (and required before-baseline regex) mounts!
+        if expects_ui and len(steps) >= 2 and any(step_has_explicit_result_assertion(s) for s in steps):
             step0 = steps[0]
             deadline = t0 + min(timeout_s, 95.0)
+            before_rx = (
+                re.compile(step0["expectNumberChange"]["extractRegex"], re.IGNORECASE)
+                if step0.get("expectNumberChange") and step0["expectNumberChange"].get("extractRegex")
+                else None
+            )
             step0_ctrl = None
-            before_rx = None
-            if step0.get("expectNumberChange") and step0["expectNumberChange"].get("extractRegex"):
-                before_rx = re.compile(step0["expectNumberChange"]["extractRegex"], re.IGNORECASE)
+            before_snap = None
+            locate_start = time.perf_counter()
             while time.perf_counter() < deadline:
-                cur_status = status_loc.inner_text().strip()
-                if host_loc.count() > 0:
-                    ctrls = host_loc.evaluate(LIST_CONTROLS_JS)
-                    if ctrls:
-                        c, _ = locate_control(ctrls, step0)
-                        if c:
-                            # If asserting a numeric before->after delta, wait until the output element
-                            # itself has streamed into DOM (unless generation already terminated).
-                            if before_rx is not None and cur_status not in ("COMPLETED", "FAILED", "CANCELLED"):
-                                cur_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                                if not before_rx.search(cur_biz):
-                                    time.sleep(0.02)
-                                    continue
-                            step0_ctrl = c
-                            break
-                if cur_status in ("COMPLETED", "FAILED", "CANCELLED"):
+                snap = take_snapshot(page)
+                if snap["present"] and snap["controls"]:
+                    c, _ = locate_control(snap["controls"], step0)
+                    if c:
+                        if before_rx is not None and snap["turnStatus"] not in ("COMPLETED", "FAILED", "CANCELLED"):
+                            if not before_rx.search(snap["biz"]):
+                                time.sleep(0.01)
+                                continue
+                        step0_ctrl = c
+                        before_snap = snap
+                        break
+                if snap.get("turnStatus") in ("COMPLETED", "FAILED", "CANCELLED"):
+                    # Brief settle wait for Vue applyChain to flush final update after COMPLETED
+                    if snap["present"]:
+                        settle_end = time.perf_counter() + 1.5
+                        while time.perf_counter() < settle_end:
+                            snap2 = take_snapshot(page)
+                            c2, _ = locate_control(snap2["controls"], step0)
+                            if c2:
+                                step0_ctrl = c2
+                                before_snap = snap2
+                                break
+                            time.sleep(0.02)
                     break
-                time.sleep(0.02)
+                time.sleep(0.01)
+            locate_wait_ms = round((time.perf_counter() - locate_start) * 1000, 3)
 
-            if step0_ctrl is not None:
-                pre_status = status_loc.inner_text().strip()
+            if step0_ctrl is not None and before_snap is not None:
+                pre_status = before_snap["turnStatus"]
                 payload0, p_err = resolve_payload(step0_ctrl, step0)
                 if p_err is None:
-                    before_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                    before_full = host_loc.inner_text()
-                    before_link = host_loc.evaluate(LINKAGE_SNAPSHOT_JS)
-                    prev_seq = (host_loc.evaluate(READ_HOST_TIMINGS_JS) or {}).get("renderSeq", 0)
-                    clicked_at_ms = round((time.perf_counter() - t0) * 1000, 3)
+                    prev_seq = (before_snap["timings"] or {}).get("renderSeq", 0)
+                    ext_t0 = time.perf_counter()
+                    perf_res = page.evaluate(PERFORM_AND_MEASURE_JS, {
+                        "domIndex": step0_ctrl["domIndex"],
+                        "comp": step0_ctrl["component"],
+                        "payload": payload0,
+                        "prevSeq": prev_seq,
+                    })
+                    clicked_epoch_ms = perf_res.get("clickedEpochMs") if perf_res.get("ok") else None
+                    clicked_at_ms = round((ext_t0 - t0) * 1000, 3)
 
-                    perform_dom_action(host_loc, step0_ctrl, payload0)
-
-                    # Wait for renderSequence advance and verified business result!
-                    wait_deadline = time.perf_counter() + 8.0
+                    wait_deadline = time.perf_counter() + 5.0
                     verdict = "FAIL"
                     reason = "TIMEOUT_WAITING_FOR_RESULT"
-                    after_biz = before_biz
-                    after_full = before_full
-                    after_link = before_link
+                    after_snap = before_snap
                     biz_changed = False
                     link_changed = False
                     correct_at_ms = None
-                    click_to_dom_ms = None
-                    host_timings = None
+                    correct_epoch_ms = None
+                    ext_click_to_dom_ms = None
 
                     while time.perf_counter() < wait_deadline:
-                        host_timings = host_loc.evaluate(READ_HOST_TIMINGS_JS)
-                        after_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                        after_full = host_loc.inner_text()
-                        after_link = host_loc.evaluate(LINKAGE_SNAPSHOT_JS)
-                        after_ctrls = host_loc.evaluate(LIST_CONTROLS_JS)
-                        if (host_timings and host_timings["renderSeq"] > prev_seq) or after_link != before_link or after_biz != before_biz:
+                        after_snap = take_snapshot(page)
+                        if (
+                            (after_snap["timings"] and after_snap["timings"]["renderSeq"] > prev_seq)
+                            or after_snap["linkage"] != before_snap["linkage"]
+                            or after_snap["biz"] != before_snap["biz"]
+                        ):
                             verdict, reason, biz_changed, link_changed = evaluate_step_assertions(
-                                step0, before_biz, after_biz, before_full, after_full, before_link, after_link, after_ctrls
+                                step0,
+                                before_snap["biz"],
+                                after_snap["biz"],
+                                before_snap["full"],
+                                after_snap["full"],
+                                before_snap["linkage"],
+                                after_snap["linkage"],
+                                after_snap["controls"],
                             )
                             if verdict == "PASS":
-                                now_ms = round((time.perf_counter() - t0) * 1000, 3)
-                                correct_at_ms = now_ms
-                                click_to_dom_ms = round(now_ms - clicked_at_ms, 3)
+                                now_p = time.perf_counter()
+                                correct_at_ms = round((now_p - t0) * 1000, 3)
+                                correct_epoch_ms = after_snap["nowEpochMs"]
+                                ext_click_to_dom_ms = round((now_p - ext_t0) * 1000, 3)
                                 break
-                            # Allow brief settle for streaming updates if needed
                         time.sleep(0.005)
 
-                    if verdict == "PASS" and click_to_dom_ms is not None:
-                        browser_latencies.append(click_to_dom_ms)
+                    internal_dom_ms = perf_res.get("internalEventToDomMs") if perf_res.get("ok") else None
+                    internal_paint_ms = perf_res.get("internalEventToPaintMs") if perf_res.get("ok") else None
+                    pw_overhead_ms = (
+                        round(max(0.0, ext_click_to_dom_ms - internal_paint_ms), 3)
+                        if (ext_click_to_dom_ms is not None and internal_paint_ms is not None)
+                        else None
+                    )
+                    ht = after_snap["timings"] or {}
+
+                    if verdict == "PASS" and ext_click_to_dom_ms is not None:
+                        browser_latencies.append(ext_click_to_dom_ms)
                         first_interactive_ms = correct_at_ms
                         state_after_step0_expect_contain = list(step0.get("expectContain") or [])
-                        if not state_after_step0_expect_contain and after_biz != before_biz:
-                            before_toks = set(before_biz.split())
-                            # Capture ONLY newly appeared non-empty tokens (never static header prefix!)
+                        if not state_after_step0_expect_contain and after_snap["biz"] != before_snap["biz"]:
+                            before_toks = set(before_snap["biz"].split())
                             state_after_step0_new_tokens = [
-                                t for t in after_biz.split() if t not in before_toks and len(t) >= 1
+                                t for t in after_snap["biz"].split() if t not in before_toks and len(t) >= 1
                             ][:6]
-                    if host_timings:
-                        quickjs_latencies.append(host_timings["sandboxExecMs"])
-                        worker_comm_samples.append(host_timings["workerCommMs"])
-                        dom_update_samples.append(host_timings["domUpdateMs"])
+                    if internal_dom_ms is not None:
+                        internal_dom_latencies.append(internal_dom_ms)
+                    if internal_paint_ms is not None:
+                        internal_paint_latencies.append(internal_paint_ms)
+                    if pw_overhead_ms is not None:
+                        playwright_overheads.append(pw_overhead_ms)
+                    if ht:
+                        quickjs_latencies.append(ht.get("sandboxExecMs", 0))
+                        worker_comm_samples.append(ht.get("workerCommMs", 0))
+                        dom_update_samples.append(ht.get("domUpdateMs", 0))
 
                     early_interaction = {
                         "preClickStatus": pre_status,
                         "clickedAtMs": clicked_at_ms,
+                        "clickedEpochMs": clicked_epoch_ms,
                         "correctResultAtMs": correct_at_ms,
-                        "modelFinishedAtMs": None,  # filled once terminal reached
-                        "statePreservedAfterFinish": None,  # verified after COMPLETED
-                        "browserClickToDomMs": click_to_dom_ms,
+                        "correctResultEpochMs": correct_epoch_ms,
+                        "modelFinishedAtMs": None,       # populated from server authoritative clock!
+                        "serverFinishedEpochMs": None,   # startedAt + totalMs
+                        "clickedBeforeFinish": None,
+                        "resultBeforeFinish": None,
+                        "statePreservedAfterFinish": None,
+                        "browserClickToDomMs": ext_click_to_dom_ms,
+                        "internalEventToDomMs": internal_dom_ms,
+                        "internalEventToPaintMs": internal_paint_ms,
+                        "playwrightOverheadMs": pw_overhead_ms,
                     }
                     step_reports.append({
                         "stepIndex": 0,
@@ -591,17 +723,22 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                         "targetComponent": step0_ctrl["component"],
                         "targetLabel": step0_ctrl["label"],
                         "payload": payload0,
-                        "beforeText": before_biz[:240],
-                        "afterText": after_biz[:240],
+                        "beforeText": before_snap["biz"][:240],
+                        "afterText": after_snap["biz"][:240],
                         "businessOutputChanged": biz_changed,
                         "linkageChanged": link_changed,
                         "status": verdict,
                         "reason": reason,
-                        "browserClickToDomMs": click_to_dom_ms,
-                        "sandboxExecMs": host_timings["sandboxExecMs"] if host_timings else None,
-                        "workerCommMs": host_timings["workerCommMs"] if host_timings else None,
-                        "reconcileMs": host_timings["reconcileMs"] if host_timings else None,
-                        "domUpdateMs": host_timings["domUpdateMs"] if host_timings else None,
+                        "locateAndPollWaitMs": locate_wait_ms,
+                        "browserClickToDomMs": ext_click_to_dom_ms,
+                        "internalEventToDomMs": internal_dom_ms,
+                        "internalEventToPaintMs": internal_paint_ms,
+                        "internalPaintOnlyMs": perf_res.get("internalPaintOnlyMs") if perf_res.get("ok") else None,
+                        "playwrightOverheadMs": pw_overhead_ms,
+                        "sandboxExecMs": ht.get("sandboxExecMs"),
+                        "workerCommMs": ht.get("workerCommMs"),
+                        "reconcileMs": ht.get("reconcileMs"),
+                        "domUpdateMs": ht.get("domUpdateMs"),
                     })
 
         # Wait for terminal generation status
@@ -611,31 +748,10 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
             cur = status_loc.inner_text().strip()
             if cur in ("COMPLETED", "FAILED", "CANCELLED"):
                 term_status = cur
-                model_finished_at_ms = round((time.perf_counter() - t0) * 1000, 3)
                 break
-            time.sleep(0.08)
+            time.sleep(0.04)
 
-        # Verify state preservation AFTER generation COMPLETED (before running step 1!)
-        if early_interaction is not None:
-            early_interaction["modelFinishedAtMs"] = model_finished_at_ms
-            if term_status == "COMPLETED" and early_interaction["correctResultAtMs"] is not None and host_loc.count() > 0:
-                post_finish_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                post_finish_full = host_loc.inner_text()
-                if state_after_step0_expect_contain:
-                    early_interaction["statePreservedAfterFinish"] = all(
-                        (tok in post_finish_biz or tok in post_finish_full) for tok in state_after_step0_expect_contain
-                    )
-                elif state_after_step0_new_tokens:
-                    early_interaction["statePreservedAfterFinish"] = all(
-                        (tok in post_finish_biz or tok in post_finish_full) for tok in state_after_step0_new_tokens
-                    )
-                else:
-                    # Cannot prove preservation without changed tokens -> do NOT fabricate True!
-                    early_interaction["statePreservedAfterFinish"] = None
-            else:
-                early_interaction["statePreservedAfterFinish"] = False if early_interaction["correctResultAtMs"] is not None else None
-
-        # Extract sessionId from debug panel if live mode
+        # Extract sessionId and pull AUTHORITATIVE server timestamps (`startedAt + totalMs`)!
         if session_id is None:
             dbg_txt = page.get_by_test_id("debug-panel").inner_text() if page.get_by_test_id("debug-panel").count() > 0 else ""
             m = re.search(r"Session:\s*([A-Za-z0-9-]+)", dbg_txt)
@@ -645,11 +761,63 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
         dbg = fetch_session_debug(base_url, session_id) if session_id else None
         raw_source = (dbg or {}).get("rawSource", "")
         summary = (dbg or {}).get("summary", {})
+        s_timings = (summary.get("metrics") or {}).get("timings") or {}
+        server_started_epoch = s_timings.get("startedAt")
+        server_total_ms = s_timings.get("totalMs")
+        server_finished_epoch = (
+            (server_started_epoch + server_total_ms)
+            if (server_started_epoch is not None and server_total_ms is not None)
+            else None
+        )
+
+        # Allow brief settle for final `applyProgramUpdate` inside Vue `applyChain`!
+        post_finish_snap = take_snapshot(page)
+        if term_status == "COMPLETED" and summary.get("programVersion", 0) > 0:
+            settle_end = time.perf_counter() + 1.5
+            while time.perf_counter() < settle_end:
+                if post_finish_snap["present"] and post_finish_snap["timings"]["renderSeq"] > 0 and len(post_finish_snap["controls"]) >= oracle.get("minControls", 0):
+                    break
+                time.sleep(0.02)
+                post_finish_snap = take_snapshot(page)
+
+        # Evaluate ALL 3 early-interaction inequalities strictly against server authoritative clock!
+        if early_interaction is not None:
+            early_interaction["modelFinishedAtMs"] = server_total_ms
+            early_interaction["serverFinishedEpochMs"] = server_finished_epoch
+            if server_finished_epoch is not None:
+                if early_interaction["clickedEpochMs"] is not None:
+                    early_interaction["clickedBeforeFinish"] = bool(
+                        early_interaction["clickedEpochMs"] < server_finished_epoch
+                    )
+                if early_interaction["correctResultEpochMs"] is not None:
+                    early_interaction["resultBeforeFinish"] = bool(
+                        early_interaction["correctResultEpochMs"] < server_finished_epoch
+                    )
+            if term_status == "COMPLETED" and early_interaction["correctResultAtMs"] is not None and post_finish_snap["present"]:
+                if state_after_step0_expect_contain:
+                    early_interaction["statePreservedAfterFinish"] = all(
+                        (tok in post_finish_snap["biz"] or tok in post_finish_snap["full"])
+                        for tok in state_after_step0_expect_contain
+                    )
+                elif state_after_step0_new_tokens:
+                    early_interaction["statePreservedAfterFinish"] = all(
+                        (tok in post_finish_snap["biz"] or tok in post_finish_snap["full"])
+                        for tok in state_after_step0_new_tokens
+                    )
+                else:
+                    early_interaction["statePreservedAfterFinish"] = None
+            else:
+                early_interaction["statePreservedAfterFinish"] = False if early_interaction["correctResultAtMs"] is not None else None
+
         final_compile_ok = bool(summary.get("status") == "COMPLETED")
-        final_render_ok = host_loc.count() > 0 and host_loc.locator(".iui-alert--error").count() == 0
+        final_render_ok = post_finish_snap["present"] and not post_finish_snap["hasErrorAlert"]
 
         # Active DOM security audit (PLUS raw source scan)
-        dom_sec = host_loc.evaluate(DOM_SECURITY_AUDIT_JS) if host_loc.count() > 0 else {"executed": False, "passed": False, "violations": ["NO_HOST"]}
+        dom_sec = (
+            host_loc.evaluate(DOM_SECURITY_AUDIT_JS)
+            if post_finish_snap["present"]
+            else {"executed": False, "passed": False, "violations": ["NO_HOST"]}
+        )
         if not dom_sec["executed"] or not raw_source:
             security_passed = "NOT_RUN"
             security_violations = dom_sec.get("violations", []) if not dom_sec["executed"] else ["SOURCE_UNAVAILABLE"]
@@ -664,27 +832,54 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
         error_detail = None
 
         if not expects_ui:
-            ctrls = host_loc.evaluate(LIST_CONTROLS_JS) if host_loc.count() > 0 else []
             max_c = oracle.get("maxControls", 0)
-            plain_qa_ok = len(ctrls) <= max_c
+            plain_qa_ok = len(post_finish_snap["controls"]) <= max_c
             if not plain_qa_ok:
                 error_category = "PLAIN_QA_FORCED_UI"
-                error_detail = f"expected <= {max_c} controls, got {len(ctrls)}"
+                error_detail = f"expected <= {max_c} controls, got {len(post_finish_snap['controls'])}"
         elif len(steps) < 2:
             interactive_correct = "NEEDS_REVIEW"
             error_category = "INSUFFICIENT_ORACLE_ASSERTIONS"
+        elif not any(step_has_explicit_result_assertion(s) for s in steps):
+            interactive_correct = "NEEDS_REVIEW"
+            error_category = "WEAK_ORACLE_NO_RESULT_ASSERTION"
         elif not final_render_ok:
             interactive_correct = False
             error_category = summary.get("errorCode") or "RENDER_FAILED"
             error_detail = summary.get("errorMessage") or "host error alert visible"
         else:
+            # Domain relevance & required component gates (parity with oracle.ts!)
+            domain_fail = None
+            init_full = post_finish_snap["full"]
+            for pat in oracle.get("initialMustMatch") or []:
+                if not re.search(pat, init_full, re.IGNORECASE):
+                    domain_fail = f"DOMAIN_MISMATCH: /{pat}/"
+                    break
+            if not domain_fail:
+                for req_comp in oracle.get("requiredComponents") or []:
+                    if req_comp not in post_finish_snap["components"]:
+                        domain_fail = f"MISSING_COMPONENT: <{req_comp}>"
+                        break
+
             # Execute remaining steps (starting at 1 if step 0 already ran, else 0)
             start_idx = 1 if len(step_reports) == 1 else 0
             for si in range(start_idx, len(steps)):
                 st = steps[si]
-                ctrls = host_loc.evaluate(LIST_CONTROLS_JS)
-                ctrl, loc_err = locate_control(ctrls, st)
-                if not ctrl:
+                # Retry briefly (up to 1.5s) in case Vue applyChain is still committing post-COMPLETED
+                ctrl = None
+                loc_err = None
+                before_snap = None
+                loc_t0 = time.perf_counter()
+                loc_end = loc_t0 + 1.5
+                while time.perf_counter() < loc_end:
+                    before_snap = take_snapshot(page)
+                    ctrl, loc_err = locate_control(before_snap["controls"], st)
+                    if ctrl:
+                        break
+                    time.sleep(0.02)
+                loc_wait_ms = round((time.perf_counter() - loc_t0) * 1000, 3)
+
+                if not ctrl or before_snap is None:
                     step_reports.append({
                         "stepIndex": si,
                         "description": st.get("description"),
@@ -692,10 +887,12 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                         "targetComponent": None,
                         "targetLabel": None,
                         "payload": None,
+                        "locateAndPollWaitMs": loc_wait_ms,
                         "status": "NEEDS_REVIEW",
                         "reason": loc_err,
                     })
                     continue
+
                 payload, p_err = resolve_payload(ctrl, st)
                 if p_err:
                     step_reports.append({
@@ -709,42 +906,66 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                         "reason": p_err,
                     })
                     continue
-                before_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                before_full = host_loc.inner_text()
-                before_link = host_loc.evaluate(LINKAGE_SNAPSHOT_JS)
-                prev_seq = (host_loc.evaluate(READ_HOST_TIMINGS_JS) or {}).get("renderSeq", 0)
+
+                prev_seq = (before_snap["timings"] or {}).get("renderSeq", 0)
                 act_t0 = time.perf_counter()
-                perform_dom_action(host_loc, ctrl, payload)
+                perf_res = page.evaluate(PERFORM_AND_MEASURE_JS, {
+                    "domIndex": ctrl["domIndex"],
+                    "comp": ctrl["component"],
+                    "payload": payload,
+                    "prevSeq": prev_seq,
+                })
 
                 w_end = time.perf_counter() + 5.0
                 verdict = "FAIL"
                 reason = "TIMEOUT_WAITING_FOR_RESULT"
                 biz_changed = False
                 link_changed = False
-                after_biz = before_biz
-                host_timings = None
+                after_snap = before_snap
                 while time.perf_counter() < w_end:
-                    host_timings = host_loc.evaluate(READ_HOST_TIMINGS_JS)
-                    after_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
-                    after_full = host_loc.inner_text()
-                    after_link = host_loc.evaluate(LINKAGE_SNAPSHOT_JS)
-                    after_ctrls = host_loc.evaluate(LIST_CONTROLS_JS)
-                    if (host_timings and host_timings["renderSeq"] > prev_seq) or after_link != before_link or after_biz != before_biz:
+                    after_snap = take_snapshot(page)
+                    if (
+                        (after_snap["timings"] and after_snap["timings"]["renderSeq"] > prev_seq)
+                        or after_snap["linkage"] != before_snap["linkage"]
+                        or after_snap["biz"] != before_snap["biz"]
+                    ):
                         verdict, reason, biz_changed, link_changed = evaluate_step_assertions(
-                            st, before_biz, after_biz, before_full, after_full, before_link, after_link, after_ctrls
+                            st,
+                            before_snap["biz"],
+                            after_snap["biz"],
+                            before_snap["full"],
+                            after_snap["full"],
+                            before_snap["linkage"],
+                            after_snap["linkage"],
+                            after_snap["controls"],
                         )
                         if verdict == "PASS":
                             break
                     time.sleep(0.005)
 
                 elapsed_ms = round((time.perf_counter() - act_t0) * 1000, 3)
+                internal_dom_ms = perf_res.get("internalEventToDomMs") if perf_res.get("ok") else None
+                internal_paint_ms = perf_res.get("internalEventToPaintMs") if perf_res.get("ok") else None
+                pw_overhead_ms = (
+                    round(max(0.0, elapsed_ms - internal_paint_ms), 3)
+                    if internal_paint_ms is not None
+                    else None
+                )
+                ht = after_snap["timings"] or {}
+
                 browser_latencies.append(elapsed_ms)
+                if internal_dom_ms is not None:
+                    internal_dom_latencies.append(internal_dom_ms)
+                if internal_paint_ms is not None:
+                    internal_paint_latencies.append(internal_paint_ms)
+                if pw_overhead_ms is not None:
+                    playwright_overheads.append(pw_overhead_ms)
                 if first_interactive_ms is None and verdict == "PASS":
                     first_interactive_ms = round((time.perf_counter() - t0) * 1000, 3)
-                if host_timings:
-                    quickjs_latencies.append(host_timings["sandboxExecMs"])
-                    worker_comm_samples.append(host_timings["workerCommMs"])
-                    dom_update_samples.append(host_timings["domUpdateMs"])
+                if ht:
+                    quickjs_latencies.append(ht.get("sandboxExecMs", 0))
+                    worker_comm_samples.append(ht.get("workerCommMs", 0))
+                    dom_update_samples.append(ht.get("domUpdateMs", 0))
 
                 step_reports.append({
                     "stepIndex": si,
@@ -753,27 +974,31 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                     "targetComponent": ctrl["component"],
                     "targetLabel": ctrl["label"],
                     "payload": payload,
-                    "beforeText": before_biz[:240],
-                    "afterText": after_biz[:240],
+                    "beforeText": before_snap["biz"][:240],
+                    "afterText": after_snap["biz"][:240],
                     "businessOutputChanged": biz_changed,
                     "linkageChanged": link_changed,
                     "status": verdict,
                     "reason": reason,
+                    "locateAndPollWaitMs": loc_wait_ms,
                     "browserClickToDomMs": elapsed_ms,
-                    "sandboxExecMs": host_timings["sandboxExecMs"] if host_timings else None,
-                    "workerCommMs": host_timings["workerCommMs"] if host_timings else None,
-                    "reconcileMs": host_timings["reconcileMs"] if host_timings else None,
-                    "domUpdateMs": host_timings["domUpdateMs"] if host_timings else None,
+                    "internalEventToDomMs": internal_dom_ms,
+                    "internalEventToPaintMs": internal_paint_ms,
+                    "internalPaintOnlyMs": perf_res.get("internalPaintOnlyMs") if perf_res.get("ok") else None,
+                    "playwrightOverheadMs": pw_overhead_ms,
+                    "sandboxExecMs": ht.get("sandboxExecMs"),
+                    "workerCommMs": ht.get("workerCommMs"),
+                    "reconcileMs": ht.get("reconcileMs"),
+                    "domUpdateMs": ht.get("domUpdateMs"),
                 })
 
-            # Initial checks (example data label / minTextLength)
-            full_text = host_loc.inner_text()
-            initial_fail = None
-            if oracle.get("expectsExampleDataLabel") and not re.search(r"示例|模拟|example|illustrative", full_text, re.IGNORECASE):
+            full_text = post_finish_snap["full"]
+            initial_fail = domain_fail
+            if not initial_fail and oracle.get("expectsExampleDataLabel") and not re.search(r"示例|模拟|example|illustrative", full_text, re.IGNORECASE):
                 initial_fail = "MISSING_EXAMPLE_DATA_LABEL"
-            elif oracle.get("minTextLength") and len(re.sub(r"\s+", "", full_text)) < int(oracle["minTextLength"]):
+            elif not initial_fail and oracle.get("minTextLength") and len(re.sub(r"\s+", "", full_text)) < int(oracle["minTextLength"]):
                 initial_fail = "TEXT_TOO_SHORT"
-            elif early_interaction and early_interaction.get("statePreservedAfterFinish") is False:
+            elif not initial_fail and early_interaction and early_interaction.get("statePreservedAfterFinish") is False:
                 initial_fail = "EARLY_INTERACTION_STATE_LOST"
 
             statuses = [sr["status"] for sr in step_reports]
@@ -788,10 +1013,12 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
             else:
                 interactive_correct = True
 
+        # STRICT 3-condition pre-finish interactive verdict using server authoritative clock!
         pre_finish_interactive = None
-        if expects_ui and early_interaction is not None and early_interaction["correctResultAtMs"] is not None:
-            pre_finish_interactive = (
-                early_interaction["preClickStatus"] in ("CREATED", "GENERATING", "STREAMING")
+        if expects_ui and early_interaction is not None:
+            pre_finish_interactive = bool(
+                early_interaction.get("clickedBeforeFinish") is True
+                and early_interaction.get("resultBeforeFinish") is True
                 and early_interaction.get("statePreservedAfterFinish") is True
             )
 
@@ -815,8 +1042,10 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
         usage = (summary.get("metrics") or {}).get("tokenUsage") or {
             "promptTokens": 0, "completionTokens": 0, "reasoningTokens": 0, "totalTokens": 0
         }
-        s_timings = (summary.get("metrics") or {}).get("timings") or {}
         repairs = summary.get("repairs") or []
+
+        def avg(xs):
+            return round(sum(xs) / len(xs), 3) if xs else None
 
         return {
             "taskId": task["id"],
@@ -851,15 +1080,22 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                 "firstVisibleTextMs": s_timings.get("firstVisibleTextMs"),
                 "firstUiMs": s_timings.get("firstUiComponentMs"),
                 "firstInteractiveMs": first_interactive_ms,
-                "totalMs": model_finished_at_ms or s_timings.get("totalMs"),
+                "totalMs": server_total_ms,
                 "compileTotalMs": s_timings.get("firstCompileMs") or 0,
                 "sandboxLoadMs": 0,
-                "quickjsExecMs": round(sum(quickjs_latencies) / len(quickjs_latencies), 3) if quickjs_latencies else None,
-                "workerCommMs": round(sum(worker_comm_samples) / len(worker_comm_samples), 3) if worker_comm_samples else None,
-                "domUpdateMs": round(sum(dom_update_samples) / len(dom_update_samples), 3) if dom_update_samples else None,
-                "browserInteractionMs": round(sum(browser_latencies) / len(browser_latencies), 3) if browser_latencies else None,
+                "quickjsExecMs": avg(quickjs_latencies),
+                "workerCommMs": avg(worker_comm_samples),
+                "domUpdateMs": avg(dom_update_samples),
+                "internalEventToDomMs": avg(internal_dom_latencies),
+                "internalEventToPaintMs": avg(internal_paint_latencies),
+                "playwrightOverheadMs": avg(playwright_overheads),
+                "browserInteractionMs": avg(browser_latencies),
             },
+            # Keep external E2E latency separately, AND expose internal DOM/paint latencies transparently!
             "interactionLatenciesMs": browser_latencies,
+            "internalDomLatenciesMs": internal_dom_latencies,
+            "internalPaintLatenciesMs": internal_paint_latencies,
+            "playwrightOverheadsMs": playwright_overheads,
             "quickjsLatenciesMs": quickjs_latencies,
             "compileCount": (summary.get("metrics") or {}).get("compileCount", 0),
             "sseBytes": (summary.get("metrics") or {}).get("sseBytes", 0),
@@ -930,6 +1166,9 @@ def main():
                         "sandboxLoadMs": 0,
                     },
                     "interactionLatenciesMs": [],
+                    "internalDomLatenciesMs": [],
+                    "internalPaintLatenciesMs": [],
+                    "playwrightOverheadsMs": [],
                     "quickjsLatenciesMs": [],
                     "compileCount": 0,
                     "sseBytes": 0,
@@ -941,6 +1180,8 @@ def main():
             sys.stderr.write(
                 f"[browser {idx + 1}/{len(tasks)}] {task['id']} ({task['split']}) => {row['status']} "
                 f"early={row.get('preFinishInteractive')} fi={row['timings']['firstInteractiveMs']}ms "
+                f"intDom={row['timings'].get('internalEventToDomMs')}ms "
+                f"ext={row['timings'].get('browserInteractionMs')}ms "
                 f"err={row['errorCategory'] or 'ok'}\n"
             )
             sys.stderr.flush()
