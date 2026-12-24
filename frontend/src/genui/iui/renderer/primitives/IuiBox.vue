@@ -144,13 +144,15 @@ const computedStyle = computed(() => {
     if (props.w === 'full') s.width = '100%';
     else if (props.w === 'fit') s.width = 'fit-content';
     else if (props.w === 'auto') s.width = 'auto';
-    else if (typeof props.w === 'number' && Number.isFinite(props.w)) s.width = `${Math.max(0, Math.min(1200, props.w))}px`;
+    else if (typeof props.w === 'number' && Number.isFinite(props.w))
+      s.width = `${Math.max(0, Math.min(1200, props.w))}px`;
     else if (/^\d{1,3}%$/.test(String(props.w).trim())) s.width = String(props.w).trim();
   }
   if (props.maxW !== undefined) {
     const mw = String(props.maxW).trim();
     if (Object.prototype.hasOwnProperty.call(MAX_W_MAP, mw)) s.maxWidth = MAX_W_MAP[mw];
-    else if (typeof props.maxW === 'number' && Number.isFinite(props.maxW)) s.maxWidth = `${Math.max(0, Math.min(1200, props.maxW))}px`;
+    else if (typeof props.maxW === 'number' && Number.isFinite(props.maxW))
+      s.maxWidth = `${Math.max(0, Math.min(1200, props.maxW))}px`;
   }
   if (props.minW !== undefined && typeof props.minW === 'number' && Number.isFinite(props.minW)) {
     s.minWidth = `${Math.max(0, Math.min(600, props.minW))}px`;

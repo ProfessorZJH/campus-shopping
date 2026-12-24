@@ -617,6 +617,193 @@ final class AiSseStreamParser {
         return trimmed;
     }
 
+    /**
+     * 消费 Python Agent v5 SSE v3 字节流（6 种正交事件：thought_delta / tool_call / tool_result / artifact_locked / answer_delta / done / failed），
+     * 保持有界 UTF-8 解码、总字节硬上限与实时取消传播。
+     */
+    @SuppressWarnings("unchecked")
+    java.util.Map<String, Object> readAgentSse(
+        StreamChunkQueue stream,
+        long deadlineNanos,
+        ObjectMapper mapper,
+        Limits limits,
+        java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer,
+        BooleanSupplier cancelled
+    ) throws IOException, InterruptedException {
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE);
+        StringBuilder currentLine = new StringBuilder(256);
+        SseParseState state = new SseParseState();
+        byte[] carry = EMPTY_BYTES;
+        CharBuffer chars = CharBuffer.allocate(CHAR_DECODE_BUFFER_SIZE);
+        long totalBytes = 0L;
+        while (true) {
+            if (cancelled != null && cancelled.getAsBoolean()) {
+                stream.close();
+                throw new CancellationException("AI agent stream cancelled");
+            }
+            byte[] chunk = stream.poll(deadlineNanos, cancelled);
+            boolean eof = chunk == null;
+            if (!eof) {
+                totalBytes += chunk.length;
+                if (totalBytes > limits.maxTotalBytes()) {
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
+            }
+            ByteBuffer input;
+            if (eof) {
+                input = ByteBuffer.wrap(carry);
+                carry = EMPTY_BYTES;
+            } else if (carry.length == 0) {
+                input = ByteBuffer.wrap(chunk);
+            } else {
+                byte[] combined = new byte[carry.length + chunk.length];
+                System.arraycopy(carry, 0, combined, 0, carry.length);
+                System.arraycopy(chunk, 0, combined, carry.length, chunk.length);
+                input = ByteBuffer.wrap(combined);
+                carry = EMPTY_BYTES;
+            }
+            while (true) {
+                var result = decoder.decode(input, chars, eof);
+                chars.flip();
+                var done = drainAgentChars(mapper, chars, currentLine, state, limits, eventConsumer);
+                if (done != null) return done;
+                chars.clear();
+                if (result.isUnderflow()) break;
+            }
+            if (!eof && input.hasRemaining()) {
+                carry = new byte[input.remaining()];
+                input.get(carry);
+            }
+            if (eof) {
+                while (true) {
+                    var flushResult = decoder.flush(chars);
+                    chars.flip();
+                    var done = drainAgentChars(mapper, chars, currentLine, state, limits, eventConsumer);
+                    if (done != null) return done;
+                    chars.clear();
+                    if (flushResult.isUnderflow()) break;
+                }
+                if (!currentLine.isEmpty()) {
+                    String trailing = currentLine.toString();
+                    currentLine.setLength(0);
+                    var done = processAgentSseLine(mapper, trailing, state, limits.maxEventChars(), eventConsumer);
+                    if (done != null) return done;
+                }
+                var finalDone = consumeAgentEvent(mapper, state, eventConsumer);
+                if (finalDone != null) return finalDone;
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
+        }
+    }
+
+    private java.util.Map<String, Object> drainAgentChars(
+        ObjectMapper mapper,
+        CharBuffer chars,
+        StringBuilder currentLine,
+        SseParseState state,
+        Limits limits,
+        java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer
+    ) throws IOException {
+        while (chars.hasRemaining()) {
+            char ch = chars.get();
+            if (!state.streamStarted) {
+                state.streamStarted = true;
+                if (ch == '\uFEFF') continue;
+            }
+            if (state.pendingCr) {
+                state.pendingCr = false;
+                if (ch == '\n') continue;
+            }
+            if (ch == '\r' || ch == '\n') {
+                state.pendingCr = ch == '\r';
+                String line = currentLine.toString();
+                currentLine.setLength(0);
+                var done = processAgentSseLine(mapper, line, state, limits.maxEventChars(), eventConsumer);
+                if (done != null) return done;
+            } else {
+                if (currentLine.length() >= limits.maxLineChars()) {
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
+                currentLine.append(ch);
+            }
+        }
+        return null;
+    }
+
+    private java.util.Map<String, Object> processAgentSseLine(
+        ObjectMapper mapper,
+        String line,
+        SseParseState state,
+        int eventLimit,
+        java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer
+    ) throws IOException {
+        if (line.isEmpty()) {
+            var done = consumeAgentEvent(mapper, state, eventConsumer);
+            state.resetEvent();
+            return done;
+        }
+        if (line.charAt(0) == ':') return null;
+        int colon = line.indexOf(':');
+        String field = colon >= 0 ? line.substring(0, colon) : line;
+        String rawValue = colon >= 0 ? line.substring(colon + 1) : "";
+        String value = !rawValue.isEmpty() && rawValue.charAt(0) == ' ' ? rawValue.substring(1) : rawValue;
+        switch (field) {
+            case "event" -> {
+                String name = value.trim();
+                if (name.length() > MAX_SSE_EVENT_NAME_CHARS) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                state.event = name;
+            }
+            case "data" -> {
+                long projected = (long) state.data.length() + (state.hasData ? 1L : 0L) + value.length();
+                if (projected > eventLimit) throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                if (state.hasData) state.data.append('\n');
+                state.data.append(value);
+                state.hasData = true;
+            }
+            default -> {
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, Object> consumeAgentEvent(
+        ObjectMapper mapper,
+        SseParseState state,
+        java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer
+    ) {
+        if (!state.hasData) return null;
+        String eventName = state.event == null ? "message" : state.event.trim();
+        String raw = state.data.toString();
+        try {
+            JsonNode node = mapper.readTree(raw);
+            if (node == null || !node.isObject()) {
+                recordMalformedFrame(state, eventName, null);
+                return null;
+            }
+            java.util.Map<String, Object> payload = mapper.convertValue(node, java.util.Map.class);
+            if ("done".equals(eventName)) {
+                return payload;
+            }
+            if ("failed".equals(eventName) || "error".equals(eventName)) {
+                String code = String.valueOf(payload.getOrDefault("errorCode", "AI_UNAVAILABLE"));
+                if ("CANCELLED".equalsIgnoreCase(code)) {
+                    throw new CancellationException("AI agent turn cancelled");
+                }
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
+            if (eventConsumer != null) {
+                eventConsumer.accept(eventName, payload);
+            }
+            return null;
+        } catch (JsonProcessingException ex) {
+            recordMalformedFrame(state, eventName, ex);
+            return null;
+        }
+    }
+
     private static final class SseParseState {
 
         private String event;

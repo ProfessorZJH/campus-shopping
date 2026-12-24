@@ -99,7 +99,9 @@ export async function getQuickJsModule(): Promise<QuickJSWASMModule> {
 }
 
 function nowMs(): number {
-  return typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+  return typeof globalThis.performance?.now === 'function'
+    ? globalThis.performance.now()
+    : Date.now();
 }
 
 const SANDBOX_BOOTSTRAP_JS = `
@@ -595,7 +597,11 @@ function classifyQuickJsError(message: string): RuntimeErrorCode {
   return 'RUNTIME_ERROR';
 }
 
-function buildBoundedSkippedVersions(fromExclusive: number, toExclusive: number, maxItems = 64): { list: number[]; total: number } {
+function buildBoundedSkippedVersions(
+  fromExclusive: number,
+  toExclusive: number,
+  maxItems = 64,
+): { list: number[]; total: number } {
   const total = Math.max(0, toExclusive - fromExclusive - 1);
   const list: number[] = [];
   const cap = Math.min(total, maxItems);
@@ -617,7 +623,8 @@ export class QuickJsSandboxHost {
       memoryLimitBytes: defaultLimits?.memoryLimitBytes ?? PROTOCOL_LIMITS.defaultMemoryLimitBytes,
       stackSizeBytes: defaultLimits?.stackSizeBytes ?? PROTOCOL_LIMITS.defaultStackSizeBytes,
       cpuBudgetMs: defaultLimits?.cpuBudgetMs ?? PROTOCOL_LIMITS.defaultCpuBudgetMs,
-      versionGapPolicy: (defaultLimits?.versionGapPolicy ?? 'allow_monotonic_with_warning') as VersionGapPolicy,
+      versionGapPolicy: (defaultLimits?.versionGapPolicy ??
+        'allow_monotonic_with_warning') as VersionGapPolicy,
     };
   }
 
@@ -658,7 +665,9 @@ export class QuickJsSandboxHost {
     const existing = this.isolates.get(key);
     if (existing && !existing.disposed) {
       if (!isSameStateIdentity(existing.identity, canonicalIdentity)) {
-        throw new Error(`MESSAGE_ISOLATION_VIOLATION: StateIdentity collision detected for key "${key}".`);
+        throw new Error(
+          `MESSAGE_ISOLATION_VIOLATION: StateIdentity collision detected for key "${key}".`,
+        );
       }
       return existing;
     }
@@ -841,9 +850,18 @@ export class QuickJsSandboxHost {
     const rawDraft = Array.isArray(parsed.proposalDraft) ? parsed.proposalDraft : null;
     const proposalDraft = rawDraft
       ? rawDraft
-          .filter((d) => d && typeof d.skuId === 'string' && d.skuId.length > 0 && Number.isFinite(Number(d.quantity)))
+          .filter(
+            (d) =>
+              d &&
+              typeof d.skuId === 'string' &&
+              d.skuId.length > 0 &&
+              Number.isFinite(Number(d.quantity)),
+          )
           .slice(0, 20)
-          .map((d) => ({ skuId: d.skuId.trim(), quantity: Math.max(1, Math.min(99, Math.floor(Number(d.quantity)))) }))
+          .map((d) => ({
+            skuId: d.skuId.trim(),
+            quantity: Math.max(1, Math.min(99, Math.floor(Number(d.quantity)))),
+          }))
       : null;
     const baseTree = isolate.lastTree;
     const baseRenderSequence = isolate.renderSequence;
@@ -900,9 +918,10 @@ export class QuickJsSandboxHost {
     let message = 'Unknown sandbox execution error';
     try {
       const dumped = isolate.vm.dump(errHandle);
-      message = dumped && typeof dumped === 'object' && 'message' in dumped
-        ? String((dumped as { message: unknown }).message)
-        : String(dumped);
+      message =
+        dumped && typeof dumped === 'object' && 'message' in dumped
+          ? String((dumped as { message: unknown }).message)
+          : String(dumped);
     } catch {
       message = 'Sandbox execution aborted (OOM or interrupt)';
     } finally {
@@ -930,7 +949,10 @@ export class QuickJsSandboxHost {
     };
   }
 
-  loadProgram(update: ProgramUpdate, limitsOverride?: RuntimeLimits): SandboxResult<RenderInstruction> {
+  loadProgram(
+    update: ProgramUpdate,
+    limitsOverride?: RuntimeLimits,
+  ): SandboxResult<RenderInstruction> {
     const valid = validateProgramUpdate(update);
     if (!valid.ok) {
       return {
@@ -995,7 +1017,10 @@ export class QuickJsSandboxHost {
       };
     }
 
-    const gapPolicy = limitsOverride?.versionGapPolicy ?? existing?.limits.versionGapPolicy ?? this.defaultLimits.versionGapPolicy;
+    const gapPolicy =
+      limitsOverride?.versionGapPolicy ??
+      existing?.limits.versionGapPolicy ??
+      this.defaultLimits.versionGapPolicy;
     const extraWarnings: string[] = [];
     let skippedVersions: number[] | undefined;
 
@@ -1043,7 +1068,10 @@ export class QuickJsSandboxHost {
         };
       }
       if (update.programVersion > existing.activeVersion + 1) {
-        const { list, total } = buildBoundedSkippedVersions(existing.activeVersion, update.programVersion);
+        const { list, total } = buildBoundedSkippedVersions(
+          existing.activeVersion,
+          update.programVersion,
+        );
         if (gapPolicy === 'strict_sequential') {
           return {
             ok: false,
@@ -1058,7 +1086,9 @@ export class QuickJsSandboxHost {
           };
         }
         skippedVersions = list;
-        extraWarnings.push(`VERSION_GAP_SKIPPED: v${existing.activeVersion} -> v${update.programVersion} (skipped ${total})`);
+        extraWarnings.push(
+          `VERSION_GAP_SKIPPED: v${existing.activeVersion} -> v${update.programVersion} (skipped ${total})`,
+        );
       }
     } else if (update.programVersion > 1) {
       const { list, total } = buildBoundedSkippedVersions(0, update.programVersion);
@@ -1076,7 +1106,9 @@ export class QuickJsSandboxHost {
         };
       }
       skippedVersions = list;
-      extraWarnings.push(`VERSION_GAP_SKIPPED: initial load started at v${update.programVersion} (skipped ${total})`);
+      extraWarnings.push(
+        `VERSION_GAP_SKIPPED: initial load started at v${update.programVersion} (skipped ${total})`,
+      );
     }
 
     const isolate = this.getOrCreateIsolate(canonicalIdentity, limitsOverride);
@@ -1087,7 +1119,10 @@ export class QuickJsSandboxHost {
 
     const evalStart = nowMs();
     isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
-    const evalProg = isolate.vm.evalCode(update.code, `genui-${canonicalIdentity.messageId}-v${update.programVersion}.js`);
+    const evalProg = isolate.vm.evalCode(
+      update.code,
+      `genui-${canonicalIdentity.messageId}-v${update.programVersion}.js`,
+    );
     if (evalProg.error) {
       isolate.deadlineMs = Number.POSITIVE_INFINITY;
       return this.handleIsolateError(isolate, evalProg.error, update.programVersion);
@@ -1100,7 +1135,13 @@ export class QuickJsSandboxHost {
     const verHandle = isolate.vm.newNumber(update.programVersion);
     const completedHandle = update.completed === true ? isolate.vm.true : isolate.vm.false;
 
-    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, progFn, completedHandle);
+    const callRes = isolate.vm.callFunction(
+      stageFn,
+      isolate.hostBridge,
+      verHandle,
+      progFn,
+      completedHandle,
+    );
     isolate.deadlineMs = Number.POSITIVE_INFINITY;
 
     verHandle.dispose();
@@ -1143,7 +1184,11 @@ export class QuickJsSandboxHost {
     if (!idCheck.ok) {
       return {
         ok: false,
-        error: createRuntimeError({ identity: checkpoint.identity, errorCode: idCheck.code, message: idCheck.reason }),
+        error: createRuntimeError({
+          identity: checkpoint.identity,
+          errorCode: idCheck.code,
+          message: idCheck.reason,
+        }),
       };
     }
     const canonical = Object.freeze(idCheck.value);
@@ -1171,7 +1216,10 @@ export class QuickJsSandboxHost {
         }),
       };
     }
-    if (typeof checkpoint.programCodeHash !== 'string' || checkpoint.programCodeHash !== program.codeHash) {
+    if (
+      typeof checkpoint.programCodeHash !== 'string' ||
+      checkpoint.programCodeHash !== program.codeHash
+    ) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -1269,7 +1317,8 @@ export class QuickJsSandboxHost {
     rHandle.dispose();
     sHandle.dispose();
     seedFn.dispose();
-    if (seedRes.error) return this.handleIsolateError(isolate, seedRes.error, program.programVersion);
+    if (seedRes.error)
+      return this.handleIsolateError(isolate, seedRes.error, program.programVersion);
     seedRes.value.dispose();
 
     const loaded = this.loadProgram(program, limitsOverride);
@@ -1278,7 +1327,10 @@ export class QuickJsSandboxHost {
     // Restore event sequence & async resource version watermarks to prevent replay/regression!
     isolate.lastEventSequence = checkpoint.lastEventSequence;
     isolate.resourceVersions = new Map(
-      checkpoint.resourceVersions.map((rv) => [rv.resourceId, { version: rv.version, status: rv.status }]),
+      checkpoint.resourceVersions.map((rv) => [
+        rv.resourceId,
+        { version: rv.version, status: rv.status },
+      ]),
     );
 
     const restoredInstruction: RenderInstruction = {
@@ -1287,7 +1339,12 @@ export class QuickJsSandboxHost {
       patchMode: 'snapshot',
       baseTreeHash: null,
       executionStats: {
-        ...(loaded.value.executionStats ?? { evalMs: 0, renderMs: 0, validateMs: 0, reusedCompiledProgram: false }),
+        ...(loaded.value.executionStats ?? {
+          evalMs: 0,
+          renderMs: 0,
+          validateMs: 0,
+          reusedCompiledProgram: false,
+        }),
         mode: 'snapshot_restored',
       },
     };
@@ -1308,7 +1365,12 @@ export class QuickJsSandboxHost {
       };
     }
     const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
-    if (!isolate || isolate.disposed || !isolate.lastCommittedInstruction || !isSameStateIdentity(isolate.identity, idCheck.value)) {
+    if (
+      !isolate ||
+      isolate.disposed ||
+      !isolate.lastCommittedInstruction ||
+      !isSameStateIdentity(isolate.identity, idCheck.value)
+    ) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -1328,7 +1390,8 @@ export class QuickJsSandboxHost {
     const idCheck = validateStateIdentity(identity);
     if (!idCheck.ok) return null;
     const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
-    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return null;
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value))
+      return null;
 
     const callDump = (name: string): string => {
       const fn = isolate.vm.getProp(isolate.hostBridge, name);
@@ -1345,7 +1408,9 @@ export class QuickJsSandboxHost {
       return str;
     };
 
-    const resourceVersions: SerializedResourceVersion[] = Array.from(isolate.resourceVersions.entries())
+    const resourceVersions: SerializedResourceVersion[] = Array.from(
+      isolate.resourceVersions.entries(),
+    )
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([resourceId, rec]) => ({ resourceId, version: rec.version, status: rec.status }));
 
@@ -1393,7 +1458,12 @@ export class QuickJsSandboxHost {
     }
 
     const isolate = this.isolates.get(key);
-    if (!isolate || isolate.disposed || isolate.activeVersion < 1 || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
+    if (
+      !isolate ||
+      isolate.disposed ||
+      isolate.activeVersion < 1 ||
+      !isSameStateIdentity(isolate.identity, valid.value.identity)
+    ) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -1459,7 +1529,13 @@ export class QuickJsSandboxHost {
         : isolate.vm.newString(JSON.stringify(valid.value.payload));
 
     isolate.deadlineMs = Date.now() + isolate.limits.cpuBudgetMs;
-    const callRes = isolate.vm.callFunction(stageFn, isolate.hostBridge, verHandle, evtHandle, payloadHandle);
+    const callRes = isolate.vm.callFunction(
+      stageFn,
+      isolate.hostBridge,
+      verHandle,
+      evtHandle,
+      payloadHandle,
+    );
     isolate.deadlineMs = Number.POSITIVE_INFINITY;
 
     if (valid.value.payload !== undefined) payloadHandle.dispose();
@@ -1517,7 +1593,11 @@ export class QuickJsSandboxHost {
     }
 
     const isolate = this.isolates.get(key);
-    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, valid.value.identity)) {
+    if (
+      !isolate ||
+      isolate.disposed ||
+      !isSameStateIdentity(isolate.identity, valid.value.identity)
+    ) {
       return {
         ok: false,
         error: createRuntimeError({
@@ -1555,7 +1635,10 @@ export class QuickJsSandboxHost {
     if (isolate.vm.typeof(res.value) === 'null' || isolate.vm.typeof(res.value) === 'undefined') {
       res.value.dispose();
       this.callLifecycle(isolate, 'commitStaged');
-      isolate.resourceVersions.set(valid.value.resourceId, { version: valid.value.resourceVersion, status: valid.value.status });
+      isolate.resourceVersions.set(valid.value.resourceId, {
+        version: valid.value.resourceVersion,
+        status: valid.value.status,
+      });
       return { ok: true, value: null };
     }
 
@@ -1572,12 +1655,19 @@ export class QuickJsSandboxHost {
       null,
     );
     if (committed.ok) {
-      isolate.resourceVersions.set(valid.value.resourceId, { version: valid.value.resourceVersion, status: valid.value.status });
+      isolate.resourceVersions.set(valid.value.resourceId, {
+        version: valid.value.resourceVersion,
+        status: valid.value.status,
+      });
     }
     return committed;
   }
 
-  evalRawForSecurityTest(identity: StateIdentity, rawCode: string, limitsOverride?: RuntimeLimits): SandboxResult<unknown> {
+  evalRawForSecurityTest(
+    identity: StateIdentity,
+    rawCode: string,
+    limitsOverride?: RuntimeLimits,
+  ): SandboxResult<unknown> {
     const idCheck = validateStateIdentity(identity);
     if (!idCheck.ok) {
       return {
@@ -1589,7 +1679,11 @@ export class QuickJsSandboxHost {
     if (this.disposedKeys.has(key)) {
       return {
         ok: false,
-        error: createRuntimeError({ identity: idCheck.value, errorCode: 'MESSAGE_DISPOSED', message: `Isolate "${key}" disposed.` }),
+        error: createRuntimeError({
+          identity: idCheck.value,
+          errorCode: 'MESSAGE_DISPOSED',
+          message: `Isolate "${key}" disposed.`,
+        }),
       };
     }
     const isolate = this.getOrCreateIsolate(idCheck.value, limitsOverride);
@@ -1606,7 +1700,8 @@ export class QuickJsSandboxHost {
     const idCheck = validateStateIdentity(identity);
     if (!idCheck.ok) return {};
     const isolate = this.isolates.get(isolateKeyOf(idCheck.value));
-    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return {};
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value))
+      return {};
     const dumpFn = isolate.vm.getProp(isolate.hostBridge, 'dumpState');
     isolate.deadlineMs = Date.now() + 100;
     const res = isolate.vm.callFunction(dumpFn, isolate.hostBridge);
@@ -1630,7 +1725,8 @@ export class QuickJsSandboxHost {
     if (!idCheck.ok) return null;
     const key = isolateKeyOf(idCheck.value);
     const isolate = this.isolates.get(key);
-    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value)) return null;
+    if (!isolate || isolate.disposed || !isSameStateIdentity(isolate.identity, idCheck.value))
+      return null;
     const cp = this.exportCheckpoint(idCheck.value);
     isolate.disposed = true;
     this.isolates.delete(key);
@@ -1693,7 +1789,10 @@ export class QuickJsSandboxHost {
     else res.value.dispose();
   }
 
-  setAuthority(identity: StateIdentity, authority: unknown): SandboxResult<RenderInstruction | null> {
+  setAuthority(
+    identity: StateIdentity,
+    authority: unknown,
+  ): SandboxResult<RenderInstruction | null> {
     const idCheck = validateStateIdentity(identity);
     if (!idCheck.ok) {
       return {
@@ -1722,7 +1821,16 @@ export class QuickJsSandboxHost {
     }
     const rawJson = isolate.vm.getString(res.value);
     res.value.dispose();
-    return this.validateAndCommit(isolate, rawJson, isolate.activeVersion, 0, 0, 'cached_event_rerender', true, null);
+    return this.validateAndCommit(
+      isolate,
+      rawJson,
+      isolate.activeVersion,
+      0,
+      0,
+      'cached_event_rerender',
+      true,
+      null,
+    );
   }
 
   disposeAll(): void {

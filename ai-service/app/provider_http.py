@@ -1200,6 +1200,106 @@ def build_chat_request_payload(
     return data
 
 
+def build_agent_messages_payload(
+    model: str,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    tool_choice: str | dict[str, Any] | None = None,
+    stream: bool = True,
+    max_completion_tokens: int | None = None,
+    max_bytes: int = MAX_LLM_REQUEST_BYTES,
+    token_param: str = "AUTO",
+    supports_stream_usage: bool = False,
+) -> dict[str, Any]:
+    """构造原生多轮 OpenAI messages[] + tools[] 请求体（Agent v5，不再将历史塞入单条 JSON）。"""
+    clean_model = (model or "").strip().lower()
+    is_reasoning_model = (
+        clean_model.startswith("deepseek-reasoner")
+        or bool(_REASONING_TOKEN_PARAM_RE.match(clean_model))
+        or clean_model.endswith("-reasoner")
+    )
+    default_tokens = 4096 if is_reasoning_model else 2048
+    eff_tokens = default_tokens if max_completion_tokens is None else max(64, min(8192, int(max_completion_tokens)))
+    token_key = resolve_token_param_name(model, token_param)
+    data: dict[str, Any] = {
+        "model": model,
+        token_key: eff_tokens,
+        "stream": stream,
+        "messages": messages,
+    }
+    if tools:
+        data["tools"] = tools
+        if tool_choice is not None:
+            data["tool_choice"] = tool_choice
+    if stream and supports_stream_usage:
+        data["stream_options"] = {"include_usage": True}
+    assert_payload_size(data, max_bytes, "模型请求")
+    return data
+
+
+def open_agent_chat_stream_with_usage_fallback(
+    *,
+    http_client_fn: Callable[[float], Any],
+    is_real_client_fn: Callable[[Any], bool],
+    url: str,
+    headers: dict[str, str],
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    tool_choice: str | dict[str, Any] | None,
+    want_usage: bool,
+    deadline: float,
+    max_retries: int,
+    base_delay: float,
+    max_delay: float,
+    max_response_bytes: int,
+    clock: Callable[[], float],
+    sleeper: Callable[[float], None],
+    on_attempt: Callable[[], None],
+    open_stream_fn: Callable[..., Any] | None = None,
+):
+    """打开原生多轮 Tool-Calling SSE 连接；上游拒绝 stream_options.include_usage 时自动降级重试。"""
+    eff_open_stream = open_stream_with_retry if open_stream_fn is None else open_stream_fn
+
+    def _open(include_stream_usage: bool):
+        req_body = build_agent_messages_payload(
+            model,
+            messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            stream=True,
+            supports_stream_usage=include_stream_usage,
+        )
+        return eff_open_stream(
+            http_client_fn,
+            method="POST",
+            url=url,
+            headers=headers,
+            json_body=req_body,
+            deadline=deadline,
+            max_retries=max_retries,
+            base_delay=base_delay,
+            max_delay=max_delay,
+            max_response_bytes=max_response_bytes,
+            operation="llm",
+            clock=clock,
+            sleeper=sleeper,
+            on_attempt=on_attempt,
+            use_real_timeout=is_real_client_fn,
+        )
+
+    try:
+        cm = _open(want_usage)
+        return cm, cm.__enter__()
+    except httpx.HTTPStatusError as status_err:
+        code = getattr(getattr(status_err, "response", None), "status_code", None)
+        if want_usage and code in (400, 422) and clock() < deadline:
+            cm = _open(False)
+            return cm, cm.__enter__()
+        raise
+
+
 _T = TypeVar("_T")
 
 

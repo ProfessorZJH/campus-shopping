@@ -79,10 +79,10 @@ INSERT INTO ai_conversation(id,user_id,title,created_at,last_active_at,summary) 
 SELECT * FROM ai_conversation WHERE id=#{id}
     </select>
     <select id="conversations" resultType="cn.bugstack.ai.infrastructure.dao.po.ConversationPO">
-SELECT id,user_id,title,created_at,last_active_at,summary FROM ai_conversation WHERE user_id=#{user} ORDER BY last_active_at DESC,id ASC LIMIT #{size} OFFSET #{offset}
+SELECT id,user_id,title,created_at,last_active_at,summary,rolling_summary_json FROM ai_conversation WHERE user_id=#{user} ORDER BY last_active_at DESC,id ASC LIMIT #{size} OFFSET #{offset}
     </select>
     <select id="messages" resultType="cn.bugstack.ai.infrastructure.dao.po.MessagePO">
-SELECT * FROM (SELECT id,conversation_id,role,content,blocks_json,created_at,access_fingerprint,citation_recorded AS citations_recorded,seq_no FROM ai_message WHERE conversation_id=#{conversation} ORDER BY seq_no DESC LIMIT #{limit}) recent ORDER BY seq_no
+SELECT * FROM (SELECT id,conversation_id,role,content,blocks_json,turn_summary_json,thought_summary_json,created_at,access_fingerprint,citation_recorded AS citations_recorded,seq_no FROM ai_message WHERE conversation_id=#{conversation} ORDER BY seq_no DESC LIMIT #{limit}) recent ORDER BY seq_no
     </select>
     <select id="messageCitations" resultType="cn.bugstack.ai.infrastructure.dao.po.MessageCitationPO">
 SELECT message_id,ordinal,document_id,root_id,document_version,chunk_id,title,snippet FROM ai_message_citation WHERE message_id IN <foreach collection="messageIds" item="id" open="(" close=")" separator=",">#{id}</foreach> ORDER BY message_id,ordinal
@@ -92,6 +92,9 @@ UPDATE ai_conversation SET last_active_at=#{lastActiveAt},summary=#{summary} WHE
     </update>
     <update id="conversationRename">
 UPDATE ai_conversation SET title=#{title} WHERE id=#{conversationId} AND user_id=#{userId}
+    </update>
+    <update id="conversationRollingSummary">
+UPDATE ai_conversation SET rolling_summary_json=#{rollingSummaryJson} WHERE id=#{id} AND user_id=#{actor}
     </update>
     <update id="claimTurn">
 UPDATE ai_conversation SET turn_token=#{token},turn_expires_at=TIMESTAMPADD(SECOND,600,CURRENT_TIMESTAMP(3)),turn_status='RUNNING',turn_cancel_requested_at=NULL
@@ -113,7 +116,7 @@ UPDATE ai_conversation SET turn_status='CANCEL_REQUESTED',turn_cancel_requested_
 WHERE id=#{id} AND user_id=#{actor} AND turn_token IS NOT NULL AND turn_status='RUNNING' AND turn_expires_at &gt; CURRENT_TIMESTAMP(3)
     </update>
     <insert id="messageInsert">
-INSERT INTO ai_message(id,conversation_id,role,content,blocks_json,created_at,access_fingerprint,citation_recorded) VALUES(#{p.id},#{p.conversationId},#{p.role},#{p.content},#{p.blocksJson},#{p.createdAt},#{p.accessFingerprint},#{p.citationsRecorded})
+INSERT INTO ai_message(id,conversation_id,role,content,blocks_json,turn_summary_json,thought_summary_json,created_at,access_fingerprint,citation_recorded) VALUES(#{p.id},#{p.conversationId},#{p.role},#{p.content},#{p.blocksJson},#{p.turnSummaryJson},#{p.thoughtSummaryJson},#{p.createdAt},#{p.accessFingerprint},#{p.citationsRecorded})
     </insert>
     <insert id="messageCitationsInsert">
 INSERT INTO ai_message_citation(message_id,ordinal,document_id,root_id,document_version,chunk_id,title,snippet) VALUES
@@ -135,4 +138,16 @@ SELECT * FROM ai_proposal WHERE user_id=#{user} AND conversation_id=#{conversati
     <select id="countDocumentsByIndexStatus" resultType="cn.bugstack.ai.infrastructure.dao.po.KnowledgeIndexStatusCountPO">
 SELECT index_status, COUNT(*) AS count FROM ai_document GROUP BY index_status
     </select>
+    <select id="userPreferenceMemory" resultType="cn.bugstack.ai.infrastructure.dao.po.UserPreferenceMemoryPO">
+SELECT user_id,preferences_json,version,updated_at FROM ai_user_preference_memory WHERE user_id=#{userId}
+    </select>
+    <insert id="userPreferenceMemoryInsert">
+INSERT INTO ai_user_preference_memory(user_id,preferences_json,version,updated_at) VALUES(#{p.userId},#{p.preferencesJson},#{p.version},#{p.updatedAt})
+    </insert>
+    <update id="userPreferenceMemoryUpdate">
+UPDATE ai_user_preference_memory SET preferences_json=#{preferencesJson},version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE user_id=#{userId} AND version=#{expectedVersion}
+    </update>
+    <delete id="userPreferenceMemoryDelete">
+DELETE FROM ai_user_preference_memory WHERE user_id=#{userId}
+    </delete>
 </mapper>

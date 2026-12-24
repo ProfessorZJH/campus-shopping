@@ -77,7 +77,9 @@ public class ConversationRepository implements IConversationRepository {
                     p.isCitationsRecorded(),
                     true,
                     deserializeBlocks(p.getBlocksJson()),
-                    deserializeDiagnostics(p.getBlocksJson())
+                    deserializeDiagnostics(p.getBlocksJson()),
+                    p.getTurnSummaryJson(),
+                    p.getThoughtSummaryJson()
                 )
             )
             .toList();
@@ -91,6 +93,8 @@ public class ConversationRepository implements IConversationRepository {
                 .role(m.role())
                 .content(m.content())
                 .blocksJson(serializeBlocks(m.blocks(), m.diagnostics()))
+                .turnSummaryJson(m.turnSummaryJson())
+                .thoughtSummaryJson(m.thoughtSummaryJson())
                 .createdAt(m.createdAt())
                 .accessFingerprint(m.accessFingerprint())
                 .citationsRecorded(m.citationsRecorded())
@@ -148,7 +152,9 @@ public class ConversationRepository implements IConversationRepository {
     }
 
     private ConversationVO conversation(ConversationPO p) {
-        return p == null ? null : new ConversationVO(p.getId(), p.getUserId(), p.getTitle(), p.getCreatedAt(), p.getLastActiveAt(), p.getSummary());
+        return p == null
+            ? null
+            : new ConversationVO(p.getId(), p.getUserId(), p.getTitle(), p.getCreatedAt(), p.getLastActiveAt(), p.getSummary(), p.getRollingSummaryJson());
     }
 
     private static String serializeBlocks(List<MessageBlockVO> blocks, AiTurnDiagnosticsVO diagnostics) {

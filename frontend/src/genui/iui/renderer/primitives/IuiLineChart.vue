@@ -79,11 +79,7 @@ const normalizedSeries = computed<Array<{ name: string; values: number[]; color:
 });
 
 const pointCount = computed(() =>
-  Math.max(
-    normalizedLabels.value.length,
-    ...normalizedSeries.value.map((s) => s.values.length),
-    0,
-  ),
+  Math.max(normalizedLabels.value.length, ...normalizedSeries.value.map((s) => s.values.length), 0),
 );
 
 const allValues = computed(() =>
@@ -274,12 +270,7 @@ const tooltipLeftPct = computed(() => {
               stroke="rgba(15,23,42,0.065)"
               :stroke-dasharray="i === 0 ? undefined : '3 4'"
             />
-            <text
-              :x="pad.left - 8"
-              :y="t.y + 4"
-              text-anchor="end"
-              class="iui-lc-tick"
-            >
+            <text :x="pad.left - 8" :y="t.y + 4" text-anchor="end" class="iui-lc-tick">
               {{ t.text }}
             </text>
           </template>

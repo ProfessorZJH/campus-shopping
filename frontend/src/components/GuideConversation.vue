@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import GenUiClarifyCard from './GenUiClarifyCard.vue';
 import GenUiOrderCard, { type GenUiOrderSummary } from './GenUiOrderCard.vue';
+import BuyerThoughtTrace, { type BuyerToolStep } from './BuyerThoughtTrace.vue';
 import GenUiBlockList from './genui/GenUiBlockList.vue';
 import GenUiMarkdownBlock from './genui/GenUiMarkdownBlock.vue';
 import GenUiSkeletonBlock from './genui/GenUiSkeletonBlock.vue';
@@ -132,6 +133,8 @@ const props = withDefaults(
     stageCandidateCount?: number | null;
     stageMerchantCount?: number | null;
     stageTrail?: StageStepRecord[];
+    liveThoughtText?: string;
+    liveToolSteps?: BuyerToolStep[];
     streamingText?: string;
     streamingGenUiBlocks?: GenUiBlock[];
     error: string;
@@ -163,6 +166,8 @@ const props = withDefaults(
     stageCandidateCount: null,
     stageMerchantCount: null,
     stageTrail: () => [],
+    liveThoughtText: '',
+    liveToolSteps: () => [],
     streamingGenUiBlocks: () => [],
     previewItems: () => [],
     previewCitations: () => [],
@@ -291,7 +296,7 @@ const activeProposalOwnerIndex = computed(() => {
             b &&
             b.kind === 'ui' &&
             ((b.component === 'proposal_cards' && String(b.props?.proposalId || '') === pid) ||
-              ((b.component === 'omega_ui' || b.component === 'intelligent_ui') &&
+              (b.component === 'intelligent_ui' &&
                 String(b.props?.authority?.proposalId || '') === pid)),
         );
       if (blockMatch) return i;
@@ -303,7 +308,6 @@ const activeProposalOwnerIndex = computed(() => {
       !msg ||
       msg.role !== 'assistant' ||
       (!messageHasUiComponent(msg, 'proposal_cards') &&
-        !messageHasUiComponent(msg, 'omega_ui') &&
         !messageHasUiComponent(msg, 'intelligent_ui'))
     )
       continue;
@@ -315,7 +319,7 @@ const activeProposalOwnerIndex = computed(() => {
           const bPid =
             b.component === 'proposal_cards'
               ? String(b.props?.proposalId || '').trim()
-              : b.component === 'omega_ui' || b.component === 'intelligent_ui'
+              : b.component === 'intelligent_ui'
                 ? String(b.props?.authority?.proposalId || '').trim()
                 : '';
           return Boolean(bPid) && bPid !== pid;
@@ -344,7 +348,10 @@ function shouldRenderClarify(message: Message, index: number): boolean {
   if (messageHasUiComponent(message, 'intelligent_ui')) return false;
   const qText = String(message.questionText || lastUserQuestion.value || '');
   const aText = String(message.content || '');
-  if (/几点|关门|营业|售后|怎么退|退款|退货|规则|自提点|核销|取货|保质期/.test(qText) || /门店公开说明|营业/.test(aText)) {
+  if (
+    /几点|关门|营业|售后|怎么退|退款|退货|规则|自提点|核销|取货|保质期/.test(qText) ||
+    /门店公开说明|营业/.test(aText)
+  ) {
     return false;
   }
   if (typeof message.showClarify === 'boolean') return message.showClarify;
@@ -513,7 +520,6 @@ const liveStreamingHasProposalUi = computed(
           b.kind === 'ui' &&
           (b.component === 'proposal_cards' ||
             b.component === 'compare_matrix' ||
-            b.component === 'omega_ui' ||
             b.component === 'intelligent_ui'),
       )),
 );
@@ -655,7 +661,6 @@ function canOpenCanvasForMessage(message: Message, index: number): boolean {
   return (
     messageHasUiComponent(message, 'proposal_cards') ||
     messageHasUiComponent(message, 'compare_matrix') ||
-    messageHasUiComponent(message, 'omega_ui') ||
     messageHasUiComponent(message, 'intelligent_ui') ||
     isMessageActiveProposalOwner(index) ||
     Boolean(message.proposalSnapshot?.items?.length)
@@ -1174,7 +1179,10 @@ watch(
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
-            @sync-draft="(payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) => $emit('sync-draft', payload)"
+            @sync-draft="
+              (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
+                $emit('sync-draft', payload)
+            "
           />
 
           <!-- 历史旧消息或纯文本助手回答（统一走 GenUiMarkdownBlock，共享富 Markdown 与 SKU 悬停预览） -->
@@ -1198,12 +1206,11 @@ watch(
             {{ friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta) }}
           </div>
 
-          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards / omega_ui 块时渲染（如演示预览或旧后端） -->
+          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards / intelligent_ui 块时渲染 -->
           <div
             v-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
-              !messageHasUiComponent(message, 'omega_ui') &&
               !messageHasUiComponent(message, 'intelligent_ui') &&
               isMessageActiveProposalOwner(index)
             "
@@ -1247,7 +1254,6 @@ watch(
             v-else-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
-              !messageHasUiComponent(message, 'omega_ui') &&
               !messageHasUiComponent(message, 'intelligent_ui') &&
               message.proposalSnapshot?.items?.length
             "
@@ -1344,7 +1350,6 @@ watch(
             v-if="
               message.citations?.length &&
               !messageHasUiComponent(message, 'citation_cards') &&
-              !messageHasUiComponent(message, 'omega_ui') &&
               !messageHasUiComponent(message, 'intelligent_ui')
             "
             class="citation-chips"
@@ -1487,7 +1492,16 @@ watch(
       <!-- 实时流式 AI 回合：o3 风格可折叠思考链手风琴 + 穿插 GenUI 块 + 60fps 吐字 -->
       <div v-if="thinking" class="chat-row is-assistant is-streaming-row">
         <div class="chat-body">
+          <BuyerThoughtTrace
+            v-if="liveThoughtText || (liveToolSteps && liveToolSteps.length)"
+            :thought-text="liveThoughtText"
+            :steps="liveToolSteps"
+            :streaming="thinking"
+            :answer-started="liveHasVisibleContent"
+            :duration-ms="thinkingElapsedMs"
+          />
           <div
+            v-else
             class="typing-bubble guide-thinking-accordion is-live"
             :class="{ 'is-open': liveThinkingExpanded }"
             role="status"
@@ -1577,7 +1591,10 @@ watch(
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
-            @sync-draft="(payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) => $emit('sync-draft', payload)"
+            @sync-draft="
+              (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
+                $emit('sync-draft', payload)
+            "
           />
 
           <GenUiMarkdownBlock

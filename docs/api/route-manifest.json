@@ -760,6 +760,53 @@
       "csrf": true
     },
     {
+      "method": "DELETE",
+      "path": "/api/v1/ai/memory",
+      "controller": "ShoppingAiController.java",
+      "handler": "clearUserMemory",
+      "successStatus": 200,
+      "responseType": "UserMemoryResponseDTO",
+      "inputs": [],
+      "access": "authenticated + domain ACL",
+      "csrf": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ai/memory",
+      "controller": "ShoppingAiController.java",
+      "handler": "userMemory",
+      "successStatus": 200,
+      "responseType": "UserMemoryResponseDTO",
+      "inputs": [],
+      "access": "authenticated + domain ACL",
+      "csrf": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ai/memory/items",
+      "controller": "ShoppingAiController.java",
+      "handler": "deleteUserMemoryItem",
+      "successStatus": 200,
+      "responseType": "UserMemoryResponseDTO",
+      "inputs": [
+        {
+          "in": "query",
+          "name": "field",
+          "type": "String",
+          "required": true
+        },
+        {
+          "in": "query",
+          "name": "value",
+          "type": "String",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "access": "authenticated + domain ACL",
+      "csrf": true
+    },
+    {
       "method": "POST",
       "path": "/api/v1/ai/proposals/{proposalId}/confirm",
       "controller": "ShoppingAiController.java",

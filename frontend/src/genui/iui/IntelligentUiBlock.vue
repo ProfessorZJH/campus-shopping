@@ -144,9 +144,10 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
     }
   }
   const items = Object.values(itemsBySku);
-  const selectableSkuIds = Array.isArray(rawAuth.selectableSkuIds) && rawAuth.selectableSkuIds.length
-    ? rawAuth.selectableSkuIds
-    : Object.keys(itemsBySku);
+  const selectableSkuIds =
+    Array.isArray(rawAuth.selectableSkuIds) && rawAuth.selectableSkuIds.length
+      ? rawAuth.selectableSkuIds
+      : Object.keys(itemsBySku);
   return {
     itemsBySku,
     items,
@@ -179,7 +180,10 @@ const showActionBar = computed(() => {
   const auth = effectiveAuthority.value;
   if (!auth.commitReady || !auth.proposalId) return false;
   if (statusLabel.value) return true;
-  return Boolean(props.activeOwner && (draftItems.value?.length || (auth.defaultSkuIds && auth.defaultSkuIds.length)));
+  return Boolean(
+    props.activeOwner &&
+    (draftItems.value?.length || (auth.defaultSkuIds && auth.defaultSkuIds.length)),
+  );
 });
 
 const activeDraftSelection = computed(() => {
@@ -187,9 +191,15 @@ const activeDraftSelection = computed(() => {
   const selectable = new Set(auth.selectableSkuIds || Object.keys(auth.itemsBySku || {}));
   const raw = draftItems.value
     ? draftItems.value
-    : (props.activeOwner && props.selectedIds?.length
-        ? props.selectedIds.map((skuId) => ({ skuId, quantity: Number(props.itemQuantities?.[skuId] ?? auth.proposalQuantities?.[skuId] ?? 1) }))
-        : (auth.defaultSkuIds || []).map((skuId) => ({ skuId, quantity: Number(auth.proposalQuantities?.[skuId] ?? 1) })));
+    : props.activeOwner && props.selectedIds?.length
+      ? props.selectedIds.map((skuId) => ({
+          skuId,
+          quantity: Number(props.itemQuantities?.[skuId] ?? auth.proposalQuantities?.[skuId] ?? 1),
+        }))
+      : (auth.defaultSkuIds || []).map((skuId) => ({
+          skuId,
+          quantity: Number(auth.proposalQuantities?.[skuId] ?? 1),
+        }));
   return raw.filter((it) => selectable.has(it.skuId) && auth.itemsBySku?.[it.skuId]);
 });
 
@@ -213,7 +223,9 @@ function syncDraftToHost(nextDraft: ProposalDraftItem[] | null | undefined) {
   if (!nextDraft) return;
   const auth = effectiveAuthority.value;
   const selectable = new Set(auth.selectableSkuIds || Object.keys(auth.itemsBySku || {}));
-  const filtered = nextDraft.filter((it) => selectable.has(it.skuId) && auth.itemsBySku?.[it.skuId]);
+  const filtered = nextDraft.filter(
+    (it) => selectable.has(it.skuId) && auth.itemsBySku?.[it.skuId],
+  );
   draftItems.value = filtered;
   if (props.activeOwner) {
     const qtyMap: Record<string, number> = {};
@@ -299,7 +311,10 @@ async function runSyncProgramOnce() {
     if (authSig !== lastAuthoritySig.value) {
       lastAuthoritySig.value = authSig;
       try {
-        const updated = await client.setAuthority(identity, plainAuthority as unknown as Record<string, unknown>);
+        const updated = await client.setAuthority(
+          identity,
+          plainAuthority as unknown as Record<string, unknown>,
+        );
         if (updated && 'tree' in updated) {
           applyInstruction(updated as RenderInstruction);
         }
@@ -362,7 +377,11 @@ function handleConfirmClick() {
 }
 
 watch(
-  () => [props.block.props, effectiveAuthority.value.proposalStatus, effectiveAuthority.value.proposalId],
+  () => [
+    props.block.props,
+    effectiveAuthority.value.proposalStatus,
+    effectiveAuthority.value.proposalId,
+  ],
   () => {
     void syncProgramAndAuthority();
   },

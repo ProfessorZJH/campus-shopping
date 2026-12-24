@@ -552,10 +552,7 @@ class DisplayCacheAndObservabilityHardeningTest {
                 prom.contains("campus_business_events_total{name=\"__other__\"} 40"),
                 "第 " + round + " 轮抓取 __other__ 计数发生 GC WeakReference 丢失: " + prom
             );
-            assertTrue(
-                prom.contains("campus_business_events_total{name=\"valid_events\"} 5"),
-                "第 " + round + " 轮抓取 valid_events 计数丢失"
-            );
+            assertTrue(prom.contains("campus_business_events_total{name=\"valid_events\"} 5"), "第 " + round + " 轮抓取 valid_events 计数丢失");
         }
     }
 }

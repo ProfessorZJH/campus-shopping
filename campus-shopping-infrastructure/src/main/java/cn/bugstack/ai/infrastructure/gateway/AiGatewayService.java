@@ -249,6 +249,39 @@ public class AiGatewayService {
         return post("/v1/products/image-search", request, AiGatewayDTO.ImageSearchResponse.class, CAPABILITY_PRODUCT_SEARCH);
     }
 
+    /** Agent v5 同步执行入口（调用 Python /v1/agent/run）。 */
+    @SuppressWarnings("unchecked")
+    public java.util.Map<String, Object> agentRun(java.util.Map<String, Object> request) {
+        return post("/v1/agent/run", request, java.util.Map.class, CAPABILITY_QUERY);
+    }
+
+    /** Agent v5 SSE v3 流式执行入口（调用 Python /v1/agent/stream 并实时转发 6 类正交事件）。 */
+    public java.util.Map<String, Object> agentStream(
+        java.util.Map<String, Object> request,
+        java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer,
+        BooleanSupplier cancelled
+    ) {
+        transport.requireServiceKey(key);
+        String requestId = transport.resolveRequestId();
+        GatewayCircuitBreaker breaker = breakerFor(CAPABILITY_QUERY);
+        GatewayCircuitBreaker.Permit breakerPermit = acquireBreaker(breaker, "/v1/agent/stream", requestId);
+        AiSseStreamParser.Limits limits = new AiSseStreamParser.Limits(maxSseLineChars, maxSseEventChars, maxSseTotalBytes);
+        return transport.postSseStream(
+            url,
+            key,
+            timeoutSeconds,
+            mapper,
+            resources,
+            breaker,
+            breakerPermit,
+            requestId,
+            "/v1/agent/stream",
+            request,
+            cancelled,
+            (stream, deadlineNanos) -> sseParser.readAgentSse(stream, deadlineNanos, mapper, limits, eventConsumer, cancelled)
+        );
+    }
+
     public void indexProducts(AiGatewayDTO.ProductIndexRequest request) {
         AiGatewayDTO.ProductIndexResult result = post("/v1/products/index", request, AiGatewayDTO.ProductIndexResult.class, CAPABILITY_INDEX);
         if (

@@ -16,6 +16,8 @@ public class MessagePO {
     private String role;
     private String content;
     private String blocksJson;
+    private String turnSummaryJson;
+    private String thoughtSummaryJson;
     private Instant createdAt;
     private String accessFingerprint;
     private boolean citationsRecorded;

@@ -24,6 +24,7 @@ import cn.bugstack.ai.api.dto.ProposalItemResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalResponseDTO;
 import cn.bugstack.ai.api.dto.RenameConversationRequestDTO;
 import cn.bugstack.ai.api.dto.UiStateDTO;
+import cn.bugstack.ai.api.dto.UserMemoryResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
@@ -469,6 +470,55 @@ public class ShoppingAiController implements IShoppingAiApi {
                     .map(i -> item(i.snapshot(), i.productId(), i.detailAvailable(), i.detailUnavailableReason()))
                     .toList()
             )
+            .build();
+    }
+
+    @Override
+    @GetMapping("/ai/memory")
+    public Response<UserMemoryResponseDTO> userMemory(Principal principal) {
+        String currentActor = cleanActor(principal);
+        return ApiResponses.success(toMemoryDto(shopping.userMemory(currentActor)));
+    }
+
+    @Override
+    @DeleteMapping("/ai/memory/items")
+    public Response<UserMemoryResponseDTO> deleteUserMemoryItem(
+        @RequestParam("field") String field,
+        @RequestParam(value = "value", defaultValue = "") String value,
+        Principal principal
+    ) {
+        String currentActor = cleanActor(principal);
+        String cleanField = text(field, "记忆槽位", 32);
+        String cleanValue = value == null ? "" : value.trim();
+        return ApiResponses.success(toMemoryDto(shopping.removeUserMemoryItem(currentActor, cleanField, cleanValue)));
+    }
+
+    @Override
+    @DeleteMapping("/ai/memory")
+    public Response<UserMemoryResponseDTO> clearUserMemory(Principal principal) {
+        String currentActor = cleanActor(principal);
+        return ApiResponses.success(toMemoryDto(shopping.clearUserMemory(currentActor)));
+    }
+
+    private static UserMemoryResponseDTO toMemoryDto(cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO m) {
+        if (m == null) {
+            return UserMemoryResponseDTO.builder()
+                .dietaryExclusions(List.of())
+                .tastePreferences(List.of())
+                .defaultPickupZone("")
+                .dislikedTerms(List.of())
+                .version(0)
+                .build();
+        }
+        return UserMemoryResponseDTO.builder()
+            .dietaryExclusions(m.dietaryExclusions())
+            .tastePreferences(m.tastePreferences())
+            .defaultPickupZone(m.defaultPickupZone())
+            .typicalBudgetMinCent(m.typicalBudgetMinCent())
+            .typicalBudgetMaxCent(m.typicalBudgetMaxCent())
+            .dislikedTerms(m.dislikedTerms())
+            .version(m.version())
+            .updatedAt(m.updatedAt())
             .build();
     }
 

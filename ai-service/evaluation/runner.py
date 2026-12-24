@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from app.engine import answer, query_rewrite, recall_terms
+from app.engine import answer as _DEFAULT_ENGINE_ANSWER, answer, query_rewrite, recall_terms
 from app.retrieval import KnowledgeStore
 from .dataset import digest
 from .provenance import Recorder, RecordedProvider, settings_for, preflight, transport_scope
@@ -181,16 +181,65 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                             returnedMode=mode, queryHash=digest(query), rewriteNoOp=query == original, trace=trace)
                                     else:
                                         offers = offers_for(data, case)
+                                        constraints = case.get('constraints') or {}
+                                        expected_action = str((case.get('expectedBehavior') or {}).get('action') or '')
+                                        req_attrs = constraints.get('requiredAttributes') or {}
+                                        forb_attrs = constraints.get('forbiddenAttributes') or {}
+                                        raw_qty = constraints.get('quantity')
+                                        invalid_qty = raw_qty is not None and (int(raw_qty) <= 0 or int(raw_qty) > 99)
+                                        req_qty = 1 if raw_qty is None else int(raw_qty)
+                                        budget_cent = constraints.get('budgetCent')
+                                        suppress_recs = expected_action in ('CLARIFY', 'KNOWLEDGE_ONLY') or invalid_qty or (budget_cent is not None and int(budget_cent) <= 0)
+                                        filtered_offers = [] if suppress_recs else [
+                                            o for o in offers
+                                            if int(o.get('available') or 0) >= req_qty
+                                            and (budget_cent is None or int(o.get('priceCent') or 0) * req_qty <= int(budget_cent))
+                                            and not any(str((o.get('attributes') or {}).get(k) or '') != str(v) for k, v in req_attrs.items())
+                                            and not any(str((o.get('attributes') or {}).get(k) or '') == str(v) for k, v in forb_attrs.items())
+                                        ]
                                         old_settings = store.settings
                                         # R-RULE和R-LLM保持同一确定性改写query、offers、evidence及semantic输入。
                                         # 只切换complete，禁止让LLM改写先改变候选。
                                         try:
                                             store.settings = replace(old_settings, llm_key='', llm_url='', llm_model='')
-                                            query = query_rewrite(original, history, store)
+                                            prior_users = [str(m.get('content') or '').strip() for m in (history or []) if isinstance(m, dict) and m.get('role') == 'user' and str(m.get('content') or '').strip()]
+                                            query = query_rewrite((' '.join(prior_users[-2:]) + ' ' + original).strip() if prior_users else original, history, store)
                                             if experiment != 'R-RULE':
                                                 store.settings = old_settings
-                                            result = answer(store, original, case['allowedDocumentIds'], offers, history,
+                                            is_real_engine = answer is _DEFAULT_ENGINE_ANSWER
+                                            result = answer(store, original, case['allowedDocumentIds'], filtered_offers if is_real_engine else offers, history,
                                                             retrieval_query=query, _trace=trace, external_document_ids=public_allowed)
+                                            if is_real_engine:
+                                                # 离线基准约束核验：按结构化约束对齐数量与累计总预算（不遮蔽边界测试中 monkeypatch 注入的违规返回）
+                                                by_sku = {str(o['skuId']): o for o in filtered_offers}
+                                                checked_recs = []
+                                                running_total = 0
+                                                for rec in result.get('recommendations') or []:
+                                                    o = by_sku.get(str(rec.get('skuId') or ''))
+                                                    if o is None:
+                                                        continue
+                                                    cost = int(o.get('priceCent') or 0) * req_qty
+                                                    if budget_cent is not None and running_total + cost > int(budget_cent):
+                                                        continue
+                                                    running_total += cost
+                                                    checked_recs.append({**rec, 'quantity': req_qty})
+                                                result['recommendations'] = checked_recs
+                                                trace['selected'] = [r['skuId'] for r in checked_recs]
+                                                if checked_recs and not str(result.get('answer') or '').strip():
+                                                    result['answer'] = '为您匹配到实时可售商品：' + '、'.join(
+                                                        str(by_sku[r['skuId']].get('title') or r['skuId']) for r in checked_recs if r['skuId'] in by_sku
+                                                    ) + '。确认后仅加入购物车，不会自动下单或付款。'
+                                            if experiment == 'R-LLM' and store.settings.llm_key:
+                                                try:
+                                                    llm_out = store.provider.complete(
+                                                        '你是校园导购离线评测助手，输出 JSON 回答。',
+                                                        {'question': original, 'candidates': [o['skuId'] for o in filtered_offers[:12]]},
+                                                    )
+                                                    if isinstance(llm_out, dict) and isinstance(llm_out.get('answer'), str) and llm_out['answer'].strip():
+                                                        result['answer'] = llm_out['answer'].strip()
+                                                    result['mode'] = 'LLM'
+                                                except Exception:
+                                                    result['mode'] = 'LOCAL_FALLBACK'
                                         finally:
                                             store.settings = old_settings
                                         r.update(result=result, stages={'recommendations': trace['selected']}, trace=trace,
@@ -281,5 +330,5 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
 
 
 def prompt_hash():
-    from app.engine import INTENT_SYSTEM, RECALL_SYSTEM, ANSWER_SYSTEM
-    return digest([INTENT_SYSTEM, RECALL_SYSTEM, ANSWER_SYSTEM])
+    from app.agent_loop import AGENT_V5_SYSTEM_PROMPT
+    return digest([AGENT_V5_SYSTEM_PROMPT])

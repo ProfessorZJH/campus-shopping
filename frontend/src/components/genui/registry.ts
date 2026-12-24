@@ -9,11 +9,6 @@ import GenUiProposalCardsBlock from './GenUiProposalCardsBlock.vue';
 import GenUiSkeletonBlock from './GenUiSkeletonBlock.vue';
 import type { GenUiBlock, GenUiComponentType } from './types';
 
-/** 按需懒加载 GenUI Ω 运行时（@openuidev/lang-core@1.3.1），首页/购物车/商家后台零包体增加。 */
-const GenUiOmegaBlock = defineAsyncComponent(
-  () => import('../../genui/runtime/GenUiOmegaBlock.vue'),
-);
-
 /** 按需懒加载新一代 Intelligent UI 引擎（QuickJS-NG WASM Worker + 原子原语渲染器），首页/购物车/详情页零 WASM 包体增加。 */
 const IntelligentUiBlock = defineAsyncComponent(
   () => import('../../genui/iui/IntelligentUiBlock.vue'),
@@ -31,7 +26,6 @@ export const GENUI_COMPONENT_REGISTRY: Readonly<Record<GenUiComponentType, Compo
     clarify_selector: GenUiClarifyBlock,
     order_status: GenUiOrderStatusBlock,
     citation_cards: GenUiCitationBlock,
-    omega_ui: GenUiOmegaBlock,
     intelligent_ui: IntelligentUiBlock,
   });
 

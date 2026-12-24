@@ -35,18 +35,13 @@ public final class GenUiBlockHydrator {
     public static final String COMP_CLARIFY_SELECTOR = "clarify_selector";
     public static final String COMP_ORDER_STATUS = "order_status";
     public static final String COMP_CITATION_CARDS = "citation_cards";
-    public static final String COMP_OMEGA_UI = "omega_ui";
     public static final String COMP_INTELLIGENT_UI = "intelligent_ui";
 
-    public static final String PROTOCOL_GENUI_V2 = "genui-v2";
-    public static final String PROTOCOL_GENUI_OMEGA_V1 = "genui-omega-v1";
     public static final String PROTOCOL_GENUI_IUI_V1 = "genui-iui-v1";
 
     public static final int MAX_BLOCKS_PER_MESSAGE = 16;
     public static final int MAX_UI_BLOCKS_PER_MESSAGE = 6;
     public static final int MAX_ITEMS_PER_UI_BLOCK = RecommendationPolicy.MAX_PROPOSAL_SKUS;
-    public static final int MAX_OMEGA_SOURCE_CHARS = 16_384;
-    public static final int MAX_OMEGA_SOURCE_BYTES = 24_576;
     public static final int MAX_IUI_PROGRAM_BYTES = 131_072;
     private static final int MAX_TITLE_CHARS = 60;
     private static final int MAX_REASON_CHARS = 120;
@@ -56,7 +51,7 @@ public final class GenUiBlockHydrator {
     private static final int MAX_CLARIFY_GROUPS = 4;
     private static final int MAX_CLARIFY_OPTIONS = 6;
     private static final String KNOWN_COMPONENTS_REGEX =
-        "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui|intelligent_ui";
+        "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|intelligent_ui";
 
     private static final Map<String, String> DEFAULT_CATEGORY_NAMES = Map.of(
         "food",
@@ -83,7 +78,6 @@ public final class GenUiBlockHydrator {
         COMP_BUDGET_METER,
         COMP_CLARIFY_SELECTOR,
         COMP_CITATION_CARDS,
-        COMP_OMEGA_UI,
         COMP_INTELLIGENT_UI
     );
 
@@ -94,11 +88,7 @@ public final class GenUiBlockHydrator {
         COMP_CLARIFY_SELECTOR,
         COMP_ORDER_STATUS,
         COMP_CITATION_CARDS,
-        COMP_OMEGA_UI,
         COMP_INTELLIGENT_UI
-    );
-    private static final Pattern OMEGA_FORBIDDEN_CALL = Pattern.compile(
-        "(?i)\\b(?:OrderStatus|order_status|RawHtml|Script|Iframe|SqlQuery|HttpRequest|PaymentModal)\\s*\\(|\\b(?:__proto__|prototype|constructor)\\s*[:=]"
     );
 
     private static final Pattern DISALLOWED_CONTROL = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]");
@@ -111,9 +101,6 @@ public final class GenUiBlockHydrator {
     );
     private static final Pattern UNSAFE_SCRIPT_OR_HTML = Pattern.compile(
         "(?is)<\\s*/?\\s*(?:script|iframe|object|embed|style|svg|img|a)\\b|javascript:|on\\w+\\s*="
-    );
-    private static final Pattern OMEGA_UNSAFE_SCRIPT_OR_HTML = Pattern.compile(
-        "(?is)<\\s*/?\\s*(?:script|iframe|object|embed|style|svg|img|a|form|input)\\b|javascript:|vbscript:|\\bon(?:click|dblclick|error|load|unload|mouse\\w+|key\\w+|focus|blur|input|change|submit|pointer\\w+|touch\\w+)\\s*=\\s*\\\\?[\"']"
     );
     private static final Pattern BADGE_PRICE_OR_CURRENCY = Pattern.compile(
         "(?i)[¥￥$€£]\\s*\\d*(?:\\.\\d+)?(?:\\s*(?:元|块|毛|角|分|rmb|cny|usd))?|\\d+(?:\\.\\d+)?\\s*(?:元|块|毛|角|分|rmb|cny|usd)"
@@ -282,19 +269,6 @@ public final class GenUiBlockHydrator {
             case COMP_BUDGET_METER -> hydrateBudgetMeter(safeId, safeDraft, liveQuotesBySku, liveAvailableBySku, defaultVerifiedItems, budgetMaxCent, false);
             case COMP_CLARIFY_SELECTOR -> hydrateClarifySelector(safeId, safeDraft);
             case COMP_CITATION_CARDS -> hydrateCitationCards(safeId, safeDraft, verifiedCitations);
-            case COMP_OMEGA_UI -> hydrateOmegaUiBlock(
-                safeId,
-                safeDraft,
-                liveQuotesBySku,
-                liveAvailableBySku,
-                defaultVerifiedItems,
-                budgetMaxCent,
-                verifiedCitations,
-                committedProposal,
-                commitReady,
-                sameStoreUnavailable,
-                safeMeta
-            );
             case COMP_INTELLIGENT_UI -> hydrateIntelligentUiBlock(
                 safeId,
                 safeDraft,
@@ -453,7 +427,7 @@ public final class GenUiBlockHydrator {
                         result.add(ok);
                         uiCount++;
                         if (COMP_PROPOSAL_CARDS.equals(ok.component())) hasProposalCards = true;
-                        else if (COMP_OMEGA_UI.equals(ok.component()) || COMP_INTELLIGENT_UI.equals(ok.component())) {
+                        else if (COMP_INTELLIGENT_UI.equals(ok.component())) {
                             hasProposalCards = true;
                             hasBudgetMeter = true;
                             if (!safeCitations.isEmpty()) hasCitationCards = true;
@@ -589,7 +563,7 @@ public final class GenUiBlockHydrator {
                 nextProps.put("verificationStage", "COMMITTED");
                 updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
                 changed = true;
-            } else if (block != null && block.isUi() && (COMP_OMEGA_UI.equals(block.component()) || COMP_INTELLIGENT_UI.equals(block.component()))) {
+            } else if (block != null && block.isUi() && COMP_INTELLIGENT_UI.equals(block.component())) {
                 Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
                 Map<String, Object> nextAuth = copyOmegaAuthorityMap(block.props().get("authority"));
                 nextAuth.put("proposalId", proposal.id());
@@ -600,13 +574,8 @@ public final class GenUiBlockHydrator {
                 nextAuth.put("verificationStage", "COMMITTED");
                 if (!committedItems.isEmpty()) {
                     List<String> committedSkuList = committedItems.stream().map(ProposalItemVO::skuId).distinct().toList();
-                    if (COMP_INTELLIGENT_UI.equals(block.component())) {
-                        // Preserve initial defaultSkuIds (solver picks) separately from full confirmable selectableSkuIds
-                        nextAuth.put("selectableSkuIds", committedSkuList);
-                        if (!(nextAuth.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
-                            nextAuth.put("defaultSkuIds", committedSkuList);
-                        }
-                    } else {
+                    nextAuth.put("selectableSkuIds", committedSkuList);
+                    if (!(nextAuth.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
                         nextAuth.put("defaultSkuIds", committedSkuList);
                     }
                     nextAuth.put("proposalQuantities", buildProposalQuantitiesMap(committedItems));
@@ -695,7 +664,7 @@ public final class GenUiBlockHydrator {
                     changed = true;
                     continue;
                 }
-            } else if (block != null && block.isUi() && (COMP_OMEGA_UI.equals(block.component()) || COMP_INTELLIGENT_UI.equals(block.component()))) {
+            } else if (block != null && block.isUi() && COMP_INTELLIGENT_UI.equals(block.component())) {
                 Map<String, Object> authMap = copyOmegaAuthorityMap(block.props().get("authority"));
                 String proposalId = asString(authMap.get("proposalId"));
                 ProposalVO live = proposalId.isEmpty() ? null : proposalsById.get(proposalId);
@@ -712,12 +681,8 @@ public final class GenUiBlockHydrator {
                     authMap.put("verificationStage", "COMMITTED");
                     if (live.items() != null && !live.items().isEmpty()) {
                         List<String> liveSkuList = live.items().stream().map(ProposalItemVO::skuId).distinct().toList();
-                        if (COMP_INTELLIGENT_UI.equals(block.component())) {
-                            authMap.put("selectableSkuIds", liveSkuList);
-                            if (!(authMap.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
-                                authMap.put("defaultSkuIds", liveSkuList);
-                            }
-                        } else {
+                        authMap.put("selectableSkuIds", liveSkuList);
+                        if (!(authMap.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
                             authMap.put("defaultSkuIds", liveSkuList);
                         }
                         authMap.put("proposalQuantities", buildProposalQuantitiesMap(live.items()));
@@ -1080,117 +1045,6 @@ public final class GenUiBlockHydrator {
     }
 
     /**
-     * GenUI Ω（genui-omega-v1）服务端零信任权威水合：
-     * 1) 严格校验 OpenUI Lang 源文本长度（字符与 UTF-8 字节）、无脚本/HTML/禁用组件/原型污染；
-     * 2) 仅基于 Java/MySQL 实时报价、库存、商户、属性与授权知识文档构建权威字典 authority；
-     * 3) 前端渲染时仅允许通过 skuId/documentId 绑定至本权威字典，彻底阻断模型伪造价格/库存/订单状态。
-     */
-    private static Optional<MessageBlockVO> hydrateOmegaUiBlock(
-        String blockId,
-        Map<String, Object> draft,
-        Map<String, ProposalItemVO> liveQuotesBySku,
-        Map<String, Long> liveAvailableBySku,
-        List<ProposalItemVO> defaultVerifiedItems,
-        Long budgetMaxCent,
-        List<AiCitationVO> verifiedCitations,
-        ProposalVO committedProposal,
-        boolean commitReady,
-        boolean sameStoreUnavailable,
-        AuthorityMetadata metadata
-    ) {
-        String rawSource = asString(draft.get("openuiSource"));
-        if (rawSource.isEmpty()) return Optional.empty();
-        String cleaned = DISALLOWED_CONTROL.matcher(rawSource).replaceAll("").trim();
-        if (
-            cleaned.isEmpty() ||
-            cleaned.length() > MAX_OMEGA_SOURCE_CHARS ||
-            cleaned.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_OMEGA_SOURCE_BYTES ||
-            OMEGA_UNSAFE_SCRIPT_OR_HTML.matcher(cleaned).find() ||
-            OMEGA_FORBIDDEN_CALL.matcher(cleaned).find()
-        ) {
-            return Optional.empty();
-        }
-        AuthorityMetadata safeMeta = metadata == null ? AuthorityMetadata.EMPTY : metadata;
-        List<ProposalItemVO> authoritativeItems =
-            committedProposal != null && committedProposal.items() != null && !committedProposal.items().isEmpty()
-                ? committedProposal.items()
-                : defaultVerifiedItems == null
-                  ? List.of()
-                  : defaultVerifiedItems;
-        Map<String, ProposalItemVO> effectiveQuotes = buildEffectiveQuoteMap(liveQuotesBySku, authoritativeItems);
-        Map<String, Long> effectiveAvail = buildEffectiveAvailableMap(liveAvailableBySku, authoritativeItems);
-
-        Map<String, Object> itemsBySku = new LinkedHashMap<>();
-        for (ProposalItemVO item : effectiveQuotes.values()) {
-            if (item == null || item.skuId() == null || item.priceCent() <= 0L) continue;
-            long avail = effectiveAvail.getOrDefault(item.skuId(), item.available() == null ? 0L : item.available());
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("skuId", item.skuId());
-            entry.put("productId", item.productId() == null ? "" : item.productId());
-            entry.put("merchantId", item.merchantId() == null ? "" : item.merchantId());
-            String merchantName = safeMeta.resolveMerchantName(item.merchantId());
-            String storeLabel = merchantName.isEmpty() ? "校内严选店" : merchantName;
-            entry.put("merchantName", storeLabel);
-            entry.put("storeName", storeLabel);
-            entry.put("title", item.title() == null ? "" : item.title());
-            entry.put("specKey", item.specKey() == null ? "" : item.specKey());
-            String catCode = safeMeta.resolveCategoryCode(item.skuId());
-            String catName = safeMeta.resolveCategoryName(catCode);
-            entry.put("categoryCode", catCode);
-            entry.put("categoryName", catName.isEmpty() ? catCode : catName);
-            entry.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
-            entry.put("priceCent", item.priceCent());
-            String priceYuanStr = String.format(java.util.Locale.ROOT, "%.2f", item.priceCent() / 100.0);
-            entry.put("priceYuan", priceYuanStr);
-            entry.put("priceLabel", "¥" + priceYuanStr);
-            entry.put("available", Math.max(0L, avail));
-            entry.put("quoteVersion", item.quoteVersion());
-            entry.put("tradable", item.priceCent() > 0L && avail > 0L);
-            Map<String, String> attrs = safeMeta.resolveAttributes(item.skuId());
-            entry.put("attributes", attrs);
-            // 预计算权威派生字段，杜绝模型用正则手算单升价/估测糖度出错
-            putPrecomputedCommerceFacts(entry, item.title(), item.specKey(), item.priceCent(), attrs);
-            itemsBySku.put(item.skuId(), Collections.unmodifiableMap(entry));
-        }
-
-        Map<String, Object> citationsByDocId = new LinkedHashMap<>();
-        if (verifiedCitations != null) {
-            for (AiCitationVO c : verifiedCitations) {
-                if (c == null || c.documentId() == null || c.documentId().isBlank()) continue;
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("documentId", c.documentId());
-                row.put("title", c.title() == null ? "规则说明" : c.title());
-                row.put("snippet", c.snippet() == null ? "" : c.snippet());
-                citationsByDocId.put(c.documentId(), Collections.unmodifiableMap(row));
-            }
-        }
-
-        boolean ready = commitReady && committedProposal != null;
-        boolean streamingFlag = !ready && Boolean.TRUE.equals(draft.get("streaming"));
-        Map<String, Object> authority = new LinkedHashMap<>();
-        authority.put("itemsBySku", Collections.unmodifiableMap(itemsBySku));
-        authority.put("citationsByDocId", Collections.unmodifiableMap(citationsByDocId));
-        authority.put("defaultSkuIds", authoritativeItems.stream().map(ProposalItemVO::skuId).distinct().toList());
-        authority.put("proposalQuantities", buildProposalQuantitiesMap(authoritativeItems));
-        authority.put("budgetMaxCent", budgetMaxCent);
-        authority.put("proposalId", committedProposal != null ? committedProposal.id() : null);
-        authority.put("proposalRevision", committedProposal != null ? buildProposalRevision(committedProposal) : null);
-        authority.put("proposalStatus", committedProposal != null ? committedProposal.status() : "PENDING");
-        authority.put("expiresAt", committedProposal != null && committedProposal.expiresAt() != null ? committedProposal.expiresAt().toString() : null);
-        authority.put("commitReady", ready);
-        authority.put("verificationStage", ready ? "COMMITTED" : "SNAPSHOT");
-        authority.put("sameStoreUnavailable", sameStoreUnavailable);
-
-        Map<String, Object> props = new LinkedHashMap<>();
-        props.put("protocolVersion", PROTOCOL_GENUI_OMEGA_V1);
-        props.put("openuiSource", cleaned);
-        props.put("streaming", streamingFlag);
-        props.put("commitReady", ready);
-        props.put("authority", Collections.unmodifiableMap(authority));
-        return Optional.of(MessageBlockVO.ui(blockId, COMP_OMEGA_UI, props));
-    }
-
-    /**
      * 新一代 Intelligent UI（genui-iui-v1）服务端零信任权威水合：
      * 1) 校验编译后的 ProgramUpdate 载荷尺寸与协议边界（服务端绝不执行模型 JS）；
      * 2) 仅注入来自 Java/MySQL 实时报价与库存快照的权威 itemsBySku 与 selectableSkuIds；
@@ -1221,8 +1075,7 @@ public final class GenUiBlockHydrator {
         if (codeHash.isEmpty()) return Optional.empty();
 
         AuthorityMetadata safeMeta = metadata == null ? AuthorityMetadata.EMPTY : metadata;
-        List<ProposalItemVO> authoritativeDefaults =
-            defaultVerifiedItems != null ? defaultVerifiedItems : List.of();
+        List<ProposalItemVO> authoritativeDefaults = defaultVerifiedItems != null ? defaultVerifiedItems : List.of();
         Map<String, ProposalItemVO> effectiveQuotes = buildEffectiveQuoteMap(liveQuotesBySku, authoritativeDefaults);
         Map<String, Long> effectiveAvail = buildEffectiveAvailableMap(liveAvailableBySku, authoritativeDefaults);
 
@@ -1263,12 +1116,7 @@ public final class GenUiBlockHydrator {
             }
         }
 
-        List<String> defaultSkuIds = authoritativeDefaults
-            .stream()
-            .map(ProposalItemVO::skuId)
-            .filter(itemsBySku::containsKey)
-            .distinct()
-            .toList();
+        List<String> defaultSkuIds = authoritativeDefaults.stream().map(ProposalItemVO::skuId).filter(itemsBySku::containsKey).distinct().toList();
         if (defaultSkuIds.isEmpty() && committedProposal != null && committedProposal.items() != null) {
             defaultSkuIds = committedProposal.items().stream().map(ProposalItemVO::skuId).filter(itemsBySku::containsKey).distinct().limit(4).toList();
         }
@@ -1323,19 +1171,15 @@ public final class GenUiBlockHydrator {
     }
 
     private static final Pattern SPEC_UNIT_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(ml|mL|ML|l|L|g|G|kg|KG)(?:\\s*[×xX*]\\s*(\\d+))?");
-    private static final Pattern SPEC_MULT_BEFORE_UNIT = Pattern.compile("(\\d+)\\s*(?:盒|瓶|杯|袋|包|粒|支)\\s*[×xX*]?\\s*(\\d+(?:\\.\\d+)?)\\s*(ml|mL|ML|l|L|g|G|kg|KG)");
+    private static final Pattern SPEC_MULT_BEFORE_UNIT = Pattern.compile(
+        "(\\d+)\\s*(?:盒|瓶|杯|袋|包|粒|支)\\s*[×xX*]?\\s*(\\d+(?:\\.\\d+)?)\\s*(ml|mL|ML|l|L|g|G|kg|KG)"
+    );
 
     /**
      * 在 Java 权威层预计算单升/百克折算价、糖度档位、咖啡因档位与辣味标识，
      * 让模型专注排版与交互编排，禁止在前端 JSX 内手写脆弱正则估算单价。
      */
-    private static void putPrecomputedCommerceFacts(
-        Map<String, Object> entry,
-        String title,
-        String specKey,
-        long priceCent,
-        Map<String, String> attrs
-    ) {
+    private static void putPrecomputedCommerceFacts(Map<String, Object> entry, String title, String specKey, long priceCent, Map<String, String> attrs) {
         String safeTitle = title == null ? "" : title;
         String safeSpec = specKey == null ? "" : specKey;
         String corpus = safeTitle + " " + safeSpec;
@@ -1368,10 +1212,10 @@ public final class GenUiBlockHydrator {
         String unitPriceLabel = "";
         double unitMetricValue = 0.0;
         if (totalLiters > 0.05 && priceCent > 0L) {
-            unitMetricValue = (priceCent / 100.0) / totalLiters;
+            unitMetricValue = priceCent / 100.0 / totalLiters;
             unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/L", unitMetricValue);
         } else if (totalGrams >= 10.0 && priceCent > 0L) {
-            unitMetricValue = (priceCent / 100.0) / (totalGrams / 100.0);
+            unitMetricValue = priceCent / 100.0 / (totalGrams / 100.0);
             unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/100g", unitMetricValue);
         }
         entry.put("unitPriceLabel", unitPriceLabel);

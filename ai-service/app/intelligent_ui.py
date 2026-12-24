@@ -755,3 +755,129 @@ class IncrementalCompileClient:
                 pass
         except Exception:
             pass
+
+
+def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str, Any]:
+    """将 Java 签发的不可变 LockedDraftSnapshot 1:1 映射为 Intelligent UI 权威只读 __CATALOG__，杜绝自造价格或排序漂移。"""
+    raw_items = locked_draft.get("items") if isinstance(locked_draft, dict) else []
+    items: list[dict[str, Any]] = []
+    for raw in raw_items or []:
+        if not isinstance(raw, dict) or not raw.get("skuId"):
+            continue
+        attrs = raw.get("attributes") if isinstance(raw.get("attributes"), dict) else {}
+        price_cent = int(raw.get("priceCent") or 0)
+        sugar_raw = str(attrs.get("sugarLevel") or "").lower()
+        sugar_label, sugar_score = ("无糖", 0) if "free" in sugar_raw else (("低糖", 25) if "low" in sugar_raw else ("常规", 50))
+        caffeine_raw = str(attrs.get("caffeine") or "").lower()
+        caffeine_label, caffeine_score = ("无咖啡因", 0) if caffeine_raw in ("", "none", "zero") else ("含咖啡因", 60)
+        flavor_raw = str(attrs.get("flavor") or "").lower()
+        items.append({
+            "slot": int(raw.get("slot") or (len(items) + 1)),
+            "skuId": str(raw["skuId"]),
+            "title": str(raw.get("title") or ""),
+            "specKey": str(raw.get("specKey") or ""),
+            "priceCent": price_cent,
+            "priceLabel": str(raw.get("priceYuan") or f"¥{price_cent / 100:.2f}"),
+            "available": int(raw.get("available") or 0),
+            "storeName": str(raw.get("merchantName") or "校内门店"),
+            "tradable": bool(price_cent > 0 and int(raw.get("available") or 0) > 0),
+            "unitPriceLabel": str(raw.get("unitPriceLabel") or ""),
+            "imageUrl": str(raw.get("imageUrl") or ""),
+            "badge": str(raw.get("badge") or ""),
+            "reason": str(raw.get("reason") or ""),
+            "sugarLabel": sugar_label,
+            "sugarScore": sugar_score,
+            "caffeineLabel": caffeine_label,
+            "caffeineScore": caffeine_score,
+            "nonSpicy": "spicy" not in flavor_raw,
+        })
+    sku_ids = [it["skuId"] for it in items]
+    qty_map = {str(raw["skuId"]): int(raw.get("quantity") or 1) for raw in (raw_items or []) if isinstance(raw, dict) and raw.get("skuId")}
+    return {
+        "draftId": str(locked_draft.get("draftId") or ""),
+        "draftHash": str(locked_draft.get("draftHash") or ""),
+        "planTitle": str(locked_draft.get("planTitle") or ""),
+        "itemsBySku": {it["skuId"]: it for it in items},
+        "items": items,
+        "defaultSkuIds": sku_ids,
+        "selectableSkuIds": sku_ids,
+        "proposalQuantities": qty_map,
+        "budgetMaxCent": locked_draft.get("budgetCent"),
+        "totalCent": locked_draft.get("totalCent"),
+    }
+
+
+def build_locked_intelligent_ui_program(
+    provider: Any,
+    locked_draft: dict[str, Any],
+    question: str,
+    *,
+    conversation_id: str = "guide",
+) -> dict[str, Any] | None:
+    """严格基于已锁定的 LockedDraftSnapshot 生成、编译并在 QuickJS-NG WASM 干跑预检交互画布（至多 1 次自修）；失败返回 None 以触发零闪烁原生 Artifact 回退。"""
+    if not compiler_available():
+        return None
+    authority = build_authority_from_locked_draft(locked_draft)
+    if not authority["items"]:
+        return None
+    draft_id = authority["draftId"] or "draft"
+    msg_id = f"iui-{draft_id[:16]}"
+    prompt = build_intelligent_ui_prompt(question, has_candidates=True, is_knowledge_only=False)
+    payload = {
+        "question": question,
+        "planTitle": authority["planTitle"],
+        "budgetMaxCent": authority["budgetMaxCent"],
+        "__CATALOG_HINT__": authority["items"],
+        "instruction": "严格使用 __CATALOG__.items 的锁定槽位顺序与价格构建交互工作台，禁止编造 SKU 或价格。",
+    }
+    client = IncrementalCompileClient(msg_id, conversation_id, msg_id)
+    try:
+        raw_src = "".join(provider.stream_complete(prompt, payload, json_mode=False)).strip()
+        if not raw_src or not has_interactive_markup(raw_src):
+            return None
+        compiled = client.push_chunk(raw_src, is_final=True)
+        program = compiled.get("program") if isinstance(compiled, dict) else None
+        if not isinstance(program, dict) or not program.get("code"):
+            return None
+        v_res = verify_program_in_quickjs(program, authority)
+        if not v_res.get("ok"):
+            if v_res.get("errorCode") == "VERIFY_UNREACHABLE":
+                return None
+            # 最多 1 次有界 Self-Repair
+            repair_req = build_repair_prompt(
+                question,
+                raw_src,
+                str(v_res.get("errorCode") or "RUNTIME_ERROR"),
+                str(v_res.get("message") or "runtime error"),
+            )
+            repaired_src = "".join(
+                provider.stream_complete(prompt, {"repairRequest": repair_req, "__CATALOG_HINT__": authority["items"]}, json_mode=False)
+            ).strip()
+            if not repaired_src or not has_interactive_markup(repaired_src):
+                return None
+            r_client = IncrementalCompileClient(f"{msg_id}-r1", conversation_id, msg_id)
+            try:
+                r_compiled = r_client.push_chunk(repaired_src, is_final=True)
+                r_prog = r_compiled.get("program") if isinstance(r_compiled, dict) else None
+                if not isinstance(r_prog, dict) or not r_prog.get("code"):
+                    return None
+                v2 = verify_program_in_quickjs(r_prog, authority)
+                if not v2.get("ok"):
+                    return None
+                program = r_prog
+            finally:
+                r_client.dispose()
+        return {
+            "protocolVersion": "genui-iui-v1",
+            "messageId": msg_id,
+            "conversationId": conversation_id,
+            "draftId": authority["draftId"],
+            "draftHash": authority["draftHash"],
+            "authority": authority,
+            "program": program,
+            "streaming": False,
+        }
+    except Exception:
+        return None
+    finally:
+        client.dispose()

@@ -74,7 +74,10 @@ function advanceClock() {
     if (!completedOnce.value) {
       completedOnce.value = true;
       if (props.onCompleteEventId) {
-        emit('dispatch', props.onCompleteEventId, { durationSec: totalSec.value, mode: props.mode });
+        emit('dispatch', props.onCompleteEventId, {
+          durationSec: totalSec.value,
+          mode: props.mode,
+        });
       }
     }
   }
@@ -99,12 +102,9 @@ function resetClock(keepRunning = false) {
   if (keepRunning) startClock();
 }
 
-watch(
-  [totalSec, () => props.resetKey, () => props.mode],
-  () => {
-    resetClock(Boolean(props.autoStart));
-  },
-);
+watch([totalSec, () => props.resetKey, () => props.mode], () => {
+  resetClock(Boolean(props.autoStart));
+});
 
 watch(
   () => props.autoStart,
@@ -228,7 +228,12 @@ const resolvedStatus = computed(() => {
     :data-timer-remaining="remainingSec"
   >
     <div class="iui-timer__ring-wrap" :style="{ width: `${Math.max(180, Math.min(300, size))}px` }">
-      <svg :viewBox="`0 0 ${vb} ${vb}`" class="iui-timer__svg" role="img" :aria-label="`${modeLabel} ${displayTime}`">
+      <svg
+        :viewBox="`0 0 ${vb} ${vb}`"
+        class="iui-timer__svg"
+        role="img"
+        :aria-label="`${modeLabel} ${displayTime}`"
+      >
         <!-- 底层淡灰极细轨道 -->
         <circle
           :cx="cx"
@@ -253,19 +258,8 @@ const resolvedStatus = computed(() => {
           class="iui-timer__arc"
         />
         <!-- 顶部精确指示圆点（与 OpenAI 番茄钟一致的物理锚点） -->
-        <circle
-          :cx="knobPos.x"
-          :cy="knobPos.y"
-          r="6.5"
-          :fill="accentColor"
-          fill-opacity="0.18"
-        />
-        <circle
-          :cx="knobPos.x"
-          :cy="knobPos.y"
-          r="4.5"
-          :fill="accentColor"
-        />
+        <circle :cx="knobPos.x" :cy="knobPos.y" r="6.5" :fill="accentColor" fill-opacity="0.18" />
+        <circle :cx="knobPos.x" :cy="knobPos.y" r="4.5" :fill="accentColor" />
       </svg>
 
       <div class="iui-timer__center">
@@ -285,7 +279,17 @@ const resolvedStatus = computed(() => {
         data-testid="timer-reset-btn"
         @click="handleReset"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
           <path d="M3 3v5h5" />
         </svg>
@@ -298,12 +302,34 @@ const resolvedStatus = computed(() => {
         data-testid="timer-toggle-btn"
         @click="handleToggle"
       >
-        <svg v-if="isRunning" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          v-if="isRunning"
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <circle cx="12" cy="12" r="9" />
           <line x1="10" x2="10" y1="9" y2="15" />
           <line x1="14" x2="14" y1="9" y2="15" />
         </svg>
-        <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          v-else
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <circle cx="12" cy="12" r="9" />
           <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none" />
         </svg>
@@ -316,7 +342,17 @@ const resolvedStatus = computed(() => {
         data-testid="timer-skip-btn"
         @click="handleSkip"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
           <polygon points="5 5 15 12 5 19 5 5" />
           <line x1="19" x2="19" y1="5" y2="19" />
         </svg>

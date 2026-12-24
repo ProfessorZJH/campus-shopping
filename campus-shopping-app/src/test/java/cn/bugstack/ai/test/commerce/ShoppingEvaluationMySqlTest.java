@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import cn.bugstack.ai.Application;
+import cn.bugstack.ai.cases.shoppingai.agent.AgentToolContracts;
+import cn.bugstack.ai.cases.shoppingai.agent.AgentToolGateway;
+import cn.bugstack.ai.cases.shoppingai.agent.TurnCapabilityTokenService;
 import cn.bugstack.ai.domain.catalog.model.aggregate.ProductAggregate;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
@@ -162,12 +165,31 @@ class ShoppingEvaluationMySqlTest {
             .when(engine)
             .semanticProductSearch(anyString(), anyInt());
 
+        AgentToolGateway toolGateway = context.getBean(AgentToolGateway.class);
+        TurnCapabilityTokenService tokenService = context.getBean(TurnCapabilityTokenService.class);
+
         doAnswer(call -> {
             AiQueryEntity q = call.getArgument(0);
             return new AiAnswerVO("受控建议，不执行交易", "STUB", "STUB", q.retrievalQuery(), "", List.of(), List.of(), 0);
         })
             .when(engine)
             .query(any());
+
+        doAnswer(call -> {
+            AiAgentTurnModels.AgentTurnRequest req = call.getArgument(0);
+            AiRecallVO recalled = engine.recall(req.question(), List.of());
+            String searchQuery = recalled.terms() != null && !recalled.terms().isEmpty() ? String.join(" ", recalled.terms()) : recalled.query();
+            VectorSyncModels.SemanticSearchResult sem = engine.semanticProductSearch(recalled.query(), 24);
+            List<String> semProductIds = sem == null || sem.ranks() == null ? List.of() : sem.ranks().stream().map(SemanticProductRankVO::productId).toList();
+            TurnCapabilityTokenService.Claims claims = tokenService.verify(req.capabilityToken());
+            toolGateway.searchCatalog(
+                claims,
+                new AgentToolContracts.SearchCatalogRequest(searchQuery, null, null, null, null, null, null, List.of(), semProductIds, "relevance", 20)
+            );
+            return new AiAgentTurnModels.AgentTurnResponse("受控建议，不执行交易", "STUB", null, List.of(), List.of(), List.of(), null, null, null, 0L);
+        })
+            .when(engine)
+            .runAgentTurn(any());
 
         try {
             for (JsonNode record : plan.path("records")) {

@@ -19,7 +19,9 @@
 
 import { computeContentHash, type AllowedComponentName, type VNode } from '../protocol/index.ts';
 
-const CONTINUOUS_INPUT_EVENTS: Readonly<Partial<Record<AllowedComponentName, ReadonlySet<string>>>> = {
+const CONTINUOUS_INPUT_EVENTS: Readonly<
+  Partial<Record<AllowedComponentName, ReadonlySet<string>>>
+> = {
   Slider: new Set(['onChange']),
   Input: new Set(['onChange', 'onInput']),
   Select: new Set(['onChange']),
@@ -46,7 +48,10 @@ export interface ProgramBlockFingerprint {
   readonly body: string;
 }
 
-export function isContinuousInputEvent(component: AllowedComponentName, eventName: string): boolean {
+export function isContinuousInputEvent(
+  component: AllowedComponentName,
+  eventName: string,
+): boolean {
   return Boolean(CONTINUOUS_INPUT_EVENTS[component]?.has(eventName));
 }
 
@@ -66,7 +71,9 @@ export function parseEventId(eventId: string): ParsedEventId | null {
  * Extracts per-block compiled code hashes from an assembled `ProgramUpdate.code`.
  * Matches markers emitted verbatim by `wrapAssembledProgram`: `// blk-N (js|jsx|markdown)`.
  */
-export function extractProgramBlockFingerprints(programCode: string): Map<string, ProgramBlockFingerprint> {
+export function extractProgramBlockFingerprints(
+  programCode: string,
+): Map<string, ProgramBlockFingerprint> {
   const map = new Map<string, ProgramBlockFingerprint>();
   const markerRe = /^\/\/ (blk-\d+) \((js|jsx|markdown)\)$/gm;
   const matches: Array<{ blockId: string; kind: string; start: number; bodyStart: number }> = [];
@@ -82,7 +89,12 @@ export function extractProgramBlockFingerprints(programCode: string): Map<string
   const footerIdx = programCode.indexOf('  return __h("Stack",');
   for (let i = 0; i < matches.length; i++) {
     const cur = matches[i];
-    const bodyEnd = i + 1 < matches.length ? matches[i + 1].start : footerIdx > cur.bodyStart ? footerIdx : programCode.length;
+    const bodyEnd =
+      i + 1 < matches.length
+        ? matches[i + 1].start
+        : footerIdx > cur.bodyStart
+          ? footerIdx
+          : programCode.length;
     const body = programCode.slice(cur.bodyStart, bodyEnd).trim();
     map.set(cur.blockId, {
       order: i,
@@ -151,7 +163,12 @@ function scanBalancedParenEnd(src: string, openParenIdx: number): number {
  * Returns `null` if the node cannot be matched uniquely (dynamic keys, nested helpers, etc.),
  * forcing callers to fall back strictly to the owning whole-block hash.
  */
-function extractNodeCallSlice(blockBody: string, blockId: string, comp: string, fallbackPath: string): string | null {
+function extractNodeCallSlice(
+  blockBody: string,
+  blockId: string,
+  comp: string,
+  fallbackPath: string,
+): string | null {
   const keyNeedle = `__key(${JSON.stringify(blockId)}, ${JSON.stringify(comp)}, null, ${JSON.stringify(fallbackPath)})`;
   const hPrefix = `__h(${JSON.stringify(comp)}, ${keyNeedle}`;
   const firstIdx = blockBody.indexOf(hPrefix);
@@ -259,7 +276,10 @@ function findMatchingNodeEventId(newTree: VNode, source: EventSourceDescriptor):
   return matched;
 }
 
-export function resolveSemanticRebindEventId(newTree: VNode, source: EventSourceDescriptor): string | null {
+export function resolveSemanticRebindEventId(
+  newTree: VNode,
+  source: EventSourceDescriptor,
+): string | null {
   if (!isContinuousInputEvent(source.component, source.eventName)) {
     return null;
   }

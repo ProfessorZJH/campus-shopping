@@ -3,7 +3,16 @@ withDefaults(
   defineProps<{
     id?: string;
     text?: string | number;
-    tone?: 'primary' | 'secondary' | 'tertiary' | 'muted' | 'accent' | 'success' | 'warning' | 'danger' | 'error';
+    tone?:
+      | 'primary'
+      | 'secondary'
+      | 'tertiary'
+      | 'muted'
+      | 'accent'
+      | 'success'
+      | 'warning'
+      | 'danger'
+      | 'error';
     weight?: 'regular' | 'normal' | 'medium' | 'semibold' | 'bold';
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'display';
     inline?: boolean;

@@ -52,7 +52,11 @@ export function parseProtocolVersion(raw: unknown): ProtocolVersion | null {
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3]);
-  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+  if (
+    !Number.isSafeInteger(major) ||
+    !Number.isSafeInteger(minor) ||
+    !Number.isSafeInteger(patch)
+  ) {
     return null;
   }
   return Object.freeze({
@@ -66,7 +70,13 @@ export function parseProtocolVersion(raw: unknown): ProtocolVersion | null {
 
 export interface CompatibilityResult {
   compatible: boolean;
-  level: 'exact' | 'minor_compatible' | 'patch_compatible' | 'major_mismatch' | 'unsupported_minor' | 'invalid';
+  level:
+    | 'exact'
+    | 'minor_compatible'
+    | 'patch_compatible'
+    | 'major_mismatch'
+    | 'unsupported_minor'
+    | 'invalid';
   reason: string;
   parsed?: ProtocolVersion;
 }

@@ -59,6 +59,7 @@ FIELDS = {
     'StockResponseDTO': ('skuId storeId onHand reserved available version', 'productId productTitle specKey imageUrl'),
     'SubmitMerchantApplicationResponseDTO': ('applicationId status', ''),
     'TokenResponseDTO': ('token expiresAt pickupCode pinCode qrPayload', ''),
+    'UserMemoryResponseDTO': ('dietaryExclusions tastePreferences defaultPickupZone dislikedTerms version', 'typicalBudgetMinCent typicalBudgetMaxCent updatedAt'),
     'WorkspaceResponseDTO': ('platformAdmin merchantPermissions memberships merchants', ''),
 }
 
@@ -105,8 +106,8 @@ def merge_response_rules(schemas, root):
     schemas['MessageResponseDTO']['properties']['role']['enum'] = ['user', 'assistant']
     schemas['MessageResponseDTO']['properties']['citationStatus']['enum'] = ['AVAILABLE', 'NONE', 'MISSING', 'HIDDEN']
     schemas['MessageBlockResponseDTO']['properties']['kind']['enum'] = ['markdown', 'ui']
-    schemas['ChatResponseDTO']['properties']['mode']['enum'] = ['LOCAL_RETRIEVAL_DEMO', 'LLM', 'LOCAL_FALLBACK']
-    schemas['ChatResponseDTO']['properties']['retrievalMode']['enum'] = ['REMOTE_EMBEDDING', 'LOCAL_CHAR_NGRAM_DEMO', 'BM25_DEGRADED']
+    schemas['ChatResponseDTO']['properties']['mode']['enum'] = ['LOCAL_RETRIEVAL_DEMO', 'LLM', 'LOCAL_FALLBACK', 'AGENT_V5']
+    schemas['ChatResponseDTO']['properties']['retrievalMode']['enum'] = ['REMOTE_EMBEDDING', 'LOCAL_CHAR_NGRAM_DEMO', 'BM25_DEGRADED', 'AGENT_V5_TOOL_LOOP']
     schemas['OrderResponseDTO']['properties']['items']['minItems'] = 1
     schemas['ProductResponseDTO']['properties']['skus'].update(minItems=1, maxItems=20)
     schemas['ProposalResponseDTO']['properties']['status']['enum'] = [

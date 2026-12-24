@@ -390,7 +390,7 @@ class ProductionCommerceAndRedisTest {
     }
 
     @Test
-    void shoppingAiAnswersPersonalOrderInquiryDirectlyAndPreservesNaturalLlmCopy() {
+    void shoppingAiPreservesNaturalLlmCopyAndSafetyReminder() {
         IConversationService conversations = mock(IConversationService.class);
         IProposalService proposals = mock(IProposalService.class);
         IAiEnginePort engine = mock(IAiEnginePort.class);
@@ -404,23 +404,6 @@ class ProductionCommerceAndRedisTest {
         when(knowledge.readableScope("buyer-1")).thenReturn(List.of());
         ConversationTurnVO turn = new ConversationTurnVO("conv-1", "buyer-1", "tok-1");
         when(conversations.beginTurn(eq("buyer-1"), any(), anyString())).thenReturn(turn);
-
-        OrderAggregate paidOrder = new OrderAggregate(
-            "ord-108",
-            "buyer-1",
-            "m-1",
-            "s-1",
-            "校园轻饮店",
-            "二食堂门口",
-            List.of(new OrderItemEntity("sku-1", "无糖乌龙茶", "500ml", 600, 2)),
-            "PAID",
-            NOW.plusSeconds(600),
-            NOW
-        );
-        PickupVO readyPickup = new PickupVO("pk-1", "ord-108", "m-1", "s-1", "buyer-1", "READY", "hash", NOW.plusSeconds(600), "A-108", null);
-        when(orderQuery.mine("buyer-1", null, 1, 3)).thenReturn(
-            new OrderPage(List.of(new OrderReadModel(paidOrder, "校园轻饮店", readyPickup, null, List.of(), false)), 1)
-        );
 
         ShoppingAiCaseImpl aiCase = new ShoppingAiCaseImpl(
             conversations,
@@ -436,12 +419,6 @@ class ProductionCommerceAndRedisTest {
             new KnowledgeEgressPolicy("", ""),
             orderQuery
         );
-
-        var orderResult = aiCase.chat("buyer-1", "conv-1", "我的订单做好了吗？取餐号是多少？");
-        assertTrue(orderResult.answer().answer().contains("A-108"));
-        assertTrue(orderResult.answer().answer().contains("无糖乌龙茶"));
-        assertTrue(orderResult.answer().answer().contains("校园轻饮店"));
-        verifyNoInteractions(engine);
 
         when(conversations.messages("buyer-1", "conv-1", 12)).thenReturn(List.of());
         when(proposals.proposals("buyer-1", "conv-1")).thenReturn(List.of());

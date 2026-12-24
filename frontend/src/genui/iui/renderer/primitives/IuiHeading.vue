@@ -15,7 +15,13 @@ const tag = computed(() => {
 </script>
 
 <template>
-  <component :is="tag" class="iui-heading" :class="`iui-heading--${tag}`" :data-iui-id="id" data-iui-component="Heading">
+  <component
+    :is="tag"
+    class="iui-heading"
+    :class="`iui-heading--${tag}`"
+    :data-iui-id="id"
+    data-iui-component="Heading"
+  >
     {{ text ?? '' }}
   </component>
 </template>

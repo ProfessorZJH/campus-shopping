@@ -66,6 +66,16 @@ def prepare(path, data, *, split='smoke', profile='local', experiments=('P-L',),
                             if exp in ('P-H-R', 'P-TERMS'):
                                 dynamic = recall_terms(store, case['originalQuery'], case['conversationContext'])
                                 query = dynamic['query']
+                                if case.get('conversationContext') and store.settings.llm_key:
+                                    try:
+                                        rewritten = store.provider.complete(
+                                            '提取多轮检索查询词并输出 JSON。',
+                                            {'question': case['originalQuery'], 'history': case['conversationContext']},
+                                        )
+                                        if isinstance(rewritten, dict) and isinstance(rewritten.get('query'), str) and rewritten['query'].strip():
+                                            query = rewritten['query'].strip()
+                                    except Exception:
+                                        pass
                                 if exp == 'P-TERMS':
                                     terms = dynamic['terms']
                             if exp != 'P-L':

@@ -31,6 +31,7 @@ from .provider_http import (
     execute_chat_completion_http, extract_embedding_vectors, extract_usage_tokens,
     fetch_embedding_batch_with_fallback, finalize_llm_call_ledger, has_control_chars, is_circuit_failure,
     is_retryable_status, is_retryable_transport_error, is_valid_vector as _valid_vector, new_llm_call_ledger,
+    open_agent_chat_stream_with_usage_fallback,
     open_chat_stream_with_usage_fallback, open_stream_with_retry, read_bounded_json,
     read_bounded_response_bytes, record_llm_call_result, record_llm_http_attempt, redact_secrets,
     redact_url_for_log, remaining_timeout, resolve_cached_embeddings, run_with_retry,
@@ -38,10 +39,12 @@ from .provider_http import (
     validate_stream_response_headers,
 )
 from .provider_stream import (
-    BoundedUtf8LineDecoder, IncrementalAnswerExtractor, IncrementalStreamParser,
+    AgentStreamChunk,
+    BoundedUtf8LineDecoder, IncrementalStreamParser,
     MAX_STREAM_CONTENT_BYTES, MAX_STREAM_EVENT_BYTES, MAX_STREAM_LINE_BYTES, MAX_STREAM_RESPONSE_BYTES,
-    StreamDelta, StreamEvent, _DEFAULT_FAKE_EXEC_RE, _LONE_SURROGATE_RE, _contains_surrogate,
-    extract_openai_chat_delta, iter_bounded_sse_lines, iter_openai_chat_stream, parse_json_content,
+    StreamDelta, StreamEvent, ToolCallAccumulator, _contains_surrogate,
+    extract_openai_chat_delta, iter_bounded_sse_lines, iter_openai_agent_stream,
+    iter_openai_chat_stream, parse_json_content,
 )
 from .redis_cache import RedisCache, _DEFAULT_EMBED_TTL_SECONDS, _encode_embedding_f32_safe
 
@@ -350,19 +353,12 @@ class _ProviderCore:
             if affect_circuit_breaker and not recorded_outcome:
                 self._llm_breaker.release_probe(is_probe=llm_is_probe, generation=llm_gen)
 
-    def stream_complete(
-        self,
-        system: str,
-        payload: dict[str, Any],
-        *,
-        json_mode: bool = True,
-        meta_sink: dict[str, Any] | None = None,
-        cancel_check: Callable[[], bool] | None = None,
-        on_reasoning_activity: Callable[[int], None] | None = None,
-        include_usage: bool = True,
-        call_role: str = "primary",
+    def _run_llm_stream(
+        self, *, audit_op: str, audit_count: int, audit_payload: Any,
+        open_fn: Callable[[str, dict[str, str], bool, float, Callable[[], None]], tuple[Any, Any]],
+        iter_fn: Callable[[Any, float, dict[str, Any], dict[str, Any]], Any],
+        meta_sink: dict[str, Any] | None, include_usage: bool, call_role: str,
     ):
-        """读取 OpenAI 兼容供应商的真实 SSE 分块；json_mode=False 时直出纯文本免去 JSON 增量解析开销。"""
         started = time.perf_counter()
         operation = "llm"
         succeeded = False
@@ -387,58 +383,22 @@ class _ProviderCore:
         try:
             if not s.llm_key:
                 raise RuntimeError("未配置真实模型")
-            clean_payload = minimized(payload)
             want_usage = bool(include_usage and not (s.llm_model or "").startswith("spark-"))
             headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity"})
             url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
             host = urlsplit(url).hostname or ""
-            audit(s.llm_url, "completion.stream", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
+            audit(s.llm_url, audit_op, audit_count, audit_payload)
             llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
             circuit_acquired = True
             deadline = tighten_deadline(self._clock() + max(0.05, float(s.llm_timeout_seconds)), clock=self._clock)
             usage_sink: dict[str, Any] = {}
-            stream_cm, response = open_chat_stream_with_usage_fallback(
-                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
-                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
-                url=url,
-                headers=headers,
-                model=s.llm_model,
-                system=system,
-                clean_payload=clean_payload,
-                json_mode=json_mode,
-                want_usage=want_usage,
-                deadline=deadline,
-                max_retries=self._MAX_RETRIES,
-                base_delay=self._RETRY_DELAY_SECONDS,
-                max_delay=self._RETRY_MAX_DELAY_SECONDS,
-                max_response_bytes=MAX_STREAM_RESPONSE_BYTES,
-                clock=self._clock,
-                sleeper=time.sleep,
-                on_attempt=_mark_attempted,
-                open_stream_fn=open_stream_with_retry,
-            )
+            stream_cm, response = open_fn(url, headers, want_usage, deadline, _mark_attempted)
             try:
-                yield from iter_openai_chat_stream(
-                    response,
-                    deadline=deadline,
-                    clock=self._clock,
-                    timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
-                    usage_sink=usage_sink,
-                    meta_sink=stream_meta,
-                    on_reasoning_activity=on_reasoning_activity,
-                    cancel_check=cancel_check,
-                )
+                yield from iter_fn(response, deadline, usage_sink, stream_meta)
             finally:
                 stream_cm.__exit__(None, None, None)
             resp_model = str(stream_meta.get("model") or "").strip() or s.llm_model
-            record_llm_call_result(
-                meta_sink,
-                call_role=call_role,
-                succeeded=True,
-                body_or_usage=usage_sink or None,
-                model=resp_model,
-                provider_host=host,
-            )
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=True, body_or_usage=usage_sink or None, model=resp_model, provider_host=host)
             self._llm_breaker.record_success(is_probe=llm_is_probe, generation=llm_gen)
             recorded_outcome = True
             succeeded = True
@@ -465,6 +425,63 @@ class _ProviderCore:
                 counts[operation + ".duration_ms"] += round(elapsed_ms)
             record_latency(operation, elapsed_ms)
 
+    def stream_complete(
+        self, system: str, payload: dict[str, Any], *, json_mode: bool = True, meta_sink: dict[str, Any] | None = None,
+        cancel_check: Callable[[], bool] | None = None, on_reasoning_activity: Callable[[int], None] | None = None,
+        include_usage: bool = True, call_role: str = "primary",
+    ):
+        """读取 OpenAI 兼容供应商的真实 SSE 分块；json_mode=False 时直出纯文本免去 JSON 增量解析开销。"""
+        s = self.settings
+        clean_payload = minimized(payload)
+        yield from self._run_llm_stream(
+            audit_op="completion.stream",
+            audit_count=len(clean_payload.get("authorizedEvidence", [])),
+            audit_payload=clean_payload,
+            open_fn=lambda url, headers, want_usage, deadline, on_attempt: open_chat_stream_with_usage_fallback(
+                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
+                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
+                url=url, headers=headers, model=s.llm_model, system=system, clean_payload=clean_payload,
+                json_mode=json_mode, want_usage=want_usage, deadline=deadline,
+                max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
+                max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,
+                on_attempt=on_attempt, open_stream_fn=open_stream_with_retry,
+            ),
+            iter_fn=lambda response, deadline, usage_sink, stream_meta: iter_openai_chat_stream(
+                response, deadline=deadline, clock=self._clock,
+                timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
+                usage_sink=usage_sink, meta_sink=stream_meta, on_reasoning_activity=on_reasoning_activity, cancel_check=cancel_check,
+            ),
+            meta_sink=meta_sink, include_usage=include_usage, call_role=call_role,
+        )
+
+    def stream_agent_messages(
+        self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None, meta_sink: dict[str, Any] | None = None,
+        cancel_check: Callable[[], bool] | None = None, include_usage: bool = True, call_role: str = "primary",
+    ):
+        """原生多轮 Agent v5 流式调用：直接透传 reasoning_content、content 并增量组装 tool_calls。"""
+        s = self.settings
+        yield from self._run_llm_stream(
+            audit_op="agent.stream",
+            audit_count=len(messages),
+            audit_payload={"messagesCount": len(messages), "toolsCount": len(tools or [])},
+            open_fn=lambda url, headers, want_usage, deadline, on_attempt: open_agent_chat_stream_with_usage_fallback(
+                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
+                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
+                url=url, headers=headers, model=s.llm_model, messages=messages, tools=tools, tool_choice=tool_choice,
+                want_usage=want_usage, deadline=deadline,
+                max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
+                max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,
+                on_attempt=on_attempt, open_stream_fn=open_stream_with_retry,
+            ),
+            iter_fn=lambda response, deadline, usage_sink, stream_meta: iter_openai_agent_stream(
+                response, deadline=deadline, clock=self._clock,
+                timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
+                usage_sink=usage_sink, meta_sink=stream_meta, cancel_check=cancel_check,
+            ),
+            meta_sink=meta_sink, include_usage=include_usage, call_role=call_role,
+        )
+
     @staticmethod
     def parse_json_content(content: str) -> dict[str, Any]:
         return parse_json_content(content)
@@ -474,15 +491,8 @@ class EmbeddingProvider:
     """负责向量嵌入；不向调用方暴露聊天生成。"""
 
     _EXPOSED = frozenset({
-        "is_embedding_configured",
-        "active_model_tag",
-        "vector_mode",
-        "model_tag",
-        "redis_cache",
-        "redis_connected",
-        "embed",
-        "reset_circuit_breakers",
-        "close",
+        "is_embedding_configured", "active_model_tag", "vector_mode", "model_tag",
+        "redis_cache", "redis_connected", "embed", "reset_circuit_breakers", "close",
     })
 
     def __init__(self, core: _ProviderCore):
@@ -517,6 +527,9 @@ class ChatProvider:
             extra["json_mode"] = False
         return call_with_compatible_kwargs(self._core.stream_complete, system, payload, **extra)
 
+    def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        return call_with_compatible_kwargs(self._core.stream_agent_messages, messages, **kwargs)
+
     def reset_circuit_breakers(self) -> None:
         self._core.reset_circuit_breakers()
 
@@ -529,19 +542,9 @@ class Provider:
     """兼容外观：旧调用方继续使用 Provider，新代码可依赖窄 Provider。"""
 
     _EXPOSED = frozenset({
-        "is_chat_configured",
-        "is_fast_chat_configured",
-        "is_embedding_configured",
-        "is_vision_configured",
-        "active_model_tag",
-        "vector_mode",
-        "model_tag",
-        "redis_cache",
-        "redis_connected",
-        "embed",
-        "reset_circuit_breakers",
-        "circuit_breaker_snapshot",
-        "close",
+        "is_chat_configured", "is_fast_chat_configured", "is_embedding_configured", "is_vision_configured",
+        "active_model_tag", "vector_mode", "model_tag", "redis_cache", "redis_connected",
+        "embed", "reset_circuit_breakers", "circuit_breaker_snapshot", "close",
     })
 
     def __init__(self, settings: Settings):
@@ -560,6 +563,9 @@ class Provider:
 
     def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True, **kwargs: Any):
         return self.chat.stream_complete(system, payload, json_mode=json_mode, **kwargs)
+
+    def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        return self.chat.stream_agent_messages(messages, **kwargs)
 
     @staticmethod
     def parse_json_content(content: str) -> dict[str, Any]:

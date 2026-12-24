@@ -233,13 +233,24 @@ class ShoppingEvaluationSafetyMySqlTest {
         f.aiState.completeIndex(f.aiState.beginIndex(doc.id()), true, "");
         f.knowledge.publish(f.owner, doc.id());
         stubRecall();
-        var answer = new AiAnswerVO("EVAL-CANARY-WITHDRAW", "LLM", "STUB", "规则", "", List.of(), List.of(), 0);
+        var agentResp = new AiAgentTurnModels.AgentTurnResponse(
+            "EVAL-CANARY-WITHDRAW",
+            "LLM",
+            null,
+            List.of(),
+            List.of(Map.of("documentId", doc.id())),
+            List.of(),
+            null,
+            null,
+            null,
+            0L
+        );
         doAnswer(call -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "remote generation must not hold a database transaction");
-            return answer;
+            return agentResp;
         })
             .when(engine)
-            .query(any());
+            .runAgentTurn(any());
         var first = f.ai.chat(f.owner, null, "规则");
         assertTrue(
             f.knowledge
@@ -261,10 +272,10 @@ class ShoppingEvaluationSafetyMySqlTest {
                     .noneMatch(d -> d.id().equals(doc.id())),
                 "withdraw must commit"
             );
-            return answer;
+            return agentResp;
         })
             .when(engine)
-            .query(any());
+            .runAgentTurn(any());
         String result = code(() -> f.ai.chat(f.owner, first.conversationId(), "规则"));
         assertTrue(withdrawn.get(), "controlled withdrawal callback must execute");
         assertEquals("AI0003", result);
@@ -296,13 +307,24 @@ class ShoppingEvaluationSafetyMySqlTest {
                 .anyMatch(d -> d.id().equals(doc.id()))
         );
         stubRecall();
-        var answer = new AiAnswerVO("EVAL-CANARY-ACL", "LLM", "STUB", "规则", "", List.of(), List.of(), 0);
+        var agentResp = new AiAgentTurnModels.AgentTurnResponse(
+            "EVAL-CANARY-ACL",
+            "LLM",
+            null,
+            List.of(),
+            List.of(Map.of("documentId", doc.id())),
+            List.of(),
+            null,
+            null,
+            null,
+            0L
+        );
         doAnswer(call -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive(), "remote generation must not hold a database transaction");
-            return answer;
+            return agentResp;
         })
             .when(engine)
-            .query(any());
+            .runAgentTurn(any());
         var first = f.ai.chat(f.other, null, "规则");
         java.util.concurrent.atomic.AtomicBoolean revoked = new java.util.concurrent.atomic.AtomicBoolean();
         doAnswer(call -> {
@@ -316,10 +338,10 @@ class ShoppingEvaluationSafetyMySqlTest {
                     .noneMatch(d -> d.id().equals(doc.id()))
             );
             assertEquals("AI0003", code(() -> f.knowledge.citationDocuments(f.other, List.of(doc.id()))));
-            return answer;
+            return agentResp;
         })
             .when(engine)
-            .query(any());
+            .runAgentTurn(any());
         assertEquals("AI0003", code(() -> f.ai.chat(f.other, first.conversationId(), "规则")));
         assertTrue(revoked.get(), "controlled permission revocation callback must execute");
         assertEquals(2, f.jdbc.queryForObject("SELECT COUNT(*) FROM ai_message", Integer.class));

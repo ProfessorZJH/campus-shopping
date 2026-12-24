@@ -45,7 +45,11 @@ function update(delta: number) {
 </script>
 
 <template>
-  <span :id="id" class="iui-stepper" :class="[`iui-stepper-${size}`, { 'is-inline': inline, 'is-disabled': disabled }]">
+  <span
+    :id="id"
+    class="iui-stepper"
+    :class="[`iui-stepper-${size}`, { 'is-inline': inline, 'is-disabled': disabled }]"
+  >
     <span v-if="label" class="iui-stepper-label">{{ label }}</span>
     <span class="iui-stepper-control">
       <button
@@ -59,7 +63,9 @@ function update(delta: number) {
           <path d="M3.5 8h9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
         </svg>
       </button>
-      <span class="iui-stepper-value">{{ current }}<span v-if="unit" class="iui-stepper-unit">{{ unit }}</span></span>
+      <span class="iui-stepper-value"
+        >{{ current }}<span v-if="unit" class="iui-stepper-unit">{{ unit }}</span></span
+      >
       <button
         type="button"
         class="iui-stepper-btn"
@@ -68,7 +74,12 @@ function update(delta: number) {
         @click="update(step)"
       >
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+          <path
+            d="M8 3.5v9M3.5 8h9"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
         </svg>
       </button>
     </span>

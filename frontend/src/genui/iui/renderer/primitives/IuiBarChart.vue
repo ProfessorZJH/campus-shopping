@@ -52,7 +52,9 @@ function handleSelect(item: ChartItem, index: number) {
   <div class="iui-barchart" :data-iui-id="id" data-iui-component="BarChart">
     <div v-if="title" class="iui-barchart__head">
       <div class="iui-barchart__title">{{ title }}</div>
-      <span v-if="normalized.length > 0" class="iui-barchart__count">{{ normalized.length }} 项</span>
+      <span v-if="normalized.length > 0" class="iui-barchart__count"
+        >{{ normalized.length }} 项</span
+      >
     </div>
     <button
       v-for="(item, idx) in normalized"

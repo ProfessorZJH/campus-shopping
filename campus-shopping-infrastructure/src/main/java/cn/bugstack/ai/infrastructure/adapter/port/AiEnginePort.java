@@ -994,6 +994,100 @@ public class AiEnginePort implements IAiEnginePort {
         );
     }
 
+    @Override
+    public boolean supportsAgentV5() {
+        return true;
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse runAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request
+    ) {
+        java.util.Map<String, Object> raw = gateway.agentRun(toAgentRequestMap(request));
+        return toAgentTurnResponse(raw);
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse streamAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> eventListener,
+        java.util.function.BooleanSupplier cancelled
+    ) {
+        java.util.Map<String, Object> raw = gateway.agentStream(
+            toAgentRequestMap(request),
+            (ev, payload) -> {
+                if (eventListener != null) {
+                    eventListener.accept(new cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO(ev, payload));
+                }
+            },
+            cancelled
+        );
+        return toAgentTurnResponse(raw);
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper AGENT_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static java.util.Map<String, Object> toAgentRequestMap(cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest req) {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("question", req.question());
+        List<java.util.Map<String, Object>> hist = new ArrayList<>();
+        if (req.history() != null) {
+            for (var h : req.history()) {
+                java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+                item.put("role", h.role());
+                item.put("content", h.content());
+                if (h.turnSummary() != null && !h.turnSummary().isEmpty()) {
+                    item.put("turnSummary", h.turnSummary());
+                }
+                hist.add(item);
+            }
+        }
+        body.put("history", hist);
+        if (req.rollingSummary() != null && !req.rollingSummary().isEmpty()) body.put("rollingSummary", req.rollingSummary());
+        if (req.userPreferences() != null && !req.userPreferences().isEmpty()) body.put("userPreferences", req.userPreferences());
+        if (req.uiCanvasState() != null && !req.uiCanvasState().isEmpty()) body.put("uiCanvasState", req.uiCanvasState());
+        body.put("javaToolBaseUrl", req.javaToolBaseUrl());
+        body.put("capabilityToken", req.capabilityToken());
+        body.put("nonPublicTitles", req.nonPublicTitles() == null ? List.of() : req.nonPublicTitles());
+        body.put("enableIntelligentUi", req.enableIntelligentUi());
+        return body;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse toAgentTurnResponse(java.util.Map<String, Object> raw) {
+        require(raw != null, ResponseCode.AI_UNAVAILABLE);
+        String answer = raw.get("answer") instanceof String s ? s : "";
+        String mode = raw.get("mode") instanceof String s ? s : "AGENT_V5";
+        java.util.Map<String, Object> lockedDraft = raw.get("lockedDraft") instanceof java.util.Map<?, ?> m ? (java.util.Map<String, Object>) m : null;
+        List<java.util.Map<String, Object>> artifacts = raw.get("artifacts") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        List<java.util.Map<String, Object>> citations = raw.get("citations") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        List<java.util.Map<String, Object>> toolTrace = raw.get("toolTrace") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        String turnSummaryJson = safeToJson(raw.get("turnSummary"));
+        String thoughtSummaryJson = safeToJson(raw.get("thoughtSummary"));
+        long latencyMs = raw.get("latencyMs") instanceof Number n ? n.longValue() : 0L;
+        return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse(
+            answer,
+            mode,
+            lockedDraft,
+            artifacts,
+            citations,
+            toolTrace,
+            turnSummaryJson,
+            thoughtSummaryJson,
+            null,
+            latencyMs
+        );
+    }
+
+    private static String safeToJson(Object obj) {
+        if (obj == null) return null;
+        try {
+            return AGENT_JSON.writeValueAsString(obj);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     private static boolean text(String value, int max) {
         return value != null && !value.isBlank() && value.codePointCount(0, value.length()) <= max;
     }

@@ -1,9 +1,12 @@
 package cn.bugstack.ai.config;
 
+import cn.bugstack.ai.cases.shoppingai.agent.TurnCapabilityTokenService;
 import cn.bugstack.ai.domain.identity.adapter.port.ICampusRedisPort;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
+import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.infrastructure.config.ProductImageStorageProperties;
 import cn.bugstack.ai.trigger.http.AccountStatusFilter;
+import cn.bugstack.ai.trigger.http.AgentInternalToolAuthFilter;
 import cn.bugstack.ai.trigger.http.ApiErrorWriter;
 import cn.bugstack.ai.trigger.http.AuthenticationRateFilter;
 import cn.bugstack.ai.trigger.http.PublicAntiCrawlerFilter;
@@ -13,8 +16,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -65,6 +70,45 @@ public class SessionSecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    public SecurityFilterChain internalAgentToolSecurityFilterChain(
+        HttpSecurity http,
+        ObjectProvider<TurnCapabilityTokenService> tokenServiceProvider,
+        ObjectProvider<IConversationService> conversationsProvider,
+        ObjectMapper mapper,
+        @Value("${campus.ai.service-key:}") String aiServiceKey,
+        @Value("${campus.ai.agent.allow-empty-service-key:false}") boolean allowEmptyServiceKey
+    ) throws Exception {
+        return http
+            .securityMatcher("/internal/v1/ai/tools/**")
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .requestCache(AbstractHttpConfigurer::disable)
+            .formLogin(AbstractHttpConfigurer::disable)
+            .httpBasic(AbstractHttpConfigurer::disable)
+            .logout(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(a -> a.requestMatchers("/internal/v1/ai/tools/**").hasAuthority("ROLE_AGENT_TOOL_INTERNAL").anyRequest().denyAll())
+            .exceptionHandling(e ->
+                e
+                    .authenticationEntryPoint((request, response, exception) -> ApiErrorWriter.write(mapper, response, ResponseCode.AUTH_UNAUTHENTICATED))
+                    .accessDeniedHandler((request, response, exception) -> ApiErrorWriter.write(mapper, response, ResponseCode.AUTH_FORBIDDEN))
+            )
+            .addFilterBefore(new RequestBodyLimitFilter(mapper), AuthorizationFilter.class)
+            .addFilterBefore(
+                new AgentInternalToolAuthFilter(
+                    aiServiceKey,
+                    tokenServiceProvider.getIfAvailable(),
+                    conversationsProvider.getIfAvailable(),
+                    mapper,
+                    allowEmptyServiceKey
+                ),
+                AuthorizationFilter.class
+            )
+            .build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(
         HttpSecurity http,
         SecurityContextRepository repository,
@@ -174,11 +218,10 @@ public class SessionSecurityConfig {
         if (!extra.isEmpty()) imgSrc = imgSrc + " " + extra;
         // 使用标准最小权限 'wasm-unsafe-eval' 与 worker-src 'self' 支持同源 QuickJS-NG WASM 沙箱 Worker；
         // 严禁放开全局 'unsafe-eval'。
-        String base = (
+        String base =
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src " +
             imgSrc +
-            "; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-        );
+            "; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
         // 仅当显式配置且通过严格单源校验时才追加 frame-src（未配置时字节语义 100% 不变）
         String trimmedFrame = genuiFrameOrigin == null ? "" : genuiFrameOrigin.trim();
         if (trimmedFrame.matches("^https?://(?:127\\.0\\.0\\.1|localhost)(?::\\d{2,5})?$|^https://[A-Za-z0-9.-]+(?::\\d{2,5})?$")) {

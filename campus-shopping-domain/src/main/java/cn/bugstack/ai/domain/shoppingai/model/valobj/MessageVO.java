@@ -15,8 +15,26 @@ public record MessageVO(
     boolean citationsRecorded,
     boolean citationsVisible,
     List<MessageBlockVO> blocks,
-    AiTurnDiagnosticsVO diagnostics
+    AiTurnDiagnosticsVO diagnostics,
+    String turnSummaryJson,
+    String thoughtSummaryJson
 ) {
+    public MessageVO(
+        String id,
+        String conversationId,
+        String role,
+        String content,
+        Instant createdAt,
+        String accessFingerprint,
+        List<AiCitationVO> citations,
+        boolean citationsRecorded,
+        boolean citationsVisible,
+        List<MessageBlockVO> blocks,
+        AiTurnDiagnosticsVO diagnostics
+    ) {
+        this(id, conversationId, role, content, createdAt, accessFingerprint, citations, citationsRecorded, citationsVisible, blocks, diagnostics, null, null);
+    }
+
     public MessageVO(
         String id,
         String conversationId,

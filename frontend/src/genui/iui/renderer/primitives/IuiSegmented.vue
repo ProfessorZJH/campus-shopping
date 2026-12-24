@@ -31,7 +31,10 @@ const normalizedOptions = computed(() =>
   (props.options || []).map((opt) =>
     typeof opt === 'string'
       ? { label: opt, value: opt }
-      : { label: String(opt?.label ?? opt?.value ?? ''), value: String(opt?.value ?? opt?.label ?? '') },
+      : {
+          label: String(opt?.label ?? opt?.value ?? ''),
+          value: String(opt?.value ?? opt?.label ?? ''),
+        },
   ),
 );
 
@@ -64,7 +67,12 @@ function selectOption(val: string) {
       :class="[`iui-segmented-${size}`, { 'is-full': fullWidth, 'is-disabled': disabled }]"
       role="tablist"
     >
-      <span v-if="normalizedOptions.length > 0" class="iui-segmented-thumb" :style="thumbStyle" aria-hidden="true" />
+      <span
+        v-if="normalizedOptions.length > 0"
+        class="iui-segmented-thumb"
+        :style="thumbStyle"
+        aria-hidden="true"
+      />
       <button
         v-for="opt in normalizedOptions"
         :key="opt.value"

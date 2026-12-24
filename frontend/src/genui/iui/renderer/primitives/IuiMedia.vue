@@ -113,9 +113,27 @@ function onClick() {
     />
     <div v-else-if="showFallback" class="iui-media-fallback" aria-hidden="true">
       <svg viewBox="0 0 48 48" class="iui-media-placeholder-svg">
-        <rect x="8" y="10" width="32" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="1.6" opacity="0.35" />
+        <rect
+          x="8"
+          y="10"
+          width="32"
+          height="28"
+          rx="6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          opacity="0.35"
+        />
         <circle cx="19" cy="21" r="3.5" fill="currentColor" opacity="0.28" />
-        <path d="M12 33l9-9 6 6 5-5 6 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.4" />
+        <path
+          d="M12 33l9-9 6 6 5-5 6 8"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          opacity="0.4"
+        />
       </svg>
     </div>
   </div>

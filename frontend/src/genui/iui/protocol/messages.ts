@@ -20,10 +20,7 @@ import type { StateIdentity } from './identity.ts';
 import type { ProtocolVersionTag, ResponseFormatVersion } from './version.ts';
 
 export type SafePrimitive = string | number | boolean | null;
-export type SafePropValue =
-  | SafePrimitive
-  | SafePropValue[]
-  | { [key: string]: SafePropValue };
+export type SafePropValue = SafePrimitive | SafePropValue[] | { [key: string]: SafePropValue };
 
 export interface VNode {
   id: string;
@@ -147,7 +144,12 @@ export interface ProgramUpdate {
 
 export type PatchOp =
   | { op: 'REPLACE_ROOT'; node: VNode }
-  | { op: 'UPDATE_PROPS'; nodeId: string; props: Record<string, SafePropValue>; events?: Record<string, string> }
+  | {
+      op: 'UPDATE_PROPS';
+      nodeId: string;
+      props: Record<string, SafePropValue>;
+      events?: Record<string, string>;
+    }
   | { op: 'REPLACE_NODE'; parentId: string; index: number; node: VNode }
   | { op: 'INSERT_CHILD'; parentId: string; index: number; node: VNode }
   | { op: 'REMOVE_CHILD'; parentId: string; nodeId: string }
@@ -280,13 +282,7 @@ export type RuntimeErrorCode =
   | 'RUNTIME_ERROR';
 
 export type RuntimeErrorCategory =
-  | 'protocol'
-  | 'compile'
-  | 'security'
-  | 'validation'
-  | 'runtime'
-  | 'lifecycle'
-  | 'resource';
+  'protocol' | 'compile' | 'security' | 'validation' | 'runtime' | 'lifecycle' | 'resource';
 
 export type RuntimeErrorSeverity = 'recoverable' | 'fatal_message' | 'fatal_worker';
 
@@ -384,7 +380,9 @@ export function createRuntimeError(input: {
     severity: input.severity ?? defaultSeverity,
     message: input.message,
     ...(input.programVersion !== undefined ? { programVersion: input.programVersion } : {}),
-    ...(input.activeProgramVersion !== undefined ? { activeProgramVersion: input.activeProgramVersion } : {}),
+    ...(input.activeProgramVersion !== undefined
+      ? { activeProgramVersion: input.activeProgramVersion }
+      : {}),
     preservedLastValid: input.preservedLastValid ?? false,
     retryable: input.retryable ?? defaultSeverity === 'recoverable',
     ...(input.details ? { details: Object.freeze({ ...input.details }) } : {}),

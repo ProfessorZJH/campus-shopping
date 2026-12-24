@@ -28,7 +28,11 @@ const pct = computed(() => {
       <span v-if="showPercent !== false" class="iui-progress__pct">{{ pct }}%</span>
     </div>
     <div class="iui-progress__track">
-      <div class="iui-progress__fill" :class="`iui-progress__fill--${tone || 'default'}`" :style="{ width: `${pct}%` }" />
+      <div
+        class="iui-progress__fill"
+        :class="`iui-progress__fill--${tone || 'default'}`"
+        :style="{ width: `${pct}%` }"
+      />
     </div>
   </div>
 </template>

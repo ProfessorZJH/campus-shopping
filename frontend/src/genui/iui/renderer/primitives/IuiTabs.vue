@@ -24,7 +24,10 @@ const normalized = computed<TabOption[]>(() =>
     ? props.options.map((o) =>
         typeof o === 'string'
           ? { label: o, value: o }
-          : { label: String(o?.label ?? o?.value ?? ''), value: String(o?.value ?? o?.label ?? '') },
+          : {
+              label: String(o?.label ?? o?.value ?? ''),
+              value: String(o?.value ?? o?.label ?? ''),
+            },
       )
     : [],
 );

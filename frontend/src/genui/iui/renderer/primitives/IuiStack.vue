@@ -24,7 +24,13 @@ const variantClass = computed(() => {
 </script>
 
 <template>
-  <div class="iui-stack" :class="variantClass" :style="styleObj" :data-iui-id="id" data-iui-component="Stack">
+  <div
+    class="iui-stack"
+    :class="variantClass"
+    :style="styleObj"
+    :data-iui-id="id"
+    data-iui-component="Stack"
+  >
     <div v-if="title" class="iui-stack__title">{{ title }}</div>
     <slot />
   </div>

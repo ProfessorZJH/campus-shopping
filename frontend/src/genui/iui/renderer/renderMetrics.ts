@@ -6,4 +6,5 @@ export interface RenderMetricsObserver {
   onUnmount(nodeId: string, component: string): void;
 }
 
-export const RENDER_METRICS_KEY: InjectionKey<RenderMetricsObserver> = Symbol('genui-render-metrics');
+export const RENDER_METRICS_KEY: InjectionKey<RenderMetricsObserver> =
+  Symbol('genui-render-metrics');

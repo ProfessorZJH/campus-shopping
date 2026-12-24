@@ -152,6 +152,24 @@ public interface IShoppingAiCase {
         return false;
     }
 
+    /** 是否启用 Agent v5 原生 Tool-Calling 循环与 SSE v3 六事件协议。 */
+    default boolean supportsAgentV5() {
+        return false;
+    }
+
+    /** Agent v5 SSE v3 流式导购入口（直接透传 thought_delta / tool_call / tool_result / artifact_locked / answer_delta）。 */
+    default ChatResult chatAgentStream(
+        String actor,
+        String conversation,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> agentEventListener,
+        BooleanSupplier cancelled
+    ) {
+        throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE);
+    }
+
     /** 流式导购并透传客户端断连/取消信号（BooleanSupplier）；旧调用方继续复用原有重载。 */
     default ChatResult chatStream(
         String actor,
@@ -217,5 +235,20 @@ public interface IShoppingAiCase {
         int limit
     ) {
         throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE);
+    }
+
+    /** 读取本人跨会话受控结构化偏好记忆。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO userMemory(String actor) {
+        return cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(actor);
+    }
+
+    /** 删除本人单条偏好记忆胶囊。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO removeUserMemoryItem(String actor, String field, String value) {
+        return cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(actor);
+    }
+
+    /** 清空本人全部偏好记忆。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO clearUserMemory(String actor) {
+        return cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(actor);
     }
 }

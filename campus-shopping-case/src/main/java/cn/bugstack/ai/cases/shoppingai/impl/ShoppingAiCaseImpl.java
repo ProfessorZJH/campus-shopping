@@ -60,7 +60,6 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     private final IUserAccountService accounts;
     private final IProposalConfirmationCase confirmation;
     private final Clock clock;
-    private final CandidateResolver candidateResolver;
     private final ShoppingAiTurnCoordinator turnCoordinator;
     private final AtomicBoolean recallLifecycleRunning = new AtomicBoolean(false);
 
@@ -70,23 +69,14 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     @Autowired(required = false)
     private IMerchantService merchants;
 
+    @Autowired(required = false)
+    private cn.bugstack.ai.domain.shoppingai.service.IUserPreferenceMemoryService memoryService;
+
+    @Autowired(required = false)
+    private cn.bugstack.ai.cases.shoppingai.agent.AgentTurnOrchestrator agentOrchestrator;
+
     @Value("${campus.proposal.minutes:10}")
     private long proposalMinutes = 10;
-
-    @Value("${campus.ai.recall.core-pool-size:4}")
-    private int recallCorePoolSize = 4;
-
-    @Value("${campus.ai.recall.max-pool-size:16}")
-    private int recallMaxPoolSize = 16;
-
-    @Value("${campus.ai.recall.queue-capacity:64}")
-    private int recallQueueCapacity = 64;
-
-    @Value("${campus.ai.recall.semantic-timeout-ms:2500}")
-    private long semanticRecallTimeoutMs = CandidateResolver.DEFAULT_SEMANTIC_TIMEOUT_MS;
-
-    @Value("${campus.ai.recall.shutdown-timeout-seconds:5}")
-    private int recallShutdownTimeoutSeconds = 5;
 
     @Value("${campus.ai.vector.backend:exact}")
     private String configuredVectorBackend = "exact";
@@ -133,7 +123,6 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         this.accounts = accounts;
         this.confirmation = confirmation;
         this.clock = clock == null ? Clock.systemUTC() : clock;
-        this.candidateResolver = new CandidateResolver(engine, catalog, inventory);
         EvidenceAssembler evidenceAssembler = new EvidenceAssembler(knowledge);
         this.turnCoordinator = new ShoppingAiTurnCoordinator(
             egress,
@@ -141,14 +130,12 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             proposals,
             engine,
             knowledge,
+            catalog,
+            inventory,
             clock,
             turns,
-            orderQuery,
-            candidateResolver,
             evidenceAssembler,
-            () -> this.proposalMinutes,
-            this::resolveMerchantNames,
-            this::resolveCategoryNames
+            () -> this.proposalMinutes
         );
     }
 
@@ -191,22 +178,12 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
 
     @Override
     public void start() {
-        candidateResolver.configureVectorTelemetry(vectorTelemetry, configuredVectorBackend);
-        if (recallLifecycleRunning.compareAndSet(false, true)) {
-            candidateResolver.configureManagedExecutor(
-                recallCorePoolSize,
-                recallMaxPoolSize,
-                recallQueueCapacity,
-                semanticRecallTimeoutMs,
-                recallShutdownTimeoutSeconds
-            );
-        }
+        recallLifecycleRunning.set(true);
     }
 
     @Override
     public void stop() {
         recallLifecycleRunning.set(false);
-        candidateResolver.shutdown();
     }
 
     @Override
@@ -257,12 +234,39 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         return true;
     }
 
+    @Override
+    public boolean supportsAgentV5() {
+        return agentOrchestrator != null && engine != null && engine.supportsAgentV5();
+    }
+
     @Transactional(propagation = Propagation.NEVER)
     @Override
     public ChatResult chat(String actor, String conversationId, String question, AiUiStateVO uiState) {
         String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
         accounts.requireActive(cleanActor);
+        if (supportsAgentV5()) {
+            return agentOrchestrator.runTurn(cleanActor, conversationId, question, uiState, null, null, null);
+        }
         return turnCoordinator.runTurn(cleanActor, conversationId, question, uiState, null, null, null, null, null, null, null, null);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    @Override
+    public ChatResult chatAgentStream(
+        String actor,
+        String conversationId,
+        String question,
+        AiUiStateVO uiState,
+        Consumer<String> conversationReady,
+        Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> agentEventListener,
+        BooleanSupplier cancelled
+    ) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        if (!supportsAgentV5()) {
+            throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE);
+        }
+        return agentOrchestrator.runTurn(cleanActor, conversationId, question, uiState, conversationReady, agentEventListener, cancelled);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -531,6 +535,29 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
         String cleanProposal = ShoppingAiTurnCoordinator.cleanId(proposal, "提案编号");
         accounts.requireActive(cleanActor);
         proposals.reject(cleanActor, cleanProposal);
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO userMemory(String actor) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        return memoryService == null ? cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(cleanActor) : memoryService.get(cleanActor);
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO removeUserMemoryItem(String actor, String field, String value) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        return memoryService == null
+            ? cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(cleanActor)
+            : memoryService.removeItem(cleanActor, field, value);
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO clearUserMemory(String actor) {
+        String cleanActor = ShoppingAiTurnCoordinator.cleanId(actor, "用户编号");
+        accounts.requireActive(cleanActor);
+        return memoryService == null ? cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO.empty(cleanActor) : memoryService.clear(cleanActor);
     }
 
     @Override

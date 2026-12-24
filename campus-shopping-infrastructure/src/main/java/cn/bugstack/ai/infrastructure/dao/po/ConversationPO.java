@@ -17,4 +17,5 @@ public class ConversationPO {
     private Instant createdAt;
     private Instant lastActiveAt;
     private String summary;
+    private String rollingSummaryJson;
 }

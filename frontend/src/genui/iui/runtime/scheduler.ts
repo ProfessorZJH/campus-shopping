@@ -75,7 +75,11 @@ export interface RuntimeTelemetry {
   readonly ipcStats: IpcWireStats;
 }
 
-type WorkerPayload = WorkerRequest extends infer U ? (U extends WorkerRequest ? Omit<U, 'id'> : never) : never;
+type WorkerPayload = WorkerRequest extends infer U
+  ? U extends WorkerRequest
+    ? Omit<U, 'id'>
+    : never
+  : never;
 
 interface QueuedTask {
   reqId: number;
@@ -123,7 +127,9 @@ interface ManagedMessageRecord {
 }
 
 function nowMs(): number {
-  return typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+  return typeof globalThis.performance?.now === 'function'
+    ? globalThis.performance.now()
+    : Date.now();
 }
 
 export class SandboxWorkerClient {
@@ -156,7 +162,10 @@ export class SandboxWorkerClient {
   constructor(options: SchedulerOptions = {}) {
     this.maxWorkers = Math.max(1, Math.min(4, options.maxWorkers ?? 2));
     this.maxActiveIsolatesPerWorker = Math.max(1, options.maxActiveIsolatesPerWorker ?? 16);
-    this.maxCumulativeIsolatesBeforeRecycle = Math.max(8, options.maxCumulativeIsolatesBeforeRecycle ?? 40);
+    this.maxCumulativeIsolatesBeforeRecycle = Math.max(
+      8,
+      options.maxCumulativeIsolatesBeforeRecycle ?? 40,
+    );
     this.idleRecycleMs = Math.max(1000, options.idleRecycleMs ?? 60_000);
     this.maxRecoveryRetries = Math.max(0, Math.min(5, options.maxRecoveryRetries ?? 2));
     this.defaultWatchdogMs = options.workerWatchdogMs ?? PROTOCOL_LIMITS.workerWatchdogMs;
@@ -267,7 +276,11 @@ export class SandboxWorkerClient {
     // StateIdentity intervened since the previous loadProgram (causal barrier).
     if (priority === 2 && payload.type === 'loadProgram') {
       const idx = this.findLastQueuedIndexForIdentity(slot.queue, identityKey);
-      if (idx !== -1 && slot.queue[idx].priority === 2 && slot.queue[idx].payload.type === 'loadProgram') {
+      if (
+        idx !== -1 &&
+        slot.queue[idx].priority === 2 &&
+        slot.queue[idx].payload.type === 'loadProgram'
+      ) {
         const replaced = slot.queue[idx];
         this.coalescedUpdates += 1;
         replaced.payload = payload;
@@ -501,7 +514,10 @@ export class SandboxWorkerClient {
 
   private async maybeHibernateLru(slot: WorkerSlot, excludeKey: string): Promise<void> {
     const activeInLane = Array.from(this.messages.entries())
-      .filter(([k, r]) => k !== excludeKey && r.lane === slot.lane && !r.hibernated && !this.disposedKeys.has(k))
+      .filter(
+        ([k, r]) =>
+          k !== excludeKey && r.lane === slot.lane && !r.hibernated && !this.disposedKeys.has(k),
+      )
       .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
 
     while (activeInLane.length >= this.maxActiveIsolatesPerWorker) {
@@ -522,7 +538,10 @@ export class SandboxWorkerClient {
     }
   }
 
-  private requireCanonicalIdentity(identity: StateIdentity): { key: string; identity: StateIdentity } {
+  private requireCanonicalIdentity(identity: StateIdentity): {
+    key: string;
+    identity: StateIdentity;
+  } {
     const idCheck = validateStateIdentity(identity);
     if (!idCheck.ok) {
       throw createRuntimeError({ identity, errorCode: idCheck.code, message: idCheck.reason });
@@ -531,7 +550,10 @@ export class SandboxWorkerClient {
     return { key: isolateKeyOf(canonical), identity: canonical };
   }
 
-  private validateReturnedInstruction(raw: RenderInstruction, expectedIdentity: StateIdentity): RenderInstruction {
+  private validateReturnedInstruction(
+    raw: RenderInstruction,
+    expectedIdentity: StateIdentity,
+  ): RenderInstruction {
     const expected = this.requireCanonicalIdentity(expectedIdentity);
     const valid = validateRenderInstruction(raw);
     if (!valid.ok) {
@@ -551,7 +573,10 @@ export class SandboxWorkerClient {
     return valid.value;
   }
 
-  private validateReturnedEnvelope(raw: RenderPatchEnvelope, expectedIdentity: StateIdentity): RenderPatchEnvelope {
+  private validateReturnedEnvelope(
+    raw: RenderPatchEnvelope,
+    expectedIdentity: StateIdentity,
+  ): RenderPatchEnvelope {
     const expected = this.requireCanonicalIdentity(expectedIdentity);
     const valid = validateRenderPatchEnvelope(raw);
     if (!valid.ok) {
@@ -581,7 +606,10 @@ export class SandboxWorkerClient {
     return valid.value;
   }
 
-  private async captureCheckpointQuietly(slot: WorkerSlot, rec: ManagedMessageRecord): Promise<void> {
+  private async captureCheckpointQuietly(
+    slot: WorkerSlot,
+    rec: ManagedMessageRecord,
+  ): Promise<void> {
     if (this.disposedKeys.has(isolateKeyOf(rec.identity))) return;
     try {
       const cp = await this.enqueue<IsolateStateCheckpoint | null>(
@@ -884,7 +912,13 @@ export class SandboxWorkerClient {
     }
     const slot = this.slots[rec?.lane ?? 'interactive'];
     if (!slot.worker) return {};
-    return this.enqueue<Record<string, unknown>>(slot, 1, { type: 'getState', identity: canonical }, canonical, 1000);
+    return this.enqueue<Record<string, unknown>>(
+      slot,
+      1,
+      { type: 'getState', identity: canonical },
+      canonical,
+      1000,
+    );
   }
 
   async dispose(identity: StateIdentity): Promise<void> {
@@ -897,7 +931,13 @@ export class SandboxWorkerClient {
     slot.queue = slot.queue.filter((t) => t.identityKey !== key);
     if (!slot.worker) return;
     try {
-      await this.enqueue<boolean>(slot, 1, { type: 'dispose', identity: canonical }, canonical, 1000);
+      await this.enqueue<boolean>(
+        slot,
+        1,
+        { type: 'dispose', identity: canonical },
+        canonical,
+        1000,
+      );
     } catch {
       // ignore if worker already recycled
     }

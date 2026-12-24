@@ -29,4 +29,10 @@ public interface IShoppingAiApi {
     Response<Void> reject(String proposalId, Principal principal);
     /** 多模态以图搜商品：识别上传图片并在当前校内实时现货中检索匹配商品，不执行交易写入。 */
     Response<ImageSearchResponseDTO> imageSearch(ImageSearchRequestDTO request, Principal principal);
+    /** 查看当前登录用户生效的跨会话受控结构化偏好记忆胶囊。 */
+    Response<UserMemoryResponseDTO> userMemory(Principal principal);
+    /** 删除当前登录用户的单条跨会话偏好记忆胶囊。 */
+    Response<UserMemoryResponseDTO> deleteUserMemoryItem(String field, String value, Principal principal);
+    /** 清空当前登录用户的全部跨会话偏好记忆。 */
+    Response<UserMemoryResponseDTO> clearUserMemory(Principal principal);
 }

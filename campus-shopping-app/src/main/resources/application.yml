@@ -66,6 +66,10 @@ campus:
   ai:
     url: ${AI_SERVICE_URL:http://127.0.0.1:8100}
     service-key: ${AI_SERVICE_KEY:}
+    agent:
+      capability-secret: ${AI_AGENT_CAPABILITY_SECRET:}
+      java-tool-base-url: ${AI_JAVA_TOOL_BASE_URL:http://127.0.0.1:${server.port:8091}}
+      allow-empty-service-key: ${AI_AGENT_ALLOW_EMPTY_SERVICE_KEY:false}
     egress:
       base-ids: ${AI_EGRESS_BASE_IDS:}
       merchant-ids: ${AI_EGRESS_MERCHANT_IDS:}

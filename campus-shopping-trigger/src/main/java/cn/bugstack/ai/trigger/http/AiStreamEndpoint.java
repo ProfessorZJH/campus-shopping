@@ -447,6 +447,23 @@ public class AiStreamEndpoint implements SmartLifecycle {
             LongConsumer progressCb = bytes -> sendEvent(active, "progress", activeConversationId.get(), "FULL_RESPONSE", Map.of("bytes", bytes), null, false);
             AiUiStateVO uiState = toUiState(request.getUiState());
             BooleanSupplier clientCancelled = active.clientGone::get;
+            if (shopping.supportsAgentV5()) {
+                Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> agentEventCb = ev -> {
+                    if (ev == null || ev.type().isEmpty()) return;
+                    sendEvent(active, ev.type(), activeConversationId.get(), "AGENT_V5", ev.payload(), null, false);
+                };
+                ChatResult result = shopping.chatAgentStream(
+                    actor,
+                    request.getConversationId(),
+                    request.getQuestion(),
+                    uiState,
+                    readyCb,
+                    agentEventCb,
+                    clientCancelled
+                );
+                sendEvent(active, "done", result.conversationId(), "AGENT_V5", response(result), null, false);
+                return;
+            }
             ChatResult result = shopping.supportsStreamCancellation()
                 ? shopping.chatStream(
                       actor,

@@ -28,7 +28,11 @@ import type {
   VNode,
 } from './messages.ts';
 import { computeContentHash, validateRenderTree, validateStateIdentity } from './validator.ts';
-import { checkProtocolCompatibility, CURRENT_PROTOCOL_VERSION, PROTOCOL_VERSION_TAG } from './version.ts';
+import {
+  checkProtocolCompatibility,
+  CURRENT_PROTOCOL_VERSION,
+  PROTOCOL_VERSION_TAG,
+} from './version.ts';
 
 export type PatchRejectCode =
   | 'INVALID_STATE_IDENTITY'
@@ -104,7 +108,9 @@ export type HostReconcileResult =
     };
 
 function nowMs(): number {
-  return typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now();
+  return typeof globalThis.performance?.now === 'function'
+    ? globalThis.performance.now()
+    : Date.now();
 }
 
 function deepEqualValue(a: unknown, b: unknown): boolean {
@@ -461,7 +467,12 @@ export function applyPatches(
 
   if (patches.length === 0) {
     if (!baseTree) {
-      return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'Cannot apply empty patch without base tree', opIndex: -1 };
+      return {
+        ok: false,
+        code: 'MISSING_BASE_SNAPSHOT',
+        reason: 'Cannot apply empty patch without base tree',
+        opIndex: -1,
+      };
     }
     return {
       ok: true,
@@ -525,7 +536,10 @@ export function applyPatches(
     return node.children;
   };
 
-  const validateCandidateNode = (node: unknown, opIndex: number): { ok: true; value: VNode } | ApplyPatchesFailure => {
+  const validateCandidateNode = (
+    node: unknown,
+    opIndex: number,
+  ): { ok: true; value: VNode } | ApplyPatchesFailure => {
     if (shouldValidate) {
       const res = validateRenderTree(node);
       if (!res.ok) {
@@ -534,11 +548,21 @@ export function applyPatches(
       return { ok: true, value: res.value };
     }
     if (!node || typeof node !== 'object' || Array.isArray(node)) {
-      return { ok: false, code: 'INVALID_PATCH_OP', reason: 'Patch node must be an object', opIndex };
+      return {
+        ok: false,
+        code: 'INVALID_PATCH_OP',
+        reason: 'Patch node must be an object',
+        opIndex,
+      };
     }
     const rec = node as VNode;
     if (typeof rec.id !== 'string' || rec.id.length === 0 || typeof rec.component !== 'string') {
-      return { ok: false, code: 'INVALID_PATCH_OP', reason: 'Patch node missing id or component', opIndex };
+      return {
+        ok: false,
+        code: 'INVALID_PATCH_OP',
+        reason: 'Patch node missing id or component',
+        opIndex,
+      };
     }
     return { ok: true, value: cloneVNodeSubtree(rec) };
   };
@@ -546,7 +570,12 @@ export function applyPatches(
   for (let i = 0; i < patches.length; i++) {
     const patch = patches[i];
     if (!patch || typeof patch !== 'object' || typeof patch.op !== 'string') {
-      return { ok: false, code: 'INVALID_PATCH_OP', reason: `Malformed patch op at index ${i}`, opIndex: i };
+      return {
+        ok: false,
+        code: 'INVALID_PATCH_OP',
+        reason: `Malformed patch op at index ${i}`,
+        opIndex: i,
+      };
     }
 
     switch (patch.op) {
@@ -565,14 +594,34 @@ export function applyPatches(
 
       case 'UPDATE_PROPS': {
         if (!root) {
-          return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'No base tree for UPDATE_PROPS', opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_BASE_SNAPSHOT',
+            reason: 'No base tree for UPDATE_PROPS',
+            opIndex: i,
+          };
         }
-        if (typeof patch.nodeId !== 'string' || !patch.props || typeof patch.props !== 'object' || Array.isArray(patch.props)) {
-          return { ok: false, code: 'INVALID_PATCH_OP', reason: `Invalid UPDATE_PROPS payload at index ${i}`, opIndex: i };
+        if (
+          typeof patch.nodeId !== 'string' ||
+          !patch.props ||
+          typeof patch.props !== 'object' ||
+          Array.isArray(patch.props)
+        ) {
+          return {
+            ok: false,
+            code: 'INVALID_PATCH_OP',
+            reason: `Invalid UPDATE_PROPS payload at index ${i}`,
+            opIndex: i,
+          };
         }
         const path = findNodePath(root, patch.nodeId);
         if (!path) {
-          return { ok: false, code: 'MISSING_TARGET_NODE', reason: `UPDATE_PROPS target "${patch.nodeId}" not found`, opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_TARGET_NODE',
+            reason: `UPDATE_PROPS target "${patch.nodeId}" not found`,
+            opIndex: i,
+          };
         }
         if (shouldValidate) {
           const singleRes = validateRenderTree({
@@ -582,7 +631,12 @@ export function applyPatches(
             ...(patch.events ? { events: patch.events } : {}),
           });
           if (!singleRes.ok) {
-            return { ok: false, code: 'TREE_VALIDATION_FAILED', reason: singleRes.reason, opIndex: i };
+            return {
+              ok: false,
+              code: 'TREE_VALIDATION_FAILED',
+              reason: singleRes.reason,
+              opIndex: i,
+            };
           }
           const target = ensureClonedPath(path);
           target.props = singleRes.value.props;
@@ -604,14 +658,26 @@ export function applyPatches(
 
       case 'REMOVE_CHILD': {
         if (!root) {
-          return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'No base tree for REMOVE_CHILD', opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_BASE_SNAPSHOT',
+            reason: 'No base tree for REMOVE_CHILD',
+            opIndex: i,
+          };
         }
         const path = findNodePath(root, patch.parentId);
         if (!path) {
-          return { ok: false, code: 'MISSING_PARENT_NODE', reason: `REMOVE_CHILD parent "${patch.parentId}" not found`, opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_PARENT_NODE',
+            reason: `REMOVE_CHILD parent "${patch.parentId}" not found`,
+            opIndex: i,
+          };
         }
         const curParent = path[path.length - 1];
-        const idx = curParent.children ? curParent.children.findIndex((c) => c.id === patch.nodeId) : -1;
+        const idx = curParent.children
+          ? curParent.children.findIndex((c) => c.id === patch.nodeId)
+          : -1;
         if (idx === -1) {
           return {
             ok: false,
@@ -630,14 +696,28 @@ export function applyPatches(
 
       case 'REPLACE_NODE': {
         if (!root) {
-          return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'No base tree for REPLACE_NODE', opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_BASE_SNAPSHOT',
+            reason: 'No base tree for REPLACE_NODE',
+            opIndex: i,
+          };
         }
         const path = findNodePath(root, patch.parentId);
         if (!path) {
-          return { ok: false, code: 'MISSING_PARENT_NODE', reason: `REPLACE_NODE parent "${patch.parentId}" not found`, opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_PARENT_NODE',
+            reason: `REPLACE_NODE parent "${patch.parentId}" not found`,
+            opIndex: i,
+          };
         }
         const curChildren = path[path.length - 1].children ?? [];
-        if (!Number.isInteger(patch.index) || patch.index < 0 || patch.index >= curChildren.length) {
+        if (
+          !Number.isInteger(patch.index) ||
+          patch.index < 0 ||
+          patch.index >= curChildren.length
+        ) {
           return {
             ok: false,
             code: 'INVALID_CHILD_INDEX',
@@ -666,11 +746,21 @@ export function applyPatches(
 
       case 'INSERT_CHILD': {
         if (!root) {
-          return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'No base tree for INSERT_CHILD', opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_BASE_SNAPSHOT',
+            reason: 'No base tree for INSERT_CHILD',
+            opIndex: i,
+          };
         }
         const path = findNodePath(root, patch.parentId);
         if (!path) {
-          return { ok: false, code: 'MISSING_PARENT_NODE', reason: `INSERT_CHILD parent "${patch.parentId}" not found`, opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_PARENT_NODE',
+            reason: `INSERT_CHILD parent "${patch.parentId}" not found`,
+            opIndex: i,
+          };
         }
         const curChildren = path[path.length - 1].children ?? [];
         if (!Number.isInteger(patch.index) || patch.index < 0 || patch.index > curChildren.length) {
@@ -700,14 +790,29 @@ export function applyPatches(
 
       case 'REORDER_CHILDREN': {
         if (!root) {
-          return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'No base tree for REORDER_CHILDREN', opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_BASE_SNAPSHOT',
+            reason: 'No base tree for REORDER_CHILDREN',
+            opIndex: i,
+          };
         }
         if (!Array.isArray(patch.order)) {
-          return { ok: false, code: 'INVALID_REORDER_PERMUTATION', reason: 'REORDER_CHILDREN order must be an array', opIndex: i };
+          return {
+            ok: false,
+            code: 'INVALID_REORDER_PERMUTATION',
+            reason: 'REORDER_CHILDREN order must be an array',
+            opIndex: i,
+          };
         }
         const path = findNodePath(root, patch.parentId);
         if (!path) {
-          return { ok: false, code: 'MISSING_PARENT_NODE', reason: `REORDER_CHILDREN parent "${patch.parentId}" not found`, opIndex: i };
+          return {
+            ok: false,
+            code: 'MISSING_PARENT_NODE',
+            reason: `REORDER_CHILDREN parent "${patch.parentId}" not found`,
+            opIndex: i,
+          };
         }
         const curChildren = path[path.length - 1].children ?? [];
         if (patch.order.length !== curChildren.length) {
@@ -761,7 +866,12 @@ export function applyPatches(
   }
 
   if (!root) {
-    return { ok: false, code: 'MISSING_BASE_SNAPSHOT', reason: 'Resulting tree is null', opIndex: -1 };
+    return {
+      ok: false,
+      code: 'MISSING_BASE_SNAPSHOT',
+      reason: 'Resulting tree is null',
+      opIndex: -1,
+    };
   }
 
   if (shouldValidate) {
@@ -795,7 +905,10 @@ export function buildPatchEnvelope(
 ): RenderPatchEnvelope {
   const treeHash = instruction.treeHash ?? computeTreeHash(instruction.tree);
   const baseRenderSequence = instruction.baseRenderSequence ?? 0;
-  const forceSnapshot = options?.forceSnapshot === true || baseRenderSequence === 0 || instruction.patchMode === 'snapshot';
+  const forceSnapshot =
+    options?.forceSnapshot === true ||
+    baseRenderSequence === 0 ||
+    instruction.patchMode === 'snapshot';
   const kind = forceSnapshot ? 'snapshot' : 'patch';
 
   const envelope: RenderPatchEnvelope = {
@@ -812,7 +925,8 @@ export function buildPatchEnvelope(
       ? { skippedVersions: instruction.skippedVersions }
       : {}),
     ...(kind === 'snapshot' ? { tree: instruction.tree } : {}),
-    patches: kind === 'snapshot' ? [{ op: 'REPLACE_ROOT', node: instruction.tree }] : instruction.patches,
+    patches:
+      kind === 'snapshot' ? [{ op: 'REPLACE_ROOT', node: instruction.tree }] : instruction.patches,
     activeEventIds: instruction.activeEventIds,
     reconcileStats: instruction.reconcileStats,
     executionMs: instruction.executionMs,
@@ -913,7 +1027,8 @@ export class HostReconciler {
     if (!compat.compatible) {
       return {
         ok: false,
-        code: compat.level === 'invalid' ? 'INVALID_PROTOCOL_VERSION' : 'INCOMPATIBLE_PROTOCOL_VERSION',
+        code:
+          compat.level === 'invalid' ? 'INVALID_PROTOCOL_VERSION' : 'INCOMPATIBLE_PROTOCOL_VERSION',
         reason: compat.reason,
         requiresSnapshot: false,
         preservedLastValid: this.tree !== null,
@@ -1027,7 +1142,9 @@ export class HostReconciler {
         };
       }
 
-      const nextActive = new Set<string>(Array.isArray(envelope.activeEventIds) ? envelope.activeEventIds : []);
+      const nextActive = new Set<string>(
+        Array.isArray(envelope.activeEventIds) ? envelope.activeEventIds : [],
+      );
       this.rememberRevokedEvents(nextActive);
       // Newly restored snapshot events are authoritative again (e.g. Worker crash recovery baseline)
       for (const evt of nextActive) this.revokedEventIds.delete(evt);
@@ -1115,7 +1232,9 @@ export class HostReconciler {
       };
     }
 
-    const nextActive = new Set<string>(Array.isArray(envelope.activeEventIds) ? envelope.activeEventIds : []);
+    const nextActive = new Set<string>(
+      Array.isArray(envelope.activeEventIds) ? envelope.activeEventIds : [],
+    );
     this.rememberRevokedEvents(nextActive);
     for (const evt of nextActive) this.revokedEventIds.delete(evt);
 

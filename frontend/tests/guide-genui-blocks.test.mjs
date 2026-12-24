@@ -280,7 +280,6 @@ test('controlled GenUI component registry strictly allows whitelisted components
     'clarify_selector',
     'compare_matrix',
     'intelligent_ui',
-    'omega_ui',
     'order_status',
     'proposal_cards',
   ]);

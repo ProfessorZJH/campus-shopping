@@ -381,6 +381,25 @@ class UiState(BaseModel):
     activeCanvasTab: Optional[str] = None
 
 
+class AgentHistoryItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=3000)
+    turnSummary: dict[str, Any] | None = None
+
+
+class AgentTurnRequest(StrictModel):
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[AgentHistoryItem] = Field(default_factory=list, max_length=32)
+    rollingSummary: dict[str, Any] | None = None
+    userPreferences: dict[str, Any] | None = None
+    uiCanvasState: dict[str, Any] | None = None
+    javaToolBaseUrl: str = Field(min_length=8, max_length=256)
+    capabilityToken: str = Field(min_length=8, max_length=2048)
+    nonPublicTitles: list[str] = Field(default_factory=list, max_length=200)
+    enableIntelligentUi: bool = True
+
+
 class QueryRequest(StrictModel):
     externalDocumentIds: list[str] = Field(default_factory=list, max_length=1000)
     question: str = Field(min_length=1, max_length=2000)
@@ -1259,6 +1278,217 @@ def create_app(settings: Settings | None = None):
             finally:
                 stopped.set()
                 _cancel_pending()
+                if not started:
+                    release_gate()
+
+        try:
+            return _GuardedStreamingResponse(
+                generate(),
+                on_close=on_stream_exit,
+                media_type="text/event-stream",
+                headers=_SSE_HEADERS,
+            )
+        except Exception:
+            release_gate()
+            raise
+
+    @app.post("/v1/agent/run", dependencies=[Depends(authorized)])
+    def agent_run(request: AgentTurnRequest, http_request: Request):
+        from .agent_loop import run_agent_turn
+        from .intelligent_ui import build_locked_intelligent_ui_program
+        from .tool_rpc_client import JavaToolRpcClient
+
+        deadline_sec = _parse_deadline_seconds(http_request)
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "推理服务繁忙")
+        deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
+        try:
+            rpc = JavaToolRpcClient(
+                base_url=request.javaToolBaseUrl,
+                service_key=settings.api_key,
+                capability_token=request.capabilityToken,
+            )
+
+            def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+                payload = dict(args)
+                if tool_name == "search_catalog":
+                    try:
+                        sem = products.search(str(args.get("query") or ""), limit=24)
+                        if isinstance(sem, dict) and isinstance(sem.get("productIds"), list) and sem["productIds"]:
+                            payload["semanticProductIds"] = [str(pid) for pid in sem["productIds"] if pid]
+                    except Exception:
+                        pass
+                elif tool_name == "get_user_context" and request.uiCanvasState is not None:
+                    payload["uiCanvasState"] = request.uiCanvasState
+                return rpc.call_tool(tool_name, payload)
+
+            iui_fn = (
+                (lambda draft, q: build_locked_intelligent_ui_program(store.provider, draft, q))
+                if request.enableIntelligentUi
+                else None
+            )
+            res = run_agent_turn(
+                provider=store.provider,
+                tool_executor=_exec_tool,
+                question=request.question,
+                history=[h.model_dump(exclude_none=True) for h in request.history],
+                rolling_summary=request.rollingSummary,
+                user_preferences=request.userPreferences,
+                ui_canvas_state=request.uiCanvasState,
+                non_public_titles=set(request.nonPublicTitles),
+                iui_builder=iui_fn,
+            )
+            return {
+                "answer": res.answer,
+                "mode": res.mode,
+                "lockedDraft": res.locked_draft,
+                "artifacts": res.artifacts,
+                "citations": res.citations,
+                "toolTrace": res.tool_trace,
+                "turnSummary": res.turn_summary,
+                "thoughtSummary": res.thought_summary,
+                "diagnostics": res.diagnostics,
+                "latencyMs": res.latency_ms,
+            }
+        except Exception as error:
+            failure("agent.run", error)
+            raise HTTPException(503, "导购推理服务暂不可用") from None
+        finally:
+            if deadline_tok is not None:
+                request_deadline_mono.reset(deadline_tok)
+            gate.release()
+
+    @app.post("/v1/agent/stream", dependencies=[Depends(authorized)])
+    async def agent_stream(request: AgentTurnRequest, http_request: Request):
+        from .agent_loop import AgentTurnCancelled, run_agent_turn
+        from .intelligent_ui import build_locked_intelligent_ui_program
+        from .tool_rpc_client import JavaToolRpcClient
+
+        header_deadline_sec = _parse_deadline_seconds(http_request)
+        stream_deadline_mono = (time.monotonic() + header_deadline_sec) if header_deadline_sec is not None else None
+        if not gate.acquire(blocking=False):
+            raise HTTPException(429, "推理服务繁忙")
+
+        release_lock = threading.Lock()
+        released = False
+
+        def release_gate():
+            nonlocal released
+            with release_lock:
+                if not released:
+                    released = True
+                    gate.release()
+
+        stopped = threading.Event()
+        started = False
+
+        async def on_stream_exit():
+            stopped.set()
+            if not started:
+                release_gate()
+
+        def format_sse(name: str, payload: Any) -> str:
+            safe_name = name if isinstance(name, str) and _SAFE_SSE_EVENT_RE.fullmatch(name) else "failed"
+            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            encoded = encoded.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            return f"event: {safe_name}\ndata: {encoded}\n\n"
+
+        async def generate():
+            nonlocal started
+            loop = asyncio.get_running_loop()
+            queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
+
+            def publish(ev_name: str, payload: Any) -> None:
+                if not stopped.is_set():
+                    loop.call_soon_threadsafe(queue.put_nowait, (ev_name, payload))
+
+            def work():
+                deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
+                try:
+                    rpc = JavaToolRpcClient(
+                        base_url=request.javaToolBaseUrl,
+                        service_key=settings.api_key,
+                        capability_token=request.capabilityToken,
+                    )
+
+                    def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+                        payload = dict(args)
+                        if tool_name == "search_catalog":
+                            try:
+                                sem = products.search(str(args.get("query") or ""), limit=24)
+                                if isinstance(sem, dict) and isinstance(sem.get("productIds"), list) and sem["productIds"]:
+                                    payload["semanticProductIds"] = [str(pid) for pid in sem["productIds"] if pid]
+                            except Exception:
+                                pass
+                        elif tool_name == "get_user_context" and request.uiCanvasState is not None:
+                            payload["uiCanvasState"] = request.uiCanvasState
+                        return rpc.call_tool(tool_name, payload)
+
+                    iui_fn = (
+                        (lambda draft, q: build_locked_intelligent_ui_program(store.provider, draft, q))
+                        if request.enableIntelligentUi
+                        else None
+                    )
+                    res = run_agent_turn(
+                        provider=store.provider,
+                        tool_executor=_exec_tool,
+                        question=request.question,
+                        history=[h.model_dump(exclude_none=True) for h in request.history],
+                        rolling_summary=request.rollingSummary,
+                        user_preferences=request.userPreferences,
+                        ui_canvas_state=request.uiCanvasState,
+                        non_public_titles=set(request.nonPublicTitles),
+                        emit_event=publish,
+                        cancel_event=stopped,
+                        iui_builder=iui_fn,
+                    )
+                    publish("done", {
+                        "answer": res.answer,
+                        "mode": res.mode,
+                        "lockedDraft": res.locked_draft,
+                        "artifacts": res.artifacts,
+                        "citations": res.citations,
+                        "toolTrace": res.tool_trace,
+                        "turnSummary": res.turn_summary,
+                        "thoughtSummary": res.thought_summary,
+                        "diagnostics": res.diagnostics,
+                        "latencyMs": res.latency_ms,
+                    })
+                except AgentTurnCancelled:
+                    if not stopped.is_set():
+                        publish("failed", {"errorCode": "CANCELLED"})
+                except Exception as error:
+                    failure("agent.stream", error)
+                    publish("failed", {"errorCode": "AI_UNAVAILABLE"})
+                finally:
+                    if deadline_tok is not None:
+                        request_deadline_mono.reset(deadline_tok)
+                    release_gate()
+                    loop.call_soon_threadsafe(queue.put_nowait, None)
+
+            try:
+                if await _safe_is_disconnected(http_request):
+                    stopped.set()
+                    return
+                ctx = contextvars.copy_context()
+                threading.Thread(target=ctx.run, args=(work,), name="ai-agent-stream", daemon=True).start()
+                started = True
+                while True:
+                    if await _safe_is_disconnected(http_request):
+                        stopped.set()
+                        break
+                    try:
+                        item = await asyncio.wait_for(queue.get(), timeout=0.1)
+                    except asyncio.TimeoutError:
+                        continue
+                    if item is None:
+                        break
+                    yield format_sse(item[0], item[1])
+            except (asyncio.CancelledError, ClientDisconnect):
+                stopped.set()
+                raise
+            finally:
+                stopped.set()
                 if not started:
                     release_gate()
 

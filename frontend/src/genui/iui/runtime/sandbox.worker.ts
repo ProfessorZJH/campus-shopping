@@ -11,15 +11,36 @@ import {
   type RuntimeLimits,
   type StateIdentity,
 } from '../protocol/index.ts';
-import { QuickJsSandboxHost, type IsolateStateCheckpoint, type SandboxResult } from './quickjsSandbox.ts';
+import {
+  QuickJsSandboxHost,
+  type IsolateStateCheckpoint,
+  type SandboxResult,
+} from './quickjsSandbox.ts';
 
 export type WorkerRequest =
   | { id: number; type: 'init'; limits?: RuntimeLimits }
   | { id: number; type: 'ping' }
-  | { id: number; type: 'loadProgram'; update: ProgramUpdate; limits?: RuntimeLimits; deliveryMode?: PatchDeliveryMode }
+  | {
+      id: number;
+      type: 'loadProgram';
+      update: ProgramUpdate;
+      limits?: RuntimeLimits;
+      deliveryMode?: PatchDeliveryMode;
+    }
   | { id: number; type: 'dispatchEvent'; dispatch: EventDispatch; deliveryMode?: PatchDeliveryMode }
-  | { id: number; type: 'patchAsyncResource'; patch: AsyncResourcePatch; deliveryMode?: PatchDeliveryMode }
-  | { id: number; type: 'setAuthority'; identity: StateIdentity; authority: Record<string, unknown>; deliveryMode?: PatchDeliveryMode }
+  | {
+      id: number;
+      type: 'patchAsyncResource';
+      patch: AsyncResourcePatch;
+      deliveryMode?: PatchDeliveryMode;
+    }
+  | {
+      id: number;
+      type: 'setAuthority';
+      identity: StateIdentity;
+      authority: Record<string, unknown>;
+      deliveryMode?: PatchDeliveryMode;
+    }
   | { id: number; type: 'requestSnapshot'; identity: StateIdentity }
   | { id: number; type: 'getState'; identity: StateIdentity }
   | { id: number; type: 'exportCheckpoint'; identity: StateIdentity }
@@ -36,8 +57,18 @@ export type WorkerRequest =
   | { id: number; type: 'dispose'; identity: StateIdentity };
 
 export type WorkerResponse =
-  | { id: number; ok: true; data: unknown; workerStats?: { activeIsolates: number; cumulativeIsolates: number } }
-  | { id: number; ok: false; error: RuntimeError; workerStats?: { activeIsolates: number; cumulativeIsolates: number } };
+  | {
+      id: number;
+      ok: true;
+      data: unknown;
+      workerStats?: { activeIsolates: number; cumulativeIsolates: number };
+    }
+  | {
+      id: number;
+      ok: false;
+      error: RuntimeError;
+      workerStats?: { activeIsolates: number; cumulativeIsolates: number };
+    };
 
 const WORKER_SYS_IDENTITY = createStateIdentity({
   conversationId: 'system',
@@ -89,7 +120,10 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'loadProgram': {
         const res: SandboxResult<RenderInstruction> = host.loadProgram(req.update, req.limits);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) {
           const data = req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
           reply({ id: req.id, ok: true, data, workerStats: updatedStats });
@@ -100,7 +134,10 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'dispatchEvent': {
         const res = host.dispatchEvent(req.dispatch);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) {
           const data = req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
           reply({ id: req.id, ok: true, data, workerStats: updatedStats });
@@ -111,9 +148,13 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'patchAsyncResource': {
         const res = host.patchAsyncResource(req.patch);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) {
-          const data = res.value && req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
+          const data =
+            res.value && req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
           reply({ id: req.id, ok: true, data, workerStats: updatedStats });
         } else {
           reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
@@ -122,9 +163,13 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'setAuthority': {
         const res = host.setAuthority(req.identity, req.authority);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) {
-          const data = res.value && req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
+          const data =
+            res.value && req.deliveryMode === 'patch' ? buildPatchEnvelope(res.value) : res.value;
           reply({ id: req.id, ok: true, data, workerStats: updatedStats });
         } else {
           reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
@@ -133,7 +178,10 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'requestSnapshot': {
         const res = host.getSnapshotEnvelope(req.identity);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) reply({ id: req.id, ok: true, data: res.value, workerStats: updatedStats });
         else reply({ id: req.id, ok: false, error: res.error, workerStats: updatedStats });
         break;
@@ -150,7 +198,10 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
         const res = host.restoreFromCheckpoint(req.checkpoint, req.program, req.limits, {
           minRenderSequence: req.minRenderSequence,
         });
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         if (res.ok) {
           const data =
             req.deliveryMode === 'patch'
@@ -164,13 +215,19 @@ self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
       }
       case 'hibernate': {
         const cp = host.hibernate(req.identity);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         reply({ id: req.id, ok: true, data: cp, workerStats: updatedStats });
         break;
       }
       case 'dispose': {
         const disposed = host.dispose(req.identity);
-        const updatedStats = { activeIsolates: host.activeIsolateCount, cumulativeIsolates: host.cumulativeIsolatesCreated };
+        const updatedStats = {
+          activeIsolates: host.activeIsolateCount,
+          cumulativeIsolates: host.cumulativeIsolatesCreated,
+        };
         reply({ id: req.id, ok: true, data: disposed, workerStats: updatedStats });
         break;
       }

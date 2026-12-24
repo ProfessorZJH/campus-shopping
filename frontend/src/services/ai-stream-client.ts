@@ -84,6 +84,20 @@ export interface AiStreamTurnOptions {
   onReset?: (event: AiStreamResetEvent) => void;
   onBlocksChange?: (blocks: GenUiBlock[]) => void;
   onBlockEvent?: (event: string, data: Record<string, unknown>, blocks: GenUiBlock[]) => void;
+  onThoughtDelta?: (chunk: string, accumulated: string) => void;
+  onToolCall?: (event: { callId: string; tool: string; label: string }) => void;
+  onToolResult?: (event: {
+    callId: string;
+    tool: string;
+    summary: string;
+    durationMs?: number;
+    status: string;
+  }) => void;
+  onArtifactLocked?: (event: {
+    draftId: string | null;
+    artifactType: string;
+    payload: Record<string, unknown>;
+  }) => void;
   onCompleted?: (
     answerPayload: ChatResponse & { blocks?: GenUiBlock[] | null },
     meta: {
@@ -132,6 +146,9 @@ export interface AiStreamClient {
       signal?: AbortSignal;
     },
   ) => Promise<unknown>;
+  loadUserMemory?: (options?: { signal?: AbortSignal }) => Promise<unknown>;
+  deleteUserMemoryItem?: (field: string, value?: string) => Promise<unknown>;
+  clearUserMemory?: () => Promise<unknown>;
 }
 
 export interface AiStreamClientDeps {
@@ -199,6 +216,15 @@ export function createAiStreamClient(deps: AiStreamClientDeps = {}): AiStreamCli
         conversationId,
         options as unknown as Parameters<typeof transport.loadSnapshot>[1],
       );
+    },
+    loadUserMemory(options?: { signal?: AbortSignal }) {
+      return transport.loadUserMemory(options);
+    },
+    deleteUserMemoryItem(field: string, value = '') {
+      return transport.deleteUserMemoryItem(field, value);
+    },
+    clearUserMemory() {
+      return transport.clearUserMemory();
     },
   };
 }

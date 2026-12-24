@@ -26,7 +26,11 @@ export function isValidIdentitySegment(value: unknown): value is string {
   return typeof value === 'string' && IDENTITY_SEGMENT_RE.test(value);
 }
 
-export function buildDefaultStateNamespace(conversationId: string, messageId: string, instanceId: string): string {
+export function buildDefaultStateNamespace(
+  conversationId: string,
+  messageId: string,
+  instanceId: string,
+): string {
   return `${conversationId}::${messageId}::${instanceId}`;
 }
 
@@ -39,7 +43,9 @@ export function createStateIdentity(input: {
 }): StateIdentity {
   const instanceId = input.instanceId ?? 'inst-1';
   if (!isValidIdentitySegment(input.conversationId)) {
-    throw new Error(`INVALID_STATE_IDENTITY: invalid conversationId "${String(input.conversationId)}"`);
+    throw new Error(
+      `INVALID_STATE_IDENTITY: invalid conversationId "${String(input.conversationId)}"`,
+    );
   }
   if (!isValidIdentitySegment(input.messageId)) {
     throw new Error(`INVALID_STATE_IDENTITY: invalid messageId "${String(input.messageId)}"`);
@@ -51,24 +57,30 @@ export function createStateIdentity(input: {
     throw new Error(`INVALID_STATE_IDENTITY: invalid tenantId "${String(input.tenantId)}"`);
   }
   const stateNamespace =
-    input.stateNamespace ?? buildDefaultStateNamespace(input.conversationId, input.messageId, instanceId);
-  if (typeof stateNamespace !== 'string' || stateNamespace.length === 0 || stateNamespace.length > 320) {
+    input.stateNamespace ??
+    buildDefaultStateNamespace(input.conversationId, input.messageId, instanceId);
+  if (
+    typeof stateNamespace !== 'string' ||
+    stateNamespace.length === 0 ||
+    stateNamespace.length > 320
+  ) {
     throw new Error(`INVALID_STATE_IDENTITY: invalid stateNamespace`);
   }
-  const out: StateIdentity = input.tenantId !== undefined
-    ? {
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        messageId: input.messageId,
-        instanceId,
-        stateNamespace,
-      }
-    : {
-        conversationId: input.conversationId,
-        messageId: input.messageId,
-        instanceId,
-        stateNamespace,
-      };
+  const out: StateIdentity =
+    input.tenantId !== undefined
+      ? {
+          tenantId: input.tenantId,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          instanceId,
+          stateNamespace,
+        }
+      : {
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          instanceId,
+          stateNamespace,
+        };
   return Object.freeze(out);
 }
 
@@ -94,7 +106,8 @@ export function isSameStateIdentity(a: StateIdentity, b: StateIdentity): boolean
 
 export function isSameMessage(a: StateIdentity, b: StateIdentity): boolean {
   return (
-    (a.tenantId === undefined ? null : a.tenantId) === (b.tenantId === undefined ? null : b.tenantId) &&
+    (a.tenantId === undefined ? null : a.tenantId) ===
+      (b.tenantId === undefined ? null : b.tenantId) &&
     a.conversationId === b.conversationId &&
     a.messageId === b.messageId
   );

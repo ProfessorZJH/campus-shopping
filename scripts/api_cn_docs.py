@@ -223,6 +223,9 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
     'GET /api/v1/ai/conversations/{conversationId}/proposals': ('获取会话关联的加购提案列表', '返回指定导购会话下生成的商品推荐提案及其状态与有效期。'),
     'GET /api/v1/ai/conversations/{conversationId}/turn/status': ('查询会话当前轮次执行状态', '用于流式断线轮询恢复，返回 IDLE/RUNNING/CANCELING 等状态（不暴露内部租约令牌）。'),
     'POST /api/v1/ai/conversations/{conversationId}/turn/cancel': ('请求取消当前进行中的导购轮次', '跨实例标记取消意图，防止已取消轮次的迟到结果写入会话。'),
+    'GET /api/v1/ai/memory': ('查询我的跨会话偏好记忆胶囊', '返回当前登录用户已生效的受控白名单偏好记忆槽位（忌口、口味、自提片区、常见预算与排除词元），严格按本人隔离。'),
+    'DELETE /api/v1/ai/memory/items': ('删除单条偏好记忆胶囊', '按指定槽位与值删除当前登录用户的单条跨会话偏好记忆，删除后后续导购轮次立即不再生效。'),
+    'DELETE /api/v1/ai/memory': ('清空我的跨会话偏好记忆', '清空当前登录用户的全部跨会话偏好记忆槽位。'),
     'POST /api/v1/ai/proposals/{proposalId}/confirm': ('确认 AI 推荐提案并原子加购', '由用户显式确认勾选 SKU，Java 重新核验实时价格、库存与上架状态后原子加入购物车（10 分钟有效，同选重放幂等）。'),
     'POST /api/v1/ai/proposals/{proposalId}/reject': ('拒绝 AI 推荐提案', '将待确认提案标记为已拒绝，不再允许后续确认加购。'),
     'POST /api/v1/ai/debug/retrieval': ('知识库检索命中调试', '仅限具备知识管理权限的商户/平台成员测试已发布文档召回效果，不写入导购会话历史。'),
@@ -243,6 +246,8 @@ ROUTE_DOCS: dict[str, tuple[str, str]] = {
 
 # 公共请求参数（path / query / header）中文说明
 PARAM_DOCS: dict[str, str] = {
+    'field': '要删除的偏好记忆白名单槽位键名（dietaryExclusions / tastePreferences / defaultPickupZone / typicalBudget / dislikedTerms）',
+    'value': '要删除的偏好记忆槽位值（清空片区或预算区间时可传空字符串）',
     'action': '审计动作编码精确筛选（如 REFUND_APPROVED / MERCHANT_SUSPENDED）',
     'applicationId': '商户入驻申请 ID（UUID）',
     'availableBelow': '低库存过滤阈值：仅返回可售库存小于等于该值的 SKU',
@@ -370,6 +375,7 @@ DTO_DESCRIPTIONS: dict[str, str] = {
     'SubmitMerchantApplicationRequestDTO': '商户入驻申请请求体',
     'SubmitMerchantApplicationResponseDTO': '商户入驻申请受理响应',
     'TokenResponseDTO': '买家自提凭证、6 位短码与二维码载荷响应',
+    'UserMemoryResponseDTO': '跨会话受控结构化买家偏好记忆响应',
     'UiStateDTO': 'AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）',
     'VerifyPickupRequestDTO': '商户自提核销请求体',
     'WorkspaceResponseDTO': '用户多身份工作台权限聚合响应',
@@ -704,6 +710,14 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'RecommendationReasonDTO.code': '推荐归因编码（CATEGORY_PREFERENCE / ATTRIBUTE_MATCH / CO_PURCHASE / RECENT_HOT / NEW_ITEM_EXPLORE / DAYPART_AFFINITY / COLD_START_POPULAR）',
     'RecommendationReasonDTO.label': '推荐卡片短角标（2～6 字，如“0糖匹配”“新品尝鲜”“共购相似”）',
     'RecommendationReasonDTO.detail': '基于真实交互、商品属性或库存事实生成的简洁可解释推荐说明',
+    'UserMemoryResponseDTO.dietaryExclusions': '饮食忌口白名单枚举列表（如 spicy / dairy / nuts 等）',
+    'UserMemoryResponseDTO.tastePreferences': '口味偏好白名单枚举列表（如 sugar_free / low_sugar 等）',
+    'UserMemoryResponseDTO.defaultPickupZone': '常用校内自提片区名称（为空表示未设置）',
+    'UserMemoryResponseDTO.typicalBudgetMinCent': '常见采购预算下限（单位：分，未设置时为 null）',
+    'UserMemoryResponseDTO.typicalBudgetMaxCent': '常见采购预算上限（单位：分，未设置时为 null）',
+    'UserMemoryResponseDTO.dislikedTerms': '用户明确排除的受控短词元列表（最多 10 项，严禁包含指令文本）',
+    'UserMemoryResponseDTO.version': '偏好记忆乐观锁版本号（无记录时为 0）',
+    'UserMemoryResponseDTO.updatedAt': '偏好记忆最近更新时间（未写入时为 null）',
 }
 
 

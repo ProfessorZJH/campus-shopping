@@ -67,7 +67,7 @@ flowchart TB
 
 ### 2.2 Track 3B：AI 流式传输与下游网关韧性加固
 
-- **架构演进**：[AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java)、[AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java)、`DownstreamCircuitBreaker.java`（后于 Phase 1.2 演进为 [GatewayCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/GatewayCircuitBreaker.java)）、[ShoppingAiCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java) 与 [CandidateResolver.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/CandidateResolver.java) 协同强化两阶段流式导购（详见 [SDD-AI-STREAMING-13.md](../specs/SDD-AI-STREAMING-13.md)）。
+- **架构演进**：[AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java)、[AiGatewayService.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiGatewayService.java)、`DownstreamCircuitBreaker.java`（后于 Phase 1.2 演进为 [GatewayCircuitBreaker.java](../../campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/GatewayCircuitBreaker.java)）、[ShoppingAiCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java) 与 `CandidateResolver.java`（已于 ADR-028 移除） 协同强化两阶段流式导购（详见 [SDD-AI-STREAMING-13.md](../specs/SDD-AI-STREAMING-13.md)）。
 - **关键不变量**：
   1. `StreamChunkQueue` 维持 64 窗口异步背压、UTF-8 跨网络分片流式解码与单行 65536 字符 / 单事件 1,000,000 字符内存护栏；任何中途断流、畸形 JSON 帧或 `failed` 事件均立即取消底层订阅并归还 [IAiResourceRepository.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/adapter/repository/IAiResourceRepository.java) 准入槽位。
   2. `DownstreamCircuitBreaker` 按 `recall`、`query`、`product_search`、`index` 四类能力独立维护滑动窗口熔断与 `HALF_OPEN` 单探测并发门控；400/422 输入拒绝经 `releaseNeutral` 释放，不误触发下游健康熔断。
@@ -90,7 +90,7 @@ flowchart TB
 
 ### 2.6 Track 3F：Python 原理级 RAG 检索精度增强
 
-- **架构演进**：在 [retrieval.py](../../ai-service/app/retrieval.py)、[ranking.py](../../ai-service/app/ranking.py)、[reranker.py](../../ai-service/app/reranker.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py)、[constraint_solver.py](../../ai-service/app/constraint_solver.py) 与 [engine.py](../../ai-service/app/engine.py) 中深化混合检索与约束过滤精度（设计细节见 [rag-design.md](../ai/rag-design.md)）。
+- **架构演进**：在 [retrieval.py](../../ai-service/app/retrieval.py)、[ranking.py](../../ai-service/app/ranking.py)、[reranker.py](../../ai-service/app/reranker.py)、`slot_tracker.py`（已于 ADR-028 移除）、`constraint_solver.py`（已于 ADR-028 移除） 与 [engine.py](../../ai-service/app/engine.py) 中深化混合检索与约束过滤精度（设计细节见 [rag-design.md](../ai/rag-design.md)）。
 - **关键不变量**：多轮对话预算、规格偏好/排除与套餐组合意图经确定性槽位状态机提取；通道加权 RRF、零依赖交叉特征重排与品类多样性 MMR 排序仅产出检索候选与推荐建议，最终可售性、实时价格与可用库存始终由 Java + MySQL 核验裁决。
 
 ### 2.7 Track 3G：Python 供应商、Milvus 与受控 Agent 运行时韧性

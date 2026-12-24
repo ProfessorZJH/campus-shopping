@@ -10,6 +10,7 @@ import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
+import MemoryChipsBar from '../components/MemoryChipsBar.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import { api } from '../services/api.js';
 import {
@@ -223,6 +224,7 @@ export default {
     GuideConversation,
     GuideHistory,
     GuidePreviewStrip,
+    MemoryChipsBar,
     HomeImageSearchModal,
   },
   setup() {
@@ -236,6 +238,40 @@ export default {
     const highlightedSkuId = ref('');
     const highlightedCiteId = ref('');
     const itemQuantities = ref({});
+    const userMemory = ref(null);
+    const liveThoughtText = ref('');
+    const liveToolSteps = ref([]);
+
+    const refreshUserMemory = async () => {
+      if (!store.user) {
+        userMemory.value = null;
+        return;
+      }
+      try {
+        const res = await conversationTransport.loadUserMemory?.();
+        userMemory.value = res || null;
+      } catch {
+        // 记忆加载失败不阻塞主导购链路
+      }
+    };
+
+    const onRemoveMemoryItem = async ({ field, value }) => {
+      try {
+        const res = await conversationTransport.deleteUserMemoryItem?.(field, value);
+        userMemory.value = res || null;
+      } catch {
+        // 静默兜底
+      }
+    };
+
+    const onClearMemory = async () => {
+      try {
+        const res = await conversationTransport.clearUserMemory?.();
+        userMemory.value = res || null;
+      } catch {
+        // 静默兜底
+      }
+    };
 
     const sidebarCollapsed = ref(false);
     const mobileDrawerOpen = ref(false);
@@ -846,6 +882,7 @@ export default {
         loadHistory();
         ensureMerchantsLoaded();
         syncCartBadgeCount();
+        refreshUserMemory();
       }
       if (preview) {
         messages.value = DEMO_CHAT.map((m, idx) => ({
@@ -1529,12 +1566,66 @@ export default {
           controller.signal,
         );
         if (!isTurnCurrent(stamp, identity, actor)) return;
+        liveThoughtText.value = '';
+        liveToolSteps.value = [];
         const result = await conversationTransport.streamTurn({
           question: text,
           conversationId: store.conversationId || null,
           uiState: liveUiState,
           signal: controller.signal,
           isCurrent: () => isTurnCurrent(stamp, identity, actor),
+          onThoughtDelta: (_chunk, accumulated) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveThoughtText.value = accumulated;
+          },
+          onToolCall: (ev) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveToolSteps.value = [
+              ...liveToolSteps.value,
+              {
+                callId: ev.callId,
+                tool: ev.tool,
+                label: ev.label || ev.tool,
+                status: 'running',
+              },
+            ];
+          },
+          onToolResult: (ev) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveToolSteps.value = liveToolSteps.value.map((step) =>
+              step.callId && ev.callId && step.callId === ev.callId
+                ? {
+                    ...step,
+                    summary: ev.summary,
+                    durationMs: ev.durationMs,
+                    status: ev.status || 'ok',
+                  }
+                : step,
+            );
+          },
+          onArtifactLocked: (artEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            const payload = artEvent?.payload || {};
+            if (Array.isArray(payload.items) && payload.items.length > 0) {
+              previewItems.value = payload.items;
+              liveHasPendingProposalUi.value = true;
+            }
+            if (Array.isArray(payload.citations) && payload.citations.length > 0) {
+              previewCitations.value = payload.citations;
+            }
+            if (artEvent?.artifactType === 'intelligent_ui' && payload.program) {
+              liveBlockPacer.pushBlocks([
+                {
+                  id: `blk-iui-${artEvent.draftId || 'locked'}`,
+                  index: 0,
+                  kind: 'ui',
+                  component: 'intelligent_ui',
+                  status: 'hydrated',
+                  props: payload,
+                },
+              ]);
+            }
+          },
           onConversationId: (id) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamConversationId = id;
@@ -1579,7 +1670,6 @@ export default {
                   b.kind === 'ui' &&
                   (b.component === 'proposal_cards' ||
                     b.component === 'compare_matrix' ||
-                    b.component === 'omega_ui' ||
                     b.component === 'intelligent_ui'),
               )
             ) {
@@ -1605,7 +1695,6 @@ export default {
                 b.kind === 'ui' &&
                 (b.component === 'proposal_cards' ||
                   b.component === 'compare_matrix' ||
-                  b.component === 'omega_ui' ||
                   b.component === 'intelligent_ui'),
             );
             const hasReplacementBlocks = replacementBlocks.length > 0;
@@ -2717,6 +2806,12 @@ export default {
       stageCandidateCount,
       stageMerchantCount,
       stageTrail,
+      liveThoughtText,
+      liveToolSteps,
+      userMemory,
+      refreshUserMemory,
+      onRemoveMemoryItem,
+      onClearMemory,
       streamingText,
       displayedStreamingText,
       streamingGenUiBlocks,
@@ -2990,6 +3085,8 @@ export default {
             :stage-candidate-count="stageCandidateCount"
             :stage-merchant-count="stageMerchantCount"
             :stage-trail="stageTrail"
+            :live-thought-text="liveThoughtText"
+            :live-tool-steps="liveToolSteps"
             :streaming-text="displayedStreamingText"
             :streaming-gen-ui-blocks="streamingGenUiBlocks"
             :live-has-pending-proposal-ui="liveHasPendingProposalUi"
@@ -3071,6 +3168,12 @@ export default {
           </div>
 
           <div class="guide-composer-inner">
+            <MemoryChipsBar
+              v-if="userMemory"
+              :memory="userMemory"
+              @remove="onRemoveMemoryItem"
+              @clear="onClearMemory"
+            />
             <GuideComposer
               ref="composerRef"
               v-model="input"

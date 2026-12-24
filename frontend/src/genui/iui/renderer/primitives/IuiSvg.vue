@@ -73,7 +73,8 @@ const KEBAB_ATTR: Record<string, string> = {
   dominantBaseline: 'dominant-baseline',
 };
 
-const UNSAFE_PAINT_RE = /(?:url\s*\(\s*['"]?\s*(?:https?:|data:|javascript:|vbscript:)|expression\s*\(|javascript\s*:)/i;
+const UNSAFE_PAINT_RE =
+  /(?:url\s*\(\s*['"]?\s*(?:https?:|data:|javascript:|vbscript:)|expression\s*\(|javascript\s*:)/i;
 
 function safePaint(val: unknown): string | number | undefined {
   if (val === undefined || val === null) return undefined;
@@ -99,9 +100,10 @@ function renderSvgChild(vnode: VNode): ReturnType<typeof h> | null {
     attrs.onClick = () => emit('dispatch', clickEvt, String(vnode.props?.id ?? vnode.id));
   }
   if (vnode.component === 'SvgText') {
-    const label = typeof vnode.props?.text === 'string' || typeof vnode.props?.text === 'number'
-      ? String(vnode.props.text)
-      : '';
+    const label =
+      typeof vnode.props?.text === 'string' || typeof vnode.props?.text === 'number'
+        ? String(vnode.props.text)
+        : '';
     return h(tag, attrs, label);
   }
   const children = (vnode.children || []).map(renderSvgChild).filter(Boolean);
@@ -110,7 +112,9 @@ function renderSvgChild(vnode: VNode): ReturnType<typeof h> | null {
 
 const safeViewBox = computed(() => {
   const raw = String(props.viewBox || '').trim();
-  return /^-?\d+(?:\.\d+)?(?:\s+|,)-?\d+(?:\.\d+)?(?:\s+|,)\d+(?:\.\d+)?(?:\s+|,)\d+(?:\.\d+)?$/.test(raw)
+  return /^-?\d+(?:\.\d+)?(?:\s+|,)-?\d+(?:\.\d+)?(?:\s+|,)\d+(?:\.\d+)?(?:\s+|,)\d+(?:\.\d+)?$/.test(
+    raw,
+  )
     ? raw
     : '0 0 360 180';
 });

@@ -18,7 +18,6 @@ import cn.bugstack.ai.cases.catalog.impl.DiscoveryRankingPolicy;
 import cn.bugstack.ai.cases.catalog.impl.ProductVectorMutationSupport;
 import cn.bugstack.ai.cases.catalog.model.ProductReadModel;
 import cn.bugstack.ai.cases.catalog.model.ProductSnapshot;
-import cn.bugstack.ai.cases.shoppingai.impl.CandidateResolver;
 import cn.bugstack.ai.domain.catalog.adapter.port.IProductImageMediaPort;
 import cn.bugstack.ai.domain.catalog.adapter.repository.ICatalogQueryRepository;
 import cn.bugstack.ai.domain.catalog.adapter.repository.ICatalogRepository;
@@ -517,66 +516,58 @@ class Wave3StructuredAttributesAndDiscoveryTest {
             SkuSpecAttributesVO.fromMap(Map.of("netVolumeMl", 330))
         );
 
-        when(catalog.candidateRecall(anyList(), anyInt())).thenReturn(
-            List.of(new ProductCandidateSnapshot("p-tea-1", List.of("sku-tea-1")), new ProductCandidateSnapshot("p-coffee-2", List.of("sku-coffee-2")))
-        );
-        when(catalog.candidateRecallByIds(anyList())).thenReturn(List.of());
-        when(catalog.availableOffers(anyList())).thenReturn(List.of(teaOffer, coffeeOffer));
-        when(inventory.stocks(anyList())).thenReturn(
-            List.of(new StockVO("m-1", "s-1", "sku-tea-1", 15L, 0L, 1L), new StockVO("m-1", "s-1", "sku-coffee-2", 8L, 0L, 1L))
-        );
+        Map<String, String> teaFlatAttrs = new java.util.LinkedHashMap<>(teaOffer.productAttributes().toFlatStringMap());
+        teaOffer.skuSpecAttributes().toFlatStringMap().forEach(teaFlatAttrs::put);
+        Map<String, String> coffeeFlatAttrs = new java.util.LinkedHashMap<>(coffeeOffer.productAttributes().toFlatStringMap());
+        coffeeOffer.skuSpecAttributes().toFlatStringMap().forEach(coffeeFlatAttrs::put);
+        assertEquals("sugar_free", teaFlatAttrs.get("sugarLevel"));
+        assertEquals("study", teaFlatAttrs.get("scenarios"));
+        assertEquals("500", teaFlatAttrs.get("netVolumeMl"));
+        assertEquals("东方树叶", teaFlatAttrs.get("brand"));
 
-        try (CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory)) {
-            CandidateResolver.CandidateSnapshot snap = resolver.resolve("推荐无糖自习饮品", new AiRecallVO("无糖饮品", List.of("无糖饮品")), null);
-            assertEquals(2, snap.candidates().size());
-            AiOfferVO first = snap.candidates().get(0);
-            assertEquals("sugar_free", first.attributes().get("sugarLevel"));
-            assertEquals("study", first.attributes().get("scenarios"));
-            assertEquals("500", first.attributes().get("netVolumeMl"));
-            assertEquals("东方树叶", first.attributes().get("brand"));
-
-            // 验证 GenUiBlockHydrator 水合 compare_matrix 时保留权威结构化属性供 GenUiCompareMatrixBlock.vue 读取
-            Map<String, Map<String, String>> attrsBySku = Map.of(
-                first.skuId(),
-                first.attributes(),
-                snap.candidates().get(1).skuId(),
-                snap.candidates().get(1).attributes()
-            );
-            GenUiBlockHydrator.AuthorityMetadata meta = new GenUiBlockHydrator.AuthorityMetadata(
-                Map.of("m-1", "东区饮品站"),
-                snap.categoryCodeBySku(),
-                Map.of("drink", "饮品茶水"),
-                attrsBySku
-            );
-            Map<String, ProposalItemVO> liveQuotes = Map.of(
-                snap.quotes().get(0).skuId(),
-                snap.quotes().get(0),
-                snap.quotes().get(1).skuId(),
-                snap.quotes().get(1)
-            );
-            Optional<MessageBlockVO> hydratedMatrix = GenUiBlockHydrator.hydrateDraftUiBlock(
-                "blk-cmp-1",
-                GenUiBlockHydrator.COMP_COMPARE_MATRIX,
-                Map.of("skuIds", List.of("sku-tea-1", "sku-coffee-2"), "dimensions", List.of("单价", "sugarLevel", "caffeine", "netVolumeMl")),
-                liveQuotes,
-                snap.available(),
-                snap.quotes(),
-                2000L,
-                List.of(),
-                null,
-                false,
-                false,
-                meta
-            );
-            assertTrue(hydratedMatrix.isPresent());
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> matrixItems = (List<Map<String, Object>>) hydratedMatrix.get().props().get("items");
-            @SuppressWarnings("unchecked")
-            Map<String, String> hydratedTeaAttrs = (Map<String, String>) matrixItems.get(0).get("attributes");
-            assertEquals("sugar_free", hydratedTeaAttrs.get("sugarLevel"));
-            assertEquals("500", hydratedTeaAttrs.get("netVolumeMl"));
-            assertEquals("¥5.00", hydratedTeaAttrs.get("单价"));
-        }
+        ProposalItemVO teaQuote = new ProposalItemVO("sku-tea-1", "m-1", teaOffer.title(), teaOffer.specKey(), 500L, 1L, 1, "", "p-tea-1", "", 15L);
+        ProposalItemVO coffeeQuote = new ProposalItemVO(
+            "sku-coffee-2",
+            "m-1",
+            coffeeOffer.title(),
+            coffeeOffer.specKey(),
+            690L,
+            1L,
+            1,
+            "",
+            "p-coffee-2",
+            "",
+            8L
+        );
+        GenUiBlockHydrator.AuthorityMetadata meta = new GenUiBlockHydrator.AuthorityMetadata(
+            Map.of("m-1", "东区饮品站"),
+            Map.of("sku-tea-1", "drink", "sku-coffee-2", "drink"),
+            Map.of("drink", "饮品茶水"),
+            Map.of("sku-tea-1", teaFlatAttrs, "sku-coffee-2", coffeeFlatAttrs)
+        );
+        Map<String, ProposalItemVO> liveQuotes = Map.of("sku-tea-1", teaQuote, "sku-coffee-2", coffeeQuote);
+        Optional<MessageBlockVO> hydratedMatrix = GenUiBlockHydrator.hydrateDraftUiBlock(
+            "blk-cmp-1",
+            GenUiBlockHydrator.COMP_COMPARE_MATRIX,
+            Map.of("skuIds", List.of("sku-tea-1", "sku-coffee-2"), "dimensions", List.of("单价", "sugarLevel", "caffeine", "netVolumeMl")),
+            liveQuotes,
+            Map.of("sku-tea-1", 15L, "sku-coffee-2", 8L),
+            List.of(teaQuote, coffeeQuote),
+            2000L,
+            List.of(),
+            null,
+            false,
+            false,
+            meta
+        );
+        assertTrue(hydratedMatrix.isPresent());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> matrixItems = (List<Map<String, Object>>) hydratedMatrix.get().props().get("items");
+        @SuppressWarnings("unchecked")
+        Map<String, String> hydratedTeaAttrs = (Map<String, String>) matrixItems.get(0).get("attributes");
+        assertEquals("sugar_free", hydratedTeaAttrs.get("sugarLevel"));
+        assertEquals("500", hydratedTeaAttrs.get("netVolumeMl"));
+        assertEquals("¥5.00", hydratedTeaAttrs.get("单价"));
     }
 
     @Test

@@ -83,7 +83,12 @@ const centerDisplay = computed(() => {
 
     <div v-if="slices.length > 0" class="iui-donut-layout">
       <div class="iui-donut-ring">
-        <svg viewBox="0 0 164 164" class="iui-donut-svg" role="img" :aria-label="title || '占比环形图'">
+        <svg
+          viewBox="0 0 164 164"
+          class="iui-donut-svg"
+          role="img"
+          :aria-label="title || '占比环形图'"
+        >
           <circle
             cx="82"
             cy="82"
