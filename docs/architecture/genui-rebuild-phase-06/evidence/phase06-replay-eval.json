@@ -4,10 +4,10 @@
   "pipeline": "replay_sse_worker_vue_chromium_playwright",
   "notice": "HONESTY NOTICE: Executed on recorded_replay fixtures through real Chromium + QuickJS Worker + Vue Host + Playwright. NOT live LLM metrics.",
   "freeze": {
-    "gitSha": "c904f6da",
+    "gitSha": "ee5f856e",
     "datasetVersion": "phase06-dataset-v2.0-fresh-heldout",
-    "datasetSha256": "f2b884d19776c279",
-    "oracleSha256": "4259a8507b6276f8",
+    "datasetSha256": "c271fb39ec043e75",
+    "oracleSha256": "e70de90449b496c6",
     "promptVersion": "genui-prompt/1.0.0",
     "promptSha256": "8e8f548ebf25a074"
   },
@@ -16,7 +16,7 @@
     "passed": 10,
     "passRate": 1
   },
-  "timestamp": "2026-12-23T03:55:24.426Z",
+  "timestamp": "2026-12-24T01:25:31.653Z",
   "modeSummary": {
     "recorded_replay": 6
   },
@@ -71,7 +71,7 @@
     {
       "metric": "本地/浏览器交互响应 P95",
       "target": "<= 100ms",
-      "actual": "107.992ms (n=10)",
+      "actual": "228.236ms (n=10)",
       "numerator": 10,
       "denominator": 10,
       "passed": false
@@ -105,8 +105,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "3f422e0d-66cf-4ab4-9edf-d85eea6787c7",
-      "timestamp": "2026-12-23T03:55:19Z",
+      "sessionId": "28e2c615-8986-4547-8e04-f27893de6c7a",
+      "timestamp": "2026-12-24T01:25:26Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -117,11 +117,11 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 899.765,
-        "correctResultAtMs": 999.647,
-        "modelFinishedAtMs": 1003.831,
+        "clickedAtMs": 756.018,
+        "correctResultAtMs": 984.254,
+        "modelFinishedAtMs": 991.119,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 99.882
+        "browserClickToDomMs": 228.236
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -139,17 +139,17 @@
           "targetComponent": "Button",
           "targetLabel": "+",
           "payload": null,
-          "beforeText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥400 剩余预算 ¥600 数量: 2 - +",
+          "beforeText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥400 剩余预算 ¥600 数量: 2 - + 预算使用率 40%",
           "afterText": "宿舍开学采购预算（示例数据） 总预算 1000 元，台灯单价 200 元（示例价格），点击按钮增减数量并实时查看总价与剩余预算。 总预算 ¥1000 当前总价 ¥600 剩余预算 ¥400 数量: 3 - + 预算使用率 60%",
           "businessOutputChanged": true,
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 99.882,
-          "sandboxExecMs": 1,
-          "workerCommMs": 0.9,
-          "reconcileMs": 0.1,
-          "domUpdateMs": 0.5
+          "browserClickToDomMs": 228.236,
+          "sandboxExecMs": 3.1,
+          "workerCommMs": 2,
+          "reconcileMs": 0.2,
+          "domUpdateMs": 0.9
         },
         {
           "stepIndex": 1,
@@ -164,10 +164,10 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 86.856,
-          "sandboxExecMs": 0.5,
-          "workerCommMs": 0.4,
-          "reconcileMs": 0,
+          "browserClickToDomMs": 77.394,
+          "sandboxExecMs": 0.8,
+          "workerCommMs": 0.6,
+          "reconcileMs": 0.1,
           "domUpdateMs": 0.4
         }
       ],
@@ -175,26 +175,26 @@
       "timings": {
         "modelFirstTokenMs": 3,
         "firstVisibleTextMs": 3,
-        "firstUiMs": 234,
-        "firstInteractiveMs": 999.647,
-        "totalMs": 1003.831,
+        "firstUiMs": 236,
+        "firstInteractiveMs": 984.254,
+        "totalMs": 991.119,
         "compileTotalMs": 19,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.75,
-        "workerCommMs": 0.65,
-        "domUpdateMs": 0.45,
-        "browserInteractionMs": 93.369
+        "quickjsExecMs": 1.95,
+        "workerCommMs": 1.3,
+        "domUpdateMs": 0.65,
+        "browserInteractionMs": 152.815
       },
       "interactionLatenciesMs": [
-        99.882,
-        86.856
+        228.236,
+        77.394
       ],
       "quickjsLatenciesMs": [
-        1,
-        0.5
+        3.1,
+        0.8
       ],
-      "compileCount": 20,
-      "sseBytes": 52704,
+      "compileCount": 14,
+      "sseBytes": 45101,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -212,8 +212,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "674cc61d-69d1-4dd0-a358-05c7126c11cd",
-      "timestamp": "2026-12-23T03:55:19Z",
+      "sessionId": "fa7a5b06-8442-4815-b55c-3d47c8a0e6cb",
+      "timestamp": "2026-12-24T01:25:27Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -224,11 +224,11 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 343.902,
-        "correctResultAtMs": 419.884,
-        "modelFinishedAtMs": 423.434,
+        "clickedAtMs": 338.27,
+        "correctResultAtMs": 481.55,
+        "modelFinishedAtMs": 485.874,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 75.982
+        "browserClickToDomMs": 143.28
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -252,10 +252,10 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 75.982,
-          "sandboxExecMs": 1,
+          "browserClickToDomMs": 143.28,
+          "sandboxExecMs": 1.1,
           "workerCommMs": 0.8,
-          "reconcileMs": 0.1,
+          "reconcileMs": 0.2,
           "domUpdateMs": 0.5
         },
         {
@@ -271,37 +271,37 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 73.207,
+          "browserClickToDomMs": 73.972,
           "sandboxExecMs": 0.5,
           "workerCommMs": 0.6,
-          "reconcileMs": 0.1,
-          "domUpdateMs": 0.3
+          "reconcileMs": 0.2,
+          "domUpdateMs": 0.6
         }
       ],
       "generatedSource": "## 三台笔记本电脑动态权重对比（示例数据）\n\n以下参数与价格均为 **示例数据**，调节三项权重实时查看综合得分变化。\n\n:::js\nconst [wPrice, setWPrice] = useState(40);\nconst [wPerf, setWPerf] = useState(35);\nconst [wBattery, setWBattery] = useState(25);\nconst items = [\n  { id: \"a\", name: \"轻薄本 A\", price: 82, perf: 74, battery: 92 },\n  { id: \"b\", name: \"全能本 B\", price: 70, perf: 91, battery: 75 },\n  { id: \"c\", name: \"入门本 C\", price: 94, perf: 60, battery: 80 },\n];\nconst sumW = Math.max(1, wPrice + wPerf + wBattery);\nconst scored = items.map((it) => ({\n  label: it.name,\n  value: Math.round((it.price * wPrice + it.perf * wPerf + it.battery * wBattery) / sumW),\n}));\nconst best = scored.reduce((a, b) => (b.value > a.value ? b : a), scored[0]);\n:::\n\n<Stack gap={10}>\n  <Slider label={\"价格权重 \" + wPrice} min={0} max={100} value={wPrice} onChange={(v) => setWPrice(v)} />\n  <Slider label={\"性能权重 \" + wPerf} min={0} max={100} value={wPerf} onChange={(v) => setWPerf(v)} />\n  <Slider label={\"续航权重 \" + wBattery} min={0} max={100} value={wBattery} onChange={(v) => setWBattery(v)} />\n  <Alert tone=\"info\" title=\"当前推荐（示例）\" text={best.label + \" · 综合分 \" + best.value} />\n  <BarChart items={scored} />\n</Stack>\n",
       "timings": {
         "modelFirstTokenMs": 1,
         "firstVisibleTextMs": 1,
-        "firstUiMs": 177,
-        "firstInteractiveMs": 419.884,
-        "totalMs": 423.434,
+        "firstUiMs": 201,
+        "firstInteractiveMs": 481.55,
+        "totalMs": 485.874,
         "compileTotalMs": 1,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.75,
+        "quickjsExecMs": 0.8,
         "workerCommMs": 0.7,
-        "domUpdateMs": 0.4,
-        "browserInteractionMs": 74.594
+        "domUpdateMs": 0.55,
+        "browserInteractionMs": 108.626
       },
       "interactionLatenciesMs": [
-        75.982,
-        73.207
+        143.28,
+        73.972
       ],
       "quickjsLatenciesMs": [
-        1,
+        1.1,
         0.5
       ],
-      "compileCount": 9,
-      "sseBytes": 36854,
+      "compileCount": 11,
+      "sseBytes": 40873,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -319,8 +319,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "87446242-9205-44d0-981e-84a8815ae8a3",
-      "timestamp": "2026-12-23T03:55:20Z",
+      "sessionId": "6c71c329-eeb1-44dc-9814-ae88d1163436",
+      "timestamp": "2026-12-24T01:25:27Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -331,11 +331,11 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 265.531,
-        "correctResultAtMs": 340.095,
-        "modelFinishedAtMs": 343.024,
+        "clickedAtMs": 266.98,
+        "correctResultAtMs": 358.592,
+        "modelFinishedAtMs": 363.574,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 74.564
+        "browserClickToDomMs": 91.612
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -359,11 +359,11 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 74.564,
+          "browserClickToDomMs": 91.612,
           "sandboxExecMs": 1,
-          "workerCommMs": 0.8,
-          "reconcileMs": 0.1,
-          "domUpdateMs": 0.9
+          "workerCommMs": 0.9,
+          "reconcileMs": 0.2,
+          "domUpdateMs": 1.3
         },
         {
           "stepIndex": 1,
@@ -378,37 +378,37 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 65.353,
-          "sandboxExecMs": 0.5,
-          "workerCommMs": 0.5,
+          "browserClickToDomMs": 72.602,
+          "sandboxExecMs": 0.6,
+          "workerCommMs": 0.7,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.7
+          "domUpdateMs": 0.8
         }
       ],
       "generatedSource": "## 校园活动动态报名表（模拟提交）\n\n切换报名类型可动态展示不同字段。\n\n:::js\nconst [mode, setMode] = useState(\"solo\");\nconst [studentId, setStudentId] = useState(\"\");\nconst [teamName, setTeamName] = useState(\"\");\nconst [members, setMembers] = useState(3);\n:::\n\n<Stack gap={10}>\n  <Select\n    label=\"报名类型\"\n    value={mode}\n    options={[\n      { label: \"个人参赛\", value: \"solo\" },\n      { label: \"团队参赛\", value: \"team\" },\n    ]}\n    onChange={(v) => setMode(v)}\n  />\n  {mode === \"solo\"\n    ? <Input label=\"学号\" value={studentId} placeholder=\"例如 20240001\" onInput={(v) => setStudentId(v)} />\n    : <Stack gap={8}>\n        <Input label=\"队伍名称\" value={teamName} placeholder=\"输入团队名称\" onInput={(v) => setTeamName(v)} />\n        <Slider label={\"团队人数: \" + members} min={2} max={6} value={members} onChange={(v) => setMembers(v)} />\n      </Stack>\n  }\n  <Text>{mode === \"solo\" ? \"当前模式：个人参赛 \" + studentId : \"当前模式：团队参赛 \" + teamName + \"（\" + members + \"人）\"}</Text>\n</Stack>\n",
       "timings": {
         "modelFirstTokenMs": 0,
         "firstVisibleTextMs": 0,
-        "firstUiMs": 27,
-        "firstInteractiveMs": 340.095,
-        "totalMs": 343.024,
+        "firstUiMs": 36,
+        "firstInteractiveMs": 358.592,
+        "totalMs": 363.574,
         "compileTotalMs": 0,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.75,
-        "workerCommMs": 0.65,
-        "domUpdateMs": 0.8,
-        "browserInteractionMs": 69.958
+        "quickjsExecMs": 0.8,
+        "workerCommMs": 0.8,
+        "domUpdateMs": 1.05,
+        "browserInteractionMs": 82.107
       },
       "interactionLatenciesMs": [
-        74.564,
-        65.353
+        91.612,
+        72.602
       ],
       "quickjsLatenciesMs": [
         1,
-        0.5
+        0.6
       ],
       "compileCount": 9,
-      "sseBytes": 34657,
+      "sseBytes": 35539,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -426,8 +426,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "cb12c23f-111e-48ba-8d47-c969dd9da561",
-      "timestamp": "2026-12-23T03:55:21Z",
+      "sessionId": "193c93b6-74f9-43bc-921c-19667a6d8e6d",
+      "timestamp": "2026-12-24T01:25:28Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -438,11 +438,11 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 276.576,
-        "correctResultAtMs": 369.682,
-        "modelFinishedAtMs": 373.297,
+        "clickedAtMs": 318.398,
+        "correctResultAtMs": 408.473,
+        "modelFinishedAtMs": 411.817,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 93.106
+        "browserClickToDomMs": 90.075
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -455,26 +455,26 @@
       "stepReports": [
         {
           "stepIndex": 0,
-          "description": "coffee +1 => grand total updates to 48 (2*18 + 1*12)",
+          "description": "coffee +1 => linked grand total & chart increase",
           "action": "click_button",
           "targetComponent": "Button",
           "targetLabel": "Coffee +1 (1)",
           "payload": null,
-          "beforeText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (1) Notebook -1 Notebook +1 (1)",
+          "beforeText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (1) Notebook -1 Notebook +1 (1) 总计 ¥30",
           "afterText": "双独立计算器与联动图表（示例数据） 以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。 Coffee -1 Coffee +1 (2) Notebook -1 Notebook +1 (1) 总计 ¥48 Coffee36 Notebook12",
           "businessOutputChanged": true,
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 93.106,
-          "sandboxExecMs": 1.1,
-          "workerCommMs": 1.2,
+          "browserClickToDomMs": 90.075,
+          "sandboxExecMs": 1,
+          "workerCommMs": 0.7,
           "reconcileMs": 0.1,
-          "domUpdateMs": 0.3
+          "domUpdateMs": 0.5
         },
         {
           "stepIndex": 1,
-          "description": "notebook +1 => grand total updates to 60 (2*18 + 2*12)",
+          "description": "notebook +1 => linked grand total & chart increase further",
           "action": "click_button",
           "targetComponent": "Button",
           "targetLabel": "Notebook +1 (1)",
@@ -485,7 +485,7 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 101.311,
+          "browserClickToDomMs": 89.546,
           "sandboxExecMs": 0.5,
           "workerCommMs": 0.5,
           "reconcileMs": 0.1,
@@ -494,28 +494,28 @@
       ],
       "generatedSource": "## 双独立计算器与联动图表（示例数据）\n\n以下咖啡与笔记本单价均为示例数据，两个区域各自独立计费并实时汇总至柱状图。\n\n:::js\nconst [coffee, setCoffee] = useState(1);\nconst [notebook, setNotebook] = useState(1);\nconst coffeeTotal = coffee * 18;\nconst noteTotal = notebook * 12;\nconst grandTotal = coffeeTotal + noteTotal;\n:::\n\n<Stack gap={10}>\n  <Row gap={10}>\n    <Button onClick={() => setCoffee(Math.max(0, coffee - 1))}>Coffee -1</Button>\n    <Button onClick={() => setCoffee(coffee + 1)}>{\"Coffee +1 (\" + coffee + \")\"}</Button>\n    <Button onClick={() => setNotebook(Math.max(0, notebook - 1))}>Notebook -1</Button>\n    <Button onClick={() => setNotebook(notebook + 1)}>{\"Notebook +1 (\" + notebook + \")\"}</Button>\n    <Metric label=\"总计\" value={\"¥\" + grandTotal} />\n  </Row>\n  <BarChart items={[\n    { label: \"Coffee\", value: coffeeTotal },\n    { label: \"Notebook\", value: noteTotal },\n  ]} />\n</Stack>\n",
       "timings": {
-        "modelFirstTokenMs": 1,
-        "firstVisibleTextMs": 1,
-        "firstUiMs": 73,
-        "firstInteractiveMs": 369.682,
-        "totalMs": 373.297,
+        "modelFirstTokenMs": 0,
+        "firstVisibleTextMs": 0,
+        "firstUiMs": 70,
+        "firstInteractiveMs": 408.473,
+        "totalMs": 411.817,
         "compileTotalMs": 1,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.8,
-        "workerCommMs": 0.85,
-        "domUpdateMs": 0.3,
-        "browserInteractionMs": 97.209
+        "quickjsExecMs": 0.75,
+        "workerCommMs": 0.6,
+        "domUpdateMs": 0.4,
+        "browserInteractionMs": 89.811
       },
       "interactionLatenciesMs": [
-        93.106,
-        101.311
+        90.075,
+        89.546
       ],
       "quickjsLatenciesMs": [
-        1.1,
+        1,
         0.5
       ],
-      "compileCount": 9,
-      "sseBytes": 39514,
+      "compileCount": 8,
+      "sseBytes": 38530,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -533,8 +533,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "4ed74207-06a3-46e2-8590-3ec739cbcf60",
-      "timestamp": "2026-12-23T03:55:24Z",
+      "sessionId": "ca3c4a54-cbdd-468e-bd66-6d6dd8d36a08",
+      "timestamp": "2026-12-24T01:25:31Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -545,11 +545,11 @@
       "preFinishInteractive": true,
       "earlyInteraction": {
         "preClickStatus": "STREAMING",
-        "clickedAtMs": 265.223,
-        "correctResultAtMs": 373.215,
-        "modelFinishedAtMs": 2327.567,
+        "clickedAtMs": 263.944,
+        "correctResultAtMs": 366.53,
+        "modelFinishedAtMs": 2296.422,
         "statePreservedAfterFinish": true,
-        "browserClickToDomMs": 107.992
+        "browserClickToDomMs": 102.586
       },
       "plainQaNoForcedUi": null,
       "securityPassed": true,
@@ -573,9 +573,9 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 107.992,
-          "sandboxExecMs": 0.8,
-          "workerCommMs": 0.9,
+          "browserClickToDomMs": 102.586,
+          "sandboxExecMs": 0.9,
+          "workerCommMs": 0.7,
           "reconcileMs": 0.1,
           "domUpdateMs": 0.3
         },
@@ -592,37 +592,37 @@
           "linkageChanged": true,
           "status": "PASS",
           "reason": null,
-          "browserClickToDomMs": 99.486,
-          "sandboxExecMs": 0.4,
-          "workerCommMs": 0.5,
-          "reconcileMs": 0.2,
-          "domUpdateMs": 0.1
+          "browserClickToDomMs": 82.65,
+          "sandboxExecMs": 0.5,
+          "workerCommMs": 0.3,
+          "reconcileMs": 0,
+          "domUpdateMs": 0.2
         }
       ],
       "generatedSource": "## 长文本与交互组件混合演示\n\n:::js\nconst [count, setCount] = useState(42);\n:::\n\n<Row gap={10}>\n  <Text>{\"COUNT=\" + count}</Text>\n  <Button onClick={() => setCount(count + 1)}>Increment</Button>\n</Row>\n\n这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。这是一段连续无空行的长文本说明用于验证增量编译与协议安全拆分机制。\n",
       "timings": {
-        "modelFirstTokenMs": 0,
+        "modelFirstTokenMs": 1,
         "firstVisibleTextMs": 1,
         "firstUiMs": 5,
-        "firstInteractiveMs": 373.215,
-        "totalMs": 2327.567,
+        "firstInteractiveMs": 366.53,
+        "totalMs": 2296.422,
         "compileTotalMs": 1,
         "sandboxLoadMs": 0,
-        "quickjsExecMs": 0.6,
-        "workerCommMs": 0.7,
-        "domUpdateMs": 0.2,
-        "browserInteractionMs": 103.739
+        "quickjsExecMs": 0.7,
+        "workerCommMs": 0.5,
+        "domUpdateMs": 0.25,
+        "browserInteractionMs": 92.618
       },
       "interactionLatenciesMs": [
-        107.992,
-        99.486
+        102.586,
+        82.65
       ],
       "quickjsLatenciesMs": [
-        0.8,
-        0.4
+        0.9,
+        0.5
       ],
       "compileCount": 50,
-      "sseBytes": 608298,
+      "sseBytes": 591390,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -640,8 +640,8 @@
       "mode": "recorded_replay",
       "provider": "local-replay",
       "model": "recorded-replay/1.0",
-      "sessionId": "2337eedc-b017-443f-8058-654ccfef6e94",
-      "timestamp": "2026-12-23T03:55:24Z",
+      "sessionId": "e7c771c8-0a15-4d83-9be9-e6082d05088b",
+      "timestamp": "2026-12-24T01:25:31Z",
       "status": "PASS",
       "firstPassCompileOk": true,
       "finalCompileOk": true,
@@ -666,7 +666,7 @@
         "firstVisibleTextMs": 0,
         "firstUiMs": null,
         "firstInteractiveMs": null,
-        "totalMs": 141.631,
+        "totalMs": 126.432,
         "compileTotalMs": 0,
         "sandboxLoadMs": 0,
         "quickjsExecMs": null,
@@ -677,7 +677,7 @@
       "interactionLatenciesMs": [],
       "quickjsLatenciesMs": [],
       "compileCount": 3,
-      "sseBytes": 10899,
+      "sseBytes": 10900,
       "tokenUsage": {
         "promptTokens": 0,
         "completionTokens": 0,

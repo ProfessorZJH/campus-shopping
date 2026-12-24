@@ -126,7 +126,7 @@ const MIME = {
   '.json': 'application/json',
 };
 
-async function startBrowserEvalServer({ service, replayTraces = null }) {
+async function startBrowserEvalServer({ service, replayTraces = null, overrideMaxTokens = null }) {
   const distDir = path.join(genuiDir, 'dist');
   if (!fs.existsSync(path.join(distDir, 'index.html'))) {
     throw new Error('Missing genui/dist/index.html — run `npm run build` first.');
@@ -136,6 +136,25 @@ async function startBrowserEvalServer({ service, replayTraces = null }) {
   server.removeAllListeners('request');
   server.on('request', (req, res) => {
     const u = new URL(req.url || '/', 'http://127.0.0.1');
+    if (overrideMaxTokens && req.method === 'POST' && u.pathname === '/api/generate/start') {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const summary = service.startSession({
+            ...body,
+            maxTokens: body.maxTokens ?? overrideMaxTokens,
+          });
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, session: summary }));
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, errorCode: err?.code ?? 'INTERNAL_ERROR', message: err instanceof Error ? err.message : String(err) }));
+        }
+      });
+      return;
+    }
     if (replayTraces && u.pathname === '/__p06/start') {
       const traceId = u.searchParams.get('traceId') || '';
       const id = createStateIdentity({ conversationId: 'p06-replay-browser', messageId: `${traceId}-${Date.now()}` });
@@ -214,7 +233,7 @@ async function runLive() {
 
   // Real browser full-chain live evaluation!
   const service = new GenerationSessionService();
-  const { server, baseUrl } = await startBrowserEvalServer({ service });
+  const { server, baseUrl } = await startBrowserEvalServer({ service, overrideMaxTokens: maxTokens });
   const tasksTmp = path.join(outDir, `_live_tasks_${Date.now()}.json`);
   const rowsTmp = path.join(outDir, `_live_rows_${Date.now()}.json`);
   fs.writeFileSync(tasksTmp, JSON.stringify(tasks, null, 2), 'utf8');

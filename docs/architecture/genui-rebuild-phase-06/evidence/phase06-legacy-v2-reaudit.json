@@ -1,6 +1,6 @@
 {
   "notice": "OFFLINE RE-AUDIT of historical c904f6da live-54-v2/*.mdx outputs under the NEW strict semantic oracle. NOT a new live API run.",
-  "timestamp": "2026-12-23T03:57:00.318Z",
+  "timestamp": "2026-12-24T01:25:05.662Z",
   "totalTasks": 54,
   "legacyHeldOutSummary": {
     "total": 20,
@@ -62,7 +62,7 @@
     {
       "metric": "本地/浏览器交互响应 P95",
       "target": "<= 100ms",
-      "actual": "2.561ms (n=90)",
+      "actual": "2.628ms (n=90)",
       "numerator": 90,
       "denominator": 90,
       "passed": true
@@ -127,6 +127,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "qty 2->3 => total 400->600, remaining 600->400",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "＋ 增加",
+          "eventId": "v1:blk-2:Button:0.0.2#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "宿舍开学采购预算计算器（示例数据） 假设总预算 1000 元，台灯单价 200 元，初始采购 2 个。你可以增减数量，下方会实时计算总价与预算余量。 － 减少 当前数量：2 个 ＋ 增加 实时预算 总预算 1000 元 台灯总价 400 元 剩余预算 600 元 预算使用比例 400 还剩 600 元，最多还能再买 3 个台灯。 预算充足 说明：以上单价与预算均为示例数据，仅用于演示预算分配逻辑。",
+          "afterBusinessText": "宿舍开学采购预算计算器（示例数据） 假设总预算 1000 元，台灯单价 200 元，初始采购 2 个。你可以增减数量，下方会实时计算总价与预算余量。 － 减少 当前数量：3 个 ＋ 增加 实时预算 总预算 1000 元 台灯总价 600 元 剩余预算 400 元 预算使用比例 600 还剩 400 元，最多还能再买 2 个台灯。 预算充足 说明：以上单价与预算均为示例数据，仅用于演示预算分配逻辑。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.214,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "qty 3->2 => total 600->400, remaining 400->600",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "－ 减少",
+          "eventId": "v1:blk-2:Button:0.0.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "宿舍开学采购预算计算器（示例数据） 假设总预算 1000 元，台灯单价 200 元，初始采购 2 个。你可以增减数量，下方会实时计算总价与预算余量。 － 减少 当前数量：3 个 ＋ 增加 实时预算 总预算 1000 元 台灯总价 600 元 剩余预算 400 元 预算使用比例 600 还剩 400 元，最多还能再买 2 个台灯。 预算充足 说明：以上单价与预算均为示例数据，仅用于演示预算分配逻辑。",
+          "afterBusinessText": "宿舍开学采购预算计算器（示例数据） 假设总预算 1000 元，台灯单价 200 元，初始采购 2 个。你可以增减数量，下方会实时计算总价与预算余量。 － 减少 当前数量：2 个 ＋ 增加 实时预算 总预算 1000 元 台灯总价 400 元 剩余预算 600 元 预算使用比例 400 还剩 600 元，最多还能再买 3 个台灯。 预算充足 说明：以上单价与预算均为示例数据，仅用于演示预算分配逻辑。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.171,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -137,8 +169,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        2.5609000000000037,
-        0.853999999999985
+        2.213799999999992,
+        1.1714000000000055
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -170,6 +202,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "set total=1200 => perPerson equals 1200/people (rejects hardcoded 999 or wrong formula)",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "总金额（元）",
+          "eventId": "v1:blk-2:Slider:s-total@0.1#1:onChange",
+          "payload": 1900,
+          "beforeBusinessText": "班级聚会 AA 分摊计算器 拖动滑块调整总金额和人数，实时算出人均费用，并根据你设定的每人预算给出是否超支的提醒。 聚会费用分摊 预算参考 人均应付 60.0 元 预算总额 1200 元 预算结余 0 元 人均 60.0 元，比预算 60 元还留有 0.0 元/人余量，总余量约 0 元，可用来加菜或买饮料。 ✅ 在预算内 不同人数下的分摊对比 各档人数的人均费用（元） 5人:240 10人:120 15人:80 20人:60 25人:48 30人:40 40人:30 50人:24 当前 20 人 预算 60 元/人 未超支 使用说明 • 总金额滑到 300–3000 元，人数滑到 5–50 人",
+          "afterBusinessText": "班级聚会 AA 分摊计算器 拖动滑块调整总金额和人数，实时算出人均费用，并根据你设定的每人预算给出是否超支的提醒。 聚会费用分摊 预算参考 人均应付 95.0 元 预算总额 1200 元 预算缺口 700 元 人均 95.0 元，比预算 60 元高出 35.0 元。全部人共超支约 700 元。可尝试减少 12 人份，或把总金额降到 1200 元以内。 ⚠️ 已超出预算 不同人数下的分摊对比 各档人数的人均费用（元） 5人:380 10人:190 15人:126.7 20人:95 25人:76 30人:63.3 40人:47.5 50人:38 当前 20 人 预算 60 元/人 超支 使用说明 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.347,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "set people=20 => perPerson equals total/20 and differs from previous value",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "参加人数（人）",
+          "eventId": "v1:blk-2:Slider:s-people@0.2#1:onChange",
+          "payload": 31,
+          "beforeBusinessText": "班级聚会 AA 分摊计算器 拖动滑块调整总金额和人数，实时算出人均费用，并根据你设定的每人预算给出是否超支的提醒。 聚会费用分摊 预算参考 人均应付 95.0 元 预算总额 1200 元 预算缺口 700 元 人均 95.0 元，比预算 60 元高出 35.0 元。全部人共超支约 700 元。可尝试减少 12 人份，或把总金额降到 1200 元以内。 ⚠️ 已超出预算 不同人数下的分摊对比 各档人数的人均费用（元） 5人:380 10人:190 15人:126.7 20人:95 25人:76 30人:63.3 40人:47.5 50人:38 当前 20 人 预算 60 元/人 超支 使用说明 ",
+          "afterBusinessText": "班级聚会 AA 分摊计算器 拖动滑块调整总金额和人数，实时算出人均费用，并根据你设定的每人预算给出是否超支的提醒。 聚会费用分摊 预算参考 人均应付 61.3 元 预算总额 1860 元 预算缺口 40 元 人均 61.3 元，比预算 60 元高出 1.3 元。全部人共超支约 40 元。可尝试减少 1 人份，或把总金额降到 1860 元以内。 ⚠️ 已超出预算 不同人数下的分摊对比 各档人数的人均费用（元） 5人:380 10人:190 15人:126.7 20人:95 25人:76 30人:63.3 40人:47.5 50人:38 当前 31 人 预算 60 元/人 超支 使用说明 • 总金",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.444,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -180,8 +244,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.6038000000000352,
-        1.0405999999999835
+        2.3473999999999933,
+        1.4443999999999733
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -213,6 +277,7 @@
       "errorCategory": "RENDER_FAIL",
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -253,6 +318,38 @@
       "errorCategory": "NO_NUMERIC_CHANGE (increase first cost item => budget total/remaining changes)",
       "errorDetail": "NO_NUMERIC_CHANGE (increase first cost item => budget total/remaining changes): event budget remained 1.; NO_OP_INTERACTION (increase second cost item => budget total/remaining changes again): state/business output completely unchanged after action.; NO_NUMERIC_CHANGE (increase second cost item => budget total/remaining changes again): event budget remained 1.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase first cost item => budget total/remaining changes",
+          "status": "FAIL",
+          "targetComponent": "Input",
+          "targetLabel": "场地单日租金（元）",
+          "eventId": "v1:blk-5:Input:venueFee@0.0.0#1:onChange",
+          "payload": "测试输入",
+          "beforeBusinessText": "80人高校技术沙龙 · 经费计算器 以下单价均为示例单价（非真实报价），可按你所在城市的实际情况自行调整。修改人数、场地、茶歇、物料数量后，会自动实时计算总支出与剩余经费，并判断是否超支。 1. 预算与规模 2. 场地与餐饮 3. 物料与杂项 4. 实时结果 总支出 ¥6350 剩余经费 ¥8650 人均成本 ¥79.4 预算使用率 42.333333333333336 还有 ¥8650 可用，可考虑增加茶歇或纪念品，或留存应急。 ✅ 剩余经费大于 0 5. 支出结构一览 各项支出（元） 场地:1200 茶歇:2880 饮用水:160 物料袋:1200 打印:150 横幅:160 纪念品:30",
+          "afterBusinessText": "80人高校技术沙龙 · 经费计算器 以下单价均为示例单价（非真实报价），可按你所在城市的实际情况自行调整。修改人数、场地、茶歇、物料数量后，会自动实时计算总支出与剩余经费，并判断是否超支。 1. 预算与规模 2. 场地与餐饮 3. 物料与杂项 4. 实时结果 总支出 ¥5150 剩余经费 ¥9850 人均成本 ¥64.4 预算使用率 34.333333333333336 还有 ¥9850 可用，可考虑增加茶歇或纪念品，或留存应急。 ✅ 剩余经费大于 0 5. 支出结构一览 各项支出（元） 场地:0 茶歇:2880 饮用水:160 物料袋:1200 打印:150 横幅:160 纪念品:300 杂",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.195,
+          "reason": "NO_NUMERIC_CHANGE (increase first cost item => budget total/remaining changes): event budget remained 1."
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase second cost item => budget total/remaining changes again",
+          "status": "FAIL",
+          "targetComponent": "Input",
+          "targetLabel": "场地天数",
+          "eventId": "v1:blk-5:Input:venueDays@0.0.1#1:onChange",
+          "payload": "测试输入",
+          "beforeBusinessText": "80人高校技术沙龙 · 经费计算器 以下单价均为示例单价（非真实报价），可按你所在城市的实际情况自行调整。修改人数、场地、茶歇、物料数量后，会自动实时计算总支出与剩余经费，并判断是否超支。 1. 预算与规模 2. 场地与餐饮 3. 物料与杂项 4. 实时结果 总支出 ¥5150 剩余经费 ¥9850 人均成本 ¥64.4 预算使用率 34.333333333333336 还有 ¥9850 可用，可考虑增加茶歇或纪念品，或留存应急。 ✅ 剩余经费大于 0 5. 支出结构一览 各项支出（元） 场地:0 茶歇:2880 饮用水:160 物料袋:1200 打印:150 横幅:160 纪念品:300 杂",
+          "afterBusinessText": "80人高校技术沙龙 · 经费计算器 以下单价均为示例单价（非真实报价），可按你所在城市的实际情况自行调整。修改人数、场地、茶歇、物料数量后，会自动实时计算总支出与剩余经费，并判断是否超支。 1. 预算与规模 2. 场地与餐饮 3. 物料与杂项 4. 实时结果 总支出 ¥5150 剩余经费 ¥9850 人均成本 ¥64.4 预算使用率 34.333333333333336 还有 ¥9850 可用，可考虑增加茶歇或纪念品，或留存应急。 ✅ 剩余经费大于 0 5. 支出结构一览 各项支出（元） 场地:0 茶歇:2880 饮用水:160 物料袋:1200 打印:150 横幅:160 纪念品:300 杂",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 2.221,
+          "reason": "NO_OP_INTERACTION (increase second cost item => budget total/remaining changes again): state/business output completely unchanged after action."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -263,8 +360,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        2.164099999999962,
-        2.5763000000000034
+        2.1947000000000116,
+        2.221400000000017
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -296,6 +393,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase transport slider => share & total update",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "交通（元/人）",
+          "eventId": "v1:blk-5:Slider:transport@0#1:onChange",
+          "payload": 780,
+          "beforeBusinessText": "来做一个两人周末短途旅行的预算分配器。你可以拖动三个滑块调整人均支出，它会自动算出总额、各项占比，以及和预算目标的差额。下面的金额均为示例/示意数据，可按实际情况调整。 预算目标 人均各项支出 汇总结果 人均合计 1150 元 两人总计 2300 元 预算差额 -800 元 预算使用比例 100 两人总支出 2300 元，超出预算 800 元。建议压缩住宿或餐饮，或提高预算目标。 已超出预算 各项占比 两人各项支出（元） 交通:800 住宿:700 餐饮:500 门票/其他:300 交通：800 元（35%） 住宿：700 元（30%） 餐饮：500 元（22%） 门票/其他：300 元（13",
+          "afterBusinessText": "来做一个两人周末短途旅行的预算分配器。你可以拖动三个滑块调整人均支出，它会自动算出总额、各项占比，以及和预算目标的差额。下面的金额均为示例/示意数据，可按实际情况调整。 预算目标 人均各项支出 汇总结果 人均合计 1530 元 两人总计 3060 元 预算差额 -1560 元 预算使用比例 100 两人总支出 3060 元，超出预算 1560 元。建议压缩住宿或餐饮，或提高预算目标。 已超出预算 各项占比 两人各项支出（元） 交通:1560 住宿:700 餐饮:500 门票/其他:300 交通：1560 元（51%） 住宿：700 元（23%） 餐饮：500 元（16%） 门票/其他：300 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.1,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase lodging slider => share & total update again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "住宿（元/人）",
+          "eventId": "v1:blk-6:Slider:lodging@0#1:onChange",
+          "payload": 730,
+          "beforeBusinessText": "来做一个两人周末短途旅行的预算分配器。你可以拖动三个滑块调整人均支出，它会自动算出总额、各项占比，以及和预算目标的差额。下面的金额均为示例/示意数据，可按实际情况调整。 预算目标 人均各项支出 汇总结果 人均合计 1530 元 两人总计 3060 元 预算差额 -1560 元 预算使用比例 100 两人总支出 3060 元，超出预算 1560 元。建议压缩住宿或餐饮，或提高预算目标。 已超出预算 各项占比 两人各项支出（元） 交通:1560 住宿:700 餐饮:500 门票/其他:300 交通：1560 元（51%） 住宿：700 元（23%） 餐饮：500 元（16%） 门票/其他：300 ",
+          "afterBusinessText": "来做一个两人周末短途旅行的预算分配器。你可以拖动三个滑块调整人均支出，它会自动算出总额、各项占比，以及和预算目标的差额。下面的金额均为示例/示意数据，可按实际情况调整。 预算目标 人均各项支出 汇总结果 人均合计 1910 元 两人总计 3820 元 预算差额 -2320 元 预算使用比例 100 两人总支出 3820 元，超出预算 2320 元。建议压缩住宿或餐饮，或提高预算目标。 已超出预算 各项占比 两人各项支出（元） 交通:1560 住宿:1460 餐饮:500 门票/其他:300 交通：1560 元（41%） 住宿：1460 元（38%） 餐饮：500 元（13%） 门票/其他：30",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.03,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -306,8 +435,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.815400000000011,
-        0.8193000000000552
+        1.0996999999999844,
+        1.0295999999999594
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -339,6 +468,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "set price weight=100 => weighted scores recalculate",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "价格权重（越便宜越好）",
+          "eventId": "v1:blk-3:Slider:wPrice@0.0#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "笔记本电脑综合评分对比（示例数据） 下面的三台机型及其参数均为虚构的示例数据，仅用于演示加权评分逻辑，不代表任何真实产品的售价、跑分或续航成绩。 评分思路：先把每项指标在这三台机器之间做归一化（最小值→0 分，最大值→100 分），再按你设定的三项权重加权求和，得到 0–100 的综合得分并实时排序。 1. 调整你的偏好权重 权重合计：100% 恢复默认权重（35 / 40 / 25） 权重不必加满 100%，系统会按总和 100% 自动归一化计算。 关于权重 2. 实时综合排名 当前第一名 示例机型 A（轻薄向） #1 示例机型 A · 60.0 #2 示例机型 B · 53.6 #3 示例",
+          "afterBusinessText": "笔记本电脑综合评分对比（示例数据） 下面的三台机型及其参数均为虚构的示例数据，仅用于演示加权评分逻辑，不代表任何真实产品的售价、跑分或续航成绩。 评分思路：先把每项指标在这三台机器之间做归一化（最小值→0 分，最大值→100 分），再按你设定的三项权重加权求和，得到 0–100 的综合得分并实时排序。 1. 调整你的偏好权重 权重合计：165% 恢复默认权重（35 / 40 / 25） 权重不必加满 100%，系统会按总和 165% 自动归一化计算。 关于权重 2. 实时综合排名 当前第一名 示例机型 A（轻薄向） #1 示例机型 A · 75.8 #2 示例机型 B · 57.8 #3 示例",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.798,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "set performance weight=100 => weighted scores recalculate differently",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "性能权重（综合跑分）",
+          "eventId": "v1:blk-3:Slider:wPerf@0.1#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "笔记本电脑综合评分对比（示例数据） 下面的三台机型及其参数均为虚构的示例数据，仅用于演示加权评分逻辑，不代表任何真实产品的售价、跑分或续航成绩。 评分思路：先把每项指标在这三台机器之间做归一化（最小值→0 分，最大值→100 分），再按你设定的三项权重加权求和，得到 0–100 的综合得分并实时排序。 1. 调整你的偏好权重 权重合计：165% 恢复默认权重（35 / 40 / 25） 权重不必加满 100%，系统会按总和 165% 自动归一化计算。 关于权重 2. 实时综合排名 当前第一名 示例机型 A（轻薄向） #1 示例机型 A · 75.8 #2 示例机型 B · 57.8 #3 示例",
+          "afterBusinessText": "笔记本电脑综合评分对比（示例数据） 下面的三台机型及其参数均为虚构的示例数据，仅用于演示加权评分逻辑，不代表任何真实产品的售价、跑分或续航成绩。 评分思路：先把每项指标在这三台机器之间做归一化（最小值→0 分，最大值→100 分），再按你设定的三项权重加权求和，得到 0–100 的综合得分并实时排序。 1. 调整你的偏好权重 权重合计：225% 恢复默认权重（35 / 40 / 25） 权重不必加满 100%，系统会按总和 225% 自动归一化计算。 关于权重 2. 实时综合排名 当前第一名 示例机型 A（轻薄向） #1 示例机型 A · 55.6 #2 示例机型 B · 54.4 #3 示例",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.129,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -349,8 +510,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.8140999999999394,
-        1.735900000000015
+        1.7980999999999767,
+        2.1287000000000944
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -382,6 +543,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "boost sound quality weight => chart scores change",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "音质权重",
+          "eventId": "v1:blk-3:Slider:ws@0#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "学生党降噪耳机对比（示例数据） 下面用示例数据对比三款常见价位段的学生降噪耳机。你可以拖动滑块调整音质 / 降噪 / 价格三项权重，柱状图会实时重算综合得分并重新排序（价格项按\"越便宜越好\"折算）。 权重调节 重置为 40 / 35 / 25 权重合计：100% 综合得分排名 综合得分（0–10） B 款 均衡主力:7.16 A 款 入门轻量:6.67 C 款 高音质向:6.48 当前推荐 总分第一 B 款 · 均衡主力 No.1 B 款 · 均衡主力 参考价 ¥699（示例） 音质 8.2 · 降噪 8.5 · 续航约 26h 综合得分 7.16 降噪与音质均衡，性价比高 No.2 A 款 ",
+          "afterBusinessText": "学生党降噪耳机对比（示例数据） 下面用示例数据对比三款常见价位段的学生降噪耳机。你可以拖动滑块调整音质 / 降噪 / 价格三项权重，柱状图会实时重算综合得分并重新排序（价格项按\"越便宜越好\"折算）。 权重调节 重置为 40 / 35 / 25 权重合计：160% 综合得分排名 综合得分（0–10） B 款 均衡主力:7.55 C 款 高音质向:7.5 A 款 入门轻量:6.79 当前推荐 总分第一 B 款 · 均衡主力 No.1 B 款 · 均衡主力 参考价 ¥699（示例） 音质 8.2 · 降噪 8.5 · 续航约 26h 综合得分 7.55 降噪与音质均衡，性价比高 No.2 C 款 ·",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.772,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "boost ANC weight => chart scores update again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "降噪权重",
+          "eventId": "v1:blk-4:Slider:wa@0#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "学生党降噪耳机对比（示例数据） 下面用示例数据对比三款常见价位段的学生降噪耳机。你可以拖动滑块调整音质 / 降噪 / 价格三项权重，柱状图会实时重算综合得分并重新排序（价格项按\"越便宜越好\"折算）。 权重调节 重置为 40 / 35 / 25 权重合计：160% 综合得分排名 综合得分（0–10） B 款 均衡主力:7.55 C 款 高音质向:7.5 A 款 入门轻量:6.79 当前推荐 总分第一 B 款 · 均衡主力 No.1 B 款 · 均衡主力 参考价 ¥699（示例） 音质 8.2 · 降噪 8.5 · 续航约 26h 综合得分 7.55 降噪与音质均衡，性价比高 No.2 C 款 ·",
+          "afterBusinessText": "学生党降噪耳机对比（示例数据） 下面用示例数据对比三款常见价位段的学生降噪耳机。你可以拖动滑块调整音质 / 降噪 / 价格三项权重，柱状图会实时重算综合得分并重新排序（价格项按\"越便宜越好\"折算）。 权重调节 重置为 40 / 35 / 25 权重合计：225% 综合得分排名 综合得分（0–10） B 款 均衡主力:7.83 C 款 高音质向:7.64 A 款 入门轻量:6.71 当前推荐 总分第一 B 款 · 均衡主力 No.1 B 款 · 均衡主力 参考价 ¥699（示例） 音质 8.2 · 降噪 8.5 · 续航约 26h 综合得分 7.83 降噪与音质均衡，性价比高 No.2 C 款 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.867,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -392,8 +585,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5587000000000444,
-        1.3497999999999593
+        1.7723999999999478,
+        1.8671000000000504
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -425,6 +618,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "boost CPU weight => weighted scores update",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "CPU 权重",
+          "eventId": "v1:blk-3:Slider:w-cpu@0.0#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "下面是一个可交互的对比工具：三档学生云服务器方案均使用示例/示意数据（并非真实厂商报价），你可以拖动 CPU、内存、带宽三项权重，实时查看加权得分与排名变化。 权重设置（拖动调节） CPU 40% 内存 35% 带宽 25% 权重会自动按总和归一化（当前总权重会被等比缩放） 方案对比与加权得分 第 1 名 · 进阶版 加权得分 100 得分占比 100 CPU 4 核 · 内存 8 GB · 带宽 5 Mbps · 硬盘 160 GB 示例价格 ¥128/月 · 性价比 ¥1.28/分 第 2 名 · 标准版 加权得分 53 得分占比 53 CPU 2 核 · 内存 4 GB · 带宽 3 M",
+          "afterBusinessText": "下面是一个可交互的对比工具：三档学生云服务器方案均使用示例/示意数据（并非真实厂商报价），你可以拖动 CPU、内存、带宽三项权重，实时查看加权得分与排名变化。 权重设置（拖动调节） CPU 100% 内存 35% 带宽 25% 权重会自动按总和归一化（当前总权重会被等比缩放） 方案对比与加权得分 第 1 名 · 进阶版 加权得分 100 得分占比 100 CPU 4 核 · 内存 8 GB · 带宽 5 Mbps · 硬盘 160 GB 示例价格 ¥128/月 · 性价比 ¥1.28/分 第 2 名 · 标准版 加权得分 52 得分占比 52 CPU 2 核 · 内存 4 GB · 带宽 3 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.281,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "boost memory weight => weighted scores update again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "内存权重",
+          "eventId": "v1:blk-3:Slider:w-mem@0.1#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "下面是一个可交互的对比工具：三档学生云服务器方案均使用示例/示意数据（并非真实厂商报价），你可以拖动 CPU、内存、带宽三项权重，实时查看加权得分与排名变化。 权重设置（拖动调节） CPU 100% 内存 35% 带宽 25% 权重会自动按总和归一化（当前总权重会被等比缩放） 方案对比与加权得分 第 1 名 · 进阶版 加权得分 100 得分占比 100 CPU 4 核 · 内存 8 GB · 带宽 5 Mbps · 硬盘 160 GB 示例价格 ¥128/月 · 性价比 ¥1.28/分 第 2 名 · 标准版 加权得分 52 得分占比 52 CPU 2 核 · 内存 4 GB · 带宽 3 ",
+          "afterBusinessText": "下面是一个可交互的对比工具：三档学生云服务器方案均使用示例/示意数据（并非真实厂商报价），你可以拖动 CPU、内存、带宽三项权重，实时查看加权得分与排名变化。 权重设置（拖动调节） CPU 100% 内存 100% 带宽 25% 权重会自动按总和归一化（当前总权重会被等比缩放） 方案对比与加权得分 第 1 名 · 进阶版 加权得分 100 得分占比 100 CPU 4 核 · 内存 8 GB · 带宽 5 Mbps · 硬盘 160 GB 示例价格 ¥128/月 · 性价比 ¥1.28/分 第 2 名 · 标准版 加权得分 51 得分占比 51 CPU 2 核 · 内存 4 GB · 带宽 3",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.28,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -435,8 +660,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.2287999999999784,
-        1.0538000000000238
+        1.2808999999999742,
+        1.2798999999999978
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -468,6 +693,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "boost salary weight => offer ranking recalculates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "薪资权重",
+          "eventId": "v1:blk-2:Slider:salary-w@0.2.0#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "下面是一个多权重加权评分 + 实时排序的对比面板。三个 offer 的薪资、成长性、通勤、转正率均为示例/演示数据，不是真实行情，仅用于展示这套权衡方法怎么用。 你可以拖动四个权重滑块，排序和总分条形图会即时重算；工作强度和团队氛围这类“软因素”也已纳入打分，方便一起看。 三个实习 Offer 加权对比（示例数据） 四个权重之和会自动归一化，所以只调整相对重要性即可，不必凑成 100。 已归一化为 100%：薪资 30% · 成长 35% · 通勤 15% · 转正 20% 当前权重合计 实时推荐排序 综合得分（示例数据） A:75.6 B:66.5 C:65.8 #1 A · 大厂数据平台实",
+          "afterBusinessText": "下面是一个多权重加权评分 + 实时排序的对比面板。三个 offer 的薪资、成长性、通勤、转正率均为示例/演示数据，不是真实行情，仅用于展示这套权衡方法怎么用。 你可以拖动四个权重滑块，排序和总分条形图会即时重算；工作强度和团队氛围这类“软因素”也已纳入打分，方便一起看。 三个实习 Offer 加权对比（示例数据） 四个权重之和会自动归一化，所以只调整相对重要性即可，不必凑成 100。 已归一化为 100%：薪资 59% · 成长 21% · 通勤 9% · 转正 12% 当前权重合计 实时推荐排序 综合得分（示例数据） A:85.6 B:72.1 C:63.4 #1 A · 大厂数据平台实习",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.841,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "boost commute weight => offer ranking updates again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "通勤距离权重",
+          "eventId": "v1:blk-2:Slider:commute-w@0.2.2#1:onChange",
+          "payload": 100,
+          "beforeBusinessText": "下面是一个多权重加权评分 + 实时排序的对比面板。三个 offer 的薪资、成长性、通勤、转正率均为示例/演示数据，不是真实行情，仅用于展示这套权衡方法怎么用。 你可以拖动四个权重滑块，排序和总分条形图会即时重算；工作强度和团队氛围这类“软因素”也已纳入打分，方便一起看。 三个实习 Offer 加权对比（示例数据） 四个权重之和会自动归一化，所以只调整相对重要性即可，不必凑成 100。 已归一化为 100%：薪资 59% · 成长 21% · 通勤 9% · 转正 12% 当前权重合计 实时推荐排序 综合得分（示例数据） A:85.6 B:72.1 C:63.4 #1 A · 大厂数据平台实习",
+          "afterBusinessText": "下面是一个多权重加权评分 + 实时排序的对比面板。三个 offer 的薪资、成长性、通勤、转正率均为示例/演示数据，不是真实行情，仅用于展示这套权衡方法怎么用。 你可以拖动四个权重滑块，排序和总分条形图会即时重算；工作强度和团队氛围这类“软因素”也已纳入打分，方便一起看。 三个实习 Offer 加权对比（示例数据） 四个权重之和会自动归一化，所以只调整相对重要性即可，不必凑成 100。 已归一化为 100%：薪资 39% · 成长 14% · 通勤 39% · 转正 8% 当前权重合计 实时推荐排序 综合得分（示例数据） C:68 A:66.6 B:48 #1 C · 本地国企数字部实习 68",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.852,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -478,8 +735,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5552000000000135,
-        1.504199999999969
+        1.8409000000000333,
+        1.852200000000039
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -511,6 +768,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "boost price weight => print shop recommendation recalculates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "单价越低越好",
+          "eventId": "v1:blk-3:Slider:wPrice@0.0#1:onChange",
+          "payload": 10,
+          "beforeBusinessText": "这是一个交互式打印服务点推荐工具。你可以调节三项权重（单价 / 距离 / 出纸速度），系统会按加权评分实时重排推荐结果。 下方三家服务点的价格、距离、速度均为示例数据，仅用于演示权重如何影响推荐，不代表真实报价。 权重调节 偏好权重（0 = 不关心，10 = 非常在意） 你的打印量 实时推荐结果 当前最推荐：图书馆一层·图文中心 共 30 页 ⭐ 图书馆一层·图文中心 综合得分 65.2 单价 0.12 元/页 距离约 60 米 出纸约 28 页/分钟 预计花费 3.6 元 打印耗时约 1.1 分钟 #2 东区宿舍·楼下快印 综合得分 58.3 单价 0.2 元/页 距离约 15 米 出纸约 ",
+          "afterBusinessText": "这是一个交互式打印服务点推荐工具。你可以调节三项权重（单价 / 距离 / 出纸速度），系统会按加权评分实时重排推荐结果。 下方三家服务点的价格、距离、速度均为示例数据，仅用于演示权重如何影响推荐，不代表真实报价。 权重调节 偏好权重（0 = 不关心，10 = 非常在意） 你的打印量 实时推荐结果 当前最推荐：图书馆一层·图文中心 共 30 页 ⭐ 图书馆一层·图文中心 综合得分 65.6 单价 0.12 元/页 距离约 60 米 出纸约 28 页/分钟 预计花费 3.6 元 打印耗时约 1.1 分钟 #2 南门广场·学友文印 综合得分 58.8 单价 0.08 元/页 距离约 220 米 出纸",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.871,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "boost speed weight => print shop recommendation updates again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "出纸越快越好",
+          "eventId": "v1:blk-3:Slider:wSpeed@0.2#1:onChange",
+          "payload": 10,
+          "beforeBusinessText": "这是一个交互式打印服务点推荐工具。你可以调节三项权重（单价 / 距离 / 出纸速度），系统会按加权评分实时重排推荐结果。 下方三家服务点的价格、距离、速度均为示例数据，仅用于演示权重如何影响推荐，不代表真实报价。 权重调节 偏好权重（0 = 不关心，10 = 非常在意） 你的打印量 实时推荐结果 当前最推荐：图书馆一层·图文中心 共 30 页 ⭐ 图书馆一层·图文中心 综合得分 65.6 单价 0.12 元/页 距离约 60 米 出纸约 28 页/分钟 预计花费 3.6 元 打印耗时约 1.1 分钟 #2 南门广场·学友文印 综合得分 58.8 单价 0.08 元/页 距离约 220 米 出纸",
+          "afterBusinessText": "这是一个交互式打印服务点推荐工具。你可以调节三项权重（单价 / 距离 / 出纸速度），系统会按加权评分实时重排推荐结果。 下方三家服务点的价格、距离、速度均为示例数据，仅用于演示权重如何影响推荐，不代表真实报价。 权重调节 偏好权重（0 = 不关心，10 = 非常在意） 你的打印量 实时推荐结果 当前最推荐：图书馆一层·图文中心 共 30 页 ⭐ 图书馆一层·图文中心 综合得分 59.7 单价 0.12 元/页 距离约 60 米 出纸约 28 页/分钟 预计花费 3.6 元 打印耗时约 1.1 分钟 #2 东区宿舍·楼下快印 综合得分 58.3 单价 0.2 元/页 距离约 15 米 出纸约 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.65,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -521,8 +810,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.0776999999999362,
-        1.0739000000000942
+        1.8705999999999676,
+        1.649599999999964
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -554,6 +843,38 @@
       "errorCategory": "NO_BUSINESS_OUTPUT_CHANGE (toggle textbook checkbox => bundle total price updates)",
       "errorDetail": "NO_BUSINESS_OUTPUT_CHANGE (toggle textbook checkbox => bundle total price updates): only input control changed, business output stayed static.; NO_NUMERIC_CHANGE (toggle textbook checkbox => bundle total price updates): bundle total remained 3.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "change major filter or sort option => displayed textbook list/order changes",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "按专业筛选",
+          "eventId": "v1:blk-3:Select:major-select@0.2.0#1:onChange",
+          "payload": "数学",
+          "beforeBusinessText": "下面是一个校园二手教材列表的交互式示例，数据为虚构示例数据（非真实交易信息）。你可以按专业筛选、按价格升序/降序排序，勾选想买的书后估算总价。 校园二手教材（示例数据） 下表为虚构的示例书单与价格，仅用于演示筛选、排序与总价估算，不构成真实交易信息。 书单 共 14 本（已勾选 3 本） ¥10 公共课 ¥15 公共课 ¥18 数学 ¥20 公共课 ¥22 数学 ¥25 经济学 ¥28 数学 ¥30 经济学 ¥32 土木 ¥35 计算机 ¥38 计算机 ¥40 土木 ¥42 计算机 ¥45 经济学 组合下单估算 已选教材 3 本 估算总价 ¥78 每本均价 ¥26 占用 200 元预算比例 7",
+          "afterBusinessText": "下面是一个校园二手教材列表的交互式示例，数据为虚构示例数据（非真实交易信息）。你可以按专业筛选、按价格升序/降序排序，勾选想买的书后估算总价。 校园二手教材（示例数据） 下表为虚构的示例书单与价格，仅用于演示筛选、排序与总价估算，不构成真实交易信息。 书单 共 3 本（已勾选 3 本） ¥18 数学 ¥22 数学 ¥28 数学 组合下单估算 已选教材 3 本 估算总价 ¥78 每本均价 ¥26 占用 200 元预算比例 78 已选教材按专业分布 数学:28 计算机:35 公共课:15 清空已选 全部按价格升序 全部按价格降序 提示：勾选是本地模拟，不会真正下单或联系卖家。 以上筛选、排序和勾选",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.785,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "toggle textbook checkbox => bundle total price updates",
+          "status": "FAIL",
+          "targetComponent": "Checkbox",
+          "targetLabel": "只看有货",
+          "eventId": "v1:blk-3:Checkbox:only-stock@0.2.2#1:onChange",
+          "payload": true,
+          "beforeBusinessText": "下面是一个校园二手教材列表的交互式示例，数据为虚构示例数据（非真实交易信息）。你可以按专业筛选、按价格升序/降序排序，勾选想买的书后估算总价。 校园二手教材（示例数据） 下表为虚构的示例书单与价格，仅用于演示筛选、排序与总价估算，不构成真实交易信息。 书单 共 3 本（已勾选 3 本） ¥18 数学 ¥22 数学 ¥28 数学 组合下单估算 已选教材 3 本 估算总价 ¥78 每本均价 ¥26 占用 200 元预算比例 78 已选教材按专业分布 数学:28 计算机:35 公共课:15 清空已选 全部按价格升序 全部按价格降序 提示：勾选是本地模拟，不会真正下单或联系卖家。 以上筛选、排序和勾选",
+          "afterBusinessText": "下面是一个校园二手教材列表的交互式示例，数据为虚构示例数据（非真实交易信息）。你可以按专业筛选、按价格升序/降序排序，勾选想买的书后估算总价。 校园二手教材（示例数据） 下表为虚构的示例书单与价格，仅用于演示筛选、排序与总价估算，不构成真实交易信息。 书单 共 3 本（已勾选 3 本） ¥18 数学 ¥22 数学 ¥28 数学 组合下单估算 已选教材 3 本 估算总价 ¥78 每本均价 ¥26 占用 200 元预算比例 78 已选教材按专业分布 数学:28 计算机:35 公共课:15 清空已选 全部按价格升序 全部按价格降序 提示：勾选是本地模拟，不会真正下单或联系卖家。 以上筛选、排序和勾选",
+          "businessOutputChanged": false,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.42,
+          "reason": "NO_BUSINESS_OUTPUT_CHANGE (toggle textbook checkbox => bundle total price updates): only input control changed, business output stayed static."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -564,8 +885,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.237799999999993,
-        1.0807999999999538
+        1.7850000000000819,
+        1.4202000000000226
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -597,6 +918,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "lower max price cap => filtered items or hit count changes",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "最高价格",
+          "eventId": "v1:blk-3:Slider:priceSlider@0.0#1:onChange",
+          "payload": 72,
+          "beforeBusinessText": "宿舍收纳商品清单（示例数据） 以下价格、销量、评分为演示用示例数据，不代表任何真实商品。你可以调整\"最高价格\"滑块筛选，并用下拉框切换排序方式；下方会实时更新命中数量与图表。 筛选与排序 结果概览 命中商品数 10 命中价格区间 19–88 元 命中商品销量合计 14100 销量对比 命中商品销量（示例数据） 床头挂篮收纳架:3050 折叠布艺收纳筐:2180 真空压缩收纳袋:1720 桌面分层置物架:1560 行李箱内胆收纳包:1330 床下带轮收纳箱:1240 书桌洞洞板套装:990 衣柜分隔抽屉盒:880 浴室壁挂置物篮:640 伸缩鞋架多层款:510 商品明细 1. 床头挂篮收纳架 销",
+          "afterBusinessText": "宿舍收纳商品清单（示例数据） 以下价格、销量、评分为演示用示例数据，不代表任何真实商品。你可以调整\"最高价格\"滑块筛选，并用下拉框切换排序方式；下方会实时更新命中数量与图表。 筛选与排序 结果概览 命中商品数 9 命中价格区间 19–69 元 命中商品销量合计 13590 销量对比 命中商品销量（示例数据） 床头挂篮收纳架:3050 折叠布艺收纳筐:2180 真空压缩收纳袋:1720 桌面分层置物架:1560 行李箱内胆收纳包:1330 床下带轮收纳箱:1240 书桌洞洞板套装:990 衣柜分隔抽屉盒:880 浴室壁挂置物篮:640 商品明细 1. 床头挂篮收纳架 销量 3050 件 · 评分",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.796,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "raise max price cap => filtered items or hit count restores/changes",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "最高价格",
+          "eventId": "v1:blk-3:Slider:priceSlider@0.0#1:onChange",
+          "payload": 90,
+          "beforeBusinessText": "宿舍收纳商品清单（示例数据） 以下价格、销量、评分为演示用示例数据，不代表任何真实商品。你可以调整\"最高价格\"滑块筛选，并用下拉框切换排序方式；下方会实时更新命中数量与图表。 筛选与排序 结果概览 命中商品数 9 命中价格区间 19–69 元 命中商品销量合计 13590 销量对比 命中商品销量（示例数据） 床头挂篮收纳架:3050 折叠布艺收纳筐:2180 真空压缩收纳袋:1720 桌面分层置物架:1560 行李箱内胆收纳包:1330 床下带轮收纳箱:1240 书桌洞洞板套装:990 衣柜分隔抽屉盒:880 浴室壁挂置物篮:640 商品明细 1. 床头挂篮收纳架 销量 3050 件 · 评分",
+          "afterBusinessText": "宿舍收纳商品清单（示例数据） 以下价格、销量、评分为演示用示例数据，不代表任何真实商品。你可以调整\"最高价格\"滑块筛选，并用下拉框切换排序方式；下方会实时更新命中数量与图表。 筛选与排序 结果概览 命中商品数 10 命中价格区间 19–88 元 命中商品销量合计 14100 销量对比 命中商品销量（示例数据） 床头挂篮收纳架:3050 折叠布艺收纳筐:2180 真空压缩收纳袋:1720 桌面分层置物架:1560 行李箱内胆收纳包:1330 床下带轮收纳箱:1240 书桌洞洞板套装:990 衣柜分隔抽屉盒:880 浴室壁挂置物篮:640 伸缩鞋架多层款:510 商品明细 1. 床头挂篮收纳架 销",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.811,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -607,8 +960,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.6426999999999907,
-        1.565900000000056
+        1.7963999999999487,
+        1.810699999999997
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -640,6 +993,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "apply starter bundle => selected items / total updates",
+          "status": "PASS",
+          "targetComponent": "Checkbox",
+          "targetLabel": "只显示新手套装",
+          "eventId": "v1:blk-3:Checkbox:onlyset@0.1#1:onChange",
+          "payload": true,
+          "beforeBusinessText": "羽毛球入门装备挑选工具 下面是一个完整的交互式装备挑选器，所有价格/参数均为示例数据（非真实商品报价），仅供挑选思路演示。 挑选思路速览 入门装备通常只需解决三件事：一支称手的球拍（4U 重量、中杆偏软、平衡点适中）、一双合脚的羽球鞋（防滑、缓冲，比球拍更值得花钱）、几桶耐打球（新手阶段没必要追求高磅数和高价球）。其余如手胶、拍套、护腕属可选，一套“新手套装”常常能省下不少钱。 下面你可以： • 用预算上限滑块过滤出预算内的单品与套装； • 勾选 “只显示新手套装” 一键只看打包方案（通常比单买更划算）； • 拖动球拍重量/打感偏好查看推荐强度； • 点击柱状图查看各价位商品数量分布。 预算与",
+          "afterBusinessText": "羽毛球入门装备挑选工具 下面是一个完整的交互式装备挑选器，所有价格/参数均为示例数据（非真实商品报价），仅供挑选思路演示。 挑选思路速览 入门装备通常只需解决三件事：一支称手的球拍（4U 重量、中杆偏软、平衡点适中）、一双合脚的羽球鞋（防滑、缓冲，比球拍更值得花钱）、几桶耐打球（新手阶段没必要追求高磅数和高价球）。其余如手胶、拍套、护腕属可选，一套“新手套装”常常能省下不少钱。 下面你可以： • 用预算上限滑块过滤出预算内的单品与套装； • 勾选 “只显示新手套装” 一键只看打包方案（通常比单买更划算）； • 拖动球拍重量/打感偏好查看推荐强度； • 点击柱状图查看各价位商品数量分布。 预算与",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.164,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "adjust budget cap => filtered items or over-budget hint updates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "预算上限（元）",
+          "eventId": "v1:blk-3:Slider:budget@0.0#1:onChange",
+          "payload": 350,
+          "beforeBusinessText": "羽毛球入门装备挑选工具 下面是一个完整的交互式装备挑选器，所有价格/参数均为示例数据（非真实商品报价），仅供挑选思路演示。 挑选思路速览 入门装备通常只需解决三件事：一支称手的球拍（4U 重量、中杆偏软、平衡点适中）、一双合脚的羽球鞋（防滑、缓冲，比球拍更值得花钱）、几桶耐打球（新手阶段没必要追求高磅数和高价球）。其余如手胶、拍套、护腕属可选，一套“新手套装”常常能省下不少钱。 下面你可以： • 用预算上限滑块过滤出预算内的单品与套装； • 勾选 “只显示新手套装” 一键只看打包方案（通常比单买更划算）； • 拖动球拍重量/打感偏好查看推荐强度； • 点击柱状图查看各价位商品数量分布。 预算与",
+          "afterBusinessText": "羽毛球入门装备挑选工具 下面是一个完整的交互式装备挑选器，所有价格/参数均为示例数据（非真实商品报价），仅供挑选思路演示。 挑选思路速览 入门装备通常只需解决三件事：一支称手的球拍（4U 重量、中杆偏软、平衡点适中）、一双合脚的羽球鞋（防滑、缓冲，比球拍更值得花钱）、几桶耐打球（新手阶段没必要追求高磅数和高价球）。其余如手胶、拍套、护腕属可选，一套“新手套装”常常能省下不少钱。 下面你可以： • 用预算上限滑块过滤出预算内的单品与套装； • 勾选 “只显示新手套装” 一键只看打包方案（通常比单买更划算）； • 拖动球拍重量/打感偏好查看推荐强度； • 点击柱状图查看各价位商品数量分布。 预算与",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.945,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -650,8 +1035,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.0963999999999032,
-        0.7567999999999984
+        1.1642000000000507,
+        0.9446000000000367
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -683,6 +1068,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "toggle drink filter or item => count/list updates",
+          "status": "PASS",
+          "targetComponent": "Checkbox",
+          "targetLabel": "只看冷饮",
+          "eventId": "v1:blk-2:Checkbox:cold@0.1.0#1:onChange",
+          "payload": true,
+          "beforeBusinessText": "下面是一个校园饮品筛选器，使用示例数据：可以用开关切换“只看冷饮”和“只看低糖”，点击排序按钮按热量从高到低或从低到高排序，点击饮品卡片可以选中或取消；选中后，底部会实时统计已选杯数和总热量。 校园饮品筛选器（示例数据） 热量高 → 低 热量低 → 高 10 款符合条件 · 点击卡片选择 珍珠奶茶 全糖 冷饮 420 千卡 ¥15 选择 抹茶奶茶 全糖 冷饮 280 千卡 ¥16 选择 热可可 全糖 热饮 240 千卡 ¥12 选择 燕麦热牛奶 微糖 热饮 180 千卡 ¥11 选择 热拿铁 微糖 热饮 160 千卡 ¥14 选择 冰摇柠檬茶 半糖 冷饮 150 千卡 ¥12 选择 鲜榨橙汁 ",
+          "afterBusinessText": "下面是一个校园饮品筛选器，使用示例数据：可以用开关切换“只看冷饮”和“只看低糖”，点击排序按钮按热量从高到低或从低到高排序，点击饮品卡片可以选中或取消；选中后，底部会实时统计已选杯数和总热量。 校园饮品筛选器（示例数据） 热量高 → 低 热量低 → 高 6 款符合条件 · 点击卡片选择 珍珠奶茶 全糖 冷饮 420 千卡 ¥15 选择 抹茶奶茶 全糖 冷饮 280 千卡 ¥16 选择 冰摇柠檬茶 半糖 冷饮 150 千卡 ¥12 选择 鲜榨橙汁 低糖 冷饮 110 千卡 ¥13 选择 柠檬水 低糖 冷饮 60 千卡 ¥7 选择 冰美式 无糖 冷饮 15 千卡 ¥9 选择 统计 已选杯数 0 总",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.085,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch temp/sort option => drink order/filtered list updates",
+          "status": "PASS",
+          "targetComponent": "Checkbox",
+          "targetLabel": "只看冷饮",
+          "eventId": "v1:blk-2:Checkbox:cold@0.1.0#1:onChange",
+          "payload": false,
+          "beforeBusinessText": "下面是一个校园饮品筛选器，使用示例数据：可以用开关切换“只看冷饮”和“只看低糖”，点击排序按钮按热量从高到低或从低到高排序，点击饮品卡片可以选中或取消；选中后，底部会实时统计已选杯数和总热量。 校园饮品筛选器（示例数据） 热量高 → 低 热量低 → 高 6 款符合条件 · 点击卡片选择 珍珠奶茶 全糖 冷饮 420 千卡 ¥15 选择 抹茶奶茶 全糖 冷饮 280 千卡 ¥16 选择 冰摇柠檬茶 半糖 冷饮 150 千卡 ¥12 选择 鲜榨橙汁 低糖 冷饮 110 千卡 ¥13 选择 柠檬水 低糖 冷饮 60 千卡 ¥7 选择 冰美式 无糖 冷饮 15 千卡 ¥9 选择 统计 已选杯数 0 总",
+          "afterBusinessText": "下面是一个校园饮品筛选器，使用示例数据：可以用开关切换“只看冷饮”和“只看低糖”，点击排序按钮按热量从高到低或从低到高排序，点击饮品卡片可以选中或取消；选中后，底部会实时统计已选杯数和总热量。 校园饮品筛选器（示例数据） 热量高 → 低 热量低 → 高 10 款符合条件 · 点击卡片选择 珍珠奶茶 全糖 冷饮 420 千卡 ¥15 选择 抹茶奶茶 全糖 冷饮 280 千卡 ¥16 选择 热可可 全糖 热饮 240 千卡 ¥12 选择 燕麦热牛奶 微糖 热饮 180 千卡 ¥11 选择 热拿铁 微糖 热饮 160 千卡 ¥14 选择 冰摇柠檬茶 半糖 冷饮 150 千卡 ¥12 选择 鲜榨橙汁 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.183,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -693,8 +1110,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5386999999999489,
-        2.1223999999999705
+        2.085499999999911,
+        2.1831999999999425
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -726,6 +1143,38 @@
       "errorCategory": "NO_NUMERIC_CHANGE (toggle course selection => selected credit total updates)",
       "errorDetail": "NO_NUMERIC_CHANGE (toggle course selection => selected credit total updates): selected credits remained 0.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "change credit filter or sort order => course list changes",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "按学分筛选",
+          "eventId": "v1:blk-3:Select:creditFilter@0.0.0#1:onChange",
+          "payload": "1",
+          "beforeBusinessText": "这是一份按学分筛选 + 评分排序 + 实时统计已选总学分的通识选修课筛选器。课程信息为示例数据，仅作演示。 一、筛选与排序 当前筛选结果：10 门课程（示例数据） 课程列表 中国古典诗歌鉴赏 2 学分 轻 苏怀瑾 · 评分 4.9 · 剩 30 席 · 人文 / 文学 选择 西方哲学史 2 学分 中 陈铭 · 评分 4.8 · 剩 12 席 · 人文 / 哲学 选择 心理学与日常生活 3 学分 中 程雨桐 · 评分 4.7 · 剩 8 席 · 社科 / 心理 选择 天体物理导论 3 学分 偏重 林蔚 · 评分 4.6 · 剩 5 席 · 理科 / 天文 选择 数据结构与算法 4 学分 重 赵清",
+          "afterBusinessText": "这是一份按学分筛选 + 评分排序 + 实时统计已选总学分的通识选修课筛选器。课程信息为示例数据，仅作演示。 一、筛选与排序 当前筛选结果：2 门课程（示例数据） 课程列表 交响乐欣赏 1 学分 轻 白韵 · 评分 4.5 · 剩 25 席 · 艺术 / 音乐 选择 博物馆与文化遗产 1 学分 轻 顾念 · 评分 4.2 · 剩 40 席 · 人文 / 历史 选择 已选统计 已选总学分 0 已选门数 0 已选平均评分 0.00 学分进度（参考上限 8 学分） 0 尚未选择课程，选择后这里会显示学分明细。 说明：课程名称、教师、学分、评分与剩余名额均为示例数据；学分上限 8 学分为演示用参考值。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.997,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "toggle course selection => selected credit total updates",
+          "status": "FAIL",
+          "targetComponent": "Select",
+          "targetLabel": "按学分筛选",
+          "eventId": "v1:blk-3:Select:creditFilter@0.0.0#1:onChange",
+          "payload": "all",
+          "beforeBusinessText": "这是一份按学分筛选 + 评分排序 + 实时统计已选总学分的通识选修课筛选器。课程信息为示例数据，仅作演示。 一、筛选与排序 当前筛选结果：2 门课程（示例数据） 课程列表 交响乐欣赏 1 学分 轻 白韵 · 评分 4.5 · 剩 25 席 · 艺术 / 音乐 选择 博物馆与文化遗产 1 学分 轻 顾念 · 评分 4.2 · 剩 40 席 · 人文 / 历史 选择 已选统计 已选总学分 0 已选门数 0 已选平均评分 0.00 学分进度（参考上限 8 学分） 0 尚未选择课程，选择后这里会显示学分明细。 说明：课程名称、教师、学分、评分与剩余名额均为示例数据；学分上限 8 学分为演示用参考值。",
+          "afterBusinessText": "这是一份按学分筛选 + 评分排序 + 实时统计已选总学分的通识选修课筛选器。课程信息为示例数据，仅作演示。 一、筛选与排序 当前筛选结果：10 门课程（示例数据） 课程列表 中国古典诗歌鉴赏 2 学分 轻 苏怀瑾 · 评分 4.9 · 剩 30 席 · 人文 / 文学 选择 西方哲学史 2 学分 中 陈铭 · 评分 4.8 · 剩 12 席 · 人文 / 哲学 选择 心理学与日常生活 3 学分 中 程雨桐 · 评分 4.7 · 剩 8 席 · 社科 / 心理 选择 天体物理导论 3 学分 偏重 林蔚 · 评分 4.6 · 剩 5 席 · 理科 / 天文 选择 数据结构与算法 4 学分 重 赵清",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.628,
+          "reason": "NO_NUMERIC_CHANGE (toggle course selection => selected credit total updates): selected credits remained 0."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -736,8 +1185,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9022999999999683,
-        1.8010999999999058
+        0.9973999999999705,
+        2.6277999999999793
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -769,6 +1218,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch solo->team => team fields appear and summary switches to team",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "请选择参赛类型",
+          "eventId": "v1:blk-3:Select:mode@0#1:onChange",
+          "payload": "team",
+          "beforeBusinessText": "下面是一个报名表：切换「个人 / 团队」时，表单字段会随之变化，下方会实时汇总当前填报内容并生成一段可复制的摘要文本。 参赛方式 基本信息 个人参赛信息 实时填报摘要 参赛类型 个人 姓名 / 联系人 — 年级 大一 必填完成度 40 请完善：姓名、联系方式、学号 还需补充 摘要文本 参赛类型：个人参赛\n姓名：（未填写）\n联系方式：（未填写）\n学号：（未填写）\n年级：大一 复制摘要 清空重填 示例数据：两种参赛方式的报名占比（演示用） 个人:68 团队:42 说明：上面的字段联动、校验与摘要都是实时计算的；若需对接后端，可把摘要文本与字段值一并提交——本页面不会发起任何真实网络请求。",
+          "afterBusinessText": "下面是一个报名表：切换「个人 / 团队」时，表单字段会随之变化，下方会实时汇总当前填报内容并生成一段可复制的摘要文本。 参赛方式 基本信息 团队参赛信息 实时填报摘要 参赛类型 团队 姓名 / 联系人 — 队伍人数 3 人 必填完成度 40 请完善：姓名、联系方式、队伍名称 还需补充 摘要文本 参赛类型：团队参赛\n联系人姓名：（未填写）\n联系方式：（未填写）\n队伍名称：（未填写）\n队伍人数：3 人 复制摘要 清空重填 示例数据：两种参赛方式的报名占比（演示用） 个人:68 团队:42 说明：上面的字段联动、校验与摘要都是实时计算的；若需对接后端，可把摘要文本与字段值一并提交——本页面不会发起任",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.389,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch team->solo => student ID field reappears and summary switches back",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "请选择参赛类型",
+          "eventId": "v1:blk-3:Select:mode@0#1:onChange",
+          "payload": "solo",
+          "beforeBusinessText": "下面是一个报名表：切换「个人 / 团队」时，表单字段会随之变化，下方会实时汇总当前填报内容并生成一段可复制的摘要文本。 参赛方式 基本信息 团队参赛信息 实时填报摘要 参赛类型 团队 姓名 / 联系人 — 队伍人数 3 人 必填完成度 40 请完善：姓名、联系方式、队伍名称 还需补充 摘要文本 参赛类型：团队参赛\n联系人姓名：（未填写）\n联系方式：（未填写）\n队伍名称：（未填写）\n队伍人数：3 人 复制摘要 清空重填 示例数据：两种参赛方式的报名占比（演示用） 个人:68 团队:42 说明：上面的字段联动、校验与摘要都是实时计算的；若需对接后端，可把摘要文本与字段值一并提交——本页面不会发起任",
+          "afterBusinessText": "下面是一个报名表：切换「个人 / 团队」时，表单字段会随之变化，下方会实时汇总当前填报内容并生成一段可复制的摘要文本。 参赛方式 基本信息 个人参赛信息 实时填报摘要 参赛类型 个人 姓名 / 联系人 — 年级 大一 必填完成度 40 请完善：姓名、联系方式、学号 还需补充 摘要文本 参赛类型：个人参赛\n姓名：（未填写）\n联系方式：（未填写）\n学号：（未填写）\n年级：大一 复制摘要 清空重填 示例数据：两种参赛方式的报名占比（演示用） 个人:68 团队:42 说明：上面的字段联动、校验与摘要都是实时计算的；若需对接后端，可把摘要文本与字段值一并提交——本页面不会发起任何真实网络请求。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.503,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -779,8 +1260,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9094000000000051,
-        0.8150000000000546
+        1.388900000000035,
+        1.5031999999999925
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -812,6 +1293,38 @@
       "errorCategory": "TOO_FEW_CONTROLS",
       "errorDetail": "TOO_FEW_CONTROLS: expected >= 2, got 0.; CONTROL_NOT_FOUND: could not locate Select for \"switch to large parcel => floor input & surcharge appear\"; CONTROL_NOT_FOUND: could not locate Select for \"switch back to small parcel => surcharge/extra options hide\"",
       "stepsExecuted": 0,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch to large parcel => floor input & surcharge appear",
+          "status": "FAIL",
+          "targetComponent": null,
+          "targetLabel": null,
+          "eventId": null,
+          "payload": null,
+          "beforeBusinessText": "这是一个校园快递代取费用估算器。选择包裹尺寸、楼层和时段后，它会实时计算代取费与附加费，方便你模拟下单前的费用明细。 const SIZE_OPTIONS = [\n  { label: \"小件（文件 / 小袋）\", value: \"small\" },\n  { label: \"大件（箱装 / 重物）\", value: \"large\" },\n];\n\nconst FLOOR_OPTIONS = [\n  { label: \"1-2 层（无爬楼费）\", value: \"1\" },\n  { label: \"3-4 层（+1 元）\", value: \"3\" },\n  { label: \"5-6 层（+2 元）\", value: \"5\" },\n  { label: \"7 层及以上（+4 元）\", value: \"7\" },\n];\n\nconst TIME_OPTIONS = [\n  { label: \"白天常规时段\", value: \"day\" },\n  { label: \"晚间 19:00-22:00（+1 元）\", value: \"night\" },\n  { label: \"加急 30 分钟内（+3 元）\", value: \"rush\" },\n];\n\nconst BASE_FEE = 2;          // 基础代取费\nconst LARGE_SURCHARGE = 4;   // 大件附加费\nconst FLOOR_FEE = { \"1\": 0, \"3\": 1, \"5\": 2, \"7\": 4 };\nconst TIME_FEE = { day: 0, night: 1, rush: 3 };\n\nconst [size, setSize] = useState(\"small\");\nconst [floor, setFloor] = useState(\"1\");\nconst [time, setTime] = useState(\"day\");\nconst [insured, setInsured] = useState(false);\nconst [submitted, setSubmitted] = useState(false);\n\nconst isLarge = size === \"large\";\nconst baseFee = BASE_FEE;\nconst largeFee = isLarge ? LARGE_SURCHARGE : 0;\nconst floorFee = isLarge ? (FLOOR_FEE[floor] ?? 0) : 0;\nconst timeFee = TIME_FEE[time] ?? 0;\nconst insuranceFee = insured ? 2 : 0;\nconst total = baseFee + largeFee + floorFee + timeFee + insuranceFee;\n\nconst sizeLabel = SIZE_OPTIONS.find((o) => o.value === size)?.label ?? \"小件\";\nconst floorLabel = FLOOR_OPTIONS.find((o) => o.value === floor)?.label ?? \"1-2 层\";\nconst timeLabel = TIME_OPTIONS.find((o) => o.value === time)?.label ?? \"白天常规时段\";\n:::\n\n下面开始填写表单：\n\n<Stack gap={4} padding={4}>\n\n  <Heading level={3} text=\"校园快递代取 · 费用模拟\" />\n\n  <Select\n    id=\"size-select\"\n    label=\"包裹尺寸\"\n    value={size}\n    options={SIZE_OPTIONS}\n    onChange={(v) => { setSize(v); setSubmitted(false); }}\n  />\n\n  {isLarge && (\n    <Stack gap={3} padding={3} title=\"大件附加信息\">\n      <Alert\n        id=\"large-tip\"\n        tone=\"warning\"\n        title=\"已启用大件附加费\"\n        text=\"大件包裹体积大、重量重，需额外收取 4 元搬运附加费。请补充楼层信息。\"\n      />\n      <Select\n        id=\"floor-select\"\n        label=\"收件宿舍楼层\"\n        value={floor}\n        options={FLOOR_OPTIONS}\n        onChange={(v) => { setFloor(v); setSubmitted(false); }}\n      />\n      <Text\n        id=\"floor-note\"\n        tone=\"muted\"\n        size=\"sm\"\n        text={`所选楼层：${floorLabel}，当前爬楼费 ${floorFee} 元`}\n      />\n    </Stack>\n  )}\n\n  <Select\n    id=\"time-select\"\n    label=\"送达时段\"\n    value={time}\n    options={TIME_OPTIONS}\n    onChange={(v) => { setTime(v); setSubmitted(false); }}\n  />\n\n  <Checkbox\n    id=\"insure-check\"\n    label=\"加购保价服务（+2 元）\"\n    checked={insured}\n    description=\"包裹破损或丢失时按声明价值赔付\"\n    onChange={(v) => { setInsured(v); setSubmitted(false); }}\n  />\n\n  <Divider label=\"费用明细\" />\n\n  <Grid columns={2} gap={3}>\n    <Metric id=\"fee-base\" label=\"基础代取费\" value={`${baseFee} 元`} />\n    <Metric id=\"fee-large\" label=\"大件附加费\" value={`${largeFee} 元`} hint={isLarge ? \"已选择大件\" : \"选择大件后自动加上\"} />\n    {isLarge && (\n      <Metric id=\"fee-floor\" label=\"爬楼费\" value={`${floorFee} 元`} hint={floorLabel} />\n    )}\n    <Metric id=\"fee-time\" label=\"时段费\" value={`${timeFee} 元`} hint={timeLabel} />\n    <Metric id=\"fee-insure\" label=\"保价服务\" value={`${insuranceFee} 元`} />\n  </Grid>\n\n  <Progress id=\"fee-bar\" label=\"累计费用进度\" value={total} max={20} tone=\"primary\" showPercent={false} />\n\n  <Metric\n    id=\"fee-total\"\n    label=\"预估总费用\"\n    value={`${total} 元`}\n    hint=\"仅作示例估算，实际以代取员报价为准\"\n    trend={total > 10 ? \"up\" : \"flat\"}\n  />\n\n  <Row gap={2} align=\"center\">\n    <Button\n      id=\"submit-btn\"\n      label=\"提交代取申请\"\n      variant=\"primary\"\n      onClick={() => setSubmitted(true)}\n    />\n    <Button\n      id=\"reset-btn\"\n      label=\"重置\"\n      variant=\"secondary\"\n      onClick={() => { setSize(\"small\"); setFloor(\"1\"); setTime(\"day\"); setInsured(false); setSubmitted(false); }}\n    />\n  </Row>\n\n  {submitted && (\n    <Alert\n      id=\"submit-result\"\n      tone=\"success\"\n      title=\"模拟提交成功\"\n      text={`包裹类型：${sizeLabel}；${isLarge ? `楼层：${floorLabel}；` : \"\"}时段：${timeLabel}；预估总费用 ${total} 元。本页面仅为模拟演示，未产生真实订单。`}\n    />\n  )}\n\n</Stack>\n\n**说明**：以上费率为示例数据，仅用于演示交互逻辑，不代表任何真实平台报价。选择「大件」时会自动加上附加费并展开楼层输入；切回「小件」时，与楼层有关的选项和费用会一并隐藏。 js",
+          "afterBusinessText": "这是一个校园快递代取费用估算器。选择包裹尺寸、楼层和时段后，它会实时计算代取费与附加费，方便你模拟下单前的费用明细。 const SIZE_OPTIONS = [\n  { label: \"小件（文件 / 小袋）\", value: \"small\" },\n  { label: \"大件（箱装 / 重物）\", value: \"large\" },\n];\n\nconst FLOOR_OPTIONS = [\n  { label: \"1-2 层（无爬楼费）\", value: \"1\" },\n  { label: \"3-4 层（+1 元）\", value: \"3\" },\n  { label: \"5-6 层（+2 元）\", value: \"5\" },\n  { label: \"7 层及以上（+4 元）\", value: \"7\" },\n];\n\nconst TIME_OPTIONS = [\n  { label: \"白天常规时段\", value: \"day\" },\n  { label: \"晚间 19:00-22:00（+1 元）\", value: \"night\" },\n  { label: \"加急 30 分钟内（+3 元）\", value: \"rush\" },\n];\n\nconst BASE_FEE = 2;          // 基础代取费\nconst LARGE_SURCHARGE = 4;   // 大件附加费\nconst FLOOR_FEE = { \"1\": 0, \"3\": 1, \"5\": 2, \"7\": 4 };\nconst TIME_FEE = { day: 0, night: 1, rush: 3 };\n\nconst [size, setSize] = useState(\"small\");\nconst [floor, setFloor] = useState(\"1\");\nconst [time, setTime] = useState(\"day\");\nconst [insured, setInsured] = useState(false);\nconst [submitted, setSubmitted] = useState(false);\n\nconst isLarge = size === \"large\";\nconst baseFee = BASE_FEE;\nconst largeFee = isLarge ? LARGE_SURCHARGE : 0;\nconst floorFee = isLarge ? (FLOOR_FEE[floor] ?? 0) : 0;\nconst timeFee = TIME_FEE[time] ?? 0;\nconst insuranceFee = insured ? 2 : 0;\nconst total = baseFee + largeFee + floorFee + timeFee + insuranceFee;\n\nconst sizeLabel = SIZE_OPTIONS.find((o) => o.value === size)?.label ?? \"小件\";\nconst floorLabel = FLOOR_OPTIONS.find((o) => o.value === floor)?.label ?? \"1-2 层\";\nconst timeLabel = TIME_OPTIONS.find((o) => o.value === time)?.label ?? \"白天常规时段\";\n:::\n\n下面开始填写表单：\n\n<Stack gap={4} padding={4}>\n\n  <Heading level={3} text=\"校园快递代取 · 费用模拟\" />\n\n  <Select\n    id=\"size-select\"\n    label=\"包裹尺寸\"\n    value={size}\n    options={SIZE_OPTIONS}\n    onChange={(v) => { setSize(v); setSubmitted(false); }}\n  />\n\n  {isLarge && (\n    <Stack gap={3} padding={3} title=\"大件附加信息\">\n      <Alert\n        id=\"large-tip\"\n        tone=\"warning\"\n        title=\"已启用大件附加费\"\n        text=\"大件包裹体积大、重量重，需额外收取 4 元搬运附加费。请补充楼层信息。\"\n      />\n      <Select\n        id=\"floor-select\"\n        label=\"收件宿舍楼层\"\n        value={floor}\n        options={FLOOR_OPTIONS}\n        onChange={(v) => { setFloor(v); setSubmitted(false); }}\n      />\n      <Text\n        id=\"floor-note\"\n        tone=\"muted\"\n        size=\"sm\"\n        text={`所选楼层：${floorLabel}，当前爬楼费 ${floorFee} 元`}\n      />\n    </Stack>\n  )}\n\n  <Select\n    id=\"time-select\"\n    label=\"送达时段\"\n    value={time}\n    options={TIME_OPTIONS}\n    onChange={(v) => { setTime(v); setSubmitted(false); }}\n  />\n\n  <Checkbox\n    id=\"insure-check\"\n    label=\"加购保价服务（+2 元）\"\n    checked={insured}\n    description=\"包裹破损或丢失时按声明价值赔付\"\n    onChange={(v) => { setInsured(v); setSubmitted(false); }}\n  />\n\n  <Divider label=\"费用明细\" />\n\n  <Grid columns={2} gap={3}>\n    <Metric id=\"fee-base\" label=\"基础代取费\" value={`${baseFee} 元`} />\n    <Metric id=\"fee-large\" label=\"大件附加费\" value={`${largeFee} 元`} hint={isLarge ? \"已选择大件\" : \"选择大件后自动加上\"} />\n    {isLarge && (\n      <Metric id=\"fee-floor\" label=\"爬楼费\" value={`${floorFee} 元`} hint={floorLabel} />\n    )}\n    <Metric id=\"fee-time\" label=\"时段费\" value={`${timeFee} 元`} hint={timeLabel} />\n    <Metric id=\"fee-insure\" label=\"保价服务\" value={`${insuranceFee} 元`} />\n  </Grid>\n\n  <Progress id=\"fee-bar\" label=\"累计费用进度\" value={total} max={20} tone=\"primary\" showPercent={false} />\n\n  <Metric\n    id=\"fee-total\"\n    label=\"预估总费用\"\n    value={`${total} 元`}\n    hint=\"仅作示例估算，实际以代取员报价为准\"\n    trend={total > 10 ? \"up\" : \"flat\"}\n  />\n\n  <Row gap={2} align=\"center\">\n    <Button\n      id=\"submit-btn\"\n      label=\"提交代取申请\"\n      variant=\"primary\"\n      onClick={() => setSubmitted(true)}\n    />\n    <Button\n      id=\"reset-btn\"\n      label=\"重置\"\n      variant=\"secondary\"\n      onClick={() => { setSize(\"small\"); setFloor(\"1\"); setTime(\"day\"); setInsured(false); setSubmitted(false); }}\n    />\n  </Row>\n\n  {submitted && (\n    <Alert\n      id=\"submit-result\"\n      tone=\"success\"\n      title=\"模拟提交成功\"\n      text={`包裹类型：${sizeLabel}；${isLarge ? `楼层：${floorLabel}；` : \"\"}时段：${timeLabel}；预估总费用 ${total} 元。本页面仅为模拟演示，未产生真实订单。`}\n    />\n  )}\n\n</Stack>\n\n**说明**：以上费率为示例数据，仅用于演示交互逻辑，不代表任何真实平台报价。选择「大件」时会自动加上附加费并展开楼层输入；切回「小件」时，与楼层有关的选项和费用会一并隐藏。 js",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "CONTROL_NOT_FOUND: could not locate Select for \"switch to large parcel => floor input & surcharge appear\""
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch back to small parcel => surcharge/extra options hide",
+          "status": "FAIL",
+          "targetComponent": null,
+          "targetLabel": null,
+          "eventId": null,
+          "payload": null,
+          "beforeBusinessText": "这是一个校园快递代取费用估算器。选择包裹尺寸、楼层和时段后，它会实时计算代取费与附加费，方便你模拟下单前的费用明细。 const SIZE_OPTIONS = [\n  { label: \"小件（文件 / 小袋）\", value: \"small\" },\n  { label: \"大件（箱装 / 重物）\", value: \"large\" },\n];\n\nconst FLOOR_OPTIONS = [\n  { label: \"1-2 层（无爬楼费）\", value: \"1\" },\n  { label: \"3-4 层（+1 元）\", value: \"3\" },\n  { label: \"5-6 层（+2 元）\", value: \"5\" },\n  { label: \"7 层及以上（+4 元）\", value: \"7\" },\n];\n\nconst TIME_OPTIONS = [\n  { label: \"白天常规时段\", value: \"day\" },\n  { label: \"晚间 19:00-22:00（+1 元）\", value: \"night\" },\n  { label: \"加急 30 分钟内（+3 元）\", value: \"rush\" },\n];\n\nconst BASE_FEE = 2;          // 基础代取费\nconst LARGE_SURCHARGE = 4;   // 大件附加费\nconst FLOOR_FEE = { \"1\": 0, \"3\": 1, \"5\": 2, \"7\": 4 };\nconst TIME_FEE = { day: 0, night: 1, rush: 3 };\n\nconst [size, setSize] = useState(\"small\");\nconst [floor, setFloor] = useState(\"1\");\nconst [time, setTime] = useState(\"day\");\nconst [insured, setInsured] = useState(false);\nconst [submitted, setSubmitted] = useState(false);\n\nconst isLarge = size === \"large\";\nconst baseFee = BASE_FEE;\nconst largeFee = isLarge ? LARGE_SURCHARGE : 0;\nconst floorFee = isLarge ? (FLOOR_FEE[floor] ?? 0) : 0;\nconst timeFee = TIME_FEE[time] ?? 0;\nconst insuranceFee = insured ? 2 : 0;\nconst total = baseFee + largeFee + floorFee + timeFee + insuranceFee;\n\nconst sizeLabel = SIZE_OPTIONS.find((o) => o.value === size)?.label ?? \"小件\";\nconst floorLabel = FLOOR_OPTIONS.find((o) => o.value === floor)?.label ?? \"1-2 层\";\nconst timeLabel = TIME_OPTIONS.find((o) => o.value === time)?.label ?? \"白天常规时段\";\n:::\n\n下面开始填写表单：\n\n<Stack gap={4} padding={4}>\n\n  <Heading level={3} text=\"校园快递代取 · 费用模拟\" />\n\n  <Select\n    id=\"size-select\"\n    label=\"包裹尺寸\"\n    value={size}\n    options={SIZE_OPTIONS}\n    onChange={(v) => { setSize(v); setSubmitted(false); }}\n  />\n\n  {isLarge && (\n    <Stack gap={3} padding={3} title=\"大件附加信息\">\n      <Alert\n        id=\"large-tip\"\n        tone=\"warning\"\n        title=\"已启用大件附加费\"\n        text=\"大件包裹体积大、重量重，需额外收取 4 元搬运附加费。请补充楼层信息。\"\n      />\n      <Select\n        id=\"floor-select\"\n        label=\"收件宿舍楼层\"\n        value={floor}\n        options={FLOOR_OPTIONS}\n        onChange={(v) => { setFloor(v); setSubmitted(false); }}\n      />\n      <Text\n        id=\"floor-note\"\n        tone=\"muted\"\n        size=\"sm\"\n        text={`所选楼层：${floorLabel}，当前爬楼费 ${floorFee} 元`}\n      />\n    </Stack>\n  )}\n\n  <Select\n    id=\"time-select\"\n    label=\"送达时段\"\n    value={time}\n    options={TIME_OPTIONS}\n    onChange={(v) => { setTime(v); setSubmitted(false); }}\n  />\n\n  <Checkbox\n    id=\"insure-check\"\n    label=\"加购保价服务（+2 元）\"\n    checked={insured}\n    description=\"包裹破损或丢失时按声明价值赔付\"\n    onChange={(v) => { setInsured(v); setSubmitted(false); }}\n  />\n\n  <Divider label=\"费用明细\" />\n\n  <Grid columns={2} gap={3}>\n    <Metric id=\"fee-base\" label=\"基础代取费\" value={`${baseFee} 元`} />\n    <Metric id=\"fee-large\" label=\"大件附加费\" value={`${largeFee} 元`} hint={isLarge ? \"已选择大件\" : \"选择大件后自动加上\"} />\n    {isLarge && (\n      <Metric id=\"fee-floor\" label=\"爬楼费\" value={`${floorFee} 元`} hint={floorLabel} />\n    )}\n    <Metric id=\"fee-time\" label=\"时段费\" value={`${timeFee} 元`} hint={timeLabel} />\n    <Metric id=\"fee-insure\" label=\"保价服务\" value={`${insuranceFee} 元`} />\n  </Grid>\n\n  <Progress id=\"fee-bar\" label=\"累计费用进度\" value={total} max={20} tone=\"primary\" showPercent={false} />\n\n  <Metric\n    id=\"fee-total\"\n    label=\"预估总费用\"\n    value={`${total} 元`}\n    hint=\"仅作示例估算，实际以代取员报价为准\"\n    trend={total > 10 ? \"up\" : \"flat\"}\n  />\n\n  <Row gap={2} align=\"center\">\n    <Button\n      id=\"submit-btn\"\n      label=\"提交代取申请\"\n      variant=\"primary\"\n      onClick={() => setSubmitted(true)}\n    />\n    <Button\n      id=\"reset-btn\"\n      label=\"重置\"\n      variant=\"secondary\"\n      onClick={() => { setSize(\"small\"); setFloor(\"1\"); setTime(\"day\"); setInsured(false); setSubmitted(false); }}\n    />\n  </Row>\n\n  {submitted && (\n    <Alert\n      id=\"submit-result\"\n      tone=\"success\"\n      title=\"模拟提交成功\"\n      text={`包裹类型：${sizeLabel}；${isLarge ? `楼层：${floorLabel}；` : \"\"}时段：${timeLabel}；预估总费用 ${total} 元。本页面仅为模拟演示，未产生真实订单。`}\n    />\n  )}\n\n</Stack>\n\n**说明**：以上费率为示例数据，仅用于演示交互逻辑，不代表任何真实平台报价。选择「大件」时会自动加上附加费并展开楼层输入；切回「小件」时，与楼层有关的选项和费用会一并隐藏。 js",
+          "afterBusinessText": "这是一个校园快递代取费用估算器。选择包裹尺寸、楼层和时段后，它会实时计算代取费与附加费，方便你模拟下单前的费用明细。 const SIZE_OPTIONS = [\n  { label: \"小件（文件 / 小袋）\", value: \"small\" },\n  { label: \"大件（箱装 / 重物）\", value: \"large\" },\n];\n\nconst FLOOR_OPTIONS = [\n  { label: \"1-2 层（无爬楼费）\", value: \"1\" },\n  { label: \"3-4 层（+1 元）\", value: \"3\" },\n  { label: \"5-6 层（+2 元）\", value: \"5\" },\n  { label: \"7 层及以上（+4 元）\", value: \"7\" },\n];\n\nconst TIME_OPTIONS = [\n  { label: \"白天常规时段\", value: \"day\" },\n  { label: \"晚间 19:00-22:00（+1 元）\", value: \"night\" },\n  { label: \"加急 30 分钟内（+3 元）\", value: \"rush\" },\n];\n\nconst BASE_FEE = 2;          // 基础代取费\nconst LARGE_SURCHARGE = 4;   // 大件附加费\nconst FLOOR_FEE = { \"1\": 0, \"3\": 1, \"5\": 2, \"7\": 4 };\nconst TIME_FEE = { day: 0, night: 1, rush: 3 };\n\nconst [size, setSize] = useState(\"small\");\nconst [floor, setFloor] = useState(\"1\");\nconst [time, setTime] = useState(\"day\");\nconst [insured, setInsured] = useState(false);\nconst [submitted, setSubmitted] = useState(false);\n\nconst isLarge = size === \"large\";\nconst baseFee = BASE_FEE;\nconst largeFee = isLarge ? LARGE_SURCHARGE : 0;\nconst floorFee = isLarge ? (FLOOR_FEE[floor] ?? 0) : 0;\nconst timeFee = TIME_FEE[time] ?? 0;\nconst insuranceFee = insured ? 2 : 0;\nconst total = baseFee + largeFee + floorFee + timeFee + insuranceFee;\n\nconst sizeLabel = SIZE_OPTIONS.find((o) => o.value === size)?.label ?? \"小件\";\nconst floorLabel = FLOOR_OPTIONS.find((o) => o.value === floor)?.label ?? \"1-2 层\";\nconst timeLabel = TIME_OPTIONS.find((o) => o.value === time)?.label ?? \"白天常规时段\";\n:::\n\n下面开始填写表单：\n\n<Stack gap={4} padding={4}>\n\n  <Heading level={3} text=\"校园快递代取 · 费用模拟\" />\n\n  <Select\n    id=\"size-select\"\n    label=\"包裹尺寸\"\n    value={size}\n    options={SIZE_OPTIONS}\n    onChange={(v) => { setSize(v); setSubmitted(false); }}\n  />\n\n  {isLarge && (\n    <Stack gap={3} padding={3} title=\"大件附加信息\">\n      <Alert\n        id=\"large-tip\"\n        tone=\"warning\"\n        title=\"已启用大件附加费\"\n        text=\"大件包裹体积大、重量重，需额外收取 4 元搬运附加费。请补充楼层信息。\"\n      />\n      <Select\n        id=\"floor-select\"\n        label=\"收件宿舍楼层\"\n        value={floor}\n        options={FLOOR_OPTIONS}\n        onChange={(v) => { setFloor(v); setSubmitted(false); }}\n      />\n      <Text\n        id=\"floor-note\"\n        tone=\"muted\"\n        size=\"sm\"\n        text={`所选楼层：${floorLabel}，当前爬楼费 ${floorFee} 元`}\n      />\n    </Stack>\n  )}\n\n  <Select\n    id=\"time-select\"\n    label=\"送达时段\"\n    value={time}\n    options={TIME_OPTIONS}\n    onChange={(v) => { setTime(v); setSubmitted(false); }}\n  />\n\n  <Checkbox\n    id=\"insure-check\"\n    label=\"加购保价服务（+2 元）\"\n    checked={insured}\n    description=\"包裹破损或丢失时按声明价值赔付\"\n    onChange={(v) => { setInsured(v); setSubmitted(false); }}\n  />\n\n  <Divider label=\"费用明细\" />\n\n  <Grid columns={2} gap={3}>\n    <Metric id=\"fee-base\" label=\"基础代取费\" value={`${baseFee} 元`} />\n    <Metric id=\"fee-large\" label=\"大件附加费\" value={`${largeFee} 元`} hint={isLarge ? \"已选择大件\" : \"选择大件后自动加上\"} />\n    {isLarge && (\n      <Metric id=\"fee-floor\" label=\"爬楼费\" value={`${floorFee} 元`} hint={floorLabel} />\n    )}\n    <Metric id=\"fee-time\" label=\"时段费\" value={`${timeFee} 元`} hint={timeLabel} />\n    <Metric id=\"fee-insure\" label=\"保价服务\" value={`${insuranceFee} 元`} />\n  </Grid>\n\n  <Progress id=\"fee-bar\" label=\"累计费用进度\" value={total} max={20} tone=\"primary\" showPercent={false} />\n\n  <Metric\n    id=\"fee-total\"\n    label=\"预估总费用\"\n    value={`${total} 元`}\n    hint=\"仅作示例估算，实际以代取员报价为准\"\n    trend={total > 10 ? \"up\" : \"flat\"}\n  />\n\n  <Row gap={2} align=\"center\">\n    <Button\n      id=\"submit-btn\"\n      label=\"提交代取申请\"\n      variant=\"primary\"\n      onClick={() => setSubmitted(true)}\n    />\n    <Button\n      id=\"reset-btn\"\n      label=\"重置\"\n      variant=\"secondary\"\n      onClick={() => { setSize(\"small\"); setFloor(\"1\"); setTime(\"day\"); setInsured(false); setSubmitted(false); }}\n    />\n  </Row>\n\n  {submitted && (\n    <Alert\n      id=\"submit-result\"\n      tone=\"success\"\n      title=\"模拟提交成功\"\n      text={`包裹类型：${sizeLabel}；${isLarge ? `楼层：${floorLabel}；` : \"\"}时段：${timeLabel}；预估总费用 ${total} 元。本页面仅为模拟演示，未产生真实订单。`}\n    />\n  )}\n\n</Stack>\n\n**说明**：以上费率为示例数据，仅用于演示交互逻辑，不代表任何真实平台报价。选择「大件」时会自动加上附加费并展开楼层输入；切回「小件」时，与楼层有关的选项和费用会一并隐藏。 js",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "CONTROL_NOT_FOUND: could not locate Select for \"switch back to small parcel => surcharge/extra options hide\""
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -852,6 +1365,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch repair category 1 => sub-type options/urgency hint updates",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "报修类别",
+          "eventId": "v1:blk-2:Select:0.0#1:onChange",
+          "payload": "net",
+          "beforeBusinessText": "下面是一个宿舍报修表单：先选择报修类别（水电 / 网络 / 家具），表单会动态切换对应的故障子类型下拉框，并给出不同的紧急程度提示；填完后可生成一份报修单预览。 宿舍报修单 立即关闭总阀，避免泡坏地板与楼下天花板，1小时内应有人到场。 紧急程度：高 联系信息 请先补全必填信息 水电 水管/墙面渗漏水 紧急度：高 填写提示 • 类别切换后，子类型与紧急程度提示会自动更新，避免选到不适用的项目。 • 「高」紧急度通常涉及漏水、停电、床架安全、门窗锁不上等，建议立即报修；「低」紧急度可合并处理。 • 若影响到考试、线上课或人身安全，请勾选升级为紧急工单，并在描述里写上时间节点。",
+          "afterBusinessText": "下面是一个宿舍报修表单：先选择报修类别（水电 / 网络 / 家具），表单会动态切换对应的故障子类型下拉框，并给出不同的紧急程度提示；填完后可生成一份报修单预览。 宿舍报修单 影响考试/线上课请注明截止时间，4小时内响应。 紧急程度：高 联系信息 请先补全必填信息 网络 完全断网 紧急度：高 填写提示 • 类别切换后，子类型与紧急程度提示会自动更新，避免选到不适用的项目。 • 「高」紧急度通常涉及漏水、停电、床架安全、门窗锁不上等，建议立即报修；「低」紧急度可合并处理。 • 若影响到考试、线上课或人身安全，请勾选升级为紧急工单，并在描述里写上时间节点。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.157,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch repair category 2 => sub-type options/urgency hint updates back",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "报修类别",
+          "eventId": "v1:blk-2:Select:0.0#1:onChange",
+          "payload": "water",
+          "beforeBusinessText": "下面是一个宿舍报修表单：先选择报修类别（水电 / 网络 / 家具），表单会动态切换对应的故障子类型下拉框，并给出不同的紧急程度提示；填完后可生成一份报修单预览。 宿舍报修单 影响考试/线上课请注明截止时间，4小时内响应。 紧急程度：高 联系信息 请先补全必填信息 网络 完全断网 紧急度：高 填写提示 • 类别切换后，子类型与紧急程度提示会自动更新，避免选到不适用的项目。 • 「高」紧急度通常涉及漏水、停电、床架安全、门窗锁不上等，建议立即报修；「低」紧急度可合并处理。 • 若影响到考试、线上课或人身安全，请勾选升级为紧急工单，并在描述里写上时间节点。",
+          "afterBusinessText": "下面是一个宿舍报修表单：先选择报修类别（水电 / 网络 / 家具），表单会动态切换对应的故障子类型下拉框，并给出不同的紧急程度提示；填完后可生成一份报修单预览。 宿舍报修单 立即关闭总阀，避免泡坏地板与楼下天花板，1小时内应有人到场。 紧急程度：高 联系信息 请先补全必填信息 水电 水管/墙面渗漏水 紧急度：高 填写提示 • 类别切换后，子类型与紧急程度提示会自动更新，避免选到不适用的项目。 • 「高」紧急度通常涉及漏水、停电、床架安全、门窗锁不上等，建议立即报修；「低」紧急度可合并处理。 • 若影响到考试、线上课或人身安全，请勾选升级为紧急工单，并在描述里写上时间节点。",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.263,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -862,8 +1407,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.5672000000000708,
-        0.577199999999948
+        1.1568000000000893,
+        1.2631000000000085
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -895,6 +1440,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch to enterprise => tax ID and bank fields appear",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "选择开票主体",
+          "eventId": "v1:blk-2:Select:form:invoiceType@0.0.1#1:onChange",
+          "payload": "company",
+          "beforeBusinessText": "下面是一个可交互的报销发票申请表单：切换“个人/企业”时，税号与开户行输入框会动态显示或隐藏；所有必填项都会实时校验，提交按钮则会在必填项未通过时被禁用。 报销发票申请表 发票类型 个人发票：无需税号与开户行 个人发票无需填写税号与开户行，系统已自动隐藏这两项。 个人发票 校验进度 必填项完成度 2 仍有必填项未通过校验 提交申请 说明 • 切换“企业”时，税号与开户行两项才会渲染；切回“个人”会立即隐藏，且不计入校验，进度条的最大值也随之变化。 • 校验规则：抬头至少 2 个字符；金额需为大于 0 的数字；企业税号需匹配 15–20 位字母或数字；开户行至少 4 个字符；报销事由至少 2 个",
+          "afterBusinessText": "下面是一个可交互的报销发票申请表单：切换“个人/企业”时，税号与开户行输入框会动态显示或隐藏；所有必填项都会实时校验，提交按钮则会在必填项未通过时被禁用。 报销发票申请表 发票类型 企业发票：需填写税号与开户行 校验进度 必填项完成度 0 仍有必填项未通过校验 提交申请 说明 • 切换“企业”时，税号与开户行两项才会渲染；切回“个人”会立即隐藏，且不计入校验，进度条的最大值也随之变化。 • 校验规则：抬头至少 2 个字符；金额需为大于 0 的数字；企业税号需匹配 15–20 位字母或数字；开户行至少 4 个字符；报销事由至少 2 个字符。 • 提交按钮在必填项未全部通过时保持禁用；点击后若不通",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.086,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch back to personal => enterprise fields hide",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "选择开票主体",
+          "eventId": "v1:blk-2:Select:form:invoiceType@0.0.1#1:onChange",
+          "payload": "personal",
+          "beforeBusinessText": "下面是一个可交互的报销发票申请表单：切换“个人/企业”时，税号与开户行输入框会动态显示或隐藏；所有必填项都会实时校验，提交按钮则会在必填项未通过时被禁用。 报销发票申请表 发票类型 企业发票：需填写税号与开户行 校验进度 必填项完成度 0 仍有必填项未通过校验 提交申请 说明 • 切换“企业”时，税号与开户行两项才会渲染；切回“个人”会立即隐藏，且不计入校验，进度条的最大值也随之变化。 • 校验规则：抬头至少 2 个字符；金额需为大于 0 的数字；企业税号需匹配 15–20 位字母或数字；开户行至少 4 个字符；报销事由至少 2 个字符。 • 提交按钮在必填项未全部通过时保持禁用；点击后若不通",
+          "afterBusinessText": "下面是一个可交互的报销发票申请表单：切换“个人/企业”时，税号与开户行输入框会动态显示或隐藏；所有必填项都会实时校验，提交按钮则会在必填项未通过时被禁用。 报销发票申请表 发票类型 个人发票：无需税号与开户行 个人发票无需填写税号与开户行，系统已自动隐藏这两项。 个人发票 校验进度 必填项完成度 2 仍有必填项未通过校验 提交申请 说明 • 切换“企业”时，税号与开户行两项才会渲染；切回“个人”会立即隐藏，且不计入校验，进度条的最大值也随之变化。 • 校验规则：抬头至少 2 个字符；金额需为大于 0 的数字；企业税号需匹配 15–20 位字母或数字；开户行至少 4 个字符；报销事由至少 2 个",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.214,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -905,8 +1482,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.675200000000018,
-        0.572400000000016
+        1.0856999999999744,
+        1.213799999999992
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -938,6 +1515,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch card duration => bonus days update",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "卡种选择",
+          "eventId": "v1:blk-2:Select:planId@0.1#1:onChange",
+          "payload": "month",
+          "beforeBusinessText": "健身卡模拟登记表 下面是一个可交互的登记模拟器：选择卡种后会自动计算赠送天数与折后金额，勾选“私教体验”后会展开预约时段选择。所有价格、折扣与赠送规则均为示例数据，仅用于演示，不涉及真实交易。 会员登记信息 自动计算结果 有效天数 90 天 应付金额 ¥799 日均成本 ¥8.9 未勾选私教体验，暂未解锁赠送天数 请先输入至少 2 个字符的会员姓名。 信息未填写完整 生成登记单 各卡种对比 各卡种日均成本示例（元/天） 月卡:10 季卡:8.9 年卡:7.3",
+          "afterBusinessText": "健身卡模拟登记表 下面是一个可交互的登记模拟器：选择卡种后会自动计算赠送天数与折后金额，勾选“私教体验”后会展开预约时段选择。所有价格、折扣与赠送规则均为示例数据，仅用于演示，不涉及真实交易。 会员登记信息 自动计算结果 有效天数 30 天 应付金额 ¥299 日均成本 ¥10.0 未勾选私教体验，暂未解锁赠送天数 请先输入至少 2 个字符的会员姓名。 信息未填写完整 生成登记单 各卡种对比 各卡种日均成本示例（元/天） 月卡:10 季卡:8.9 年卡:7.3",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.837,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "toggle PT trial checkbox => booking slot field toggles",
+          "status": "PASS",
+          "targetComponent": "Input",
+          "targetLabel": "会员姓名",
+          "eventId": "v1:blk-2:Input:memberName@0.0#1:onChange",
+          "payload": "测试输入",
+          "beforeBusinessText": "健身卡模拟登记表 下面是一个可交互的登记模拟器：选择卡种后会自动计算赠送天数与折后金额，勾选“私教体验”后会展开预约时段选择。所有价格、折扣与赠送规则均为示例数据，仅用于演示，不涉及真实交易。 会员登记信息 自动计算结果 有效天数 30 天 应付金额 ¥299 日均成本 ¥10.0 未勾选私教体验，暂未解锁赠送天数 请先输入至少 2 个字符的会员姓名。 信息未填写完整 生成登记单 各卡种对比 各卡种日均成本示例（元/天） 月卡:10 季卡:8.9 年卡:7.3",
+          "afterBusinessText": "健身卡模拟登记表 下面是一个可交互的登记模拟器：选择卡种后会自动计算赠送天数与折后金额，勾选“私教体验”后会展开预约时段选择。所有价格、折扣与赠送规则均为示例数据，仅用于演示，不涉及真实交易。 会员登记信息 自动计算结果 有效天数 30 天 应付金额 ¥299 日均成本 ¥10.0 未勾选私教体验，暂未解锁赠送天数 测试输入 将办理 月卡，有效期 30 天，合计 ¥299。（示例数据，非真实交易） 登记预览 生成登记单 各卡种对比 各卡种日均成本示例（元/天） 月卡:10 季卡:8.9 年卡:7.3",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.765,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -948,8 +1557,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.5281999999999698,
-        0.5227999999999611
+        0.8369999999999891,
+        0.7645999999999731
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -981,6 +1590,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase principal => final amount increases",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "本金（元）",
+          "eventId": "v1:blk-2:CompoundCard:0/blk-1:Slider:principal@j0.1.0#1:onChange",
+          "payload": 260000,
+          "beforeBusinessText": "下面是一个可实时交互的复利计算器：调整本金、年利率、投资年限和复利频率，终值与总收益会立即更新，并获得逐年资产增长的柱状图。以下参数均为演示用示例数据，实际收益请以真实产品条款为准。 复利计算器 计算结果 终值 40387 元 总收益 30387 元 资产倍数 4.04× 收益占终值比例 75 逐年资产增长（元） 0:10000 1:10723 2:11498 3:12329 4:13221 5:14176 6:15201 7:16300 8:17478 9:18742 10:20097 11:21549 12:23107 13:24778 14:26569 15:28489 16:30549",
+          "afterBusinessText": "下面是一个可实时交互的复利计算器：调整本金、年利率、投资年限和复利频率，终值与总收益会立即更新，并获得逐年资产增长的柱状图。以下参数均为演示用示例数据，实际收益请以真实产品条款为准。 复利计算器 计算结果 终值 1050072 元 总收益 790072 元 资产倍数 4.04× 收益占终值比例 75 逐年资产增长（元） 0:260000 1:278795 2:298950 3:320561 4:343734 5:368583 6:395227 7:423798 8:454435 9:487286 10:522512 11:560284 12:600787 13:644218 14:690789",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 5.135,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase years => final amount compounds higher",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "投资年限（年）",
+          "eventId": "v1:blk-2:CompoundCard:0/blk-1:Slider:years@j0.1.2#1:onChange",
+          "payload": 32,
+          "beforeBusinessText": "下面是一个可实时交互的复利计算器：调整本金、年利率、投资年限和复利频率，终值与总收益会立即更新，并获得逐年资产增长的柱状图。以下参数均为演示用示例数据，实际收益请以真实产品条款为准。 复利计算器 计算结果 终值 1050072 元 总收益 790072 元 资产倍数 4.04× 收益占终值比例 75 逐年资产增长（元） 0:260000 1:278795 2:298950 3:320561 4:343734 5:368583 6:395227 7:423798 8:454435 9:487286 10:522512 11:560284 12:600787 13:644218 14:690789",
+          "afterBusinessText": "下面是一个可实时交互的复利计算器：调整本金、年利率、投资年限和复利频率，终值与总收益会立即更新，并获得逐年资产增长的柱状图。以下参数均为演示用示例数据，实际收益请以真实产品条款为准。 复利计算器 计算结果 终值 2426423 元 总收益 2166423 元 资产倍数 9.33× 收益占终值比例 89 逐年资产增长（元） 0:260000 1:278795 2:298950 3:320561 4:343734 5:368583 6:395227 7:423798 8:454435 9:487286 10:522512 11:560284 12:600787 13:644218 14:69078",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.452,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -991,8 +1632,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.7004000000000588,
-        2.1147000000000844
+        5.135199999999941,
+        1.451599999999985
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1024,6 +1665,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase food expense => Engel coefficient increases",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "餐饮",
+          "eventId": "v1:blk-3:Slider:sl-food@0.0#1:onChange",
+          "payload": 1400,
+          "beforeBusinessText": "下面是一个大学生月度消费分析器。拖动四类支出的滑块，柱状图、总支出与恩格尔系数会实时更新。 月度支出明细（示例数据，单位：元） 实时柱状图 各项支出（元） 餐饮:900 学习:300 娱乐:400 交通:150 关键指标 月度总支出 1750 元 恩格尔系数 51.4% 系数档位 很高 恩格尔系数 51 餐饮几乎吃掉大半预算，建议压缩非必要餐饮、增加学习投入占比。 恩格尔系数 51.4% 参考：以 1500 元月预算为例 预算 1500 元 超支 250 元 说明： 恩格尔系数 = 餐饮支出 ÷ 总支出 × 100%，数值越低通常表示生活水平越高。这里的四个滑块数值与区间均为演示用示例数据，调",
+          "afterBusinessText": "下面是一个大学生月度消费分析器。拖动四类支出的滑块，柱状图、总支出与恩格尔系数会实时更新。 月度支出明细（示例数据，单位：元） 实时柱状图 各项支出（元） 餐饮:1400 学习:300 娱乐:400 交通:150 关键指标 月度总支出 2250 元 恩格尔系数 62.2% 系数档位 很高 恩格尔系数 62 餐饮几乎吃掉大半预算，建议压缩非必要餐饮、增加学习投入占比。 恩格尔系数 62.2% 参考：以 1500 元月预算为例 预算 1500 元 超支 750 元 说明： 恩格尔系数 = 餐饮支出 ÷ 总支出 × 100%，数值越低通常表示生活水平越高。这里的四个滑块数值与区间均为演示用示例数据，",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.816,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase study expense => Engel coefficient decreases",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "学习",
+          "eventId": "v1:blk-3:Slider:sl-study@0.1#1:onChange",
+          "payload": 800,
+          "beforeBusinessText": "下面是一个大学生月度消费分析器。拖动四类支出的滑块，柱状图、总支出与恩格尔系数会实时更新。 月度支出明细（示例数据，单位：元） 实时柱状图 各项支出（元） 餐饮:1400 学习:300 娱乐:400 交通:150 关键指标 月度总支出 2250 元 恩格尔系数 62.2% 系数档位 很高 恩格尔系数 62 餐饮几乎吃掉大半预算，建议压缩非必要餐饮、增加学习投入占比。 恩格尔系数 62.2% 参考：以 1500 元月预算为例 预算 1500 元 超支 750 元 说明： 恩格尔系数 = 餐饮支出 ÷ 总支出 × 100%，数值越低通常表示生活水平越高。这里的四个滑块数值与区间均为演示用示例数据，",
+          "afterBusinessText": "下面是一个大学生月度消费分析器。拖动四类支出的滑块，柱状图、总支出与恩格尔系数会实时更新。 月度支出明细（示例数据，单位：元） 实时柱状图 各项支出（元） 餐饮:1400 学习:800 娱乐:400 交通:150 关键指标 月度总支出 2750 元 恩格尔系数 50.9% 系数档位 很高 恩格尔系数 51 餐饮几乎吃掉大半预算，建议压缩非必要餐饮、增加学习投入占比。 恩格尔系数 50.9% 参考：以 1500 元月预算为例 预算 1500 元 超支 1250 元 说明： 恩格尔系数 = 餐饮支出 ÷ 总支出 × 100%，数值越低通常表示生活水平越高。这里的四个滑块数值与区间均为演示用示例数据",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.59,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1034,8 +1707,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.172200000000089,
-        0.9984999999999218
+        1.815900000000056,
+        1.5896999999999935
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1067,6 +1740,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase daily study hours => projected bar chart updates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "每日学习时长",
+          "eventId": "v1:blk-3:Slider:hours-slider@0.0#1:onChange",
+          "payload": 9,
+          "beforeBusinessText": "下面是一个期末复习时长模拟器：拖动每日学习时长和复习天数，就能看到各科目预计提升的柱状图。所有系数都是示例数值，用于演示，不代表真实成绩预测。 复习参数 模拟结果 总复习时长 84 小时 有效学习效率 100% 平均提分 40 分 最薄弱科目是「物理」（当前 52 分），优先投入可获最高边际收益。 建议 各科目预计提分（示例数据） 各科目预计提分 数学:40 英语:40 物理:40 计算机:40 政治:40 化学:40 提分最多：数学 +40 分 最强科目预计总分：100 分 预计成绩对照 数学：58 → 98 分 98 英语：66 → 100 分 100 物理：52 → 92 分 92 计算",
+          "afterBusinessText": "下面是一个期末复习时长模拟器：拖动每日学习时长和复习天数，就能看到各科目预计提升的柱状图。所有系数都是示例数值，用于演示，不代表真实成绩预测。 复习参数 模拟结果 总复习时长 126 小时 有效学习效率 90% 平均提分 40 分 最薄弱科目是「物理」（当前 52 分），优先投入可获最高边际收益。 建议 各科目预计提分（示例数据） 各科目预计提分 数学:40 英语:40 物理:40 计算机:40 政治:40 化学:40 提分最多：数学 +40 分 最强科目预计总分：100 分 预计成绩对照 数学：58 → 98 分 98 英语：66 → 100 分 100 物理：52 → 92 分 92 计算",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.318,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase review days => projected bar chart updates higher",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "复习天数",
+          "eventId": "v1:blk-3:Slider:days-slider@0.1#1:onChange",
+          "payload": 21,
+          "beforeBusinessText": "下面是一个期末复习时长模拟器：拖动每日学习时长和复习天数，就能看到各科目预计提升的柱状图。所有系数都是示例数值，用于演示，不代表真实成绩预测。 复习参数 模拟结果 总复习时长 126 小时 有效学习效率 90% 平均提分 40 分 最薄弱科目是「物理」（当前 52 分），优先投入可获最高边际收益。 建议 各科目预计提分（示例数据） 各科目预计提分 数学:40 英语:40 物理:40 计算机:40 政治:40 化学:40 提分最多：数学 +40 分 最强科目预计总分：100 分 预计成绩对照 数学：58 → 98 分 98 英语：66 → 100 分 100 物理：52 → 92 分 92 计算",
+          "afterBusinessText": "下面是一个期末复习时长模拟器：拖动每日学习时长和复习天数，就能看到各科目预计提升的柱状图。所有系数都是示例数值，用于演示，不代表真实成绩预测。 复习参数 模拟结果 总复习时长 189 小时 有效学习效率 90% 平均提分 40 分 最薄弱科目是「物理」（当前 52 分），优先投入可获最高边际收益。 建议 各科目预计提分（示例数据） 各科目预计提分 数学:40 英语:40 物理:40 计算机:40 政治:40 化学:40 提分最多：数学 +40 分 最强科目预计总分：100 分 预计成绩对照 数学：58 → 98 分 98 英语：66 → 100 分 100 物理：52 → 92 分 92 计算",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.233,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1077,8 +1782,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5774000000000115,
-        1.40949999999998
+        1.3184999999999718,
+        1.2327000000000226
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1110,6 +1815,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase loan principal => monthly payment and interest increase",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "贷款本金（元）",
+          "eventId": "v1:blk-4:Slider:p1@0.0#1:onChange",
+          "payload": 90000,
+          "beforeBusinessText": "下面是一个助学分期还款模拟分析器。它按等额本息计算月供，自动生成「本金 vs 利息」的分解柱状图，并给出总利息、总还款额与利息占比的直观对比。 参数设置 计算结果（示例数据，仅供演示估算） 每期应还 1216.88 元 总利息 3807.59 元 总还款额 43807.59 元 利息占还款总额比例 9 本金与总利息对比 本金 vs 总利息（单位：元） 本金:40000 总利息:3808 不同期数的总利息对比 各期方案总利息（单位：元） 12期:1312 24期:2548 48期:5091 60期:6399 以上为按等额本息公式的估算，利息随利率、期数非线性变化；实际以贷款合同与放款机构为准。 ",
+          "afterBusinessText": "下面是一个助学分期还款模拟分析器。它按等额本息计算月供，自动生成「本金 vs 利息」的分解柱状图，并给出总利息、总还款额与利息占比的直观对比。 参数设置 计算结果（示例数据，仅供演示估算） 每期应还 2737.97 元 总利息 8567.08 元 总还款额 98567.08 元 利息占还款总额比例 9 本金与总利息对比 本金 vs 总利息（单位：元） 本金:90000 总利息:8567 不同期数的总利息对比 各期方案总利息（单位：元） 12期:2952 24期:5733 48期:11455 60期:14397 以上为按等额本息公式的估算，利息随利率、期数非线性变化；实际以贷款合同与放款机构为准",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.43,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase monthly rate => total interest increases",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "利率（%）",
+          "eventId": "v1:blk-4:Slider:r1@0.1.1#1:onChange",
+          "payload": 1.25,
+          "beforeBusinessText": "下面是一个助学分期还款模拟分析器。它按等额本息计算月供，自动生成「本金 vs 利息」的分解柱状图，并给出总利息、总还款额与利息占比的直观对比。 参数设置 计算结果（示例数据，仅供演示估算） 每期应还 2737.97 元 总利息 8567.08 元 总还款额 98567.08 元 利息占还款总额比例 9 本金与总利息对比 本金 vs 总利息（单位：元） 本金:90000 总利息:8567 不同期数的总利息对比 各期方案总利息（单位：元） 12期:2952 24期:5733 48期:11455 60期:14397 以上为按等额本息公式的估算，利息随利率、期数非线性变化；实际以贷款合同与放款机构为准",
+          "afterBusinessText": "下面是一个助学分期还款模拟分析器。它按等额本息计算月供，自动生成「本金 vs 利息」的分解柱状图，并给出总利息、总还款额与利息占比的直观对比。 参数设置 计算结果（示例数据，仅供演示估算） 每期应还 3119.88 元 总利息 22315.66 元 总还款额 112315.66 元 利息占还款总额比例 20 本金与总利息对比 本金 vs 总利息（单位：元） 本金:90000 总利息:22316 不同期数的总利息对比 各期方案总利息（单位：元） 12期:7479 24期:14731 48期:30229 60期:38466 以上为按等额本息公式的估算，利息随利率、期数非线性变化；实际以贷款合同与放",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.858,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1120,8 +1857,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.7613999999999805,
-        1.1322999999999865
+        1.429899999999975,
+        1.8584000000000742
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1153,6 +1890,38 @@
       "errorCategory": "CONTROL_NOT_FOUND",
       "errorDetail": "CONTROL_NOT_FOUND: could not locate Slider for \"increase unit price => revenue & profit increase\"",
       "stepsExecuted": 1,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase unit price => revenue & profit increase",
+          "status": "NEEDS_REVIEW",
+          "targetComponent": null,
+          "targetLabel": null,
+          "eventId": null,
+          "payload": null,
+          "beforeBusinessText": "这是一个校园奶茶摊利润模拟器。所有默认参数均为示例数据，你可以通过滑块实时调整它们，下方柱状图会立即更新营收、总成本与净利润，并给出每杯利润与利润率。 校园奶茶摊利润模拟器 说明：以下价格、销量与成本均为示例数据，仅用于演示测算逻辑，不代表真实经营数据。 参数调节 实时测算结果 总营收 ¥2400 总成本 ¥1500 净利润 ¥900 单杯利润 ¥7.5 营收 / 成本 / 净利润对比 金额（元） 营收:2400 总成本:1500 净利润:900 盈亏分析 毛利率 37.5 每天净赚约 ¥900，按此水平一个月（30 天）约 ¥27000。 当前方案盈利 盈亏平衡销量：约  杯/天（达到此销量才刚好不亏）。 怎么看这张图： 先看营收柱和总成本柱的高度差，就是净利润。如果利润柱为 0 或提示亏损，说明总成本已经超过营收；此时提高单杯利润（售价 − 原材料）或把销量拉过盈亏平衡点，就能重新盈利。",
+          "afterBusinessText": "这是一个校园奶茶摊利润模拟器。所有默认参数均为示例数据，你可以通过滑块实时调整它们，下方柱状图会立即更新营收、总成本与净利润，并给出每杯利润与利润率。 校园奶茶摊利润模拟器 说明：以下价格、销量与成本均为示例数据，仅用于演示测算逻辑，不代表真实经营数据。 参数调节 实时测算结果 总营收 ¥2400 总成本 ¥1500 净利润 ¥900 单杯利润 ¥7.5 营收 / 成本 / 净利润对比 金额（元） 营收:2400 总成本:1500 净利润:900 盈亏分析 毛利率 37.5 每天净赚约 ¥900，按此水平一个月（30 天）约 ¥27000。 当前方案盈利 盈亏平衡销量：约  杯/天（达到此销量才刚好不亏）。 怎么看这张图： 先看营收柱和总成本柱的高度差，就是净利润。如果利润柱为 0 或提示亏损，说明总成本已经超过营收；此时提高单杯利润（售价 − 原材料）或把销量拉过盈亏平衡点，就能重新盈利。",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "CONTROL_NOT_FOUND: could not locate Slider for \"increase unit price => revenue & profit increase\""
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase material cost => net profit decreases",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "单杯原材料成本（元）",
+          "eventId": "v1:blk-3:Slider:rawCost@0.2#1:onChange",
+          "payload": 6.8,
+          "beforeBusinessText": "这是一个校园奶茶摊利润模拟器。所有默认参数均为示例数据，你可以通过滑块实时调整它们，下方柱状图会立即更新营收、总成本与净利润，并给出每杯利润与利润率。 校园奶茶摊利润模拟器 说明：以下价格、销量与成本均为示例数据，仅用于演示测算逻辑，不代表真实经营数据。 参数调节 实时测算结果 总营收 ¥2400 总成本 ¥1500 净利润 ¥900 单杯利润 ¥7.5 营收 / 成本 / 净利润对比 金额（元） 营收:2400 总成本:1500 净利润:900 盈亏分析 毛利率 37.5 每天净赚约 ¥900，按此水平一个月（30 天）约 ¥27000。 当前方案盈利 盈亏平衡销量：约  杯/天（达到此销量",
+          "afterBusinessText": "这是一个校园奶茶摊利润模拟器。所有默认参数均为示例数据，你可以通过滑块实时调整它们，下方柱状图会立即更新营收、总成本与净利润，并给出每杯利润与利润率。 校园奶茶摊利润模拟器 说明：以下价格、销量与成本均为示例数据，仅用于演示测算逻辑，不代表真实经营数据。 参数调节 实时测算结果 总营收 ¥2400 总成本 ¥1960 净利润 ¥440 单杯利润 ¥5.2 营收 / 成本 / 净利润对比 金额（元） 营收:2400 总成本:1960 净利润:440 盈亏分析 毛利率 18.333333333333332 每天净赚约 ¥440，按此水平一个月（30 天）约 ¥13200。 当前方案盈利 盈亏平衡销",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.245,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1163,7 +1932,7 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.7119000000000142
+        2.2454999999999927
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1195,6 +1964,38 @@
       "errorCategory": "NO_OP_INTERACTION (switch traversal order => sequence display updates)",
       "errorDetail": "NO_OP_INTERACTION (switch traversal order => sequence display updates): state/business output completely unchanged after action.; NO_OP_INTERACTION (advance one traversal step => highlighted node/step updates): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "switch traversal order => sequence display updates",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "前序 根-左-右",
+          "eventId": "v1:blk-4:Button:btn-pre@0.0.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "二叉树与三种深度优先遍历 二叉树是最基础的树形结构：每个结点最多有两个孩子（左、右）。遍历就是把所有结点按照某种顺序访问一遍，三种深度优先遍历的区别只在于“什么时候访问根结点”： • 前序：根 → 左 → 右（根在最前） • 中序：左 → 根 → 右（根在中间） • 后序：左 → 右 → 根（根在最后） 一个直观的记法：把“根”看成分子，左、右是固定的分母顺序，根只是在这三个位置中挑一个位置出现。下面是互动演示，你可以切换遍历方式，单步前进或后退，观察每一步访问的是哪个结点、为什么是它。 当前演示 前序 根-左-右 中序 左-根-右 后序 左-右-根 前序：先访问根 A，再递归左子树，最后递归",
+          "afterBusinessText": "二叉树与三种深度优先遍历 二叉树是最基础的树形结构：每个结点最多有两个孩子（左、右）。遍历就是把所有结点按照某种顺序访问一遍，三种深度优先遍历的区别只在于“什么时候访问根结点”： • 前序：根 → 左 → 右（根在最前） • 中序：左 → 根 → 右（根在中间） • 后序：左 → 右 → 根（根在最后） 一个直观的记法：把“根”看成分子，左、右是固定的分母顺序，根只是在这三个位置中挑一个位置出现。下面是互动演示，你可以切换遍历方式，单步前进或后退，观察每一步访问的是哪个结点、为什么是它。 当前演示 前序 根-左-右 中序 左-根-右 后序 左-右-根 前序：先访问根 A，再递归左子树，最后递归",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.537,
+          "reason": "NO_OP_INTERACTION (switch traversal order => sequence display updates): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "advance one traversal step => highlighted node/step updates",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "上一步",
+          "eventId": "v1:blk-4:Button:btn-back@0.5.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "二叉树与三种深度优先遍历 二叉树是最基础的树形结构：每个结点最多有两个孩子（左、右）。遍历就是把所有结点按照某种顺序访问一遍，三种深度优先遍历的区别只在于“什么时候访问根结点”： • 前序：根 → 左 → 右（根在最前） • 中序：左 → 根 → 右（根在中间） • 后序：左 → 右 → 根（根在最后） 一个直观的记法：把“根”看成分子，左、右是固定的分母顺序，根只是在这三个位置中挑一个位置出现。下面是互动演示，你可以切换遍历方式，单步前进或后退，观察每一步访问的是哪个结点、为什么是它。 当前演示 前序 根-左-右 中序 左-根-右 后序 左-右-根 前序：先访问根 A，再递归左子树，最后递归",
+          "afterBusinessText": "二叉树与三种深度优先遍历 二叉树是最基础的树形结构：每个结点最多有两个孩子（左、右）。遍历就是把所有结点按照某种顺序访问一遍，三种深度优先遍历的区别只在于“什么时候访问根结点”： • 前序：根 → 左 → 右（根在最前） • 中序：左 → 根 → 右（根在中间） • 后序：左 → 右 → 根（根在最后） 一个直观的记法：把“根”看成分子，左、右是固定的分母顺序，根只是在这三个位置中挑一个位置出现。下面是互动演示，你可以切换遍历方式，单步前进或后退，观察每一步访问的是哪个结点、为什么是它。 当前演示 前序 根-左-右 中序 左-根-右 后序 左-右-根 前序：先访问根 A，再递归左子树，最后递归",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.531,
+          "reason": "NO_OP_INTERACTION (advance one traversal step => highlighted node/step updates): state/business output completely unchanged after action."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1205,8 +2006,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9469000000000278,
-        0.9311999999999898
+        1.5369999999998072,
+        1.5313000000001011
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1238,6 +2039,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "click next step => sort progress/chart updates",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "下一步",
+          "eventId": "v1:blk-2:Button:nextBtn@0.0.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "冒泡排序（Bubble Sort）的核心思想很简单：反复比较相邻的两个元素，如果它们的顺序不对就交换它们，这样每一轮遍历都会把当前未排序区间里最大（或最小）的元素“冒”到区间的末尾，就像气泡浮到水面一样。 原理拆解 1. 相邻比较：从左到右依次比较 arr[i] 和 arr[i+1]。 2. 按需交换：若 arr[i] > arr[i+1]（升序排序），就交换两者。 3. 每轮定一个：跑完一趟后，最大的元素一定落在末尾，下一趟就不必再管它。 4. 轮数递减：第 k 趟的比较范围缩短为 0 .. n-1-k。 5. 提前终止：如果某一趟没有发生任何交换，说明数组已经有序，可以立刻结束。 复杂度：",
+          "afterBusinessText": "冒泡排序（Bubble Sort）的核心思想很简单：反复比较相邻的两个元素，如果它们的顺序不对就交换它们，这样每一轮遍历都会把当前未排序区间里最大（或最小）的元素“冒”到区间的末尾，就像气泡浮到水面一样。 原理拆解 1. 相邻比较：从左到右依次比较 arr[i] 和 arr[i+1]。 2. 按需交换：若 arr[i] > arr[i+1]（升序排序），就交换两者。 3. 每轮定一个：跑完一趟后，最大的元素一定落在末尾，下一趟就不必再管它。 4. 轮数递减：第 k 趟的比较范围缩短为 0 .. n-1-k。 5. 提前终止：如果某一趟没有发生任何交换，说明数组已经有序，可以立刻结束。 复杂度：",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.746,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "click reset => sort state reverts to initial step",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "重置",
+          "eventId": "v1:blk-2:Button:resetBtn@0.0.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "冒泡排序（Bubble Sort）的核心思想很简单：反复比较相邻的两个元素，如果它们的顺序不对就交换它们，这样每一轮遍历都会把当前未排序区间里最大（或最小）的元素“冒”到区间的末尾，就像气泡浮到水面一样。 原理拆解 1. 相邻比较：从左到右依次比较 arr[i] 和 arr[i+1]。 2. 按需交换：若 arr[i] > arr[i+1]（升序排序），就交换两者。 3. 每轮定一个：跑完一趟后，最大的元素一定落在末尾，下一趟就不必再管它。 4. 轮数递减：第 k 趟的比较范围缩短为 0 .. n-1-k。 5. 提前终止：如果某一趟没有发生任何交换，说明数组已经有序，可以立刻结束。 复杂度：",
+          "afterBusinessText": "冒泡排序（Bubble Sort）的核心思想很简单：反复比较相邻的两个元素，如果它们的顺序不对就交换它们，这样每一轮遍历都会把当前未排序区间里最大（或最小）的元素“冒”到区间的末尾，就像气泡浮到水面一样。 原理拆解 1. 相邻比较：从左到右依次比较 arr[i] 和 arr[i+1]。 2. 按需交换：若 arr[i] > arr[i+1]（升序排序），就交换两者。 3. 每轮定一个：跑完一趟后，最大的元素一定落在末尾，下一趟就不必再管它。 4. 轮数递减：第 k 趟的比较范围缩短为 0 .. n-1-k。 5. 提前终止：如果某一趟没有发生任何交换，说明数组已经有序，可以立刻结束。 复杂度：",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.648,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1248,8 +2081,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.7178000000000111,
-        0.6693000000000211
+        1.746299999999792,
+        1.6479999999999109
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1281,6 +2114,38 @@
       "errorCategory": "WRONG_DIRECTION (click next RTT => cwnd increases)",
       "errorDetail": "WRONG_DIRECTION (click next RTT => cwnd increases): expected cwnd to increase (1 -> 1).; WRONG_DIRECTION (trigger packet loss => cwnd drops): expected cwnd to decrease (1 -> 1).",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "click next RTT => cwnd increases",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "下一 RTT ➜",
+          "eventId": "v1:blk-2:Button:btn-next@0.0.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "TCP 慢启动（Slow Start）机制 TCP 连接刚建立时，发送方并不知道网络能承受多大的发送速率，也不了解链路上可用带宽和瓶颈缓冲区的大小。如果一上来就按接收窗口（rwnd）全速发送，很容易在瞬间把路由器队列打满，造成大量丢包和重传。慢启动就是 TCP 用来\"探测可用容量\"的核心算法。 核心规则 1. 初始拥塞窗口（cwnd）很小：现代实现通常取 IW = 10 × MSS（RFC 6928），老实现是 1~2 MSS。 2. 每收到一个 ACK，cwnd 增加约 1 MSS。这意味着：一个 RTT 内发出的 cwnd 个报文段，如果全部被确认，cwnd 就大致翻倍。 3. 因此 cw",
+          "afterBusinessText": "TCP 慢启动（Slow Start）机制 TCP 连接刚建立时，发送方并不知道网络能承受多大的发送速率，也不了解链路上可用带宽和瓶颈缓冲区的大小。如果一上来就按接收窗口（rwnd）全速发送，很容易在瞬间把路由器队列打满，造成大量丢包和重传。慢启动就是 TCP 用来\"探测可用容量\"的核心算法。 核心规则 1. 初始拥塞窗口（cwnd）很小：现代实现通常取 IW = 10 × MSS（RFC 6928），老实现是 1~2 MSS。 2. 每收到一个 ACK，cwnd 增加约 1 MSS。这意味着：一个 RTT 内发出的 cwnd 个报文段，如果全部被确认，cwnd 就大致翻倍。 3. 因此 cw",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.474,
+          "reason": "WRONG_DIRECTION (click next RTT => cwnd increases): expected cwnd to increase (1 -> 1)."
+        },
+        {
+          "stepIndex": 1,
+          "description": "trigger packet loss => cwnd drops",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "⚡ 触发丢包",
+          "eventId": "v1:blk-2:Button:btn-loss@0.0.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "TCP 慢启动（Slow Start）机制 TCP 连接刚建立时，发送方并不知道网络能承受多大的发送速率，也不了解链路上可用带宽和瓶颈缓冲区的大小。如果一上来就按接收窗口（rwnd）全速发送，很容易在瞬间把路由器队列打满，造成大量丢包和重传。慢启动就是 TCP 用来\"探测可用容量\"的核心算法。 核心规则 1. 初始拥塞窗口（cwnd）很小：现代实现通常取 IW = 10 × MSS（RFC 6928），老实现是 1~2 MSS。 2. 每收到一个 ACK，cwnd 增加约 1 MSS。这意味着：一个 RTT 内发出的 cwnd 个报文段，如果全部被确认，cwnd 就大致翻倍。 3. 因此 cw",
+          "afterBusinessText": "TCP 慢启动（Slow Start）机制 TCP 连接刚建立时，发送方并不知道网络能承受多大的发送速率，也不了解链路上可用带宽和瓶颈缓冲区的大小。如果一上来就按接收窗口（rwnd）全速发送，很容易在瞬间把路由器队列打满，造成大量丢包和重传。慢启动就是 TCP 用来\"探测可用容量\"的核心算法。 核心规则 1. 初始拥塞窗口（cwnd）很小：现代实现通常取 IW = 10 × MSS（RFC 6928），老实现是 1~2 MSS。 2. 每收到一个 ACK，cwnd 增加约 1 MSS。这意味着：一个 RTT 内发出的 cwnd 个报文段，如果全部被确认，cwnd 就大致翻倍。 3. 因此 cw",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.164,
+          "reason": "WRONG_DIRECTION (trigger packet loss => cwnd drops): expected cwnd to decrease (1 -> 1)."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1291,8 +2156,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9682000000000244,
-        0.910199999999918
+        2.473500000000058,
+        2.1641000000001895
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1324,6 +2189,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "step binary search forward => low/mid/high updates",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "下一步",
+          "eventId": "v1:blk-3:Button:demo:controls:nextBtn@0.0.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "二分查找算法讲解 基本思想 二分查找（Binary Search）是一种在有序数组中高效查找目标值的分治算法。核心思想是： 1. 每次取当前搜索区间的中间位置 mid 的元素与目标值比较。 2. 如果 arr[mid] == target，查找成功。 3. 如果 arr[mid] < target，目标一定在右半部分，将 low = mid + 1。 4. 如果 arr[mid] > target，目标一定在左半部分，将 high = mid - 1。 5. 重复以上步骤，直到 low > high（查找失败）或找到目标。 关键点 • 前提：数组必须有序。如果数组无序，二分查找不适用（需要先排",
+          "afterBusinessText": "二分查找算法讲解 基本思想 二分查找（Binary Search）是一种在有序数组中高效查找目标值的分治算法。核心思想是： 1. 每次取当前搜索区间的中间位置 mid 的元素与目标值比较。 2. 如果 arr[mid] == target，查找成功。 3. 如果 arr[mid] < target，目标一定在右半部分，将 low = mid + 1。 4. 如果 arr[mid] > target，目标一定在左半部分，将 high = mid - 1。 5. 重复以上步骤，直到 low > high（查找失败）或找到目标。 关键点 • 前提：数组必须有序。如果数组无序，二分查找不适用（需要先排",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.37,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "change target value => search trace updates",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "目标值 target",
+          "eventId": "v1:blk-3:Select:demo:controls:targetSelect@0.0.0#1:onChange",
+          "payload": "3",
+          "beforeBusinessText": "二分查找算法讲解 基本思想 二分查找（Binary Search）是一种在有序数组中高效查找目标值的分治算法。核心思想是： 1. 每次取当前搜索区间的中间位置 mid 的元素与目标值比较。 2. 如果 arr[mid] == target，查找成功。 3. 如果 arr[mid] < target，目标一定在右半部分，将 low = mid + 1。 4. 如果 arr[mid] > target，目标一定在左半部分，将 high = mid - 1。 5. 重复以上步骤，直到 low > high（查找失败）或找到目标。 关键点 • 前提：数组必须有序。如果数组无序，二分查找不适用（需要先排",
+          "afterBusinessText": "二分查找算法讲解 基本思想 二分查找（Binary Search）是一种在有序数组中高效查找目标值的分治算法。核心思想是： 1. 每次取当前搜索区间的中间位置 mid 的元素与目标值比较。 2. 如果 arr[mid] == target，查找成功。 3. 如果 arr[mid] < target，目标一定在右半部分，将 low = mid + 1。 4. 如果 arr[mid] > target，目标一定在左半部分，将 high = mid - 1。 5. 重复以上步骤，直到 low > high（查找失败）或找到目标。 关键点 • 前提：数组必须有序。如果数组无序，二分查找不适用（需要先排",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.277,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1334,8 +2231,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5813000000000557,
-        0.8768000000000029
+        1.3704000000000178,
+        1.2768000000000939
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1367,6 +2264,38 @@
       "errorCategory": "PAYLOAD_RESOLUTION_FAILED (toggle ETag match => switches between 200 and 304)",
       "errorDetail": "PAYLOAD_RESOLUTION_FAILED (toggle ETag match => switches between 200 and 304): MISSING_SLIDER_VALUE",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase resource age => cache status updates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "资源当前年龄 (秒)",
+          "eventId": "v1:blk-2:Slider:age@0.0.0#1:onChange",
+          "payload": 75,
+          "beforeBusinessText": "HTTP 缓存判定：max-age 与 ETag 浏览器缓存一份资源后，下次请求时它的行为取决于两类信息： • 新鲜度（Freshness）：由 Cache-Control: max-age=秒数（或 Expires）决定。只要资源\"年龄\"还没超过 max-age，浏览器直接用本地缓存，根本不发请求 —— 这就是命中本地缓存（200 from disk/memory cache）。 • 验证器（Validators）：一旦过期，浏览器会向服务器带条件请求，把上次拿到的 ETag 放进 If-None-Match。服务器比较后：\n- 一致 → 返回 304 Not Modified（不传 bod",
+          "afterBusinessText": "HTTP 缓存判定：max-age 与 ETag 浏览器缓存一份资源后，下次请求时它的行为取决于两类信息： • 新鲜度（Freshness）：由 Cache-Control: max-age=秒数（或 Expires）决定。只要资源\"年龄\"还没超过 max-age，浏览器直接用本地缓存，根本不发请求 —— 这就是命中本地缓存（200 from disk/memory cache）。 • 验证器（Validators）：一旦过期，浏览器会向服务器带条件请求，把上次拿到的 ETag 放进 If-None-Match。服务器比较后：\n- 一致 → 返回 304 Not Modified（不传 bod",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.308,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "toggle ETag match => switches between 200 and 304",
+          "status": "NEEDS_REVIEW",
+          "targetComponent": "Slider",
+          "targetLabel": "资源当前年龄 (秒)",
+          "eventId": "v1:blk-2:Slider:age@0.0.0#1:onChange",
+          "payload": null,
+          "beforeBusinessText": "HTTP 缓存判定：max-age 与 ETag 浏览器缓存一份资源后，下次请求时它的行为取决于两类信息： • 新鲜度（Freshness）：由 Cache-Control: max-age=秒数（或 Expires）决定。只要资源\"年龄\"还没超过 max-age，浏览器直接用本地缓存，根本不发请求 —— 这就是命中本地缓存（200 from disk/memory cache）。 • 验证器（Validators）：一旦过期，浏览器会向服务器带条件请求，把上次拿到的 ETag 放进 If-None-Match。服务器比较后：\n- 一致 → 返回 304 Not Modified（不传 body，浏览器继续用本地副本，但会更新新鲜度）。\n- 不一致 → 返回 200 OK 并发送新内容。 所以三条路径的关键是： 1. age < max-age → 本地缓存命中，不发请求 2. 已过期 + ETag 匹配 → 发条件请求，服务器回 304 3. 已过期 + ETag 不匹配 → 服务器回 200，传新内容 下面的小工具把这三条判定路径做成了可调的模拟器（示例数据，非真实网络请求）。 HTTP 缓存判定模拟器 新鲜度消耗 100 模拟结果状态码 304 Not Modified 剩余新鲜时间 已过期 资源已过期（75s ≥ 60s），浏览器发出带 If-None-Match 的条件请求，ETag 匹配，服务器返回 304（无 body），浏览器继续复用本地副本并刷新新鲜度。 304 Not Modified 判定逻辑小结 条件 是否发请求 响应 说明 age < max-age 否 200（本地缓存） 直接命中，最快 age ≥ max-age 且 ETag 一致 是（条件请求） 304 省流量，仅校验 age ≥ max-age 且 ETag 不一致 是 200 传输新内容 实践建议 • 给静态资源（带 hash 的 JS/CSS）设很长的 max-age（如 31536000），靠文件名变化来失效。 • 给 HTML、API 响应设较短的 max-age 或 no-cache，并用 ETag 做条件校验，避免每次都全量下载。 • no-cache 不等于\"不缓存\"，而是\"必须先用 ETag 向服务器验证\"；no-store 才是真的不缓存。",
+          "afterBusinessText": "HTTP 缓存判定：max-age 与 ETag 浏览器缓存一份资源后，下次请求时它的行为取决于两类信息： • 新鲜度（Freshness）：由 Cache-Control: max-age=秒数（或 Expires）决定。只要资源\"年龄\"还没超过 max-age，浏览器直接用本地缓存，根本不发请求 —— 这就是命中本地缓存（200 from disk/memory cache）。 • 验证器（Validators）：一旦过期，浏览器会向服务器带条件请求，把上次拿到的 ETag 放进 If-None-Match。服务器比较后：\n- 一致 → 返回 304 Not Modified（不传 body，浏览器继续用本地副本，但会更新新鲜度）。\n- 不一致 → 返回 200 OK 并发送新内容。 所以三条路径的关键是： 1. age < max-age → 本地缓存命中，不发请求 2. 已过期 + ETag 匹配 → 发条件请求，服务器回 304 3. 已过期 + ETag 不匹配 → 服务器回 200，传新内容 下面的小工具把这三条判定路径做成了可调的模拟器（示例数据，非真实网络请求）。 HTTP 缓存判定模拟器 新鲜度消耗 100 模拟结果状态码 304 Not Modified 剩余新鲜时间 已过期 资源已过期（75s ≥ 60s），浏览器发出带 If-None-Match 的条件请求，ETag 匹配，服务器返回 304（无 body），浏览器继续复用本地副本并刷新新鲜度。 304 Not Modified 判定逻辑小结 条件 是否发请求 响应 说明 age < max-age 否 200（本地缓存） 直接命中，最快 age ≥ max-age 且 ETag 一致 是（条件请求） 304 省流量，仅校验 age ≥ max-age 且 ETag 不一致 是 200 传输新内容 实践建议 • 给静态资源（带 hash 的 JS/CSS）设很长的 max-age（如 31536000），靠文件名变化来失效。 • 给 HTML、API 响应设较短的 max-age 或 no-cache，并用 ETag 做条件校验，避免每次都全量下载。 • no-cache 不等于\"不缓存\"，而是\"必须先用 ETag 向服务器验证\"；no-store 才是真的不缓存。",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "PAYLOAD_RESOLUTION_FAILED (toggle ETag match => switches between 200 and 304): MISSING_SLIDER_VALUE"
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1377,7 +2306,7 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.8013999999999442
+        1.3075000000001182
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1409,6 +2338,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "answer question 1 => score/feedback updates",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "○ 20000，因为 int 自增是原子操作",
+          "eventId": "v1:c:0/blk-4:QuestionCard:q1/blk-3:Button:a@j2#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一套 Java 并发编程 五题小测验。选项可直接点选，改答案会自动重算分数；每道题下方实时显示判定与解析。题目为教学示例，非出自某个题库。 Java 并发编程小测验（5 题） 点击选项即可作答；再次点击其他选项会修改答案并实时重算分数。作答后每题立即给出对错与解析。 已作答 0 / 5 当前得分 0 分 错题数 0 作答进度 0 题目 【Q1】下列代码中，两个线程各自执行 inc() 各 10000 次，最终 count 的值最可能是多少？（假设不加任何同步） class Counter { int count = 0; void inc() { count++; } } ○ 20000",
+          "afterBusinessText": "下面是一套 Java 并发编程 五题小测验。选项可直接点选，改答案会自动重算分数；每道题下方实时显示判定与解析。题目为教学示例，非出自某个题库。 Java 并发编程小测验（5 题） 点击选项即可作答；再次点击其他选项会修改答案并实时重算分数。作答后每题立即给出对错与解析。 已作答 1 / 5 当前得分 0 分 错题数 1 作答进度 1 题目 【Q1】下列代码中，两个线程各自执行 inc() 各 10000 次，最终 count 的值最可能是多少？（假设不加任何同步） class Counter { int count = 0; void inc() { count++; } } ● 20000",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.808,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "answer question 2 => score/feedback updates again",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "○ 恒为 0",
+          "eventId": "v1:c:0/blk-4:QuestionCard:q1/blk-3:Button:b@j2#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一套 Java 并发编程 五题小测验。选项可直接点选，改答案会自动重算分数；每道题下方实时显示判定与解析。题目为教学示例，非出自某个题库。 Java 并发编程小测验（5 题） 点击选项即可作答；再次点击其他选项会修改答案并实时重算分数。作答后每题立即给出对错与解析。 已作答 1 / 5 当前得分 0 分 错题数 1 作答进度 1 题目 【Q1】下列代码中，两个线程各自执行 inc() 各 10000 次，最终 count 的值最可能是多少？（假设不加任何同步） class Counter { int count = 0; void inc() { count++; } } ● 20000",
+          "afterBusinessText": "下面是一套 Java 并发编程 五题小测验。选项可直接点选，改答案会自动重算分数；每道题下方实时显示判定与解析。题目为教学示例，非出自某个题库。 Java 并发编程小测验（5 题） 点击选项即可作答；再次点击其他选项会修改答案并实时重算分数。作答后每题立即给出对错与解析。 已作答 1 / 5 当前得分 0 分 错题数 1 作答进度 1 题目 【Q1】下列代码中，两个线程各自执行 inc() 各 10000 次，最终 count 的值最可能是多少？（假设不加任何同步） class Counter { int count = 0; void inc() { count++; } } ○ 20000",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.94,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1419,8 +2380,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.536299999999983,
-        1.5511999999999944
+        1.8080999999999676,
+        1.939600000000155
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1452,6 +2413,38 @@
       "errorCategory": "NO_OP_INTERACTION (answer MySQL question 2 => score/accuracy updates again)",
       "errorDetail": "NO_OP_INTERACTION (answer MySQL question 2 => score/accuracy updates again): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "answer MySQL question 1 => score/accuracy updates",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "A. B+ 树的数据都存储在所有层级的节点中，叶子节点之间不连接",
+          "eventId": "v1:blk-3:Button:A@1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一组 MySQL 索引相关的练习题。作答后会自动统计得分与正确率，并为每道题展示解析。 一、题目作答区 MySQL 索引三题（单选） 请为每道题选择一个选项，全部作答后点击提交。 已作答 0 / 3 0 第 1 题 在 InnoDB 中，下列哪项关于 B+ 树索引的描述是正确的？ A. B+ 树的数据都存储在所有层级的节点中，叶子节点之间不连接 B. B+ 树只有叶子节点存储行数据（或主键），叶子节点之间用双向链表连接 C. B+ 树的所有内部节点都存有完整的行数据，因此范围查询更快 D. B+ 树的树高与数据量无关，永远是 2 层 第 2 题 为组合索引 (a, b, c) 建立索引，",
+          "afterBusinessText": "下面是一组 MySQL 索引相关的练习题。作答后会自动统计得分与正确率，并为每道题展示解析。 一、题目作答区 MySQL 索引三题（单选） 请为每道题选择一个选项，全部作答后点击提交。 已作答 1 / 3 1 第 1 题 在 InnoDB 中，下列哪项关于 B+ 树索引的描述是正确的？ A. B+ 树的数据都存储在所有层级的节点中，叶子节点之间不连接 B. B+ 树只有叶子节点存储行数据（或主键），叶子节点之间用双向链表连接 C. B+ 树的所有内部节点都存有完整的行数据，因此范围查询更快 D. B+ 树的树高与数据量无关，永远是 2 层 第 2 题 为组合索引 (a, b, c) 建立索引，",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.532,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "answer MySQL question 2 => score/accuracy updates again",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "B. B+ 树只有叶子节点存储行数据（或主键），叶子节点之间用双向链表连接",
+          "eventId": "v1:blk-3:Button:B@1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一组 MySQL 索引相关的练习题。作答后会自动统计得分与正确率，并为每道题展示解析。 一、题目作答区 MySQL 索引三题（单选） 请为每道题选择一个选项，全部作答后点击提交。 已作答 1 / 3 1 第 1 题 在 InnoDB 中，下列哪项关于 B+ 树索引的描述是正确的？ A. B+ 树的数据都存储在所有层级的节点中，叶子节点之间不连接 B. B+ 树只有叶子节点存储行数据（或主键），叶子节点之间用双向链表连接 C. B+ 树的所有内部节点都存有完整的行数据，因此范围查询更快 D. B+ 树的树高与数据量无关，永远是 2 层 第 2 题 为组合索引 (a, b, c) 建立索引，",
+          "afterBusinessText": "下面是一组 MySQL 索引相关的练习题。作答后会自动统计得分与正确率，并为每道题展示解析。 一、题目作答区 MySQL 索引三题（单选） 请为每道题选择一个选项，全部作答后点击提交。 已作答 1 / 3 1 第 1 题 在 InnoDB 中，下列哪项关于 B+ 树索引的描述是正确的？ A. B+ 树的数据都存储在所有层级的节点中，叶子节点之间不连接 B. B+ 树只有叶子节点存储行数据（或主键），叶子节点之间用双向链表连接 C. B+ 树的所有内部节点都存有完整的行数据，因此范围查询更快 D. B+ 树的树高与数据量无关，永远是 2 层 第 2 题 为组合索引 (a, b, c) 建立索引，",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.723,
+          "reason": "NO_OP_INTERACTION (answer MySQL question 2 => score/accuracy updates again): state/business output completely unchanged after action."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1462,8 +2455,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9106999999999061,
-        0.8212999999999511
+        1.5317999999999756,
+        1.7225000000000819
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1495,6 +2488,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "toggle Vue3 question 1 answer => score updates",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "正确",
+          "eventId": "v1:blk-2:Button:q1:opts-q1:btn-true-q1@1.1.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "Vue3 响应式原理小测 下面 4 道判断题围绕 Vue3 的响应式系统（Proxy、ref/reactive、依赖收集与 track/trigger、shallowRef 等）。每题可选「正确 / 错误」，右侧会实时显示得分与错误原因。 Vue3 响应式原理判断题 得分 0 / 4 · 0 分 完成进度 0 1. Vue3 使用 Proxy 替代了 Vue2 的 Object.defineProperty，因此能够直接拦截对象新增、删除属性以及数组索引和 length 的变化。 正确 错误 尚未作答 2. reactive(obj) 返回的是 obj 本身（同一个引用），并且会同时把原始对象",
+          "afterBusinessText": "Vue3 响应式原理小测 下面 4 道判断题围绕 Vue3 的响应式系统（Proxy、ref/reactive、依赖收集与 track/trigger、shallowRef 等）。每题可选「正确 / 错误」，右侧会实时显示得分与错误原因。 Vue3 响应式原理判断题 得分 1 / 4 · 25 分 完成进度 1 1. Vue3 使用 Proxy 替代了 Vue2 的 Object.defineProperty，因此能够直接拦截对象新增、删除属性以及数组索引和 length 的变化。 正确 错误 正确答案：正确。原因：Proxy 拦截的是对整个对象的读写操作，所以属性新增/删除、数组下标赋值、l",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.917,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "toggle Vue3 question 2 answer => score updates again",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "错误",
+          "eventId": "v1:blk-2:Button:q1:opts-q1:btn-false-q1@1.1.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "Vue3 响应式原理小测 下面 4 道判断题围绕 Vue3 的响应式系统（Proxy、ref/reactive、依赖收集与 track/trigger、shallowRef 等）。每题可选「正确 / 错误」，右侧会实时显示得分与错误原因。 Vue3 响应式原理判断题 得分 1 / 4 · 25 分 完成进度 1 1. Vue3 使用 Proxy 替代了 Vue2 的 Object.defineProperty，因此能够直接拦截对象新增、删除属性以及数组索引和 length 的变化。 正确 错误 正确答案：正确。原因：Proxy 拦截的是对整个对象的读写操作，所以属性新增/删除、数组下标赋值、l",
+          "afterBusinessText": "Vue3 响应式原理小测 下面 4 道判断题围绕 Vue3 的响应式系统（Proxy、ref/reactive、依赖收集与 track/trigger、shallowRef 等）。每题可选「正确 / 错误」，右侧会实时显示得分与错误原因。 Vue3 响应式原理判断题 得分 0 / 4 · 0 分 完成进度 1 1. Vue3 使用 Proxy 替代了 Vue2 的 Object.defineProperty，因此能够直接拦截对象新增、删除属性以及数组索引和 length 的变化。 正确 错误 你选择了「错误」，正确答案是「正确」。错误原因：Proxy 拦截的是对整个对象的读写操作，所以属性新增",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.735,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1505,8 +2530,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.0285000000000082,
-        0.9685000000000628
+        1.9169999999999163,
+        1.735300000000052
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1538,6 +2563,38 @@
       "errorCategory": "NO_OP_INTERACTION (answer CIDR question 1 => score updates)",
       "errorDetail": "NO_OP_INTERACTION (answer CIDR question 1 => score updates): state/business output completely unchanged after action.; NO_OP_INTERACTION (answer CIDR question 2 => score updates again): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "answer CIDR question 1 => score updates",
+          "status": "FAIL",
+          "targetComponent": "Select",
+          "targetLabel": "选择答案",
+          "eventId": "v1:blk-3:Select:q1:sel-q1@1.1#1:onChange",
+          "payload": "a",
+          "beforeBusinessText": "下面是一个可交互的 CIDR 子网划分小测：3 道单选题，可以随时改答案，提交后自动计分并展开每题的完整计算过程。 CIDR 子网划分小测 共 3 题。可以先任意作答、随时修改选项，点击「提交」后自动计分并显示每题计算过程。 把 192.168.10.0/24 划分成至少 6 个子网，每个子网至少能容纳 25 台主机。下列哪种前缀长度最合适？ 主机 IP 172.16.45.130，掩码 255.255.255.192（/26）。该主机所在的网络地址和广播地址分别是？ 把 10.0.0.0/8 划分为等长子网，要求每个子网至少容纳 500 台主机。下列哪种前缀长度最经济（子网数最多同时又满足主",
+          "afterBusinessText": "下面是一个可交互的 CIDR 子网划分小测：3 道单选题，可以随时改答案，提交后自动计分并展开每题的完整计算过程。 CIDR 子网划分小测 共 3 题。可以先任意作答、随时修改选项，点击「提交」后自动计分并显示每题计算过程。 把 192.168.10.0/24 划分成至少 6 个子网，每个子网至少能容纳 25 台主机。下列哪种前缀长度最合适？ 主机 IP 172.16.45.130，掩码 255.255.255.192（/26）。该主机所在的网络地址和广播地址分别是？ 把 10.0.0.0/8 划分为等长子网，要求每个子网至少容纳 500 台主机。下列哪种前缀长度最经济（子网数最多同时又满足主",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 0.756,
+          "reason": "NO_OP_INTERACTION (answer CIDR question 1 => score updates): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "answer CIDR question 2 => score updates again",
+          "status": "FAIL",
+          "targetComponent": "Select",
+          "targetLabel": "选择答案",
+          "eventId": "v1:blk-3:Select:q2:sel-q2@1.1#1:onChange",
+          "payload": "a",
+          "beforeBusinessText": "下面是一个可交互的 CIDR 子网划分小测：3 道单选题，可以随时改答案，提交后自动计分并展开每题的完整计算过程。 CIDR 子网划分小测 共 3 题。可以先任意作答、随时修改选项，点击「提交」后自动计分并显示每题计算过程。 把 192.168.10.0/24 划分成至少 6 个子网，每个子网至少能容纳 25 台主机。下列哪种前缀长度最合适？ 主机 IP 172.16.45.130，掩码 255.255.255.192（/26）。该主机所在的网络地址和广播地址分别是？ 把 10.0.0.0/8 划分为等长子网，要求每个子网至少容纳 500 台主机。下列哪种前缀长度最经济（子网数最多同时又满足主",
+          "afterBusinessText": "下面是一个可交互的 CIDR 子网划分小测：3 道单选题，可以随时改答案，提交后自动计分并展开每题的完整计算过程。 CIDR 子网划分小测 共 3 题。可以先任意作答、随时修改选项，点击「提交」后自动计分并显示每题计算过程。 把 192.168.10.0/24 划分成至少 6 个子网，每个子网至少能容纳 25 台主机。下列哪种前缀长度最合适？ 主机 IP 172.16.45.130，掩码 255.255.255.192（/26）。该主机所在的网络地址和广播地址分别是？ 把 10.0.0.0/8 划分为等长子网，要求每个子网至少容纳 500 台主机。下列哪种前缀长度最经济（子网数最多同时又满足主",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 0.777,
+          "reason": "NO_OP_INTERACTION (answer CIDR question 2 => score updates again): state/business output completely unchanged after action."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1548,8 +2605,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.6278999999999542,
-        0.5693999999999733
+        0.7563000000000102,
+        0.7771000000000186
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1581,6 +2638,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "advance step 1->2 => memory selection step shown",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "下一步",
+          "eventId": "v1:blk-8:Button:next@0.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "这是一台入门/中端游戏的配置向导。所有价格均为示例数据（仅作演示），实际以电商实时报价为准。 第 1 步 / 共 3 步：选择 CPU 配置进度 1 CPU 已选 内存待选 待确认 适合网游与1080p中画质 上一步 下一步 重新开始 当前已选： 6核12线程 · 入门 + 32GB DDR5-6000",
+          "afterBusinessText": "这是一台入门/中端游戏的配置向导。所有价格均为示例数据（仅作演示），实际以电商实时报价为准。 第 2 步 / 共 3 步：选择内存 配置进度 2 CPU 已选 内存已选 待确认 主流推荐 上一步 下一步 重新开始 当前已选： 6核12线程 · 入门 + 32GB DDR5-6000",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.033,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "go back step 2->1 => CPU selection step shown",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "上一步",
+          "eventId": "v1:blk-8:Button:prev@0.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "这是一台入门/中端游戏的配置向导。所有价格均为示例数据（仅作演示），实际以电商实时报价为准。 第 2 步 / 共 3 步：选择内存 配置进度 2 CPU 已选 内存已选 待确认 主流推荐 上一步 下一步 重新开始 当前已选： 6核12线程 · 入门 + 32GB DDR5-6000",
+          "afterBusinessText": "这是一台入门/中端游戏的配置向导。所有价格均为示例数据（仅作演示），实际以电商实时报价为准。 第 1 步 / 共 3 步：选择 CPU 配置进度 1 CPU 已选 内存待选 待确认 适合网游与1080p中画质 上一步 下一步 重新开始 当前已选： 6核12线程 · 入门 + 32GB DDR5-6000",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.174,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1591,8 +2680,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.4820999999999458,
-        0.49099999999998545
+        1.0328999999999269,
+        1.1739999999999782
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1624,6 +2713,38 @@
       "errorCategory": "NO_OP_INTERACTION (check first checklist item => progress updates)",
       "errorDetail": "NO_OP_INTERACTION (check first checklist item => progress updates): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "check first checklist item => progress updates",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "1. 格式检查 ",
+          "eventId": "v1:blk-5:Button:1@1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "以下是可直接使用的论文提交前3步检查向导。逐项勾选后，顶部进度与完成汇总会实时更新；所有条目均为可自定义的示例清单。 总体进度 已完成 0 / 15 项 0 格式 0/5 引用 0/5 查重 0/5 三步向导 1. 格式检查  2. 引用检查  3. 查重检查  第 1 步：格式检查 排版、结构、图表与页面设置 本步进度 0/5 0 上一步 下一步 完成汇总 请返回对应步骤补全未勾选条目；顶部进度条会随之更新。 还有 15 项未完成 总体完成率 0% 格式检查 0/5 引用检查 0/5 查重检查 0/5 各步骤完成项数 格式检查:0 引用检查:0 查重检查:0",
+          "afterBusinessText": "以下是可直接使用的论文提交前3步检查向导。逐项勾选后，顶部进度与完成汇总会实时更新；所有条目均为可自定义的示例清单。 总体进度 已完成 0 / 15 项 0 格式 0/5 引用 0/5 查重 0/5 三步向导 1. 格式检查  2. 引用检查  3. 查重检查  第 1 步：格式检查 排版、结构、图表与页面设置 本步进度 0/5 0 上一步 下一步 完成汇总 请返回对应步骤补全未勾选条目；顶部进度条会随之更新。 还有 15 项未完成 总体完成率 0% 格式检查 0/5 引用检查 0/5 查重检查 0/5 各步骤完成项数 格式检查:0 引用检查:0 查重检查:0",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.2,
+          "reason": "NO_OP_INTERACTION (check first checklist item => progress updates): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "check second checklist item => progress advances further",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "2. 引用检查 ",
+          "eventId": "v1:blk-5:Button:2@1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "以下是可直接使用的论文提交前3步检查向导。逐项勾选后，顶部进度与完成汇总会实时更新；所有条目均为可自定义的示例清单。 总体进度 已完成 0 / 15 项 0 格式 0/5 引用 0/5 查重 0/5 三步向导 1. 格式检查  2. 引用检查  3. 查重检查  第 1 步：格式检查 排版、结构、图表与页面设置 本步进度 0/5 0 上一步 下一步 完成汇总 请返回对应步骤补全未勾选条目；顶部进度条会随之更新。 还有 15 项未完成 总体完成率 0% 格式检查 0/5 引用检查 0/5 查重检查 0/5 各步骤完成项数 格式检查:0 引用检查:0 查重检查:0",
+          "afterBusinessText": "以下是可直接使用的论文提交前3步检查向导。逐项勾选后，顶部进度与完成汇总会实时更新；所有条目均为可自定义的示例清单。 总体进度 已完成 0 / 15 项 0 格式 0/5 引用 0/5 查重 0/5 三步向导 1. 格式检查  2. 引用检查  3. 查重检查  第 2 步：引用检查 文中引用与参考文献一致性 本步进度 0/5 0 上一步 下一步 完成汇总 请返回对应步骤补全未勾选条目；顶部进度条会随之更新。 还有 15 项未完成 总体完成率 0% 格式检查 0/5 引用检查 0/5 查重检查 0/5 各步骤完成项数 格式检查:0 引用检查:0 查重检查:0",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.222,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1634,8 +2755,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9452999999999747,
-        0.9156000000000404
+        1.1999000000000706,
+        1.2221999999999298
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1667,6 +2788,38 @@
       "errorCategory": "CONTROL_NOT_FOUND",
       "errorDetail": "CONTROL_NOT_FOUND: could not locate control for \"advance wizard step => step content changes\"",
       "stepsExecuted": 1,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "change runner level => plan recommendation updates",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "当前跑步基础",
+          "eventId": "v1:blk-3:Select:level-select@0#1:onChange",
+          "payload": "novice",
+          "beforeBusinessText": "以下是 3 步校园长跑训练计划配置器：选择基础水平 → 每周训练天数 → 目标配速，系统会自动生成周计划汇总、训练强度与注意事项。 第 1 步：选择基础水平 当前水平建议 强度：低-中 周基础跑量参考：约 9 km；单次最长不宜超过 5 km。 每周至少 2 天完全休息 第 2 步：设置每周训练天数 如感觉疲劳累积，可减少 1 天或把某次训练替换为轻松跑。 恢复提醒 第 3 步：设定目标配速 目标配速 6'00\"/km 周总跑量 9 km 建议周期 8 周 汇总方案 你的校园长跑计划 基础信息 水平：初级（能完成 3–5 km） 每周天数：4 天 目标配速：6'00\"/km 周跑量：9 km ",
+          "afterBusinessText": "以下是 3 步校园长跑训练计划配置器：选择基础水平 → 每周训练天数 → 目标配速，系统会自动生成周计划汇总、训练强度与注意事项。 第 1 步：选择基础水平 当前水平建议 强度：低 周基础跑量参考：约 6 km；单次最长不宜超过 3 km。 每天可安排休息或步行恢复 第 2 步：设置每周训练天数 如感觉疲劳累积，可减少 1 天或把某次训练替换为轻松跑。 恢复提醒 第 3 步：设定目标配速 目标配速 6'00\"/km 周总跑量 6 km 建议周期 10 周 汇总方案 你的校园长跑计划 基础信息 水平：新手（能连续跑 1–2 km） 每周天数：4 天 目标配速：6'00\"/km 周跑量：6 km ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.273,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "advance wizard step => step content changes",
+          "status": "NEEDS_REVIEW",
+          "targetComponent": null,
+          "targetLabel": null,
+          "eventId": null,
+          "payload": null,
+          "beforeBusinessText": "以下是 3 步校园长跑训练计划配置器：选择基础水平 → 每周训练天数 → 目标配速，系统会自动生成周计划汇总、训练强度与注意事项。 第 1 步：选择基础水平 当前水平建议 强度：低 周基础跑量参考：约 6 km；单次最长不宜超过 3 km。 每天可安排休息或步行恢复 第 2 步：设置每周训练天数 如感觉疲劳累积，可减少 1 天或把某次训练替换为轻松跑。 恢复提醒 第 3 步：设定目标配速 目标配速 6'00\"/km 周总跑量 6 km 建议周期 10 周 汇总方案 你的校园长跑计划 基础信息 水平：新手（能连续跑 1–2 km） 每周天数：4 天 目标配速：6'00\"/km 周跑量：6 km 强度分布 轻松/恢复跑 4 训练尽量安排在操场或校园环路，注意热身 10 分钟与拉伸放松。 每周各次训练距离（km） 第1次·轻松跑:2 第2次·跑走结合:1 第3次·轻松跑:2 第4次·长距离慢跑:2 训练明细 轻松跑 — 小步幅、能说完整句子 2 km 跑走结合 — 跑 3 分钟 + 走 1 分钟循环 1 km 轻松跑 — 操场 2–3 圈，慢于目标配速 30–60 秒 2 km 长距离慢跑 — 以最舒适的配速完成 2 km 以上跑量、周期与配速对应关系为示意估算，实际计划请根据个人体能、场地与恢复情况调整；如有伤病请咨询专业人士。 说明 重置为默认",
+          "afterBusinessText": "以下是 3 步校园长跑训练计划配置器：选择基础水平 → 每周训练天数 → 目标配速，系统会自动生成周计划汇总、训练强度与注意事项。 第 1 步：选择基础水平 当前水平建议 强度：低 周基础跑量参考：约 6 km；单次最长不宜超过 3 km。 每天可安排休息或步行恢复 第 2 步：设置每周训练天数 如感觉疲劳累积，可减少 1 天或把某次训练替换为轻松跑。 恢复提醒 第 3 步：设定目标配速 目标配速 6'00\"/km 周总跑量 6 km 建议周期 10 周 汇总方案 你的校园长跑计划 基础信息 水平：新手（能连续跑 1–2 km） 每周天数：4 天 目标配速：6'00\"/km 周跑量：6 km 强度分布 轻松/恢复跑 4 训练尽量安排在操场或校园环路，注意热身 10 分钟与拉伸放松。 每周各次训练距离（km） 第1次·轻松跑:2 第2次·跑走结合:1 第3次·轻松跑:2 第4次·长距离慢跑:2 训练明细 轻松跑 — 小步幅、能说完整句子 2 km 跑走结合 — 跑 3 分钟 + 走 1 分钟循环 1 km 轻松跑 — 操场 2–3 圈，慢于目标配速 30–60 秒 2 km 长距离慢跑 — 以最舒适的配速完成 2 km 以上跑量、周期与配速对应关系为示意估算，实际计划请根据个人体能、场地与恢复情况调整；如有伤病请咨询专业人士。 说明 重置为默认",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "CONTROL_NOT_FOUND: could not locate control for \"advance wizard step => step content changes\""
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1677,7 +2830,7 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.0428999999999178
+        1.272799999999961
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1709,6 +2862,38 @@
       "errorCategory": "NO_OP_INTERACTION (advance lab wizard step 1->2)",
       "errorDetail": "NO_OP_INTERACTION (advance lab wizard step 1->2): state/business output completely unchanged after action.; NO_OP_INTERACTION (go back lab wizard step 2->1): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "advance lab wizard step 1->2",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "下一步：选择设备 →",
+          "eventId": "v1:blk-3:Button:s1:s1nav:toS2@0.5.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一个 3 步实验室预约模拟向导。所有实验室、设备与时段均为示例／示意数据，不会真正提交预约。 第 1 步 · 选择实验室类型 请先选择实验室，再填写使用人数。系统会根据人数与设备要求校验是否可用。 1 / 3 实验室与人数 说明：通风橱、试剂柜配套 容量校验 4 / 12 人，符合 下一步：选择设备 → 步骤分隔 第 2 步 · 人数与设备 设备选项会随实验室类型变化，并带有人数上限校验。当前人数：**4 人**。 2 / 3 设备与时段 可用设备 3 项，请勾选本次需要使用的设备： 预约条件完成度 100 ← 上一步 下一步：确认摘要 → 步骤分隔 第 3 步 · 确认预约摘要 请核对",
+          "afterBusinessText": "下面是一个 3 步实验室预约模拟向导。所有实验室、设备与时段均为示例／示意数据，不会真正提交预约。 第 1 步 · 选择实验室类型 请先选择实验室，再填写使用人数。系统会根据人数与设备要求校验是否可用。 1 / 3 实验室与人数 说明：通风橱、试剂柜配套 容量校验 4 / 12 人，符合 下一步：选择设备 → 步骤分隔 第 2 步 · 人数与设备 设备选项会随实验室类型变化，并带有人数上限校验。当前人数：**4 人**。 2 / 3 设备与时段 可用设备 3 项，请勾选本次需要使用的设备： 预约条件完成度 100 ← 上一步 下一步：确认摘要 → 步骤分隔 第 3 步 · 确认预约摘要 请核对",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.556,
+          "reason": "NO_OP_INTERACTION (advance lab wizard step 1->2): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "go back lab wizard step 2->1",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "← 上一步",
+          "eventId": "v1:blk-6:Button:s2:s2nav:backS1@0.5.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一个 3 步实验室预约模拟向导。所有实验室、设备与时段均为示例／示意数据，不会真正提交预约。 第 1 步 · 选择实验室类型 请先选择实验室，再填写使用人数。系统会根据人数与设备要求校验是否可用。 1 / 3 实验室与人数 说明：通风橱、试剂柜配套 容量校验 4 / 12 人，符合 下一步：选择设备 → 步骤分隔 第 2 步 · 人数与设备 设备选项会随实验室类型变化，并带有人数上限校验。当前人数：**4 人**。 2 / 3 设备与时段 可用设备 3 项，请勾选本次需要使用的设备： 预约条件完成度 100 ← 上一步 下一步：确认摘要 → 步骤分隔 第 3 步 · 确认预约摘要 请核对",
+          "afterBusinessText": "下面是一个 3 步实验室预约模拟向导。所有实验室、设备与时段均为示例／示意数据，不会真正提交预约。 第 1 步 · 选择实验室类型 请先选择实验室，再填写使用人数。系统会根据人数与设备要求校验是否可用。 1 / 3 实验室与人数 说明：通风橱、试剂柜配套 容量校验 4 / 12 人，符合 下一步：选择设备 → 步骤分隔 第 2 步 · 人数与设备 设备选项会随实验室类型变化，并带有人数上限校验。当前人数：**4 人**。 2 / 3 设备与时段 可用设备 3 项，请勾选本次需要使用的设备： 预约条件完成度 100 ← 上一步 下一步：确认摘要 → 步骤分隔 第 3 步 · 确认预约摘要 请核对",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.583,
+          "reason": "NO_OP_INTERACTION (go back lab wizard step 2->1): state/business output completely unchanged after action."
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1719,8 +2904,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.0076999999999998,
-        1.1173000000000002
+        1.556100000000015,
+        1.582600000000184
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1752,6 +2937,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "coffee +1 => linked grand total & chart increase",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "咖啡杯 +",
+          "eventId": "v1:blk-6:LinkedSummary:0/blk-5:Button:j0.0.1#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面把两个独立计数器和一个联动总价柱状图放在同一个回答里：各自的单价按示例设定，单价可调（默认为示例数据，非真实报价）。 咖啡杯数 − 1 件 + 小计：32 元 笔记本本数 − 1 件 + 小计：18 元 实时联动汇总 咖啡杯 − 咖啡杯 + 笔记本 − 笔记本 + 咖啡杯小计 32 元 笔记本小计 18 元 总计 50 元 费用构成（元） 咖啡杯:32 笔记本:18 占比 咖啡杯占比 32 笔记本占比 18 以上单价与统计均为示例数据，仅用于演示联动计算；实际价格请以商家报价为准。 说明",
+          "afterBusinessText": "下面把两个独立计数器和一个联动总价柱状图放在同一个回答里：各自的单价按示例设定，单价可调（默认为示例数据，非真实报价）。 咖啡杯数 − 1 件 + 小计：32 元 笔记本本数 − 1 件 + 小计：18 元 实时联动汇总 咖啡杯 − 咖啡杯 + 笔记本 − 笔记本 + 咖啡杯小计 64 元 笔记本小计 18 元 总计 82 元 费用构成（元） 咖啡杯:64 笔记本:18 占比 咖啡杯占比 64 笔记本占比 18 以上单价与统计均为示例数据，仅用于演示联动计算；实际价格请以商家报价为准。 说明",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.236,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "notebook +1 => linked grand total & chart increase further",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "笔记本 +",
+          "eventId": "v1:blk-6:LinkedSummary:0/blk-5:Button:j0.0.3#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面把两个独立计数器和一个联动总价柱状图放在同一个回答里：各自的单价按示例设定，单价可调（默认为示例数据，非真实报价）。 咖啡杯数 − 1 件 + 小计：32 元 笔记本本数 − 1 件 + 小计：18 元 实时联动汇总 咖啡杯 − 咖啡杯 + 笔记本 − 笔记本 + 咖啡杯小计 64 元 笔记本小计 18 元 总计 82 元 费用构成（元） 咖啡杯:64 笔记本:18 占比 咖啡杯占比 64 笔记本占比 18 以上单价与统计均为示例数据，仅用于演示联动计算；实际价格请以商家报价为准。 说明",
+          "afterBusinessText": "下面把两个独立计数器和一个联动总价柱状图放在同一个回答里：各自的单价按示例设定，单价可调（默认为示例数据，非真实报价）。 咖啡杯数 − 1 件 + 小计：32 元 笔记本本数 − 1 件 + 小计：18 元 实时联动汇总 咖啡杯 − 咖啡杯 + 笔记本 − 笔记本 + 咖啡杯小计 64 元 笔记本小计 36 元 总计 100 元 费用构成（元） 咖啡杯:64 笔记本:36 占比 咖啡杯占比 64 笔记本占比 36 以上单价与统计均为示例数据，仅用于演示联动计算；实际价格请以商家报价为准。 说明",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.149,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1762,8 +2979,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.9009999999999536,
-        3.527499999999918
+        1.2358000000001539,
+        1.1485000000000127
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1795,6 +3012,7 @@
       "errorCategory": "RENDER_FAIL",
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1835,6 +3053,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "set Celsius=100 => Fahrenheit updates to ~212",
+          "status": "PASS",
+          "targetComponent": "Input",
+          "targetLabel": "摄氏度 (°C)",
+          "eventId": "v1:blk-2:Input:temp-c@0.1.0#1:onChange",
+          "payload": "100",
+          "beforeBusinessText": "温度 / 汇率双端联动面板 左边是温标联动（摄氏 ⇄ 华氏，两端改任一端另一端即时同步）；右边是简化汇率换算，同样双端联动。所有汇率与净换量均属 示例数据，仅用于演示交互逻辑。 ① 温度双端联动 摄氏 25 °C 华氏 77 °F 舒适 体温 37°C 冰点 0°C 室温 24°C 重置 ② 汇率双端联动（示例汇率） <RatePanel> is not in the allowed component catalog. Unsupported component 联动原理：两个控件共享同一份状态，修改任一端时立刻用公式反算另一端并 setState，因此另一端输入框的值会同步刷新。温度用 °",
+          "afterBusinessText": "温度 / 汇率双端联动面板 左边是温标联动（摄氏 ⇄ 华氏，两端改任一端另一端即时同步）；右边是简化汇率换算，同样双端联动。所有汇率与净换量均属 示例数据，仅用于演示交互逻辑。 ① 温度双端联动 摄氏 100 °C 华氏 212 °F 酷热 体温 37°C 冰点 0°C 室温 24°C 重置 ② 汇率双端联动（示例汇率） <RatePanel> is not in the allowed component catalog. Unsupported component 联动原理：两个控件共享同一份状态，修改任一端时立刻用公式反算另一端并 setState，因此另一端输入框的值会同步刷新。温度用",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.936,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "set Celsius=0 => Fahrenheit updates to ~32",
+          "status": "PASS",
+          "targetComponent": "Input",
+          "targetLabel": "摄氏度 (°C)",
+          "eventId": "v1:blk-2:Input:temp-c@0.1.0#1:onChange",
+          "payload": "0",
+          "beforeBusinessText": "温度 / 汇率双端联动面板 左边是温标联动（摄氏 ⇄ 华氏，两端改任一端另一端即时同步）；右边是简化汇率换算，同样双端联动。所有汇率与净换量均属 示例数据，仅用于演示交互逻辑。 ① 温度双端联动 摄氏 100 °C 华氏 212 °F 酷热 体温 37°C 冰点 0°C 室温 24°C 重置 ② 汇率双端联动（示例汇率） <RatePanel> is not in the allowed component catalog. Unsupported component 联动原理：两个控件共享同一份状态，修改任一端时立刻用公式反算另一端并 setState，因此另一端输入框的值会同步刷新。温度用",
+          "afterBusinessText": "温度 / 汇率双端联动面板 左边是温标联动（摄氏 ⇄ 华氏，两端改任一端另一端即时同步）；右边是简化汇率换算，同样双端联动。所有汇率与净换量均属 示例数据，仅用于演示交互逻辑。 ① 温度双端联动 摄氏 0 °C 华氏 32 °F 冰点附近 体温 37°C 冰点 0°C 室温 24°C 重置 ② 汇率双端联动（示例汇率） <RatePanel> is not in the allowed component catalog. Unsupported component 联动原理：两个控件共享同一份状态，修改任一端时立刻用公式反算另一端并 setState，因此另一端输入框的值会同步刷新。温度用 ",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.964,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1845,8 +3095,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.6604999999999563,
-        0.6408000000000129
+        0.935799999999972,
+        0.9641999999998916
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1878,6 +3128,38 @@
       "errorCategory": "NO_OP_INTERACTION (complete task => shared points increase)",
       "errorDetail": "NO_OP_INTERACTION (complete task => shared points increase): state/business output completely unchanged after action.; WRONG_DIRECTION (complete task => shared points increase): expected points earned to increase (0 -> 0).; CONTROL_NOT_FOUND: could not locate Button for \"redeem reward => shared points decrease\"",
       "stepsExecuted": 1,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "complete task => shared points increase",
+          "status": "FAIL",
+          "targetComponent": "Button",
+          "targetLabel": "添加任务",
+          "eventId": "v1:blk-5:Button:left-right:task-zone:new-task-row:btn-add-task@0.0.0.2#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "下面是一个“学习积分”小应用：两个交互区共享同一份总积分状态，左侧做任务加/扣分，右侧兑换奖励并实时扣减可用积分。 🏆 学习积分总览 可用积分 0 累计获得 0 累计消耗 0 已消耗积分 0 📚 左侧：添加 / 完成学习任务 学习任务区 添加任务 任务列表（每完成一次即获得对应积分） 完成英语听力 30 分钟 +20 分 完成 复习并整理错题本 +15 分 完成 完成数学练习 10 题 +25 分 完成 阅读 20 分钟并写摘要 +10 分 完成 背单词 30 个 +12 分 完成 奖励兑换区 当前可用：0 分 兑换会实时扣减可用积分 ☕ 休息 15 分钟 30 分 积分不足 📺 看一集",
+          "afterBusinessText": "下面是一个“学习积分”小应用：两个交互区共享同一份总积分状态，左侧做任务加/扣分，右侧兑换奖励并实时扣减可用积分。 🏆 学习积分总览 可用积分 0 累计获得 0 累计消耗 0 已消耗积分 0 📚 左侧：添加 / 完成学习任务 学习任务区 添加任务 任务列表（每完成一次即获得对应积分） 完成英语听力 30 分钟 +20 分 完成 复习并整理错题本 +15 分 完成 完成数学练习 10 题 +25 分 完成 阅读 20 分钟并写摘要 +10 分 完成 背单词 30 个 +12 分 完成 奖励兑换区 当前可用：0 分 兑换会实时扣减可用积分 ☕ 休息 15 分钟 30 分 积分不足 📺 看一集",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 4.631,
+          "reason": "NO_OP_INTERACTION (complete task => shared points increase): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "redeem reward => shared points decrease",
+          "status": "NEEDS_REVIEW",
+          "targetComponent": null,
+          "targetLabel": null,
+          "eventId": null,
+          "payload": null,
+          "beforeBusinessText": "下面是一个“学习积分”小应用：两个交互区共享同一份总积分状态，左侧做任务加/扣分，右侧兑换奖励并实时扣减可用积分。 🏆 学习积分总览 可用积分 0 累计获得 0 累计消耗 0 已消耗积分 0 📚 左侧：添加 / 完成学习任务 学习任务区 添加任务 任务列表（每完成一次即获得对应积分） 完成英语听力 30 分钟 +20 分 完成 复习并整理错题本 +15 分 完成 完成数学练习 10 题 +25 分 完成 阅读 20 分钟并写摘要 +10 分 完成 背单词 30 个 +12 分 完成 奖励兑换区 当前可用：0 分 兑换会实时扣减可用积分 ☕ 休息 15 分钟 30 分 积分不足 📺 看一集动画 60 分 积分不足 🍪 周末零食兑换 80 分 积分不足 🎁 自主选择小礼物 120 分 积分不足 兑换汇总 累计分值为 0 分 已兑换消耗 0 分 剩余可用 0 分 📊 积分分布 各奖励兑换消耗（示例数据） 休息 15 分钟:0 看一集动画:0 周末零食兑换:0 自主选择小礼物:0 左侧每完成一次任务，积分会立刻累加到总积分；右侧兑换时若积分不足按钮会自动禁用，兑换成功后可用积分立即扣减。 小提示",
+          "afterBusinessText": "下面是一个“学习积分”小应用：两个交互区共享同一份总积分状态，左侧做任务加/扣分，右侧兑换奖励并实时扣减可用积分。 🏆 学习积分总览 可用积分 0 累计获得 0 累计消耗 0 已消耗积分 0 📚 左侧：添加 / 完成学习任务 学习任务区 添加任务 任务列表（每完成一次即获得对应积分） 完成英语听力 30 分钟 +20 分 完成 复习并整理错题本 +15 分 完成 完成数学练习 10 题 +25 分 完成 阅读 20 分钟并写摘要 +10 分 完成 背单词 30 个 +12 分 完成 奖励兑换区 当前可用：0 分 兑换会实时扣减可用积分 ☕ 休息 15 分钟 30 分 积分不足 📺 看一集动画 60 分 积分不足 🍪 周末零食兑换 80 分 积分不足 🎁 自主选择小礼物 120 分 积分不足 兑换汇总 累计分值为 0 分 已兑换消耗 0 分 剩余可用 0 分 📊 积分分布 各奖励兑换消耗（示例数据） 休息 15 分钟:0 看一集动画:0 周末零食兑换:0 自主选择小礼物:0 左侧每完成一次任务，积分会立刻累加到总积分；右侧兑换时若积分不足按钮会自动禁用，兑换成功后可用积分立即扣减。 小提示",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": null,
+          "reason": "CONTROL_NOT_FOUND: could not locate Button for \"redeem reward => shared points decrease\""
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1888,7 +3170,7 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.6745999999999412
+        4.630799999999908
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1920,6 +3202,38 @@
       "errorCategory": "NO_OP_INTERACTION (adjust savings goal control => calculated saving result updates)",
       "errorDetail": "NO_OP_INTERACTION (adjust savings goal control => calculated saving result updates): state/business output completely unchanged after action.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "adjust savings goal control => calculated saving result updates",
+          "status": "FAIL",
+          "targetComponent": "Select",
+          "targetLabel": "目标类型",
+          "eventId": "v1:blk-2:Select:target-preset@0.0#1:onChange",
+          "payload": "应急金",
+          "beforeBusinessText": "大学生理财规划指南 大学是很多人第一次真正独立支配金钱的阶段。生活费按月到账，消费诱惑随处可见，而未来几年又会出现实习、求职、租房、交换等大额支出。理财不是“等有钱了再说”的事，而是从有限的钱里建立秩序。下面这份指南围绕记账、预算、储蓄、投资认知、风险边界五个环节展开，并在中间放两个可直接操作的小工具，帮你把规划变成数字。 一、先搞清楚钱去哪了：记账与预算 理财的第一步永远是知道钱的流向。建议用两步： 1. 连续记账 30 天。不必一开始就精细到分，只需把支出分成 5～6 类：餐饮、交通、学习、社交娱乐、日用、其他。很多人记完一个月才发现，真正吃掉生活费的往往不是大额支出，而是每天一杯的奶茶、",
+          "afterBusinessText": "大学生理财规划指南 大学是很多人第一次真正独立支配金钱的阶段。生活费按月到账，消费诱惑随处可见，而未来几年又会出现实习、求职、租房、交换等大额支出。理财不是“等有钱了再说”的事，而是从有限的钱里建立秩序。下面这份指南围绕记账、预算、储蓄、投资认知、风险边界五个环节展开，并在中间放两个可直接操作的小工具，帮你把规划变成数字。 一、先搞清楚钱去哪了：记账与预算 理财的第一步永远是知道钱的流向。建议用两步： 1. 连续记账 30 天。不必一开始就精细到分，只需把支出分成 5～6 类：餐饮、交通、学习、社交娱乐、日用、其他。很多人记完一个月才发现，真正吃掉生活费的往往不是大额支出，而是每天一杯的奶茶、",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 2.226,
+          "reason": "NO_OP_INTERACTION (adjust savings goal control => calculated saving result updates): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "adjust risk assessment control => risk profile updates",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "目标类型",
+          "eventId": "v1:blk-2:Select:target-preset@0.0#1:onChange",
+          "payload": "考证培训",
+          "beforeBusinessText": "大学生理财规划指南 大学是很多人第一次真正独立支配金钱的阶段。生活费按月到账，消费诱惑随处可见，而未来几年又会出现实习、求职、租房、交换等大额支出。理财不是“等有钱了再说”的事，而是从有限的钱里建立秩序。下面这份指南围绕记账、预算、储蓄、投资认知、风险边界五个环节展开，并在中间放两个可直接操作的小工具，帮你把规划变成数字。 一、先搞清楚钱去哪了：记账与预算 理财的第一步永远是知道钱的流向。建议用两步： 1. 连续记账 30 天。不必一开始就精细到分，只需把支出分成 5～6 类：餐饮、交通、学习、社交娱乐、日用、其他。很多人记完一个月才发现，真正吃掉生活费的往往不是大额支出，而是每天一杯的奶茶、",
+          "afterBusinessText": "大学生理财规划指南 大学是很多人第一次真正独立支配金钱的阶段。生活费按月到账，消费诱惑随处可见，而未来几年又会出现实习、求职、租房、交换等大额支出。理财不是“等有钱了再说”的事，而是从有限的钱里建立秩序。下面这份指南围绕记账、预算、储蓄、投资认知、风险边界五个环节展开，并在中间放两个可直接操作的小工具，帮你把规划变成数字。 一、先搞清楚钱去哪了：记账与预算 理财的第一步永远是知道钱的流向。建议用两步： 1. 连续记账 30 天。不必一开始就精细到分，只需把支出分成 5～6 类：餐饮、交通、学习、社交娱乐、日用、其他。很多人记完一个月才发现，真正吃掉生活费的往往不是大额支出，而是每天一杯的奶茶、",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.115,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1930,8 +3244,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.5999000000000478,
-        1.5603999999999587
+        2.2262000000000626,
+        2.1148000000000593
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -1963,6 +3277,38 @@
       "errorCategory": "TEXT_TOO_SHORT",
       "errorDetail": "TEXT_TOO_SHORT: expected >= 4500 chars, got 1934.",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "first increment => count 42->43",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "+1 递增",
+          "eventId": "v1:blk-2:Button:btn-inc@0.1.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "计数器 下面这个计数器初始值为 42，点击按钮即可递增。 当前计数 42 +1 递增 重置为 42 关于计数器与状态管理的一段连续说明（单段落、无换行） 这段文字用于说明上面的计数器组件背后的状态模型、渲染机制、交互约定以及一些看似冗长却值得梳理的工程细节。计数器是所有界面系统里最小、最基础也最不容易出错的一个原语，但正因为它的简单，很多人会忽略它其实是一个完整的闭环：一个可变的数值状态、一个读取该状态的显示区域、一个或多个能够改变该状态的触发器，以及一条从触发器到状态、再从状态回到显示的单向数据流。在上面的例子中，状态的初始值被显式设为四十二，这个初始值并不是随意挑选的装饰性数字，它决定了组",
+          "afterBusinessText": "计数器 下面这个计数器初始值为 42，点击按钮即可递增。 当前计数 43 +1 递增 重置为 42 关于计数器与状态管理的一段连续说明（单段落、无换行） 这段文字用于说明上面的计数器组件背后的状态模型、渲染机制、交互约定以及一些看似冗长却值得梳理的工程细节。计数器是所有界面系统里最小、最基础也最不容易出错的一个原语，但正因为它的简单，很多人会忽略它其实是一个完整的闭环：一个可变的数值状态、一个读取该状态的显示区域、一个或多个能够改变该状态的触发器，以及一条从触发器到状态、再从状态回到显示的单向数据流。在上面的例子中，状态的初始值被显式设为四十二，这个初始值并不是随意挑选的装饰性数字，它决定了组",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.456,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "second increment => count 43->44",
+          "status": "PASS",
+          "targetComponent": "Button",
+          "targetLabel": "+1 递增",
+          "eventId": "v1:blk-2:Button:btn-inc@0.1.0#1:onClick",
+          "payload": null,
+          "beforeBusinessText": "计数器 下面这个计数器初始值为 42，点击按钮即可递增。 当前计数 43 +1 递增 重置为 42 关于计数器与状态管理的一段连续说明（单段落、无换行） 这段文字用于说明上面的计数器组件背后的状态模型、渲染机制、交互约定以及一些看似冗长却值得梳理的工程细节。计数器是所有界面系统里最小、最基础也最不容易出错的一个原语，但正因为它的简单，很多人会忽略它其实是一个完整的闭环：一个可变的数值状态、一个读取该状态的显示区域、一个或多个能够改变该状态的触发器，以及一条从触发器到状态、再从状态回到显示的单向数据流。在上面的例子中，状态的初始值被显式设为四十二，这个初始值并不是随意挑选的装饰性数字，它决定了组",
+          "afterBusinessText": "计数器 下面这个计数器初始值为 42，点击按钮即可递增。 当前计数 44 +1 递增 重置为 42 关于计数器与状态管理的一段连续说明（单段落、无换行） 这段文字用于说明上面的计数器组件背后的状态模型、渲染机制、交互约定以及一些看似冗长却值得梳理的工程细节。计数器是所有界面系统里最小、最基础也最不容易出错的一个原语，但正因为它的简单，很多人会忽略它其实是一个完整的闭环：一个可变的数值状态、一个读取该状态的显示区域、一个或多个能够改变该状态的触发器，以及一条从触发器到状态、再从状态回到显示的单向数据流。在上面的例子中，状态的初始值被显式设为四十二，这个初始值并不是随意挑选的装饰性数字，它决定了组",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.379,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -1973,8 +3319,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.3631000000000313,
-        0.3240000000000691
+        0.4555000000000291,
+        0.3794000000000324
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2006,6 +3352,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase load factor slider => collision/resize status updates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "负载因子 α",
+          "eventId": "v1:blk-2:Slider:alpha-slider@0.1#1:onChange",
+          "payload": 0.9,
+          "beforeBusinessText": "数组、链表与哈希表：查找复杂度到底差在哪 在数据结构课的第一章，我们通常就被告知这三个结论：数组按下标访问是 O(1)，链表查找是 O(n)，哈希表平均 O(1)。但这三个数字背后其实是三种完全不同的\"代价结构\"，把它们放在同一张表里比较，容易掩盖真正影响性能的因素——元素数量、元素的排列方式、以及哈希表里那个容易被忽略的参数：负载因子。 下面先拆解三种结构的查找路径，再用两个模拟器亲手体验其中的差别。 1. 数组：靠地址算术，一步到位 数组在内存中是一段连续空间，元素 i 的地址是 base + i × sizeof(T)。因此按下标访问只需要一次乘法和一次加法，与数组长度无关，严格 O(1",
+          "afterBusinessText": "数组、链表与哈希表：查找复杂度到底差在哪 在数据结构课的第一章，我们通常就被告知这三个结论：数组按下标访问是 O(1)，链表查找是 O(n)，哈希表平均 O(1)。但这三个数字背后其实是三种完全不同的\"代价结构\"，把它们放在同一张表里比较，容易掩盖真正影响性能的因素——元素数量、元素的排列方式、以及哈希表里那个容易被忽略的参数：负载因子。 下面先拆解三种结构的查找路径，再用两个模拟器亲手体验其中的差别。 1. 数组：靠地址算术，一步到位 数组在内存中是一段连续空间，元素 i 的地址是 base + i × sizeof(T)。因此按下标访问只需要一次乘法和一次加法，与数组长度无关，严格 O(1",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 8.437,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "decrease load factor slider => collision/resize status reverts",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "负载因子 α",
+          "eventId": "v1:blk-2:Slider:alpha-slider@0.1#1:onChange",
+          "payload": 0.7,
+          "beforeBusinessText": "数组、链表与哈希表：查找复杂度到底差在哪 在数据结构课的第一章，我们通常就被告知这三个结论：数组按下标访问是 O(1)，链表查找是 O(n)，哈希表平均 O(1)。但这三个数字背后其实是三种完全不同的\"代价结构\"，把它们放在同一张表里比较，容易掩盖真正影响性能的因素——元素数量、元素的排列方式、以及哈希表里那个容易被忽略的参数：负载因子。 下面先拆解三种结构的查找路径，再用两个模拟器亲手体验其中的差别。 1. 数组：靠地址算术，一步到位 数组在内存中是一段连续空间，元素 i 的地址是 base + i × sizeof(T)。因此按下标访问只需要一次乘法和一次加法，与数组长度无关，严格 O(1",
+          "afterBusinessText": "数组、链表与哈希表：查找复杂度到底差在哪 在数据结构课的第一章，我们通常就被告知这三个结论：数组按下标访问是 O(1)，链表查找是 O(n)，哈希表平均 O(1)。但这三个数字背后其实是三种完全不同的\"代价结构\"，把它们放在同一张表里比较，容易掩盖真正影响性能的因素——元素数量、元素的排列方式、以及哈希表里那个容易被忽略的参数：负载因子。 下面先拆解三种结构的查找路径，再用两个模拟器亲手体验其中的差别。 1. 数组：靠地址算术，一步到位 数组在内存中是一段连续空间，元素 i 的地址是 base + i × sizeof(T)。因此按下标访问只需要一次乘法和一次加法，与数组长度无关，严格 O(1",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 7.495,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2016,8 +3394,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        4.221599999999967,
-        4.124299999999948
+        8.436799999999948,
+        7.495300000000043
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2049,6 +3427,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "check first risk item => risk score/summary updates",
+          "status": "PASS",
+          "targetComponent": "Checkbox",
+          "targetLabel": "已确定当面交易，时间地点在白天、校内公共区域",
+          "eventId": "v1:blk-8:Checkbox:face@1#1:onChange",
+          "payload": true,
+          "beforeBusinessText": "校园二手交易防骗指南 校园里的二手交易（教材、自行车、电脑、宿舍电器、演唱会票、代购等）本质上也是陌生人交易，骗子的常用手段并不复杂，掌握几个核心判断点，就能避开绝大多数坑。 一、先认清骗局的高发类型 1. 定金或押金骗局\n最常见的套路：对方以\"东西很抢手，先付定金锁定\"为由让你先转钱，收钱后拖延、拉黑，或者发一个假物流单号应付你。凡是在见面看货之前就要钱（定金、订金、运费、保险费、包装费），一律高度警惕。 2. 假链接与钓鱼支付\n对方发来\"闲鱼链接\"\"担保交易链接\"或\"校园平台连接\"，点进去页面很像正规平台，实际是钓鱼页，输入账号密码或支付信息后被盗。要点：正规平台交易只在官方 App 内完",
+          "afterBusinessText": "校园二手交易防骗指南 校园里的二手交易（教材、自行车、电脑、宿舍电器、演唱会票、代购等）本质上也是陌生人交易，骗子的常用手段并不复杂，掌握几个核心判断点，就能避开绝大多数坑。 一、先认清骗局的高发类型 1. 定金或押金骗局\n最常见的套路：对方以\"东西很抢手，先付定金锁定\"为由让你先转钱，收钱后拖延、拉黑，或者发一个假物流单号应付你。凡是在见面看货之前就要钱（定金、订金、运费、保险费、包装费），一律高度警惕。 2. 假链接与钓鱼支付\n对方发来\"闲鱼链接\"\"担保交易链接\"或\"校园平台连接\"，点进去页面很像正规平台，实际是钓鱼页，输入账号密码或支付信息后被盗。要点：正规平台交易只在官方 App 内完",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.127,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "check second risk item => risk score/summary updates again",
+          "status": "PASS",
+          "targetComponent": "Checkbox",
+          "targetLabel": "已当面试机/试骑/翻看实物，确认成色与瑕疵",
+          "eventId": "v1:blk-8:Checkbox:inspect@1#1:onChange",
+          "payload": true,
+          "beforeBusinessText": "校园二手交易防骗指南 校园里的二手交易（教材、自行车、电脑、宿舍电器、演唱会票、代购等）本质上也是陌生人交易，骗子的常用手段并不复杂，掌握几个核心判断点，就能避开绝大多数坑。 一、先认清骗局的高发类型 1. 定金或押金骗局\n最常见的套路：对方以\"东西很抢手，先付定金锁定\"为由让你先转钱，收钱后拖延、拉黑，或者发一个假物流单号应付你。凡是在见面看货之前就要钱（定金、订金、运费、保险费、包装费），一律高度警惕。 2. 假链接与钓鱼支付\n对方发来\"闲鱼链接\"\"担保交易链接\"或\"校园平台连接\"，点进去页面很像正规平台，实际是钓鱼页，输入账号密码或支付信息后被盗。要点：正规平台交易只在官方 App 内完",
+          "afterBusinessText": "校园二手交易防骗指南 校园里的二手交易（教材、自行车、电脑、宿舍电器、演唱会票、代购等）本质上也是陌生人交易，骗子的常用手段并不复杂，掌握几个核心判断点，就能避开绝大多数坑。 一、先认清骗局的高发类型 1. 定金或押金骗局\n最常见的套路：对方以\"东西很抢手，先付定金锁定\"为由让你先转钱，收钱后拖延、拉黑，或者发一个假物流单号应付你。凡是在见面看货之前就要钱（定金、订金、运费、保险费、包装费），一律高度警惕。 2. 假链接与钓鱼支付\n对方发来\"闲鱼链接\"\"担保交易链接\"或\"校园平台连接\"，点进去页面很像正规平台，实际是钓鱼页，输入账号密码或支付信息后被盗。要点：正规平台交易只在官方 App 内完",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.017,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2059,8 +3469,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        1.1323999999999614,
-        1.0906999999999698
+        2.1270999999999276,
+        2.016599999999926
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2092,6 +3502,7 @@
       "errorCategory": "RENDER_FAIL",
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2132,6 +3543,7 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2172,6 +3584,7 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2212,6 +3625,7 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 0,
+      "stepReports": [],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2252,6 +3666,38 @@
       "errorCategory": "NO_OP_INTERACTION (increase coffee dose => target water volume increases)",
       "errorDetail": "NO_OP_INTERACTION (increase coffee dose => target water volume increases): state/business output completely unchanged after action.; WRONG_DIRECTION (increase coffee dose => target water volume increases): expected water volume to increase (300 -> 300).",
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase coffee dose => target water volume increases",
+          "status": "FAIL",
+          "targetComponent": "Input",
+          "targetLabel": "粉量 (g)",
+          "eventId": "v1:blk-2:Input:dose@0.1.0#1:onInput",
+          "payload": "测试输入",
+          "beforeBusinessText": "手冲咖啡比例计算器 这里用粉量和粉水比（1:X）算出总注水量，并按常见三段式（闷蒸 → 第一段 → 第二段）给出参考注水量。三段比例可在下方微调。 ☕ 手冲比例计算器 目标总注水量 300 ml 三段注水参考量 ① 闷蒸 45 ml ② 第二段 105 ml ③ 第三段 150 ml 各段注水量分配 (ml) 闷蒸:45 第二段:105 第三段:150 调整三段比例 闷蒸一般注水量为粉量的 2–3 倍，注水后静置约 30 秒；随后分两段绕圈注水，总萃取时间约 2–3 分钟。以上数值为通用参考，可按豆种与口味微调。 冲泡参考 说明 • 总注水量 = 粉量 × 粉水比。例如 20 g 粉、1:15",
+          "afterBusinessText": "手冲咖啡比例计算器 这里用粉量和粉水比（1:X）算出总注水量，并按常见三段式（闷蒸 → 第一段 → 第二段）给出参考注水量。三段比例可在下方微调。 ☕ 手冲比例计算器 目标总注水量 300 ml 三段注水参考量 ① 闷蒸 45 ml ② 第二段 105 ml ③ 第三段 150 ml 各段注水量分配 (ml) 闷蒸:45 第二段:105 第三段:150 调整三段比例 闷蒸一般注水量为粉量的 2–3 倍，注水后静置约 30 秒；随后分两段绕圈注水，总萃取时间约 2–3 分钟。以上数值为通用参考，可按豆种与口味微调。 冲泡参考 说明 • 总注水量 = 粉量 × 粉水比。例如 20 g 粉、1:15",
+          "businessOutputChanged": false,
+          "linkageChanged": false,
+          "quickjsExecMs": 1.641,
+          "reason": "NO_OP_INTERACTION (increase coffee dose => target water volume increases): state/business output completely unchanged after action."
+        },
+        {
+          "stepIndex": 1,
+          "description": "increase brew ratio => target water volume increases further",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "粉水比 1 :",
+          "eventId": "v1:blk-2:Slider:ratioSlider@0.2#1:onChange",
+          "payload": 19,
+          "beforeBusinessText": "手冲咖啡比例计算器 这里用粉量和粉水比（1:X）算出总注水量，并按常见三段式（闷蒸 → 第一段 → 第二段）给出参考注水量。三段比例可在下方微调。 ☕ 手冲比例计算器 目标总注水量 300 ml 三段注水参考量 ① 闷蒸 45 ml ② 第二段 105 ml ③ 第三段 150 ml 各段注水量分配 (ml) 闷蒸:45 第二段:105 第三段:150 调整三段比例 闷蒸一般注水量为粉量的 2–3 倍，注水后静置约 30 秒；随后分两段绕圈注水，总萃取时间约 2–3 分钟。以上数值为通用参考，可按豆种与口味微调。 冲泡参考 说明 • 总注水量 = 粉量 × 粉水比。例如 20 g 粉、1:15",
+          "afterBusinessText": "手冲咖啡比例计算器 这里用粉量和粉水比（1:X）算出总注水量，并按常见三段式（闷蒸 → 第一段 → 第二段）给出参考注水量。三段比例可在下方微调。 ☕ 手冲比例计算器 目标总注水量 380 ml 三段注水参考量 ① 闷蒸 57 ml ② 第二段 133 ml ③ 第三段 190 ml 各段注水量分配 (ml) 闷蒸:57 第二段:133 第三段:190 调整三段比例 闷蒸一般注水量为粉量的 2–3 倍，注水后静置约 30 秒；随后分两段绕圈注水，总萃取时间约 2–3 分钟。以上数值为通用参考，可按豆种与口味微调。 冲泡参考 说明 • 总注水量 = 粉量 × 粉水比。例如 20 g 粉、1:15",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.922,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2262,8 +3708,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.6757000000000062,
-        0.6098999999999251
+        1.6414999999999509,
+        0.9217000000001008
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2295,6 +3741,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase ISO => exposure indicator changes brighter",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "ISO 档位（当前 400）",
+          "eventId": "v1:blk-5:Slider:controls:s-iso@0.2#1:onChange",
+          "payload": 4,
+          "beforeBusinessText": "摄影曝光三角模拟器 曝光由三个相互制衡的旋钮共同决定：光圈、快门、ISO。每调一格，另外两个就得反向补偿，才能保持同样的\"曝光亮度\"。下面的模拟器把三者换算成统一的 EV（曝光值）与偏差档数，实时告诉你画面偏亮、偏暗还是正常曝光，并给出\"等效补偿\"建议。 当前设置 光圈 f/4.0 快门 1/125 秒 ISO ISO 400 调节滑块 画面亮度与曝光判定 相对基准偏差 +0.0 档 画面亮度 50% 50 三要素平衡，画面亮度合适。 正常曝光 三要素的贡献（每格 = 1 档） 各旋钮对亮度的档数贡献 光圈:0 快门:0 ISO:0 怎么用这个模拟器理解曝光： • 光圈：f 数字越小，光圈开得",
+          "afterBusinessText": "摄影曝光三角模拟器 曝光由三个相互制衡的旋钮共同决定：光圈、快门、ISO。每调一格，另外两个就得反向补偿，才能保持同样的\"曝光亮度\"。下面的模拟器把三者换算成统一的 EV（曝光值）与偏差档数，实时告诉你画面偏亮、偏暗还是正常曝光，并给出\"等效补偿\"建议。 当前设置 光圈 f/4.0 快门 1/125 秒 ISO ISO 1600 调节滑块 画面亮度与曝光判定 相对基准偏差 +2.0 档 画面亮度 86% 86 亮了约 2.0 档。可缩小光圈、加快快门或降低 ISO 来补偿。 偏亮（过曝） 三要素的贡献（每格 = 1 档） 各旋钮对亮度的档数贡献 光圈:0 快门:0 ISO:2 怎么用这个模拟器",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.702,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "decrease ISO => exposure indicator changes darker",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "ISO 档位（当前 1600）",
+          "eventId": "v1:blk-5:Slider:controls:s-iso@0.2#1:onChange",
+          "payload": 3,
+          "beforeBusinessText": "摄影曝光三角模拟器 曝光由三个相互制衡的旋钮共同决定：光圈、快门、ISO。每调一格，另外两个就得反向补偿，才能保持同样的\"曝光亮度\"。下面的模拟器把三者换算成统一的 EV（曝光值）与偏差档数，实时告诉你画面偏亮、偏暗还是正常曝光，并给出\"等效补偿\"建议。 当前设置 光圈 f/4.0 快门 1/125 秒 ISO ISO 1600 调节滑块 画面亮度与曝光判定 相对基准偏差 +2.0 档 画面亮度 86% 86 亮了约 2.0 档。可缩小光圈、加快快门或降低 ISO 来补偿。 偏亮（过曝） 三要素的贡献（每格 = 1 档） 各旋钮对亮度的档数贡献 光圈:0 快门:0 ISO:2 怎么用这个模拟器",
+          "afterBusinessText": "摄影曝光三角模拟器 曝光由三个相互制衡的旋钮共同决定：光圈、快门、ISO。每调一格，另外两个就得反向补偿，才能保持同样的\"曝光亮度\"。下面的模拟器把三者换算成统一的 EV（曝光值）与偏差档数，实时告诉你画面偏亮、偏暗还是正常曝光，并给出\"等效补偿\"建议。 当前设置 光圈 f/4.0 快门 1/125 秒 ISO ISO 800 调节滑块 画面亮度与曝光判定 相对基准偏差 +1.0 档 画面亮度 68% 68 亮了约 1.0 档。可缩小光圈、加快快门或降低 ISO 来补偿。 偏亮（过曝） 三要素的贡献（每格 = 1 档） 各旋钮对亮度的档数贡献 光圈:0 快门:0 ISO:1 怎么用这个模拟器理",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 2.026,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2305,8 +3783,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.6648999999999887,
-        0.5860999999999876
+        1.7018000000000484,
+        2.0256999999999152
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2338,6 +3816,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "set capo fret=2 => actual sounding key transposes",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "变调夹品位",
+          "eventId": "v1:blk-2:Slider:capo@0.1#1:onChange",
+          "payload": 2,
+          "beforeBusinessText": "吉他变调夹移调小工具 选择原调（或输入原和弦进行）和变调夹品位数，工具会实时显示实际发声调性、和弦名称换算，以及夹子升高了多少个半音。 指法调（夹前） C 实际发声调 C 升高量 0 半音 未使用变调夹，实际发声 = 指法调 未夹变调夹 和弦进行换算 换算结果（指法 → 实际） C → C G → G Am → Am F → F 夹 0~7 品速查 各品数升高半音数（示例对照） 0品:0 1品:1 2品:2 3品:3 4品:4 5品:5 6品:6 7品:7 使用说明 • 指法调：你实际按的和弦调；实际发声调 = 指法调上移 capo 个半音。 • 换算规则举例：夹 2 品，按 C 指法，实际发",
+          "afterBusinessText": "吉他变调夹移调小工具 选择原调（或输入原和弦进行）和变调夹品位数，工具会实时显示实际发声调性、和弦名称换算，以及夹子升高了多少个半音。 指法调（夹前） C 实际发声调 D 升高量 2 半音 小幅升高，音色依然自然 移调结果已生成 和弦进行换算 换算结果（指法 → 实际） C → D G → A Am → Bm F → G 夹 0~7 品速查 各品数升高半音数（示例对照） 0品:0 1品:1 2品:2 3品:3 4品:4 5品:5 6品:6 7品:7 使用说明 • 指法调：你实际按的和弦调；实际发声调 = 指法调上移 capo 个半音。 • 换算规则举例：夹 2 品，按 C 指法，实际发声为 D",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.055,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "set capo fret=5 => actual sounding key transposes again",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "变调夹品位",
+          "eventId": "v1:blk-2:Slider:capo@0.1#1:onChange",
+          "payload": 5,
+          "beforeBusinessText": "吉他变调夹移调小工具 选择原调（或输入原和弦进行）和变调夹品位数，工具会实时显示实际发声调性、和弦名称换算，以及夹子升高了多少个半音。 指法调（夹前） C 实际发声调 D 升高量 2 半音 小幅升高，音色依然自然 移调结果已生成 和弦进行换算 换算结果（指法 → 实际） C → D G → A Am → Bm F → G 夹 0~7 品速查 各品数升高半音数（示例对照） 0品:0 1品:1 2品:2 3品:3 4品:4 5品:5 6品:6 7品:7 使用说明 • 指法调：你实际按的和弦调；实际发声调 = 指法调上移 capo 个半音。 • 换算规则举例：夹 2 品，按 C 指法，实际发声为 D",
+          "afterBusinessText": "吉他变调夹移调小工具 选择原调（或输入原和弦进行）和变调夹品位数，工具会实时显示实际发声调性、和弦名称换算，以及夹子升高了多少个半音。 指法调（夹前） C 实际发声调 F 升高量 5 半音 明显升高，适合人声调高或转调 移调结果已生成 和弦进行换算 换算结果（指法 → 实际） C → F G → C Am → Dm F → A# 夹 0~7 品速查 各品数升高半音数（示例对照） 0品:0 1品:1 2品:2 3品:3 4品:4 5品:5 6品:6 7品:7 使用说明 • 指法调：你实际按的和弦调；实际发声调 = 指法调上移 capo 个半音。 • 换算规则举例：夹 2 品，按 C 指法，实际发",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.2,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2348,8 +3858,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.8647000000000844,
-        0.7773999999999432
+        1.0554999999999382,
+        1.2001000000000204
       ],
       "compileCount": 1,
       "sseBytes": 0,
@@ -2381,6 +3891,38 @@
       "errorCategory": null,
       "errorDetail": null,
       "stepsExecuted": 2,
+      "stepReports": [
+        {
+          "stepIndex": 0,
+          "description": "increase temperature => watering interval updates",
+          "status": "PASS",
+          "targetComponent": "Slider",
+          "targetLabel": "③ 环境温度（℃）",
+          "eventId": "v1:blk-2:Slider:0.1.0.4#1:onChange",
+          "payload": 32,
+          "beforeBusinessText": "下面是一个可交互的阳台浇水提醒估算器：选择植物类型、季节温度、光照与盆土/通风条件，它会给出建议的浇水间隔、下次浇水日期范围，并随参数变化实时更新。 (参数与系数为示例性园艺经验模型，仅作参考，不能替代实际观察盆土与叶片状态。) 🪴 阳台浇水间隔估算器 ① 植物类型 🌿 叶片肥厚、极耐旱（基准间隔 14 天） 📊 建议结果 建议浇水间隔 12 天 合理区间 10–14 天 下次浇水倒计时进度 12 当前参数下属于常规浇水节奏，注意观察盆土干湿变化即可。 养护提示 光照强度 vs 建议间隔（当前其他参数） 不同光照下建议浇水间隔（天） 0h:15 2h:14 4h:13 6h:12 8h:",
+          "afterBusinessText": "下面是一个可交互的阳台浇水提醒估算器：选择植物类型、季节温度、光照与盆土/通风条件，它会给出建议的浇水间隔、下次浇水日期范围，并随参数变化实时更新。 (参数与系数为示例性园艺经验模型，仅作参考，不能替代实际观察盆土与叶片状态。) 🪴 阳台浇水间隔估算器 ① 植物类型 🌿 叶片肥厚、极耐旱（基准间隔 14 天） 📊 建议结果 建议浇水间隔 9 天 合理区间 8–11 天 下次浇水倒计时进度 9 当前参数下属于常规浇水节奏，注意观察盆土干湿变化即可。 养护提示 光照强度 vs 建议间隔（当前其他参数） 不同光照下建议浇水间隔（天） 0h:12 2h:11 4h:10 6h:9 8h:8 10",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 1.002,
+          "reason": null
+        },
+        {
+          "stepIndex": 1,
+          "description": "switch plant type => watering interval updates again",
+          "status": "PASS",
+          "targetComponent": "Select",
+          "targetLabel": "选择你的植物",
+          "eventId": "v1:blk-2:Select:0.1.0.1#1:onChange",
+          "payload": "sedum",
+          "beforeBusinessText": "下面是一个可交互的阳台浇水提醒估算器：选择植物类型、季节温度、光照与盆土/通风条件，它会给出建议的浇水间隔、下次浇水日期范围，并随参数变化实时更新。 (参数与系数为示例性园艺经验模型，仅作参考，不能替代实际观察盆土与叶片状态。) 🪴 阳台浇水间隔估算器 ① 植物类型 🌿 叶片肥厚、极耐旱（基准间隔 14 天） 📊 建议结果 建议浇水间隔 9 天 合理区间 8–11 天 下次浇水倒计时进度 9 当前参数下属于常规浇水节奏，注意观察盆土干湿变化即可。 养护提示 光照强度 vs 建议间隔（当前其他参数） 不同光照下建议浇水间隔（天） 0h:12 2h:11 4h:10 6h:9 8h:8 10",
+          "afterBusinessText": "下面是一个可交互的阳台浇水提醒估算器：选择植物类型、季节温度、光照与盆土/通风条件，它会给出建议的浇水间隔、下次浇水日期范围，并随参数变化实时更新。 (参数与系数为示例性园艺经验模型，仅作参考，不能替代实际观察盆土与叶片状态。) 🪴 阳台浇水间隔估算器 ① 植物类型 🌱 体型小、蒸发相对快（基准间隔 10 天） 📊 建议结果 建议浇水间隔 6 天 合理区间 5–7 天 下次浇水倒计时进度 6 当前参数下属于常规浇水节奏，注意观察盆土干湿变化即可。 养护提示 光照强度 vs 建议间隔（当前其他参数） 不同光照下建议浇水间隔（天） 0h:8 2h:8 4h:7 6h:6 8h:6 10h:5",
+          "businessOutputChanged": true,
+          "linkageChanged": true,
+          "quickjsExecMs": 0.937,
+          "reason": null
+        }
+      ],
       "timings": {
         "modelFirstTokenMs": null,
         "firstVisibleTextMs": null,
@@ -2391,8 +3933,8 @@
         "sandboxLoadMs": 0
       },
       "interactionLatenciesMs": [
-        0.8089999999999691,
-        0.7271999999998116
+        1.0024000000000797,
+        0.9372000000000753
       ],
       "compileCount": 1,
       "sseBytes": 0,

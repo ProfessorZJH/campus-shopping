@@ -111,6 +111,7 @@ try {
       errorCategory: status === 'PASS' ? null : (oracleRes?.reasons[0]?.split(':')[0] ?? (!finalCompileOk ? 'COMPILE_FAIL' : 'RENDER_FAIL')),
       errorDetail: status === 'PASS' ? null : (oracleRes?.reasons.join('; ') ?? null),
       stepsExecuted: oracleRes?.stepsExecuted ?? 0,
+      stepReports: oracleRes?.stepReports ?? [],
       timings: { modelFirstTokenMs: null, firstVisibleTextMs: null, firstUiMs: null, firstInteractiveMs: null, totalMs: null, compileTotalMs: 0, sandboxLoadMs: 0 },
       interactionLatenciesMs: oracleRes?.latenciesMs ?? [],
       compileCount: 1,

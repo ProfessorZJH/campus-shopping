@@ -286,7 +286,13 @@ def resolve_payload(ctrl, step):
         if strat == "mid":
             return clamp_slider(ctrl, (mn + mx) / 2.0), None
         if isinstance(step.get("value"), (int, float)):
-            return clamp_slider(ctrl, float(step["value"])), None
+            target_val = clamp_slider(ctrl, float(step["value"]))
+            # Perturb when explicit target equals initial default chosen by the model.
+            if target_val == cur and step.get("requireStateChange", True):
+                alt_up = clamp_slider(ctrl, cur + max(st, (mx - mn) * 0.25))
+                alt_down = clamp_slider(ctrl, cur - max(st, (mx - mn) * 0.25))
+                target_val = alt_up if alt_up != cur else alt_down
+            return target_val, None
         return None, "MISSING_SLIDER_VALUE"
     if comp == "Input":
         if step.get("value") is not None:
@@ -481,25 +487,36 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
         worker_comm_samples = []
         dom_update_samples = []
         model_finished_at_ms = None
-        state_after_step0_token = None
+        state_after_step0_new_tokens = []
+        state_after_step0_expect_contain = []
 
         # For interactive tasks, attempt Step 0 AS SOON AS the target control mounts (may be mid-stream!)
         if expects_ui and len(steps) >= 2:
             step0 = steps[0]
             deadline = t0 + min(timeout_s, 95.0)
             step0_ctrl = None
+            before_rx = None
+            if step0.get("expectNumberChange") and step0["expectNumberChange"].get("extractRegex"):
+                before_rx = re.compile(step0["expectNumberChange"]["extractRegex"], re.IGNORECASE)
             while time.perf_counter() < deadline:
+                cur_status = status_loc.inner_text().strip()
                 if host_loc.count() > 0:
                     ctrls = host_loc.evaluate(LIST_CONTROLS_JS)
                     if ctrls:
                         c, _ = locate_control(ctrls, step0)
                         if c:
+                            # If asserting a numeric before->after delta, wait until the output element
+                            # itself has streamed into DOM (unless generation already terminated).
+                            if before_rx is not None and cur_status not in ("COMPLETED", "FAILED", "CANCELLED"):
+                                cur_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
+                                if not before_rx.search(cur_biz):
+                                    time.sleep(0.02)
+                                    continue
                             step0_ctrl = c
                             break
-                cur_status = status_loc.inner_text().strip()
                 if cur_status in ("COMPLETED", "FAILED", "CANCELLED"):
                     break
-                time.sleep(0.05)
+                time.sleep(0.02)
 
             if step0_ctrl is not None:
                 pre_status = status_loc.inner_text().strip()
@@ -542,15 +559,18 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                                 click_to_dom_ms = round(now_ms - clicked_at_ms, 3)
                                 break
                             # Allow brief settle for streaming updates if needed
-                        time.sleep(0.025)
+                        time.sleep(0.005)
 
                     if verdict == "PASS" and click_to_dom_ms is not None:
                         browser_latencies.append(click_to_dom_ms)
                         first_interactive_ms = correct_at_ms
-                        if step0.get("expectContain"):
-                            state_after_step0_token = step0["expectContain"][0]
-                        elif after_biz != before_biz:
-                            state_after_step0_token = after_biz[:40]
+                        state_after_step0_expect_contain = list(step0.get("expectContain") or [])
+                        if not state_after_step0_expect_contain and after_biz != before_biz:
+                            before_toks = set(before_biz.split())
+                            # Capture ONLY newly appeared non-empty tokens (never static header prefix!)
+                            state_after_step0_new_tokens = [
+                                t for t in after_biz.split() if t not in before_toks and len(t) >= 1
+                            ][:6]
                     if host_timings:
                         quickjs_latencies.append(host_timings["sandboxExecMs"])
                         worker_comm_samples.append(host_timings["workerCommMs"])
@@ -601,17 +621,17 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
             if term_status == "COMPLETED" and early_interaction["correctResultAtMs"] is not None and host_loc.count() > 0:
                 post_finish_biz = host_loc.evaluate(BUSINESS_TEXT_JS)
                 post_finish_full = host_loc.inner_text()
-                step0_toks = (steps[0].get("expectContain") or [])
-                if step0_toks:
+                if state_after_step0_expect_contain:
                     early_interaction["statePreservedAfterFinish"] = all(
-                        (tok in post_finish_biz or tok in post_finish_full) for tok in step0_toks
+                        (tok in post_finish_biz or tok in post_finish_full) for tok in state_after_step0_expect_contain
                     )
-                elif state_after_step0_token:
-                    early_interaction["statePreservedAfterFinish"] = (
-                        state_after_step0_token in post_finish_biz or state_after_step0_token in post_finish_full
+                elif state_after_step0_new_tokens:
+                    early_interaction["statePreservedAfterFinish"] = all(
+                        (tok in post_finish_biz or tok in post_finish_full) for tok in state_after_step0_new_tokens
                     )
                 else:
-                    early_interaction["statePreservedAfterFinish"] = True
+                    # Cannot prove preservation without changed tokens -> do NOT fabricate True!
+                    early_interaction["statePreservedAfterFinish"] = None
             else:
                 early_interaction["statePreservedAfterFinish"] = False if early_interaction["correctResultAtMs"] is not None else None
 
@@ -715,7 +735,7 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                         )
                         if verdict == "PASS":
                             break
-                    time.sleep(0.025)
+                    time.sleep(0.005)
 
                 elapsed_ms = round((time.perf_counter() - act_t0) * 1000, 3)
                 browser_latencies.append(elapsed_ms)

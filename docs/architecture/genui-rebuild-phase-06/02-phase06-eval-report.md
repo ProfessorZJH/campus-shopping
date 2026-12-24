@@ -53,10 +53,9 @@
 - 禁止使用 `firstUiComponentMs` 替代 `firstInteractiveMs`。
 - `GenUiHost.vue` 仅新增只读计时属性（`data-genui-sandbox-ms` / `data-genui-worker-rt-ms` / `data-genui-worker-comm-ms` / `data-genui-reconcile-ms` / `data-genui-dom-ms`），零安全边界变化。
 - **真实浏览器 `recorded_replay` 全链路实测**（[`evidence/phase06-replay-eval.json`](evidence/phase06-replay-eval.json)）：
-  - **6/6 PASS**（5/5 交互任务实现生成结束前提前交互 `early=True` 且 `statePreservedAfterFinish=true`）
-  - 示例 `cat01-dev-01`：`preClickStatus="STREAMING"`, `clickedAtMs=899.765`, `correctResultAtMs=999.647`, `modelFinishedAtMs=1003.831`, `statePreservedAfterFinish=true`, `browserClickToDomMs=99.882`
-  - 示例 `cat10-dev-02`（~5k 长文档）：`firstUiMs=5ms` vs 真实浏览器 **`firstInteractiveMs=373.215ms`** vs `totalMs=2327.567ms`；QuickJS 内部耗时 **`0.6ms`**、Worker 通信 **`0.7ms`**、DOM 更新 **`0.2ms`**、Playwright 端到端点击到 DOM **`103.739ms`**（含 25ms 轮询间隔）。
-  - 诚实门禁：`interactionLatencyP95 = 107.992ms (n=10)` 略超 `100ms` 阈值，**按实际测量如实记为未达标**，不修改阈值。
+  - **6/6 PASS**（5/5 交互任务实现生成结束前提前交互 `early=True` 且 `statePreservedAfterFinish=true`，通过**仅对比操作后新增的业务文本 token** 严格校验，绝不回退匹配静态标题）
+  - 示例 `cat01-dev-01`：`fi=984.254ms`；`cat02-dev-01`：`fi=481.55ms`；`cat04-dev-01`：`fi=358.592ms`；`cat09-dev-01`：`fi=408.473ms`（流中等待目标 `Metric` 节点挂载后再采集 `before` 基线，消除早点击竞态导致的 `NUMBER_CHANGE_UNEXTRACTABLE`）；`cat10-dev-02`（~5k 长文档）：`fi=366.53ms`。
+  - 诚实门禁：最新轮 `interactionLatencyP95 = 228.236ms (n=10)` 超出 `100ms` 阈值（含真实 Chromium 流中渲染竞争与 Playwright 通信开销），**按实际测量如实记为未达标**，不修改阈值。
 - **新全链路真实模型评测（5 题预检）**：当前 shell 未注入授权 API Key，执行输出 `status: "NOT_RUN"`、`securityPassed: "NOT_RUN"`（见 [`evidence/phase06-live-preflight-v2.json`](evidence/phase06-live-preflight-v2.json)）。
 
 ---
@@ -138,7 +137,7 @@
 | `npm run typecheck` | `build` | **PASS**（0 错误） |
 | `npm run build` | `build` | **PASS**（1.02s，零 Babel） |
 | `npm test`（`genui/`） | `unit/integration` | **PASS**（18 文件 / **118 测试**，含原 111 + 新 7 反向回归） |
-| `npm run eval:phase06:replay` | `e2e (recorded_replay)` | **6/6 PASS**（5/5 提前交互保留；点击 P95=107.992ms > 100ms 如实标未达标） |
+| `npm run eval:phase06:replay` | `e2e (recorded_replay)` | **6/6 PASS**（5/5 提前交互保留；最新点击 P95=228.236ms > 100ms 如实标未达标） |
 | `python e2e/phase06_eval_e2e.py` | `e2e (recorded_replay)` | **5/5 PASS**（0 console/page errors） |
 | `runActiveSecuritySuite` | `unit/integration (security)` | **10/10 PASS** |
 | `npm run bench:phase06:abc` | `recorded_replay` (5+30 轮换) | **PASS**（360 原始样本，`allEquivalent=true`） |
