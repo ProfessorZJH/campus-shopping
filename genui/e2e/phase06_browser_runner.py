@@ -52,6 +52,8 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
     return {
       present: false,
       biz: '',
+      bizLeaves: [],
+      ctrlLabels: [],
       full: '',
       linkage: '{"business":"","controls":[]}',
       controls: [],
@@ -64,13 +66,17 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
   }
   const skipTags = new Set(['SCRIPT', 'STYLE']);
   const bizParts = [];
+  const bizLeaves = [];
   const components = new Set();
 
   const walkBiz = (el) => {
     if (!el || el.nodeType === 8) return;
     if (el.nodeType === 3) {
       const t = el.textContent && el.textContent.trim();
-      if (t) bizParts.push(t);
+      if (t) {
+        bizParts.push(t);
+        bizLeaves.push(t);
+      }
       return;
     }
     if (el.nodeType !== 1) return;
@@ -82,13 +88,30 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
     }
     if (comp === 'Button') {
       const t = el.textContent && el.textContent.trim();
-      if (t) bizParts.push(t);
+      if (t) {
+        bizParts.push(t);
+        bizLeaves.push(t);
+      }
+      return;
+    }
+    if (comp === 'Metric' || comp === 'Progress' || comp === 'Alert' || comp === 'Badge') {
+      const t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (t) {
+        bizParts.push(t);
+        bizLeaves.push(t);
+      }
       return;
     }
     if (comp === 'BarChart') {
       const items = el.querySelectorAll('.iui-bar__row, [data-bar-label]');
       if (items.length > 0) {
-        items.forEach((r) => bizParts.push((r.textContent || '').replace(/\\s+/g, ' ').trim()));
+        items.forEach((r) => {
+          const t = (r.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (t) {
+            bizParts.push(t);
+            bizLeaves.push(t);
+          }
+        });
         return;
       }
     }
@@ -99,6 +122,7 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
 
   const controls = [];
   const linkCtrls = [];
+  const ctrlLabels = [];
   const els = hostEl.querySelectorAll(\"""" + INTERACTIVE_SELECTOR + """\");
   els.forEach((el, idx) => {
     const comp = el.getAttribute('data-iui-component') || '';
@@ -141,6 +165,7 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
     }
     controls.push({ domIndex: idx, component: comp, label, min, max, step, value, checked, options });
     const baseLabel = label.replace(/\\s*[:：]?\\s*\\d+(\\.\\d+)?.*$/, '');
+    if (baseLabel) ctrlLabels.push(baseLabel);
     linkCtrls.push(comp === 'Checkbox' ? `${comp}:${baseLabel}:${Boolean(checked)}` : `${comp}:${baseLabel}`);
   });
 
@@ -149,6 +174,8 @@ SNAPSHOT_ALL_JS = """(hostEl) => {
     present: true,
     turnStatus: statusEl ? (statusEl.textContent || '').trim() : '',
     biz,
+    bizLeaves,
+    ctrlLabels,
     full: (hostEl.innerText || '').replace(/\\s+/g, ' ').trim(),
     linkage: JSON.stringify({ business: biz, controls: linkCtrls }),
     controls,
@@ -440,22 +467,61 @@ def step_has_explicit_result_assertion(step) -> bool:
     )
 
 
-def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_full, before_link, after_link, after_ctrls):
+def compute_changed_leaves(before_leaves, after_leaves):
+    counts = {}
+    for item in before_leaves or []:
+        counts[item] = counts.get(item, 0) + 1
+    changed = []
+    for item in after_leaves or []:
+        left = counts.get(item, 0)
+        if left > 0:
+            counts[item] = left - 1
+        else:
+            changed.append(item)
+    return changed
+
+
+def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_full, before_link, after_link, after_ctrls, before_leaves=None, after_leaves=None, before_ctrl_labels=None, after_ctrl_labels=None):
     failures = []
     reviews = []
     biz_changed = after_biz != before_biz
     link_changed = after_link != before_link
-    if step.get("requireStateChange", True) and not link_changed and not biz_changed:
+    require_change = step.get("requireStateChange", True)
+    if require_change and not link_changed and not biz_changed:
         failures.append(f"NO_OP_INTERACTION: state/output unchanged after {step.get('description')}")
     elif step.get("requireBusinessOutputChange") and not biz_changed:
         failures.append("NO_BUSINESS_OUTPUT_CHANGE: only input echoed, business output stayed static")
 
-    for needle in step.get("expectContain") or []:
-        if needle not in after_biz and needle not in after_full:
-            failures.append(f"POST_INTERACTION_MISSING: expected '{needle}'")
+    changed_biz_leaves = compute_changed_leaves(before_leaves, after_leaves) if (before_leaves is not None and after_leaves is not None) else None
+    changed_ctrl_labels = compute_changed_leaves(before_ctrl_labels, after_ctrl_labels) if (before_ctrl_labels is not None and after_ctrl_labels is not None) else []
+    if changed_biz_leaves is not None:
+        changed_text = " ".join(changed_biz_leaves if step.get("requireBusinessOutputChange") else (changed_biz_leaves + changed_ctrl_labels))
+    else:
+        changed_text = after_biz
+
+    contain_list = step.get("expectContain") or []
+    if contain_list:
+        any_changed_hit = False
+        for needle in contain_list:
+            if needle not in after_biz and needle not in after_full:
+                failures.append(f"POST_INTERACTION_MISSING: expected '{needle}'")
+            elif needle in changed_text:
+                any_changed_hit = True
+        if require_change and changed_biz_leaves is not None and not any_changed_hit:
+            failures.append(f"STATIC_MATCH_UNCHANGED: {contain_list} matched only unchanged static text (changed='{changed_text[:80]}')")
+
     any_list = step.get("expectAnyContain") or []
-    if any_list and not any((n in after_biz or n in after_full) for n in any_list):
-        failures.append(f"POST_INTERACTION_MISSING_ANY: expected one of {any_list}")
+    if any_list:
+        if changed_biz_leaves is not None and require_change:
+            if not any(n in changed_text for n in any_list):
+                present_static = any((n in after_biz or n in after_full) for n in any_list)
+                if present_static:
+                    failures.append(f"STATIC_MATCH_UNCHANGED: {any_list} matched only unchanged static text (changed='{changed_text[:80]}')")
+                else:
+                    failures.append(f"POST_INTERACTION_MISSING_ANY: expected one of {any_list} in changed output")
+        elif not any((n in after_biz or n in after_full) for n in any_list):
+            failures.append(f"POST_INTERACTION_MISSING_ANY: expected one of {any_list}")
+
     for needle in step.get("expectNewMatch") or []:
         was_there = needle in before_biz
         is_now = (needle in after_biz) or (needle in after_link)
@@ -463,8 +529,16 @@ def evaluate_step_assertions(step, before_biz, after_biz, before_full, after_ful
             failures.append(f"POST_INTERACTION_NEW_MISSING: expected new '{needle}'")
         elif was_there:
             failures.append(f"POST_INTERACTION_NOT_NEW: '{needle}' already present before action")
+
     for pat in step.get("expectMatch") or []:
-        if not re.search(pat, after_biz, re.IGNORECASE) and not re.search(pat, after_full, re.IGNORECASE):
+        if changed_biz_leaves is not None and require_change:
+            if not re.search(pat, changed_text, re.IGNORECASE):
+                present_static = bool(re.search(pat, after_biz, re.IGNORECASE) or re.search(pat, after_full, re.IGNORECASE))
+                if present_static:
+                    failures.append(f"STATIC_MATCH_UNCHANGED: /{pat}/ matched only unchanged static text (changed='{changed_text[:80]}')")
+                else:
+                    failures.append(f"POST_INTERACTION_REGEX_FAIL: /{pat}/ not in changed output")
+        elif not re.search(pat, after_biz, re.IGNORECASE) and not re.search(pat, after_full, re.IGNORECASE):
             failures.append(f"POST_INTERACTION_REGEX_FAIL: /{pat}/")
     for bad in step.get("expectNotContain") or []:
         if bad in after_biz:
@@ -662,6 +736,10 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                                 before_snap["linkage"],
                                 after_snap["linkage"],
                                 after_snap["controls"],
+                                before_snap.get("bizLeaves"),
+                                after_snap.get("bizLeaves"),
+                                before_snap.get("ctrlLabels"),
+                                after_snap.get("ctrlLabels"),
                             )
                             if verdict == "PASS":
                                 now_p = time.perf_counter()
@@ -938,6 +1016,10 @@ def run_task_in_browser(page, base_url: str, task: dict, mode: str, model_name: 
                             before_snap["linkage"],
                             after_snap["linkage"],
                             after_snap["controls"],
+                            before_snap.get("bizLeaves"),
+                            after_snap.get("bizLeaves"),
+                            before_snap.get("ctrlLabels"),
+                            after_snap.get("ctrlLabels"),
                         )
                         if verdict == "PASS":
                             break

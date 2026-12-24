@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 390" width="840" height="390" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<rect width="840" height="390" fill="#ffffff" rx="8" stroke="#e5e7eb"/>
+<text x="420" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">图 7：冻结版本 (14691bf7) 真实 deepseek-chat 全链路评测</text>
+<text x="420" y="47" text-anchor="middle" font-size="11" fill="#6b7280">由原始 JSON 动态计算：dev=22/34 ($0.0707) · held_out_v2=16/24 ($0.0482)</text>
+<line x1="76" y1="308" x2="812" y2="308" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="312" text-anchor="end" font-size="10" fill="#6b7280">0</text>
+<line x1="76" y1="248.5" x2="812" y2="248.5" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="252.5" text-anchor="end" font-size="10" fill="#6b7280">29</text>
+<line x1="76" y1="189" x2="812" y2="189" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="193" text-anchor="end" font-size="10" fill="#6b7280">58</text>
+<line x1="76" y1="129.5" x2="812" y2="129.5" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="133.5" text-anchor="end" font-size="10" fill="#6b7280">86</text>
+<line x1="76" y1="70" x2="812" y2="70" stroke="#f3f4f6" stroke-width="1"/>
+<text x="68" y="74" text-anchor="end" font-size="10" fill="#6b7280">115</text>
+<line x1="76" y1="70" x2="76" y2="308" stroke="#9ca3af"/>
+<line x1="76" y1="308" x2="812" y2="308" stroke="#9ca3af"/>
+<text x="18" y="189" text-anchor="middle" font-size="11" fill="#374151" transform="rotate(-90 18 189)">通过率 (%)</text>
+<rect x="92.6" y="113.3" width="34.0" height="194.7" fill="#3b82f6" rx="2"/>
+<text x="109.6" y="109.3" text-anchor="middle" font-size="9" fill="#374151">94.1</text>
+<rect x="130.6" y="118.2" width="34.0" height="189.8" fill="#10b981" rx="2"/>
+<text x="147.6" y="114.2" text-anchor="middle" font-size="9" fill="#374151">91.7</text>
+<text x="128.6" y="326" text-anchor="middle" font-size="10" fill="#111827">首次编译</text>
+<rect x="197.7" y="101.0" width="34.0" height="207.0" fill="#3b82f6" rx="2"/>
+<text x="214.7" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<rect x="235.7" y="101.0" width="34.0" height="207.0" fill="#10b981" rx="2"/>
+<text x="252.7" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<text x="233.7" y="326" text-anchor="middle" font-size="10" fill="#111827">最终编译</text>
+<rect x="302.9" y="101.0" width="34.0" height="207.0" fill="#3b82f6" rx="2"/>
+<text x="319.9" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<rect x="340.9" y="101.0" width="34.0" height="207.0" fill="#10b981" rx="2"/>
+<text x="357.9" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<text x="338.9" y="326" text-anchor="middle" font-size="10" fill="#111827">最终渲染</text>
+<rect x="408.0" y="178.7" width="34.0" height="129.3" fill="#3b82f6" rx="2"/>
+<text x="425.0" y="174.7" text-anchor="middle" font-size="9" fill="#374151">62.5</text>
+<rect x="446.0" y="166.9" width="34.0" height="141.1" fill="#10b981" rx="2"/>
+<text x="463.0" y="162.9" text-anchor="middle" font-size="9" fill="#374151">68.2</text>
+<text x="444.0" y="326" text-anchor="middle" font-size="10" fill="#111827">交互正确</text>
+<rect x="513.1" y="159.2" width="34.0" height="148.8" fill="#3b82f6" rx="2"/>
+<text x="530.1" y="155.2" text-anchor="middle" font-size="9" fill="#374151">71.9</text>
+<rect x="551.1" y="148.0" width="34.0" height="160.0" fill="#10b981" rx="2"/>
+<text x="568.1" y="144.0" text-anchor="middle" font-size="9" fill="#374151">77.3</text>
+<text x="549.1" y="326" text-anchor="middle" font-size="10" fill="#111827">流中可交互</text>
+<rect x="618.3" y="101.0" width="34.0" height="207.0" fill="#3b82f6" rx="2"/>
+<text x="635.3" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<rect x="656.3" y="109.7" width="34.0" height="198.3" fill="#10b981" rx="2"/>
+<text x="673.3" y="105.7" text-anchor="middle" font-size="9" fill="#374151">95.8</text>
+<text x="654.3" y="326" text-anchor="middle" font-size="10" fill="#111827">安全通过</text>
+<rect x="723.4" y="101.0" width="34.0" height="207.0" fill="#3b82f6" rx="2"/>
+<text x="740.4" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<rect x="761.4" y="101.0" width="34.0" height="207.0" fill="#10b981" rx="2"/>
+<text x="778.4" y="97.0" text-anchor="middle" font-size="9" fill="#374151">100</text>
+<text x="759.4" y="326" text-anchor="middle" font-size="10" fill="#111827">纯问答不强UI</text>
+<rect x="76" y="356" width="12" height="12" fill="#3b82f6" rx="2"/>
+<text x="94" y="366" font-size="11" fill="#374151">dev (34)</text>
+<rect x="176" y="356" width="12" height="12" fill="#10b981" rx="2"/>
+<text x="194" y="366" font-size="11" fill="#374151">held_out_v2 (24)</text>
+</svg>

@@ -33,3 +33,8 @@
 ## Active Security Probe Suite
 
 - Executed: 10, Passed: 10 (100.0%)
+
+## Frozen Live Browser Eval (14691bf7, deepseek-chat)
+
+- dev: PASS=22, FAIL=7, NEEDS_REVIEW=5, tokens=103254, cost=$0.070715
+- held_out_v2: PASS=16, FAIL=4, NEEDS_REVIEW=4, tokens=73097, cost=$0.048151

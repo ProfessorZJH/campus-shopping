@@ -276,5 +276,46 @@ if (fs.existsSync(secPath)) {
   summaryLines.push('');
 }
 
+// 7: Frozen 14691bf7 real DeepSeek browser full-chain results (dev 34 vs fresh held_out v2 24)
+const liveDevPath = path.join(inDir, 'phase06-live-dev-34.json');
+const liveHoPath = path.join(inDir, 'phase06-live-heldout-v2-24.json');
+if (fs.existsSync(liveDevPath) && fs.existsSync(liveHoPath)) {
+  const ld = JSON.parse(fs.readFileSync(liveDevPath, 'utf8'));
+  const lh = JSON.parse(fs.readFileSync(liveHoPath, 'utf8'));
+  if (ld.mode === 'live' && lh.mode === 'live' && ld.gates?.length && lh.gates?.length) {
+    const pct = (g) => (g && g.denominator ? Number(((g.numerator / g.denominator) * 100).toFixed(1)) : 0);
+    const items = [
+      { label: '首次编译', i: 0 },
+      { label: '最终编译', i: 1 },
+      { label: '最终渲染', i: 2 },
+      { label: '交互正确', i: 3 },
+      { label: '流中可交互', i: 4 },
+      { label: '安全通过', i: 6 },
+      { label: '纯问答不强UI', i: 7 },
+    ];
+    fs.writeFileSync(
+      path.join(figDir, '07-live-frozen-dev-vs-heldout-v2.svg'),
+      groupedBarSvg({
+        title: `图 7：冻结版本 (${ld.freeze?.gitSha ?? 'n/a'}) 真实 ${ld.model} 全链路评测`,
+        subtitle: `由原始 JSON 动态计算：dev=${ld.statusSummary.PASS}/${ld.results.length} ($${(ld.totalEstimatedCostUsd ?? 0).toFixed(4)}) · held_out_v2=${lh.statusSummary.PASS}/${lh.results.length} ($${(lh.totalEstimatedCostUsd ?? 0).toFixed(4)})`,
+        yLabel: '通过率 (%)',
+        series: [
+          { name: `dev (${ld.results.length})`, color: '#3b82f6' },
+          { name: `held_out_v2 (${lh.results.length})`, color: '#10b981' },
+        ],
+        groups: items.map((it) => ({
+          label: it.label,
+          values: [pct(ld.gates[it.i]), pct(lh.gates[it.i])],
+        })),
+      }),
+      'utf8',
+    );
+    summaryLines.push(`## Frozen Live Browser Eval (${ld.freeze?.gitSha ?? 'n/a'}, ${ld.model})`, '');
+    summaryLines.push(`- dev: PASS=${ld.statusSummary.PASS}, FAIL=${ld.statusSummary.FAIL}, NEEDS_REVIEW=${ld.statusSummary.NEEDS_REVIEW}, tokens=${ld.totalTokens}, cost=$${(ld.totalEstimatedCostUsd ?? 0).toFixed(6)}`);
+    summaryLines.push(`- held_out_v2: PASS=${lh.statusSummary.PASS}, FAIL=${lh.statusSummary.FAIL}, NEEDS_REVIEW=${lh.statusSummary.NEEDS_REVIEW}, tokens=${lh.totalTokens}, cost=$${(lh.totalEstimatedCostUsd ?? 0).toFixed(6)}`);
+    summaryLines.push('');
+  }
+}
+
 fs.writeFileSync(path.join(inDir, 'generated-summary.md'), summaryLines.join('\n'), 'utf8');
 console.log('Generated dynamic SVG figures and summary in', figDir);

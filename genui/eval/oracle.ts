@@ -445,6 +445,112 @@ function extractAllNumbers(text: string): number[] {
   return out;
 }
 
+/**
+ * Collects discrete business-output leaf strings (keeping composite display
+ * nodes such as Metric/Progress/Alert/Badge bound together as single leaves so
+ * a changed value retains its semantic label, while unchanged static headers
+ * stay cleanly separated for diffing).
+ */
+export function collectBusinessLeaves(node: VNode): string[] {
+  const leaves: string[] = [];
+  const walk = (n: VNode) => {
+    if (INTERACTIVE_COMPONENTS.has(n.component)) {
+      if (n.component === 'Button' && typeof n.props.label === 'string' && n.props.label.trim()) {
+        leaves.push(n.props.label.trim());
+      }
+      return;
+    }
+    if (n.component === 'Metric') {
+      const parts = [n.props.label, n.props.value, n.props.delta, n.props.hint]
+        .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+        .map(String);
+      if (parts.length > 0) leaves.push(parts.join(' '));
+      return;
+    }
+    if (n.component === 'Progress') {
+      const lbl = n.props.label !== undefined ? String(n.props.label) : '';
+      const val = n.props.value !== undefined ? `${n.props.value}%` : '';
+      const joined = `${lbl} ${val}`.trim();
+      if (joined) leaves.push(joined);
+      return;
+    }
+    if (n.component === 'Alert') {
+      const parts = [n.props.title, n.props.text]
+        .filter((v) => typeof v === 'string' && v.trim() !== '')
+        .map((v) => String(v).trim());
+      if (parts.length > 0) leaves.push(parts.join(' '));
+      return;
+    }
+    if (n.component === 'Badge') {
+      const parts = [n.props.label, n.props.text]
+        .filter((v) => typeof v === 'string' && v.trim() !== '')
+        .map((v) => String(v).trim());
+      if (parts.length > 0) leaves.push(parts.join(' '));
+      return;
+    }
+    if (n.component === 'BarChart' && Array.isArray(n.props.items)) {
+      for (const item of n.props.items) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          const lbl = rec.label !== undefined ? String(rec.label) : '';
+          const val = rec.value !== undefined ? String(rec.value) : '';
+          leaves.push(`${lbl}:${val}`);
+        }
+      }
+      return;
+    }
+    const own = [n.props.text, n.props.label, n.props.title, n.props.description]
+      .filter((v) => typeof v === 'string' && v.trim() !== '')
+      .map((v) => String(v).trim());
+    if (own.length > 0) {
+      leaves.push(own.join(' '));
+    } else if (typeof n.props.value === 'string' || typeof n.props.value === 'number') {
+      leaves.push(String(n.props.value));
+    }
+    if (Array.isArray(n.children)) {
+      for (const c of n.children) walk(c);
+    }
+  };
+  walk(node);
+  return leaves;
+}
+
+/**
+ * Multiset subtraction returning ONLY leaves in `after` that were NOT
+ * identically present in `before` (unchanged static headers are excluded!).
+ */
+export function computeChangedLeaves(before: readonly string[], after: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const item of before) {
+    counts.set(item, (counts.get(item) ?? 0) + 1);
+  }
+  const changed: string[] = [];
+  for (const item of after) {
+    const left = counts.get(item) ?? 0;
+    if (left > 0) {
+      counts.set(item, left - 1);
+    } else {
+      changed.push(item);
+    }
+  }
+  return changed;
+}
+
+function collectControlLabels(node: VNode): string[] {
+  const out: string[] = [];
+  const walk = (n: VNode) => {
+    if (INTERACTIVE_COMPONENTS.has(n.component)) {
+      const lbl = String(n.props.label ?? n.props.placeholder ?? '').replace(/\s*[:：]?\s*\d+(\.\d+)?.*$/, '').trim();
+      if (lbl) out.push(lbl);
+    }
+    if (Array.isArray(n.children)) {
+      for (const c of n.children) walk(c);
+    }
+  };
+  walk(node);
+  return out;
+}
+
 function collectComponentNames(node: VNode, out = new Set<string>()): Set<string> {
   if (typeof node.component === 'string') out.add(node.component);
   if (Array.isArray(node.children)) {
@@ -599,7 +705,8 @@ export function evaluateWithOracle(input: {
     const step = steps[i];
     const currentControls = collectControls(currentTree);
     const beforeBusinessText = collectBusinessOutputText(currentTree);
-    const beforeFullText = collectRenderedText(currentTree);
+    const beforeLeaves = collectBusinessLeaves(currentTree);
+    const beforeCtrlLabels = collectControlLabels(currentTree);
     const beforeLinkage = collectLinkageSnapshot(currentTree);
 
     const located = locateControl(currentControls, step);
@@ -690,9 +797,19 @@ export function evaluateWithOracle(input: {
     const afterControls = collectControls(currentTree);
     const afterBusinessText = collectBusinessOutputText(currentTree);
     const afterFullText = collectRenderedText(currentTree);
+    const afterLeaves = collectBusinessLeaves(currentTree);
+    const afterCtrlLabels = collectControlLabels(currentTree);
     const afterLinkage = collectLinkageSnapshot(currentTree);
     const businessOutputChanged = afterBusinessText !== beforeBusinessText;
     const linkageChanged = afterLinkage !== beforeLinkage;
+
+    const changedBusinessLeaves = computeChangedLeaves(beforeLeaves, afterLeaves);
+    const changedCtrlLabels = computeChangedLeaves(beforeCtrlLabels, afterCtrlLabels);
+    // For dynamic-form linkage steps (requireBusinessOutputChange !== true), newly revealed
+    // control labels also count as real changed output; static unchanged headers NEVER do!
+    const changedMatchText = step.requireBusinessOutputChange
+      ? changedBusinessLeaves.join(' ')
+      : [...changedBusinessLeaves, ...changedCtrlLabels].join(' ');
 
     const stepFailures: string[] = [];
     const stepReviews: string[] = [];
@@ -704,16 +821,33 @@ export function evaluateWithOracle(input: {
       stepFailures.push(`NO_BUSINESS_OUTPUT_CHANGE (${step.description}): only input control changed, business output stayed static.`);
     }
 
-    for (const needle of step.expectContain ?? []) {
-      if (!afterBusinessText.includes(needle) && !afterFullText.includes(needle)) {
-        stepFailures.push(`POST_INTERACTION_MISSING (${step.description}): expected "${needle}".`);
+    if ((step.expectContain?.length ?? 0) > 0) {
+      let anyChangedMatch = false;
+      for (const needle of step.expectContain ?? []) {
+        if (!afterBusinessText.includes(needle) && !afterFullText.includes(needle)) {
+          stepFailures.push(`POST_INTERACTION_MISSING (${step.description}): expected "${needle}".`);
+        } else if (changedMatchText.includes(needle)) {
+          anyChangedMatch = true;
+        }
+      }
+      if (requireChange && !anyChangedMatch) {
+        stepFailures.push(
+          `STATIC_MATCH_UNCHANGED (${step.description}): expected [${step.expectContain!.join(', ')}] matched only unchanged static text (changed="${changedMatchText.slice(0, 80)}").`,
+        );
       }
     }
     if (step.expectAnyContain && step.expectAnyContain.length > 0) {
-      if (!step.expectAnyContain.some((n) => afterBusinessText.includes(n) || afterFullText.includes(n))) {
-        stepFailures.push(
-          `POST_INTERACTION_MISSING_ANY (${step.description}): expected one of [${step.expectAnyContain.join(', ')}].`,
-        );
+      if (!step.expectAnyContain.some((n) => changedMatchText.includes(n))) {
+        const presentStatic = step.expectAnyContain.some((n) => afterBusinessText.includes(n) || afterFullText.includes(n));
+        if (presentStatic && requireChange) {
+          stepFailures.push(
+            `STATIC_MATCH_UNCHANGED (${step.description}): [${step.expectAnyContain.join(', ')}] matched only unchanged static text (changed="${changedMatchText.slice(0, 80)}").`,
+          );
+        } else {
+          stepFailures.push(
+            `POST_INTERACTION_MISSING_ANY (${step.description}): expected one of [${step.expectAnyContain.join(', ')}] in changed output.`,
+          );
+        }
       }
     }
     for (const needle of step.expectNewMatch ?? []) {
@@ -727,7 +861,18 @@ export function evaluateWithOracle(input: {
     }
     for (const pat of step.expectMatch ?? []) {
       const re = new RegExp(pat, 'i');
-      if (!re.test(afterBusinessText) && !re.test(afterFullText)) {
+      if (requireChange) {
+        if (!re.test(changedMatchText)) {
+          const presentStatic = re.test(afterBusinessText) || re.test(afterFullText);
+          if (presentStatic) {
+            stepFailures.push(
+              `STATIC_MATCH_UNCHANGED (${step.description}): /${pat}/ matched only unchanged static text (changed="${changedMatchText.slice(0, 80)}").`,
+            );
+          } else {
+            stepFailures.push(`POST_INTERACTION_REGEX_FAIL (${step.description}): /${pat}/ did not match changed output.`);
+          }
+        }
+      } else if (!re.test(afterBusinessText) && !re.test(afterFullText)) {
         stepFailures.push(`POST_INTERACTION_REGEX_FAIL (${step.description}): /${pat}/ did not match.`);
       }
     }
