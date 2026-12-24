@@ -226,6 +226,7 @@ export default {
     HomeImageSearchModal,
   },
   setup() {
+    const useLegacyGuide = ref(true);
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
     const canvasOpen = ref(false);
@@ -1578,7 +1579,8 @@ export default {
                   b.kind === 'ui' &&
                   (b.component === 'proposal_cards' ||
                     b.component === 'compare_matrix' ||
-                    b.component === 'omega_ui'),
+                    b.component === 'omega_ui' ||
+                    b.component === 'intelligent_ui'),
               )
             ) {
               liveHasPendingProposalUi.value = true;
@@ -1603,7 +1605,8 @@ export default {
                 b.kind === 'ui' &&
                 (b.component === 'proposal_cards' ||
                   b.component === 'compare_matrix' ||
-                  b.component === 'omega_ui'),
+                  b.component === 'omega_ui' ||
+                  b.component === 'intelligent_ui'),
             );
             const hasReplacementBlocks = replacementBlocks.length > 0;
             const isReconcileReset =
@@ -2112,6 +2115,19 @@ export default {
         return askWithAttachedImage();
       }
       return ask(input.value);
+    }
+
+    function onSyncIntelligentDraft(payload) {
+      if (!payload || !Array.isArray(payload.selectedSkuIds)) return;
+      selectedIds.value = [...new Set(payload.selectedSkuIds.filter(Boolean))];
+      if (payload.itemQuantities && typeof payload.itemQuantities === 'object') {
+        const nextQty = { ...itemQuantities.value };
+        for (const [skuId, qty] of Object.entries(payload.itemQuantities)) {
+          const n = Math.max(1, Math.min(99, Math.floor(Number(qty) || 1)));
+          nextQty[skuId] = n;
+        }
+        itemQuantities.value = nextQty;
+      }
     }
 
     function toggle(id) {
@@ -2731,6 +2747,8 @@ export default {
       onImageSearchKeyword,
       openImageMatchProduct,
       onImageSearchCartAdded,
+      onSyncIntelligentDraft,
+      useLegacyGuide,
     };
   },
 };
@@ -3009,6 +3027,7 @@ export default {
             @open-canvas="openCanvasPane"
             @inspect-sku="handleInspectSku"
             @inspect-cite="handleInspectCite"
+            @sync-draft="onSyncIntelligentDraft"
             @scroll-bottom-change="onScrollBottomChange"
             @regenerate="regenerateTurn"
             @edit-resend="editAndResend"
@@ -3173,6 +3192,7 @@ export default {
     </div>
 
     <GuideCommandPalette
+      v-if="useLegacyGuide"
       :open="commandPaletteOpen"
       :conversations="visibleConversationsForPalette"
       :active-conversation-id="store.conversationId"

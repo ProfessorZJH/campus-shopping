@@ -198,7 +198,13 @@ def budget_range_intent(question: str, *, allow_range: bool = True) -> tuple[int
         for raw in re.findall(pattern, stripped_rel):
             if (cents := _parse_money_cents(raw)) is None or (strict_upper and cents <= 0): return None, None, 'INVALID'
             amounts.append(cents - 1 if strict_upper else cents)
-    if not amounts: return (None, None, 'UNSPECIFIED') if _BUDGET_CLEAR_RE.search(clean_q) else (None, None, 'AMBIGUOUS' if marker else 'UNSPECIFIED')
+    if not amounts:
+        if _BUDGET_CLEAR_RE.search(clean_q) or (
+            not re.search(r'\d', stripped_rel)
+            and bool(re.search(r'按预算|预算上限|预算筛选|预算滑杆|预算对比|示意|象限|分布图|对比', clean_q))
+        ):
+            return None, None, 'UNSPECIFIED'
+        return None, None, 'AMBIGUOUS' if marker else 'UNSPECIFIED'
     return (None, amounts[0], 'VALID') if len(set(amounts)) == 1 else (None, None, 'AMBIGUOUS')
 
 def budget_intent(question: str) -> tuple[int | None, str]:

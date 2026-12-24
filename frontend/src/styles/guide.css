@@ -31,7 +31,7 @@ html:has(.consumer-page-ai) {
   --ai-danger: #dc2626;
   --ai-danger-soft: #fef2f2;
   --ai-prose-max: 48rem;
-  --ai-wide-max: 1040px;
+  --ai-wide-max: 48rem;
   --ai-topbar-h: 48px;
   --ai-sidebar-w: 260px;
   --ai-sidebar-rail-w: 52px;
@@ -75,7 +75,11 @@ html:has(.consumer-page-ai) {
 }
 .application:has(.consumer-page-ai) > .toast,
 .consumer-page-ai .toast {
-  top: 60px;
+  top: auto;
+  bottom: 96px;
+  right: 24px;
+  left: auto;
+  transform: none;
 }
 .guide-chatgpt-shell * {
   scrollbar-width: thin;
@@ -129,6 +133,31 @@ html:has(.consumer-page-ai) {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+.composer-toolbar-left,
+.guide-composer-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  padding-right: 10px;
+  margin-right: 4px;
+}
+.guide-composer-toolbar-left .composer-attach-btn {
+  flex: none;
+}
+.guide-composer-toolbar-left .guide-constraint-bar {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-right: 26px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+}
+.guide-composer-toolbar-left .guide-constraint-bar::-webkit-scrollbar {
+  display: none;
 }
 .composer-toolbar-left,
 .chat-line-body,
@@ -1158,7 +1187,7 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-composer-inner,
 .guide-preview-strip {
   width: 100%;
-  max-width: 780px;
+  max-width: var(--ai-prose-max);
   margin: 0 auto;
 }
 .guide-scroll-bottom-bar {
@@ -1346,8 +1375,21 @@ details.citation-chip > summary::-webkit-details-marker {
   border-color: var(--ai-border-strong);
 }
 .guide-chatgpt-shell .quick-prompts {
-  justify-content: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 8px;
+  padding-right: 28px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+}
+.guide-chatgpt-shell .quick-prompts::-webkit-scrollbar {
+  display: none;
+}
+.guide-chatgpt-shell .quick-prompts button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* ---------- 4. Breakout 3-Column Thread, Inline Chips & o3 Thinking Accordion ---------- */
@@ -1377,7 +1419,7 @@ details.citation-chip > summary::-webkit-details-marker {
   justify-content: flex-end;
 }
 .guide-chatgpt-shell .chat-row.is-assistant {
-  grid-column: prose-start / wide-end;
+  grid-column: prose-start / prose-end;
 }
 .guide-chatgpt-shell .chat-body {
   width: 100%;
@@ -3537,21 +3579,38 @@ details.citation-chip > summary::-webkit-details-marker {
     align-items: center;
     gap: 6px;
   }
+  .application:has(.consumer-page-ai) > .toast,
+  .consumer-page-ai .toast {
+    bottom: 126px;
+    right: 12px;
+    left: 12px;
+    text-align: center;
+  }
   .composer-toolbar-left,
   .guide-composer-toolbar-left {
     position: relative;
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
     display: flex;
     align-items: center;
-    overflow-x: auto;
+    overflow: hidden;
     flex-wrap: nowrap;
-    scrollbar-width: none;
     gap: 4px;
-    padding-right: 4px;
+    padding-right: 6px;
+  }
+  .guide-composer-toolbar-left .guide-constraint-bar {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding-right: 22px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
   }
   .composer-toolbar-left::-webkit-scrollbar,
-  .guide-composer-toolbar-left::-webkit-scrollbar {
+  .guide-composer-toolbar-left::-webkit-scrollbar,
+  .guide-composer-toolbar-left .guide-constraint-bar::-webkit-scrollbar {
     display: none;
   }
   .guide-chatgpt-shell .composer-toolbar-right {
@@ -3563,9 +3622,8 @@ details.citation-chip > summary::-webkit-details-marker {
     flex-shrink: 0;
   }
   .guide-constraint-bar {
-    display: inline-flex;
+    display: flex;
     flex-wrap: nowrap;
-    overflow: visible;
     gap: 4px;
   }
   .guide-constraint-chip,
@@ -3651,7 +3709,7 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
 }
 
 .guide-chatgpt-shell .guide-composer-inner {
-  max-width: 780px;
+  max-width: var(--ai-prose-max);
   width: 100%;
 }
 

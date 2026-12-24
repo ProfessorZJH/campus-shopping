@@ -621,7 +621,13 @@ final class ShoppingAiTurnCoordinator {
         List<AiCitationVO> citations = evidenceAssembler.verifyOutput(actor, rawCitations, current);
         List<AiRecommendationVO> rawRecommendations = answer.recommendations() == null ? List.of() : answer.recommendations();
         List<ProposalItemVO> items = reconcileProposalItems(context, rawRecommendations, answer.budgetMaxCent());
+        boolean hasIntelligentUiBlock =
+            answer.blocks() != null &&
+            answer.blocks().stream().anyMatch(b -> b != null && b.isUi() && GenUiBlockHydrator.COMP_INTELLIGENT_UI.equals(b.component()));
         AiAnswerVO safe = buildSafeAnswer(context, answer, citations, rawRecommendations, items, current);
+        List<ProposalItemVO> confirmableProposalItems = hasIntelligentUiBlock
+            ? expandConfirmableProposalItems(context, items)
+            : items;
 
         // 落库前执行最终权限与轮次活性复核，确保撤销授权或迟到取消绝不写入旧结果。
         require(context.fingerprint().equals(scopeFingerprint(safeReadableScope(actor))), ResponseCode.KNOWLEDGE_NOT_READY);
@@ -635,7 +641,17 @@ final class ShoppingAiTurnCoordinator {
                   ? safe.vectorMeta().degradeReason()
                   : null;
         AiTurnDiagnosticsVO finalDiagnostics = finalizeDiagnostics(safe, context.recallLlmMeta(), productDegraded || knowledgeDegraded, degradeReason);
-        ProposalVO proposal = completeTurn(actor, turn, question, safe.answer(), items, citations, safe.blocks(), context.fingerprint(), finalDiagnostics);
+        ProposalVO proposal = completeTurn(
+            actor,
+            turn,
+            question,
+            safe.answer(),
+            confirmableProposalItems,
+            citations,
+            safe.blocks(),
+            context.fingerprint(),
+            finalDiagnostics
+        );
         List<MessageBlockVO> committedBlocks = GenUiBlockHydrator.bindCommittedProposal(safe.blocks(), proposal);
         AiAnswerVO finalAnswer = new AiAnswerVO(
             safe.answer(),
@@ -1332,6 +1348,47 @@ final class ShoppingAiTurnCoordinator {
         return List.copyOf(reconciled);
     }
 
+    /**
+     * Intelligent UI 允许用户在模型自由拼装的交互界面中勾选或替换本轮任何合法可售候选 SKU。
+     * 这里将持久化 Proposal.items 范围扩展到本轮候选池（最多 MAX_PROPOSAL_SKUS=20，默认推荐排在前面），
+     * 同时 authority.defaultSkuIds 仍精确记录求解器初始默认选中项，消除“看得见选不了”。
+     */
+    private List<ProposalItemVO> expandConfirmableProposalItems(TurnContext context, List<ProposalItemVO> defaultItems) {
+        if (context.knowledgeOnly() || context.personalOrderInquiry()) return defaultItems;
+        List<ProposalItemVO> quotes = context.candidateSnapshot().quotes();
+        Map<String, Long> available = context.candidateSnapshot().available();
+        if (quotes == null || quotes.isEmpty()) return defaultItems;
+        List<ProposalItemVO> expanded = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ProposalItemVO item : defaultItems) {
+            if (item != null && item.skuId() != null && seen.add(item.skuId()) && expanded.size() < RecommendationPolicy.MAX_PROPOSAL_SKUS) {
+                expanded.add(item);
+            }
+        }
+        for (ProposalItemVO quote : quotes) {
+            if (expanded.size() >= RecommendationPolicy.MAX_PROPOSAL_SKUS) break;
+            if (!isLiveSellableQuote(quote) || quote.skuId() == null || !seen.add(quote.skuId())) continue;
+            long avail = available.getOrDefault(quote.skuId(), 0L);
+            if (avail < 1L) continue;
+            expanded.add(
+                new ProposalItemVO(
+                    quote.skuId(),
+                    quote.merchantId(),
+                    quote.title(),
+                    quote.specKey(),
+                    quote.priceCent(),
+                    quote.quoteVersion(),
+                    1,
+                    quote.imageUrl(),
+                    quote.productId(),
+                    "",
+                    avail
+                )
+            );
+        }
+        return List.copyOf(expanded);
+    }
+
     private AiAnswerVO buildSafeAnswer(
         TurnContext context,
         AiAnswerVO answer,
@@ -1370,11 +1427,17 @@ final class ShoppingAiTurnCoordinator {
                 cleanedNatural.contains("暂无法再便宜") ||
                 cleanedNatural.contains("当前搭配") ||
                 cleanedNatural.contains("最低单价"));
+        boolean hasLiveIuiCandidates =
+            answer.blocks() != null &&
+            answer.blocks().stream().anyMatch(b -> b != null && b.isUi() && GenUiBlockHydrator.COMP_INTELLIGENT_UI.equals(b.component())) &&
+            context.candidateSnapshot() != null &&
+            context.candidateSnapshot().quotes() != null &&
+            !context.candidateSnapshot().quotes().isEmpty();
         boolean rejectedRecommendation =
             !context.knowledgeOnly() &&
             !context.personalOrderInquiry() &&
             items.isEmpty() &&
-            ((replacementRequest && !floorPriceFastPath) || !rawRecommendations.isEmpty() || specConstrained);
+            ((replacementRequest && !floorPriceFastPath) || !rawRecommendations.isEmpty() || (specConstrained && !hasLiveIuiCandidates));
         // Python 明确命中的非导购/隐私护栏/未上架/底价快路径（LOCAL_RETRIEVAL_DEMO 且无告警、无被拒推荐、无知识缺口、无敏感/Prompt 泄漏）原样保留。
         boolean cleanLocalFastPath =
             "LOCAL_RETRIEVAL_DEMO".equals(answer.mode()) &&
@@ -1466,9 +1529,13 @@ final class ShoppingAiTurnCoordinator {
                 .stream()
                 .anyMatch(b -> b != null && b.isUi() && GenUiBlockHydrator.COMP_CLARIFY_SELECTOR.equals(b.component()));
         boolean pythonOmittedClarifyIntentionally = allowModelBlocks && pythonProvidedBlocks && !pythonEmittedClarify;
+        boolean policyOrAfterSalesQuestion =
+            context.question() != null &&
+            context.question().matches(".*(?:几点|关门|开门|营业|售后|怎么退|退款|退货|规则|自提点|核销|取货|保质期).*");
         boolean shouldSuggestClarify =
             !context.knowledgeOnly() &&
             !context.personalOrderInquiry() &&
+            !policyOrAfterSalesQuestion &&
             items.isEmpty() &&
             citations.isEmpty() &&
             !isPrivacyRefusal(safeText) &&

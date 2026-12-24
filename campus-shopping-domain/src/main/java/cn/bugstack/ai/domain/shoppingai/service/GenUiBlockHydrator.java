@@ -36,15 +36,18 @@ public final class GenUiBlockHydrator {
     public static final String COMP_ORDER_STATUS = "order_status";
     public static final String COMP_CITATION_CARDS = "citation_cards";
     public static final String COMP_OMEGA_UI = "omega_ui";
+    public static final String COMP_INTELLIGENT_UI = "intelligent_ui";
 
     public static final String PROTOCOL_GENUI_V2 = "genui-v2";
     public static final String PROTOCOL_GENUI_OMEGA_V1 = "genui-omega-v1";
+    public static final String PROTOCOL_GENUI_IUI_V1 = "genui-iui-v1";
 
     public static final int MAX_BLOCKS_PER_MESSAGE = 16;
     public static final int MAX_UI_BLOCKS_PER_MESSAGE = 6;
     public static final int MAX_ITEMS_PER_UI_BLOCK = RecommendationPolicy.MAX_PROPOSAL_SKUS;
     public static final int MAX_OMEGA_SOURCE_CHARS = 16_384;
     public static final int MAX_OMEGA_SOURCE_BYTES = 24_576;
+    public static final int MAX_IUI_PROGRAM_BYTES = 131_072;
     private static final int MAX_TITLE_CHARS = 60;
     private static final int MAX_REASON_CHARS = 120;
     private static final int MAX_DIM_CHARS = 24;
@@ -52,7 +55,8 @@ public final class GenUiBlockHydrator {
     private static final int MAX_CHIP_LABEL_CHARS = 48;
     private static final int MAX_CLARIFY_GROUPS = 4;
     private static final int MAX_CLARIFY_OPTIONS = 6;
-    private static final String KNOWN_COMPONENTS_REGEX = "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui";
+    private static final String KNOWN_COMPONENTS_REGEX =
+        "proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|omega_ui|intelligent_ui";
 
     private static final Map<String, String> DEFAULT_CATEGORY_NAMES = Map.of(
         "food",
@@ -79,7 +83,8 @@ public final class GenUiBlockHydrator {
         COMP_BUDGET_METER,
         COMP_CLARIFY_SELECTOR,
         COMP_CITATION_CARDS,
-        COMP_OMEGA_UI
+        COMP_OMEGA_UI,
+        COMP_INTELLIGENT_UI
     );
 
     private static final Set<String> ALL_ALLOWED_COMPONENTS = Set.of(
@@ -89,7 +94,8 @@ public final class GenUiBlockHydrator {
         COMP_CLARIFY_SELECTOR,
         COMP_ORDER_STATUS,
         COMP_CITATION_CARDS,
-        COMP_OMEGA_UI
+        COMP_OMEGA_UI,
+        COMP_INTELLIGENT_UI
     );
     private static final Pattern OMEGA_FORBIDDEN_CALL = Pattern.compile(
         "(?i)\\b(?:OrderStatus|order_status|RawHtml|Script|Iframe|SqlQuery|HttpRequest|PaymentModal)\\s*\\(|\\b(?:__proto__|prototype|constructor)\\s*[:=]"
@@ -289,6 +295,19 @@ public final class GenUiBlockHydrator {
                 sameStoreUnavailable,
                 safeMeta
             );
+            case COMP_INTELLIGENT_UI -> hydrateIntelligentUiBlock(
+                safeId,
+                safeDraft,
+                liveQuotesBySku,
+                liveAvailableBySku,
+                defaultVerifiedItems,
+                budgetMaxCent,
+                verifiedCitations,
+                committedProposal,
+                commitReady,
+                sameStoreUnavailable,
+                safeMeta
+            );
             default -> Optional.empty();
         };
     }
@@ -434,7 +453,7 @@ public final class GenUiBlockHydrator {
                         result.add(ok);
                         uiCount++;
                         if (COMP_PROPOSAL_CARDS.equals(ok.component())) hasProposalCards = true;
-                        else if (COMP_OMEGA_UI.equals(ok.component())) {
+                        else if (COMP_OMEGA_UI.equals(ok.component()) || COMP_INTELLIGENT_UI.equals(ok.component())) {
                             hasProposalCards = true;
                             hasBudgetMeter = true;
                             if (!safeCitations.isEmpty()) hasCitationCards = true;
@@ -446,10 +465,11 @@ public final class GenUiBlockHydrator {
             }
         }
 
-        // 若模型原始块中没有任何有效 markdown（如降级/重置/仅输出旧纯文本），用终态安全正文兜底为首个 markdown 块。
+        boolean hasIntelligentUi = result.stream().anyMatch(b -> b != null && b.isUi() && COMP_INTELLIGENT_UI.equals(b.component()));
+        // 若模型原始块中没有任何有效 markdown（且不包含已自带完整图文叙事流的 intelligent_ui 块），用终态安全正文兜底为首个 markdown 块。
         boolean hasAnyMarkdown = result.stream().anyMatch(MessageBlockVO::isMarkdown);
         String cleanedFallback = sanitizeMarkdownText(safeAnswerText, authorizedSkuIds, authorizedDocIds);
-        if (!hasAnyMarkdown && !cleanedFallback.isBlank()) {
+        if (!hasAnyMarkdown && !hasIntelligentUi && !cleanedFallback.isBlank()) {
             result.add(0, MessageBlockVO.markdown("blk-md-0", cleanedFallback));
         }
 
@@ -569,7 +589,7 @@ public final class GenUiBlockHydrator {
                 nextProps.put("verificationStage", "COMMITTED");
                 updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
                 changed = true;
-            } else if (block != null && block.isUi() && COMP_OMEGA_UI.equals(block.component())) {
+            } else if (block != null && block.isUi() && (COMP_OMEGA_UI.equals(block.component()) || COMP_INTELLIGENT_UI.equals(block.component()))) {
                 Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
                 Map<String, Object> nextAuth = copyOmegaAuthorityMap(block.props().get("authority"));
                 nextAuth.put("proposalId", proposal.id());
@@ -579,7 +599,16 @@ public final class GenUiBlockHydrator {
                 nextAuth.put("commitReady", true);
                 nextAuth.put("verificationStage", "COMMITTED");
                 if (!committedItems.isEmpty()) {
-                    nextAuth.put("defaultSkuIds", committedItems.stream().map(ProposalItemVO::skuId).toList());
+                    List<String> committedSkuList = committedItems.stream().map(ProposalItemVO::skuId).distinct().toList();
+                    if (COMP_INTELLIGENT_UI.equals(block.component())) {
+                        // Preserve initial defaultSkuIds (solver picks) separately from full confirmable selectableSkuIds
+                        nextAuth.put("selectableSkuIds", committedSkuList);
+                        if (!(nextAuth.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
+                            nextAuth.put("defaultSkuIds", committedSkuList);
+                        }
+                    } else {
+                        nextAuth.put("defaultSkuIds", committedSkuList);
+                    }
                     nextAuth.put("proposalQuantities", buildProposalQuantitiesMap(committedItems));
                     overlayOmegaAuthorityItems(nextAuth, committedItems);
                 }
@@ -666,7 +695,7 @@ public final class GenUiBlockHydrator {
                     changed = true;
                     continue;
                 }
-            } else if (block != null && block.isUi() && COMP_OMEGA_UI.equals(block.component())) {
+            } else if (block != null && block.isUi() && (COMP_OMEGA_UI.equals(block.component()) || COMP_INTELLIGENT_UI.equals(block.component()))) {
                 Map<String, Object> authMap = copyOmegaAuthorityMap(block.props().get("authority"));
                 String proposalId = asString(authMap.get("proposalId"));
                 ProposalVO live = proposalId.isEmpty() ? null : proposalsById.get(proposalId);
@@ -682,7 +711,15 @@ public final class GenUiBlockHydrator {
                     authMap.put("commitReady", true);
                     authMap.put("verificationStage", "COMMITTED");
                     if (live.items() != null && !live.items().isEmpty()) {
-                        authMap.put("defaultSkuIds", live.items().stream().map(ProposalItemVO::skuId).distinct().toList());
+                        List<String> liveSkuList = live.items().stream().map(ProposalItemVO::skuId).distinct().toList();
+                        if (COMP_INTELLIGENT_UI.equals(block.component())) {
+                            authMap.put("selectableSkuIds", liveSkuList);
+                            if (!(authMap.get("defaultSkuIds") instanceof List<?> existingDefaults) || existingDefaults.isEmpty()) {
+                                authMap.put("defaultSkuIds", liveSkuList);
+                            }
+                        } else {
+                            authMap.put("defaultSkuIds", liveSkuList);
+                        }
                         authMap.put("proposalQuantities", buildProposalQuantitiesMap(live.items()));
                     }
                     if ("CONFIRMED".equals(effectiveStatus)) {
@@ -1103,10 +1140,16 @@ public final class GenUiBlockHydrator {
             entry.put("categoryName", catName.isEmpty() ? catCode : catName);
             entry.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
             entry.put("priceCent", item.priceCent());
+            String priceYuanStr = String.format(java.util.Locale.ROOT, "%.2f", item.priceCent() / 100.0);
+            entry.put("priceYuan", priceYuanStr);
+            entry.put("priceLabel", "¥" + priceYuanStr);
             entry.put("available", Math.max(0L, avail));
             entry.put("quoteVersion", item.quoteVersion());
             entry.put("tradable", item.priceCent() > 0L && avail > 0L);
-            entry.put("attributes", safeMeta.resolveAttributes(item.skuId()));
+            Map<String, String> attrs = safeMeta.resolveAttributes(item.skuId());
+            entry.put("attributes", attrs);
+            // 预计算权威派生字段，杜绝模型用正则手算单升价/估测糖度出错
+            putPrecomputedCommerceFacts(entry, item.title(), item.specKey(), item.priceCent(), attrs);
             itemsBySku.put(item.skuId(), Collections.unmodifiableMap(entry));
         }
 
@@ -1145,6 +1188,232 @@ public final class GenUiBlockHydrator {
         props.put("commitReady", ready);
         props.put("authority", Collections.unmodifiableMap(authority));
         return Optional.of(MessageBlockVO.ui(blockId, COMP_OMEGA_UI, props));
+    }
+
+    /**
+     * 新一代 Intelligent UI（genui-iui-v1）服务端零信任权威水合：
+     * 1) 校验编译后的 ProgramUpdate 载荷尺寸与协议边界（服务端绝不执行模型 JS）；
+     * 2) 仅注入来自 Java/MySQL 实时报价与库存快照的权威 itemsBySku 与 selectableSkuIds；
+     * 3) 明确区分 solver 默认推荐 defaultSkuIds 与本轮所有可确认合法候选 selectableSkuIds，
+     *    彻底杜绝前端勾选备选商品被静默丢弃或回退。
+     */
+    @SuppressWarnings("unchecked")
+    private static Optional<MessageBlockVO> hydrateIntelligentUiBlock(
+        String blockId,
+        Map<String, Object> draft,
+        Map<String, ProposalItemVO> liveQuotesBySku,
+        Map<String, Long> liveAvailableBySku,
+        List<ProposalItemVO> defaultVerifiedItems,
+        Long budgetMaxCent,
+        List<AiCitationVO> verifiedCitations,
+        ProposalVO committedProposal,
+        boolean commitReady,
+        boolean sameStoreUnavailable,
+        AuthorityMetadata metadata
+    ) {
+        Object rawProgObj = draft.get("program");
+        if (!(rawProgObj instanceof Map<?, ?> rawProgMap)) return Optional.empty();
+        String code = asString(rawProgMap.get("code"));
+        if (code.isEmpty() || code.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_IUI_PROGRAM_BYTES) {
+            return Optional.empty();
+        }
+        String codeHash = asString(rawProgMap.get("codeHash"));
+        if (codeHash.isEmpty()) return Optional.empty();
+
+        AuthorityMetadata safeMeta = metadata == null ? AuthorityMetadata.EMPTY : metadata;
+        List<ProposalItemVO> authoritativeDefaults =
+            defaultVerifiedItems != null ? defaultVerifiedItems : List.of();
+        Map<String, ProposalItemVO> effectiveQuotes = buildEffectiveQuoteMap(liveQuotesBySku, authoritativeDefaults);
+        Map<String, Long> effectiveAvail = buildEffectiveAvailableMap(liveAvailableBySku, authoritativeDefaults);
+
+        Map<String, Object> itemsBySku = new LinkedHashMap<>();
+        List<String> selectableSkuIds = new ArrayList<>();
+        for (ProposalItemVO item : effectiveQuotes.values()) {
+            if (item == null || item.skuId() == null || item.priceCent() <= 0L) continue;
+            long avail = effectiveAvail.getOrDefault(item.skuId(), item.available() == null ? 0L : item.available());
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("skuId", item.skuId());
+            entry.put("productId", item.productId() == null ? "" : item.productId());
+            entry.put("merchantId", item.merchantId() == null ? "" : item.merchantId());
+            String merchantName = safeMeta.resolveMerchantName(item.merchantId());
+            String storeLabel = merchantName.isEmpty() ? "校内严选店" : merchantName;
+            entry.put("merchantName", storeLabel);
+            entry.put("storeName", storeLabel);
+            entry.put("title", item.title() == null ? "" : item.title());
+            entry.put("specKey", item.specKey() == null ? "" : item.specKey());
+            String catCode = safeMeta.resolveCategoryCode(item.skuId());
+            String catName = safeMeta.resolveCategoryName(catCode);
+            entry.put("categoryCode", catCode);
+            entry.put("categoryName", catName.isEmpty() ? catCode : catName);
+            entry.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
+            entry.put("priceCent", item.priceCent());
+            String priceYuanStr = String.format(java.util.Locale.ROOT, "%.2f", item.priceCent() / 100.0);
+            entry.put("priceYuan", priceYuanStr);
+            entry.put("priceLabel", "¥" + priceYuanStr);
+            entry.put("available", Math.max(0L, avail));
+            entry.put("quoteVersion", item.quoteVersion());
+            entry.put("tradable", item.priceCent() > 0L && avail > 0L);
+            Map<String, String> attrs = safeMeta.resolveAttributes(item.skuId());
+            entry.put("attributes", attrs);
+            // 预计算权威派生字段，杜绝模型用正则手算单升价/估测糖度出错
+            putPrecomputedCommerceFacts(entry, item.title(), item.specKey(), item.priceCent(), attrs);
+            itemsBySku.put(item.skuId(), Collections.unmodifiableMap(entry));
+            if (avail > 0L && selectableSkuIds.size() < MAX_ITEMS_PER_UI_BLOCK) {
+                selectableSkuIds.add(item.skuId());
+            }
+        }
+
+        List<String> defaultSkuIds = authoritativeDefaults
+            .stream()
+            .map(ProposalItemVO::skuId)
+            .filter(itemsBySku::containsKey)
+            .distinct()
+            .toList();
+        if (defaultSkuIds.isEmpty() && committedProposal != null && committedProposal.items() != null) {
+            defaultSkuIds = committedProposal.items().stream().map(ProposalItemVO::skuId).filter(itemsBySku::containsKey).distinct().limit(4).toList();
+        }
+        if (committedProposal != null && committedProposal.items() != null && !committedProposal.items().isEmpty()) {
+            selectableSkuIds = committedProposal.items().stream().map(ProposalItemVO::skuId).distinct().toList();
+        }
+
+        Map<String, Object> citationsByDocId = new LinkedHashMap<>();
+        if (verifiedCitations != null) {
+            for (AiCitationVO c : verifiedCitations) {
+                if (c == null || c.documentId() == null || c.documentId().isBlank()) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("documentId", c.documentId());
+                row.put("title", c.title() == null ? "规则说明" : c.title());
+                row.put("snippet", c.snippet() == null ? "" : c.snippet());
+                citationsByDocId.put(c.documentId(), Collections.unmodifiableMap(row));
+            }
+        }
+
+        boolean ready = commitReady && committedProposal != null;
+        boolean streamingFlag = !ready && Boolean.TRUE.equals(draft.get("streaming"));
+        Map<String, Object> authority = new LinkedHashMap<>();
+        authority.put("itemsBySku", Collections.unmodifiableMap(itemsBySku));
+        authority.put("citationsByDocId", Collections.unmodifiableMap(citationsByDocId));
+        authority.put("defaultSkuIds", defaultSkuIds);
+        authority.put("selectableSkuIds", List.copyOf(selectableSkuIds));
+        authority.put("proposalQuantities", buildProposalQuantitiesMap(authoritativeDefaults));
+        authority.put("budgetMaxCent", budgetMaxCent);
+        authority.put("proposalId", committedProposal != null ? committedProposal.id() : null);
+        authority.put("proposalRevision", committedProposal != null ? buildProposalRevision(committedProposal) : null);
+        authority.put("proposalStatus", committedProposal != null ? committedProposal.status() : "PENDING");
+        authority.put("expiresAt", committedProposal != null && committedProposal.expiresAt() != null ? committedProposal.expiresAt().toString() : null);
+        authority.put("commitReady", ready);
+        authority.put("verificationStage", ready ? "COMMITTED" : "SNAPSHOT");
+        authority.put("sameStoreUnavailable", sameStoreUnavailable);
+
+        Map<String, Object> cleanProgram = new LinkedHashMap<>((Map<String, Object>) rawProgMap);
+        cleanProgram.remove("authority");
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("protocolVersion", PROTOCOL_GENUI_IUI_V1);
+        props.put("program", Collections.unmodifiableMap(cleanProgram));
+        if (draft.get("messageId") != null) {
+            props.put("messageId", asString(draft.get("messageId")));
+        }
+        if (draft.get("conversationId") != null) {
+            props.put("conversationId", asString(draft.get("conversationId")));
+        }
+        props.put("streaming", streamingFlag);
+        props.put("commitReady", ready);
+        props.put("authority", Collections.unmodifiableMap(authority));
+        return Optional.of(MessageBlockVO.ui(blockId, COMP_INTELLIGENT_UI, props));
+    }
+
+    private static final Pattern SPEC_UNIT_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(ml|mL|ML|l|L|g|G|kg|KG)(?:\\s*[×xX*]\\s*(\\d+))?");
+    private static final Pattern SPEC_MULT_BEFORE_UNIT = Pattern.compile("(\\d+)\\s*(?:盒|瓶|杯|袋|包|粒|支)\\s*[×xX*]?\\s*(\\d+(?:\\.\\d+)?)\\s*(ml|mL|ML|l|L|g|G|kg|KG)");
+
+    /**
+     * 在 Java 权威层预计算单升/百克折算价、糖度档位、咖啡因档位与辣味标识，
+     * 让模型专注排版与交互编排，禁止在前端 JSX 内手写脆弱正则估算单价。
+     */
+    private static void putPrecomputedCommerceFacts(
+        Map<String, Object> entry,
+        String title,
+        String specKey,
+        long priceCent,
+        Map<String, String> attrs
+    ) {
+        String safeTitle = title == null ? "" : title;
+        String safeSpec = specKey == null ? "" : specKey;
+        String corpus = safeTitle + " " + safeSpec;
+
+        double totalLiters = 0.0;
+        double totalGrams = 0.0;
+        java.util.regex.Matcher m1 = SPEC_UNIT_PATTERN.matcher(safeSpec);
+        if (m1.find()) {
+            double qty = Double.parseDouble(m1.group(1));
+            String unit = m1.group(2).toLowerCase(java.util.Locale.ROOT);
+            int count = m1.group(3) != null ? Math.max(1, Integer.parseInt(m1.group(3))) : 1;
+            double total = qty * count;
+            if ("ml".equals(unit)) totalLiters = total / 1000.0;
+            else if ("l".equals(unit)) totalLiters = total;
+            else if ("g".equals(unit)) totalGrams = total;
+            else if ("kg".equals(unit)) totalGrams = total * 1000.0;
+        } else {
+            java.util.regex.Matcher m2 = SPEC_MULT_BEFORE_UNIT.matcher(safeSpec);
+            if (m2.find()) {
+                int count = Math.max(1, Integer.parseInt(m2.group(1)));
+                double qty = Double.parseDouble(m2.group(2));
+                String unit = m2.group(3).toLowerCase(java.util.Locale.ROOT);
+                double total = qty * count;
+                if ("ml".equals(unit)) totalLiters = total / 1000.0;
+                else if ("l".equals(unit)) totalLiters = total;
+                else if ("g".equals(unit)) totalGrams = total;
+                else if ("kg".equals(unit)) totalGrams = total * 1000.0;
+            }
+        }
+        String unitPriceLabel = "";
+        double unitMetricValue = 0.0;
+        if (totalLiters > 0.05 && priceCent > 0L) {
+            unitMetricValue = (priceCent / 100.0) / totalLiters;
+            unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/L", unitMetricValue);
+        } else if (totalGrams >= 10.0 && priceCent > 0L) {
+            unitMetricValue = (priceCent / 100.0) / (totalGrams / 100.0);
+            unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/100g", unitMetricValue);
+        }
+        entry.put("unitPriceLabel", unitPriceLabel);
+        entry.put("unitMetricValue", Math.round(unitMetricValue * 100.0) / 100.0);
+        entry.put("totalVolumeMl", Math.round(totalLiters * 1000.0));
+        entry.put("totalWeightG", Math.round(totalGrams));
+
+        String rawSugar = attrs != null ? asString(attrs.get("sugarLevel")).toLowerCase(java.util.Locale.ROOT) : "";
+        String sugarLabel;
+        int sugarScore;
+        if ("sugar_free".equals(rawSugar) || corpus.matches(".*(?:无糖|0糖|零糖|黑咖啡|美式|矿泉水|纯牛奶|纯茶|乌龙茶|绿茶).*")) {
+            sugarLabel = "无糖";
+            sugarScore = 15;
+        } else if ("low_sugar".equals(rawSugar) || corpus.matches(".*(?:低糖|微糖|生椰|燕麦|鲜切|水果|酸奶).*")) {
+            sugarLabel = "低糖";
+            sugarScore = 42;
+        } else {
+            sugarLabel = "常规";
+            sugarScore = 76;
+        }
+        entry.put("sugarLabel", sugarLabel);
+        entry.put("sugarScore", sugarScore);
+
+        String rawCaff = attrs != null ? asString(attrs.get("caffeine")).toLowerCase(java.util.Locale.ROOT) : "";
+        String caffLabel;
+        int caffScore;
+        if ("high".equals(rawCaff) || corpus.matches(".*(?:美式|黑咖啡|冰萃|拿铁|咖啡).*")) {
+            caffLabel = "高咖啡因";
+            caffScore = 90;
+        } else if ("low".equals(rawCaff) || corpus.matches(".*(?:乌龙茶|绿茶|茉莉|茶).*")) {
+            caffLabel = "轻度茶多酚";
+            caffScore = 38;
+        } else {
+            caffLabel = "无咖啡因";
+            caffScore = 0;
+        }
+        entry.put("caffeineLabel", caffLabel);
+        entry.put("caffeineScore", caffScore);
+
+        String rawFlavor = attrs != null ? asString(attrs.get("flavor")).toLowerCase(java.util.Locale.ROOT) : "";
+        boolean isSpicy = "spicy".equals(rawFlavor) || corpus.matches(".*(?:麻辣|香辣|辣味|变态辣|酸辣|火鸡面|辣条).*");
+        entry.put("nonSpicy", !isSpicy);
     }
 
     private static Map<String, Integer> buildProposalQuantitiesMap(List<ProposalItemVO> items) {

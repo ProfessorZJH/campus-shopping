@@ -1,14 +1,25 @@
 """神经符号导购 v2 · Stage 4 总控与接地解释引擎（瘦身重写）。"""
 from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
-import contextvars, inspect, logging, re, threading, time
+import contextvars, inspect, logging, re, threading, time, uuid
 from typing import Any
 from urllib.parse import urlsplit
 import httpx
 from .egress import PII_PATTERN
 from .genui_stream import GenUiBlockStreamParser, StreamBlockEvent, build_deterministic_blocks, sanitize_inline_chips
 from .genui_omega import EXPLAIN_GENUI_OMEGA_SYSTEM, is_omega_enabled
+from .intelligent_ui import (
+    IncrementalCompileClient,
+    IuiStreamSplitter,
+    build_intelligent_ui_prompt,
+    build_repair_prompt,
+    compiler_available,
+    has_interactive_markup,
+    is_intelligent_ui_enabled,
+    verify_program_in_quickjs,
+)
 from .hybrid_retriever import CrossEncoderReranker, LightweightAttributeReranker, build_offer_index_text, filter_offers_by_structured_attributes, hybrid_retrieve_offers, reconcile_citations, retrieve_authorized_knowledge
+from .vector_backend import parse_attribute_tokens
 from .intent_parser import FOLLOWUP, INTENT_PARSE_SYSTEM, MAX_HISTORY_TURN_CHARS, MAX_HISTORY_TURNS, MAX_QUESTION_CHARS, _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel, assist_intent_constraints, budget_intent, find_ooc_product_term, is_business_fact_tampering_request, is_chitchat_or_emoji, is_order_inquiry_only, is_privacy_or_security_refusal, parse_purchase_constraints, quantity_intent, resolve_ui_canvas_state, sanitize_history, sanitize_user_text, track_slots
 from .observability import record_stage_timings, redact_sensitive_text
 from .provider import IncrementalAnswerExtractor
@@ -367,7 +378,8 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
             raise
     fragments, total_bytes, streamed_any = [], 0, False
     use_genui = bool(stream_blocks and plain_text_stream and stream_block is not None)
-    block_parser = GenUiBlockStreamParser(question=question, allow_citation_cards=allow_citation_cards, allow_product_cards=allow_product_cards, valid_sku_ids=valid_sku_ids, valid_doc_ids=valid_doc_ids) if use_genui else None
+    use_iui = bool(use_genui and compiler_available())
+    block_parser = GenUiBlockStreamParser(question=question, allow_citation_cards=allow_citation_cards, allow_product_cards=allow_product_cards, valid_sku_ids=valid_sku_ids, valid_doc_ids=valid_doc_ids) if (use_genui and not use_iui) else None
     live_extractor = None if (plain_text_stream or not allow_live_passthrough) else IncrementalAnswerExtractor(lookahead=0, guard_pattern=None)
     sec_buf = StreamSecurityBuffer(non_public_titles=non_public_titles, forbidden_terms=forbidden_terms, lookahead_chars=16, lookahead_max_bytes=64) if allow_live_passthrough else None
     try: s_params = inspect.signature(store.provider.stream_complete).parameters
@@ -385,7 +397,55 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
             if not streamed_any and stream_progress(nbytes):
                 raise StreamCancelled()
         stream_kwargs['on_reasoning_activity'] = _on_reasoning
-    if use_genui:
+    iui_client: IncrementalCompileClient | None = None
+    iui_splitter: IuiStreamSplitter | None = IuiStreamSplitter() if use_iui else None
+    iui_msg_id = f'iui-{uuid.uuid4().hex[:12]}'
+    iui_block_id = f'blk-{iui_msg_id}'
+    iui_lead_block_id = f'blk-md-lead-{iui_msg_id[-6:]}'
+    iui_tail_block_id = f'blk-md-tail-{iui_msg_id[-6:]}'
+    iui_lead_started = False
+    iui_lead_ended = False
+    iui_tail_started = False
+    iui_lead_parts: list[str] = []
+    iui_tail_parts: list[str] = []
+    iui_started = False
+    iui_ended = False
+    iui_last_program: dict[str, Any] | None = None
+    iui_pending_chunk = ''
+    iui_last_push_ts = 0.0
+    iui_failed = False
+    if use_iui:
+        genui_prompt = build_intelligent_ui_prompt(
+            question,
+            has_candidates=allow_product_cards,
+            is_knowledge_only=(not allow_product_cards and allow_citation_cards),
+        )
+        iui_payload = dict(model_payload)
+        iui_cands = model_payload.get('candidates') or []
+        def _safe_price_cent(item: dict[str, Any]) -> int:
+            raw_c = item.get('priceCent')
+            if isinstance(raw_c, (int, float)) and raw_c > 0:
+                return int(round(raw_c))
+            raw_y = re.sub(r'[^0-9.]', '', str(item.get('priceYuan') or ''))
+            try:
+                return int(round(float(raw_y) * 100)) if raw_y else 0
+            except ValueError:
+                return 0
+        iui_payload['__CATALOG_HINT__'] = [
+            {
+                'skuId': c.get('skuId'),
+                'title': c.get('title'),
+                'specKey': c.get('specKey') or '',
+                'priceCent': _safe_price_cent(c),
+                'priceYuan': c.get('priceYuan'),
+                'storeName': c.get('storeName') or c.get('merchantName') or '校内严选店',
+                'available': c.get('available', 0),
+                'tradable': bool(c.get('available', 0) and _safe_price_cent(c) > 0),
+            }
+            for c in iui_cands if isinstance(c, dict) and c.get('skuId')
+        ]
+        raw_stream = store.provider.stream_complete(genui_prompt, iui_payload, json_mode=False, **stream_kwargs)
+    elif use_genui:
         genui_prompt = EXPLAIN_GENUI_OMEGA_SYSTEM if is_omega_enabled() else EXPLAIN_GENUI_SYSTEM
         raw_stream = store.provider.stream_complete(genui_prompt, model_payload, json_mode=False, **stream_kwargs)
     elif plain_text_stream:
@@ -419,13 +479,133 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
                 stream_state['emitted_block'] = True
                 if stream_block is not None and stream_block(ev.event_type, ev.to_payload()): raise StreamCancelled()
 
+    def _emit_iui_md_delta(which: str, text: str) -> None:
+        nonlocal iui_lead_started, iui_tail_started, streamed_any
+        if not text:
+            return
+        if sec_buf is not None:
+            if sec_buf.aborted:
+                return
+            out = sec_buf.feed(text)
+            if sec_buf.aborted:
+                stream_state['abort_reason'] = sec_buf.abort_reason
+                return
+        else:
+            out = text
+        if not out:
+            return
+        if which == 'lead':
+            bid, idx, parts = iui_lead_block_id, 0, iui_lead_parts
+            if not iui_lead_started:
+                iui_lead_started = True
+                if stream_block is not None and stream_block('block_start', {'blockId': bid, 'index': idx, 'kind': 'markdown', 'status': 'streaming'}):
+                    raise StreamCancelled()
+        else:
+            bid, idx, parts = iui_tail_block_id, 2, iui_tail_parts
+            if not iui_tail_started:
+                iui_tail_started = True
+                if stream_block is not None and stream_block('block_start', {'blockId': bid, 'index': idx, 'kind': 'markdown', 'status': 'streaming'}):
+                    raise StreamCancelled()
+        parts.append(out)
+        streamed_any = True
+        if (stream_block is not None and stream_block('block_delta', {'blockId': bid, 'index': idx, 'kind': 'markdown', 'status': 'streaming', 'text': out})) or (stream_delta is not None and stream_delta(out, False)):
+            raise StreamCancelled()
+        stream_state['emitted'] += out
+
+    def _close_iui_md(which: str) -> None:
+        nonlocal iui_lead_ended, streamed_any
+        if which == 'lead' and iui_lead_started and not iui_lead_ended:
+            # 切换 lead -> ui 前先把 sec_buf 中暂存的末尾字符（lookahead_chars=16）刷进 lead，防止漏进 tail！
+            if sec_buf is not None and not sec_buf.aborted:
+                lead_tail = sec_buf.finalize()
+                if sec_buf.aborted:
+                    stream_state['abort_reason'] = sec_buf.abort_reason
+                elif lead_tail:
+                    iui_lead_parts.append(lead_tail)
+                    streamed_any = True
+                    if (stream_block is not None and stream_block('block_delta', {'blockId': iui_lead_block_id, 'index': 0, 'kind': 'markdown', 'status': 'streaming', 'text': lead_tail})) or (stream_delta is not None and stream_delta(lead_tail, False)):
+                        raise StreamCancelled()
+                    stream_state['emitted'] += lead_tail
+            iui_lead_ended = True
+            if stream_block is not None and stream_block('block_end', {'blockId': iui_lead_block_id, 'index': 0, 'kind': 'markdown', 'status': 'done'}):
+                raise StreamCancelled()
+        elif which == 'tail' and iui_tail_started:
+            if stream_block is not None and stream_block('block_end', {'blockId': iui_tail_block_id, 'index': 2, 'kind': 'markdown', 'status': 'done'}):
+                raise StreamCancelled()
+
+    def _flush_iui(is_final: bool) -> None:
+        nonlocal iui_client, iui_started, iui_ended, iui_last_program, iui_pending_chunk, iui_last_push_ts, iui_failed, streamed_any
+        if iui_failed or iui_ended or (not iui_pending_chunk and not is_final):
+            return
+        if iui_client is None:
+            iui_client = IncrementalCompileClient(iui_msg_id, 'guide', iui_msg_id)
+        try:
+            compiled = iui_client.push_chunk(iui_pending_chunk, is_final=is_final)
+            iui_pending_chunk = ''
+            iui_last_push_ts = time.perf_counter()
+            prog = compiled.get('program') if isinstance(compiled, dict) else None
+            if isinstance(prog, dict) and prog.get('code'):
+                code_str = str(prog.get('code') or '')
+                # 流式阶段仅在已编译出至少 1 个真实 JSX 组件节点（除顶层 Stack return 外）时发射，避免半成品闪烁
+                if not is_final and code_str.count('__h(') < 2:
+                    return
+                iui_last_program = prog
+                payload = {
+                    'blockId': iui_block_id,
+                    'index': 1 if iui_lead_started else 0,
+                    'kind': 'ui',
+                    'component': 'intelligent_ui',
+                    'status': 'streaming',
+                    'props': {
+                        'protocolVersion': 'genui-iui-v1',
+                        'messageId': iui_msg_id,
+                        'conversationId': 'guide',
+                        'program': prog,
+                        'streaming': not is_final,
+                    },
+                }
+                if stream_block is not None and not is_final:
+                    if not iui_started:
+                        _close_iui_md('lead')
+                        iui_started = True
+                        if stream_block('block_start', payload):
+                            raise StreamCancelled()
+                    elif stream_block('block_delta', payload):
+                        raise StreamCancelled()
+                if is_final:
+                    iui_ended = True
+                streamed_any = True
+                stream_state['emitted_block'] = True
+        except StreamCancelled:
+            raise
+        except Exception:
+            if is_final:
+                iui_failed = True
+                if iui_client is not None:
+                    iui_client.dispose()
+                    iui_client = None
+
     try:
         for frag in stream_iter:
             _check_cancelled(cancel_event)
             if not isinstance(frag, str): raise ValueError('流式分片格式错误')
             if (total_bytes := total_bytes + (fb := len(frag.encode('utf-8', errors='replace')))) > MAX_LLM_STREAM_BYTES: raise ValueError('流式响应超出容量限制')
             fragments.append(frag)
-            if block_parser is not None:
+            if use_iui and iui_splitter is not None:
+                for ev_kind, ev_text in iui_splitter.feed(frag):
+                    if ev_kind == 'lead_md':
+                        _emit_iui_md_delta('lead', ev_text)
+                    elif ev_kind == 'ui_chunk':
+                        if not iui_lead_ended and iui_lead_started:
+                            _close_iui_md('lead')
+                        iui_pending_chunk += ev_text
+                        if not iui_failed and not iui_ended and (time.perf_counter() - iui_last_push_ts >= 0.08 or len(iui_pending_chunk) >= 96):
+                            _flush_iui(is_final=False)
+                    elif ev_kind == 'ui_end':
+                        _flush_iui(is_final=True)
+                    elif ev_kind == 'tail_md':
+                        _emit_iui_md_delta('tail', ev_text)
+            elif block_parser is not None:
                 if sec_buf is None or not sec_buf.aborted: _dispatch_events(block_parser.feed(frag))
             elif sec_buf is not None and not sec_buf.aborted:
                 raw_p = frag if plain_text_stream else ''
@@ -440,8 +620,29 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
                         if stream_delta(safe_p, False): raise StreamCancelled()
                         stream_state['emitted'] += safe_p
             if not streamed_any and stream_progress is not None and stream_progress(fb): raise StreamCancelled()
-        if block_parser is not None and (sec_buf is None or not sec_buf.aborted): _dispatch_events(block_parser.finalize())
+        if use_iui and iui_splitter is not None:
+            for ev_kind, ev_text in iui_splitter.finalize():
+                if ev_kind == 'lead_md':
+                    _emit_iui_md_delta('lead', ev_text)
+                elif ev_kind == 'ui_chunk':
+                    iui_pending_chunk += ev_text
+                elif ev_kind == 'ui_end':
+                    _flush_iui(is_final=True)
+                elif ev_kind == 'tail_md':
+                    _emit_iui_md_delta('tail', ev_text)
+            if sec_buf is not None and not sec_buf.aborted:
+                tail_sec = sec_buf.finalize()
+                if sec_buf.aborted:
+                    stream_state['abort_reason'] = sec_buf.abort_reason
+                elif tail_sec:
+                    _emit_iui_md_delta('tail' if iui_tail_started else 'lead', tail_sec)
+            _close_iui_md('lead')
+            _close_iui_md('tail')
+        elif block_parser is not None and (sec_buf is None or not sec_buf.aborted):
+            _dispatch_events(block_parser.finalize())
     except Exception:
+        if iui_client is not None:
+            iui_client.dispose()
         if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
             record_llm_call_result(llm_meta, call_role='primary', succeeded=False)
         raise
@@ -453,6 +654,135 @@ def _run_llm_step(store: KnowledgeStore, model_payload: dict[str, Any], *, allow
     if llm_meta is not None and int(llm_meta.get('primaryLlmCalls') or 0) == before_primary:
         record_llm_call_result(llm_meta, call_role='primary', succeeded=True)
     raw_joined = ''.join(fragments)
+    if use_iui:
+        if iui_last_program is not None and not iui_failed:
+            # 服务端 QuickJS-NG WASM 干跑预检：拦截未定义变量/运行时异常并执行最多 1 次有界 Self-Repair
+            dryrun_items = [
+                {
+                    'skuId': str(c.get('skuId') or ''),
+                    'title': str(c.get('title') or ''),
+                    'specKey': str(c.get('specKey') or ''),
+                    'priceCent': int(c.get('priceCent') or 0),
+                    'priceLabel': f"¥{(int(c.get('priceCent') or 0) / 100):.2f}",
+                    'available': int(c.get('available') or 1),
+                    'storeName': str(c.get('storeName') or '校内严选店'),
+                    'tradable': True,
+                    'unitPriceLabel': '',
+                    'sugarLabel': '常规',
+                    'sugarScore': 45,
+                    'caffeineLabel': '无咖啡因',
+                    'caffeineScore': 0,
+                    'nonSpicy': True,
+                }
+                for c in (model_payload.get('candidates') or [])
+                if isinstance(c, dict) and c.get('skuId')
+            ]
+            dryrun_auth = {
+                'itemsBySku': {it['skuId']: it for it in dryrun_items},
+                'items': dryrun_items,
+                'defaultSkuIds': [it['skuId'] for it in dryrun_items[:2]],
+                'selectableSkuIds': [it['skuId'] for it in dryrun_items],
+                'proposalQuantities': {it['skuId']: 1 for it in dryrun_items[:2]},
+                'budgetMaxCent': None,
+            }
+            v_res = verify_program_in_quickjs(iui_last_program, dryrun_auth)
+            if not v_res.get('ok') and v_res.get('errorCode') not in ('VERIFY_UNREACHABLE',):
+                try:
+                    ui_src_for_repair = iui_splitter.ui_source if (iui_splitter is not None and iui_splitter.ui_source.strip()) else raw_joined
+                    repair_prompt = build_repair_prompt(
+                        question,
+                        ui_src_for_repair,
+                        str(v_res.get('errorCode') or 'RUNTIME_ERROR'),
+                        str(v_res.get('message') or 'runtime error'),
+                    )
+                    repaired_chunks = list(
+                        store.provider.stream_complete(
+                            build_intelligent_ui_prompt(
+                                question,
+                                has_candidates=allow_product_cards,
+                                is_knowledge_only=(not allow_product_cards and allow_citation_cards),
+                            ),
+                            {'repairRequest': repair_prompt, 'candidates': model_payload.get('candidates') or []},
+                            json_mode=False,
+                        )
+                    )
+                    repaired_src = ''.join(repaired_chunks).strip()
+                    if repaired_src and has_interactive_markup(repaired_src):
+                        repair_client = IncrementalCompileClient(f'{iui_msg_id}-r1', 'guide', iui_msg_id)
+                        r_compiled = repair_client.push_chunk(repaired_src, is_final=True)
+                        r_prog = r_compiled.get('program') if isinstance(r_compiled, dict) else None
+                        if isinstance(r_prog, dict) and r_prog.get('code'):
+                            v2 = verify_program_in_quickjs(r_prog, dryrun_auth)
+                            if v2.get('ok'):
+                                iui_last_program = r_prog
+                                v_res = v2
+                except Exception:
+                    pass
+            if not v_res.get('ok') and v_res.get('errorCode') not in ('VERIFY_UNREACHABLE',):
+                iui_last_program = None
+                iui_failed = True
+        if iui_last_program is not None and not iui_failed:
+            iui_block = {
+                'id': iui_block_id,
+                'index': 1 if iui_lead_parts else 0,
+                'kind': 'ui',
+                'component': 'intelligent_ui',
+                'status': 'hydrated',
+                'props': {
+                    'protocolVersion': 'genui-iui-v1',
+                    'messageId': iui_msg_id,
+                    'conversationId': 'guide',
+                    'program': iui_last_program,
+                    'streaming': False,
+                },
+            }
+            if stream_block is not None:
+                final_ev_payload = {
+                    'blockId': iui_block_id,
+                    'index': iui_block['index'],
+                    'kind': 'ui',
+                    'component': 'intelligent_ui',
+                    'status': 'hydrated',
+                    'props': iui_block['props'],
+                }
+                if not iui_started:
+                    if stream_block('block_start', final_ev_payload):
+                        raise StreamCancelled()
+                    iui_started = True
+                if stream_block('block_end', final_ev_payload):
+                    raise StreamCancelled()
+            lead_md = ''.join(iui_lead_parts).strip()
+            tail_md = ''.join(iui_tail_parts).strip()
+            final_iui_blocks: list[dict[str, Any]] = []
+            if lead_md:
+                final_iui_blocks.append({'id': iui_lead_block_id, 'index': len(final_iui_blocks), 'kind': 'markdown', 'status': 'done', 'text': lead_md})
+            iui_block['index'] = len(final_iui_blocks)
+            final_iui_blocks.append(iui_block)
+            if tail_md:
+                final_iui_blocks.append({'id': iui_tail_block_id, 'index': len(final_iui_blocks), 'kind': 'markdown', 'status': 'done', 'text': tail_md})
+            stream_state['blocks'] = final_iui_blocks
+            plain_summary = '\n\n'.join(part for part in (lead_md, tail_md) if part).strip()
+            if not plain_summary:
+                plain_summary = '已为你生成实时交互式导购界面，可在下方直接调节筛选或确认加购。'
+            return {
+                'answer': plain_summary,
+                'recommendations': model_payload.get('solvedRecommendations') or [],
+                'blocks': final_iui_blocks,
+            }
+        clean_md = ''.join(iui_lead_parts).strip() or raw_joined.strip()
+        if clean_md and not has_interactive_markup(clean_md):
+            md_block = {'id': iui_lead_block_id if iui_lead_parts else 'blk-md-0', 'index': 0, 'kind': 'markdown', 'status': 'done', 'text': clean_md}
+            stream_state['blocks'] = [md_block]
+            return {
+                'answer': clean_md,
+                'recommendations': model_payload.get('solvedRecommendations') or [],
+                'blocks': [md_block],
+            }
+        return {
+            'answer': '\n\n'.join(part for part in (''.join(iui_lead_parts).strip(), ''.join(iui_tail_parts).strip()) if part).strip() or re.sub(r'(?s):::js\b.*?:::', '', raw_joined).strip(),
+            'recommendations': model_payload.get('solvedRecommendations') or [],
+            'blocks': [],
+        }
     if block_parser is not None:
         stream_state['blocks'] = list(block_parser.blocks)
         stream_state['dropped_blocks'] = int(block_parser.dropped_block_count)
@@ -636,7 +966,23 @@ def answer(
             ],
         )
     if not knowledge_only and (model.attribute_filters or model.excluded_attributes) and spec_ok_offers and not eligible:
-        return _early_return('按你的属性与忌口要求筛选后暂无完全匹配的校内现货，可以放宽预算或选择下方其他品类方向。', '' if _chat_enabled(store) else LOCAL_DEMO_WARNING, clarify_hint=True, skip_knowledge=True, notice_title='筛选条件暂无完全匹配现货', notice_tone='warning')
+        # 硬忌口（如不要辣/无坚果）绝对保留；仅当软属性偏好（如低糖未命中无糖）导致空集时放宽为非忌口候选，交由导购透明展示
+        hard_excl_only = [
+            o for o in spec_ok_offers
+            if not (
+                model.excluded_attributes
+                and any(
+                    set(parse_attribute_tokens((o.get('attributes') or {}).get(ek))) & set(evals)
+                    for ek, evals in model.excluded_attributes.items()
+                )
+            )
+        ] if model.excluded_attributes else list(spec_ok_offers)
+        if hard_excl_only and is_intelligent_ui_enabled() and not model.excluded_attributes:
+            eligible = hard_excl_only
+        elif hard_excl_only and is_intelligent_ui_enabled() and model.attribute_filters:
+            eligible = hard_excl_only
+        else:
+            return _early_return('按你的属性与忌口要求筛选后暂无完全匹配的校内现货，可以放宽预算或选择下方其他品类方向。', '' if _chat_enabled(store) else LOCAL_DEMO_WARNING, clarify_hint=True, skip_knowledge=True, notice_title='筛选条件暂无完全匹配现货', notice_tone='warning')
     if model.relative_budget_delta_cent and model.relative_budget_delta_cent > 0 and model.prior_total_cent and model.prior_total_cent > 0 and not knowledge_only and not eligible: return _price_floor_reply()
     if offers and not knowledge_only: _emit_stage(_stream_stage, 'verifying', f'已筛选 {len(eligible)} 款校内现货，正在按属性与库存核验' if eligible else f'已筛查 {len(offers)} 款校内现货，正在核对匹配条件', candidate_count=len(eligible), merchant_count=len({str(o.get('merchantId')).strip() for o in eligible if o.get('merchantId')}))
 
@@ -664,6 +1010,15 @@ def answer(
             ordered, rerank_map, rr_ms = hybrid_retrieve_offers(eligible, offer_texts, product_query, model, semantic_sku_ids, reranker, local_reranker, category_key_fn=offer_category_code)
             rerank_ms += rr_ms
             if ordered: solve_result = solve_ranked_candidates(eligible, ordered, rerank_map, model, question=question, has_semantic=bool(semantic_sku_ids))
+        if eligible and not solve_result.candidates and not knowledge_only and is_intelligent_ui_enabled() and not swap_locked_empty and not canvas_add_attempted:
+            # 开放式导购/对比/示意图（如“看球赛零食饮料”“饮品价格糖度象限”）若严格 BM25/BNB 未命中，保留符合硬约束的品类现货交由导购交互编排
+            want_cats: list[str] = []
+            if any(k in question for k in ('饮品', '饮料', '咖啡', '茶', '奶', '水', '提神')): want_cats.append('drink')
+            if any(k in question for k in ('零食', '夜宵', '吃', '球赛', '聚会', '泡面', '坚果')): want_cats.append('food')
+            if any(k in question for k in ('水果', '鲜切', '酸奶')): want_cats.append('fruit')
+            picked_fallback = [o for o in eligible if not want_cats or str(o.get('categoryCode') or '').lower() in want_cats] or eligible
+            picked_fallback = picked_fallback[:12]
+            solve_result = SolveResult([], picked_fallback, 'EXPLORE_CANDIDATES')
     finally: _ensure_knowledge()
 
     _check_cancelled(cancel_event)
@@ -693,7 +1048,8 @@ def answer(
     if _chat_enabled(store) and answer_preview and not zero_product_match:
         try:
             solved_ids = {r['skuId'] for r in local_recommendations if isinstance(r, dict) and r.get('skuId')}
-            prio_cands = ([c for c in candidates if c.get('skuId') in solved_ids] + [c for c in candidates if c.get('skuId') not in solved_ids])[:max(6, len(solved_ids))]
+            cand_cap = max(12, len(solved_ids)) if compiler_available() else max(6, len(solved_ids))
+            prio_cands = ([c for c in candidates if c.get('skuId') in solved_ids] + [c for c in candidates if c.get('skuId') not in solved_ids])[:cand_cap]
             cand_by_sku = {c['skuId']: c for c in candidates if c.get('skuId')}
             solved_total_cent = sum(cand_by_sku[r['skuId']]['priceCent'] * r['quantity'] for r in local_recommendations if r.get('skuId') in cand_by_sku)
             budget_yuan, total_yuan = _format_yuan(limit), (_format_yuan(solved_total_cent) if solved_total_cent > 0 else None)
@@ -729,8 +1085,9 @@ def answer(
                 use_plain_stream = bool(use_genui_blocks or (_stream_delta is not None and (locked_by_solver or knowledge_only) and _supports_plain_stream(store.provider)))
                 llm_payload = model_payload
                 if use_plain_stream and (locked_by_solver or use_genui_blocks):
-                    only_solved = bool(solved_ids and not model.is_comparison and len(solved_ids) >= 2 and not is_omega_enabled())
-                    max_cands = max(8, len(solved_ids)) if is_omega_enabled() else max(4, len(solved_ids))
+                    iui_on = compiler_available() if use_genui_blocks else False
+                    only_solved = bool(solved_ids and not model.is_comparison and len(solved_ids) >= 2 and not is_omega_enabled() and not iui_on)
+                    max_cands = max(12, len(solved_ids)) if iui_on else (max(8, len(solved_ids)) if is_omega_enabled() else max(4, len(solved_ids)))
                     llm_payload = {'question': question, 'history': clean_history[-2:], 'authorizedEvidence': [e for e in evidence if e['documentId'] in egress][:2], 'candidates': [s for s in slim_candidates if s['skuId'] in solved_ids] if only_solved else slim_candidates[:max_cands], 'solvedRecommendations': local_recommendations, 'budgetYuan': budget_yuan, 'totalYuan': total_yuan, 'sameStoreOnly': model.same_store_only, 'sameStoreSatisfied': solve_result.same_store_satisfied}
                     for opt_k, opt_v in (('priorProposal', prior_payload), ('userCanvasState', user_canvas_state), ('avoidedTastes', avoided_tastes or None)):
                         if opt_v is not None: llm_payload[opt_k] = opt_v
@@ -784,7 +1141,7 @@ def answer(
                         genui_parse_status = 'PARTIAL_DROPPED'
                         answer_source = 'REAL_LLM'
                         fallback_reason = None
-                    elif has_surviving_ui:
+                    elif has_surviving_ui or (is_intelligent_ui_enabled() and llm_blocks and all(isinstance(b, dict) and b.get('kind') == 'markdown' for b in llm_blocks)):
                         genui_parse_status = 'OK'
                         answer_source = 'REAL_LLM'
                         fallback_reason = None
@@ -849,8 +1206,9 @@ def answer(
             else: parts.append('没有找到足够相关且可访问的资料或可售商品，请补充品类、用途或预算。')
         text = '\n'.join(parts)
 
-    clarify_active = bool(not recommendations and not knowledge_only and (not evidence or not has_service_inquiry(question) or model.clarify_needed))
-    final_blocks = llm_blocks if (llm_blocks and any(isinstance(b, dict) and b.get('kind') == 'ui' for b in llm_blocks)) else build_deterministic_blocks(text, recommendations, budget_cent=limit, citations=evidence, question=question, clarify_hint=clarify_active)
+    clarify_active = bool(not recommendations and not knowledge_only and not has_service_inquiry(question) and (not evidence or model.clarify_needed))
+    keep_iui_md = bool(is_intelligent_ui_enabled() and llm_blocks and all(isinstance(b, dict) and b.get('kind') == 'markdown' for b in llm_blocks))
+    final_blocks = llm_blocks if (llm_blocks and (any(isinstance(b, dict) and b.get('kind') == 'ui' for b in llm_blocks) or keep_iui_md)) else build_deterministic_blocks(text, recommendations, budget_cent=limit, citations=evidence, question=question, clarify_hint=clarify_active)
     _emit_verified_deltas(text, emitted_live_text, _stream_delta, stream_reset=_stream_reset, stream_block=_stream_block if stream_blocks else None, final_blocks=final_blocks, reset_reason=live_abort_reason or 'POST_VERIFICATION_RECONCILED', clear_preview=True, force_reset=bool(live_abort_reason or solver_overrode_llm or prepended_service_notice or (emitted_any_block and not emitted_live_text)), appended_suffix=appended_disclaimer_text, emitted_any_block=emitted_any_block, cancel_event=cancel_event)
     total_ms = (time.perf_counter() - started) * 1000.0
     rec_timings = record_stage_timings(retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, llm_ms=llm_ms, total_ms=total_ms)

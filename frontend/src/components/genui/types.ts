@@ -5,7 +5,8 @@ export type GenUiComponentType =
   | 'clarify_selector'
   | 'order_status'
   | 'citation_cards'
-  | 'omega_ui';
+  | 'omega_ui'
+  | 'intelligent_ui';
 
 export type GenUiBlockStatus = 'streaming' | 'skeleton' | 'hydrated' | 'done' | 'dropped';
 
@@ -28,4 +29,5 @@ export const GENUI_ALLOWED_COMPONENTS: ReadonlySet<string> = new Set<GenUiCompon
   'order_status',
   'citation_cards',
   'omega_ui',
+  'intelligent_ui',
 ]);

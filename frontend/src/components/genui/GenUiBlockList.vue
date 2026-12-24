@@ -75,6 +75,7 @@ defineEmits<{
   'open-canvas': [tab: 'proposal' | 'compare' | 'bag'];
   'inspect-sku': [skuId: string, label: string];
   'inspect-cite': [citeId: string, label: string];
+  'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
 }>();
 
 const hasProposalCardsBlock = computed(() =>
@@ -82,7 +83,9 @@ const hasProposalCardsBlock = computed(() =>
     (b) =>
       b &&
       b.kind === 'ui' &&
-      (b.component === 'proposal_cards' || b.component === 'omega_ui') &&
+      (b.component === 'proposal_cards' ||
+        b.component === 'omega_ui' ||
+        b.component === 'intelligent_ui') &&
       b.status !== 'dropped',
   ),
 );
@@ -129,7 +132,8 @@ function isWideBreakoutBlock(block: GenUiBlock): boolean {
     block.kind === 'ui' &&
     (block.component === 'proposal_cards' ||
       block.component === 'compare_matrix' ||
-      block.component === 'omega_ui')
+      block.component === 'omega_ui' ||
+      block.component === 'intelligent_ui')
   );
 }
 
@@ -211,6 +215,7 @@ function isHydratedUiBlock(block: GenUiBlock): boolean {
           @open-canvas="$emit('open-canvas', $event)"
           @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
           @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+          @sync-draft="(payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) => $emit('sync-draft', payload)"
         />
       </div>
     </template>

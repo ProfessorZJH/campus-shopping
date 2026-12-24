@@ -204,6 +204,7 @@ const emit = defineEmits<{
   'scroll-bottom-change': [visible: boolean];
   regenerate: [messageIndex: number];
   'edit-resend': [question: string];
+  'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
 }>();
 
 const threadRef = ref<HTMLElement | null>(null);
@@ -290,7 +291,8 @@ const activeProposalOwnerIndex = computed(() => {
             b &&
             b.kind === 'ui' &&
             ((b.component === 'proposal_cards' && String(b.props?.proposalId || '') === pid) ||
-              (b.component === 'omega_ui' && String(b.props?.authority?.proposalId || '') === pid)),
+              ((b.component === 'omega_ui' || b.component === 'intelligent_ui') &&
+                String(b.props?.authority?.proposalId || '') === pid)),
         );
       if (blockMatch) return i;
     }
@@ -300,7 +302,9 @@ const activeProposalOwnerIndex = computed(() => {
     if (
       !msg ||
       msg.role !== 'assistant' ||
-      (!messageHasUiComponent(msg, 'proposal_cards') && !messageHasUiComponent(msg, 'omega_ui'))
+      (!messageHasUiComponent(msg, 'proposal_cards') &&
+        !messageHasUiComponent(msg, 'omega_ui') &&
+        !messageHasUiComponent(msg, 'intelligent_ui'))
     )
       continue;
     if (pid) {
@@ -311,7 +315,7 @@ const activeProposalOwnerIndex = computed(() => {
           const bPid =
             b.component === 'proposal_cards'
               ? String(b.props?.proposalId || '').trim()
-              : b.component === 'omega_ui'
+              : b.component === 'omega_ui' || b.component === 'intelligent_ui'
                 ? String(b.props?.authority?.proposalId || '').trim()
                 : '';
           return Boolean(bPid) && bPid !== pid;
@@ -337,10 +341,16 @@ function messageProposalDefaultView(message: Message): GenUiProposalViewMode {
 
 function shouldRenderClarify(message: Message, index: number): boolean {
   if (index !== lastAssistantIndex.value || props.thinking || props.preview) return false;
+  if (messageHasUiComponent(message, 'intelligent_ui')) return false;
+  const qText = String(message.questionText || lastUserQuestion.value || '');
+  const aText = String(message.content || '');
+  if (/几点|关门|营业|售后|怎么退|退款|退货|规则|自提点|核销|取货|保质期/.test(qText) || /门店公开说明|营业/.test(aText)) {
+    return false;
+  }
   if (typeof message.showClarify === 'boolean') return message.showClarify;
   return shouldShowClarifySelector({
-    question: message.questionText || lastUserQuestion.value,
-    answer: message.content,
+    question: qText,
+    answer: aText,
     hasProposal: Boolean(props.showProposal && !props.isPreviewStage),
     isOrderInquiry: activeOrderInquiry.value,
     hasCitations: Boolean(message.citations?.length),
@@ -503,7 +513,8 @@ const liveStreamingHasProposalUi = computed(
           b.kind === 'ui' &&
           (b.component === 'proposal_cards' ||
             b.component === 'compare_matrix' ||
-            b.component === 'omega_ui'),
+            b.component === 'omega_ui' ||
+            b.component === 'intelligent_ui'),
       )),
 );
 
@@ -645,6 +656,7 @@ function canOpenCanvasForMessage(message: Message, index: number): boolean {
     messageHasUiComponent(message, 'proposal_cards') ||
     messageHasUiComponent(message, 'compare_matrix') ||
     messageHasUiComponent(message, 'omega_ui') ||
+    messageHasUiComponent(message, 'intelligent_ui') ||
     isMessageActiveProposalOwner(index) ||
     Boolean(message.proposalSnapshot?.items?.length)
   );
@@ -1162,6 +1174,7 @@ watch(
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+            @sync-draft="(payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) => $emit('sync-draft', payload)"
           />
 
           <!-- 历史旧消息或纯文本助手回答（统一走 GenUiMarkdownBlock，共享富 Markdown 与 SKU 悬停预览） -->
@@ -1191,6 +1204,7 @@ watch(
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
               !messageHasUiComponent(message, 'omega_ui') &&
+              !messageHasUiComponent(message, 'intelligent_ui') &&
               isMessageActiveProposalOwner(index)
             "
             class="genui-inline-block guide-inline-proposal-wrap is-breakout-wide"
@@ -1234,6 +1248,7 @@ watch(
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
               !messageHasUiComponent(message, 'omega_ui') &&
+              !messageHasUiComponent(message, 'intelligent_ui') &&
               message.proposalSnapshot?.items?.length
             "
             class="genui-history-snapshot"
@@ -1329,7 +1344,8 @@ watch(
             v-if="
               message.citations?.length &&
               !messageHasUiComponent(message, 'citation_cards') &&
-              !messageHasUiComponent(message, 'omega_ui')
+              !messageHasUiComponent(message, 'omega_ui') &&
+              !messageHasUiComponent(message, 'intelligent_ui')
             "
             class="citation-chips"
           >
@@ -1561,6 +1577,7 @@ watch(
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+            @sync-draft="(payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) => $emit('sync-draft', payload)"
           />
 
           <GenUiMarkdownBlock

@@ -33,6 +33,7 @@ ALLOWED_UI_COMPONENTS = frozenset({
     'clarify_selector',
     'citation_cards',
     'omega_ui',
+    'intelligent_ui',
 })
 _KNOWN_BARE_UI_COMPONENTS = ALLOWED_UI_COMPONENTS | frozenset({'order_status'})
 _PRODUCT_UI_COMPONENTS = frozenset({'proposal_cards', 'compare_matrix', 'budget_meter'})

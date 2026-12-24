@@ -10,6 +10,7 @@
     "checkJs": false,
     "skipLibCheck": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "types": ["vite/client"]
   },

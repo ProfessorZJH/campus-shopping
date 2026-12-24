@@ -224,6 +224,18 @@ class Settings:
             or ""
         ).strip()
 
+        iui_provider = os.getenv("IUI_LLM_PROVIDER", "").strip().lower()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        openai_url = (os.getenv("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
+        openai_model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1"
+        llm_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
+        llm_key = os.getenv("LLM_API_KEY", "")
+        llm_model = os.getenv("LLM_MODEL", "")
+        if openai_key and (iui_provider == "openai" or not llm_key):
+            llm_url = openai_url
+            llm_key = openai_key
+            llm_model = openai_model
+
         return cls(
             api_key=os.getenv("AI_SERVICE_KEY", ""),
             vector_backend=raw_vb,
@@ -237,9 +249,9 @@ class Settings:
             embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),
             embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),
             embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
-            llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),
-            llm_key=os.getenv("LLM_API_KEY", ""),
-            llm_model=os.getenv("LLM_MODEL", ""),
+            llm_url=llm_url,
+            llm_key=llm_key,
+            llm_model=llm_model,
             llm_proxy=os.getenv("LLM_PROXY", "").strip(),
             milvus_uri=milvus_uri,
             milvus_token=milvus_token,

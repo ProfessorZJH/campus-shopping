@@ -109,8 +109,8 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         new CategoryRule("早餐", "food", false, true, List.of("面包", "牛奶", "food", "食品饮料")),
         new CategoryRule("食品", "food", false, false, List.of("食品", "food", "食品饮料")),
         new CategoryRule("吃的", "food", false, true, List.of("food", "食品饮料")),
-        new CategoryRule("饮料", "food", true, false, List.of("饮料", "饮品", "food", "食品饮料")),
-        new CategoryRule("饮品", "food", true, false, List.of("饮品", "饮料", "food", "食品饮料")),
+        new CategoryRule("饮料", "drink", true, false, List.of("饮料", "饮品", "drink", "food", "食品饮料")),
+        new CategoryRule("饮品", "drink", true, false, List.of("饮品", "饮料", "drink", "food", "食品饮料")),
         new CategoryRule("面包", "food", true, false, List.of("面包", "吐司", "烘焙")),
         new CategoryRule("酸奶", "food", true, false, List.of("酸奶", "乳酸菌", "牛奶")),
         new CategoryRule("牛奶", "food", true, false, List.of("牛奶", "酸奶", "纯牛奶")),
@@ -326,6 +326,38 @@ public final class CandidateResolver implements AutoCloseable, DisposableBean {
         } catch (RuntimeException | Error failure) {
             if (semanticFuture != null) semanticFuture.cancel(true);
             throw failure;
+        }
+        // 开放式对比/示意图/分布查询（如“熬夜提神饮品对比”“画一个饮品价格和糖度分布象限图”）若词法召回过窄，按品类补充在售现货
+        // 严格遵守 CatalogServiceImpl.validateRecallTerms：词长 2~20 且总数 <= 8
+        boolean needsBroadRecall = lexical.isEmpty() || (lexical.size() < 3 && safeQuestion.matches(".*(?:对比|比较|提神|熬夜|象限|分布|示意|推荐).*"));
+        if (needsBroadRecall && safeQuestion.matches(".*(?:饮品|饮料|咖啡|茶|牛奶|水|提神|熬夜|零食|小吃|夜宵|水果|象限|分布|示意|对比|推荐).*")) {
+            List<String> broadTerms = new ArrayList<>();
+            if (safeQuestion.matches(".*(?:饮品|饮料|咖啡|茶|牛奶|水|提神|低糖|熬夜).*")) {
+                broadTerms.addAll(List.of("咖啡", "乌龙", "绿茶", "拿铁", "牛奶", "矿泉水", "无糖", "drink"));
+            }
+            if (safeQuestion.matches(".*(?:零食|小吃|夜宵|球赛|宿舍|泡面|坚果).*")) {
+                broadTerms.addAll(List.of("零食", "泡面", "坚果", "薯片", "food"));
+            }
+            if (safeQuestion.matches(".*(?:水果|鲜切|酸奶).*")) {
+                broadTerms.addAll(List.of("水果", "酸奶", "fruit"));
+            }
+            if (broadTerms.isEmpty()) {
+                broadTerms.addAll(List.of("咖啡", "牛奶", "矿泉水", "零食", "坚果", "drink", "food"));
+            }
+            List<String> safeBroadTerms = broadTerms.stream()
+                .filter(t -> t != null && t.length() >= 2 && t.length() <= 20)
+                .distinct()
+                .limit(8)
+                .toList();
+            List<ProductCandidateSnapshot> extra = sanitizeSnapshots(catalog.candidateRecall(safeBroadTerms, LEXICAL_RECALL_LIMIT));
+            if (lexical.isEmpty()) {
+                lexical = extra;
+            } else {
+                Map<String, ProductCandidateSnapshot> merged = new LinkedHashMap<>();
+                for (ProductCandidateSnapshot s : lexical) merged.putIfAbsent(s.productId(), s);
+                for (ProductCandidateSnapshot s : extra) merged.putIfAbsent(s.productId(), s);
+                lexical = new ArrayList<>(merged.values());
+            }
         }
 
         SemanticRecallOutcome semanticOutcome = awaitSemanticRecall(recall.query(), semanticFuture, semanticDeadlineNanos);

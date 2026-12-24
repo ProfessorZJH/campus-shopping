@@ -75,7 +75,8 @@ public class SessionSecurityConfig {
         cn.bugstack.ai.domain.identity.adapter.repository.IRequestQuotaRepository quotas,
         ProductImageStorageProperties images,
         cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy publicHttpPolicy,
-        ObjectProvider<ICampusRedisPort> redisHubProvider
+        ObjectProvider<ICampusRedisPort> redisHubProvider,
+        @org.springframework.beans.factory.annotation.Value("${campus.genui.frame-origin:}") String genuiFrameOrigin
     ) throws Exception {
         return http
             .securityContext(s -> s.securityContextRepository(repository).requireExplicitSave(true))
@@ -84,7 +85,7 @@ public class SessionSecurityConfig {
             .csrf(c -> c.csrfTokenRepository(csrfRepository))
             .headers(h ->
                 h
-                    .contentSecurityPolicy(c -> c.policyDirectives(cspPolicy(images, publicHttpPolicy)))
+                    .contentSecurityPolicy(c -> c.policyDirectives(cspPolicy(images, publicHttpPolicy, genuiFrameOrigin)))
                     .contentTypeOptions(Customizer.withDefaults())
                     .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                     .permissionsPolicyHeader(p -> p.policy("camera=(), microphone=(), geolocation=(), payment=()"))
@@ -106,6 +107,7 @@ public class SessionSecurityConfig {
                         "/index.html",
                         "/ui.bundle.js",
                         "/chunks/**",
+                        "/assets/**",
                         "/src/styles/**",
                         "/vendor/**",
                         "/images/**",
@@ -159,13 +161,29 @@ public class SessionSecurityConfig {
      * 本机公开测试模式只额外追加精确的 http://<测试host>，其余字符不变。
      */
     static String cspPolicy(ProductImageStorageProperties images, cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy publicHttpPolicy) {
+        return cspPolicy(images, publicHttpPolicy, "");
+    }
+
+    static String cspPolicy(
+        ProductImageStorageProperties images,
+        cn.bugstack.ai.infrastructure.config.QiniuPublicHttpPolicy publicHttpPolicy,
+        String genuiFrameOrigin
+    ) {
         String imgSrc = images != null && images.qiniuEnabled() ? "'self' data: https://" + images.getQiniu().getDownloadDomain() : "'self' data:";
         String extra = publicHttpPolicy != null ? publicHttpPolicy.cspImageSource() : "";
         if (!extra.isEmpty()) imgSrc = imgSrc + " " + extra;
-        return (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src " +
+        // 使用标准最小权限 'wasm-unsafe-eval' 与 worker-src 'self' 支持同源 QuickJS-NG WASM 沙箱 Worker；
+        // 严禁放开全局 'unsafe-eval'。
+        String base = (
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src " +
             imgSrc +
             "; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );
+        // 仅当显式配置且通过严格单源校验时才追加 frame-src（未配置时字节语义 100% 不变）
+        String trimmedFrame = genuiFrameOrigin == null ? "" : genuiFrameOrigin.trim();
+        if (trimmedFrame.matches("^https?://(?:127\\.0\\.0\\.1|localhost)(?::\\d{2,5})?$|^https://[A-Za-z0-9.-]+(?::\\d{2,5})?$")) {
+            base = base + "; frame-src 'self' " + trimmedFrame;
+        }
+        return base;
     }
 }

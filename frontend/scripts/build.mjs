@@ -35,6 +35,9 @@ await build({
   plugins: [vue()],
   // 原生 ES Module 按路由拆包：首屏消费端只拉取 ui.bundle.js，后台/导购/详情按需加载独立 chunk。
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+  worker: {
+    format: 'es',
+  },
   build: {
     outDir: out,
     emptyOutDir: true,

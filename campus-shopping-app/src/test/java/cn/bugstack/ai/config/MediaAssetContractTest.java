@@ -75,7 +75,7 @@ class MediaAssetContractTest {
     private static final String UUID_KEY = "11111111-1111-1111-1111-111111111111";
     private static final String ASSET = "/media/qiniu/" + UUID_KEY + ".png";
     private static final String DEFAULT_POLICY =
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; " +
         "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
     @Autowired
@@ -181,7 +181,7 @@ class MediaAssetContractTest {
     void securityHeaderOnlyAddsVerifiedDownloadHostToImgSrc() throws Exception {
         String csp = mockMvc.perform(get(ASSET)).andReturn().getResponse().getHeader("Content-Security-Policy");
         assertEquals(
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://images.example.com; " +
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: https://images.example.com; " +
                 "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
             csp,
             "CSP 只能在 img-src 追加已验证的下载 host，其余指令保持原样"
