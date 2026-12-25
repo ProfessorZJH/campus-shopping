@@ -456,6 +456,15 @@ class StreamingBenchmarkSession:
         else:
             self.app = create_app(settings)
             self.app.state.store.provider = RecordedProvider(self.app.state.store.provider, recorder)
+            # Exact 内存模式下 create_app 创建的是独立空库，须将冻结合成知识语料写入本会话 store
+            for d in data.get("knowledge") or []:
+                self.app.state.store.index(
+                    d["documentId"],
+                    d["title"],
+                    d["content"],
+                    version=d.get("version", 1),
+                    external_allowed=(d["visibility"] == "PUBLIC"),
+                )
 
     def _build_payload(self, case: dict[str, Any], doc_visibility: dict[str, str]) -> dict[str, Any]:
         public_allowed = [did for did in case["allowedDocumentIds"] if doc_visibility.get(did) == "PUBLIC"]

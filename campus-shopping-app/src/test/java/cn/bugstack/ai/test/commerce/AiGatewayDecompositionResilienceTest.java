@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -237,6 +238,10 @@ class AiGatewayDecompositionResilienceTest {
                                 out.write(block);
                                 out.flush();
                                 giantBytesWritten.addAndGet(block.length);
+                                // 轻微节流避免 Linux 回环 TCP 发送缓冲在异步 cancel 生效前瞬间吞下整整 2 MiB，同时仍严格保留 < 2_000_000L 断言。
+                                if ((i & 7) == 7) {
+                                    LockSupport.parkNanos(200_000L);
+                                }
                             }
                         }
                         case "oversized_event_name" -> {

@@ -112,7 +112,7 @@ flowchart TB
   - 商品级 [ProductAttributesVO.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/catalog/model/valobj/ProductAttributesVO.java)：8 个规范键（`flavor`、`sugarLevel`、`caffeine`、`dietaryTags`、`scenarios`、`traits`、`tags`、`brand`），严格受控字典 + 4 KB 序列化上限；
   - SKU 级 [SkuSpecAttributesVO.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/catalog/model/valobj/SkuSpecAttributesVO.java)：8 个规范键（`netVolumeMl`、`netWeightG`、`packCount`、`color`、`size`、`powerWatt`、`rechargeable`、`unitLabel`），拒绝小数伪装整数、负数/零与控制字符。
 - **神经符号 v2 四阶段流水线（核心 2,263 行）**：
-  1. **Stage 1 意图与约束解析**（[intent_parser.py](../../ai-service/app/intent_parser.py)，745 行）：解析预算上下界、数量、正负向规格、结构化属性过滤与多品组合需求；
+  1. **Stage 1 意图与约束解析**（原 `intent_parser.py`，745 行；正式导购主链已于 Agent v5 `b83fc779` 重构为 `agent_loop.py`，纯确定性约束内核仅保留供 `/v1/query*` 兼容与离线基准回归）：解析预算上下界、数量、正负向规格、结构化属性过滤与多品组合需求；
   2. **Stage 2 混合检索与属性重排**（[hybrid_retriever.py](../../ai-service/app/hybrid_retriever.py)，361 行 + [ranking.py](../../ai-service/app/ranking.py)，228 行）：全目录词面 BM25 + Exact/Milvus 语义召回 + RRF（$k=60$）融合 + 轻量属性重排与 MMR 多样性；
   3. **Stage 3 确定性符号核验与组合求解**（[symbolic_verifier.py](../../ai-service/app/symbolic_verifier.py)，290 行）：硬约束过滤（预算/库存/规格/属性/排除项）+ 分支定界多品组合求解（`solve_bundle_branch_and_bound`），满足不了宁可澄清也绝不静默替换规格；
   4. **Stage 4 编排与 Java/MySQL 实时复验**（[engine.py](../../ai-service/app/engine.py)，639 行 + `ShoppingAiTurnCoordinator`）：未配置外部 LLM 时显式降级为 `mode=LOCAL_RETRIEVAL_DEMO`（附 `warning` 提示），提案经 Java 端按实时价格版本与库存复验后生成，确认后仅加入购物车，绝不自动下单。

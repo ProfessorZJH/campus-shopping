@@ -365,3 +365,5 @@ v4 导购采用“Java 正则盲盒预召回（最多 300 SKU）+ Python 11 个�
    - 新增 `/api/v1/ai/memory`（GET/DELETE）暴露用户可见/可删的 Memory Chips，所有持久化偏好经白名单枚举与防提示注入规则严格过滤。
 5. **透明思考流与 SSE v3（6 事件协议）**：
    - `provider_stream.py` 原生透传 `reasoning_content` 与增量 `tool_calls`，SSE 收敛为 `thought_delta` / `tool_call` / `tool_result` / `artifact_locked` / `answer_delta` / `done`（及两阶段隔离 `error`），前端以可折叠 `BuyerThoughtTrace.vue` 呈现真实买手思考与多步核验轨迹。
+6. **兼容与离线基准边界说明**：
+   - 正式在线导购主链 100% 走 `/v1/agent/stream`（Agent v5，零前置正则拦截、零旧 `genui-v2` / `genui-omega-v1` 管道）；仅保留纯无副作用的确定性约束解析与求解内核（`ai-service/app/intent_parser.py`、`ai-service/app/symbolic_verifier.py`）供 `/v1/query`、`/v1/query/stream` 无密钥兼容兜底、检索调试及 V1/V2 离线客观基准回归使用（评测零读取 Gold `case['constraints']`）。

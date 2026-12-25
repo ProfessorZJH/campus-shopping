@@ -58,7 +58,8 @@ class AgentV5OrchestratorAndSseV3Test {
             null,
             null,
             "cap-secret",
-            "svc-secret"
+            "svc-secret",
+            clock
         );
 
         ConversationTurnVO turn = new ConversationTurnVO("c-100", "u-1", "tok-100");

@@ -34,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -88,6 +89,7 @@ public class AgentToolGateway {
     private final IMerchantService merchants;
     private final EvidenceAssembler evidenceAssembler;
     private final byte[] draftSignKey;
+    private final Clock clock;
 
     /** 进程内有界轮次草稿缓存（key = conversationId + ":" + turnToken + ":" + draftId），供同实例终态快速核验；跨实例可通过 signedPayload 校验。 */
     private final ConcurrentHashMap<String, CachedLockedDraft> draftCache = new ConcurrentHashMap<>();
@@ -111,6 +113,21 @@ public class AgentToolGateway {
         @Value("${campus.ai.agent.capability-secret:}") String capabilitySecret,
         @Value("${campus.ai.service-key:}") String serviceKey
     ) {
+        this(catalog, inventory, knowledge, egress, proposals, orderQuery, merchants, capabilitySecret, serviceKey, Clock.systemUTC());
+    }
+
+    public AgentToolGateway(
+        ICatalogCandidateQuery catalog,
+        IInventoryService inventory,
+        IKnowledgeCase knowledge,
+        KnowledgeEgressPolicy egress,
+        IProposalService proposals,
+        IOrderQueryCase orderQuery,
+        IMerchantService merchants,
+        String capabilitySecret,
+        String serviceKey,
+        Clock clock
+    ) {
         this.catalog = catalog;
         this.inventory = inventory;
         this.knowledge = knowledge;
@@ -120,6 +137,7 @@ public class AgentToolGateway {
         this.merchants = merchants;
         this.evidenceAssembler = new EvidenceAssembler(knowledge);
         this.draftSignKey = deriveKey(capabilitySecret, serviceKey);
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     /** Tool 1: 混合目录检索（全量公开词面召回 + Python 传入的向量粗排 ID 融合 + MySQL 实时报价库存与结构化属性过滤）。 */
@@ -711,7 +729,7 @@ public class AgentToolGateway {
         if (claims == null || draftId == null || draftId.isBlank()) return Optional.empty();
         String key = cacheKey(claims, draftId);
         CachedLockedDraft cached = draftCache.remove(key);
-        if (cached == null || cached.expiresAt().isBefore(Instant.now())) {
+        if (cached == null || cached.expiresAt().isBefore(clock.instant())) {
             return Optional.empty();
         }
         return Optional.of(cached);
@@ -757,7 +775,7 @@ public class AgentToolGateway {
 
     private void cacheLockedDraft(TurnCapabilityTokenService.Claims claims, String draftId, CachedLockedDraft entry) {
         if (draftCache.size() >= MAX_DRAFT_CACHE_ENTRIES) {
-            Instant now = Instant.now();
+            Instant now = clock.instant();
             draftCache.entrySet().removeIf(e -> e.getValue().expiresAt().isBefore(now));
             if (draftCache.size() >= MAX_DRAFT_CACHE_ENTRIES) {
                 draftCache.clear();

@@ -254,7 +254,7 @@ flowchart TD
 
 ### 4.4.1 Java 事实库词面 Top 200 与 Milvus 语义 Top 80 两级 RRF 融合及 Round-Robin 300 SKU 采样
 
-商品语义向量由后台增量任务（原 `ProductVectorSyncJob.java`，Wave 2 已收敛为 [VectorSyncCompensator.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/job/VectorSyncCompensator.java)）按版本补偿同步至向量索引，并遵循“同步失败绝不更新成功水位线”不变量以保证漏同步条目可自动重试。导购问答触发后，[CandidateResolver.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/CandidateResolver.java) 执行无预截断的全量商品两级召回流程（图 4-2）：第一路依据 Python 抽取的检索词在 MySQL 全量上架活跃商品中执行词面打分召回 Top 200；第二路利用上下文改写后的查询向 Milvus 检索语义最相近的 Top 80 商品编号，并立即调用 `catalog.candidateRecallByIds(semanticIds)` 回查 MySQL，实时剔除已在向量同步延迟窗口内下架或停业的商品；若向量库短暂不可用（`AI_UNAVAILABLE`），捕获异常记录摘要诊断并自动降级为纯词面召回，不阻断正常导购。
+商品语义向量由后台增量任务（原 `ProductVectorSyncJob.java`，Wave 2 已收敛为 [VectorSyncCompensator.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/job/VectorSyncCompensator.java)）按版本补偿同步至向量索引，并遵循“同步失败绝不更新成功水位线”不变量以保证漏同步条目可自动重试。导购问答触发后，原 `CandidateResolver.java`（已于 Agent v5 `b83fc779` 移除并重构为 `AgentToolGateway.java` 的 `search_catalog` 工具）执行无预截断的全量商品两级召回流程（图 4-2）：第一路依据 Python 抽取的检索词在 MySQL 全量上架活跃商品中执行词面打分召回 Top 200；第二路利用上下文改写后的查询向 Milvus 检索语义最相近的 Top 80 商品编号，并立即调用 `catalog.candidateRecallByIds(semanticIds)` 回查 MySQL，实时剔除已在向量同步延迟窗口内下架或停业的商品；若向量库短暂不可用（`AI_UNAVAILABLE`），捕获异常记录摘要诊断并自动降级为纯词面召回，不阻断正常导购。
 
 随后，[RecommendationPolicy.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/RecommendationPolicy.java) 以平滑常数 $k=60$ 对词面序数与语义序数执行商品级倒数秩融合（RRF），在不依赖异构打分尺度的前提下合并双路优势；再经 `sampleSkus()` 按跨商品轮询（Round-Robin）方式每轮从各融合商品中顺次抽取 1 个活跃 SKU 直至凑满 **300 SKU 上限**，彻底防止单个多规格爆品挤占候选配额。接着批量联查 MySQL 实时有效价与可用库存（过滤掉 `onHand - reserved <= 0` 的缺货规格），若识别到“换一个/换一款/还有别的”或“便宜点/更便宜”等追问语义，则自动排除上一轮已推荐 SKU 或保留严格低于前序最低价的候选集，并按商品轮询序输出 `semanticSkuIds` 传予 Python 端参与精排。
 
@@ -276,7 +276,7 @@ flowchart LR
 
 ### 4.4.2 Python 确定性中文预算/数量状态机与正负向规格硬约束
 
-系统在 [engine.py](../../ai-service/app/engine.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py) 与 [constraint_solver.py](../../ai-service/app/constraint_solver.py) 中坚持商业硬约束由确定性程序前置裁决：
+系统在 [engine.py](../../ai-service/app/engine.py) 以及历史模块 `slot_tracker.py`、`constraint_solver.py`（后两者已于 Agent v5 `b83fc779` 移除，正式导购重构为 `agent_loop.py` + `AgentToolGateway.java`）中坚持商业硬约束由确定性程序前置裁决：
 - **确定性中文预算与数量状态机**：`chinese_integer` 支持完整中文数词与小数 `Decimal` 整数分换算，将意图分为 `VALID`、`UNSPECIFIED`、`AMBIGUOUS`、`INVALID` 四态；遇“二三十元”“十几个”等模糊区间（`UNCERTAIN`）或矛盾多金额立即判定 `AMBIGUOUS` 并要求澄清；严格上界（“低于 30 元”）自动减 1 分，数量硬限定 `1..99` 整数，追问语句经 `purchase_constraints` 逆向继承历史有效约束。
 - **正负向规格硬约束与双重否定拦截**：基于候选真实 `specKey` 与结构化属性划分颜色、包装、容量、重量、长度、尺码等维度，经 NFKC 归一化解析 `required` 与 `forbidden` 集合，并用 `PRICE_CLAUSE`、`MERCHANT_SCOPE` 过滤非规格否定误判；遇“不是不要/并非不要”双重否定、正负交集冲突或未知排除属性（`forbidden - known_values`）统一置位 `ambiguous = True` 拦截澄清，绝不私自替代规格。
 - **二次 RRF 精排与 `LOCAL_FALLBACK` 兜底**：仅合格候选参与本地 BM25、语义位次与标题 2/3-gram 融合取 Top 12；一旦模型输出池外 SKU、违背规格、编造“已下单/已付款”等虚假执行文案（`FAKE_EXEC_ANSWER`）或上游异常，立即切换 `LOCAL_FALLBACK` 输出已核验本地候选并附加“确认后只加入购物车，不会自动下单或付款”提示。

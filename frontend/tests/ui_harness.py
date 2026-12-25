@@ -212,6 +212,10 @@ class BackendContractDouble:
             data=self.docs[0];action=path.split('/')[-1]
             if action!='index':data['status']='PUBLISHED' if action=='publish' else 'WITHDRAWN'
         elif path=='/ai/conversations':data=self.conversations
+        elif path=='/ai/memory':
+            data={'dietaryExclusions':[],'tastePreferences':[],'defaultPickupZone':'','typicalBudgetMinCent':None,'typicalBudgetMaxCent':None,'dislikedTerms':[],'version':0}
+        elif path=='/ai/memory/items' and method=='DELETE':
+            data={'dietaryExclusions':[],'tastePreferences':[],'defaultPickupZone':'','typicalBudgetMinCent':None,'typicalBudgetMaxCent':None,'dislikedTerms':[],'version':0}
         elif path=='/ai/chat':
             self.conversations=[{'id':'conv1','title':body['question'],'createdAt':NOW,'lastActiveAt':NOW,'summary':body['question']}]
             p={'id':'proposal1','status':'PENDING','expiresAt':DEADLINE,'items':[{'skuId':'sku0','productId':'p0','merchantId':'m1','title':'书写顺滑中性笔','specKey':'标准装','priceCent':1200,'quoteVersion':1,'quantity':1,'detailAvailable':True,'detailUnavailableReason':None}]};self.proposals=[p]
